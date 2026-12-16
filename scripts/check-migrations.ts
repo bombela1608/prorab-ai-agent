@@ -5,7 +5,8 @@ import { IMAGES } from "../test/containers";
 
 async function main() {
   const postgres = await new PostgreSqlContainer(IMAGES.postgres).start();
-  const env = { ...process.env, DATABASE_URL: postgres.getConnectionUri() };
+  // Both settings point to the container, so .env.local can never send the check to another database.
+  const env = { ...process.env, DATABASE_URL: postgres.getConnectionUri(), MIGRATION_DATABASE_URL: postgres.getConnectionUri() };
   try {
     execFileSync("npx", ["prisma", "migrate", "deploy"], { env, stdio: "pipe" });
     // Exit code 2 means a difference. Rules added by hand, such as policies, are not part of the Prisma schema and are not compared.

@@ -5,21 +5,33 @@ import { IMAGES } from "./containers";
 
 declare module "vitest" {
   export interface ProvidedContext {
+    /** Login of the application: no rights outside withTenant and asSystem. */
     databaseUrl: string;
+    /** Owner of the schema, for tests that look past row-level security. */
+    ownerDatabaseUrl: string;
   }
 }
 
 let postgres: StartedPostgreSqlContainer | undefined;
 
+const APP_LOGIN = "prorab_app";
+const APP_LOGIN_SQL = `CREATE ROLE ${APP_LOGIN} LOGIN PASSWORD '${APP_LOGIN}' NOINHERIT IN ROLE app_runtime, app_system`;
+
 /** Starts one PostgreSQL for the whole test run and applies all migrations to it. */
 export async function setup(project: TestProject) {
   postgres = await new PostgreSqlContainer(IMAGES.postgres).start();
-  const databaseUrl = postgres.getConnectionUri();
+  const ownerDatabaseUrl = postgres.getConnectionUri();
   execFileSync("npx", ["prisma", "migrate", "deploy"], {
-    env: { ...process.env, DATABASE_URL: databaseUrl },
+    env: { ...process.env, MIGRATION_DATABASE_URL: ownerDatabaseUrl, DATABASE_URL: ownerDatabaseUrl },
     stdio: "pipe",
   });
-  project.provide("databaseUrl", databaseUrl);
+  // The same login as docker/postgres/init.sql makes locally.
+  await postgres.exec(["psql", "-U", postgres.getUsername(), "-d", postgres.getDatabase(), "-c", APP_LOGIN_SQL]);
+  const app = new URL(ownerDatabaseUrl);
+  app.username = APP_LOGIN;
+  app.password = APP_LOGIN;
+  project.provide("databaseUrl", app.toString());
+  project.provide("ownerDatabaseUrl", ownerDatabaseUrl);
 }
 
 export async function teardown() {
