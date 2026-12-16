@@ -1,0 +1,223 @@
+enum DevicePlatform {
+  IOS
+  ANDROID
+}
+
+type Device {
+  id: ID!
+  platform: DevicePlatform!
+  appVersion: String!
+  lastSeenAt: DateTime!
+}
+
+type DevicePayload {
+  device: Device
+  errors: [UserError!]!
+}
+
+extend type Query {
+  devices: [Device!]! @auth(permission: "self.read")
+}
+
+extend type Mutation {
+  deviceRegister(platform: DevicePlatform!, pushToken: String!, appVersion: String!): DevicePayload! @auth(permission: "self.manage")
+  deviceRemove(id: ID!): DeletePayload! @auth(permission: "self.manage")
+}
+
+"Everything the app needs offline. Pass the last cursor to get only changes."
+type WorkSync {
+  cursor: String!
+  appointments: [Appointment!]!
+  customers: [Customer!]!
+  removedIds: [ID!]!
+}
+
+extend type Query {
+  workSync(cursor: String, days: Int = 7): WorkSync! @auth(permission: "work.perform")
+}
+
+type Route implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  employee: Employee!
+  serviceDate: Date!
+  stops: [RouteStop!]!
+  distanceMeters: Int!
+  durationSeconds: Int!
+  optimizedAt: DateTime
+}
+
+type RouteStop {
+  id: ID!
+  position: Int!
+  appointment: Appointment
+  eta: DateTime
+}
+
+type EmployeePosition {
+  employee: Employee!
+  latitude: Float!
+  longitude: Float!
+  recordedAt: DateTime!
+}
+
+input PositionInput {
+  latitude: Float!
+  longitude: Float!
+  recordedAt: DateTime!
+}
+
+type PositionReceipt {
+  accepted: Int!
+}
+
+type RoutePayload {
+  route: Route
+  errors: [UserError!]!
+}
+
+type PositionReceiptPayload {
+  positionReceipt: PositionReceipt
+  errors: [UserError!]!
+}
+
+extend type Query {
+  routes(serviceDate: Date!, employeeIds: [ID!]): [Route!]! @auth(permission: "route.read")
+}
+
+extend type Mutation {
+  routeOptimize(serviceDate: Date!, employeeId: ID!): RoutePayload! @auth(permission: "route.manage")
+  routeReorder(id: ID!, stopIds: [ID!]!, version: Int): RoutePayload! @auth(permission: "route.manage")
+  positionsReport(positions: [PositionInput!]!): PositionReceiptPayload! @auth(permission: "work.perform")
+}
+
+extend type Subscription {
+  positionsChanged(locationId: ID): EmployeePosition! @auth(permission: "route.read")
+}
+
+type ChecklistTemplate implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  catalogItem: CatalogItem
+  items: JSON!
+  requiresSignature: Boolean!
+}
+
+type ChecklistResult implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  appointment: Appointment!
+  answers: JSON!
+  signedBy: String
+  signature: File
+}
+
+type TerminalTicket {
+  paymentId: ID!
+  clientSecret: String!
+}
+
+type ChecklistTemplatePayload {
+  checklistTemplate: ChecklistTemplate
+  errors: [UserError!]!
+}
+
+type ChecklistResultPayload {
+  checklistResult: ChecklistResult
+  errors: [UserError!]!
+}
+
+type TerminalTicketPayload {
+  terminalTicket: TerminalTicket
+  errors: [UserError!]!
+}
+
+extend type Query {
+  checklistTemplates: [ChecklistTemplate!]! @auth(permission: "catalog.read")
+  checklistResult(appointmentId: ID!): ChecklistResult @auth(permission: "schedule.read")
+}
+
+extend type Mutation {
+  checklistTemplateSave(id: ID, name: String!, catalogItemId: ID, items: JSON!, requiresSignature: Boolean!, version: Int): ChecklistTemplatePayload! @auth(permission: "catalog.manage")
+  checklistSubmit(appointmentId: ID!, answers: JSON!, signedBy: String, signatureFileId: ID): ChecklistResultPayload! @auth(permission: "work.perform")
+  terminalPaymentStart(invoiceId: ID!, amount: MoneyInput!): TerminalTicketPayload! @auth(permission: "payment.collect")
+}
+
+type VoiceCall implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  conversation: Conversation!
+  direction: String!
+  durationSeconds: Int!
+  recording: File
+  transcript: File
+  outcome: String!
+}
+
+type VoiceSettings {
+  greeting: String!
+  voice: String!
+  recordCalls: Boolean!
+  fallbackNumber: String!
+  emergencyScript: String
+}
+
+input VoiceSettingsInput {
+  greeting: String!
+  voice: String!
+  recordCalls: Boolean!
+  fallbackNumber: String!
+  emergencyScript: String
+}
+
+type VoiceCallConnection {
+  nodes: [VoiceCall!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type VoiceSettingsPayload {
+  voiceSettings: VoiceSettings
+  errors: [UserError!]!
+}
+
+extend type Query {
+  voiceCalls(period: DateTimeRange, first: Int = 50, after: String): VoiceCallConnection! @auth(permission: "conversation.read")
+  voiceSettings: VoiceSettings! @auth(permission: "ai.read")
+}
+
+extend type Mutation {
+  voiceSettingsSave(input: VoiceSettingsInput!): VoiceSettingsPayload! @auth(permission: "ai.manage")
+  voiceNumberConnect(channelId: ID!): ChannelAccountPayload! @auth(permission: "channel.manage")
+}
+
+type MessageTemplate {
+  id: ID!
+  channel: ChannelKind!
+  name: String!
+  body: String!
+  approvalState: String!
+}
+
+type MessageTemplatePayload {
+  messageTemplate: MessageTemplate
+  errors: [UserError!]!
+}
+
+extend type Query {
+  messageTemplates(channel: ChannelKind!): [MessageTemplate!]! @auth(permission: "channel.read")
+}
+
+extend type Mutation {
+  messengerConnect(kind: ChannelKind!): RedirectTicketPayload! @auth(permission: "channel.manage")
+  messageTemplateSubmit(channel: ChannelKind!, name: String!, body: String!): MessageTemplatePayload! @auth(permission: "channel.manage")
+}

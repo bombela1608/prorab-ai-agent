@@ -1,0 +1,396 @@
+# Pilot: Frontend
+
+AI for the company's customers, and the customers' own access. AI comes first.
+
+Start with the [milestones page](../README.md): order, decisions for all stories, commands, terms.
+
+**For all stories**
+- The rules [for all stories of the MVP](../mvp/frontend.md) also count here.
+- The first story that needs a surface adds its mock: F1 for the chat, F4 for the portal. The staff mock gets the pilot schema and [pilot transitions](../../state-machines.md#pilot-transitions) with the story that needs them first.
+- Everything that a customer sees is in English and Spanish: chat, portal, emails, SMS and PDF. The staff pages stay in English.
+- Pages for customers take their language from the customer, then from the browser, then from the company.
+- The chat and the portal use the controls of 48 px, and work on a phone first.
+
+## Screens
+
+Staff routes follow `/t/{slug}`. Portal routes follow `{slug}.<platform>`. The last column names parts of the wireframe that come later. The story decides if a wireframe differs from it.
+
+| Route | Wireframes | Story | Not in the pilot |
+|---|---|---|---|
+| Chat on the website | [chat](../../wireframes/widget.svg), [booking](../../wireframes/ai-booking.svg), [person](../../wireframes/widget-person.svg) | F1 | "Change" after the booking |
+| `/inbox`, `/inbox/[id]` | [inbox](../../wireframes/inbox.svg) | F2 | — |
+| `/settings/assistant` | [assistant](../../wireframes/agent-settings.svg) | F3 | Cost limit, confidence, languages, allowed actions |
+| `/settings/knowledge` | [knowledge](../../wireframes/knowledge.svg) | F3 | Review |
+| `/quotes` | [quotes](../../wireframes/quotes.svg) | F4 | — |
+| `/quotes/[id]` | [quote](../../wireframes/quote-editor.svg) | F4 | — |
+| `/settings/brand` | [brand](../../wireframes/branding.svg) | F4 | Own domain |
+| Portal `/q/[token]` | [customer view](../../wireframes/quote-public.svg) | F4 | — |
+| `/settings/payments` | [Stripe](../../wireframes/stripe-connect.svg) | F5 | — |
+| `/invoices/[id]` | [invoice](../../wireframes/invoice.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg) | F5 | — |
+| `/payments` | [payments](../../wireframes/payments.svg) | F5 | Cash report |
+| Portal `/i/[token]` | [invoice](../../wireframes/invoice-public.svg) | F5 | — |
+| Portal `/sign-in` | [sign in](../../wireframes/customer-sign-in.svg), [code](../../wireframes/portal-code.svg) | F6 | Password |
+| Portal `/sign-in/[token]` | [link from the email](../../wireframes/portal-sign-in-link.svg) | F6 | — |
+| Portal `/` | [home](../../wireframes/portal-home.svg) | F6 | — |
+| Portal `/book` | [booking](../../wireframes/portal-booking.svg) | F6 | Photos |
+| Portal `/orders` | [orders](../../wireframes/portal-orders.svg) | F6 | — |
+| Portal `/orders/[id]`, `/v/[token]` | [visit](../../wireframes/portal-visit.svg) | F6 | — |
+| Portal `/chat` | [chat](../../wireframes/portal-chat.svg) | F6 | — |
+| Portal `/profile` | [profile](../../wireframes/portal-profile.svg) | F6 | — |
+| Portal `/unsubscribe/[token]` | [stop reminders](../../wireframes/portal-unsubscribe.svg) | [B8](backend.md#pilot-b8-sms-and-email) | — |
+| `/` | [dashboard](../../wireframes/owner-dashboard.svg) | F7 | Chart |
+| `/customers/import` | [import](../../wireframes/customer-import.svg) | F7 | — |
+| `/customers/[id]` | [customer](../../wireframes/customer.svg), [merge](../../wireframes/customer-merge.svg) | F7 | Tags, "Message" for a new conversation |
+| `/settings/channels` | [channels](../../wireframes/channels.svg) | F7 | — |
+| `/team/shifts` | [shifts](../../wireframes/shifts.svg) | F8 | — |
+| `/services/[id]` | [service](../../wireframes/catalog-item.svg) | F8 | Type, category, tax category, travel fee, list of prices, price check |
+| `/calendar` | [calendar](../../wireframes/calendar.svg) | F8 | Column "Unassigned" |
+| `/orders/[id]` | [order](../../wireframes/order.svg), [hold](../../wireframes/order-hold.svg) | F8 | Column "Fulfilled by" |
+| `/settings/booking` | [booking rules](../../wireframes/booking-rules.svg) | F8 | — |
+| `/tasks` | [tasks](../../wireframes/tasks.svg) | F9 | — |
+| `/me/notifications` | [notifications](../../wireframes/notification-settings.svg) | F9 | SMS, push |
+| Top bar of all pages | [bell](../../wireframes/notification-list.svg), [search](../../wireframes/search.svg) | F9 | — |
+
+The menu gets Inbox, Quotes and Tasks. Settings gets Booking rules, Assistant, Knowledge, Channels, Payments and Brand. Team gets Shifts.
+
+## PILOT-F1 Chat widget
+
+As a visitor of the company's website, I ask a question and book without calling.
+
+**Status:** Not started · **Needs:** MVP-I5
+
+**Read first:** [PILOT-B1](backend.md#pilot-b1-conversations), [PILOT-B3](backend.md#pilot-b3-ai-assistant), the paths under `/widget` in [openapi.yaml](../../api/openapi.yaml); wireframes [chat](../../wireframes/widget.svg), [booking](../../wireframes/ai-booking.svg), [person](../../wireframes/widget-person.svg)
+
+**Build:** `widget/`: the script `/widget.js` and the page `/frame` on `widget.<platform>`; components MessageList, Composer, AiBadge. A mock of the `/widget` endpoints with written answers
+Operations: REST `/widget/sessions`, `/widget/messages`, `/widget/stream`, `/widget/person`, `/widget/contact`, `/widget/proposals/{id}/confirm`
+
+**Behaviour**
+- One line of code adds the widget to any website. It must not slow the page or inherit its styles.
+- It says that an AI is answering, and always shows a button to reach a person. When a person answers, it shows their first name and no AI badge.
+- The visitor's message appears at once. Then the chat shows that an answer is being written.
+- A booking is confirmed with a button that shows service, time, address and price, and the minutes left. After the end of the hold the button asks for a new time.
+- The card also asks for name and phone if they are missing, and shows the sentence about SMS. After the booking it shows the number of the order and what happens next.
+- If a person was called, the chat says whether the office is open, and asks for a phone or email. It can be skipped.
+- Reloading the page continues the same conversation, also on another page of the same website.
+- A message that could not be sent stays in the field with "Try again". After a lost connection, missed messages are loaded.
+- Above the limit of messages, the chat says when the next one can be sent.
+- A new message shows a number on the closed button. There is no sound.
+
+**Decided**
+- The widget runs in an iframe from our address. Only the button is on the company's page.
+- The script is at most 30 KB compressed and loads after the page. The page in the iframe loads with the first click, not before.
+- The token of the visitor is in the storage of the iframe. If the browser refuses storage, the conversation lasts until the page is left.
+- The stream is read with `fetch`, because `EventSource` cannot send the token.
+- On a phone the open chat fills the screen. The back button closes it.
+- Text of messages is shown as text. Only links with `https` can be clicked. They open in a new window.
+- If the chat cannot start, the button does not appear, and the page of the company has no error.
+
+**Not here:** Own colors beyond one main color, files from visitors, sound, phone calls.
+
+**Done when**
+1. It works on a plain HTML page, on a phone, and with a screen reader. New messages are read aloud.
+2. It works on a WordPress page and on a page with a strict content security policy that allows only our address.
+3. The score of a test page in Lighthouse changes by at most 2 points when the script is added.
+4. A conversation is continued after a reload in Chrome, Firefox and Safari.
+
+## PILOT-F2 Inbox
+
+As an owner, I read conversations and take over when needed.
+
+**Status:** Not started · **Needs:** MVP-I5
+
+**Read first:** [conversation workflow](../../state-machines.md#conversation), [PILOT-B1](backend.md#pilot-b1-conversations); wireframe [inbox](../../wireframes/inbox.svg)
+
+**Build:** `/inbox`, `/inbox/[id]`; components SplitView, Tabs, MessageList, Composer, DescriptionList
+Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `messageSend`, `messageAddInternal`, `conversationReturnToAi`, `conversationResolve`, `conversationSpam`, `conversationLinkCustomer`, `conversationUpdated`, `messageAdded`, `customers`, `aiRuns`
+
+**Behaviour**
+- The views are Waiting, Mine, With AI and All. "Waiting" opens first, with the longest waiting on top, loaded with `sort: OLDEST_FIRST`. The menu shows the number of waiting conversations.
+- Opening one shows messages, the customer and the AI's summary. The customer part shows the next visit, the balance, leads, orders, and other conversations of the same customer.
+- Messages of AI have a badge. It opens the sources and the steps of the answer.
+- Writing into a conversation that AI handles first asks to take over. The text stays in the field.
+- It can be returned to AI or marked as resolved. Returning is disabled with the reason if AI is off or the customer writes by SMS or email.
+- New messages appear live. If the person has scrolled up, a button shows the number of new ones.
+- A visitor without a customer can be linked to one, or a new customer is filled in with the name, phone and email of the visitor.
+- "New order" and "New lead" open the form with the customer and the summary.
+- Each message shows its way, such as chat or SMS, and whether it was sent, delivered or failed, with the reason.
+- Spam asks first, and says that later messages of this sender are refused.
+
+**Decided**
+- Taking over stops the AI at once. An answer it was writing is dropped, also in the window of the visitor.
+- An internal note looks different from a message and cannot be sent by mistake. It has its own field with another color, and Enter only adds a line there.
+- If a colleague has the conversation, the field is closed and shows who it is, with the button "Take over from Ben".
+- The text in the field is kept on this device for each conversation until it is sent.
+- Enter sends a message, and Shift with Enter adds a line. On a phone only the button sends.
+
+**Not here:** Suggested replies (v1.0), starting a conversation, rating, WhatsApp and Facebook (later).
+
+**Done when**
+1. Two people cannot answer the same conversation without noticing.
+2. A message of a visitor is in the open inbox within 2 seconds.
+3. An internal note cannot reach the customer through any key or button of the message field.
+4. All actions work with the keyboard alone.
+
+## PILOT-F3 AI settings and knowledge
+
+As an owner, I tell the AI how to talk and what it may use.
+
+**Status:** Not started · **Needs:** MVP-I5
+
+**Read first:** [PILOT-B2](backend.md#pilot-b2-knowledge), [PILOT-B3](backend.md#pilot-b3-ai-assistant); wireframes [assistant](../../wireframes/agent-settings.svg), [knowledge](../../wireframes/knowledge.svg)
+
+**Build:** `/settings/assistant`, `/settings/knowledge`; components ScheduleField, KpiCard, FileUpload, MessageList
+Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`, `conversations`, `channels`, `widgetSave`, `knowledgeUpload`, `knowledgeDocuments`, `knowledgeWithdraw`, `knowledgeRetry`, `knowledgeSearch`, `uploadCreate`, `catalogItems`, `catalogItemSave`
+
+**Behaviour**
+- Settings: name, tone, hours, instructions, on or off, allowed websites, greeting, main color, and the code for the website.
+- The hours are "Always", "When we are open", "When we are closed", or own times.
+- Before AI is switched on for the first time, a list shows what is missing: services with prices, for each service whether work is at the customer or at the location, opening hours, and one document or instruction. It can be switched on without them, after a warning.
+- The code for the website has a button to copy it, and a check that tells if the widget was seen on the website in the last 24 hours.
+- Documents are uploaded for customers or for staff only. The choice comes before the upload.
+- The page shows whether a document is being read, ready or failed, and why. Each error of PILOT-B2 has a text that says how to fix the file.
+- "Try a question" shows the passages that are found, as a customer or as staff.
+- The audience of a document cannot be changed. A wrong one is withdrawn and uploaded again.
+- A test chat tries the settings without creating real bookings. It uses what is in the form, also before saving.
+- The page shows the number of conversations of the last 7 days, and how many AI solved alone, from `aiResults`.
+
+**Decided**
+- The test chat uses the saved prices and free times but books nothing. Its card says "Test" in place of the button.
+- One AI assistant per company.
+- Turning AI off does not ask. Running conversations go to people, and the page says how many there are.
+- Instructions have at most 2,000 characters.
+
+**Not here:** Several assistants, own tools of companies (later), cost and model.
+
+**Done when**
+1. An owner can turn AI off in one click from this page.
+2. An owner without help uploads a price list, sees in the test chat that prices come from the services, and puts the code on a website. Tested by hand with three people.
+
+## PILOT-F4 Quotes
+
+As an owner, I send a price offer and see the answer.
+
+**Status:** Not started · **Needs:** MVP-I5
+
+**Read first:** [PILOT-B4](backend.md#pilot-b4-quotes), [quote workflow](../../state-machines.md#quote); wireframes [quotes](../../wireframes/quotes.svg), [quote](../../wireframes/quote-editor.svg), [customer view](../../wireframes/quote-public.svg), [brand](../../wireframes/branding.svg)
+
+**Build:** `/quotes`, `/quotes/[id]`, `/settings/brand`; portal `/q/[token]` and `src/app/portal`; components PortalShell, DocumentPreview. A mock of the portal schema
+Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `pricing`, `branding`, `brandingSave`, `uploadCreate`, `history`; portal `company`, `quoteByToken`, `quoteAccept`, `quoteDecline`
+
+**Behaviour**
+- The list has the views Open, To approve, Accepted, Ended and All. It shows the days left.
+- Lines with live totals. Drafts save themselves, 1 second after a change, and show the time of the last save.
+- After sending, a quote is read-only. A change creates a new revision. The page shows all revisions, and what the customer sees at each link.
+- A discount above the limit goes to approval, and the page says to whom. The author sees the comment after a rejection.
+- Before sending, the page shows the final document, the address, and the last day.
+- The page shows when the quote was sent, first opened, and answered.
+- A quote starts from a lead or a customer. A lead with a sent quote is in the stage "Quoted".
+- An accepted quote leads to its order, with "Plan visit" as the main button.
+- "Accepted by phone" records the answer with a note.
+- The customer opens it from a link without signing in, and accepts or declines. Declining can have a reason.
+- After accepting, the customer sees what happens next, and can download the document.
+- An expired, replaced, withdrawn or declined quote says so. A replaced one links to the new one. The others show the phone number of the company.
+
+**Decided**
+- Quotes use the same line editor as orders.
+- The customer signs by typing their name. There is no drawn signature. The text above the button says what the name means.
+- The link can be copied for a message of one's own.
+- The portal uses the name, logo and color of the company. Text on the color becomes dark if the contrast with white is too low.
+
+**Not here:** Templates for quotes, optional lines.
+
+**Done when**
+1. A quote goes from draft to accepted on a phone, and every end (declined, expired, replaced, withdrawn) explains itself to the customer.
+2. Two windows with the same draft do not overwrite each other without a question.
+3. The page for the customer works without JavaScript for reading and accepting.
+
+## PILOT-F5 Online payments
+
+As an owner, I let customers pay by card and correct mistakes.
+
+**Status:** Not started · **Needs:** F4
+
+**Read first:** [PILOT-B5](backend.md#pilot-b5-card-payments), [payment workflow](../../state-machines.md#payment); wireframes [Stripe](../../wireframes/stripe-connect.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg), [invoice for the customer](../../wireframes/invoice-public.svg), [payments](../../wireframes/payments.svg)
+
+**Build:** `/settings/payments`, more on `/invoices/[id]`, `/orders/[id]` and `/payments`; portal `/i/[token]`
+Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`, `invoiceSave`, `invoiceIssue`, `invoiceVoid`; portal `invoiceByToken`, `checkoutStart`
+
+**Behaviour**
+- Connecting Stripe shows what is still missing, in the order in which Stripe asks for it, with a button that continues there.
+- Every open invoice has a payment link. It is in the email, and can be copied and shown as a QR code for a customer who stands next to the specialist.
+- The customer sees the invoice, the balance and one button. After paying, the page says that the payment is being confirmed, and changes by itself when it is. After 30 seconds it says that a receipt will follow by email, and that the customer does not need to pay again.
+- Refunds ask for amount and reason. Credit notes and deposits are made from the invoice. A deposit can also be asked for from the order, as an amount or a percentage of the total.
+- If the customer has credit, an open invoice offers to use it.
+- An order with an open deposit says that it can be confirmed after the payment, and links to the invoice.
+- A disputed payment is shown with what to do: the reason, the last day for an answer, and a link to Stripe.
+- "Will not be paid" ends an invoice, with a reason. It is in the menu and asks first.
+- The list of payments has the tabs Payments, Refunds and Disputes.
+
+**Decided**
+- Card data is entered only on Stripe's page.
+- A refund always asks whether the invoice gets smaller. The question is "Does the customer still owe this amount?", with both results shown in numbers.
+- The payment link is hidden, not disabled, while Stripe is not connected.
+
+**Not here:** Card reader on the phone, cash report (later), a part payment by card.
+
+**Done when**
+1. Each state of a card payment has its own understandable text, on the staff page and for the customer.
+2. Going back from Stripe's page without paying leads to the same invoice, which can be paid again.
+3. A person from finance makes a refund with and one without a credit note, and can say before the last click what the customer owes afterwards. Tested by hand.
+
+## PILOT-F6 Customer portal
+
+As a customer, I handle everything about my visits myself.
+
+**Status:** Not started · **Needs:** F1 for the chat, F4, F5
+
+**Read first:** [PILOT-B7](backend.md#pilot-b7-customer-access), [portal schema](../../api/graphql/portal.graphql); wireframes [sign in](../../wireframes/customer-sign-in.svg), [code](../../wireframes/portal-code.svg), [home](../../wireframes/portal-home.svg), [booking](../../wireframes/portal-booking.svg), [visit](../../wireframes/portal-visit.svg), [link from the email](../../wireframes/portal-sign-in-link.svg), [orders](../../wireframes/portal-orders.svg), [chat](../../wireframes/portal-chat.svg), [profile](../../wireframes/portal-profile.svg)
+
+**Build:** portal `/sign-in`, `/sign-in/[token]`, `/`, `/book`, `/orders`, `/orders/[id]`, `/v/[token]`, `/chat`, `/profile`; components Steps, CodeField, AddressField
+Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`
+
+**Behaviour**
+- It carries the company's name, logo and color.
+- Sign-in by a link or a code in an email. No password needed. The page with the field for the code stays open and accepts the code pasted as a whole. The link opens `/sign-in/[token]` with one button, "Sign in".
+- Book, see visits, reschedule, cancel, accept a quote, pay, chat.
+- The first page shows the next visit, then what needs an answer: quotes and invoices. Then "Book a service" and the latest orders.
+- Booking has the steps service, time, details and confirmation. It starts without sign-in. The code is asked for in the last step, on the same page.
+- The choice stays when the page is loaded again or left for the email. If the time is gone, the nearest free times are shown, and everything else stays.
+- For an address outside the served area, the page says so before the choice of a time, and shows the phone number.
+- Before cancelling, it says whether there is a fee, and how much. If the company decides, it says that the visit stays until the company answers.
+- Late moving shows why it is not possible, with the phone number.
+- Moving a visit loads its free times with `slots` and the token of the link, or with the id of the visit after a sign-in.
+- A link from a message opens the visit at once, without sign-in.
+- The profile has name, phone, language and addresses.
+
+**Decided**
+- The portal is at `{slug}.<platform>` and shares no session with the staff pages.
+- It uses only the portal schema.
+- The start page without sign-in shows the company, "Book a service" and "Sign in".
+- If the company has no service with a price, the booking is not offered, and the chat or the phone number is shown instead.
+- Pages are not listed by search engines.
+
+**Not here:** Own domain of the company, mobile app (later), photos, passwords.
+
+**Done when**
+1. A new customer books on a phone in under two minutes, the code included. Tested by hand with five people.
+2. Viewing a visit, a quote and an invoice works without JavaScript.
+3. The main content of each page appears within 2.5 seconds on a mid-range phone with a 4G connection.
+
+## PILOT-F7 Dashboard, import and messages
+
+As an owner, I start with my existing customers and see how the month goes.
+
+**Status:** Not started · **Needs:** MVP-I5
+
+**Read first:** [PILOT-B8](backend.md#pilot-b8-sms-and-email), [PILOT-B9](backend.md#pilot-b9-import-and-clean-records); wireframes [dashboard](../../wireframes/owner-dashboard.svg), [import](../../wireframes/customer-import.svg), [merge](../../wireframes/customer-merge.svg), [channels](../../wireframes/channels.svg)
+
+**Build:** `/`, `/customers/import`, `/settings/channels`, more on `/customers/[id]`; the query `ownerDashboard` in `src/modules/reports`; components KpiCard, Steps
+Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `channels`, `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `customerMessages`, `settings`, `tenantSettingSet`, `invoiceRemind`
+
+**Behaviour**
+
+*Dashboard*
+- The dashboard shows revenue, active orders, new leads and unpaid invoices. Each number opens its list, with the same period and location. New leads are always those of all locations, and the number says so when a location is chosen.
+
+| Number | Meaning |
+|---|---|
+| Revenue | Payments received in the period, less what was refunded of them. The change compares it with the period of the same length before |
+| Active orders | Orders that are confirmed, in progress or on hold, now |
+| New leads | Leads created in the period |
+| Unpaid | Balance of all open invoices, now. The overdue part is shown below |
+
+- "Needs attention" lists conversations that wait, accepted quotes without a visit, orders on hold for more than 3 days, visits that no longer fit, overdue invoices and disputes, at most 10. Each entry says its reason and since when.
+- A person sees only the numbers whose list they may open. The dashboard replaces the start page after the setup is closed. It also keeps today's visits.
+
+*Import*
+- Import: choose a file, match columns, preview, run, see refused rows.
+- Columns with known names are matched by themselves, in English and Spanish. The preview shows 20 rows as they will be saved, with the errors marked.
+- The page shows the progress and can be left. At the end it shows imported, known and refused rows, with the report to download. A corrected report can be uploaded again as it is.
+
+*Customers*
+- "Merge" shows both customers side by side, with what moves and which values stay. It says that this cannot be undone.
+- The customer page shows for SMS and email whether messages are allowed, since when, and how the customer agreed. An address that came back is marked.
+- The pages of a customer, order and invoice show the messages that were sent, and "not reached" with the reason.
+
+*Messages*
+- Settings for reminders and for the company's phone number and mailbox.
+- The number shows where the registration with the carriers stands and what is missing. Until then the page says that messages go by email.
+- Reminders can be switched off, separately for visits and invoices. The page shows each message with example data in both languages.
+
+**Decided**
+- Numbers on the dashboard come from the same queries as the lists they open.
+- The import accepts CSV files of up to 10,000 rows.
+- The preview is made in the browser. The server checks each row again.
+- The times of the reminders are fixed in the pilot.
+
+**Not here:** Charts, reports with periods and export (v1.0), own texts for messages.
+
+**Done when**
+1. An owner imports 1,000 customers without help, with every refused row explained.
+2. For each number a test compares it with the sum or count of the list that it opens.
+3. A file from Excel and one from Google Sheets, with accents and commas in the cells, are read correctly.
+
+## PILOT-F8 Planning in the office
+
+As an owner, I tell the system who can do what and when, so that it offers only times we can keep.
+
+**Status:** Not started · **Needs:** MVP-I5
+
+**Read first:** [PILOT-B6](backend.md#pilot-b6-scheduling-in-real-life); wireframes [shifts](../../wireframes/shifts.svg), [hold](../../wireframes/order-hold.svg), [booking rules](../../wireframes/booking-rules.svg), [calendar](../../wireframes/calendar.svg)
+
+**Build:** `/team/shifts`, `/settings/booking`, more on `/calendar`, `/services/[id]`, `/team/employees`, `/settings/locations` and `/orders/[id]`; component Timeline
+Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employeeSkillsSet`, `catalogItemSave`, `serviceAreas`, `serviceAreaSave`, `settings`, `tenantSettingSet`, `orderHold`, `orderRelease`, `orderRework`, `orderCustomerCancel`, `slots`
+
+**Behaviour**
+- The shifts page shows one week, with a row per employee. A week without shifts says that the opening hours count.
+- A shift is added with two clicks, and can be copied to other days. "Copy last week" fills the week, skips days with time off, and lists what was skipped.
+- Skills are chosen at the employee and at the service, and can be created there.
+- A service says whether work is at the customer or at the location.
+- The postal codes of a location are pasted as a list. Wrong ones are marked.
+- The calendar marks free days, shifts and time to travel. It marks visits that no longer fit, with the reason.
+- A refused move names the reason: the missing skill, or the minutes to travel.
+- Choosing a time for a new order shows the employees who can do it, or the team that must come together, and the time to travel.
+- An order can be put on hold with a reason. The page first lists the visits that will be cancelled. A completed order offers "Open again".
+- The rule for late cancelling has three choices, each with an example sentence that the customer will read.
+- Cancelling an order in the office asks whether to charge the fee, if it is late and the rule has one.
+
+**Decided**
+- HR and the office see the shifts. Only those with `shift.manage` change them.
+- Copying a week calls `shiftSave` once for each shift. If one is refused, the others stay, and the page names the refused one.
+
+**Not here:** Templates, publishing and exchange of shifts, map (later).
+
+**Done when**
+1. A week for 10 employees is planned in 3 minutes. Tested by hand.
+2. Each reason in the calendar is shown at a visit that really has it.
+3. Every move with the mouse can also be made with the keyboard.
+
+## PILOT-F9 Tasks, notifications and search
+
+As a member of the team, I see what waits for me and find every record.
+
+**Status:** Not started · **Needs:** MVP-I5
+
+**Read first:** [PILOT-B10](backend.md#pilot-b10-tasks-notifications-and-search); wireframes [tasks](../../wireframes/tasks.svg), [notifications](../../wireframes/notification-settings.svg), [bell](../../wireframes/notification-list.svg), [search](../../wireframes/search.svg)
+
+**Build:** `/tasks`, `/me/notifications`, the bell and the search in the top bar; component ActivityFeed
+Operations: `notifications`, `notificationRead`, `notificationReceived`, `notificationPreferences`, `notificationPreferenceSet`, `tasks`, `taskSave`, `taskComplete`, `search`
+
+**Behaviour**
+- The bell shows the number of unread notifications. Opening one marks it as read and leads to its record.
+- A waiting conversation also shows a message on the page for members who answer customers. The title of the browser tab shows the number that waits.
+- Tasks have the views Mine, All and Done. Late ones are on top. Finishing can be undone for 5 seconds.
+- A lead, customer, order, quote and invoice show their open tasks, and can get a new one.
+- The search opens with `Ctrl K` or `⌘ K`. It shows records by kind, and pages by name. On a phone it fills the screen.
+- Each switch on the page of notifications saves at once.
+
+**Decided**
+- The search keeps the last 5 opened records on this device and deletes them at sign-out.
+- A sound can be switched on for waiting conversations. At the start it is off.
+
+**Not here:** Notifications of the operating system, calendar of tasks (later).
+
+**Done when**
+1. From any page, a customer is found by the last 4 digits of the phone number and opened with the keyboard alone.
+2. A notification for a record that the person may no longer see opens the page "not found", without naming the record.

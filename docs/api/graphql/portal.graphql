@@ -1,0 +1,582 @@
+scalar DateTime
+
+scalar Date
+
+scalar Decimal
+
+scalar BigInt
+
+scalar JSON
+
+scalar URL
+
+"Permission the caller needs. Own and location scopes are applied to the result."
+directive @auth(permission: String!) on FIELD_DEFINITION
+
+"Event sent to a workflow defined in state-machines.md."
+directive @transition(machine: String!, event: String!) on FIELD_DEFINITION
+
+interface Node {
+  id: ID!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+"Amount in minor units, such as cents."
+type Money {
+  amount: BigInt!
+  currency: String!
+}
+
+input MoneyInput {
+  amount: BigInt!
+  currency: String!
+}
+
+type UserError {
+  code: ErrorCode!
+  "Exact reason in stable form, such as time_taken. Pages take the text for it from the message files."
+  reason: String
+  message: String!
+  field: [String!]
+  "Values for the text of the reason, such as the minutes of travel_time. Null if the reason has none."
+  details: JSON
+}
+
+enum ErrorCode {
+  VALIDATION
+  INVALID_TRANSITION
+  GUARD_FAILED
+  CONFLICT
+  FORBIDDEN
+  NOT_FOUND
+  LIMIT_REACHED
+  RATE_LIMITED
+  APPROVAL_REQUIRED
+  READ_ONLY
+}
+
+type Query
+
+type Mutation
+
+type Subscription
+
+type Profile implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  displayName: String!
+  email: String!
+  phone: String
+  locale: String
+  addresses: [SavedAddress!]!
+}
+
+type SavedAddress {
+  id: ID!
+  label: String
+  address: Address!
+  accessNotes: String
+}
+
+input SavedAddressInput {
+  id: ID
+  label: String
+  address: AddressInput!
+  accessNotes: String
+}
+
+type Address {
+  line1: String!
+  line2: String
+  city: String!
+  region: String!
+  postalCode: String!
+  country: String!
+}
+
+input AddressInput {
+  line1: String!
+  line2: String
+  city: String!
+  region: String!
+  postalCode: String!
+  country: String!
+}
+
+type ProfilePayload {
+  profile: Profile
+  errors: [UserError!]!
+}
+
+extend type Query {
+  profile: Profile! @auth(permission: "customer")
+}
+
+extend type Mutation {
+  profileSave(displayName: String!, phone: String, locale: String): ProfilePayload! @auth(permission: "customer")
+  passwordSet(current: String, new: String!): ProfilePayload! @auth(permission: "customer")
+  addressSave(input: SavedAddressInput!): ProfilePayload! @auth(permission: "customer")
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  PENDING_APPROVAL
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  SUPERSEDED
+  WITHDRAWN
+}
+
+type Quote implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String!
+  status: QuoteStatus!
+  lines: [Line!]!
+  subtotal: Money!
+  tax: Money!
+  total: Money!
+  validUntil: Date!
+  message: String
+  pdfUrl: URL
+  acceptedName: String
+  acceptedAt: DateTime
+  "Token of the newer revision, once it is sent."
+  replacedByToken: String
+}
+
+type Line {
+  description: String!
+  quantity: Decimal!
+  unitPrice: Money!
+  total: Money!
+}
+
+type QuoteConnection {
+  nodes: [Quote!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type QuotePayload {
+  quote: Quote
+  errors: [UserError!]!
+}
+
+extend type Query {
+  quotes(first: Int = 50, after: String): QuoteConnection! @auth(permission: "customer")
+  "Opens a quote from the link in the customer's message, without signing in."
+  quoteByToken(token: String!): Quote @auth(permission: "public")
+}
+
+extend type Mutation {
+  quoteAccept(token: String, quoteId: ID, signedName: String!): QuotePayload! @auth(permission: "public") @transition(machine: "quote", event: "accepted")
+  quoteDecline(token: String, quoteId: ID, reason: String): QuotePayload! @auth(permission: "public") @transition(machine: "quote", event: "declined")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  VOID
+  PARTIALLY_PAID
+  PAID
+  UNCOLLECTIBLE
+}
+
+type Invoice implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String!
+  status: InvoiceStatus!
+  isOverdue: Boolean!
+  lines: [Line!]!
+  total: Money!
+  balance: Money!
+  dueAt: DateTime
+  pdfUrl: URL
+  "False while the company cannot receive cards."
+  canPay: Boolean!
+  "Latest card payment, also one that is not finished."
+  lastPayment: CardPayment
+}
+
+enum CardPaymentState {
+  PENDING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+type CardPayment {
+  state: CardPaymentState!
+  amount: Money!
+  createdAt: DateTime!
+  receiptUrl: URL
+}
+
+type Company {
+  displayName: String!
+  logoUrl: URL
+  primaryColor: String
+  phone: String
+  locale: String!
+  timeZone: String!
+}
+
+type InvoiceConnection {
+  nodes: [Invoice!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+extend type Query {
+  company: Company! @auth(permission: "public")
+  invoices(unpaidOnly: Boolean, first: Int = 50, after: String): InvoiceConnection! @auth(permission: "customer")
+  "Opens an invoice from a link, without signing in."
+  invoiceByToken(token: String!): Invoice @auth(permission: "public")
+}
+
+type Checkout {
+  url: URL!
+  expiresAt: DateTime!
+}
+
+type CheckoutPayload {
+  checkout: Checkout
+  errors: [UserError!]!
+}
+
+extend type Mutation {
+  "Needs a token, or a sign-in and an invoiceId. The amount is the balance."
+  checkoutStart(token: String, invoiceId: ID): CheckoutPayload! @auth(permission: "public")
+}
+
+type Service {
+  id: ID!
+  name: String!
+  description: String
+  durationMinutes: Int
+  "Null means: price on request. Such a service cannot be booked here."
+  priceFrom: Money
+  needsAddress: Boolean!
+}
+
+type Slot {
+  startsAt: DateTime!
+  endsAt: DateTime!
+}
+
+enum OrderStatus {
+  REQUESTED
+  CONFIRMED
+  CANCELLED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CLOSED
+}
+
+enum AppointmentStatus {
+  HELD
+  SCHEDULED
+  CANCELLED
+  EN_ROUTE
+  ARRIVED
+  IN_PROGRESS
+  NO_SHOW
+  COMPLETED
+  INCOMPLETE
+}
+
+type Order implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String!
+  status: OrderStatus!
+  lines: [Line!]!
+  total: Money!
+  balance: Money!
+  appointments: [Visit!]!
+  cancellation: Cancellation!
+}
+
+enum CancellationRule {
+  FREE
+  FEE
+  "The company decides. The order stays until then."
+  ASK
+  "Work has started, or the order has ended."
+  CLOSED
+}
+
+"What happens if the customer cancels now."
+type Cancellation {
+  rule: CancellationRule!
+  fee: Money
+  "Until then it is free."
+  freeUntil: DateTime
+  "Set after the customer asked, while the company decides."
+  requestedAt: DateTime
+}
+
+type Visit {
+  id: ID!
+  status: AppointmentStatus!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  serviceNames: [String!]!
+  orderNumber: String
+  canReschedule: Boolean!
+  cancellation: Cancellation!
+  "First name only."
+  specialistName: String
+  specialistPhotoUrl: URL
+}
+
+input BookingInput {
+  serviceIds: [ID!]!
+  startsAt: DateTime!
+  addressId: ID
+  notes: String
+  fileIds: [ID!]
+}
+
+type UploadTicket {
+  fileId: ID!
+  uploadUrl: URL!
+  headers: JSON!
+  expiresAt: DateTime!
+}
+
+type OrderConnection {
+  nodes: [Order!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type OrderPayload {
+  order: Order
+  errors: [UserError!]!
+}
+
+type VisitPayload {
+  visit: Visit
+  errors: [UserError!]!
+}
+
+type UploadTicketPayload {
+  uploadTicket: UploadTicket
+  errors: [UserError!]!
+}
+
+extend type Query {
+  services(search: String): [Service!]! @auth(permission: "public")
+  "Free times for a booking, or for moving a visit. A booking needs serviceIds, and postalCode or addressId for a service at the customer. A visit needs the token of its link, or a sign-in and visitId. Then services, place, length and location are those of the visit, and its own time counts as free. outside_area is a top-level VALIDATION error."
+  slots(serviceIds: [ID!], addressId: ID, postalCode: String, visitToken: String, visitId: ID, from: Date!, to: Date!): [Slot!]! @auth(permission: "public")
+  "Opens a visit from a link, without signing in."
+  visitByToken(token: String!): Visit @auth(permission: "public")
+  orders(first: Int = 50, after: String): OrderConnection! @auth(permission: "customer")
+  order(id: ID!): Order @auth(permission: "customer")
+}
+
+extend type Mutation {
+  bookingCreate(input: BookingInput!): OrderPayload! @auth(permission: "customer")
+  "Needs the token of a visit, or a sign-in and an id. With a token the order in the answer is null."
+  orderCancel(token: String, id: ID, reason: String, version: Int): OrderPayload! @auth(permission: "public") @transition(machine: "sales_order", event: "customer_cancelled")
+  "Needs the token of a visit, or a sign-in and an id."
+  visitReschedule(token: String, id: ID, startsAt: DateTime!, version: Int): VisitPayload! @auth(permission: "public") @transition(machine: "appointment", event: "rescheduled")
+  uploadCreate(name: String!, mimeType: String!, size: BigInt!): UploadTicketPayload! @auth(permission: "customer")
+}
+
+type ChatMessage implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  fromCustomer: Boolean!
+  authorName: String!
+  isAi: Boolean!
+  body: String!
+  isWriting: Boolean!
+  "Card with a time to confirm, or with the finished booking."
+  proposal: BookingProposal
+}
+
+enum ProposalState {
+  OPEN
+  BOOKED
+  EXPIRED
+}
+
+enum ProposalAction {
+  BOOK
+  MOVE
+  CANCEL
+}
+
+type BookingProposal {
+  id: ID!
+  "MOVE and CANCEL are used from v1.0 on."
+  action: ProposalAction!
+  state: ProposalState!
+  serviceNames: [String!]!
+  startsAt: DateTime!
+  "Time of the visit before a move."
+  previousStartsAt: DateTime
+  "Set for CANCEL."
+  cancellation: Cancellation
+  address: Address
+  price: Money!
+  holdExpiresAt: DateTime
+  orderNumber: String
+  "Fields that are still needed, such as phone."
+  missing: [String!]!
+}
+
+type ChatMessageConnection {
+  nodes: [ChatMessage!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ChatMessagePayload {
+  chatMessage: ChatMessage
+  errors: [UserError!]!
+}
+
+extend type Query {
+  chat(first: Int = 50, after: String): ChatMessageConnection! @auth(permission: "customer")
+}
+
+extend type Mutation {
+  chatSend(body: String!): ChatMessagePayload! @auth(permission: "customer")
+  chatProposalConfirm(id: ID!): ChatMessagePayload! @auth(permission: "customer")
+  chatPersonRequest: ChatMessagePayload! @auth(permission: "customer")
+}
+
+extend type Subscription {
+  chatMessageAdded: ChatMessage! @auth(permission: "customer")
+}
+
+type Verification {
+  verified: Boolean!
+}
+
+type VerificationPayload {
+  verification: Verification
+  errors: [UserError!]!
+}
+
+extend type Mutation {
+  verificationSend(contact: String!): VerificationPayload! @auth(permission: "public")
+  verificationConfirm(contact: String!, code: String!): VerificationPayload! @auth(permission: "public")
+}
+
+enum DevicePlatform {
+  IOS
+  ANDROID
+}
+
+type Device {
+  id: ID!
+  platform: DevicePlatform!
+  appVersion: String!
+}
+
+type DevicePayload {
+  device: Device
+  errors: [UserError!]!
+}
+
+extend type Mutation {
+  deviceRegister(platform: DevicePlatform!, pushToken: String!, appVersion: String!): DevicePayload! @auth(permission: "customer")
+}
+
+type SpecialistPosition {
+  latitude: Float!
+  longitude: Float!
+  eta: DateTime!
+  recordedAt: DateTime!
+}
+
+extend type Query {
+  specialistPosition(visitId: ID!): SpecialistPosition @auth(permission: "customer")
+}
+
+extend type Subscription {
+  specialistMoved(visitId: ID!): SpecialistPosition! @auth(permission: "customer")
+}
+
+type Delivery implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  status: AppointmentStatus!
+  windowStart: DateTime!
+  windowEnd: DateTime!
+  trackingRef: String
+}
+
+extend type Query {
+  deliveries(orderId: ID!): [Delivery!]! @auth(permission: "customer")
+}
+
+extend type Query {
+  reservationSlots(kind: String!, partySize: Int!, date: Date!): [Slot!]! @auth(permission: "public")
+}
+
+extend type Mutation {
+  reservationCreate(kind: String!, partySize: Int!, startsAt: DateTime!, note: String): VisitPayload! @auth(permission: "customer")
+}
+
+type MarketingPreference {
+  channel: String!
+  allowed: Boolean!
+}
+
+type MarketingPreferencePayload {
+  marketingPreference: MarketingPreference
+  errors: [UserError!]!
+}
+
+extend type Query {
+  marketingPreferences: [MarketingPreference!]! @auth(permission: "customer")
+}
+
+extend type Mutation {
+  marketingPreferenceSet(channel: String!, allowed: Boolean!): MarketingPreferencePayload! @auth(permission: "customer")
+}
+
+type SurveyForm {
+  name: String!
+  questions: JSON!
+  answered: Boolean!
+}
+
+type SurveyFormPayload {
+  surveyForm: SurveyForm
+  errors: [UserError!]!
+}
+
+extend type Query {
+  surveyByToken(token: String!): SurveyForm @auth(permission: "public")
+}
+
+extend type Mutation {
+  surveyAnswer(token: String!, score: Int!, answers: JSON, comment: String): SurveyFormPayload! @auth(permission: "public")
+}

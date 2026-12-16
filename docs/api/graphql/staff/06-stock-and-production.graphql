@@ -1,0 +1,671 @@
+enum StockReason {
+  RECEIPT
+  SALE
+  CONSUMPTION
+  OUTPUT
+  TRANSFER
+  DEFECT
+  RETURN
+  ADJUSTMENT
+}
+
+type Warehouse implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  kind: String!
+  location: Location
+}
+
+type StockLevel {
+  warehouse: Warehouse!
+  item: CatalogItem!
+  onHand: Decimal!
+  reserved: Decimal!
+  available: Decimal!
+  reorderPoint: Decimal
+  reorderQuantity: Decimal
+  unitCost: Money
+}
+
+type StockMovement implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  warehouse: Warehouse!
+  item: CatalogItem!
+  quantity: Decimal!
+  reason: StockReason!
+  source: Subject
+  actor: Actor!
+}
+
+input StockMovementInput {
+  warehouseId: ID!
+  itemId: ID!
+  quantity: Decimal!
+  reason: StockReason!
+  toWarehouseId: ID
+  note: String
+}
+
+type StockCount implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  warehouse: Warehouse!
+  startedAt: DateTime!
+  postedAt: DateTime
+  lines: [StockCountLine!]!
+}
+
+type StockCountLine {
+  item: CatalogItem!
+  expected: Decimal!
+  counted: Decimal
+}
+
+input StockCountLineInput {
+  itemId: ID!
+  counted: Decimal!
+}
+
+type StockLevelConnection {
+  nodes: [StockLevel!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type StockMovementConnection {
+  nodes: [StockMovement!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type WarehousePayload {
+  warehouse: Warehouse
+  errors: [UserError!]!
+}
+
+type StockMovementPayload {
+  stockMovement: StockMovement
+  errors: [UserError!]!
+}
+
+type StockLevelPayload {
+  stockLevel: StockLevel
+  errors: [UserError!]!
+}
+
+type StockCountPayload {
+  stockCount: StockCount
+  errors: [UserError!]!
+}
+
+extend type Query {
+  warehouses: [Warehouse!]! @auth(permission: "stock.read")
+  stockLevels(warehouseId: ID, search: String, lowOnly: Boolean, first: Int = 50, after: String): StockLevelConnection! @auth(permission: "stock.read")
+  stockMovements(itemId: ID, warehouseId: ID, period: DateTimeRange, first: Int = 50, after: String): StockMovementConnection! @auth(permission: "stock.read")
+  itemByBarcode(code: String!): CatalogItem @auth(permission: "stock.read")
+}
+
+extend type Mutation {
+  warehouseSave(id: ID, name: String!, kind: String!, locationId: ID, version: Int): WarehousePayload! @auth(permission: "stock.manage")
+  stockMove(input: StockMovementInput!): StockMovementPayload! @auth(permission: "stock.move")
+  reorderRuleSet(warehouseId: ID!, itemId: ID!, point: Decimal!, quantity: Decimal!): StockLevelPayload! @auth(permission: "stock.manage")
+  stockCountStart(warehouseId: ID!): StockCountPayload! @auth(permission: "stock.manage")
+  stockCountRecord(id: ID!, lines: [StockCountLineInput!]!, version: Int): StockCountPayload! @auth(permission: "stock.move")
+  stockCountPost(id: ID!, version: Int): StockCountPayload! @auth(permission: "stock.manage")
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  SENT
+  PENDING_APPROVAL
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CLOSED_SHORT
+  CANCELLED
+}
+
+type Supplier implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  email: String
+  paymentTerms: String
+  items: [SupplierItem!]!
+}
+
+type SupplierItem {
+  item: CatalogItem!
+  sku: String
+  unitCost: Money!
+  leadTimeDays: Int!
+}
+
+input SupplierItemInput {
+  itemId: ID!
+  sku: String
+  unitCost: MoneyInput!
+  leadTimeDays: Int!
+}
+
+input SupplierInput {
+  name: String!
+  email: String
+  paymentTerms: String
+  items: [SupplierItemInput!]
+}
+
+type PurchaseOrder implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String!
+  status: PurchaseOrderStatus!
+  supplier: Supplier!
+  warehouse: Warehouse!
+  lines: [PurchaseOrderLine!]!
+  total: Money!
+  expectedOn: Date
+  createdBy: Actor!
+}
+
+type PurchaseOrderLine {
+  id: ID!
+  item: CatalogItem!
+  quantity: Decimal!
+  received: Decimal!
+  unitCost: Money!
+}
+
+input PurchaseOrderLineInput {
+  itemId: ID!
+  quantity: Decimal!
+  unitCost: MoneyInput
+}
+
+input PurchaseOrderInput {
+  supplierId: ID!
+  warehouseId: ID!
+  expectedOn: Date
+  lines: [PurchaseOrderLineInput!]!
+}
+
+input ReceiptLineInput {
+  lineId: ID!
+  accepted: Decimal!
+  rejected: Decimal
+}
+
+type SupplierConnection {
+  nodes: [Supplier!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type PurchaseOrderConnection {
+  nodes: [PurchaseOrder!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type SupplierPayload {
+  supplier: Supplier
+  errors: [UserError!]!
+}
+
+type PurchaseOrderPayload {
+  purchaseOrder: PurchaseOrder
+  errors: [UserError!]!
+}
+
+extend type Query {
+  suppliers(search: String, first: Int = 50, after: String): SupplierConnection! @auth(permission: "purchase.read")
+  purchaseOrders(status: [PurchaseOrderStatus!], supplierId: ID, first: Int = 50, after: String): PurchaseOrderConnection! @auth(permission: "purchase.read")
+  purchaseOrder(id: ID!): PurchaseOrder @auth(permission: "purchase.read")
+}
+
+extend type Mutation {
+  supplierSave(id: ID, input: SupplierInput!, version: Int): SupplierPayload! @auth(permission: "purchase.manage")
+  purchaseOrderSave(id: ID, input: PurchaseOrderInput!, version: Int): PurchaseOrderPayload! @auth(permission: "purchase.manage")
+  purchaseOrderSubmit(id: ID!, version: Int): PurchaseOrderPayload! @auth(permission: "purchase.manage") @transition(machine: "purchase_order", event: "submitted")
+  purchaseOrderApprove(id: ID!, version: Int): PurchaseOrderPayload! @auth(permission: "purchase.approve") @transition(machine: "purchase_order", event: "approved")
+  purchaseOrderReject(id: ID!, comment: String!, version: Int): PurchaseOrderPayload! @auth(permission: "purchase.approve") @transition(machine: "purchase_order", event: "rejected")
+  purchaseOrderConfirm(id: ID!, expectedOn: Date!, version: Int): PurchaseOrderPayload! @auth(permission: "purchase.manage") @transition(machine: "purchase_order", event: "supplier_confirmed")
+  purchaseOrderReceive(id: ID!, lines: [ReceiptLineInput!]!, version: Int): PurchaseOrderPayload! @auth(permission: "stock.move") @transition(machine: "purchase_order", event: "goods_received")
+  purchaseOrderCloseShort(id: ID!, reason: String!, version: Int): PurchaseOrderPayload! @auth(permission: "purchase.manage") @transition(machine: "purchase_order", event: "closed_short")
+  purchaseOrderCancel(id: ID!, reason: String!, version: Int): PurchaseOrderPayload! @auth(permission: "purchase.manage") @transition(machine: "purchase_order", event: "cancelled")
+}
+
+type Resource implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  kind: String!
+  name: String!
+  location: Location!
+  capacity: Int!
+  active: Boolean!
+}
+
+type ResourcePayload {
+  resource: Resource
+  errors: [UserError!]!
+}
+
+enum ProductionOrderStatus {
+  PLANNED
+  RELEASED
+  IN_PROGRESS
+  PAUSED
+  QUALITY_CHECK
+  COMPLETED
+  CANCELLED
+}
+
+type BillOfMaterials implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  item: CatalogItem!
+  versionNumber: Int!
+  outputQuantity: Decimal!
+  materials: [BomLine!]!
+  steps: [RoutingStep!]!
+}
+
+type BomLine {
+  material: CatalogItem!
+  quantity: Decimal!
+  wastePercent: Decimal!
+}
+
+type RoutingStep {
+  id: ID!
+  position: Int!
+  name: String!
+  skill: Skill
+  resourceKind: String
+  standardMinutes: Int!
+}
+
+input BomLineInput {
+  materialId: ID!
+  quantity: Decimal!
+  wastePercent: Decimal
+}
+
+input RoutingStepInput {
+  position: Int!
+  name: String!
+  skillId: ID
+  resourceKind: String
+  standardMinutes: Int!
+}
+
+type ProductionOrder implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String!
+  status: ProductionOrderStatus!
+  recipe: BillOfMaterials!
+  order: SalesOrder
+  quantity: Decimal!
+  goodQuantity: Decimal!
+  scrapQuantity: Decimal!
+  dueAt: DateTime!
+  steps: [ProductionStep!]!
+  unitCost: Money
+}
+
+type ProductionStep {
+  id: ID!
+  name: String!
+  employee: Employee
+  startedAt: DateTime
+  finishedAt: DateTime
+  deviationReason: String
+}
+
+type BillOfMaterialsConnection {
+  nodes: [BillOfMaterials!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ProductionOrderConnection {
+  nodes: [ProductionOrder!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type BillOfMaterialsPayload {
+  billOfMaterials: BillOfMaterials
+  errors: [UserError!]!
+}
+
+type ProductionOrderPayload {
+  productionOrder: ProductionOrder
+  errors: [UserError!]!
+}
+
+extend type Query {
+  resources(locationId: ID, kind: String): [Resource!]! @auth(permission: "schedule.read")
+  recipes(itemId: ID, first: Int = 50, after: String): BillOfMaterialsConnection! @auth(permission: "production.read")
+  productionOrders(status: [ProductionOrderStatus!], period: DateTimeRange, first: Int = 50, after: String): ProductionOrderConnection! @auth(permission: "production.read")
+}
+
+extend type Mutation {
+  resourceSave(id: ID, locationId: ID!, kind: String!, name: String!, capacity: Int!, active: Boolean!, version: Int): ResourcePayload! @auth(permission: "tenant.manage")
+  recipeSave(itemId: ID!, outputQuantity: Decimal!, materials: [BomLineInput!]!, steps: [RoutingStepInput!]!): BillOfMaterialsPayload! @auth(permission: "production.manage")
+  productionPlan(itemId: ID!, quantity: Decimal!, dueAt: DateTime!, orderLineId: ID): ProductionOrderPayload! @auth(permission: "production.manage")
+  productionReschedule(id: ID!, dueAt: DateTime!, version: Int): ProductionOrderPayload! @auth(permission: "production.manage") @transition(machine: "production_order", event: "rescheduled")
+  productionRelease(id: ID!, version: Int): ProductionOrderPayload! @auth(permission: "production.manage") @transition(machine: "production_order", event: "released")
+  productionStart(id: ID!, version: Int): ProductionOrderPayload! @auth(permission: "production.perform") @transition(machine: "production_order", event: "started")
+  productionStepRecord(stepId: ID!, finished: Boolean!, deviationReason: String): ProductionOrderPayload! @auth(permission: "production.perform")
+  productionPause(id: ID!, reason: String!, version: Int): ProductionOrderPayload! @auth(permission: "production.perform") @transition(machine: "production_order", event: "paused")
+  productionResume(id: ID!, version: Int): ProductionOrderPayload! @auth(permission: "production.perform") @transition(machine: "production_order", event: "resumed")
+  productionCheckPass(id: ID!, goodQuantity: Decimal!, scrapQuantity: Decimal!, version: Int): ProductionOrderPayload! @auth(permission: "production.check") @transition(machine: "production_order", event: "check_passed")
+  productionCheckFail(id: ID!, repairable: Boolean!, reason: String!, version: Int): ProductionOrderPayload! @auth(permission: "production.check") @transition(machine: "production_order", event: "check_failed")
+  productionCancel(id: ID!, reason: String!, version: Int): ProductionOrderPayload! @auth(permission: "production.manage") @transition(machine: "production_order", event: "cancelled")
+}
+
+type Delivery implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  order: SalesOrder!
+  status: AppointmentStatus!
+  address: CustomerAddress!
+  windowStart: DateTime!
+  windowEnd: DateTime!
+  courier: Employee
+  carrier: String
+  trackingRef: String
+  lines: [DeliveryLine!]!
+  proof: File
+}
+
+extend type RouteStop {
+  delivery: Delivery
+}
+
+type DeliveryLine {
+  orderLine: OrderLine!
+  quantity: Decimal!
+}
+
+input DeliveryLineInput {
+  orderLineId: ID!
+  quantity: Decimal!
+}
+
+input DeliveryInput {
+  orderId: ID!
+  addressId: ID!
+  window: DateTimeRange!
+  courierId: ID
+  carrier: String
+  trackingRef: String
+  lines: [DeliveryLineInput!]!
+}
+
+type DeliveryZone implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  location: Location!
+  postalCodes: [String!]!
+  fee: Money!
+  minimumOrder: Money
+  windows: JSON!
+}
+
+type DeliveryZonePayload {
+  deliveryZone: DeliveryZone
+  errors: [UserError!]!
+}
+
+type DeliveryConnection {
+  nodes: [Delivery!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type DeliveryPayload {
+  delivery: Delivery
+  errors: [UserError!]!
+}
+
+extend type Query {
+  deliveryZones(locationId: ID): [DeliveryZone!]! @auth(permission: "delivery.read")
+  deliveries(period: DateTimeRange!, courierId: ID, status: [AppointmentStatus!], first: Int = 50, after: String): DeliveryConnection! @auth(permission: "delivery.read")
+}
+
+extend type Mutation {
+  deliveryZoneSave(id: ID, locationId: ID!, postalCodes: [String!]!, fee: MoneyInput!, minimumOrder: MoneyInput, windows: JSON!, version: Int): DeliveryZonePayload! @auth(permission: "delivery.manage")
+  deliveryPlan(input: DeliveryInput!): DeliveryPayload! @auth(permission: "delivery.manage")
+  deliveryConfirm(id: ID!, version: Int): DeliveryPayload! @auth(permission: "delivery.manage") @transition(machine: "delivery", event: "confirmed")
+  deliveryReassign(id: ID!, courierId: ID!, version: Int): DeliveryPayload! @auth(permission: "delivery.manage") @transition(machine: "delivery", event: "reassigned")
+  deliveryReschedule(id: ID!, window: DateTimeRange!, version: Int): DeliveryPayload! @auth(permission: "delivery.manage") @transition(machine: "delivery", event: "rescheduled")
+  deliveryDepart(id: ID!, version: Int): DeliveryPayload! @auth(permission: "work.perform") @transition(machine: "delivery", event: "departed")
+  deliveryArrive(id: ID!, version: Int): DeliveryPayload! @auth(permission: "work.perform") @transition(machine: "delivery", event: "arrived")
+  deliveryStart(id: ID!, version: Int): DeliveryPayload! @auth(permission: "work.perform") @transition(machine: "delivery", event: "started")
+  deliveryFinish(id: ID!, proofFileId: ID!, version: Int): DeliveryPayload! @auth(permission: "work.perform") @transition(machine: "delivery", event: "finished")
+  deliveryReturn(id: ID!, lines: [DeliveryLineInput!]!, reason: String!, version: Int): DeliveryPayload! @auth(permission: "work.perform") @transition(machine: "delivery", event: "return_needed")
+  deliveryCustomerAbsent(id: ID!, version: Int): DeliveryPayload! @auth(permission: "work.perform") @transition(machine: "delivery", event: "customer_absent")
+  deliveryCancel(id: ID!, reason: String!, version: Int): DeliveryPayload! @auth(permission: "delivery.manage") @transition(machine: "delivery", event: "cancelled")
+}
+
+type ResourceOccupancy {
+  resource: Resource!
+  appointments: [Appointment!]!
+}
+
+type ResourceSlot {
+  startsAt: DateTime!
+  endsAt: DateTime!
+  resources: [Resource!]!
+}
+
+input ReservationInput {
+  customerId: ID!
+  locationId: ID!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  partySize: Int!
+  resourceIds: [ID!]
+  note: String
+}
+
+extend type Query {
+  occupancy(locationId: ID!, period: DateTimeRange!): [ResourceOccupancy!]! @auth(permission: "schedule.read")
+  resourceSlots(locationId: ID!, kind: String!, partySize: Int!, period: DateTimeRange!): [ResourceSlot!]! @auth(permission: "schedule.read")
+}
+
+extend type Mutation {
+  reservationHold(input: ReservationInput!): AppointmentPayload! @auth(permission: "schedule.manage")
+}
+
+type Expense implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  supplier: Supplier
+  category: FinanceCategory!
+  order: SalesOrder
+  department: Department
+  amount: Money!
+  incurredOn: Date!
+  receipt: File
+  approvedBy: Membership
+}
+
+input ExpenseInput {
+  supplierId: ID
+  categoryId: ID!
+  orderId: ID
+  departmentId: ID
+  amount: MoneyInput!
+  incurredOn: Date!
+  receiptFileId: ID
+}
+
+type FinanceCategory implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  kind: String!
+  name: String!
+  externalCode: String
+}
+
+type Department implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  parent: Department
+}
+
+type Budget implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  period: String!
+  department: Department
+  lines: [BudgetLine!]!
+}
+
+type BudgetLine {
+  category: FinanceCategory!
+  planned: Money!
+  actual: Money!
+}
+
+input BudgetLineInput {
+  categoryId: ID!
+  planned: MoneyInput!
+}
+
+type BankTransaction implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  accountName: String!
+  bookedOn: Date!
+  description: String!
+  amount: Money!
+  match: Subject
+  suggestions: [Subject!]!
+}
+
+type CashFlow {
+  points: [CashFlowPoint!]!
+  shortfallOn: Date
+}
+
+type CashFlowPoint {
+  date: Date!
+  inflow: Money!
+  outflow: Money!
+  balance: Money!
+}
+
+type ExpenseConnection {
+  nodes: [Expense!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type BankTransactionConnection {
+  nodes: [BankTransaction!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ExpensePayload {
+  expense: Expense
+  errors: [UserError!]!
+}
+
+type FinanceCategoryPayload {
+  financeCategory: FinanceCategory
+  errors: [UserError!]!
+}
+
+type DepartmentPayload {
+  department: Department
+  errors: [UserError!]!
+}
+
+type BudgetPayload {
+  budget: Budget
+  errors: [UserError!]!
+}
+
+type BankTransactionPayload {
+  bankTransaction: BankTransaction
+  errors: [UserError!]!
+}
+
+extend type Query {
+  expenses(period: DateRange, categoryId: ID, first: Int = 50, after: String): ExpenseConnection! @auth(permission: "finance.read")
+  financeCategories: [FinanceCategory!]! @auth(permission: "finance.read")
+  departments: [Department!]! @auth(permission: "finance.read")
+  budgets(period: String!): [Budget!]! @auth(permission: "finance.read")
+  bankTransactions(unmatchedOnly: Boolean, first: Int = 50, after: String): BankTransactionConnection! @auth(permission: "finance.read")
+  cashFlow(days: Int!): CashFlow! @auth(permission: "finance.read")
+}
+
+extend type Mutation {
+  expenseSave(id: ID, input: ExpenseInput!, version: Int): ExpensePayload! @auth(permission: "finance.manage")
+  expenseApprove(id: ID!, version: Int): ExpensePayload! @auth(permission: "finance.approve")
+  financeCategorySave(id: ID, kind: String!, name: String!, externalCode: String, version: Int): FinanceCategoryPayload! @auth(permission: "finance.manage")
+  departmentSave(id: ID, name: String!, parentId: ID, version: Int): DepartmentPayload! @auth(permission: "tenant.manage")
+  budgetSave(id: ID, period: String!, departmentId: ID, lines: [BudgetLineInput!]!, version: Int): BudgetPayload! @auth(permission: "finance.manage")
+  bankMatch(transactionId: ID!, subject: SubjectInput!): BankTransactionPayload! @auth(permission: "finance.manage")
+}
+
+type IndustryTemplate {
+  key: String!
+  name: String!
+  modules: [String!]!
+}
+
+input QuickSaleInput {
+  locationId: ID!
+  customerId: ID
+  lines: [DocumentLineInput!]!
+  method: PaymentMethod!
+}
+
+extend type Query {
+  industryTemplates: [IndustryTemplate!]! @auth(permission: "tenant.read")
+}
+
+extend type Mutation {
+  industryTemplateApply(key: String!): TenantPayload! @auth(permission: "tenant.manage")
+  modulesSet(enabled: [String!]!): TenantPayload! @auth(permission: "tenant.manage")
+  quickSale(input: QuickSaleInput!): SalesOrderPayload! @auth(permission: "order.manage")
+}

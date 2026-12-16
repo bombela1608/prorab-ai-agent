@@ -1,0 +1,219 @@
+scalar DateTime
+
+scalar JSON
+
+scalar URL
+
+"Permission the caller needs. Own and location scopes are applied to the result."
+directive @auth(permission: String!) on FIELD_DEFINITION
+
+"Event sent to a workflow defined in state-machines.md."
+directive @transition(machine: String!, event: String!) on FIELD_DEFINITION
+
+interface Node {
+  id: ID!
+}
+
+type UserError {
+  code: ErrorCode!
+  "Exact reason in stable form, such as time_taken. Pages take the text for it from the message files."
+  reason: String
+  message: String!
+  field: [String!]
+  "Values for the text of the reason, such as the minutes of travel_time. Null if the reason has none."
+  details: JSON
+}
+
+enum ErrorCode {
+  VALIDATION
+  INVALID_TRANSITION
+  GUARD_FAILED
+  CONFLICT
+  FORBIDDEN
+  NOT_FOUND
+  LIMIT_REACHED
+  RATE_LIMITED
+  APPROVAL_REQUIRED
+  READ_ONLY
+}
+
+type Query
+
+type Mutation
+
+type Account implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  email: String!
+  fullName: String!
+  emailVerified: Boolean!
+  hasPassword: Boolean!
+  linkedProviders: [String!]!
+  memberships: [AccountMembership!]!
+  sessions: [Session!]!
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  REMOVED
+  SUSPENDED
+}
+
+type AccountMembership {
+  id: ID!
+  tenantSlug: String!
+  tenantName: String!
+  roleName: String!
+  status: MembershipStatus!
+}
+
+type Session {
+  id: ID!
+  device: String!
+  lastSeenAt: DateTime!
+  current: Boolean!
+}
+
+type Invitation {
+  tenantName: String!
+  roleName: String!
+  email: String!
+  expiresAt: DateTime!
+}
+
+type AccountMembershipPayload {
+  accountMembership: AccountMembership
+  errors: [UserError!]!
+}
+
+type AccountPayload {
+  account: Account
+  errors: [UserError!]!
+}
+
+extend type Query {
+  account: Account! @auth(permission: "account")
+  invitation(token: String!): Invitation @auth(permission: "public")
+}
+
+extend type Mutation {
+  invitationAccept(token: String!): AccountMembershipPayload! @auth(permission: "account") @transition(machine: "membership", event: "invitation_accepted")
+  accountSave(fullName: String!, phone: String): AccountPayload! @auth(permission: "account")
+  passwordChange(current: String, new: String!): AccountPayload! @auth(permission: "account")
+  emailChange(newEmail: String!): AccountPayload! @auth(permission: "account")
+  providerUnlink(provider: String!): AccountPayload! @auth(permission: "account")
+  sessionsEndOthers: AccountPayload! @auth(permission: "account")
+  sessionEnd(id: ID!, version: Int): AccountPayload! @auth(permission: "account")
+}
+
+type Workspace {
+  slug: String!
+  name: String!
+  url: URL!
+}
+
+input WorkspaceInput {
+  legalName: String!
+  slug: String!
+  industry: String!
+  country: String!
+  timeZone: String!
+  currency: String!
+  acceptedTermsVersion: String!
+  invitationCode: String
+}
+
+type WorkspacePayload {
+  workspace: Workspace
+  errors: [UserError!]!
+}
+
+extend type Query {
+  slugAvailable(slug: String!): Boolean! @auth(permission: "account")
+}
+
+extend type Mutation {
+  workspaceCreate(input: WorkspaceInput!): WorkspacePayload! @auth(permission: "account")
+}
+
+enum FactorKind {
+  TOTP
+  PASSKEY
+  RECOVERY_CODE
+}
+
+type Factor {
+  id: ID!
+  kind: FactorKind!
+  name: String
+  confirmedAt: DateTime
+  lastUsedAt: DateTime
+}
+
+type PasskeySetup {
+  challenge: JSON!
+  expiresAt: DateTime!
+}
+
+type RecoveryCodes {
+  codes: [String!]!
+}
+
+type MfaSetup {
+  secretUri: String!
+}
+
+type MfaSetupPayload {
+  mfaSetup: MfaSetup
+  errors: [UserError!]!
+}
+
+type RecoveryCodesPayload {
+  recoveryCodes: RecoveryCodes
+  errors: [UserError!]!
+}
+
+type PasskeySetupPayload {
+  passkeySetup: PasskeySetup
+  errors: [UserError!]!
+}
+
+extend type Account {
+  mfaEnabled: Boolean!
+  "True if the login is owner or admin in a company."
+  mfaRequired: Boolean!
+  factors: [Factor!]!
+  recoveryCodesLeft: Int!
+  "Documents that must be accepted before the pages open."
+  termsDue: [TermsDue!]!
+}
+
+enum LegalDocument {
+  TERMS
+  PRIVACY
+  DPA
+}
+
+type TermsDue {
+  document: LegalDocument!
+  documentVersion: String!
+  "What changed, in plain words."
+  summary: String!
+  url: URL!
+  "Set if an owner accepts it for this company."
+  tenantSlug: String
+}
+
+extend type Mutation {
+  mfaSetupStart: MfaSetupPayload! @auth(permission: "account")
+  mfaSetupConfirm(code: String!): RecoveryCodesPayload! @auth(permission: "account")
+  passkeyAddStart: PasskeySetupPayload! @auth(permission: "account")
+  passkeyAddFinish(name: String!, response: JSON!): AccountPayload! @auth(permission: "account")
+  factorRemove(id: ID!, version: Int): AccountPayload! @auth(permission: "account")
+  termsAccept(document: LegalDocument!, documentVersion: String!, tenantSlug: String): AccountPayload! @auth(permission: "account")
+  "Also makes the first codes after a first passkey."
+  recoveryCodesRenew: RecoveryCodesPayload! @auth(permission: "account")
+}

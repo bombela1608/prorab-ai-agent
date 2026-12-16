@@ -1,0 +1,388 @@
+# Components
+
+The component library in `src/ui`. Props are the important ones, not all. States are in addition to the ones every component has: default, hover, focus, disabled.
+
+Each component has a Storybook page with all states in light theme, in English and Spanish, and at 320 px and 1280 px.
+
+## Structure
+
+### AppShell
+
+Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer.
+
+- Props: `nav`, `tenant`, `member`
+- States: trial and read-only banner
+
+### PortalShell
+
+Customer frame with the company's name, logo and color. Bottom tabs on phones.
+
+- Props: `company`, `tabs`
+- States: signed out, signed in
+
+### AuthShell
+
+Centered card for sign-in and setup.
+
+- Props: `title`, `step`
+- States: —
+
+### OpsShell
+
+Operator frame, clearly different in color.
+
+- Props: `operator`
+- States: support session banner
+
+### PageHeader
+
+Title, status, main action, more actions.
+
+- Props: `title`, `status`, `actions`
+- States: at most one primary action
+
+### SplitView
+
+List on the left, details on the right. On phones one at a time.
+
+- Props: `list`, `detail`
+- States: nothing selected
+
+### Tabs
+
+Views of one record, kept in the URL.
+
+- Props: `items`, `value`
+- States: with counter
+
+### Drawer
+
+Side panel for quick create or edit.
+
+- Props: `title`, `onClose`
+- States: unsaved changes
+
+### Dialog
+
+Short question or form.
+
+- Props: `title`, `actions`
+- States: destructive
+
+### Steps
+
+Progress of a longer flow or a workflow.
+
+- Props: `steps`, `current`
+- States: done, current, next, failed
+
+## Data display
+
+### DataTable
+
+Table with sorting, filters, paging, row actions. Cards on phones.
+
+- Props: `columns`, `connection`, `onLoadMore`
+- States: loading, empty, no results, error, selected rows
+
+### Board
+
+Columns with cards that can be dragged or moved by menu.
+
+- Props: `columns`, `onMove`
+- States: drop allowed, drop refused with reason
+
+### Calendar
+
+Day, week and team view with drag, resize and keyboard moves.
+
+- Props: `view`, `resources`, `events`, `onMove`
+- States: held, conflict, saving, moved back
+
+### Timeline
+
+Planning chart for shifts, workshop and tables.
+
+- Props: `rows`, `bars`, `onMove`
+- States: late, conflict
+
+### StatusBadge
+
+Workflow state in the language of the company.
+
+- Props: `machine`, `state`
+- States: one tone per meaning: neutral, info, success, warning, danger
+
+### KpiCard
+
+One number with change and link.
+
+- Props: `label`, `value`, `change`, `href`
+- States: loading, no data
+
+### Chart
+
+Line, bar and range charts with a table view for screen readers.
+
+- Props: `type`, `series`, `unit`
+- States: loading, empty
+
+### ActivityFeed
+
+History of a record.
+
+- Props: `items`
+- States: load older
+
+### DescriptionList
+
+Names and values of a record.
+
+- Props: `items`
+- States: editable value
+
+### Money
+
+Amount in the right currency and format.
+
+- Props: `amount`, `currency`
+- States: negative
+
+### DateTime
+
+Date and time in the zone of the location, with the zone shown when it differs from the viewer's.
+
+- Props: `value`, `zone`, `format`
+- States: relative
+
+### EmptyState
+
+What this page is for and the first action.
+
+- Props: `title`, `action`
+- States: first use, no results
+
+### Callout
+
+Message in the page.
+
+- Props: `tone`, `action`
+- States: info, success, warning, danger
+
+### MapView
+
+Map with stops, route and positions, plus a list with the same content.
+
+- Props: `stops`, `route`, `positions`
+- States: position unknown
+
+### DocumentPreview
+
+PDF or image in the page.
+
+- Props: `file`
+- States: scanning, refused, ready
+
+## Input
+
+### Form
+
+Connects fields, checks and errors. Built on React Hook Form and Zod.
+
+- Props: `schema`, `onSubmit`
+- States: saving, failed, conflict
+
+### TextField
+
+Text, email, number, long text.
+
+- Props: `name`, `label`, `hint`
+- States: error, disabled, read-only
+
+### SelectField
+
+Choice from a short list.
+
+- Props: `options`
+- States: error
+
+### EntityPicker
+
+Search and choose a customer, item or employee; create a new one in place.
+
+- Props: `type`, `value`
+- States: searching, nothing found
+
+### MoneyField
+
+Amount with currency.
+
+- Props: `currency`
+- States: error
+
+### DateTimeField
+
+Date, time or range with the time zone.
+
+- Props: `zone`, `min`, `max`
+- States: error
+
+### PhoneField
+
+Phone with country, saved as E.164.
+
+- Props: `country`
+- States: error
+
+### AddressField
+
+Address with suggestions and map point.
+
+- Props: —
+- States: not found, entered by hand
+
+### LineItemsEditor
+
+Lines of quotes, orders and invoices with live prices from `pricing`.
+
+- Props: `lines`, `priceList`
+- States: calculating, limit exceeded
+
+### FileUpload
+
+Drag, choose or take a photo; shows upload and scan.
+
+- Props: `accept`, `maxSize`
+- States: uploading, scanning, refused
+
+### RuleBuilder
+
+Tree of conditions for segments and workflows.
+
+- Props: `fields`, `value`
+- States: invalid rule
+
+### ScheduleField
+
+Business hours and special days.
+
+- Props: `value`
+- States: overlap
+
+### CodeField
+
+One-time code.
+
+- Props: `length`
+- States: wrong, expired
+
+### SignaturePad
+
+Drawn signature with a typed alternative.
+
+- Props: —
+- States: empty
+
+### FilterBar
+
+Filters and search kept in the URL.
+
+- Props: `filters`
+- States: active count
+
+## Action and feedback
+
+### Button
+
+Main, secondary, quiet, danger.
+
+- Props: `tone`, `pending`
+- States: pending, disabled with reason
+
+### ActionMenu
+
+Less frequent actions.
+
+- Props: `items`
+- States: disabled with reason
+
+### ActionButton
+
+Runs a workflow event and handles every result of the API.
+
+- Props: `mutation`, `confirm`
+- States: pending, refused, approval needed, conflict
+
+### ConfirmDialog
+
+Repeats what will happen and asks.
+
+- Props: `consequence`, `typeToConfirm`
+- States: —
+
+### IdentityConfirm
+
+Asks for password, passkey or code before a sensitive action.
+
+- Props: `onConfirmed`
+- States: wrong
+
+### Toast
+
+Short result, with undo when possible.
+
+- Props: `tone`, `undo`
+- States: —
+
+### UpgradePrompt
+
+Explains a plan limit and who can change the plan.
+
+- Props: `feature`
+- States: owner, other member
+
+### Skeleton
+
+Shape of the page while it loads.
+
+- Props: `variant`
+- States: —
+
+## Conversation
+
+### MessageList
+
+Messages with author, time, delivery and sources.
+
+- Props: `messages`
+- States: loading older, sending, failed
+
+### Composer
+
+Reply with files, internal note, suggestions.
+
+- Props: `onSend`
+- States: sending, offline
+
+### AiBadge
+
+Marks text and actions made by AI.
+
+- Props: `run`
+- States: links to sources
+
+### SuggestionCard
+
+Suggested reply or action.
+
+- Props: `onUse`, `onEdit`, `onDismiss`
+- States: —
+
+## Editor
+
+### FlowCanvas
+
+Steps and connections of a workflow, with a list view for keyboard use.
+
+- Props: `graph`, `onChange`
+- States: invalid step

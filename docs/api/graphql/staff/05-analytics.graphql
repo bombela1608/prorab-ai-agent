@@ -1,0 +1,303 @@
+type MetricDefinition {
+  key: String!
+  name: String!
+  unit: String!
+  description: String!
+  dimensions: [String!]!
+}
+
+enum Grain {
+  DAY
+  WEEK
+  MONTH
+  QUARTER
+}
+
+input MetricQuery {
+  metric: String!
+  period: DateRange!
+  grain: Grain!
+  groupBy: [String!]
+  filters: JSON
+}
+
+type MetricSeries {
+  metric: MetricDefinition!
+  dataAsOf: DateTime!
+  dataVersion: String!
+  points: [MetricPoint!]!
+}
+
+type MetricPoint {
+  periodStart: Date!
+  dimensions: JSON
+  value: Decimal!
+  previous: Decimal
+}
+
+extend type Query {
+  metricDefinitions: [MetricDefinition!]! @auth(permission: "analytics.read")
+  metrics(queries: [MetricQuery!]!): [MetricSeries!]! @auth(permission: "analytics.read")
+}
+
+type Report implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  definition: JSON!
+  schedule: String
+  lastFile: File
+}
+
+type MetricAnswer {
+  body: String!
+  queries: JSON!
+  series: [MetricSeries!]!
+}
+
+type ReportConnection {
+  nodes: [Report!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type MetricAnswerPayload {
+  metricAnswer: MetricAnswer
+  errors: [UserError!]!
+}
+
+type ReportPayload {
+  report: Report
+  errors: [UserError!]!
+}
+
+extend type Query {
+  reports(first: Int = 50, after: String): ReportConnection! @auth(permission: "analytics.read")
+}
+
+extend type Mutation {
+  metricAsk(question: String!): MetricAnswerPayload! @auth(permission: "analytics.read")
+  reportSave(id: ID, name: String!, definition: JSON!, schedule: String, version: Int): ReportPayload! @auth(permission: "analytics.manage")
+  reportGenerate(id: ID!, version: Int): ReportPayload! @auth(permission: "analytics.read")
+}
+
+type Insight {
+  id: ID!
+  metric: MetricDefinition!
+  change: Decimal!
+  drivers: [Driver!]!
+  narrative: String!
+}
+
+type Driver {
+  dimension: String!
+  value: String!
+  contribution: Decimal!
+}
+
+extend type Query {
+  explainChange(metric: String!, period: DateRange!, compareTo: DateRange!): Insight! @auth(permission: "analytics.read")
+}
+
+type Forecast implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  metric: MetricDefinition!
+  model: String!
+  trainedUntil: Date!
+  points: [ForecastPoint!]!
+  accuracy: Decimal
+}
+
+type ForecastPoint {
+  periodStart: Date!
+  value: Decimal!
+  low: Decimal!
+  high: Decimal!
+  actual: Decimal
+}
+
+extend type Query {
+  forecast(metric: String!, horizonDays: Int!, filters: JSON): Forecast @auth(permission: "analytics.read")
+}
+
+enum AnomalyStatus {
+  DETECTED
+  ACKNOWLEDGED
+  ACTING
+  RESOLVED
+  DISMISSED
+}
+
+type Anomaly implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  metric: MetricDefinition!
+  status: AnomalyStatus!
+  severity: Int!
+  expected: Decimal!
+  actual: Decimal!
+  owner: Membership
+  recommendations: [Recommendation!]!
+  related: [Subject!]!
+}
+
+type Recommendation {
+  id: ID!
+  title: String!
+  expectedEffect: String!
+  workflow: Workflow
+  run: WorkflowRun
+}
+
+type AnomalyConnection {
+  nodes: [Anomaly!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type AnomalyPayload {
+  anomaly: Anomaly
+  errors: [UserError!]!
+}
+
+extend type Query {
+  anomalies(status: [AnomalyStatus!], first: Int = 50, after: String): AnomalyConnection! @auth(permission: "anomaly.read")
+}
+
+extend type Mutation {
+  anomalyAcknowledge(id: ID!, ownerId: ID, version: Int): AnomalyPayload! @auth(permission: "anomaly.manage") @transition(machine: "anomaly", event: "acknowledged")
+  anomalyAct(id: ID!, recommendationId: ID!, version: Int): AnomalyPayload! @auth(permission: "anomaly.manage") @transition(machine: "anomaly", event: "action_started")
+  anomalyDismiss(id: ID!, reason: String!, version: Int): AnomalyPayload! @auth(permission: "anomaly.manage") @transition(machine: "anomaly", event: "dismissed")
+}
+
+type Scenario implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  assumptions: [Assumption!]!
+  results: [ScenarioResult!]!
+}
+
+type Assumption {
+  key: String!
+  value: Decimal!
+  fromOwnData: Boolean!
+}
+
+input AssumptionInput {
+  key: String!
+  value: Decimal!
+}
+
+type ScenarioResult {
+  metric: MetricDefinition!
+  baseline: Decimal!
+  value: Decimal!
+  low: Decimal!
+  high: Decimal!
+}
+
+type ScenarioConnection {
+  nodes: [Scenario!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ScenarioPayload {
+  scenario: Scenario
+  errors: [UserError!]!
+}
+
+extend type Query {
+  scenarios(first: Int = 50, after: String): ScenarioConnection! @auth(permission: "analytics.read")
+}
+
+extend type Mutation {
+  scenarioSave(id: ID, name: String!, assumptions: [AssumptionInput!]!, version: Int): ScenarioPayload! @auth(permission: "analytics.manage")
+}
+
+type BiCredential implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  username: String!
+  revokedAt: DateTime
+}
+
+"The password is returned only once."
+type NewBiCredential {
+  credential: BiCredential!
+  host: String!
+  database: String!
+  password: String!
+}
+
+type NewBiCredentialPayload {
+  newBiCredential: NewBiCredential
+  errors: [UserError!]!
+}
+
+type BiCredentialPayload {
+  biCredential: BiCredential
+  errors: [UserError!]!
+}
+
+extend type Query {
+  biCredentials: [BiCredential!]! @auth(permission: "analytics.export")
+}
+
+extend type Mutation {
+  biCredentialCreate(name: String!): NewBiCredentialPayload! @auth(permission: "analytics.export")
+  biCredentialRevoke(id: ID!, version: Int): BiCredentialPayload! @auth(permission: "analytics.export")
+}
+
+type FieldMapping {
+  localField: String!
+  remoteField: String!
+  owner: SyncOwner!
+}
+
+input FieldMappingInput {
+  localField: String!
+  remoteField: String!
+  owner: SyncOwner!
+}
+
+enum SyncOwner {
+  PLATFORM
+  EXTERNAL
+}
+
+type SyncPreview {
+  toCreate: Int!
+  toUpdate: Int!
+  conflicts: [SyncConflict!]!
+}
+
+type SyncConflict {
+  subject: Subject!
+  field: String!
+  local: String
+  remote: String
+}
+
+extend type Query {
+  fieldMappings(connectionId: ID!): [FieldMapping!]! @auth(permission: "integration.read")
+  syncPreview(connectionId: ID!): SyncPreview! @auth(permission: "integration.manage")
+}
+
+extend type Mutation {
+  fieldMappingsSave(connectionId: ID!, mappings: [FieldMappingInput!]!): IntegrationConnectionPayload! @auth(permission: "integration.manage")
+  syncStart(connectionId: ID!): IntegrationConnectionPayload! @auth(permission: "integration.manage")
+}

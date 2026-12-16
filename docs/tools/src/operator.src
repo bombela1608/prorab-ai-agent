@@ -1,0 +1,35 @@
+%file operator
+%unit 3.10
+%status Tenant tenant
+%status Subscription subscription
+%t Tenant { slug: String!, legalName: String!, status: TenantStatus!, subscriptionStatus: SubscriptionStatus, planCode: String }
+%t SupportGrant { tenant: Tenant!, reason: String!, level: String!, expiresAt: DateTime }
+%t PlatformAuditEntry { operator: String!, action: String!, tenant: Tenant, reason: String }
+%q tenants(search: String, status: TenantStatus): *Tenant | operator
+%q tenant(id: ID!): Tenant | operator
+%q platformAudit(tenantId: ID): *PlatformAuditEntry | operator
+%m tenantSuspend(id: ID!, reason: String!): Tenant | operator.suspend | tenant.platform_suspended
+%m tenantReinstate(id: ID!, reason: String!): Tenant | operator.suspend | tenant.reinstated
+%m contractActivate(tenantId: ID!, planCode: String!, until: Date!, contractRef: String!): Tenant | operator.contract | subscription.plan_purchased
+%m supportGrantRequest(tenantId: ID!, reason: String!, level: String!): SupportGrant | operator
+%m emergencyAccessRequest(tenantId: ID!, incidentRef: String!): SupportGrant | operator
+%m emergencyAccessApprove(id: ID!): SupportGrant | operator.emergency
+%unit 3.5
+%m entitlementOverrideSet(tenantId: ID!, feature: String!, limit: Int, expiresAt: DateTime): Tenant | operator.contract
+%unit 3.7
+%m tenantCloseByOperator(id: ID!, reason: String!): Tenant | operator.suspend | tenant.closure_requested
+%unit 8.3
+enum PlacementTier { SHARED, DEDICATED }
+type Placement { tier: PlacementTier!, region: String!, databaseKey: String! }
+extend type Tenant { placement: Placement! }
+type PlacementMove { id: ID!, tenant: Tenant!, target: Placement!, phase: String!, lagSeconds: Int, checksPassed: Boolean }
+%q placementMoves(tenantId: ID): *PlacementMove | operator
+%m placementMoveStart(tenantId: ID!, tier: PlacementTier!, region: String!): PlacementMove | operator.placement
+%m placementMoveSwitch(id: ID!): PlacementMove | operator.placement
+%m placementMoveRollback(id: ID!): PlacementMove | operator.placement
+%unit 8.6
+%m healthDataAllow(tenantId: ID!, agreementRefs: [String!]!): Tenant | operator.contract
+%unit 8.7
+type Contract { id: ID!, tenant: Tenant!, reference: String!, startsOn: Date!, endsOn: Date!, uptimeTarget: Decimal! }
+%q contracts(endingBefore: Date): *Contract | operator
+%m contractSave(id: ID, tenantId: ID!, reference: String!, startsOn: Date!, endsOn: Date!, uptimeTarget: Decimal!): Contract | operator.contract

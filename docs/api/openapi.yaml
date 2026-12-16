@@ -1,0 +1,3262 @@
+openapi: 3.1.0
+info:
+  title: ProRab AI Agent REST API
+  version: 1.0.0
+  description: Public API under /v1, sign-in, chat widget and incoming webhooks. Conventions are described in README.md.
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: https://api.platform.example
+    description: Placeholder host. Sign-in, portal and widget calls use the hostnames listed in README.md.
+tags:
+  - name: Sign-in
+    description: Sign-in for staff and customers.
+  - name: Provider webhooks
+    description: Calls from external systems.
+  - name: Chat widget
+    description: Visitor side of the website chat.
+  - name: Customers
+    description: People and companies served by the tenant.
+  - name: Leads
+    description: Possible sales.
+  - name: Catalog
+    description: Services, products and materials.
+  - name: Quotes
+    description: Priced offers.
+  - name: Orders
+    description: Agreed work and sales.
+  - name: Schedule
+    description: Slots and appointments.
+  - name: Invoices
+    description: Requests for payment.
+  - name: Payments
+    description: Money received.
+  - name: Events
+    description: History of domain events.
+  - name: Stock
+    description: Balances by warehouse.
+  - name: Hiring
+    description: Public job applications.
+  - name: Marketing
+    description: Unsubscribe links.
+  - name: Directory sync
+    description: SCIM 2.0 for corporate directories.
+paths:
+  /auth/sign-in:
+    post:
+      operationId: signIn
+      summary: Sign in with a password
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignIn'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/mfa:
+    post:
+      operationId: confirmMfa
+      summary: Confirm the second factor
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Code'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignIn'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/oauth/{provider}:
+    get:
+      operationId: startOauth
+      summary: Start Google or Microsoft sign-in
+      tags:
+        - Sign-in
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/oauth/{provider}/callback:
+    get:
+      operationId: finishOauth
+      summary: Finish Google or Microsoft sign-in
+      tags:
+        - Sign-in
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/sign-up:
+    post:
+      operationId: signUp
+      summary: Create a staff login
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SignUp'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignIn'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/magic-link:
+    post:
+      operationId: sendMagicLink
+      summary: Email a one-time sign-in link and code to a customer
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailOnly'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/password/forgot:
+    post:
+      operationId: forgotPassword
+      summary: Email a reset link
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailOnly'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/password/reset:
+    post:
+      operationId: resetPassword
+      summary: Set a new password
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reset'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignIn'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/magic-link/confirm:
+    post:
+      operationId: confirmMagicLink
+      summary: Sign in with the token or the code from the email
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MagicLinkConfirm'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignIn'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/verify-email:
+    post:
+      operationId: verifyEmail
+      summary: Confirm an email address with the token from the email
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Token'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignIn'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/verify-email/resend:
+    post:
+      operationId: resendVerification
+      summary: Send the verification email again
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailOnly'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/passkey/options:
+    post:
+      operationId: passkeyOptions
+      summary: Start passkey sign-in
+      tags:
+        - Sign-in
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasskeyChallenge'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/passkey/sign-in:
+    post:
+      operationId: passkeySignIn
+      summary: Finish passkey sign-in
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasskeyAnswer'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignIn'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/confirm:
+    post:
+      operationId: confirmIdentity
+      summary: Confirm identity again before a sensitive action
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Confirm'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignIn'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - session: []
+  /auth/sign-out:
+    post:
+      operationId: signOut
+      summary: End the session
+      tags:
+        - Sign-in
+      responses:
+        '204':
+          description: Success
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - session: []
+  /hooks/stripe:
+    post:
+      operationId: stripeHook
+      summary: Stripe payment, refund, dispute and account events of all connected accounts
+      tags:
+        - Provider webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - providerSignature: []
+  /hooks/twilio/sms:
+    post:
+      operationId: smsHook
+      summary: Incoming SMS and delivery status
+      tags:
+        - Provider webhooks
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - providerSignature: []
+  /hooks/email:
+    post:
+      operationId: emailHook
+      summary: Incoming email, returned email and complaints
+      tags:
+        - Provider webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - providerSignature: []
+  /hooks/{provider}/{connectionId}:
+    post:
+      operationId: integrationHook
+      summary: Changes in a connected system
+      tags:
+        - Provider webhooks
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - providerSignature: []
+  /hooks/workflow/{workflowKey}:
+    post:
+      operationId: workflowHook
+      summary: Start a workflow from another system
+      description: The key in the address is the proof. No signature is needed.
+      tags:
+        - Provider webhooks
+      parameters:
+        - name: workflowKey
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /hooks/billing:
+    post:
+      operationId: billingHook
+      summary: Platform subscription events from Stripe Billing
+      tags:
+        - Provider webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - providerSignature: []
+  /hooks/twilio/voice:
+    post:
+      operationId: voiceHook
+      summary: Incoming call; returns call instructions
+      tags:
+        - Provider webhooks
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - providerSignature: []
+  /hooks/meta:
+    post:
+      operationId: metaHook
+      summary: Facebook messages
+      tags:
+        - Provider webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - providerSignature: []
+  /hooks/shopify/{connectionId}:
+    post:
+      operationId: shopifyHook
+      summary: Shopify orders, products and stock
+      tags:
+        - Provider webhooks
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderPayload'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - providerSignature: []
+  /oauth/{provider}/callback:
+    get:
+      operationId: integrationCallback
+      summary: Finish connecting an external system
+      tags:
+        - Provider webhooks
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - session: []
+  /widget/sessions:
+    post:
+      operationId: startWidget
+      summary: Start or resume a visitor session
+      tags:
+        - Chat widget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WidgetStart'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WidgetSession'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /widget/messages:
+    get:
+      operationId: listWidgetMessages
+      summary: Messages of the visitor conversation
+      tags:
+        - Chat widget
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WidgetMessagePage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+    post:
+      operationId: sendWidgetMessage
+      summary: Send a visitor message
+      tags:
+        - Chat widget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WidgetMessageInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WidgetMessage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+  /widget/stream:
+    get:
+      operationId: streamWidget
+      summary: Ids of new and changed messages as server-sent events
+      tags:
+        - Chat widget
+      responses:
+        '200':
+          description: Success
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+  /widget/person:
+    post:
+      operationId: askForPerson
+      summary: Ask for a person
+      tags:
+        - Chat widget
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WidgetPerson'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+  /widget/contact:
+    post:
+      operationId: saveWidgetContact
+      summary: Save name, phone and email of the visitor
+      tags:
+        - Chat widget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WidgetContact'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WidgetPerson'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+  /widget/verification:
+    post:
+      operationId: startWidgetVerification
+      summary: Send a code to a known phone or email, from v1.0 on
+      description: The answer is the same for a known and an unknown contact.
+      tags:
+        - Chat widget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WidgetVerification'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+  /widget/verification/confirm:
+    post:
+      operationId: confirmWidgetVerification
+      summary: Confirm the code, so the chat may show own visits
+      tags:
+        - Chat widget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WidgetVerificationCode'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WidgetVerified'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+  /widget/proposals/{id}/confirm:
+    post:
+      operationId: confirmWidgetProposal
+      summary: Do what the card shows. It books, and from v1.0 on also moves or cancels
+      tags:
+        - Chat widget
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WidgetContact'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WidgetMessage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+  /v1/customers:
+    get:
+      operationId: listCustomers
+      summary: List customers
+      tags:
+        - Customers
+      x-permission: customer.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: updated_since
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CustomerPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+    post:
+      operationId: createCustomer
+      summary: Create in customers
+      tags:
+        - Customers
+      x-permission: customer.manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/customers/{id}:
+    get:
+      operationId: getCustomer
+      summary: Get one of the customers
+      tags:
+        - Customers
+      x-permission: customer.read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+    patch:
+      operationId: updateCustomer
+      summary: Change a customer
+      tags:
+        - Customers
+      x-permission: customer.manage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CustomerInput'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Customer'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/leads:
+    get:
+      operationId: listLeads
+      summary: List leads
+      tags:
+        - Leads
+      x-permission: lead.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: updated_since
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeadPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+    post:
+      operationId: createLead
+      summary: Create in leads
+      tags:
+        - Leads
+      x-permission: lead.manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeadInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lead'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/leads/{id}:
+    get:
+      operationId: getLead
+      summary: Get one of the leads
+      tags:
+        - Leads
+      x-permission: lead.read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lead'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/leads/{id}/qualify:
+    post:
+      operationId: qualifyLead
+      summary: Qualify a lead
+      tags:
+        - Leads
+      x-permission: lead.manage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lead'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/leads/{id}/lose:
+    post:
+      operationId: loseLead
+      summary: Mark a lead as lost
+      tags:
+        - Leads
+      x-permission: lead.manage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Lead'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/catalog-items:
+    get:
+      operationId: listCatalogItems
+      summary: List catalog
+      tags:
+        - Catalog
+      x-permission: catalog.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: kind
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItemPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/catalog-items/{id}:
+    get:
+      operationId: getCatalogItem
+      summary: Get one of the catalog
+      tags:
+        - Catalog
+      x-permission: catalog.read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogItem'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/quotes:
+    get:
+      operationId: listQuotes
+      summary: List quotes
+      tags:
+        - Quotes
+      x-permission: quote.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuotePage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+    post:
+      operationId: createQuote
+      summary: Create in quotes
+      tags:
+        - Quotes
+      x-permission: quote.manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuoteInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/quotes/{id}:
+    get:
+      operationId: getQuote
+      summary: Get one of the quotes
+      tags:
+        - Quotes
+      x-permission: quote.read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/quotes/{id}/submit:
+    post:
+      operationId: submitQuote
+      summary: Submit for sending or approval
+      tags:
+        - Quotes
+      x-permission: quote.manage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/quotes/{id}/withdraw:
+    post:
+      operationId: withdrawQuote
+      summary: Withdraw a quote
+      tags:
+        - Quotes
+      x-permission: quote.manage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Quote'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/orders:
+    get:
+      operationId: listOrders
+      summary: List orders
+      tags:
+        - Orders
+      x-permission: order.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+        - name: updated_since
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+    post:
+      operationId: createOrder
+      summary: Create in orders
+      tags:
+        - Orders
+      x-permission: order.manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/orders/{id}:
+    get:
+      operationId: getOrder
+      summary: Get one of the orders
+      tags:
+        - Orders
+      x-permission: order.read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/orders/{id}/confirm:
+    post:
+      operationId: confirmOrder
+      summary: Confirm an order
+      tags:
+        - Orders
+      x-permission: order.manage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/orders/{id}/cancel:
+    post:
+      operationId: cancelOrder
+      summary: Cancel an order
+      tags:
+        - Orders
+      x-permission: order.cancel
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/slots:
+    get:
+      operationId: listSlots
+      summary: Find free slots
+      tags:
+        - Schedule
+      x-permission: schedule.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: catalog_item_id
+          in: query
+          schema:
+            type: string
+        - name: location_id
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+        - name: to
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/appointments:
+    get:
+      operationId: listAppointments
+      summary: List schedule
+      tags:
+        - Schedule
+      x-permission: schedule.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: from
+          in: query
+          schema:
+            type: string
+        - name: to
+          in: query
+          schema:
+            type: string
+        - name: employee_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+    post:
+      operationId: createAppointment
+      summary: Create in schedule
+      tags:
+        - Schedule
+      x-permission: schedule.manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppointmentInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/appointments/{id}:
+    get:
+      operationId: getAppointment
+      summary: Get one of the schedule
+      tags:
+        - Schedule
+      x-permission: schedule.read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/appointments/{id}/reschedule:
+    post:
+      operationId: rescheduleAppointment
+      summary: Move an appointment
+      tags:
+        - Schedule
+      x-permission: schedule.manage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reschedule'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/appointments/{id}/cancel:
+    post:
+      operationId: cancelAppointment
+      summary: Cancel an appointment
+      tags:
+        - Schedule
+      x-permission: schedule.manage
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/invoices:
+    get:
+      operationId: listInvoices
+      summary: List invoices
+      tags:
+        - Invoices
+      x-permission: invoice.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvoicePage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+    post:
+      operationId: createInvoice
+      summary: Create in invoices
+      tags:
+        - Invoices
+      x-permission: invoice.manage
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceInput'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/invoices/{id}:
+    get:
+      operationId: getInvoice
+      summary: Get one of the invoices
+      tags:
+        - Invoices
+      x-permission: invoice.read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/invoices/{id}/issue:
+    post:
+      operationId: issueInvoice
+      summary: Issue an invoice
+      tags:
+        - Invoices
+      x-permission: invoice.issue
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/payments:
+    get:
+      operationId: listPayments
+      summary: List payments
+      tags:
+        - Payments
+      x-permission: payment.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema:
+            type: string
+        - name: customer_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/payments/{id}:
+    get:
+      operationId: getPayment
+      summary: Get one of the payments
+      tags:
+        - Payments
+      x-permission: payment.read
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/payments/offline:
+    post:
+      operationId: recordPayment
+      summary: Record cash or a check
+      tags:
+        - Payments
+      x-permission: payment.collect
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfflinePayment'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/events:
+    get:
+      operationId: listEvents
+      summary: Events of the last 30 days, for catching up after an outage
+      tags:
+        - Events
+      x-permission: events.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: type
+          in: query
+          schema:
+            type: string
+        - name: since
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /v1/stock-levels:
+    get:
+      operationId: listStockLevels
+      summary: List stock levels
+      tags:
+        - Stock
+      x-permission: stock.read
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: warehouse_id
+          in: query
+          schema:
+            type: string
+        - name: item_id
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockLevelPage'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - apiKey: []
+  /apply/{vacancyId}:
+    post:
+      operationId: applyForVacancy
+      summary: Send a job application
+      tags:
+        - Hiring
+      parameters:
+        - name: vacancyId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Application'
+      responses:
+        '202':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /unsubscribe/{token}:
+    get:
+      operationId: showUnsubscribe
+      summary: Page to stop reminders by email or marketing messages
+      tags:
+        - Marketing
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+    post:
+      operationId: unsubscribe
+      summary: One-click unsubscribe from a mail program
+      tags:
+        - Marketing
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /scim/v2/Users:
+    get:
+      operationId: listScimUsers
+      summary: List members
+      tags:
+        - Directory sync
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScimUser'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - scimToken: []
+    post:
+      operationId: createScimUser
+      summary: Add a member
+      tags:
+        - Directory sync
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScimUser'
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScimUser'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - scimToken: []
+  /scim/v2/Users/{id}:
+    patch:
+      operationId: updateScimUser
+      summary: Change or deactivate a member
+      tags:
+        - Directory sync
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScimUser'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScimUser'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - scimToken: []
+    delete:
+      operationId: deleteScimUser
+      summary: Remove a member
+      tags:
+        - Directory sync
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Success
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - scimToken: []
+  /auth/sso/{tenantSlug}:
+    get:
+      operationId: startSso
+      summary: Start corporate sign-in
+      tags:
+        - Sign-in
+      parameters:
+        - name: tenantSlug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /auth/sso/{tenantSlug}/callback:
+    post:
+      operationId: finishSso
+      summary: Finish corporate sign-in
+      tags:
+        - Sign-in
+      parameters:
+        - name: tenantSlug
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '302':
+          description: Redirect
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: API key of one tenant.
+    session:
+      type: apiKey
+      in: cookie
+      name: session
+    widgetSession:
+      type: http
+      scheme: bearer
+      description: Token from POST /widget/sessions.
+    scimToken:
+      type: http
+      scheme: bearer
+    providerSignature:
+      type: apiKey
+      in: header
+      name: X-Provider-Signature
+      description: Stands for the signature header of each provider.
+  parameters:
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Problem:
+      description: Error
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Money:
+      type: object
+      required:
+        - amount
+        - currency
+      description: Amount in minor units, such as cents.
+      properties:
+        amount:
+          type: string
+          pattern: ^-?\d+$
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+    Address:
+      type: object
+      required:
+        - line1
+        - city
+        - region
+        - postal_code
+        - country
+      properties:
+        line1:
+          type: string
+        line2:
+          type: string
+        city:
+          type: string
+        region:
+          type: string
+        postal_code:
+          type: string
+        country:
+          type: string
+    Problem:
+      type: object
+      required:
+        - type
+        - title
+        - status
+        - code
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+        reason:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+          description: Values for the text of the reason, such as the minutes of travel_time.
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+    FieldError:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+        reason:
+          type: string
+        message:
+          type: string
+    Line:
+      type: object
+      required:
+        - description
+        - quantity
+        - unit_price
+      properties:
+        id:
+          type: string
+          format: uuid
+        catalog_item_id:
+          type: string
+          format: uuid
+        description:
+          type: string
+        quantity:
+          type: string
+          pattern: ^-?\d+(\.\d+)?$
+        unit_price:
+          $ref: '#/components/schemas/Money'
+        discount:
+          $ref: '#/components/schemas/Money'
+    LineInput:
+      type: object
+      required:
+        - quantity
+      properties:
+        catalog_item_id:
+          type: string
+          format: uuid
+        description:
+          type: string
+        quantity:
+          type: string
+          pattern: ^-?\d+(\.\d+)?$
+        unit_price:
+          $ref: '#/components/schemas/Money'
+        discount:
+          $ref: '#/components/schemas/Money'
+    Contact:
+      type: object
+      required:
+        - kind
+        - value
+      properties:
+        kind:
+          type: string
+        value:
+          type: string
+        is_primary:
+          type: boolean
+    Customer:
+      type: object
+      required:
+        - id
+        - version
+        - kind
+        - display_name
+        - contacts
+        - addresses
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        kind:
+          type: string
+        display_name:
+          type: string
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+        addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Address'
+        custom:
+          type: object
+          additionalProperties: true
+        created_at:
+          type: string
+          format: date-time
+    CustomerInput:
+      type: object
+      required:
+        - kind
+        - display_name
+      properties:
+        kind:
+          type: string
+        display_name:
+          type: string
+        contacts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contact'
+        addresses:
+          type: array
+          items:
+            $ref: '#/components/schemas/Address'
+        custom:
+          type: object
+          additionalProperties: true
+    Lead:
+      type: object
+      required:
+        - id
+        - version
+        - status
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        status:
+          $ref: '#/components/schemas/LeadStatus'
+        customer_id:
+          type: string
+          format: uuid
+        contact_name:
+          type: string
+        contact_phone:
+          type: string
+        contact_email:
+          type: string
+        need:
+          type: string
+        estimated_value:
+          $ref: '#/components/schemas/Money'
+        created_at:
+          type: string
+          format: date-time
+    LeadInput:
+      type: object
+      required:
+        - source_id
+      properties:
+        source_id:
+          type: string
+          format: uuid
+        customer_id:
+          type: string
+          format: uuid
+        contact_name:
+          type: string
+        contact_phone:
+          type: string
+        contact_email:
+          type: string
+        need:
+          type: string
+        estimated_value:
+          $ref: '#/components/schemas/Money'
+    CatalogItem:
+      type: object
+      required:
+        - id
+        - kind
+        - name
+        - unit
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        sku:
+          type: string
+        name:
+          type: string
+        unit:
+          type: string
+        duration_minutes:
+          type: integer
+        base_price:
+          $ref: '#/components/schemas/Money'
+    Quote:
+      type: object
+      required:
+        - id
+        - version
+        - number
+        - status
+        - customer_id
+        - lines
+        - total
+        - valid_until
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        number:
+          type: string
+        status:
+          $ref: '#/components/schemas/QuoteStatus'
+        customer_id:
+          type: string
+          format: uuid
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/Line'
+        total:
+          $ref: '#/components/schemas/Money'
+        valid_until:
+          type: string
+          format: date
+    QuoteInput:
+      type: object
+      required:
+        - customer_id
+        - lines
+        - valid_until
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        lead_id:
+          type: string
+          format: uuid
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineInput'
+        valid_until:
+          type: string
+          format: date
+    Order:
+      type: object
+      required:
+        - id
+        - version
+        - number
+        - status
+        - customer_id
+        - location_id
+        - lines
+        - total
+        - balance
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        number:
+          type: string
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        customer_id:
+          type: string
+          format: uuid
+        location_id:
+          type: string
+          format: uuid
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/Line'
+        total:
+          $ref: '#/components/schemas/Money'
+        balance:
+          $ref: '#/components/schemas/Money'
+        created_at:
+          type: string
+          format: date-time
+    OrderInput:
+      type: object
+      required:
+        - customer_id
+        - location_id
+        - lines
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        location_id:
+          type: string
+          format: uuid
+        lead_id:
+          type: string
+          format: uuid
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineInput'
+    Slot:
+      type: object
+      required:
+        - starts_at
+        - ends_at
+        - employee_ids
+      properties:
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    Appointment:
+      type: object
+      required:
+        - id
+        - version
+        - status
+        - starts_at
+        - ends_at
+        - employee_ids
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        status:
+          $ref: '#/components/schemas/AppointmentStatus'
+        order_id:
+          type: string
+          format: uuid
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    AppointmentInput:
+      type: object
+      required:
+        - location_id
+        - starts_at
+        - ends_at
+      properties:
+        order_id:
+          type: string
+          format: uuid
+        location_id:
+          type: string
+          format: uuid
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+        employee_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+    Reschedule:
+      type: object
+      required:
+        - starts_at
+        - ends_at
+      properties:
+        starts_at:
+          type: string
+          format: date-time
+        ends_at:
+          type: string
+          format: date-time
+    Invoice:
+      type: object
+      required:
+        - id
+        - version
+        - status
+        - customer_id
+        - lines
+        - total
+        - balance
+      properties:
+        id:
+          type: string
+          format: uuid
+        version:
+          type: integer
+        number:
+          type: string
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        customer_id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+          format: uuid
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/Line'
+        total:
+          $ref: '#/components/schemas/Money'
+        balance:
+          $ref: '#/components/schemas/Money'
+        due_at:
+          type: string
+          format: date-time
+    InvoiceInput:
+      type: object
+      required:
+        - customer_id
+        - kind
+        - lines
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        order_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/LineInput'
+        due_at:
+          type: string
+          format: date-time
+    Payment:
+      type: object
+      required:
+        - id
+        - status
+        - method
+        - amount
+        - customer_id
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/PaymentStatus'
+        method:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Money'
+        customer_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+    OfflinePayment:
+      type: object
+      required:
+        - customer_id
+        - invoice_id
+        - method
+        - amount
+      properties:
+        customer_id:
+          type: string
+          format: uuid
+        invoice_id:
+          type: string
+          format: uuid
+        method:
+          type: string
+        amount:
+          $ref: '#/components/schemas/Money'
+    StockLevel:
+      type: object
+      required:
+        - warehouse_id
+        - item_id
+        - on_hand
+        - reserved
+      properties:
+        warehouse_id:
+          type: string
+          format: uuid
+        item_id:
+          type: string
+          format: uuid
+        on_hand:
+          type: string
+          pattern: ^-?\d+(\.\d+)?$
+        reserved:
+          type: string
+          pattern: ^-?\d+(\.\d+)?$
+    Reason:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+    Event:
+      type: object
+      required:
+        - id
+        - type
+        - tenant_id
+        - occurred_at
+        - entity
+        - data
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+        tenant_id:
+          type: string
+          format: uuid
+        occurred_at:
+          type: string
+          format: date-time
+        entity:
+          $ref: '#/components/schemas/EntityRef'
+        data:
+          type: object
+          additionalProperties: true
+    EntityRef:
+      type: object
+      required:
+        - type
+        - id
+      properties:
+        type:
+          type: string
+        id:
+          type: string
+          format: uuid
+    Accepted:
+      type: object
+      required:
+        - received
+      properties:
+        received:
+          type: boolean
+    WidgetSession:
+      type: object
+      required:
+        - session_token
+        - company_name
+        - greeting
+        - ai_answers
+      properties:
+        session_token:
+          type: string
+        conversation_id:
+          type: string
+          format: uuid
+          description: Absent until the first message.
+        company_name:
+          type: string
+        greeting:
+          type: string
+        color:
+          type: string
+        ai_answers:
+          type: boolean
+          description: False if people answer now.
+    WidgetPerson:
+      type: object
+      required:
+        - is_open
+        - contact_needed
+      properties:
+        is_open:
+          type: boolean
+        opens_at:
+          type: string
+          format: date-time
+        contact_needed:
+          type: boolean
+    WidgetContact:
+      type: object
+      properties:
+        name:
+          type: string
+        phone:
+          type: string
+        email:
+          type: string
+    WidgetVerification:
+      type: object
+      required:
+        - contact
+      properties:
+        contact:
+          type: string
+          description: Phone or email.
+    WidgetVerificationCode:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    WidgetVerified:
+      type: object
+      required:
+        - verified_until
+      properties:
+        verified_until:
+          type: string
+          format: date-time
+    WidgetProposal:
+      type: object
+      required:
+        - id
+        - action
+        - state
+        - services
+        - starts_at
+        - price
+        - missing
+      properties:
+        id:
+          type: string
+          format: uuid
+        action:
+          type: string
+          description: Before v1.0 always book.
+          enum:
+            - book
+            - move
+            - cancel
+        previous_starts_at:
+          type: string
+          format: date-time
+          description: Time of the visit before a move.
+        cancellation:
+          type: object
+          description: Set for cancel.
+          required:
+            - rule
+          properties:
+            rule:
+              type: string
+              enum:
+                - free
+                - fee
+                - ask
+            fee:
+              $ref: '#/components/schemas/Money'
+        state:
+          type: string
+          enum:
+            - open
+            - booked
+            - expired
+        services:
+          type: array
+          items:
+            type: string
+        starts_at:
+          type: string
+          format: date-time
+        time_zone:
+          type: string
+        address:
+          type: string
+        price:
+          $ref: '#/components/schemas/Money'
+        hold_expires_at:
+          type: string
+          format: date-time
+        order_number:
+          type: string
+        missing:
+          type: array
+          description: Fields that the confirmation must contain.
+          items:
+            type: string
+            enum:
+              - name
+              - phone
+    WidgetStart:
+      type: object
+      required:
+        - public_key
+      properties:
+        public_key:
+          type: string
+        resume_token:
+          type: string
+          description: Token of an earlier session. An old or wrong one is ignored.
+        locale:
+          type: string
+          enum:
+            - en
+            - es
+    WidgetMessage:
+      type: object
+      required:
+        - id
+        - author
+        - body
+        - state
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        client_id:
+          type: string
+          format: uuid
+        author:
+          type: string
+          enum:
+            - visitor
+            - ai
+            - person
+            - system
+        author_name:
+          type: string
+        body:
+          type: string
+        state:
+          type: string
+          description: A dropped message is removed from the window.
+          enum:
+            - writing
+            - done
+            - dropped
+        proposal:
+          $ref: '#/components/schemas/WidgetProposal'
+        created_at:
+          type: string
+          format: date-time
+    WidgetMessageInput:
+      type: object
+      required:
+        - client_id
+        - body
+      properties:
+        client_id:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    Credentials:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+    SignUp:
+      type: object
+      required:
+        - email
+        - password
+        - full_name
+        - terms_version
+      properties:
+        email:
+          type: string
+        password:
+          type: string
+        full_name:
+          type: string
+        terms_version:
+          type: string
+        invitation_token:
+          type: string
+    MagicLinkConfirm:
+      type: object
+      description: Either token, or email and code. A new customer also sends display_name.
+      properties:
+        token:
+          type: string
+        email:
+          type: string
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        display_name:
+          type: string
+        terms_version:
+          type: string
+    Token:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+    PasskeyAnswer:
+      type: object
+      required:
+        - challenge
+        - response
+      properties:
+        challenge:
+          type: string
+        response:
+          type: object
+          additionalProperties: true
+    PasskeyChallenge:
+      type: object
+      required:
+        - challenge
+        - options
+      properties:
+        challenge:
+          type: string
+        options:
+          type: object
+          additionalProperties: true
+    Confirm:
+      type: object
+      properties:
+        password:
+          type: string
+        code:
+          type: string
+        passkey:
+          $ref: '#/components/schemas/PasskeyAnswer'
+    EmailOnly:
+      type: object
+      required:
+        - email
+      properties:
+        email:
+          type: string
+    Code:
+      type: object
+      required:
+        - challenge
+        - code
+      properties:
+        challenge:
+          type: string
+        code:
+          type: string
+    Reset:
+      type: object
+      required:
+        - token
+        - password
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+    SignIn:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - signed_in
+            - mfa_required
+            - mfa_setup_required
+            - email_unverified
+        challenge:
+          type: string
+    Application:
+      type: object
+      required:
+        - full_name
+        - email
+      properties:
+        full_name:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        resume_upload_id:
+          type: string
+          format: uuid
+        answers:
+          type: object
+          additionalProperties: true
+    ScimUser:
+      type: object
+      required:
+        - schemas
+        - userName
+        - active
+      properties:
+        schemas:
+          type: array
+          items:
+            type: string
+        id:
+          type: string
+        userName:
+          type: string
+        active:
+          type: boolean
+        name:
+          type: object
+          additionalProperties: true
+        emails:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    LeadStatus:
+      type: string
+      enum:
+        - new
+        - contacted
+        - qualified
+        - quoted
+        - won
+        - lost
+        - disqualified
+    QuoteStatus:
+      type: string
+      enum:
+        - draft
+        - sent
+        - pending_approval
+        - accepted
+        - declined
+        - expired
+        - superseded
+        - withdrawn
+    OrderStatus:
+      type: string
+      enum:
+        - requested
+        - confirmed
+        - cancelled
+        - in_progress
+        - on_hold
+        - completed
+        - closed
+    AppointmentStatus:
+      type: string
+      enum:
+        - held
+        - scheduled
+        - cancelled
+        - en_route
+        - arrived
+        - in_progress
+        - no_show
+        - completed
+        - incomplete
+    InvoiceStatus:
+      type: string
+      enum:
+        - draft
+        - open
+        - void
+        - partially_paid
+        - paid
+        - uncollectible
+    PaymentStatus:
+      type: string
+      enum:
+        - pending
+        - authorized
+        - succeeded
+        - failed
+        - cancelled
+        - partially_refunded
+        - refunded
+        - disputed
+        - charged_back
+    ProviderPayload:
+      type: object
+      additionalProperties: true
+      description: Body defined by the provider.
+    WidgetMessagePage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/WidgetMessage'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    CustomerPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Customer'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    LeadPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Lead'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    CatalogItemPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogItem'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    QuotePage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Quote'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    OrderPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    SlotPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Slot'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    AppointmentPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Appointment'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    InvoicePage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invoice'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    PaymentPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    EventPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+    StockLevelPage:
+      type: object
+      required:
+        - data
+        - has_more
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/StockLevel'
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean

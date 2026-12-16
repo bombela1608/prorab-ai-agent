@@ -1,0 +1,182 @@
+@1.4
+sign-in | account:/sign-in | | AuthShell, Form, TextField, Button | REST POST /auth/sign-in | Errors never say whether the email exists. After 5 wrong tries, a waiting time is shown.
+password-reset | account:/reset/[token] | | AuthShell, Form, TextField | REST POST /auth/password/reset | Rules are checked while typing. A used or old link offers a new one.
+accept-invitation | account:/invite/[token] | | AuthShell, Form, Callout | invitation, invitationAccept | Signed in with another email: explains and offers to switch.
+company-switcher | account:/companies | | AuthShell, EmptyState | account | One company: opens it at once. Suspended ones are listed but closed.
+- | account:/me | My account | Form, TextField, DataTable | account, accountSave, passwordChange, emailChange, sessionEnd, sessionsEndOthers | Changing the email needs confirmation from the new address.
+members | /team/members | | AppShell, PageHeader, Tabs, FilterBar, DataTable, Drawer, ConfirmDialog | members, roles, memberInvite, memberRoleSet, memberSuspend, memberRemove | Inviting opens a drawer. Removing asks who takes over open work. The last owner's actions are disabled with the reason.
+employees | /team/employees | | DataTable, Drawer, EntityPicker | employees, employeeSave, memberInvite | One click invites an employee who has no login.
+locations | /settings/locations | | SplitView, Form, AddressField, ScheduleField | locations, locationSave, locationArchive | Changing the time zone shows how existing times will read.
+@1.5
+sign-up | account:/companies/new | | AuthShell, Form, SelectField | slugAvailable, workspaceCreate | One short form. The web address is suggested from the name and checked while typing.
+onboarding | /start | | AppShell, Steps | onboarding | Each step links to its page and returns. Hidden when done.
+@1.6
+- | (top bar) | Notification list | ActivityFeed, EmptyState | notifications, notificationRead | Opening one marks it as read and goes to its record.
+@1.7
+leads | /leads |  | PageHeader, FilterBar, Board, Tabs, Drawer | leads, pipelines, leadMove, leadSave | Board and table share filters. A refused move returns the card and says why. Moving is also in the card menu.
+- | /leads/[id] | Lead | PageHeader, DescriptionList, ActivityFeed, ActionButton | lead, history, leadQualify, leadLose, leadDisqualify, leadReopen | Losing a lead asks for a reason. Shows time left for the first answer.
+- | /customers | Customer list | FilterBar, DataTable, Drawer | customers, customerSave | Search by name, phone and email.
+customer | /customers/[id] |  | PageHeader, DescriptionList, Tabs, ActivityFeed, KpiCard | customer, customerTimeline, notes, noteAdd, customerSave | Contacts and addresses are edited in place.
+@1.8
+- | /catalog | Catalog list | FilterBar, DataTable | catalogItems | Archived items are hidden by default.
+catalog-item | /catalog/[id] | | Form, MoneyField, DataTable, EntityPicker | catalogItem, catalogItemSave, priceLists, pricing | Price check uses the real pricing function.
+- | /settings/prices | Prices and tax | DataTable, MoneyField | priceLists, priceListSave, taxRates, taxRateSave | One list, edited in place.
+@1.9
+- | /orders | Order list | FilterBar, DataTable, StatusBadge | orders | Saved views: to confirm, today, on hold, unpaid.
+order | /orders/[id] | | PageHeader, Steps, DataTable, DescriptionList, ActivityFeed, ActionButton | order, orderConfirm, orderHold, orderRelease, orderRework, orderCancel, history | The main button is the next step of the workflow. Cancelling lists what else will be cancelled.
+@1.10
+calendar | /calendar |  | Calendar, FilterBar, Drawer, Toast | appointments, timeOff, appointmentReschedule, appointmentReassign, appointmentCancel, scheduleChanged | A move shows at once and returns if refused. Others' changes appear live. Every move can be made by keyboard.
+- | /orders/new | New order | Form, EntityPicker, LineItemsEditor, Calendar | orderCreate, pricing, slots, appointmentHold | One page: customer, lines, time. Chosen time is held while the form is open.
+- | (drawer) | Find a slot | Form, EntityPicker, DataTable | slots, appointmentHold, appointmentConfirm | Shows the time left on the hold.
+- | /team/time-off | Time off | DataTable, Form | timeOff, timeOffSave | Entered by the office.
+@1.11
+- | /invoices | Invoice list | Tabs, DataTable, StatusBadge | invoices | Overdue first.
+invoice | /invoices/[id] |  | PageHeader, LineItemsEditor, KpiCard, DocumentPreview, ActionButton | invoice, invoiceSave, invoiceIssue, invoiceDiscard, invoiceVoid | A draft can be edited. Issuing shows the final document first and cannot be undone.
+payments | /payments |  | Tabs, DataTable, Dialog, MoneyField | payments, paymentRecordOffline, paymentCancel | Recording asks for amount, method and invoice.
+@1.12
+specialist-today | /work | | AppShell, EmptyState, StatusBadge | appointments | Works from the last loaded data without a connection, with a visible notice.
+specialist-job | /work/[id] | | DescriptionList, ActionButton, FileUpload, MoneyField | appointment, appointmentDepart, appointmentArrive, appointmentStart, appointmentFinish, appointmentReturnNeeded, appointmentCustomerAbsent, paymentRecordOffline | One large button for the next step, at least 48 px high. Waiting actions are marked.
+@1.13
+inbox | /inbox/[id] | | SplitView, Tabs, MessageList, Composer, DescriptionList | conversations, messages, conversationAccept, messageSend, messageAddInternal, conversationReturnToAi, conversationResolve, conversationUpdated, messageAdded | Internal notes have another background. Sending into an AI conversation first asks to take over. Shortcuts for next, take, resolve.
+widget | widget:/ | | MessageList, Composer, AiBadge | REST POST /widget/messages | The button to reach a person is always visible. Focus moves into the chat when opened and back when closed.
+@1.14
+knowledge | /settings/knowledge | | DataTable, FileUpload, Drawer, Callout | knowledgeDocuments, knowledgeUpload, knowledgeSearch, knowledgeApprove, knowledgeReject, knowledgeRetry | Audience must be chosen before uploading. Failed files say how to fix them.
+@1.15
+agent-settings | /settings/assistant | | Form, ScheduleField, KpiCard, MessageList | aiAgents, aiAgentSave, aiRuns | Test chat uses unsaved settings and changes nothing real.
+ai-booking | widget:/ | | MessageList, AiBadge, CodeField | REST POST /widget/messages | Booking is confirmed with a button showing service, time, address and price, not only with text.
+@2.1
+- | /customers/import | Import | Steps, FileUpload, DataTable | customerImport, importJob | Choose file, match columns, preview, run, report.
+- | /customers/[id]/merge | Merge | DescriptionList, ConfirmDialog | customer, customerMerge | Both records side by side, with the result shown first.
+- | /tasks | Tasks | Tabs, DataTable | tasks, taskSave, taskComplete | Mine, team, late. Done can be undone for 5 seconds.
+- | /settings/pipeline | Pipeline and fields | DataTable, Form | pipelines, pipelineSave, leadSourceSave, customFields, customFieldSave | Stages are moved by dragging or by menu.
+@2.2
+- | /settings/catalog | Categories, skills, areas, price lists | Tabs, DataTable, MoneyField | catalogCategories, catalogCategorySave, skills, skillSave, employeeSkillsSet, serviceAreas, serviceAreaSave, priceListSave | Prices are edited in a grid, with paste from a spreadsheet.
+@2.3
+- | /quotes | Quote list | FilterBar, DataTable, StatusBadge | quotes | Shows days left until a quote expires.
+quote-editor | /quotes/[id] | | PageHeader, LineItemsEditor, EntityPicker, DateTimeField, Callout, ActionButton | quote, quoteSave, pricing, quoteSubmit, quoteRevise, quoteWithdraw | Saves by itself 1 second after a change. After sending it is read-only and offers a revision.
+- | /approvals | Approvals | SplitView, ActionButton | approvals, quoteApprove, quoteReject | Shows what exceeds the limit. Refusing asks for a comment.
+quote-public | portal:/q/[token] | | PortalShell, DocumentPreview, Form, ActionButton | quoteByToken, quoteAccept, quoteDecline | Opens without sign-in. An expired or replaced quote says so and links to the new one.
+@2.4
+- | /team/shifts | Shifts | Timeline, Drawer | shifts, shiftSave, shiftDelete | A simple week view. Planning comes later.
+@2.5
+- | /settings/brand | Company look | Form, FileUpload, DocumentPreview | branding, brandingSave | Preview changes while editing. Warns about weak color contrast.
+- | (dialog) | Credit note | Dialog, MoneyField, ConfirmDialog | creditNoteIssue, invoiceWriteOff, invoiceRemind | Shows the balance before and after.
+@2.6
+- | /settings/payments | Connect Stripe | Callout, Button | stripeConnect, integrationConnections | Shows what Stripe still needs from the company.
+- | (dialog) | Refund | Dialog, MoneyField, ConfirmDialog | paymentRefund | Asks for amount, reason and whether the invoice is reduced.
+@2.7
+customer-sign-in | portal:/sign-in | | PortalShell, Form | REST POST /auth/magic-link | Looks like the company, not like the platform.
+portal-home | portal:/ | | PortalShell, Callout, EmptyState | orders, invoices, quotes, company | The next visit comes first, then what needs an answer.
+portal-booking | portal:/book | | Steps, EntityPicker, Calendar, AddressField, FileUpload | services, slots, bookingCreate, uploadCreate | The choice survives sign-in and reload. A taken slot offers the nearest ones.
+- | portal:/orders/[id] | Order | Steps, DescriptionList, ActionButton | order, orderCancel, visitReschedule | Says before cancelling whether there is a fee.
+- | portal:/invoices/[id] | Pay an invoice | DocumentPreview, Money, Button | invoices, checkoutStart | Returns from payment to a page that waits for confirmation.
+@2.8
+notification-settings | /me/notifications | | DataTable, Toast | notificationPreferences, notificationPreferenceSet | Each switch saves at once. Security messages are shown as always on.
+channels | /settings/channels | | DataTable, Steps, Form | channels, smsNumberRequest, emailChannelSave, widgetSave | Shows where the carrier registration stands and what is missing.
+@2.9
+agent-assist | /inbox/[id] | | SuggestionCard, AiBadge, Composer | replySuggestions, assistantAsk | Suggestions never move the cursor or replace typed text.
+@2.10
+evaluation | /settings/assistant/quality | | KpiCard, DataTable, MessageList | evaluationRuns, aiFeedback | Visible to platform staff in our own test company only.
+@2.11
+owner-dashboard | /dashboard | | KpiCard, Chart, DataTable | ownerDashboard | Every number opens its list. Period and location stay in the URL.
+@3.1
+workflow-runs | /workflows/runs/[id] | | SplitView, Steps, ActionButton | workflowRuns, workflowRun, workflowRunRetry, workflowRunCancel | Each step shows input, output and error. Secrets are hidden.
+@3.2
+workflow-editor | /workflows/[id] | | FlowCanvas, Form, RuleBuilder, Callout | workflow, workflowSave, workflowTest, workflowPublish | Problems are listed and lead to the step. Leaving keeps the draft.
+- | /workflows | Workflows and templates | DataTable, Drawer, Form | workflows, workflowTemplates, workflowFromTemplate, workflowEnable | A template needs only its few settings.
+@3.3
+integrations | /settings/integrations | | Tabs, DataTable, Steps, ActionButton | integrationProviders, integrationConnections, integrationConnect, integrationDisconnect, syncLog, syncRetry | Failed records can be fixed and repeated one by one.
+@3.4
+developers | /settings/developers | | DataTable, Dialog, Form | apiKeys, apiKeyCreate, apiKeyRevoke, webhookEndpoints, webhookEndpointSave, webhookDeliveries, webhookReplay | A new key is shown once, with a copy button.
+@3.5
+read-only | /dashboard | | AppShell, Callout, UpgradePrompt | tenant, subscription | The banner is on every page. Every changing button is disabled with the same reason.
+billing | /settings/billing | | KpiCard, DataTable, Dialog, IdentityConfirm | plans, planChangePreview, planPurchase, planChange, subscriptionCancel, billingPortalOpen | A change shows today's cost and everything that blocks it.
+@3.6
+reports | /reports/[key] | | Tabs, FilterBar, Chart, DataTable | basicReport, reportExportCsv | Every value opens its records.
+@3.7
+data-and-closing | /settings/data | | DataTable, ConfirmDialog, IdentityConfirm | dataExports, tenantExport, tenantClose, tenantCloseCancel | Closing needs the typed company name and confirmed identity.
+@3.9
+mfa-check | account:/sign-in/code | | AuthShell, CodeField | REST POST /auth/mfa | Accepts a pasted code and sends it by itself. Offers passkey and recovery code.
+account-security | account:/security | | Form, DataTable, IdentityConfirm, Dialog | account, mfaSetupStart, mfaSetupConfirm, passkeyAddStart, passkeyAddFinish, factorRemove, recoveryCodesRenew, passwordChange, emailChange, sessionEnd | Recovery codes are shown once, with copy and download. The last required factor cannot be removed.
+audit-log | /settings/audit | | FilterBar, DataTable, Drawer | auditLog | A row opens the values before and after. Read-only.
+@3.10
+operator-tenants | ops:/companies | | OpsShell, FilterBar, DataTable, ConfirmDialog | tenants, supportGrantRequest, contractActivate, tenantSuspend, tenantReinstate | Every action asks for a reason.
+support-access | /settings/support | | AppShell, Callout, Form, DataTable, IdentityConfirm | supportGrants, supportGrantApprove, supportGrantRevoke | An open session can be ended at once.
+@4.1
+companies | app:/companies | | CodeField, EmptyState | account, deviceRegister | Remembers the last company.
+@4.2
+offline-day | app:/work | | StatusBadge, Callout, ActionButton | workSync | Waiting changes are counted. A refused change is shown with both versions.
+@4.3
+dispatch-map | /calendar/routes | | MapView, SplitView, ActionButton | routes, routeOptimize, routeReorder, positionsChanged | Optimization shows the saving before it is accepted.
+route | app:/route | | MapView, Button | routes, positionsReport | Explains why location is needed before the system asks.
+@4.4
+finish-job | app:/work/[id]/finish | | FileUpload, SignaturePad, Money, ActionButton | checklistSubmit, terminalPaymentStart, appointmentFinish | Missing required items are listed and lead to the item.
+- | /settings/checklists | Checklist templates | DataTable, Form | checklistTemplates, checklistTemplateSave | Preview as the specialist will see it.
+@4.5
+tracking | app:/visits/[id] | | MapView, Steps, Button | specialistPosition, specialistMoved, order | When the position is old, only the time is shown.
+@4.6
+calls | /inbox/calls | | SplitView, MessageList, Form | voiceCalls, voiceSettings, voiceSettingsSave | Playback follows the transcript.
+@4.7
+message-templates | /settings/channels/templates | | DataTable, Form | messageTemplates, messageTemplateSubmit, messengerConnect | Shows the message as it will look on a phone.
+@5.1
+data-status | /analytics/data | | KpiCard, DataTable | metricDefinitions | Data age is also shown on every analytics page.
+@5.2
+ask-dashboard | /analytics | | Composer, Chart, KpiCard, FilterBar, AiBadge | metrics, metricAsk, reports, reportSave | The used metric, filters and period can be changed by hand.
+@5.3
+explanation | /analytics/explain | | DataTable, Chart, AiBadge | explainChange | Measured facts and possible causes have separate sections.
+@5.4
+forecast | /analytics/forecast | | Chart, KpiCard, FilterBar, EmptyState | forecast | Too little history: says what is missing and when it will work.
+@5.5
+alerts | /analytics/risks | | SplitView, Chart, ActionButton | anomalies, anomalyAcknowledge, anomalyAct, anomalyDismiss | Starting an action shows what it will do and to whom.
+@5.6
+scenario | /analytics/what-if | | Form, DataTable, Chart | scenarios, scenarioSave | Recalculates half a second after the last change.
+@5.7
+bi-access | /settings/bi | | DataTable, Dialog | biCredentials, biCredentialCreate, biCredentialRevoke | The password is shown once, with instructions for each tool.
+@5.8
+crm-mapping | /settings/integrations/[id]/mapping | | DataTable, SelectField, KpiCard, ActionButton | fieldMappings, fieldMappingsSave, syncPreview, syncStart | Sync cannot start while a conflict is open.
+@6.1
+stock | /stock | | FilterBar, DataTable, Drawer | stockLevels, stockMovements, stockMove, reorderRuleSet | A movement shows the balance before and after.
+stock-count | app:/stock/count/[id] | | TextField, Button | stockCountRecord, itemByBarcode | The expected quantity is hidden until the item is counted.
+@6.2
+purchase-order | /purchasing/[id] | | PageHeader, Steps, LineItemsEditor, ActionButton | purchaseOrder, purchaseOrderSave, purchaseOrderSubmit, purchaseOrderReceive, purchaseOrderCloseShort | Receiving starts with the ordered quantity filled in.
+@6.3
+workshop | /production | | Timeline, SplitView, ActionButton | productionOrders, productionReschedule, productionStart, productionPause, productionResume, productionCheckPass, productionCheckFail | Works on a shared tablet with large controls.
+- | /production/recipes/[id] | Recipe | Form, DataTable | recipes, recipeSave | Saving creates a new version and says which batches keep the old one.
+@6.4
+deliveries | /deliveries | | Board, MapView, Drawer | deliveries, deliveryPlan, deliveryConfirm, deliveryReassign, deliveryReturn, deliveryZones | The board follows the workflow, so some moves are refused.
+@6.5
+floor | /calendar/floor | | Timeline, Form, ActionButton | occupancy, resourceSlots, reservationHold, appointmentConfirm | Updates live. The suggested table can be changed.
+@6.6
+cash-flow | /finance | | Tabs, Chart, DataTable, FileUpload | cashFlow, expenses, expenseSave, budgets, bankTransactions, bankMatch | A shortfall links to the payments that cause it.
+@6.7
+shopify | /settings/integrations/[id]/shop | | Form, KpiCard, DataTable | integrationSettingsSave, syncLog, syncRetry | Unmatched products are solved in a list.
+@6.8
+quick-sale | /sale | | EntityPicker, LineItemsEditor, Button | quickSale, catalogItems, itemByBarcode | Made for touch and scanner. Without a connection selling is blocked with a clear message.
+@7.1
+segment | /marketing/segments/[id] | | RuleBuilder, KpiCard, DataTable | segments, segmentPreview, segmentSave | The size updates one second after a change.
+@7.2
+campaign | /marketing/campaigns/[id] | | Form, DocumentPreview, KpiCard, ConfirmDialog, AiBadge | campaign, campaignSave, campaignDraftText, campaignTestSend, campaignSchedule, campaignStop | Before sending it repeats the number of people and the time.
+@7.3
+channel-returns | /marketing/returns | | FilterBar, DataTable, MoneyField | channelReturns, adBudgetSet, adCampaignPause | Explains first and last touch in place.
+@7.4
+survey | portal:/s/[token] | | PortalShell, Form | surveyByToken, surveyAnswer | Scores are real radio buttons with labels.
+@7.5
+predictions | /marketing/suggestions | | Tabs, DataTable, AiBadge | predictions | Reasons are always visible.
+@7.6
+shift-plan | /team/shifts | | Timeline, Drawer, ActionButton | shifts, shiftTemplates, shiftPlanApply, timeOffImpact, timeOffDecide, timesheets, timesheetApprove | Draft and published shifts look different. Conflicts are listed before publishing.
+@7.7
+candidates | /team/hiring/[id] | | Board, Drawer, DocumentPreview, AiBadge | vacancies, candidate, candidateMove, candidateHire | Hiring fills in the employee form.
+@8.1
+branding | /settings/brand/domain | | Form, DataTable, Steps | customDomains, customDomainAdd, customDomainCheck, emailDomains, emailDomainAdd | Records have copy buttons and are checked live.
+@8.2
+roles-and-sso | /team/roles/[id] | | DataTable, SelectField, Form, IdentityConfirm | permissionCatalog, roleSave, ssoConnection, ssoConnectionSave, ssoEnforce | Permissions are grouped and searchable. Requiring SSO is possible only after a successful test.
+@8.3
+placement-move | ops:/moves/[id] | | OpsShell, Steps, DataTable, ConfirmDialog | placementMoves, placementMoveStart, placementMoveSwitch, placementMoveRollback | Switching is possible only when all checks are equal.
+@8.4
+reconciliation | /settings/integrations/[id]/compare | | KpiCard, DataTable, ActionButton | reconciliationReports, syncRetry | Each difference opens both records.
+@8.5
+agent-publish | /settings/assistant/[id] | | Form, DataTable, KpiCard, Callout | customTools, customToolSave, agentTestCases, agentEvaluate, agentPublish | A failed test opens its conversation.
+@8.6
+compliance | /settings/compliance | | DataTable, Form | logStreams, logStreamSave | Lists only documents that exist.
+@8.7
+service-status | /settings/service | | KpiCard, DataTable | tenant | Links to the public status page.

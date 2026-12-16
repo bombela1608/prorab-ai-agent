@@ -1,0 +1,229 @@
+type DnsRecord {
+  type: String!
+  name: String!
+  value: String!
+  verified: Boolean!
+}
+
+type CustomDomain implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  hostname: String!
+  verifiedAt: DateTime
+  certificateReady: Boolean!
+  records: [DnsRecord!]!
+}
+
+type EmailDomain implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  domain: String!
+  verifiedAt: DateTime
+  records: [DnsRecord!]!
+}
+
+type CustomDomainPayload {
+  customDomain: CustomDomain
+  errors: [UserError!]!
+}
+
+type EmailDomainPayload {
+  emailDomain: EmailDomain
+  errors: [UserError!]!
+}
+
+extend type Query {
+  customDomains: [CustomDomain!]! @auth(permission: "tenant.manage")
+  emailDomains: [EmailDomain!]! @auth(permission: "tenant.manage")
+}
+
+extend type Mutation {
+  customDomainAdd(hostname: String!): CustomDomainPayload! @auth(permission: "tenant.manage")
+  customDomainCheck(id: ID!, version: Int): CustomDomainPayload! @auth(permission: "tenant.manage")
+  customDomainRemove(id: ID!): DeletePayload! @auth(permission: "tenant.manage")
+  emailDomainAdd(domain: String!): EmailDomainPayload! @auth(permission: "tenant.manage")
+}
+
+enum SsoProtocol {
+  OIDC
+  SAML
+}
+
+type SsoConnection implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  protocol: SsoProtocol!
+  issuer: String!
+  enforced: Boolean!
+  defaultRole: Role!
+  lastSignInAt: DateTime
+}
+
+input SsoConnectionInput {
+  protocol: SsoProtocol!
+  issuer: String!
+  clientId: String
+  clientSecret: String
+  metadataXml: String
+  defaultRoleId: ID!
+}
+
+input RolePermissionInput {
+  permission: String!
+  scope: PermissionScope!
+}
+
+type PermissionInfo {
+  permission: String!
+  area: String!
+  description: String!
+}
+
+"The token is returned only once."
+type ScimToken {
+  token: String!
+  url: URL!
+}
+
+type SsoConnectionPayload {
+  ssoConnection: SsoConnection
+  errors: [UserError!]!
+}
+
+type ScimTokenPayload {
+  scimToken: ScimToken
+  errors: [UserError!]!
+}
+
+type RolePayload {
+  role: Role
+  errors: [UserError!]!
+}
+
+extend type Query {
+  ssoConnection: SsoConnection @auth(permission: "sso.manage")
+  permissionCatalog: [PermissionInfo!]! @auth(permission: "member.read")
+}
+
+extend type Mutation {
+  ssoConnectionSave(input: SsoConnectionInput!): SsoConnectionPayload! @auth(permission: "sso.manage")
+  ssoEnforce(enforced: Boolean!): SsoConnectionPayload! @auth(permission: "sso.manage")
+  scimTokenCreate: ScimTokenPayload! @auth(permission: "sso.manage")
+  roleSave(id: ID, name: String!, permissions: [RolePermissionInput!]!, version: Int): RolePayload! @auth(permission: "member.manage")
+  roleDelete(id: ID!): DeletePayload! @auth(permission: "member.manage")
+}
+
+type ReconciliationReport implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  connection: IntegrationConnection!
+  checked: Int!
+  different: Int!
+  differences: [SyncConflict!]!
+}
+
+type ReconciliationReportConnection {
+  nodes: [ReconciliationReport!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+extend type Query {
+  reconciliationReports(connectionId: ID!, first: Int = 50, after: String): ReconciliationReportConnection! @auth(permission: "integration.read")
+}
+
+type CustomTool implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  description: String!
+  url: URL!
+  inputSchema: JSON!
+  requiresApproval: Boolean!
+}
+
+input CustomToolInput {
+  name: String!
+  description: String!
+  url: URL!
+  inputSchema: JSON!
+  requiresApproval: Boolean!
+  secret: String
+}
+
+type AgentTestCase implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  agent: AiAgent!
+  messages: JSON!
+  expectation: String!
+  lastPassed: Boolean
+}
+
+type AgentTestCaseConnection {
+  nodes: [AgentTestCase!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type CustomToolPayload {
+  customTool: CustomTool
+  errors: [UserError!]!
+}
+
+type AgentTestCasePayload {
+  agentTestCase: AgentTestCase
+  errors: [UserError!]!
+}
+
+type EvaluationRunPayload {
+  evaluationRun: EvaluationRun
+  errors: [UserError!]!
+}
+
+extend type Query {
+  customTools: [CustomTool!]! @auth(permission: "ai.manage")
+  agentTestCases(agentId: ID!, first: Int = 50, after: String): AgentTestCaseConnection! @auth(permission: "ai.manage")
+}
+
+extend type Mutation {
+  customToolSave(id: ID, input: CustomToolInput!, version: Int): CustomToolPayload! @auth(permission: "ai.manage")
+  agentTestCaseSave(id: ID, agentId: ID!, messages: JSON!, expectation: String!, version: Int): AgentTestCasePayload! @auth(permission: "ai.manage")
+  agentEvaluate(agentId: ID!): EvaluationRunPayload! @auth(permission: "ai.manage")
+  agentPublish(agentId: ID!): AiAgentPayload! @auth(permission: "ai.manage")
+}
+
+type LogStream implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  destination: String!
+  url: URL!
+  active: Boolean!
+}
+
+type LogStreamPayload {
+  logStream: LogStream
+  errors: [UserError!]!
+}
+
+extend type Query {
+  logStreams: [LogStream!]! @auth(permission: "audit.read")
+}
+
+extend type Mutation {
+  logStreamSave(id: ID, destination: String!, url: URL!, secret: String, active: Boolean!, version: Int): LogStreamPayload! @auth(permission: "audit.manage")
+}

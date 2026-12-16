@@ -1,0 +1,344 @@
+type Segment implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  rule: JSON!
+  size: Int!
+  reachable: JSON!
+  refreshedAt: DateTime
+}
+
+type SegmentPreview {
+  size: Int!
+  sample: [Customer!]!
+}
+
+type SegmentConnection {
+  nodes: [Segment!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type SegmentPayload {
+  segment: Segment
+  errors: [UserError!]!
+}
+
+extend type Query {
+  segments(first: Int = 50, after: String): SegmentConnection! @auth(permission: "marketing.read")
+  segmentPreview(rule: JSON!): SegmentPreview! @auth(permission: "marketing.read")
+}
+
+extend type Mutation {
+  segmentSave(id: ID, name: String!, rule: JSON!, version: Int): SegmentPayload! @auth(permission: "marketing.manage")
+}
+
+enum CampaignKind {
+  ADS
+  EMAIL
+  SMS
+}
+
+enum CampaignState {
+  DRAFT
+  SCHEDULED
+  SENDING
+  SENT
+  STOPPED
+}
+
+type Campaign implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  kind: CampaignKind!
+  name: String!
+  segment: Segment
+  startsAt: DateTime
+  endsAt: DateTime
+  budget: Money
+  content: JSON
+  state: CampaignState!
+  results: CampaignResults
+}
+
+type CampaignResults {
+  recipients: Int!
+  delivered: Int!
+  clicked: Int!
+  unsubscribed: Int!
+  orders: Int!
+  revenue: Money!
+}
+
+input CampaignInput {
+  kind: CampaignKind!
+  name: String!
+  segmentId: ID
+  startsAt: DateTime
+  endsAt: DateTime
+  budget: MoneyInput
+  content: JSON
+}
+
+type CampaignConnection {
+  nodes: [Campaign!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type CampaignPayload {
+  campaign: Campaign
+  errors: [UserError!]!
+}
+
+type SuggestionPayload {
+  suggestion: Suggestion
+  errors: [UserError!]!
+}
+
+extend type Query {
+  campaigns(kind: CampaignKind, first: Int = 50, after: String): CampaignConnection! @auth(permission: "marketing.read")
+  campaign(id: ID!): Campaign @auth(permission: "marketing.read")
+}
+
+extend type Mutation {
+  campaignSave(id: ID, input: CampaignInput!, version: Int): CampaignPayload! @auth(permission: "marketing.manage")
+  campaignDraftText(brief: String!, kind: CampaignKind!): SuggestionPayload! @auth(permission: "marketing.manage")
+  campaignTestSend(id: ID!, version: Int): CampaignPayload! @auth(permission: "marketing.manage")
+  campaignSchedule(id: ID!, version: Int): CampaignPayload! @auth(permission: "marketing.send")
+  campaignStop(id: ID!, version: Int): CampaignPayload! @auth(permission: "marketing.send")
+}
+
+type ChannelReturn {
+  source: String!
+  spend: Money!
+  leads: Int!
+  customers: Int!
+  revenue: Money!
+  costPerLead: Money
+  returnOnSpend: Decimal
+}
+
+enum AttributionTouch {
+  FIRST
+  LAST
+}
+
+extend type Query {
+  channelReturns(period: DateRange!, touch: AttributionTouch!): [ChannelReturn!]! @auth(permission: "marketing.read")
+}
+
+extend type Mutation {
+  adBudgetSet(campaignId: ID!, dailyBudget: MoneyInput!): CampaignPayload! @auth(permission: "marketing.send")
+  adCampaignPause(campaignId: ID!, paused: Boolean!): CampaignPayload! @auth(permission: "marketing.send")
+}
+
+type Survey implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  questions: JSON!
+  enabled: Boolean!
+  averageScore: Decimal
+  responseRate: Decimal
+}
+
+type SurveyResponse implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  survey: Survey!
+  order: SalesOrder
+  customer: Customer!
+  score: Int!
+  comment: String
+}
+
+type SurveyResponseConnection {
+  nodes: [SurveyResponse!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type SurveyPayload {
+  survey: Survey
+  errors: [UserError!]!
+}
+
+extend type Query {
+  surveys: [Survey!]! @auth(permission: "marketing.read")
+  surveyResponses(surveyId: ID!, maxScore: Int, first: Int = 50, after: String): SurveyResponseConnection! @auth(permission: "marketing.read")
+}
+
+extend type Mutation {
+  surveySave(id: ID, name: String!, questions: JSON!, enabled: Boolean!, version: Int): SurveyPayload! @auth(permission: "marketing.manage")
+}
+
+type Prediction {
+  subject: Subject!
+  kind: PredictionKind!
+  probability: Float!
+  reasons: [String!]!
+  suggestion: String
+}
+
+enum PredictionKind {
+  LEAD_WIN
+  CUSTOMER_LOSS
+  NEXT_PURCHASE
+}
+
+type PredictionConnection {
+  nodes: [Prediction!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+extend type Query {
+  predictions(kind: PredictionKind!, minimum: Float, first: Int = 50, after: String): PredictionConnection! @auth(permission: "marketing.read")
+}
+
+type ShiftTemplate implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  pattern: JSON!
+  location: Location!
+}
+
+type ShiftSwap implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  shift: Shift!
+  from: Employee!
+  to: Employee
+  approvedBy: Membership
+}
+
+type Timesheet implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  employee: Employee!
+  period: String!
+  entries: [TimeEntry!]!
+  totalMinutes: Int!
+  overtimeMinutes: Int!
+  flags: [String!]!
+  approvedBy: Membership
+}
+
+type TimeOffImpact {
+  request: TimeOff!
+  appointments: [Appointment!]!
+}
+
+type TimesheetConnection {
+  nodes: [Timesheet!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ShiftTemplatePayload {
+  shiftTemplate: ShiftTemplate
+  errors: [UserError!]!
+}
+
+type ShiftSwapPayload {
+  shiftSwap: ShiftSwap
+  errors: [UserError!]!
+}
+
+type TimeEntryPayload {
+  timeEntry: TimeEntry
+  errors: [UserError!]!
+}
+
+type TimesheetPayload {
+  timesheet: Timesheet
+  errors: [UserError!]!
+}
+
+extend type Query {
+  shiftTemplates: [ShiftTemplate!]! @auth(permission: "shift.read")
+  timesheets(period: String!, first: Int = 50, after: String): TimesheetConnection! @auth(permission: "shift.read")
+  timeOffImpact(id: ID!): TimeOffImpact! @auth(permission: "shift.manage")
+}
+
+extend type Mutation {
+  shiftPlanApply(templateId: ID!, period: DateRange!): ShiftTemplatePayload! @auth(permission: "shift.manage")
+  shiftSwapRequest(shiftId: ID!, toEmployeeId: ID): ShiftSwapPayload! @auth(permission: "self.manage")
+  shiftSwapDecide(id: ID!, approved: Boolean!, version: Int): ShiftSwapPayload! @auth(permission: "shift.manage")
+  timeOffRequest(kind: String!, startsAt: DateTime!, endsAt: DateTime!): TimeOffPayload! @auth(permission: "self.manage")
+  timeOffDecide(id: ID!, approved: Boolean!, version: Int): TimeOffPayload! @auth(permission: "shift.manage")
+  clockIn(locationId: ID!): TimeEntryPayload! @auth(permission: "self.manage")
+  clockOut: TimeEntryPayload! @auth(permission: "self.manage")
+  timesheetApprove(id: ID!, version: Int): TimesheetPayload! @auth(permission: "shift.approve")
+}
+
+type Vacancy implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  title: String!
+  location: Location
+  description: String!
+  publicUrl: URL
+  closedAt: DateTime
+  candidates: [Candidate!]!
+}
+
+type Candidate implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  vacancy: Vacancy!
+  fullName: String!
+  email: String
+  phone: String
+  stage: String!
+  resume: File
+  summary: String
+}
+
+type VacancyConnection {
+  nodes: [Vacancy!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type VacancyPayload {
+  vacancy: Vacancy
+  errors: [UserError!]!
+}
+
+type CandidatePayload {
+  candidate: Candidate
+  errors: [UserError!]!
+}
+
+extend type Query {
+  vacancies(open: Boolean, first: Int = 50, after: String): VacancyConnection! @auth(permission: "hiring.read")
+  candidate(id: ID!): Candidate @auth(permission: "hiring.read")
+}
+
+extend type Mutation {
+  vacancySave(id: ID, title: String!, locationId: ID, description: String!, version: Int): VacancyPayload! @auth(permission: "hiring.manage")
+  vacancyClose(id: ID!, version: Int): VacancyPayload! @auth(permission: "hiring.manage")
+  candidateMove(id: ID!, stage: String!, version: Int): CandidatePayload! @auth(permission: "hiring.manage")
+  candidateHire(id: ID!, roleId: ID, version: Int): EmployeePayload! @auth(permission: "hiring.manage")
+}

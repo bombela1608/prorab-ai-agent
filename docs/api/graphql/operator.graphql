@@ -1,0 +1,267 @@
+scalar DateTime
+
+scalar Date
+
+scalar Decimal
+
+scalar JSON
+
+scalar URL
+
+"Permission the caller needs. Own and location scopes are applied to the result."
+directive @auth(permission: String!) on FIELD_DEFINITION
+
+"Event sent to a workflow defined in state-machines.md."
+directive @transition(machine: String!, event: String!) on FIELD_DEFINITION
+
+interface Node {
+  id: ID!
+}
+
+type PageInfo {
+  hasNextPage: Boolean!
+  endCursor: String
+}
+
+type UserError {
+  code: ErrorCode!
+  "Exact reason in stable form, such as time_taken. Pages take the text for it from the message files."
+  reason: String
+  message: String!
+  field: [String!]
+  "Values for the text of the reason, such as the minutes of travel_time. Null if the reason has none."
+  details: JSON
+}
+
+enum ErrorCode {
+  VALIDATION
+  INVALID_TRANSITION
+  GUARD_FAILED
+  CONFLICT
+  FORBIDDEN
+  NOT_FOUND
+  LIMIT_REACHED
+  RATE_LIMITED
+  APPROVAL_REQUIRED
+  READ_ONLY
+}
+
+type Query
+
+type Mutation
+
+enum TenantStatus {
+  PROVISIONING
+  ACTIVE
+  PURGING
+  READ_ONLY
+  SUSPENDED
+  CLOSING
+  DELETED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PAST_DUE
+  CANCELLING
+}
+
+type Tenant implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  slug: String!
+  legalName: String!
+  status: TenantStatus!
+  subscriptionStatus: SubscriptionStatus
+  planCode: String
+  contractEndsOn: Date
+  accessEndsAt: DateTime
+  lastActivityAt: DateTime
+  usage: [Usage!]!
+  connections: [ConnectionState!]!
+  failedJobs: Int!
+  supportGrants: [SupportGrant!]!
+}
+
+type Usage {
+  feature: String!
+  used: Int!
+  limit: Int
+}
+
+type ConnectionState {
+  providerKey: String!
+  status: String!
+}
+
+type Operator {
+  email: String!
+  "suspend, contract or emergency"
+  rights: [String!]!
+}
+
+"Opens the pages of the company once, within 60 seconds."
+type SupportSession {
+  url: URL!
+  expiresAt: DateTime!
+}
+
+type SupportSessionPayload {
+  supportSession: SupportSession
+  errors: [UserError!]!
+}
+
+type SupportGrant implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  tenant: Tenant!
+  reason: String!
+  level: String!
+  requestedBy: String!
+  isEmergency: Boolean!
+  approvedAt: DateTime
+  expiresAt: DateTime
+  revokedAt: DateTime
+}
+
+type PlatformAuditEntry implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  operator: String!
+  action: String!
+  tenant: Tenant
+  reason: String
+}
+
+type TenantConnection {
+  nodes: [Tenant!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type PlatformAuditEntryConnection {
+  nodes: [PlatformAuditEntry!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type TenantPayload {
+  tenant: Tenant
+  errors: [UserError!]!
+}
+
+type SupportGrantPayload {
+  supportGrant: SupportGrant
+  errors: [UserError!]!
+}
+
+extend type Query {
+  operator: Operator! @auth(permission: "operator")
+  tenants(search: String, status: TenantStatus, planCode: String, needsAttention: Boolean, first: Int = 50, after: String): TenantConnection! @auth(permission: "operator")
+  tenant(id: ID!): Tenant @auth(permission: "operator")
+  platformAudit(tenantId: ID, first: Int = 50, after: String): PlatformAuditEntryConnection! @auth(permission: "operator")
+}
+
+extend type Mutation {
+  tenantSuspend(id: ID!, reason: String!, version: Int): TenantPayload! @auth(permission: "operator.suspend") @transition(machine: "tenant", event: "platform_suspended")
+  tenantReinstate(id: ID!, reason: String!, version: Int): TenantPayload! @auth(permission: "operator.suspend") @transition(machine: "tenant", event: "reinstated")
+  contractActivate(tenantId: ID!, planCode: String!, until: Date!, contractRef: String!): TenantPayload! @auth(permission: "operator.contract") @transition(machine: "subscription", event: "plan_purchased")
+  supportGrantRequest(tenantId: ID!, reason: String!, level: String!): SupportGrantPayload! @auth(permission: "operator")
+  supportSessionOpen(grantId: ID!): SupportSessionPayload! @auth(permission: "operator")
+  emergencyAccessRequest(tenantId: ID!, incidentRef: String!): SupportGrantPayload! @auth(permission: "operator")
+  emergencyAccessApprove(id: ID!, version: Int): SupportGrantPayload! @auth(permission: "operator.emergency")
+}
+
+extend type Mutation {
+  entitlementOverrideSet(tenantId: ID!, feature: String!, limit: Int, expiresAt: DateTime): TenantPayload! @auth(permission: "operator.contract")
+}
+
+extend type Mutation {
+  tenantCloseByOperator(id: ID!, reason: String!, version: Int): TenantPayload! @auth(permission: "operator.suspend") @transition(machine: "tenant", event: "closure_requested")
+}
+
+enum PlacementTier {
+  SHARED
+  DEDICATED
+}
+
+type Placement {
+  tier: PlacementTier!
+  region: String!
+  databaseKey: String!
+}
+
+extend type Tenant {
+  placement: Placement!
+}
+
+type PlacementMove {
+  id: ID!
+  tenant: Tenant!
+  target: Placement!
+  phase: String!
+  lagSeconds: Int
+  checksPassed: Boolean
+}
+
+type PlacementMoveConnection {
+  nodes: [PlacementMove!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type PlacementMovePayload {
+  placementMove: PlacementMove
+  errors: [UserError!]!
+}
+
+extend type Query {
+  placementMoves(tenantId: ID, first: Int = 50, after: String): PlacementMoveConnection! @auth(permission: "operator")
+}
+
+extend type Mutation {
+  placementMoveStart(tenantId: ID!, tier: PlacementTier!, region: String!): PlacementMovePayload! @auth(permission: "operator.placement")
+  placementMoveSwitch(id: ID!, version: Int): PlacementMovePayload! @auth(permission: "operator.placement")
+  placementMoveRollback(id: ID!, version: Int): PlacementMovePayload! @auth(permission: "operator.placement")
+}
+
+extend type Mutation {
+  healthDataAllow(tenantId: ID!, agreementRefs: [String!]!): TenantPayload! @auth(permission: "operator.contract")
+}
+
+type Contract {
+  id: ID!
+  tenant: Tenant!
+  reference: String!
+  startsOn: Date!
+  endsOn: Date!
+  uptimeTarget: Decimal!
+}
+
+type ContractConnection {
+  nodes: [Contract!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ContractPayload {
+  contract: Contract
+  errors: [UserError!]!
+}
+
+extend type Query {
+  contracts(endingBefore: Date, first: Int = 50, after: String): ContractConnection! @auth(permission: "operator")
+}
+
+extend type Mutation {
+  contractSave(id: ID, tenantId: ID!, reference: String!, startsOn: Date!, endsOn: Date!, uptimeTarget: Decimal!, version: Int): ContractPayload! @auth(permission: "operator.contract")
+}
