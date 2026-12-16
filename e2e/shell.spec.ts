@@ -1,0 +1,97 @@
+import { expect, test } from "@playwright/test";
+import { expectNoAxeErrors, scrollsSideways, signIn } from "./helpers";
+
+// MVP-F1: the frame of the staff app, with the mock API (MOCK_API=1).
+
+test("without a session, sign-in opens and leads back to the same page", async ({ page }) => {
+  await page.goto("/t/alpha/team/employees?search=dina");
+  await expect(page).toHaveURL(/\/mock\/sign-in\?next=%2Ft%2Falpha%2Fteam%2Femployees%3Fsearch%3Ddina$/);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/t\/alpha\/team\/employees\?search=dina$/);
+  await expect(page.getByRole("button", { name: "Dina Roy" }).first()).toBeVisible();
+});
+
+test("sign-in never leads to another site", async ({ page }) => {
+  await page.goto("/mock/sign-in?next=//evil.example/steal");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/t\/alpha\/team\/employees$/);
+});
+
+test("the menu shows only pages that exist and that the role may open", async ({ page }) => {
+  await signIn(page, "Owner");
+  const menu = page.getByRole("navigation", { name: "Main menu" });
+  await expect(menu.getByRole("link", { name: "Employees" })).toHaveAttribute("aria-current", "page");
+  await expect(menu.getByRole("link")).toHaveCount(1);
+  await expect(menu.getByText("Team")).toBeVisible();
+  await expect(menu.getByText("Settings")).toHaveCount(0);
+
+  await page.context().clearCookies();
+  await signIn(page, "Finance", "/t/alpha");
+  // Finance may not read employees, and its own first page, Invoices, is not built yet.
+  await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
+  await page.goto("/t/alpha/team/employees");
+  await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
+});
+
+test("the first page after sign-in is the first page of the menu until the start page exists", async ({ page }) => {
+  await signIn(page, "HR", "/t/alpha");
+  await expect(page).toHaveURL(/\/t\/alpha\/team\/employees$/);
+});
+
+test("another company's address shows not found", async ({ page }) => {
+  await signIn(page, "Owner");
+  const answer = await page.goto("/t/gamma/team/employees");
+  expect(answer?.status()).toBe(404);
+});
+
+test("the top bar switches between companies and has the person's menu", async ({ page }) => {
+  await signIn(page, "Owner");
+  await page.getByRole("button", { name: /Switch company/ }).click();
+  await page.getByRole("menuitem", { name: "Beta Cleaning Co" }).click();
+  await expect(page).toHaveURL(/\/t\/beta\/team\/employees$/);
+  await expect(page.getByText("No employees yet")).toBeVisible();
+  // Switching loads the other company's page anew; its menus react once React has started.
+  await page.waitForLoadState("networkidle");
+
+  await page.getByRole("button", { name: "Menu of Dana Brooks" }).click();
+  await expect(page.getByRole("menuitem", { name: "My account" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/mock\/sign-in$/);
+  await page.goto("/t/alpha/team/employees");
+  await expect(page).toHaveURL(/\/mock\/sign-in/);
+});
+
+for (const width of [320, 768, 1280]) {
+  test(`the frame works at ${width} px without sideways scrolling and without axe errors`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await signIn(page, "Owner");
+    await expect(page.getByRole("heading", { name: "Employees", level: 1 })).toBeVisible();
+    expect(await scrollsSideways(page)).toBe(false);
+    if (width < 1024) {
+      await page.getByRole("button", { name: "Open menu" }).click();
+      const menu = page.getByRole("dialog").getByRole("navigation", { name: "Main menu" });
+      await expect(menu.getByRole("link", { name: "Employees" })).toBeVisible();
+      await expectNoAxeErrors(page);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    } else {
+      await expect(page.getByRole("navigation", { name: "Main menu" })).toBeVisible();
+    }
+    await expectNoAxeErrors(page);
+  });
+}
+
+test("the frame works with the keyboard alone", async ({ page }) => {
+  await signIn(page, "Owner");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: "Add employee" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Add employee" })).toBeVisible();
+  await expect(page.getByLabel("Full name")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add employee" })).toBeFocused();
+});

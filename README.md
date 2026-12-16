@@ -10,7 +10,11 @@ You need Node.js of the version in `.nvmrc` and Docker with Compose.
 
 1. Run `npm install`.
 2. Run `npm run dev`. It copies `.env.example` to `.env.local` if that file is missing, starts PostgreSQL, RustFS and Mailpit, applies the migrations, and starts the application and the worker.
-3. Open `http://localhost:3000`. Emails of the application arrive at `http://localhost:8025`.
+3. Open `http://localhost:3000/t/alpha`. Emails of the application arrive at `http://localhost:8025`.
+
+Until real sign-in exists, the pages run on the mock API (`MOCK_API=1` in `.env.local`). Sign-in opens `/mock/sign-in`, where you choose the role to see the app with. Changes stay in memory until the server restarts. A production build never uses the mock.
+
+`npm run storybook` shows every component of `src/ui` at `http://localhost:6006`. `npm run test:stories` checks each story with axe; it needs `npx playwright install chromium` once.
 
 No cloud account is needed. The [local stack](docs/architecture.md#local-stack) explains which container replaces which online service.
 

@@ -41,6 +41,7 @@ yarn-error.log*
 next-env.d.ts
 
 /src/generated/prisma
+/src/generated/graphql
 
 # database
 /dev.db
@@ -57,3 +58,6 @@ skills-lock.json
 # Playwright
 /test-results/
 /playwright-report/
+
+# Storybook
+/storybook-static/

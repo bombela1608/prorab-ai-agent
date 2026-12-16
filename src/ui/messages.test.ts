@@ -1,0 +1,25 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { hasMessage, reasonText, t } from "./messages";
+
+describe("messages", () => {
+  it("fills values into a text", () => {
+    expect(t("employees.saved", { name: "Dina Roy" })).toBe("Dina Roy is saved.");
+  });
+
+  it("gives the key itself for a missing text, so the gap is visible", () => {
+    expect(t("nothing.here" as never)).toBe("nothing.here");
+  });
+
+  it("has a text for every reason of the API", () => {
+    const table = readFileSync("docs/api/README.md", "utf8");
+    const reasons = [...table.matchAll(/^\| `[A-Z_]+` \| (.+?) \|/gm)].flatMap((match) => [...match[1].matchAll(/`([a-z_]+)`/g)].map((m) => m[1]));
+    expect(reasons.length).toBeGreaterThan(40);
+    expect(reasons.filter((reason) => !hasMessage(`errors.${reason}`))).toEqual([]);
+  });
+
+  it("uses the API message when a reason has no text", () => {
+    expect(reasonText("brand_new_reason", "Fallback from the API")).toBe("Fallback from the API");
+    expect(reasonText("too_many", "x", { limit: 5 })).toBe("The limit of 5 is reached.");
+  });
+});

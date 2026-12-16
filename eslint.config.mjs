@@ -20,6 +20,10 @@ const OUTSIDE_SDKS = [
 // Folders of adapters. Each one may import the SDK that its adapter needs.
 const ADAPTER_FOLDERS = ["files", "email", "events", "live", "error-reporter"].map((name) => `src/platform/${name}/**`);
 
+// Components use tokens only. See "Visual rules" in docs/ui/README.md. Raw colors, pixel sizes and Tailwind's own palette are refused.
+const RAW_STYLE = String.raw`#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|\[-?\d+(\.\d+)?px\]|\b(bg|text|border|ring|outline|fill|stroke|from|to|via|divide|shadow)-(white|black|(gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b`;
+const TOKENS_ONLY = "Use the tokens of src/ui/tokens.css, such as bg-brand or text-text-muted, not raw colors or pixel sizes.";
+
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
@@ -37,6 +41,17 @@ const eslintConfig = defineConfig([
             },
           ],
         },
+      ],
+    },
+  },
+  {
+    files: ["src/ui/**/*.tsx", "src/app/t/**/*.tsx", "src/app/mock/**/*.tsx"],
+    ignores: ["**/*.stories.tsx"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        { selector: `Literal[value=/${RAW_STYLE}/]`, message: TOKENS_ONLY },
+        { selector: `TemplateElement[value.raw=/${RAW_STYLE}/]`, message: TOKENS_ONLY },
       ],
     },
   },

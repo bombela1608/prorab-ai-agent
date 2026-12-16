@@ -1,0 +1,90 @@
+import { t, type MessageKey } from "./messages";
+
+// The menu of the staff app in the MVP. See MVP-F1 in docs/milestones/mvp/frontend.md and "Menu of the staff app" in docs/ui/README.md.
+
+export interface MenuEntry {
+  key: string;
+  label: string;
+  href: string;
+}
+
+export interface MenuGroup extends MenuEntry {
+  /** Team and Settings have entries; the others are one page. */
+  children?: MenuEntry[];
+}
+
+interface Definition {
+  key: string;
+  path: string;
+  permission: string;
+  /** True once the page exists. Each story turns on its pages. */
+  built: boolean;
+  children?: Definition[];
+}
+
+const DEFINITIONS: Definition[] = [
+  { key: "dashboard", path: "", permission: "tenant.read", built: false },
+  { key: "calendar", path: "/calendar", permission: "schedule.read", built: false },
+  { key: "myVisits", path: "/work", permission: "work.perform", built: false },
+  { key: "leads", path: "/leads", permission: "lead.read", built: false },
+  { key: "orders", path: "/orders", permission: "order.read", built: false },
+  { key: "customers", path: "/customers", permission: "customer.read", built: false },
+  { key: "services", path: "/services", permission: "catalog.read", built: false },
+  { key: "invoices", path: "/invoices", permission: "invoice.read", built: false },
+  { key: "payments", path: "/payments", permission: "payment.read", built: false },
+  {
+    key: "team",
+    path: "/team",
+    permission: "",
+    built: true,
+    children: [
+      { key: "employees", path: "/team/employees", permission: "employee.read", built: true },
+      { key: "members", path: "/team/members", permission: "member.read", built: false },
+      { key: "timeOff", path: "/team/time-off", permission: "shift.manage", built: false },
+    ],
+  },
+  {
+    key: "settings",
+    path: "/settings",
+    permission: "",
+    built: true,
+    children: [
+      { key: "locations", path: "/settings/locations", permission: "location.manage", built: false },
+      { key: "tax", path: "/settings/tax", permission: "catalog.manage", built: false },
+    ],
+  },
+];
+
+const label = (key: string) => t(`shell.nav.${key}` as MessageKey);
+
+/** The menu of a person: each page only if their role may open it and the page exists. A group without entries is left out. */
+export function staffMenu(slug: string, can: (permission: string) => boolean): MenuGroup[] {
+  const base = `/t/${encodeURIComponent(slug)}`;
+  const visible = (definition: Definition) => definition.built && (!definition.permission || can(definition.permission));
+  return DEFINITIONS.flatMap((definition): MenuGroup[] => {
+    if (!definition.children) return visible(definition) ? [{ key: definition.key, label: label(definition.key), href: `${base}${definition.path}` }] : [];
+    const children = definition.children.filter(visible).map((child) => ({ key: child.key, label: label(child.key), href: `${base}${child.path}` }));
+    return children.length > 0 ? [{ key: definition.key, label: label(definition.key), href: children[0].href, children }] : [];
+  });
+}
+
+/** The first page after sign-in: My visits for a specialist, Invoices for finance, the calendar for HR, the start page for others. */
+export function firstPagePath(roleKey: string): string {
+  switch (roleKey) {
+    case "specialist":
+      return "/work";
+    case "finance":
+      return "/invoices";
+    case "hr":
+      return "/calendar";
+    default:
+      return "";
+  }
+}
+
+/** The first page of a person that exists. Until the start page of MVP-F3 exists it is the first entry of the menu. */
+export function firstPage(slug: string, roleKey: string, can: (permission: string) => boolean): string | null {
+  const wanted = `/t/${encodeURIComponent(slug)}${firstPagePath(roleKey)}`;
+  const entries = staffMenu(slug, can).flatMap((group) => group.children ?? [group]);
+  return entries.find((entry) => entry.href === wanted)?.href ?? entries[0]?.href ?? null;
+}

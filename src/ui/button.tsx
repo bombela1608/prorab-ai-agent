@@ -1,0 +1,73 @@
+"use client";
+
+import { Loader2 } from "lucide-react";
+import { forwardRef, useId, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { cn } from "./cn";
+import { t } from "./messages";
+
+export type ButtonTone = "primary" | "secondary" | "quiet" | "danger";
+
+const TONES: Record<ButtonTone, string> = {
+  primary: "bg-brand text-on-brand hover:bg-brand-hover border border-transparent",
+  secondary: "bg-surface text-text border border-border-input hover:bg-surface-muted",
+  quiet: "bg-transparent text-brand border border-transparent hover:bg-brand-soft",
+  danger: "bg-danger text-on-brand border border-transparent hover:opacity-90",
+};
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  /** Main, secondary, quiet or danger. A page or dialog has at most one main button. */
+  tone?: ButtonTone;
+  /** Shows that the action runs. The button stays focusable and does not run twice. */
+  pending?: boolean;
+  /** Disables the button and says why, for "allowed, but not in this state". */
+  disabledReason?: string;
+  /** Icon before the text, 16 px. */
+  icon?: ReactNode;
+  /** 48 px high, for phones and shared tablets. */
+  touch?: boolean;
+}
+
+/** Button that names its action. See docs/ui/components.md#button. */
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { tone = "secondary", pending = false, disabledReason, icon, touch = false, className, children, disabled, onClick, type = "button", ...rest },
+  ref,
+) {
+  const reasonId = useId();
+  const unavailable = disabled || Boolean(disabledReason);
+  return (
+    <>
+      <button
+        ref={ref}
+        type={type}
+        className={cn(
+          "inline-flex items-center justify-center gap-2 rounded-control px-4 text-base font-medium whitespace-nowrap",
+          "transition-colors duration-[var(--motion-fast)] disabled:cursor-not-allowed disabled:opacity-60",
+          touch ? "min-h-control-touch" : "min-h-control",
+          TONES[tone],
+          className,
+        )}
+        disabled={unavailable}
+        aria-disabled={pending || undefined}
+        aria-busy={pending || undefined}
+        aria-describedby={disabledReason ? reasonId : undefined}
+        title={disabledReason}
+        onClick={(event) => {
+          if (pending) {
+            event.preventDefault();
+            return;
+          }
+          onClick?.(event);
+        }}
+        {...rest}
+      >
+        {pending ? <Loader2 aria-hidden size={16} className="animate-spin" /> : icon}
+        {children}
+      </button>
+      {disabledReason && (
+        <span id={reasonId} className="sr-only">
+          {t("common.notAllowedHere", { reason: disabledReason })}
+        </span>
+      )}
+    </>
+  );
+});

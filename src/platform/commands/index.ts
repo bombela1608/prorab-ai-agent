@@ -9,8 +9,9 @@ import { withTenant } from "@/platform/tenancy";
 /** How long a stored answer is returned for a repeated key. See docs/api/README.md#graphql-conventions. */
 export const IDEMPOTENCY_KEY_HOURS = 24;
 
-/** Header that every change carries. */
-export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+import { IDEMPOTENCY_KEY_HEADER } from "./header";
+
+export { IDEMPOTENCY_KEY_HEADER };
 
 /**
  * Result of a command: a value, or the expected failures that the person caused.

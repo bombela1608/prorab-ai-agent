@@ -12,7 +12,7 @@ test("health answers 200 when the database is reachable", async ({ request }) =>
   expect(await answer.json()).toEqual({ status: "ok" });
 });
 
-test("a staff GraphQL operation answers UNAUTHENTICATED until sign-in exists", async ({ request }) => {
+test("a staff GraphQL operation without a session answers UNAUTHENTICATED", async ({ request }) => {
   const answer = await request.post("/t/alpha/graphql", { data: { query: "{ tenant { id } }" } });
   const body = await answer.json();
   expect(body.errors[0].extensions.code).toBe("UNAUTHENTICATED");

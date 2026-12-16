@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../ui/tokens.css";
 
 :root {
   --background: #f4f6f7;
@@ -55,4 +56,34 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-poppins), Arial, Helvetica, sans-serif;
+}
+
+/* Focus is always visible. See docs/ui/README.md#accessibility. */
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Skeletons appear only after 200 ms, so fast pages never flash. See "States of every screen" in docs/ui/README.md. */
+@keyframes skeleton-appear {
+  to {
+    opacity: 1;
+  }
+}
+.skeleton-delayed {
+  opacity: 0;
+  animation: skeleton-appear 0s linear 200ms forwards;
+}
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.skeleton-shape {
+  animation: skeleton-pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-shape {
+    animation: none;
+  }
 }

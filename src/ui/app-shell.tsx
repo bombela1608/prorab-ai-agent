@@ -1,0 +1,217 @@
+"use client";
+
+import * as Radix from "@radix-ui/react-dialog";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import {
+  Banknote,
+  Briefcase,
+  Calendar,
+  ChevronDown,
+  ClipboardList,
+  FileText,
+  LayoutDashboard,
+  Menu as MenuIcon,
+  Settings,
+  Target,
+  UserRound,
+  Users,
+  Wrench,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useRef, useState, type ReactNode } from "react";
+import { Callout } from "./callout";
+import { cn } from "./cn";
+import type { MenuGroup } from "./menu";
+import { t } from "./messages";
+
+const ICONS: Record<string, LucideIcon> = {
+  dashboard: LayoutDashboard,
+  calendar: Calendar,
+  myVisits: Wrench,
+  leads: Target,
+  orders: ClipboardList,
+  customers: UserRound,
+  services: Briefcase,
+  invoices: FileText,
+  payments: Banknote,
+  team: Users,
+  settings: Settings,
+};
+
+export interface AppShellProps {
+  menu: MenuGroup[];
+  tenant: { name: string; slug: string; status: string };
+  member: { name: string; email: string };
+  /** The companies of the login. With more than one, the top bar offers to switch. */
+  companies: { slug: string; name: string }[];
+  children: ReactNode;
+}
+
+function isCurrent(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () => void }) {
+  const pathname = usePathname() ?? "";
+  const link = (href: string, text: string, icon?: LucideIcon, nested = false) => {
+    const Icon = icon;
+    const current = isCurrent(pathname, href);
+    return (
+      <Link
+        href={href}
+        onClick={onNavigate}
+        aria-current={current ? "page" : undefined}
+        className={cn(
+          "flex min-h-control items-center gap-3 rounded-control px-3 text-base",
+          nested && "pl-11",
+          current ? "bg-brand-soft font-semibold text-brand" : "text-text hover:bg-surface-muted",
+        )}
+      >
+        {Icon && <Icon aria-hidden size={20} className="shrink-0" />}
+        {text}
+      </Link>
+    );
+  };
+  return (
+    <nav aria-label={t("shell.mainMenu")}>
+      <ul className="space-y-1">
+        {menu.map((group) => (
+          <li key={group.key}>
+            {group.children ? (
+              <>
+                <p className="flex min-h-control items-center gap-3 px-3 text-base font-medium text-text-muted">
+                  {(() => {
+                    const Icon = ICONS[group.key];
+                    return Icon ? <Icon aria-hidden size={20} /> : null;
+                  })()}
+                  {group.label}
+                </p>
+                <ul className="space-y-1">
+                  {group.children.map((child) => (
+                    <li key={child.key}>{link(child.href, child.label, undefined, true)}</li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              link(group.href, group.label, ICONS[group.key])
+            )}
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
+const MENU_CONTENT = "z-50 min-w-56 rounded-control border border-border bg-surface p-1 shadow-overlay";
+const MENU_ITEM =
+  "flex cursor-pointer items-center rounded-control px-3 py-2 text-base text-text outline-none data-[highlighted]:bg-surface-muted";
+
+/**
+ * Staff frame: menu, top bar and content. Below 1024 px the menu becomes a drawer.
+ * Shows a banner when the company is read-only. See docs/ui/components.md#appshell.
+ */
+export function AppShell({ menu, tenant, member, companies, children }: AppShellProps) {
+  const [open, setOpen] = useState(false);
+  const signOut = useRef<HTMLFormElement>(null);
+  const others = companies.filter((company) => company.slug !== tenant.slug);
+
+  return (
+    <div className="flex min-h-screen flex-col bg-page font-body text-text">
+      <a href="#main" className="sr-only z-50 rounded-control bg-surface p-3 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
+        {t("shell.skipToContent")}
+      </a>
+
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-surface px-4">
+        <Radix.Root open={open} onOpenChange={setOpen}>
+          <Radix.Trigger className="rounded-control p-2 text-text hover:bg-surface-muted lg:hidden" aria-label={t("shell.openMenu")}>
+            <MenuIcon aria-hidden size={20} />
+          </Radix.Trigger>
+          <Radix.Portal>
+            <Radix.Overlay className="fixed inset-0 z-40 bg-text/40 lg:hidden" />
+            <Radix.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-surface p-4 shadow-overlay lg:hidden">
+              <div className="flex items-center justify-between">
+                <Radix.Title className="font-brand text-xl font-bold text-brand">{t("common.appName")}</Radix.Title>
+                <Radix.Close className="rounded-control p-2 hover:bg-surface-muted" aria-label={t("shell.closeMenu")}>
+                  <X aria-hidden size={20} />
+                </Radix.Close>
+              </div>
+              <Navigation menu={menu} onNavigate={() => setOpen(false)} />
+            </Radix.Content>
+          </Radix.Portal>
+        </Radix.Root>
+
+        <span className="hidden w-52 font-brand text-xl font-bold text-brand lg:block">{t("common.appName")}</span>
+
+        {others.length > 0 ? (
+          <Menu.Root>
+            <Menu.Trigger className="flex min-h-control min-w-0 items-center gap-1 rounded-control px-2 font-semibold text-text hover:bg-surface-muted">
+              <span className="sr-only">{t("shell.switchCompany")}: </span>
+              <span className="truncate">{tenant.name}</span>
+              <ChevronDown aria-hidden size={16} className="shrink-0" />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Content align="start" sideOffset={4} className={MENU_CONTENT}>
+                <Menu.Label className="px-3 py-1 text-sm text-text-muted">{t("shell.companies")}</Menu.Label>
+                {companies.map((company) => (
+                  <Menu.Item key={company.slug} asChild className={MENU_ITEM}>
+                    <a href={`/t/${encodeURIComponent(company.slug)}`} aria-current={company.slug === tenant.slug ? "true" : undefined}>
+                      {company.name}
+                    </a>
+                  </Menu.Item>
+                ))}
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
+        ) : (
+          <span className="min-w-0 truncate px-2 font-semibold">{tenant.name}</span>
+        )}
+
+        <div className="ml-auto">
+          <Menu.Root>
+            <Menu.Trigger className="flex min-h-control items-center gap-2 rounded-control px-2 hover:bg-surface-muted">
+              <span aria-hidden className="flex size-8 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">
+                {member.name
+                  .split(" ")
+                  .map((part) => part[0])
+                  .slice(0, 2)
+                  .join("")}
+              </span>
+              <span className="sr-only">{t("shell.personMenuPrefix")} </span>
+              <span className="sr-only max-w-40 truncate text-base sm:not-sr-only">{member.name}</span>
+              <ChevronDown aria-hidden size={16} />
+            </Menu.Trigger>
+            <Menu.Portal>
+              <Menu.Content align="end" sideOffset={4} className={MENU_CONTENT}>
+                <Menu.Label className="px-3 py-1 text-sm text-text-muted">{member.email}</Menu.Label>
+                <Menu.Item asChild className={MENU_ITEM}>
+                  <Link href="/account/me">{t("shell.myAccount")}</Link>
+                </Menu.Item>
+                <Menu.Item className={MENU_ITEM} onSelect={() => signOut.current?.requestSubmit()}>
+                  {t("shell.signOut")}
+                </Menu.Item>
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu.Root>
+          <form ref={signOut} method="post" action="/auth/sign-out" className="hidden" />
+        </div>
+      </header>
+
+      <div className="flex flex-1">
+        <aside className="hidden w-64 shrink-0 border-r border-border bg-surface p-4 lg:block">
+          <Navigation menu={menu} />
+        </aside>
+        <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 focus:outline-none sm:p-6 lg:p-8">
+          {tenant.status === "READ_ONLY" && (
+            <Callout tone="warning" className="mb-6">
+              {t("shell.readOnly")}
+            </Callout>
+          )}
+          {children}
+        </main>
+      </div>
+    </div>
+  );
+}
