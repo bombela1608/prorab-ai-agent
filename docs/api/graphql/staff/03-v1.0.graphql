@@ -1,0 +1,453 @@
+enum WorkflowRunStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  WAITING
+  FAILED
+  AWAITING_APPROVAL
+  CANCELLED
+}
+
+type WorkflowRun implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  workflow: Workflow!
+  versionNumber: Int!
+  status: WorkflowRunStatus!
+  trigger: JSON!
+  steps: [WorkflowStepRun!]!
+  resumeAt: DateTime
+}
+
+type WorkflowStepRun {
+  id: ID!
+  nodeId: String!
+  attempt: Int!
+  input: JSON
+  output: JSON
+  error: String
+  finishedAt: DateTime
+}
+
+type WorkflowRunConnection {
+  nodes: [WorkflowRun!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type WorkflowRunPayload {
+  workflowRun: WorkflowRun
+  errors: [UserError!]!
+}
+
+extend type Query {
+  workflowRuns(workflowId: ID, status: [WorkflowRunStatus!], first: Int = 50, after: String): WorkflowRunConnection! @auth(permission: "workflow.read")
+  workflowRun(id: ID!): WorkflowRun @auth(permission: "workflow.read")
+}
+
+extend type Mutation {
+  workflowTrigger(workflowId: ID!, input: JSON): WorkflowRunPayload! @auth(permission: "workflow.run")
+  workflowRunCancel(id: ID!, version: Int): WorkflowRunPayload! @auth(permission: "workflow.manage") @transition(machine: "workflow_run", event: "cancelled")
+  workflowRunRetry(id: ID!, version: Int): WorkflowRunPayload! @auth(permission: "workflow.manage") @transition(machine: "workflow_run", event: "retried")
+}
+
+type Workflow implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  enabled: Boolean!
+  draft: JSON
+  published: WorkflowVersion
+  versions: [WorkflowVersion!]!
+}
+
+type WorkflowVersion {
+  id: ID!
+  number: Int!
+  trigger: JSON!
+  graph: JSON!
+  publishedBy: Membership!
+  publishedAt: DateTime!
+}
+
+type WorkflowTemplate {
+  key: String!
+  name: String!
+  description: String!
+  requiredIntegrations: [String!]!
+}
+
+type WorkflowProblem {
+  nodeId: String
+  message: String!
+}
+
+type WorkflowTestResult {
+  problems: [WorkflowProblem!]!
+  steps: [WorkflowStepRun!]!
+}
+
+type WorkflowConnection {
+  nodes: [Workflow!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type WorkflowPayload {
+  workflow: Workflow
+  errors: [UserError!]!
+}
+
+type WorkflowTestResultPayload {
+  workflowTestResult: WorkflowTestResult
+  errors: [UserError!]!
+}
+
+extend type Query {
+  workflows(first: Int = 50, after: String): WorkflowConnection! @auth(permission: "workflow.read")
+  workflow(id: ID!): Workflow @auth(permission: "workflow.read")
+  workflowTemplates: [WorkflowTemplate!]! @auth(permission: "workflow.read")
+}
+
+extend type Mutation {
+  workflowSave(id: ID, name: String!, draft: JSON!, version: Int): WorkflowPayload! @auth(permission: "workflow.manage")
+  workflowFromTemplate(key: String!, parameters: JSON): WorkflowPayload! @auth(permission: "workflow.manage")
+  workflowTest(id: ID!, sample: JSON!, version: Int): WorkflowTestResultPayload! @auth(permission: "workflow.manage")
+  workflowPublish(id: ID!, version: Int): WorkflowPayload! @auth(permission: "workflow.manage")
+  workflowEnable(id: ID!, enabled: Boolean!, version: Int): WorkflowPayload! @auth(permission: "workflow.manage")
+}
+
+type SyncLogEntry {
+  id: ID!
+  direction: String!
+  subject: Subject
+  externalId: String
+  outcome: String!
+  error: String
+  occurredAt: DateTime!
+}
+
+type SyncLogEntryConnection {
+  nodes: [SyncLogEntry!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type IntegrationConnectionPayload {
+  integrationConnection: IntegrationConnection
+  errors: [UserError!]!
+}
+
+extend type Query {
+  integrationProviders(category: String): [IntegrationProvider!]! @auth(permission: "integration.read")
+  syncLog(connectionId: ID!, failedOnly: Boolean, first: Int = 50, after: String): SyncLogEntryConnection! @auth(permission: "integration.read")
+}
+
+extend type Mutation {
+  integrationConnect(providerKey: String!): RedirectTicketPayload! @auth(permission: "integration.manage")
+  integrationDisconnect(id: ID!, version: Int): IntegrationConnectionPayload! @auth(permission: "integration.manage") @transition(machine: "integration_connection", event: "disconnected")
+  integrationSettingsSave(id: ID!, settings: JSON!, version: Int): IntegrationConnectionPayload! @auth(permission: "integration.manage")
+  syncRetry(connectionId: ID!, entryIds: [ID!]!): IntegrationConnectionPayload! @auth(permission: "integration.manage")
+}
+
+type ApiKey implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  prefix: String!
+  permissions: [String!]!
+  expiresAt: DateTime
+  lastUsedAt: DateTime
+  revokedAt: DateTime
+}
+
+"The secret is returned only once."
+type NewApiKey {
+  key: ApiKey!
+  secret: String!
+}
+
+type WebhookEndpoint implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  url: URL!
+  eventTypes: [String!]!
+  enabled: Boolean!
+}
+
+type WebhookDelivery implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  endpoint: WebhookEndpoint!
+  eventType: String!
+  attempt: Int!
+  responseCode: Int
+  succeeded: Boolean!
+}
+
+type WebhookDeliveryConnection {
+  nodes: [WebhookDelivery!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type NewApiKeyPayload {
+  newApiKey: NewApiKey
+  errors: [UserError!]!
+}
+
+type ApiKeyPayload {
+  apiKey: ApiKey
+  errors: [UserError!]!
+}
+
+type WebhookEndpointPayload {
+  webhookEndpoint: WebhookEndpoint
+  errors: [UserError!]!
+}
+
+type WebhookDeliveryPayload {
+  webhookDelivery: WebhookDelivery
+  errors: [UserError!]!
+}
+
+extend type Query {
+  apiKeys: [ApiKey!]! @auth(permission: "api.manage")
+  webhookEndpoints: [WebhookEndpoint!]! @auth(permission: "api.manage")
+  webhookDeliveries(endpointId: ID!, failedOnly: Boolean, first: Int = 50, after: String): WebhookDeliveryConnection! @auth(permission: "api.manage")
+}
+
+extend type Mutation {
+  apiKeyCreate(name: String!, permissions: [String!]!, expiresAt: DateTime): NewApiKeyPayload! @auth(permission: "api.manage")
+  apiKeyRevoke(id: ID!, version: Int): ApiKeyPayload! @auth(permission: "api.manage")
+  webhookEndpointSave(id: ID, url: URL!, eventTypes: [String!]!, enabled: Boolean!, version: Int): WebhookEndpointPayload! @auth(permission: "api.manage")
+  webhookEndpointDelete(id: ID!): DeletePayload! @auth(permission: "api.manage")
+  webhookReplay(deliveryId: ID!): WebhookDeliveryPayload! @auth(permission: "api.manage")
+}
+
+type Entitlement {
+  feature: String!
+  enabled: Boolean!
+  limit: Int
+  used: Int
+}
+
+extend type Tenant {
+  entitlements: [Entitlement!]!
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PAST_DUE
+  CANCELLING
+}
+
+type BillingSubscription implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  planCode: String!
+  status: SubscriptionStatus!
+  trialEndsAt: DateTime
+  periodStart: DateTime!
+  periodEnd: DateTime!
+}
+
+type Plan {
+  code: String!
+  name: String!
+  monthly: Money
+  yearly: Money
+  entitlements: [Entitlement!]!
+}
+
+type PlanChangePreview {
+  dueNow: Money!
+  nextInvoice: Money!
+  blockers: [String!]!
+}
+
+enum BillingPeriod {
+  MONTHLY
+  YEARLY
+}
+
+type BillingSubscriptionPayload {
+  billingSubscription: BillingSubscription
+  errors: [UserError!]!
+}
+
+extend type Query {
+  subscription: BillingSubscription @auth(permission: "billing.read")
+  plans: [Plan!]! @auth(permission: "billing.read")
+  planChangePreview(planCode: String!, period: BillingPeriod!): PlanChangePreview! @auth(permission: "billing.manage")
+}
+
+extend type Mutation {
+  planPurchase(planCode: String!, period: BillingPeriod!): RedirectTicketPayload! @auth(permission: "billing.manage")
+  planChange(planCode: String!, period: BillingPeriod!): BillingSubscriptionPayload! @auth(permission: "billing.manage") @transition(machine: "subscription", event: "plan_changed")
+  subscriptionCancel(reason: String): BillingSubscriptionPayload! @auth(permission: "billing.manage") @transition(machine: "subscription", event: "cancel_requested")
+  subscriptionCancelRevert: BillingSubscriptionPayload! @auth(permission: "billing.manage") @transition(machine: "subscription", event: "cancel_reverted")
+  billingPortalOpen: RedirectTicketPayload! @auth(permission: "billing.manage")
+}
+
+enum BasicReportKey {
+  REVENUE
+  ORDERS
+  LEAD_CONVERSION
+  LEAD_SOURCES
+  RESPONSE_TIME
+  AI_SHARE
+  UNPAID_INVOICES
+}
+
+input ReportFilter {
+  period: DateRange!
+  locationId: ID
+  employeeId: ID
+}
+
+type BasicReport {
+  key: BasicReportKey!
+  total: Decimal!
+  rows: [ReportRow!]!
+}
+
+type ReportRow {
+  label: String!
+  value: Decimal!
+  previous: Decimal
+  subjects: [Subject!]!
+}
+
+type FilePayload {
+  file: File
+  errors: [UserError!]!
+}
+
+extend type Query {
+  basicReport(key: BasicReportKey!, filter: ReportFilter!): BasicReport! @auth(permission: "report.read")
+}
+
+extend type Mutation {
+  reportExportCsv(key: BasicReportKey!, filter: ReportFilter!): FilePayload! @auth(permission: "report.export")
+}
+
+type DataExport implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  scope: String!
+  file: File
+  finishedAt: DateTime
+}
+
+type DataExportConnection {
+  nodes: [DataExport!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type DataExportPayload {
+  dataExport: DataExport
+  errors: [UserError!]!
+}
+
+type TenantPayload {
+  tenant: Tenant
+  errors: [UserError!]!
+}
+
+extend type Query {
+  dataExports(first: Int = 50, after: String): DataExportConnection! @auth(permission: "tenant.export")
+}
+
+extend type Mutation {
+  tenantExport: DataExportPayload! @auth(permission: "tenant.export")
+  tenantClose(confirmation: String!): TenantPayload! @auth(permission: "tenant.close") @transition(machine: "tenant", event: "closure_requested")
+  tenantCloseCancel: TenantPayload! @auth(permission: "tenant.close") @transition(machine: "tenant", event: "closure_cancelled")
+  customerExport(customerId: ID!): DataExportPayload! @auth(permission: "customer.privacy")
+  customerAnonymise(customerId: ID!, reason: String!): CustomerPayload! @auth(permission: "customer.privacy")
+}
+
+type AuditEntry implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  actor: Actor!
+  action: String!
+  subject: Subject
+  before: JSON
+  after: JSON
+  ip: String
+}
+
+input AuditFilter {
+  actorId: ID
+  action: String
+  period: DateTimeRange
+}
+
+type AuditEntryConnection {
+  nodes: [AuditEntry!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+extend type Query {
+  auditLog(filter: AuditFilter, first: Int = 50, after: String): AuditEntryConnection! @auth(permission: "audit.read")
+}
+
+type SupportGrant implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  reason: String!
+  level: SupportLevel!
+  requestedBy: String!
+  grantedBy: Membership
+  expiresAt: DateTime
+  revokedAt: DateTime
+}
+
+enum SupportLevel {
+  VIEW
+  EDIT
+}
+
+type SupportGrantConnection {
+  nodes: [SupportGrant!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type SupportGrantPayload {
+  supportGrant: SupportGrant
+  errors: [UserError!]!
+}
+
+extend type Query {
+  supportGrants(first: Int = 50, after: String): SupportGrantConnection! @auth(permission: "support.manage")
+}
+
+extend type Mutation {
+  supportGrantApprove(id: ID!, level: SupportLevel!, expiresAt: DateTime!, version: Int): SupportGrantPayload! @auth(permission: "support.manage")
+  supportGrantRevoke(id: ID!, version: Int): SupportGrantPayload! @auth(permission: "support.manage")
+}

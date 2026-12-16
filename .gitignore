@@ -49,3 +49,6 @@ next-env.d.ts
 # agent skill installers (auto-added by vercel integration add)
 /.agents
 skills-lock.json
+
+# pitch documents (local only)
+/*.pdf

@@ -1,0 +1,50 @@
+2.2 catalog_item || category_id u? >catalog_category ||
+2.3 sales_order || quote_id u? >quote || A quote can be used for one order only.
+2.3 ai_tool_call || approval_request_id u? >approval_request ||
+3.8 file_object || scan_ref t? "Result of the malware scan" || `clean` now needs a passed scan.
+1.4 account_message || user_id u? >app_user ||
+1.4 tenant_setting || changed_by u? >membership ||
+3.9 user_session || mfa_at ts? "Second factor passed"; confirmed_at ts? "Last time the person confirmed their identity again" ||
+3.10 subscription || contract_id u? >contract || An operator can activate a contract instead of a paid plan.
+2.8 channel_account || quiet_hours j?; reply_domain t? || Kinds `sms` and `email` are enabled.
+2.8 notification || provider_ref t? || Channel `sms` is enabled.
+3.3 integration_connection || webhook_secret_ref t?; token_expires_at ts? || All providers are enabled, not only Stripe.
+4.1 notification || device_id u? >device || Channel `push` is enabled.
+4.4 payment || terminal_reader_ref t?; geo point? ||
+4.4 receipt || signature_file_id u? >file_object ||
+4.6 conversation || emergency_at ts? "First emergency word heard" || Channel kind `phone` is enabled.
+4.6 usage_counter || - || New feature key `voice_minutes`.
+4.7 channel_account || messaging_window_hours i? || Kinds `whatsapp` and `facebook` are enabled.
+5.8 integration_connection || pull_cursor t? ||
+5.8 external_ref || remote_updated_at ts? ||
+6.1 order_line || pickup_warehouse_id u? >warehouse || Fulfilment `pickup` is enabled.
+6.3 order_line || - || Fulfilment `production` is enabled.
+6.3 time_entry || production_step_id u? >production_step ||
+6.3 stock_reservation || production_order_id u? >production_order || A reservation now belongs to an order line or a production order.
+6.4 order_line || - || Fulfilment `delivery` is enabled.
+6.4 route_stop || delivery_id u? >delivery || A stop is an appointment or a delivery. Applied once 4.3 is live.
+6.5 appointment || party_size i? || Kind `reservation` is enabled.
+6.6 employee || department_id u? >department ||
+6.7 integration_connection || - || Stock and product owner are stored in `settings`.
+6.7 external_ref || - || New entity type: catalog item.
+7.1 consent || source_id u? >lead_source || Purpose `marketing` is used.
+7.3 campaign || connection_id u? >integration_connection; provider_ref t?; daily_budget m? || Kind `ads` is enabled.
+7.5 lead || score i?; close_probability r?; scored_at ts? ||
+7.5 segment || - || Rules may use predictions.
+7.6 shift || template_id u? >shift_template; published_at ts? ||
+7.6 time_off || note t? || Requests are entered by employees and decided by a manager.
+7.6 time_entry || location_id u? >location; clock_in_geo point?; timesheet_id u? >timesheet ||
+7.6 employee || cost_rate m? "Per hour"; currency cur?; overtime_rule t? ||
+8.1 tenant_domain || certificate_ref t?; distribution_ref t? || Kind `custom` is enabled.
+8.1 tenant_branding || email_domain_id u? >email_domain; legal_footer t? ||
+8.2 role || description t? || Tenants create their own roles.
+8.2 role_permission || - || Editable for roles that are not system roles.
+8.2 membership || external_id t? "Id in the company directory" ||
+8.4 integration_connection || - || ERP mapping is stored in `settings`.
+8.4 external_ref || - || New entity types: purchase order and stock level.
+8.5 ai_agent || custom_tool_ids ua='{}'; knowledge_document_ids ua? "Null means all documents of its audience"; published_config j?; published_at ts? ||
+8.5 knowledge_document || - || Can be limited to chosen agents.
+8.6 audit_log || - || Entries are streamed to the tenant's tools.
+8.7 entitlement_override || contract_id u? >contract ||
+6.5 resource || - || Tables, rooms and chairs are used, not only workstations.
+8.7 contract || uptime_target r?; account_manager t? ||

@@ -1,0 +1,1139 @@
+type Location implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  "Null until the owner has saved the first location."
+  address: Address
+  timeZone: String!
+  businessHours: JSON!
+  archivedAt: DateTime
+}
+
+input LocationInput {
+  name: String!
+  address: AddressInput!
+  timeZone: String!
+  businessHours: JSON!
+}
+
+enum TenantStatus {
+  PROVISIONING
+  ACTIVE
+  PURGING
+  READ_ONLY
+  SUSPENDED
+  CLOSING
+  DELETED
+}
+
+type Tenant {
+  id: ID!
+  slug: String!
+  legalName: String!
+  industry: String!
+  "Two letters, ISO 3166. Default for phones, addresses and tax."
+  country: String!
+  status: TenantStatus!
+  timeZone: String!
+  currency: String!
+  locale: String!
+}
+
+type TenantSetting {
+  key: String!
+  value: JSON!
+}
+
+type LocationConnection {
+  nodes: [Location!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type TenantSettingPayload {
+  tenantSetting: TenantSetting
+  errors: [UserError!]!
+}
+
+type LocationPayload {
+  location: Location
+  errors: [UserError!]!
+}
+
+extend type Query {
+  tenant: Tenant! @auth(permission: "tenant.read")
+  settings: [TenantSetting!]! @auth(permission: "tenant.read")
+  locations(first: Int = 50, after: String): LocationConnection! @auth(permission: "location.read")
+}
+
+extend type Mutation {
+  tenantSettingSet(key: String!, value: JSON!): TenantSettingPayload! @auth(permission: "tenant.manage")
+  locationSave(id: ID, input: LocationInput!, version: Int): LocationPayload! @auth(permission: "location.manage")
+  locationArchive(id: ID!, version: Int): LocationPayload! @auth(permission: "location.manage")
+}
+
+type Transition {
+  id: ID!
+  from: String
+  event: String!
+  to: String!
+  actor: Actor!
+  reason: String
+  occurredAt: DateTime!
+}
+
+type TransitionConnection {
+  nodes: [Transition!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+extend type Query {
+  history(subject: SubjectInput!, first: Int = 50, after: String): TransitionConnection! @auth(permission: "history.read")
+}
+
+enum MembershipStatus {
+  INVITED
+  ACTIVE
+  REMOVED
+  SUSPENDED
+}
+
+type Membership implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  email: String!
+  role: Role!
+  locations: [Location!]!
+  status: MembershipStatus!
+  "Events this person can send now, by status and permission. Guards are checked when the event is sent."
+  allowedEvents: [String!]!
+  employee: Employee
+  lastSeenAt: DateTime
+}
+
+type Role implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  key: String!
+  name: String!
+  isSystem: Boolean!
+  permissions: [RolePermission!]!
+}
+
+enum PermissionScope {
+  ALL
+  LOCATION
+  OWN
+}
+
+type RolePermission {
+  permission: String!
+  scope: PermissionScope!
+}
+
+type Employee implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  fullName: String!
+  position: String
+  membership: Membership
+  hiredOn: Date
+  leftOn: Date
+}
+
+input EmployeeInput {
+  fullName: String!
+  position: String
+  hiredOn: Date
+  leftOn: Date
+}
+
+type MembershipConnection {
+  nodes: [Membership!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type EmployeeConnection {
+  nodes: [Employee!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type MembershipPayload {
+  membership: Membership
+  errors: [UserError!]!
+}
+
+type EmployeePayload {
+  employee: Employee
+  errors: [UserError!]!
+}
+
+extend type Query {
+  me: Membership! @auth(permission: "self.read")
+  members(status: MembershipStatus, search: String, first: Int = 50, after: String): MembershipConnection! @auth(permission: "member.read")
+  roles: [Role!]! @auth(permission: "member.read")
+  employees(search: String, locationId: ID, first: Int = 50, after: String): EmployeeConnection! @auth(permission: "employee.read")
+}
+
+extend type Mutation {
+  memberInvite(email: String!, roleId: ID!, locationIds: [ID!], employeeId: ID): MembershipPayload! @auth(permission: "member.manage")
+  memberReinvite(id: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "reinvited")
+  memberInvitationRevoke(id: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "invitation_revoked")
+  memberRoleSet(id: ID!, roleId: ID!, locationIds: [ID!], version: Int): MembershipPayload! @auth(permission: "member.manage")
+  memberSuspend(id: ID!, reason: String, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "access_suspended")
+  memberRestore(id: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "access_restored")
+  memberRemove(id: ID!, reassignToId: ID, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "member_removed")
+  employeeSave(id: ID, input: EmployeeInput!, version: Int): EmployeePayload! @auth(permission: "employee.manage")
+}
+
+type OnboardingStep {
+  key: String!
+  title: String!
+  done: Boolean!
+  url: String!
+}
+
+extend type Query {
+  onboarding: [OnboardingStep!]! @auth(permission: "tenant.read")
+}
+
+enum ScanState {
+  PENDING
+  CLEAN
+  REJECTED
+}
+
+enum Visibility {
+  INTERNAL
+  CUSTOMER
+}
+
+type File implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  mimeType: String!
+  size: BigInt!
+  scanState: ScanState!
+  downloadUrl: URL
+}
+
+type Attachment implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  file: File!
+  subject: Subject!
+  visibility: Visibility!
+  addedBy: Actor!
+}
+
+type UploadTicket {
+  fileId: ID!
+  uploadUrl: URL!
+  headers: JSON!
+  expiresAt: DateTime!
+}
+
+type Notification implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  title: String!
+  body: String
+  subject: Subject
+  readAt: DateTime
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+}
+
+type AttachmentConnection {
+  nodes: [Attachment!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type NotificationConnection {
+  nodes: [Notification!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type UploadTicketPayload {
+  uploadTicket: UploadTicket
+  errors: [UserError!]!
+}
+
+type AttachmentPayload {
+  attachment: Attachment
+  errors: [UserError!]!
+}
+
+type NotificationPayload {
+  notification: Notification
+  errors: [UserError!]!
+}
+
+extend type Query {
+  attachments(subject: SubjectInput!, first: Int = 50, after: String): AttachmentConnection! @auth(permission: "file.read")
+  notifications(unreadOnly: Boolean, first: Int = 50, after: String): NotificationConnection! @auth(permission: "self.read")
+}
+
+extend type Mutation {
+  uploadCreate(name: String!, mimeType: String!, size: BigInt!): UploadTicketPayload! @auth(permission: "file.manage")
+  attachmentAdd(subject: SubjectInput!, fileId: ID!, visibility: Visibility!): AttachmentPayload! @auth(permission: "file.manage")
+  attachmentRemove(id: ID!): DeletePayload! @auth(permission: "file.manage")
+  notificationRead(id: ID!, version: Int): NotificationPayload! @auth(permission: "self.manage")
+}
+
+enum CustomerKind {
+  PERSON
+  COMPANY
+}
+
+enum ContactKind {
+  PHONE
+  EMAIL
+  MESSENGER
+}
+
+type Customer implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  kind: CustomerKind!
+  displayName: String!
+  contacts: [CustomerContact!]!
+  addresses: [CustomerAddress!]!
+  owner: Membership
+  locale: String
+  custom: JSON
+  balance: Money!
+  lifetimeValue: Money!
+}
+
+type CustomerContact {
+  id: ID!
+  name: String
+  kind: ContactKind!
+  value: String!
+  isPrimary: Boolean!
+}
+
+type CustomerAddress {
+  id: ID!
+  label: String
+  address: Address!
+  accessNotes: String
+}
+
+input CustomerContactInput {
+  id: ID
+  name: String
+  kind: ContactKind!
+  value: String!
+  isPrimary: Boolean
+}
+
+input CustomerAddressInput {
+  id: ID
+  label: String
+  address: AddressInput!
+  accessNotes: String
+}
+
+input CustomerInput {
+  kind: CustomerKind!
+  displayName: String!
+  contacts: [CustomerContactInput!]
+  addresses: [CustomerAddressInput!]
+  ownerId: ID
+  locale: String
+  custom: JSON
+}
+
+input CustomerFilter {
+  search: String
+  ownerId: ID
+  kind: CustomerKind
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  QUOTED
+  WON
+  LOST
+  DISQUALIFIED
+}
+
+type Lead implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  status: LeadStatus!
+  "Events this person can send now, by status and permission. Guards are checked when the event is sent."
+  allowedEvents: [String!]!
+  stage: PipelineStage!
+  source: LeadSource!
+  customer: Customer
+  contactName: String
+  contactPhone: String
+  contactEmail: String
+  need: String
+  estimatedValue: Money
+  owner: Membership
+  lostReason: String
+  "Order that won this lead."
+  order: SalesOrder
+  firstResponseDueAt: DateTime
+  custom: JSON
+}
+
+input LeadInput {
+  sourceId: ID!
+  customerId: ID
+  contactName: String
+  contactPhone: String
+  contactEmail: String
+  need: String
+  estimatedValue: MoneyInput
+  ownerId: ID
+  custom: JSON
+}
+
+input LeadFilter {
+  pipelineId: ID
+  status: [LeadStatus!]
+  stageId: ID
+  ownerId: ID
+  sourceId: ID
+  search: String
+}
+
+type LeadSource implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  kind: String!
+  name: String!
+  active: Boolean!
+}
+
+type Pipeline implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  stages: [PipelineStage!]!
+}
+
+type PipelineStage {
+  id: ID!
+  name: String!
+  position: Int!
+  leadStatus: LeadStatus!
+  slaMinutes: Int
+  leadCount: Int!
+}
+
+type Note implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  subject: Subject!
+  body: String!
+  author: Actor!
+}
+
+type TimelineItem {
+  id: ID!
+  kind: String!
+  title: String!
+  subject: Subject!
+  actor: Actor!
+  occurredAt: DateTime!
+}
+
+type CustomerConnection {
+  nodes: [Customer!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type TimelineItemConnection {
+  nodes: [TimelineItem!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type LeadConnection {
+  nodes: [Lead!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type NoteConnection {
+  nodes: [Note!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type CustomerPayload {
+  customer: Customer
+  errors: [UserError!]!
+}
+
+type LeadPayload {
+  lead: Lead
+  errors: [UserError!]!
+}
+
+type NotePayload {
+  note: Note
+  errors: [UserError!]!
+}
+
+extend type Query {
+  customers(filter: CustomerFilter, first: Int = 50, after: String): CustomerConnection! @auth(permission: "customer.read")
+  customer(id: ID!): Customer @auth(permission: "customer.read")
+  customerTimeline(customerId: ID!, first: Int = 50, after: String): TimelineItemConnection! @auth(permission: "customer.read")
+  leads(filter: LeadFilter, sort: ListSort = NEWEST_FIRST, first: Int = 50, after: String): LeadConnection! @auth(permission: "lead.read")
+  lead(id: ID!): Lead @auth(permission: "lead.read")
+  leadSources: [LeadSource!]! @auth(permission: "lead.read")
+  pipelines: [Pipeline!]! @auth(permission: "lead.read")
+  notes(subject: SubjectInput!, first: Int = 50, after: String): NoteConnection! @auth(permission: "note.read")
+}
+
+extend type Mutation {
+  customerSave(id: ID, input: CustomerInput!, version: Int): CustomerPayload! @auth(permission: "customer.manage")
+  customerArchive(id: ID!, version: Int): CustomerPayload! @auth(permission: "customer.manage")
+  leadSave(id: ID, input: LeadInput!, version: Int): LeadPayload! @auth(permission: "lead.manage")
+  "Moves the lead to a stage and sends the event of that stage's status."
+  leadMove(id: ID!, stageId: ID!, version: Int): LeadPayload! @auth(permission: "lead.manage")
+  leadContact(id: ID!, version: Int): LeadPayload! @auth(permission: "lead.manage") @transition(machine: "lead", event: "contact_made")
+  leadQualify(id: ID!, version: Int): LeadPayload! @auth(permission: "lead.manage") @transition(machine: "lead", event: "qualified")
+  leadLose(id: ID!, reason: String!, version: Int): LeadPayload! @auth(permission: "lead.manage") @transition(machine: "lead", event: "lead_lost")
+  leadDisqualify(id: ID!, reason: String!, duplicateOfId: ID, version: Int): LeadPayload! @auth(permission: "lead.manage") @transition(machine: "lead", event: "disqualified")
+  leadReopen(id: ID!, version: Int): LeadPayload! @auth(permission: "lead.manage") @transition(machine: "lead", event: "reopened")
+  noteAdd(subject: SubjectInput!, body: String!): NotePayload! @auth(permission: "note.manage")
+}
+
+enum CatalogKind {
+  SERVICE
+  PRODUCT
+  MATERIAL
+  BUNDLE
+}
+
+type CatalogItem implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  kind: CatalogKind!
+  sku: String
+  name: String!
+  unit: String!
+  durationMinutes: Int
+  trackStock: Boolean!
+  taxCategory: String
+  basePrice: Money
+  archivedAt: DateTime
+}
+
+input CatalogItemInput {
+  "Price in the default price list."
+  price: MoneyInput
+  kind: CatalogKind!
+  sku: String
+  name: String!
+  unit: String!
+  durationMinutes: Int
+  trackStock: Boolean
+  taxCategory: String
+}
+
+type PriceList implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  currency: String!
+  validFrom: Date
+  validTo: Date
+  location: Location
+  prices: [Price!]!
+}
+
+type Price {
+  item: CatalogItem!
+  amount: Money!
+  minQuantity: Decimal!
+}
+
+input PriceInput {
+  itemId: ID!
+  amount: MoneyInput!
+  minQuantity: Decimal
+}
+
+input PriceListInput {
+  name: String!
+  currency: String!
+  validFrom: Date
+  validTo: Date
+  locationId: ID
+  prices: [PriceInput!]!
+}
+
+type TaxRate implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  jurisdiction: String!
+  taxCategory: String!
+  rate: Decimal!
+  validFrom: Date!
+}
+
+type DocumentLine {
+  id: ID!
+  "Order line that this invoice line bills. Null in quotes, in prices and for free lines."
+  orderLineId: ID
+  catalogItem: CatalogItem
+  description: String!
+  quantity: Decimal!
+  unitPrice: Money!
+  discount: Money
+  taxRate: Decimal!
+  total: Money!
+}
+
+input DocumentLineInput {
+  id: ID
+  catalogItemId: ID
+  description: String
+  quantity: Decimal!
+  unitPrice: MoneyInput
+  discount: MoneyInput
+}
+
+input InvoiceLineInput {
+  id: ID
+  "Line of the order of this invoice. The invoice then bills the whole order line."
+  orderLineId: ID
+  catalogItemId: ID
+  description: String
+  quantity: Decimal!
+  unitPrice: MoneyInput
+  discount: MoneyInput
+}
+
+input PricingInput {
+  customerId: ID
+  locationId: ID
+  addressId: ID
+  at: DateTime
+  lines: [DocumentLineInput!]!
+}
+
+type PricingResult {
+  lines: [DocumentLine!]!
+  subtotal: Money!
+  discount: Money!
+  tax: Money!
+  total: Money!
+}
+
+type CatalogItemConnection {
+  nodes: [CatalogItem!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type PriceListConnection {
+  nodes: [PriceList!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type CatalogItemPayload {
+  catalogItem: CatalogItem
+  errors: [UserError!]!
+}
+
+type PriceListPayload {
+  priceList: PriceList
+  errors: [UserError!]!
+}
+
+type TaxRatePayload {
+  taxRate: TaxRate
+  errors: [UserError!]!
+}
+
+extend type Query {
+  catalogItems(search: String, kind: CatalogKind, categoryId: ID, first: Int = 50, after: String): CatalogItemConnection! @auth(permission: "catalog.read")
+  catalogItem(id: ID!): CatalogItem @auth(permission: "catalog.read")
+  priceLists(first: Int = 50, after: String): PriceListConnection! @auth(permission: "catalog.read")
+  taxRates: [TaxRate!]! @auth(permission: "catalog.read")
+  pricing(input: PricingInput!): PricingResult! @auth(permission: "catalog.read")
+}
+
+extend type Mutation {
+  catalogItemSave(id: ID, input: CatalogItemInput!, version: Int): CatalogItemPayload! @auth(permission: "catalog.manage")
+  catalogItemArchive(id: ID!, version: Int): CatalogItemPayload! @auth(permission: "catalog.manage")
+  priceListSave(id: ID, input: PriceListInput!, version: Int): PriceListPayload! @auth(permission: "catalog.manage")
+  taxRateSave(id: ID, jurisdiction: String!, taxCategory: String!, rate: Decimal!, validFrom: Date!, version: Int): TaxRatePayload! @auth(permission: "catalog.manage")
+}
+
+enum SalesOrderStatus {
+  REQUESTED
+  CONFIRMED
+  CANCELLED
+  IN_PROGRESS
+  ON_HOLD
+  COMPLETED
+  CLOSED
+}
+
+enum Fulfilment {
+  APPOINTMENT
+  DELIVERY
+  PICKUP
+  PRODUCTION
+}
+
+enum HoldReason {
+  PARTS
+  PAYMENT
+  CUSTOMER
+  OTHER
+}
+
+type SalesOrder implements Node {
+  id: ID!
+  address: CustomerAddress
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String!
+  status: SalesOrderStatus!
+  "Events this person can send now, by status and permission. Guards are checked when the event is sent."
+  allowedEvents: [String!]!
+  customer: Customer!
+  location: Location!
+  lead: Lead
+  source: LeadSource
+  lines: [OrderLine!]!
+  holdReason: HoldReason
+  cancelReason: String
+  "When an unconfirmed order is cancelled. Null in every other status."
+  expiresAt: DateTime
+  requestedFrom: DateTime
+  requestedTo: DateTime
+  total: Money!
+  balance: Money!
+  appointments: [Appointment!]!
+  invoices: [Invoice!]!
+  "Payments taken for this order or put on one of its invoices, newest first."
+  payments: [Payment!]!
+  custom: JSON
+}
+
+type OrderLine {
+  id: ID!
+  catalogItem: CatalogItem
+  description: String!
+  quantity: Decimal!
+  fulfilledQuantity: Decimal!
+  unitPrice: Money!
+  discount: Money
+  taxRate: Decimal!
+  total: Money!
+  fulfilment: Fulfilment!
+  "True if the line is on an invoice that is not void, drafts included."
+  isBilled: Boolean!
+}
+
+input OrderLineInput {
+  id: ID
+  catalogItemId: ID
+  description: String
+  quantity: Decimal!
+  unitPrice: MoneyInput
+  discount: MoneyInput
+  fulfilment: Fulfilment!
+}
+
+input SalesOrderInput {
+  customerId: ID!
+  addressId: ID
+  locationId: ID!
+  leadId: ID
+  lines: [OrderLineInput!]!
+  requested: DateTimeRange
+  custom: JSON
+}
+
+input SalesOrderFilter {
+  status: [SalesOrderStatus!]
+  customerId: ID
+  locationId: ID
+  "Orders with a visit that starts in this period."
+  period: DateTimeRange
+  "Orders in confirmed or in_progress without an open visit."
+  needsVisit: Boolean
+  "Completed orders with a line that is not billed."
+  unbilled: Boolean
+  search: String
+}
+
+type SalesOrderConnection {
+  nodes: [SalesOrder!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type SalesOrderPayload {
+  salesOrder: SalesOrder
+  errors: [UserError!]!
+}
+
+extend type Query {
+  orders(filter: SalesOrderFilter, first: Int = 50, after: String): SalesOrderConnection! @auth(permission: "order.read")
+  order(id: ID!): SalesOrder @auth(permission: "order.read")
+}
+
+extend type Mutation {
+  orderCreate(input: SalesOrderInput!): SalesOrderPayload! @auth(permission: "order.manage")
+  orderUpdate(id: ID!, input: SalesOrderInput!, version: Int): SalesOrderPayload! @auth(permission: "order.manage")
+  orderConfirm(id: ID!, version: Int): SalesOrderPayload! @auth(permission: "order.manage") @transition(machine: "sales_order", event: "confirmed")
+  orderDecline(id: ID!, reason: String!, version: Int): SalesOrderPayload! @auth(permission: "order.manage") @transition(machine: "sales_order", event: "declined")
+  orderHold(id: ID!, reason: HoldReason!, comment: String, version: Int): SalesOrderPayload! @auth(permission: "order.manage") @transition(machine: "sales_order", event: "hold_placed")
+  orderRelease(id: ID!, version: Int): SalesOrderPayload! @auth(permission: "order.manage") @transition(machine: "sales_order", event: "hold_released")
+  orderRework(id: ID!, reason: String!, version: Int): SalesOrderPayload! @auth(permission: "order.manage") @transition(machine: "sales_order", event: "rework_opened")
+  orderCancel(id: ID!, reason: String!, version: Int): SalesOrderPayload! @auth(permission: "order.cancel") @transition(machine: "sales_order", event: "business_cancelled")
+  "chargeFee is used from the pilot on."
+  orderCustomerCancel(id: ID!, reason: String, chargeFee: Boolean, version: Int): SalesOrderPayload! @auth(permission: "order.manage") @transition(machine: "sales_order", event: "customer_cancelled")
+}
+
+enum AppointmentStatus {
+  HELD
+  SCHEDULED
+  CANCELLED
+  EN_ROUTE
+  ARRIVED
+  IN_PROGRESS
+  NO_SHOW
+  COMPLETED
+  INCOMPLETE
+}
+
+enum AppointmentKind {
+  ON_SITE
+  ON_PREMISES
+  REMOTE
+  RESERVATION
+}
+
+type Appointment implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  order: SalesOrder
+  kind: AppointmentKind!
+  status: AppointmentStatus!
+  "Events this person can send now, by status and permission. Guards are checked when the event is sent."
+  allowedEvents: [String!]!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  holdExpiresAt: DateTime
+  address: CustomerAddress
+  location: Location!
+  assignees: [Employee!]!
+  followUpOf: Appointment
+}
+
+type TimeOff implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  employee: Employee!
+  kind: String!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  approvedBy: Membership
+}
+
+type Slot {
+  startsAt: DateTime!
+  endsAt: DateTime!
+  "Free employees. Each of them can do the visit alone."
+  employees: [Employee!]!
+  travelMinutes: Int
+}
+
+input SlotSearch {
+  catalogItemIds: [ID!]!
+  locationId: ID
+  addressId: ID
+  employeeId: ID
+  "Hold or visit that is being moved. Its own time counts as free."
+  appointmentId: ID
+  period: DateTimeRange!
+  "Replaces the sum of the durations of the services."
+  durationMinutes: Int
+}
+
+input AppointmentInput {
+  followUpOfId: ID
+  orderId: ID
+  kind: AppointmentKind!
+  startsAt: DateTime!
+  endsAt: DateTime!
+  addressId: ID
+  locationId: ID!
+  employeeIds: [ID!]!
+}
+
+type AppointmentConnection {
+  nodes: [Appointment!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type AppointmentPayload {
+  appointment: Appointment
+  errors: [UserError!]!
+}
+
+type TimeOffPayload {
+  timeOff: TimeOff
+  errors: [UserError!]!
+}
+
+extend type Query {
+  appointments(period: DateTimeRange!, employeeIds: [ID!], locationId: ID, status: [AppointmentStatus!], first: Int = 50, after: String): AppointmentConnection! @auth(permission: "schedule.read")
+  appointment(id: ID!): Appointment @auth(permission: "schedule.read")
+  slots(search: SlotSearch!): [Slot!]! @auth(permission: "schedule.read")
+  timeOff(period: DateTimeRange!, employeeIds: [ID!]): [TimeOff!]! @auth(permission: "schedule.read")
+}
+
+extend type Mutation {
+  "Holds a time. With an id it changes that hold and starts its 10 minutes again."
+  appointmentHold(id: ID, input: AppointmentInput!, version: Int): AppointmentPayload! @auth(permission: "schedule.manage")
+  appointmentConfirm(id: ID!, version: Int): AppointmentPayload! @auth(permission: "schedule.manage") @transition(machine: "appointment", event: "confirmed")
+  "With employeeIds it also changes who comes, in the same step."
+  appointmentReschedule(id: ID!, startsAt: DateTime!, endsAt: DateTime!, employeeIds: [ID!], notify: Boolean = true, version: Int): AppointmentPayload! @auth(permission: "schedule.manage") @transition(machine: "appointment", event: "rescheduled")
+  appointmentReassign(id: ID!, employeeIds: [ID!]!, version: Int): AppointmentPayload! @auth(permission: "schedule.manage") @transition(machine: "appointment", event: "reassigned")
+  appointmentCancel(id: ID!, reason: String!, version: Int): AppointmentPayload! @auth(permission: "schedule.manage") @transition(machine: "appointment", event: "cancelled")
+  timeOffSave(id: ID, employeeId: ID!, kind: String!, startsAt: DateTime!, endsAt: DateTime!, version: Int): TimeOffPayload! @auth(permission: "shift.manage")
+  timeOffDelete(id: ID!): DeletePayload! @auth(permission: "shift.manage")
+}
+
+extend type Subscription {
+  scheduleChanged(locationId: ID): Appointment! @auth(permission: "schedule.read")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  VOID
+  PARTIALLY_PAID
+  PAID
+  UNCOLLECTIBLE
+}
+
+enum InvoiceKind {
+  DEPOSIT
+  FINAL
+  STANDALONE
+}
+
+type Invoice implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String
+  kind: InvoiceKind!
+  status: InvoiceStatus!
+  "Events this person can send now, by status and permission. Guards are checked when the event is sent."
+  allowedEvents: [String!]!
+  isOverdue: Boolean!
+  customer: Customer!
+  order: SalesOrder
+  lines: [DocumentLine!]!
+  total: Money!
+  balance: Money!
+  "Payments with a part on this invoice, also those taken back, newest first."
+  payments: [Payment!]!
+  issuedAt: DateTime
+  dueAt: DateTime
+  "Null until the worker has made it."
+  pdf: File
+  "Address of the last email with this invoice."
+  sentTo: String
+  sentAt: DateTime
+  "Set when the last email could not be sent."
+  sendFailedAt: DateTime
+  paymentUrl: URL
+}
+
+input InvoiceInput {
+  customerId: ID!
+  orderId: ID
+  kind: InvoiceKind!
+  lines: [InvoiceLineInput!]!
+  dueAt: DateTime
+}
+
+type InvoiceConnection {
+  nodes: [Invoice!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type InvoicePayload {
+  invoice: Invoice
+  errors: [UserError!]!
+}
+
+enum PaymentStatus {
+  PENDING
+  AUTHORIZED
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  PARTIALLY_REFUNDED
+  REFUNDED
+  DISPUTED
+  CHARGED_BACK
+}
+
+enum PaymentMethod {
+  CARD
+  WALLET
+  CASH
+  CHECK
+  BANK
+}
+
+type Payment implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  customer: Customer!
+  method: PaymentMethod!
+  status: PaymentStatus!
+  "Events this person can send now, by status and permission. Guards are checked when the event is sent."
+  allowedEvents: [String!]!
+  amount: Money!
+  refunded: Money!
+  allocations: [PaymentAllocation!]!
+  "Set when the money was taken for an order before its final invoice."
+  order: SalesOrder
+  "Part that is not on an invoice yet."
+  unallocated: Money!
+  receivedOn: Date!
+  collectedBy: Employee
+  receipt: File
+  failureReason: String
+}
+
+type PaymentAllocation {
+  invoice: Invoice!
+  amount: Money!
+}
+
+input PaymentAllocationInput {
+  invoiceId: ID!
+  amount: MoneyInput!
+}
+
+input OfflinePaymentInput {
+  customerId: ID!
+  "CASH, CHECK or BANK."
+  method: PaymentMethod!
+  amount: MoneyInput!
+  "Invoices that get the money. Empty only with an orderId."
+  allocations: [PaymentAllocationInput!]!
+  "Order for which the money is taken before its final invoice is issued."
+  orderId: ID
+  "Today in the time zone of the location, if left out."
+  receivedOn: Date
+  note: String
+}
+
+type PaymentConnection {
+  nodes: [Payment!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type PaymentPayload {
+  payment: Payment
+  errors: [UserError!]!
+}
+
+extend type Query {
+  invoices(status: [InvoiceStatus!], overdue: Boolean, customerId: ID, locationId: ID, first: Int = 50, after: String): InvoiceConnection! @auth(permission: "invoice.read")
+  invoice(id: ID!): Invoice @auth(permission: "invoice.read")
+  payments(status: [PaymentStatus!], customerId: ID, collectedById: ID, locationId: ID, period: DateTimeRange, first: Int = 50, after: String): PaymentConnection! @auth(permission: "payment.read")
+  payment(id: ID!): Payment @auth(permission: "payment.read")
+}
+
+extend type Mutation {
+  invoiceSave(id: ID, input: InvoiceInput!, version: Int): InvoicePayload! @auth(permission: "invoice.manage")
+  invoiceIssue(id: ID!, version: Int): InvoicePayload! @auth(permission: "invoice.issue") @transition(machine: "invoice", event: "issued")
+  "Sends the same PDF again. Without an email address it goes to the main email of the customer."
+  invoiceSend(id: ID!, email: String, version: Int): InvoicePayload! @auth(permission: "invoice.issue")
+  invoiceDiscard(id: ID!, version: Int): InvoicePayload! @auth(permission: "invoice.manage") @transition(machine: "invoice", event: "discarded")
+  invoiceVoid(id: ID!, reason: String!, version: Int): InvoicePayload! @auth(permission: "invoice.void") @transition(machine: "invoice", event: "voided")
+  paymentRecordOffline(input: OfflinePaymentInput!): PaymentPayload! @auth(permission: "payment.collect") @transition(machine: "payment", event: "recorded_offline")
+  paymentCancel(id: ID!, version: Int): PaymentPayload! @auth(permission: "payment.collect") @transition(machine: "payment", event: "cancelled")
+  paymentReturned(id: ID!, reason: String!, version: Int): PaymentPayload! @auth(permission: "payment.refund") @transition(machine: "payment", event: "payment_returned")
+}
+
+extend type Mutation {
+  appointmentDepart(id: ID!, occurredAt: DateTime!, version: Int): AppointmentPayload! @auth(permission: "work.perform") @transition(machine: "appointment", event: "departed")
+  appointmentArrive(id: ID!, occurredAt: DateTime!, version: Int): AppointmentPayload! @auth(permission: "work.perform") @transition(machine: "appointment", event: "arrived")
+  appointmentStart(id: ID!, occurredAt: DateTime!, version: Int): AppointmentPayload! @auth(permission: "work.perform") @transition(machine: "appointment", event: "started")
+  appointmentFinish(id: ID!, occurredAt: DateTime!, note: String, version: Int): AppointmentPayload! @auth(permission: "work.perform") @transition(machine: "appointment", event: "finished")
+  appointmentReturnNeeded(id: ID!, occurredAt: DateTime!, reason: String!, version: Int): AppointmentPayload! @auth(permission: "work.perform") @transition(machine: "appointment", event: "return_needed")
+  appointmentCustomerAbsent(id: ID!, occurredAt: DateTime!, reason: String!, version: Int): AppointmentPayload! @auth(permission: "work.perform") @transition(machine: "appointment", event: "customer_absent")
+}

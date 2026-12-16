@@ -1,0 +1,77 @@
+%file portal
+%unit 2.7
+%t Profile { displayName: String!, email: String!, phone: String, locale: String, addresses: [SavedAddress!]! }
+type SavedAddress { id: ID!, label: String, address: Address!, accessNotes: String }
+input SavedAddressInput { id: ID, label: String, address: AddressInput!, accessNotes: String }
+type Address { line1: String!, line2: String, city: String!, region: String!, postalCode: String!, country: String! }
+input AddressInput { line1: String!, line2: String, city: String!, region: String!, postalCode: String!, country: String! }
+%q profile: Profile! | customer
+%m profileSave(displayName: String!, phone: String, locale: String): Profile | customer
+%m passwordSet(current: String, new: String!): Profile | customer
+%m addressSave(input: SavedAddressInput!): Profile | customer
+%unit 2.3
+%status Quote quote
+%t Quote { number: String!, status: QuoteStatus!, lines: [Line!]!, subtotal: Money!, tax: Money!, total: Money!, validUntil: Date!, pdfUrl: URL }
+type Line { description: String!, quantity: Decimal!, unitPrice: Money!, total: Money! }
+%q quotes: *Quote | customer
+"Opens a quote from the link in the customer's message, without signing in."
+%q quoteByToken(token: String!): Quote | public
+%m quoteAccept(token: String, quoteId: ID, signedName: String!): Quote | public | quote.accepted
+%m quoteDecline(token: String, quoteId: ID, reason: String): Quote | public | quote.declined
+%unit 2.7
+%status Invoice invoice
+%t Invoice { number: String!, status: InvoiceStatus!, isOverdue: Boolean!, lines: [Line!]!, total: Money!, balance: Money!, dueAt: DateTime, pdfUrl: URL }
+type Company { displayName: String!, logoUrl: URL, primaryColor: String, phone: String, locale: String!, timeZone: String! }
+%q company: Company! | public
+%q invoices(unpaidOnly: Boolean): *Invoice | customer
+%unit 2.7
+type Checkout { url: URL!, expiresAt: DateTime! }
+%m checkoutStart(invoiceId: ID!, amount: MoneyInput): Checkout | customer
+%unit 2.7
+type Service { id: ID!, name: String!, description: String, durationMinutes: Int, priceFrom: Money }
+type Slot { startsAt: DateTime!, endsAt: DateTime! }
+%status Order sales_order
+%status Appointment appointment
+%t Order { number: String!, status: OrderStatus!, lines: [Line!]!, total: Money!, balance: Money!, appointments: [Visit!]!, canCancelFree: Boolean! }
+type Visit { id: ID!, status: AppointmentStatus!, startsAt: DateTime!, endsAt: DateTime!, specialistName: String, specialistPhotoUrl: URL }
+input BookingInput { serviceIds: [ID!]!, startsAt: DateTime!, addressId: ID, notes: String, fileIds: [ID!] }
+type UploadTicket { fileId: ID!, uploadUrl: URL!, headers: JSON!, expiresAt: DateTime! }
+%q services(search: String): [Service!]! | public
+%q slots(serviceIds: [ID!]!, addressId: ID, from: Date!, to: Date!): [Slot!]! | public
+%q orders: *Order | customer
+%q order(id: ID!): Order | customer
+%m bookingCreate(input: BookingInput!): Order | customer
+%m orderCancel(id: ID!, reason: String): Order | customer | sales_order.customer_cancelled
+%m visitReschedule(id: ID!, startsAt: DateTime!): Visit | customer | appointment.rescheduled
+%m uploadCreate(name: String!, mimeType: String!, size: BigInt!): UploadTicket | customer
+%unit 2.7
+%t ChatMessage { fromCustomer: Boolean!, authorName: String!, isAi: Boolean!, body: String! }
+%q chat: *ChatMessage | customer
+%m chatSend(body: String!, fileIds: [ID!]): ChatMessage | customer
+%s chatMessageAdded: ChatMessage! | customer
+%unit 2.9
+type Verification { verified: Boolean! }
+%m verificationSend(contact: String!): Verification | public
+%m verificationConfirm(contact: String!, code: String!): Verification | public
+%unit 4.1
+enum DevicePlatform { IOS, ANDROID }
+type Device { id: ID!, platform: DevicePlatform!, appVersion: String! }
+%m deviceRegister(platform: DevicePlatform!, pushToken: String!, appVersion: String!): Device | customer
+%unit 4.5
+type SpecialistPosition { latitude: Float!, longitude: Float!, eta: DateTime!, recordedAt: DateTime! }
+%q specialistPosition(visitId: ID!): SpecialistPosition | customer
+%s specialistMoved(visitId: ID!): SpecialistPosition! | customer
+%unit 6.4
+%t Delivery { status: AppointmentStatus!, windowStart: DateTime!, windowEnd: DateTime!, trackingRef: String }
+%q deliveries(orderId: ID!): [Delivery!]! | customer
+%unit 6.5
+%q reservationSlots(kind: String!, partySize: Int!, date: Date!): [Slot!]! | public
+%m reservationCreate(kind: String!, partySize: Int!, startsAt: DateTime!, note: String): Visit | customer
+%unit 7.1
+type MarketingPreference { channel: String!, allowed: Boolean! }
+%q marketingPreferences: [MarketingPreference!]! | customer
+%m marketingPreferenceSet(channel: String!, allowed: Boolean!): MarketingPreference | customer
+%unit 7.4
+type SurveyForm { name: String!, questions: JSON!, answered: Boolean! }
+%q surveyByToken(token: String!): SurveyForm | public
+%m surveyAnswer(token: String!, score: Int!, answers: JSON, comment: String): SurveyForm | public

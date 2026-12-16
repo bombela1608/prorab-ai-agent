@@ -1,0 +1,1075 @@
+enum ConversationStatus {
+  RECEIVED
+  AI_ACTIVE
+  HUMAN_QUEUED
+  WAITING_CUSTOMER
+  RESOLVED
+  HUMAN_ACTIVE
+  CLOSED
+}
+
+enum ChannelKind {
+  WEB
+  PHONE
+  SMS
+  EMAIL
+  WHATSAPP
+  FACEBOOK
+}
+
+enum ChannelRegistration {
+  NONE
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MessageKind {
+  TEXT
+  "A card with a time that the customer can confirm."
+  PROPOSAL
+  "A card of a finished booking."
+  BOOKING
+  "A line of the system, such as a handover."
+  EVENT
+}
+
+enum MessageDelivery {
+  WRITING
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+  "Stopped before it was complete."
+  DROPPED
+}
+
+enum Audience {
+  CUSTOMER
+  STAFF
+}
+
+type ChannelAccount implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  kind: ChannelKind!
+  name: String!
+  address: String
+  publicKey: String
+  allowedOrigins: [String!]
+  "Widget only."
+  greeting: String
+  "Widget only."
+  color: String
+  "Last time the widget was loaded on an allowed website."
+  lastSeenAt: DateTime
+  registration: ChannelRegistration!
+  active: Boolean!
+}
+
+input WidgetInput {
+  name: String!
+  allowedOrigins: [String!]!
+  greeting: String
+  color: String
+}
+
+type Conversation implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  channel: ChannelAccount!
+  status: ConversationStatus!
+  "Events this person can send now, by status and permission. Guards are checked when the event is sent."
+  allowedEvents: [String!]!
+  customer: Customer
+  visitorName: String
+  "Left by the visitor, or sender of an SMS."
+  visitorPhone: String
+  "Left by the visitor, or sender of an email."
+  visitorEmail: String
+  "Since when it waits for a person. Null in every other status."
+  waitingSince: DateTime
+  assignee: Membership
+  intent: String
+  summary: String
+  lastMessageAt: DateTime!
+  handoff: Handoff
+  previous: Conversation
+  lead: Lead
+  orders: [SalesOrder!]!
+}
+
+type Message implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  author: Actor!
+  body: String!
+  kind: MessageKind!
+  "Content of a card. Null for text."
+  data: JSON
+  "Way on which it came or went."
+  channel: ChannelKind!
+  isInternal: Boolean!
+  delivery: MessageDelivery!
+  deliveryError: String
+  "Set for messages of AI."
+  run: AiRun
+}
+
+input ConversationFilter {
+  status: [ConversationStatus!]
+  assigneeId: ID
+  channel: ChannelKind
+  customerId: ID
+  unassigned: Boolean
+}
+
+type ConversationConnection {
+  nodes: [Conversation!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type MessageConnection {
+  nodes: [Message!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ChannelAccountPayload {
+  channelAccount: ChannelAccount
+  errors: [UserError!]!
+}
+
+type ConversationPayload {
+  conversation: Conversation
+  errors: [UserError!]!
+}
+
+type MessagePayload {
+  message: Message
+  errors: [UserError!]!
+}
+
+extend type Query {
+  "OLDEST_FIRST sorts by waitingSince, then by lastMessageAt."
+  conversations(filter: ConversationFilter, sort: ListSort = NEWEST_FIRST, first: Int = 50, after: String): ConversationConnection! @auth(permission: "conversation.read")
+  conversation(id: ID!): Conversation @auth(permission: "conversation.read")
+  messages(conversationId: ID!, first: Int = 50, after: String): MessageConnection! @auth(permission: "conversation.read")
+  channels: [ChannelAccount!]! @auth(permission: "channel.read")
+}
+
+extend type Mutation {
+  widgetSave(id: ID, input: WidgetInput!, version: Int): ChannelAccountPayload! @auth(permission: "channel.manage")
+  conversationAccept(id: ID!, version: Int): ConversationPayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "staff_accepted")
+  messageSend(conversationId: ID!, body: String!): MessagePayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "staff_replied")
+  messageAddInternal(conversationId: ID!, body: String!): MessagePayload! @auth(permission: "conversation.reply")
+  conversationReturnToAi(id: ID!, version: Int): ConversationPayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "returned_to_ai")
+  conversationResolve(id: ID!, version: Int): ConversationPayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "staff_resolved")
+  conversationSpam(id: ID!, version: Int): ConversationPayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "marked_spam")
+  conversationLinkCustomer(id: ID!, customerId: ID!, version: Int): ConversationPayload! @auth(permission: "conversation.reply")
+}
+
+extend type Subscription {
+  notificationReceived: Notification! @auth(permission: "self.read")
+  conversationUpdated: Conversation! @auth(permission: "conversation.read")
+  messageAdded(conversationId: ID!): Message! @auth(permission: "conversation.read")
+}
+
+enum KnowledgeVersionStatus {
+  UPLOADED
+  PROCESSING
+  FAILED
+  PUBLISHED
+  IN_REVIEW
+  ARCHIVED
+}
+
+type KnowledgeDocument implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  title: String!
+  audience: Audience!
+  current: KnowledgeVersion
+  versions: [KnowledgeVersion!]!
+}
+
+type KnowledgeVersion implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  file: File!
+  status: KnowledgeVersionStatus!
+  error: String
+  chunkCount: Int!
+}
+
+type Citation {
+  documentTitle: String!
+  excerpt: String!
+  score: Float!
+}
+
+type KnowledgeDocumentConnection {
+  nodes: [KnowledgeDocument!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type KnowledgeDocumentPayload {
+  knowledgeDocument: KnowledgeDocument
+  errors: [UserError!]!
+}
+
+type KnowledgeVersionPayload {
+  knowledgeVersion: KnowledgeVersion
+  errors: [UserError!]!
+}
+
+extend type Query {
+  knowledgeDocuments(search: String, audience: Audience, first: Int = 50, after: String): KnowledgeDocumentConnection! @auth(permission: "knowledge.read")
+  knowledgeSearch(query: String!, audience: Audience!): [Citation!]! @auth(permission: "knowledge.read")
+}
+
+extend type Mutation {
+  knowledgeUpload(documentId: ID, title: String!, audience: Audience!, fileId: ID!): KnowledgeDocumentPayload! @auth(permission: "knowledge.manage")
+  knowledgeApprove(versionId: ID!): KnowledgeVersionPayload! @auth(permission: "knowledge.manage") @transition(machine: "knowledge_document_version", event: "approved")
+  knowledgeReject(versionId: ID!): KnowledgeVersionPayload! @auth(permission: "knowledge.manage") @transition(machine: "knowledge_document_version", event: "rejected")
+  knowledgeWithdraw(versionId: ID!): KnowledgeVersionPayload! @auth(permission: "knowledge.manage") @transition(machine: "knowledge_document_version", event: "withdrawn")
+  knowledgeRetry(versionId: ID!): KnowledgeVersionPayload! @auth(permission: "knowledge.manage") @transition(machine: "knowledge_document_version", event: "retried")
+}
+
+type AiAgent implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  audience: Audience!
+  enabled: Boolean!
+  tone: String!
+  operatingHours: JSON!
+  instructions: String
+  allowedTools: [String!]!
+  handoffThreshold: Float!
+  dailyCostLimit: Money
+}
+
+"An absent field stays as it is."
+input AiAgentInput {
+  name: String
+  enabled: Boolean
+  tone: String
+  operatingHours: JSON
+  instructions: String
+}
+
+input AiTryMessage {
+  fromCustomer: Boolean!
+  body: String!
+}
+
+type AiTry {
+  body: String!
+  "Card that the customer would see."
+  proposal: JSON
+  handoffReason: String
+  citations: [Citation!]!
+}
+
+type AiTryPayload {
+  aiTry: AiTry
+  errors: [UserError!]!
+}
+
+type AiRun implements Node {
+  "Null for the test chat."
+  conversation: Conversation
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  agent: AiAgent!
+  model: String!
+  promptVersion: String!
+  confidence: Float
+  outcome: String!
+  cost: Money!
+  latencyMs: Int!
+  citations: [Citation!]!
+  toolCalls: [AiToolCall!]!
+}
+
+type AiRunConnection {
+  nodes: [AiRun!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type AiAgentPayload {
+  aiAgent: AiAgent
+  errors: [UserError!]!
+}
+
+type AiToolCall {
+  id: ID!
+  tool: String!
+  arguments: JSON!
+  result: JSON
+}
+
+"Conversations that started in the period, without spam."
+type AiResults {
+  conversations: Int!
+  "At least one answer of AI and no handover."
+  solvedAlone: Int!
+}
+
+type Handoff {
+  id: ID!
+  reason: String!
+  summary: String!
+  requestedAt: DateTime!
+  acceptedBy: Membership
+  acceptedAt: DateTime
+}
+
+extend type Query {
+  aiAgents: [AiAgent!]! @auth(permission: "ai.read")
+  aiRuns(conversationId: ID, agentId: ID, period: DateTimeRange, first: Int = 50, after: String): AiRunConnection! @auth(permission: "ai.read")
+  aiResults(period: DateTimeRange!): AiResults! @auth(permission: "ai.read")
+}
+
+extend type Mutation {
+  aiAgentSave(id: ID!, input: AiAgentInput!, version: Int): AiAgentPayload! @auth(permission: "ai.manage")
+  "Answers with unsaved settings. Books nothing."
+  aiAgentTry(id: ID!, input: AiAgentInput!, messages: [AiTryMessage!]!): AiTryPayload! @auth(permission: "ai.manage")
+}
+
+input PipelineStageInput {
+  id: ID
+  name: String!
+  position: Int!
+  leadStatus: LeadStatus!
+  slaMinutes: Int
+}
+
+type Task implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  subject: Subject
+  title: String!
+  assignee: Membership
+  dueAt: DateTime
+  doneAt: DateTime
+  createdBy: Actor!
+}
+
+input TaskInput {
+  subject: SubjectInput
+  title: String!
+  assigneeId: ID
+  dueAt: DateTime
+}
+
+type Tag implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  color: String
+}
+
+type CustomField implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  entityType: SubjectType!
+  key: String!
+  label: String!
+  type: String!
+  required: Boolean!
+  options: [String!]
+}
+
+input CustomFieldInput {
+  entityType: SubjectType!
+  key: String!
+  label: String!
+  type: String!
+  required: Boolean!
+  options: [String!]
+}
+
+type ImportJob implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  kind: String!
+  total: Int!
+  processed: Int!
+  imported: Int!
+  "Rows whose phone or email already belongs to a customer."
+  known: Int!
+  rejected: Int!
+  reportFile: File
+  finishedAt: DateTime
+}
+
+type TaskConnection {
+  nodes: [Task!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ImportJobPayload {
+  importJob: ImportJob
+  errors: [UserError!]!
+}
+
+type LeadSourcePayload {
+  leadSource: LeadSource
+  errors: [UserError!]!
+}
+
+type PipelinePayload {
+  pipeline: Pipeline
+  errors: [UserError!]!
+}
+
+type TaskPayload {
+  task: Task
+  errors: [UserError!]!
+}
+
+type TagPayload {
+  tag: Tag
+  errors: [UserError!]!
+}
+
+type CustomFieldPayload {
+  customField: CustomField
+  errors: [UserError!]!
+}
+
+extend type Customer {
+  tags: [Tag!]!
+  "Money received that is on no invoice and no order."
+  credit: Money!
+  "Set when this customer was merged into another."
+  mergedInto: Customer
+}
+
+extend type CustomerContact {
+  "Set when an email to this address came back. Nothing more is sent to it until it is changed."
+  bouncedAt: DateTime
+}
+
+extend type Lead {
+  conversation: Conversation
+}
+
+extend input LeadFilter {
+  "Leads created in this period."
+  period: DateTimeRange
+}
+
+extend input CustomerInput {
+  tagIds: [ID!]
+}
+
+extend input CustomerFilter {
+  tagIds: [ID!]
+}
+
+extend type Query {
+  tasks(assigneeId: ID, subject: SubjectInput, done: Boolean, first: Int = 50, after: String): TaskConnection! @auth(permission: "task.read")
+  tags: [Tag!]! @auth(permission: "customer.read")
+  customFields(entityType: SubjectType!): [CustomField!]! @auth(permission: "tenant.read")
+  importJob(id: ID!): ImportJob @auth(permission: "customer.read")
+}
+
+extend type Mutation {
+  customerMerge(sourceId: ID!, targetId: ID!): CustomerPayload! @auth(permission: "customer.manage")
+  customerImport(fileId: ID!, mapping: JSON!): ImportJobPayload! @auth(permission: "customer.manage")
+  leadSourceSave(id: ID, kind: String!, name: String!, active: Boolean!, version: Int): LeadSourcePayload! @auth(permission: "tenant.manage")
+  pipelineSave(id: ID, name: String!, stages: [PipelineStageInput!]!, version: Int): PipelinePayload! @auth(permission: "tenant.manage")
+  taskSave(id: ID, input: TaskInput!, version: Int): TaskPayload! @auth(permission: "task.manage")
+  taskComplete(id: ID!, version: Int): TaskPayload! @auth(permission: "task.manage")
+  tagSave(id: ID, name: String!, color: String, version: Int): TagPayload! @auth(permission: "customer.manage")
+  customFieldSave(id: ID, input: CustomFieldInput!, version: Int): CustomFieldPayload! @auth(permission: "tenant.manage")
+}
+
+type BundleComponent {
+  item: CatalogItem!
+  quantity: Decimal!
+}
+
+type ServiceRequirement {
+  skill: Skill
+  resourceKind: String
+  quantity: Int!
+}
+
+input BundleComponentInput {
+  itemId: ID!
+  quantity: Decimal!
+}
+
+input ServiceRequirementInput {
+  skillId: ID
+  resourceKind: String
+  quantity: Int!
+}
+
+type CatalogCategory implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  parent: CatalogCategory
+}
+
+type Skill implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+}
+
+type ServiceArea implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  name: String!
+  location: Location!
+  postalCodes: [String!]!
+  travelFee: Money
+}
+
+type CatalogCategoryPayload {
+  catalogCategory: CatalogCategory
+  errors: [UserError!]!
+}
+
+type SkillPayload {
+  skill: Skill
+  errors: [UserError!]!
+}
+
+type ServiceAreaPayload {
+  serviceArea: ServiceArea
+  errors: [UserError!]!
+}
+
+"Where a service is done. CUSTOMER needs an address."
+enum ServicePlace {
+  CUSTOMER
+  LOCATION
+}
+
+extend type Employee {
+  skills: [Skill!]!
+}
+
+extend type CatalogItem {
+  "Null for items that are not services."
+  place: ServicePlace
+  category: CatalogCategory
+  components: [BundleComponent!]!
+  requirements: [ServiceRequirement!]!
+}
+
+extend input CatalogItemInput {
+  place: ServicePlace
+  categoryId: ID
+  components: [BundleComponentInput!]
+  requirements: [ServiceRequirementInput!]
+}
+
+extend type Query {
+  catalogCategories: [CatalogCategory!]! @auth(permission: "catalog.read")
+  skills: [Skill!]! @auth(permission: "catalog.read")
+  serviceAreas: [ServiceArea!]! @auth(permission: "catalog.read")
+}
+
+extend type Mutation {
+  catalogCategorySave(id: ID, name: String!, parentId: ID, version: Int): CatalogCategoryPayload! @auth(permission: "catalog.manage")
+  skillSave(id: ID, name: String!, version: Int): SkillPayload! @auth(permission: "catalog.manage")
+  employeeSkillsSet(employeeId: ID!, skillIds: [ID!]!): EmployeePayload! @auth(permission: "employee.manage")
+  serviceAreaSave(id: ID, name: String!, locationId: ID!, postalCodes: [String!]!, travelFee: MoneyInput, version: Int): ServiceAreaPayload! @auth(permission: "catalog.manage")
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  PENDING_APPROVAL
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  SUPERSEDED
+  WITHDRAWN
+}
+
+type Quote implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String!
+  revision: Int!
+  status: QuoteStatus!
+  "Events this person can send now, by status and permission. Guards are checked when the event is sent."
+  allowedEvents: [String!]!
+  lead: Lead
+  customer: Customer!
+  location: Location!
+  address: CustomerAddress
+  message: String
+  lines: [DocumentLine!]!
+  subtotal: Money!
+  discount: Money!
+  tax: Money!
+  total: Money!
+  validUntil: Date!
+  "Link for the customer. Null before the quote is sent."
+  publicUrl: URL
+  sentAt: DateTime
+  viewedAt: DateTime
+  acceptedName: String
+  acceptedAt: DateTime
+  declineReason: String
+  order: SalesOrder
+  pdf: File
+  createdBy: Actor!
+  approval: ApprovalRequest
+  supersedes: Quote
+}
+
+input QuoteInput {
+  leadId: ID
+  customerId: ID!
+  locationId: ID!
+  addressId: ID
+  lines: [DocumentLineInput!]!
+  "30 days from today, if left out."
+  validUntil: Date
+  message: String
+}
+
+enum ApprovalDecision {
+  APPROVED
+  REJECTED
+}
+
+type ApprovalRequest implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  subject: Subject!
+  action: String!
+  summary: String!
+  requestedBy: Actor!
+  decidedBy: Membership
+  decision: ApprovalDecision
+  expiresAt: DateTime
+}
+
+type QuoteConnection {
+  nodes: [Quote!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type ApprovalRequestConnection {
+  nodes: [ApprovalRequest!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+type QuotePayload {
+  quote: Quote
+  errors: [UserError!]!
+}
+
+type ApprovalRequestPayload {
+  approvalRequest: ApprovalRequest
+  errors: [UserError!]!
+}
+
+extend type SalesOrder {
+  quote: Quote
+  conversation: Conversation
+}
+
+extend type AiToolCall {
+  approval: ApprovalRequest
+}
+
+extend type Query {
+  quotes(status: [QuoteStatus!], customerId: ID, leadId: ID, first: Int = 50, after: String): QuoteConnection! @auth(permission: "quote.read")
+  quote(id: ID!): Quote @auth(permission: "quote.read")
+  approvals(mine: Boolean, open: Boolean, first: Int = 50, after: String): ApprovalRequestConnection! @auth(permission: "approval.read")
+}
+
+extend type Mutation {
+  quoteSave(id: ID, input: QuoteInput!, version: Int): QuotePayload! @auth(permission: "quote.manage")
+  quoteSubmit(id: ID!, version: Int): QuotePayload! @auth(permission: "quote.manage") @transition(machine: "quote", event: "submitted")
+  quoteApprove(id: ID!, version: Int): QuotePayload! @auth(permission: "quote.approve") @transition(machine: "quote", event: "approved")
+  quoteReject(id: ID!, comment: String!, version: Int): QuotePayload! @auth(permission: "quote.approve") @transition(machine: "quote", event: "rejected")
+  quoteRevise(id: ID!, version: Int): QuotePayload! @auth(permission: "quote.manage") @transition(machine: "quote", event: "revised")
+  quoteWithdraw(id: ID!, reason: String, version: Int): QuotePayload! @auth(permission: "quote.manage") @transition(machine: "quote", event: "withdrawn")
+  "Records an acceptance received outside the platform, such as by phone."
+  quoteAccept(id: ID!, note: String!, version: Int): QuotePayload! @auth(permission: "quote.manage") @transition(machine: "quote", event: "accepted")
+  approvalDecide(id: ID!, decision: ApprovalDecision!, comment: String, version: Int): ApprovalRequestPayload! @auth(permission: "approval.decide")
+}
+
+extend type Slot {
+  "Employees who must come together. Empty if one person is enough. If it is filled, employees is empty."
+  team: [Employee!]!
+}
+
+type Shift implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  employee: Employee!
+  location: Location!
+  startsAt: DateTime!
+  endsAt: DateTime!
+}
+
+type TimeEntry implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  employee: Employee!
+  startedAt: DateTime!
+  endedAt: DateTime
+}
+
+type ShiftPayload {
+  shift: Shift
+  errors: [UserError!]!
+}
+
+extend type Appointment {
+  timeEntries: [TimeEntry!]!
+  "Minutes to the next visit of the same day, by employee of the visit the longest. Null without one."
+  travelMinutesAfter: Int
+  "Why the visit no longer fits: outside_hours, time_off, skill_missing or travel_time. Empty if it fits."
+  conflicts: [String!]!
+}
+
+extend type Query {
+  shifts(period: DateTimeRange!, employeeIds: [ID!]): [Shift!]! @auth(permission: "schedule.read")
+}
+
+extend type Mutation {
+  shiftSave(id: ID, employeeId: ID!, locationId: ID!, startsAt: DateTime!, endsAt: DateTime!, version: Int): ShiftPayload! @auth(permission: "shift.manage")
+  shiftDelete(id: ID!): DeletePayload! @auth(permission: "shift.manage")
+}
+
+type CreditNote implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  number: String!
+  invoice: Invoice!
+  "Tax included."
+  amount: Money!
+  tax: Money!
+  reason: String!
+  pdf: File
+}
+
+type Branding {
+  displayName: String!
+  logo: File
+  primaryColor: String
+  emailSender: String
+}
+
+input BrandingInput {
+  displayName: String!
+  logoFileId: ID
+  primaryColor: String
+}
+
+type CreditNotePayload {
+  creditNote: CreditNote
+  errors: [UserError!]!
+}
+
+type BrandingPayload {
+  branding: Branding
+  errors: [UserError!]!
+}
+
+extend type Invoice {
+  creditNotes: [CreditNote!]!
+}
+
+extend type Query {
+  branding: Branding! @auth(permission: "tenant.read")
+}
+
+extend type Mutation {
+  invoiceWriteOff(id: ID!, reason: String!, version: Int): InvoicePayload! @auth(permission: "invoice.void") @transition(machine: "invoice", event: "written_off")
+  creditNoteIssue(invoiceId: ID!, amount: MoneyInput!, reason: String!): CreditNotePayload! @auth(permission: "invoice.void") @transition(machine: "invoice", event: "balance_changed")
+  invoiceRemind(id: ID!, version: Int): InvoicePayload! @auth(permission: "invoice.manage")
+  brandingSave(input: BrandingInput!): BrandingPayload! @auth(permission: "tenant.manage")
+}
+
+type Refund implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  amount: Money!
+  reason: String!
+  invoice: Invoice
+  creditNote: CreditNote
+  settledAt: DateTime
+  failedAt: DateTime
+}
+
+enum IntegrationConnectionStatus {
+  AUTHORIZING
+  CONNECTED
+  DISCONNECTED
+  DEGRADED
+  NEEDS_REAUTH
+}
+
+type IntegrationConnection implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  provider: IntegrationProvider!
+  status: IntegrationConnectionStatus!
+  accountName: String
+  "What the other system still asks for, as stable words."
+  missing: [String!]!
+  lastSyncAt: DateTime
+  lastError: String
+}
+
+type IntegrationProvider {
+  key: String!
+  name: String!
+  category: String!
+  isNative: Boolean!
+}
+
+type RedirectTicket {
+  url: URL!
+  expiresAt: DateTime!
+}
+
+type RedirectTicketPayload {
+  redirectTicket: RedirectTicket
+  errors: [UserError!]!
+}
+
+extend type Payment {
+  refunds: [Refund!]!
+  disputeReason: String
+  "Last day for an answer to the dispute."
+  disputeDueAt: DateTime
+  "Page of this payment at the provider."
+  providerUrl: URL
+}
+
+extend type Query {
+  integrationConnections: [IntegrationConnection!]! @auth(permission: "integration.read")
+}
+
+extend type Mutation {
+  "Puts credit of the customer on open invoices."
+  paymentAllocate(id: ID!, allocations: [PaymentAllocationInput!]!, version: Int): PaymentPayload! @auth(permission: "invoice.manage")
+  "invoiceId is needed if the payment covers several invoices."
+  paymentRefund(id: ID!, amount: MoneyInput!, reason: String!, creditNote: Boolean!, invoiceId: ID, version: Int): PaymentPayload! @auth(permission: "payment.refund")
+  stripeConnect: RedirectTicketPayload! @auth(permission: "integration.manage")
+}
+
+type NotificationPreference {
+  topic: String!
+  channels: [NotificationChannel!]!
+}
+
+type NotificationPreferencePayload {
+  notificationPreference: NotificationPreference
+  errors: [UserError!]!
+}
+
+type Consent implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  customer: Customer!
+  purpose: String!
+  channel: ChannelKind
+  grantedAt: DateTime
+  withdrawnAt: DateTime
+  evidence: String
+}
+
+enum CustomerMessageState {
+  WAITING
+  SENT
+  FAILED
+}
+
+"Message of the system to a customer, such as a reminder."
+type CustomerMessage {
+  id: ID!
+  "Name of the message, such as visit-reminder."
+  template: String!
+  "Null if the customer could not be reached on any way."
+  channel: ChannelKind
+  state: CustomerMessageState!
+  "no_channel, bounced, refused or provider_error. Set if the state is FAILED."
+  error: String
+  createdAt: DateTime!
+  sentAt: DateTime
+}
+
+type ConsentPayload {
+  consent: Consent
+  errors: [UserError!]!
+}
+
+extend type Query {
+  notificationPreferences: [NotificationPreference!]! @auth(permission: "self.read")
+  consents(customerId: ID!): [Consent!]! @auth(permission: "customer.read")
+  "Messages about one visit, order, invoice or customer, newest first, at most 50."
+  customerMessages(subject: SubjectInput!): [CustomerMessage!]! @auth(permission: "customer.read")
+}
+
+extend type Mutation {
+  notificationPreferenceSet(topic: String!, channels: [NotificationChannel!]!): NotificationPreferencePayload! @auth(permission: "self.manage")
+  consentSet(customerId: ID!, purpose: String!, channel: ChannelKind, granted: Boolean!, evidence: String!): ConsentPayload! @auth(permission: "customer.manage")
+  smsNumberRequest(areaCode: String!): ChannelAccountPayload! @auth(permission: "channel.manage")
+  emailChannelSave(id: ID, localPart: String!, name: String!, version: Int): ChannelAccountPayload! @auth(permission: "channel.manage")
+}
+
+type Suggestion {
+  id: ID!
+  body: String!
+  citations: [Citation!]!
+}
+
+type AssistantAnswer {
+  body: String!
+  citations: [Citation!]!
+  subjects: [Subject!]!
+}
+
+type AssistantAnswerPayload {
+  assistantAnswer: AssistantAnswer
+  errors: [UserError!]!
+}
+
+extend type Query {
+  replySuggestions(conversationId: ID!): [Suggestion!]! @auth(permission: "conversation.reply")
+}
+
+extend type Mutation {
+  assistantAsk(conversationId: ID, question: String!): AssistantAnswerPayload! @auth(permission: "assistant.use")
+}
+
+type AiRunPayload {
+  aiRun: AiRun
+  errors: [UserError!]!
+}
+
+type EvaluationRun implements Node {
+  id: ID!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  version: Int!
+  promptVersion: String!
+  model: String!
+  total: Int!
+  passed: Int!
+  attackTotal: Int!
+  attackPassed: Int!
+}
+
+type EvaluationRunConnection {
+  nodes: [EvaluationRun!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+extend type Query {
+  evaluationRuns(first: Int = 50, after: String): EvaluationRunConnection! @auth(permission: "ai.manage")
+}
+
+extend type Mutation {
+  aiFeedback(runId: ID!, rating: Int!, correction: String): AiRunPayload! @auth(permission: "conversation.reply")
+}
+
+enum AttentionReason {
+  CONVERSATION_WAITING
+  QUOTE_ACCEPTED
+  ORDER_ON_HOLD
+  VISIT_CONFLICT
+  INVOICE_OVERDUE
+  PAYMENT_DISPUTED
+}
+
+type AttentionItem {
+  reason: AttentionReason!
+  subject: Subject!
+  since: DateTime!
+}
+
+"A number is null if the person may not open its list."
+type OwnerDashboard {
+  revenue: Money
+  revenueChange: Decimal
+  activeOrders: Int
+  "Of all locations, because a lead has no location."
+  newLeads: Int
+  unpaid: Money
+  overdue: Money
+  today: [Appointment!]!
+  attention: [AttentionItem!]!
+}
+
+type SearchResult {
+  subject: Subject!
+  "Second line, such as a phone number or a status."
+  detail: String
+}
+
+extend type Query {
+  "At most 5 records of each kind, only from the range of the person."
+  search(text: String!): [SearchResult!]! @auth(permission: "self.read")
+  ownerDashboard(period: DateRange!, locationId: ID): OwnerDashboard! @auth(permission: "report.read")
+}

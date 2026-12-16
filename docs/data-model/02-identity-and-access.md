@@ -1,0 +1,343 @@
+# Identity and access
+
+[Data model](../data-model.md), section 2. Common columns are listed in the [conventions](../data-model.md#conventions) and not repeated here.
+
+## app_user
+
+A staff member's login, shared by all their companies. Global.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `email` | text | no | — | Lower case |
+| `full_name` | text | no | — | — |
+| `phone` | text | yes | — | E.164 |
+| `email_verified_at` | timestamptz | yes | — | — |
+| `mfa_enrolled_at` | timestamptz | yes | — | — |
+| `disabled_at` | timestamptz | yes | — | — |
+
+Rules: unique across the platform (`email`).
+
+## auth_identity
+
+A way to sign in. Global.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `user_id` | uuid | no | — | → [`app_user`](02-identity-and-access.md#app_user) |
+| `provider` | text | no | — | One of `password`, `google`, `microsoft`, `oidc`, `saml` |
+| `subject` | text | no | — | User id at the provider; the user's own id for a password |
+| `secret_hash` | text | yes | — | Argon2id, password only |
+| `last_used_at` | timestamptz | yes | — | — |
+
+Rules: unique across the platform (`provider`, `subject`); index (`user_id`).
+
+## auth_factor
+
+Second factors and passkeys of a staff login. Global.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `user_id` | uuid | no | — | → [`app_user`](02-identity-and-access.md#app_user) |
+| `kind` | text | no | — | One of `totp`, `passkey`, `recovery_code` |
+| `name` | text | yes | — | — |
+| `secret_ciphertext` | bytea | yes | — | TOTP secret, encrypted with KMS |
+| `credential_id` | bytea | yes | — | Passkey |
+| `public_key` | bytea | yes | — | Passkey |
+| `sign_count` | bigint | no | `0` | — |
+| `code_hash` | text | yes | — | Recovery code |
+| `confirmed_at` | timestamptz | yes | — | Null until the first code is checked |
+| `used_at` | timestamptz | yes | — | — |
+
+Rules: unique across the platform (`credential_id`); index (`user_id`, `kind`); check `case kind when 'totp' then secret_ciphertext is not null when 'passkey' then credential_id is not null and public_key is not null else code_hash is not null end`.
+
+## auth_challenge
+
+Short-lived step of a sign-in. Global.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `token_hash` | text | no | — | — |
+| `kind` | text | no | — | One of `mfa`, `oauth`, `passkey`, `confirm` |
+| `user_id` | uuid | yes | — | → [`app_user`](02-identity-and-access.md#app_user) |
+| `tenant_id` | uuid | yes | — | → [`tenant`](01-tenants-and-billing.md#tenant). Set for a customer portal |
+| `payload` | jsonb | no | — | OAuth state, passkey challenge, return address |
+| `attempts` | integer | no | `0` | — |
+| `expires_at` | timestamptz | no | — | — |
+| `used_at` | timestamptz | yes | — | — |
+
+Rules: unique across the platform (`token_hash`); index (`expires_at`).
+
+## terms_acceptance
+
+Proof of accepted legal documents. Global, append-only.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `user_id` | uuid | no | — | → [`app_user`](02-identity-and-access.md#app_user) |
+| `tenant_id` | uuid | yes | — | → [`tenant`](01-tenants-and-billing.md#tenant). Set when accepted for a company |
+| `document` | text | no | — | One of `terms`, `privacy`, `dpa` |
+| `document_version` | text | no | — | — |
+| `ip` | inet | yes | — | — |
+
+Rules: unique across the platform (`user_id`, `tenant_id`, `document`, `document_version`).
+
+## account_message
+
+Email sent to a login, outside any company. Global.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `email` | text | no | — | — |
+| `template` | text | no | — | — |
+| `locale` | text | no | — | — |
+| `payload` | jsonb | no | `'{}'` | — |
+| `dedup_key` | text | no | — | — |
+| `provider_ref` | text | yes | — | — |
+| `sent_at` | timestamptz | yes | — | — |
+| `failed_at` | timestamptz | yes | — | — |
+| `error` | text | yes | — | — |
+
+Rules: unique across the platform (`dedup_key`); index (`email`, `created_at`).
+
+**Added when needed.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `user_id` | uuid | yes | — | → [`app_user`](02-identity-and-access.md#app_user) |
+
+## auth_token
+
+One-time tokens: reset, verification, magic link. Global.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `token_hash` | text | no | — | — |
+| `purpose` | text | no | — | One of `verify_email`, `reset_password`, `magic_link`, `invitation`, `verify_contact` |
+| `subject_type` | text | no | — | One of `app_user`, `customer_account`, `membership`, `customer` |
+| `subject_id` | uuid | no | — | — |
+| `tenant_id` | uuid | yes | — | → [`tenant`](01-tenants-and-billing.md#tenant). Null for staff tokens |
+| `attempts` | integer | no | `0` | — |
+| `expires_at` | timestamptz | no | — | — |
+| `used_at` | timestamptz | yes | — | — |
+
+Rules: unique across the platform (`token_hash`); index (`expires_at`).
+
+## user_session
+
+Signed-in device of a staff member or customer. Global.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `token_hash` | text | no | — | — |
+| `subject_type` | text | no | — | One of `app_user`, `customer_account` |
+| `subject_id` | uuid | no | — | — |
+| `tenant_id` | uuid | yes | — | → [`tenant`](01-tenants-and-billing.md#tenant). Null for staff |
+| `device_name` | text | yes | — | — |
+| `ip` | inet | yes | — | — |
+| `last_seen_at` | timestamptz | no | — | — |
+| `expires_at` | timestamptz | no | — | — |
+| `ended_at` | timestamptz | yes | — | — |
+
+Rules: unique across the platform (`token_hash`); index (`subject_type`, `subject_id`).
+
+**Added when needed.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `mfa_at` | timestamptz | yes | — | Second factor passed |
+| `confirmed_at` | timestamptz | yes | — | Last time the person confirmed their identity again |
+
+## membership
+
+A user's place in one tenant. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `user_id` | uuid | yes | — | → [`app_user`](02-identity-and-access.md#app_user). Null until the invitation is accepted |
+| `email` | text | no | — | Invited address |
+| `role_id` | uuid | no | — | → [`role`](02-identity-and-access.md#role) |
+| `status` | text | no | `'invited'` | State of the [workflow](../state-machines.md#membership): `invited`, `active`, `removed`, `suspended` |
+| `is_owner` | boolean | no | `false` | — |
+| `all_locations` | boolean | no | `true` | — |
+| `last_seen_at` | timestamptz | yes | — | — |
+
+Rules: unique (`tenant_id`, `email`); unique (`tenant_id`, `user_id`) where `user_id is not null`; index (`tenant_id`, `user_id`).
+
+**Added when needed.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `external_id` | text | yes | — | Id in the company directory |
+
+## membership_location
+
+Optional limit to some locations. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `membership_id` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership) |
+| `location_id` | uuid | no | — | → [`location`](03-organisation-and-hr.md#location) |
+
+Rules: unique (`tenant_id`, `membership_id`, `location_id`).
+
+## role
+
+System or tenant-defined role. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `key` | text | no | — | — |
+| `name` | text | no | — | — |
+| `is_system` | boolean | no | `false` | — |
+
+Rules: unique (`tenant_id`, `key`).
+
+**Added when needed.** Tenants create their own roles.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `description` | text | yes | — | — |
+
+## role_permission
+
+Permissions of a role. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `role_id` | uuid | no | — | → [`role`](02-identity-and-access.md#role) |
+| `permission` | text | no | — | Name from permissions.md |
+| `scope` | text | no | — | One of `all`, `location`, `own` |
+
+Rules: unique (`tenant_id`, `role_id`, `permission`).
+
+**Added when needed.** Editable for roles that are not system roles.
+
+## sso_connection
+
+Corporate sign-in. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `protocol` | text | no | — | One of `oidc`, `saml` |
+| `issuer` | text | no | — | — |
+| `client_id` | text | yes | — | — |
+| `secret_ref` | text | yes | — | — |
+| `metadata` | jsonb | yes | — | — |
+| `email_domain` | text | yes | — | — |
+| `default_role_id` | uuid | no | — | → [`role`](02-identity-and-access.md#role) |
+| `enforced` | boolean | no | `false` | — |
+| `scim_token_hash` | text | yes | — | — |
+
+Rules: unique (`tenant_id`); unique (`tenant_id`, `email_domain`) where `email_domain is not null`.
+
+## api_key
+
+Machine access. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `name` | text | no | — | — |
+| `prefix` | text | no | — | Shown in lists |
+| `key_hash` | text | no | — | — |
+| `permissions` | text[] | no | — | — |
+| `created_by` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership) |
+| `expires_at` | timestamptz | yes | — | — |
+| `last_used_at` | timestamptz | yes | — | — |
+| `revoked_at` | timestamptz | yes | — | — |
+
+Rules: unique across the platform (`key_hash`).
+
+## customer_account
+
+Client portal login. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `customer_id` | uuid | no | — | → [`customer`](04-crm.md#customer) |
+| `email` | text | no | — | Lower case |
+| `secret_hash` | text | yes | — | Null when only magic links are used |
+| `terms_version` | text | no | — | — |
+| `terms_accepted_at` | timestamptz | no | — | — |
+| `email_verified_at` | timestamptz | yes | — | — |
+| `disabled_at` | timestamptz | yes | — | — |
+
+Rules: unique (`tenant_id`, `email`); index (`tenant_id`, `customer_id`). A customer can have several logins.
+
+## device
+
+Phone that receives push messages. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `membership_id` | uuid | yes | — | → [`membership`](02-identity-and-access.md#membership) |
+| `customer_id` | uuid | yes | — | → [`customer`](04-crm.md#customer) |
+| `platform` | text | no | — | One of `ios`, `android` |
+| `push_token` | text | no | — | — |
+| `app_version` | text | no | — | — |
+| `last_seen_at` | timestamptz | no | — | — |
+
+Rules: unique across the platform (`push_token`); check `num_nonnulls(membership_id, customer_id) = 1`.
+
+## support_access_grant
+
+Time-limited access for platform support. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `requested_by` | text | no | — | Operator |
+| `granted_by` | uuid | yes | — | → [`membership`](02-identity-and-access.md#membership) |
+| `is_emergency` | boolean | no | `false` | — |
+| `approved_by_operator` | text | yes | — | Second operator, emergency only |
+| `reason` | text | no | — | — |
+| `level` | text | no | `'view'` | One of `view`, `edit` |
+| `expires_at` | timestamptz | yes | — | — |
+| `revoked_at` | timestamptz | yes | — | — |
+
+Rules: check `not is_emergency or approved_by_operator is null or approved_by_operator <> requested_by`.
+
+## audit_log
+
+Append-only record of sensitive actions. Tenant-owned, append-only.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `actor_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
+| `actor_id` | uuid | yes | — | — |
+| `action` | text | no | — | — |
+| `entity_type` | text | yes | — | — |
+| `entity_id` | uuid | yes | — | — |
+| `before` | jsonb | yes | — | — |
+| `after` | jsonb | yes | — | — |
+| `ip` | inet | yes | — | — |
+| `request_id` | text | yes | — | — |
+
+Rules: index (`tenant_id`, `created_at`); index (`tenant_id`, `entity_type`, `entity_id`).
+
+**Added when needed.** Entries are streamed to the tenant's tools.
+
+## log_stream
+
+Export of the audit log to the tenant's tools. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `destination` | text | no | — | One of `https`, `splunk`, `datadog` |
+| `url` | text | no | — | — |
+| `secret_ref` | text | no | — | — |
+| `active` | boolean | no | `true` | — |
+| `last_sent_id` | uuid | yes | — | → [`audit_log`](02-identity-and-access.md#audit_log) |
+| `last_error` | text | yes | — | — |
+
+## platform_audit_log
+
+Actions by platform operators. Global, append-only.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `operator_id` | text | no | — | — |
+| `action` | text | no | — | — |
+| `tenant_id` | uuid | yes | — | No foreign key, so entries outlive the tenant |
+| `reason` | text | yes | — | — |
+| `details` | jsonb | no | `'{}'` | — |
+
+Rules: index (`tenant_id`, `created_at`).
