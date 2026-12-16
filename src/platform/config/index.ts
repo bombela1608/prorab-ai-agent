@@ -1,0 +1,89 @@
+import { z } from "zod";
+
+/**
+ * All settings of the application and the worker, read once at the start.
+ * `.env.example` lists each one with its meaning and its local value.
+ */
+
+const boolean = z.enum(["true", "false"]).transform((value) => value === "true");
+
+const schema = z
+  .object({
+    APP_VERSION: z.string().min(1).default("local"),
+    LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+
+    FILES_ADAPTER: z.enum(["s3", "fake"]),
+    FILES_BUCKET: z.string().min(1).optional(),
+    FILES_REGION: z.string().min(1).optional(),
+    FILES_ENDPOINT: z.url().optional(),
+    FILES_ACCESS_KEY_ID: z.string().min(1).optional(),
+    FILES_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    FILES_FORCE_PATH_STYLE: boolean.default(false),
+
+    EMAIL_ADAPTER: z.enum(["smtp", "fake"]),
+    EMAIL_FROM: z.email(),
+    SMTP_HOST: z.string().min(1).optional(),
+    SMTP_PORT: z.coerce.number().int().positive().optional(),
+    SMTP_SECURE: boolean.default(false),
+    SMTP_USER: z.string().min(1).optional(),
+    SMTP_PASSWORD: z.string().min(1).optional(),
+
+    // The postgres adapter needs the table outbox_event, which MVP-B5 creates.
+    EVENTS_ADAPTER: z.enum(["fake"]),
+    LIVE_ADAPTER: z.enum(["postgres", "fake"]),
+    ERRORS_ADAPTER: z.enum(["log", "fake"]),
+  })
+  .superRefine((config, issues) => {
+    const require = (name: keyof typeof config, when: string) => {
+      if (config[name] === undefined) {
+        issues.addIssue({ code: "custom", path: [name], message: `is needed when ${when}` });
+      }
+    };
+    if (config.FILES_ADAPTER === "s3") {
+      require("FILES_BUCKET", "FILES_ADAPTER is s3");
+      require("FILES_REGION", "FILES_ADAPTER is s3");
+    }
+    if (config.EMAIL_ADAPTER === "smtp") {
+      require("SMTP_HOST", "EMAIL_ADAPTER is smtp");
+      require("SMTP_PORT", "EMAIL_ADAPTER is smtp");
+    }
+  });
+
+export type Config = z.infer<typeof schema>;
+
+/** Thrown when a setting is missing or wrong. The message names each setting. */
+export class ConfigError extends Error {
+  readonly settings: string[];
+
+  constructor(problems: { setting: string; problem: string }[]) {
+    super(`Settings are missing or wrong: ${problems.map((p) => `${p.setting} ${p.problem}`).join("; ")}`);
+    this.name = "ConfigError";
+    this.settings = problems.map((p) => p.setting);
+  }
+}
+
+/** Reads and checks all settings. Throws ConfigError that names every wrong setting. */
+export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+  // An empty value counts as a missing one, so `NAME=` in a file does not hide a mistake.
+  const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ""));
+  const result = schema.safeParse(present);
+  if (!result.success) {
+    throw new ConfigError(
+      result.error.issues.map((issue) => ({
+        setting: String(issue.path[0] ?? "settings"),
+        problem: issue.code === "invalid_type" && issue.input === undefined ? "is missing" : issue.message,
+      })),
+    );
+  }
+  return result.data;
+}
+
+let current: Config | undefined;
+
+/** Returns the settings of this process. Reads them at the first call. */
+export function config(): Config {
+  current ??= loadConfig();
+  return current;
+}

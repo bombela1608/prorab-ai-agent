@@ -1,0 +1,33 @@
+import { config } from "@/platform/config";
+import { createFakeLiveUpdates } from "./fake";
+import { createPostgresLiveUpdates } from "./postgres";
+
+/** A short note that something changed. Pages load the record again; the note holds no personal data. */
+export interface LiveMessage {
+  type: string;
+  id: string;
+}
+
+/**
+ * Tells open pages that something changed.
+ * A message reaches only the listeners of the same company and topic. Messages can be lost, so pages also load again on focus.
+ */
+export interface LiveUpdates {
+  notify(tenantId: string, topic: string, message: LiveMessage): Promise<void>;
+  /** Starts to listen. Returns the function that stops listening. */
+  listen(tenantId: string, topic: string, onMessage: (message: LiveMessage) => void): Promise<() => Promise<void>>;
+  /** Ends all listening of this process. */
+  close(): Promise<void>;
+}
+
+let current: LiveUpdates | undefined;
+
+/** Returns the live updates that LIVE_ADAPTER selects. */
+export function liveUpdates(): LiveUpdates {
+  if (!current) {
+    const settings = config();
+    current =
+      settings.LIVE_ADAPTER === "postgres" ? createPostgresLiveUpdates(settings.DATABASE_URL) : createFakeLiveUpdates();
+  }
+  return current;
+}

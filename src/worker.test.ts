@@ -1,0 +1,53 @@
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+// The settings of .env.example, so the worker starts as it does after `git clone`.
+function exampleSettings(): Record<string, string> {
+  return Object.fromEntries(
+    readFileSync(".env.example", "utf8")
+      .split("\n")
+      .filter((line) => /^[A-Z_]+=/.test(line))
+      .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+  );
+}
+
+function startWorker(env: Record<string, string>) {
+  // Node runs the worker directly, so SIGTERM reaches the worker and not a wrapper such as npx.
+  const child = spawn(process.execPath, ["--import", "tsx", "src/worker.ts"], {
+    // Settings in the environment win over .env.local, so the test decides every setting.
+    env: { NODE_ENV: "test", PATH: process.env.PATH, HOME: process.env.HOME, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+  const exited = new Promise<number | null>((resolve) => child.on("exit", (code) => resolve(code)));
+  return { child, exited, output: () => output };
+}
+
+async function waitFor(check: () => boolean, ms: number) {
+  const start = Date.now();
+  while (!check()) {
+    if (Date.now() - start > ms) throw new Error("Timed out");
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
+describe("worker", () => {
+  it("starts and stops cleanly on SIGTERM", async () => {
+    const worker = startWorker(exampleSettings());
+    await waitFor(() => worker.output().includes("Worker started"), 20_000);
+    worker.child.kill("SIGTERM");
+    expect(await worker.exited).toBe(0);
+    expect(worker.output()).toContain("Worker stopped");
+  });
+
+  it("stops at the start and names a missing setting", async () => {
+    const settings = exampleSettings();
+    delete settings.DATABASE_URL;
+    const worker = startWorker({ ...settings, DATABASE_URL: "" });
+    expect(await worker.exited).toBe(1);
+    expect(worker.output()).toContain("DATABASE_URL is missing");
+  });
+});

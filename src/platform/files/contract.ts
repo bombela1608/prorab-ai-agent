@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { newId } from "@/platform/ids";
+import { FileNotFoundError, type FileStore } from "./index";
+
+export interface FileStoreHarness {
+  store: FileStore;
+  /** Sends a request to a link, as a browser does. */
+  send(url: string, init: { method: "GET" | "PUT"; body?: Uint8Array; headers?: Record<string, string> }): Promise<Response>;
+}
+
+/** Tests that every FileStore adapter must pass. */
+export function fileStoreContract(name: string, harness: () => FileStoreHarness) {
+  describe(`FileStore contract: ${name}`, () => {
+    const content = new TextEncoder().encode("Invoice 1001");
+
+    async function upload(key: string) {
+      const { store, send } = harness();
+      const link = await store.uploadLink({ key, contentType: "application/pdf", now: new Date() });
+      const answer = await send(link.url, { method: "PUT", body: content, headers: link.headers });
+      expect(answer.ok).toBe(true);
+    }
+
+    it("keeps a file uploaded through an upload link", async () => {
+      const key = `tenant-a/${newId()}`;
+      await upload(key);
+      expect(await harness().store.read(key)).toEqual(content);
+    });
+
+    it("gives the content through a download link", async () => {
+      const key = `tenant-a/${newId()}`;
+      await upload(key);
+      const { store, send } = harness();
+      const link = await store.downloadLink({ key, fileName: "Invoice 1001.pdf", now: new Date() });
+      expect(link.method).toBe("GET");
+      const answer = await send(link.url, { method: "GET" });
+      expect(new Uint8Array(await answer.arrayBuffer())).toEqual(content);
+    });
+
+    it("makes a download link that ends after 5 minutes", async () => {
+      const now = new Date();
+      const link = await harness().store.downloadLink({ key: `tenant-a/${newId()}`, fileName: "a.pdf", now });
+      expect(link.expiresAt.getTime() - now.getTime()).toBe(5 * 60 * 1000);
+    });
+
+    it("refuses an upload with another content type", async () => {
+      const { store, send } = harness();
+      const key = `tenant-a/${newId()}`;
+      const link = await store.uploadLink({ key, contentType: "application/pdf", now: new Date() });
+      const answer = await send(link.url, { method: "PUT", body: content, headers: { "Content-Type": "text/html" } });
+      expect(answer.ok).toBe(false);
+    });
+
+    it("reports a missing file with FileNotFoundError", async () => {
+      await expect(harness().store.read(`tenant-a/${newId()}`)).rejects.toBeInstanceOf(FileNotFoundError);
+    });
+
+    it("deletes a file, and deleting it again is no error", async () => {
+      const key = `tenant-a/${newId()}`;
+      await upload(key);
+      const { store } = harness();
+      await store.delete(key);
+      await store.delete(key);
+      await expect(store.read(key)).rejects.toBeInstanceOf(FileNotFoundError);
+    });
+  });
+}

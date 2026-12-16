@@ -1,3 +1,6 @@
+// Tables come from docs/data-model. A story adds only the tables that it lists.
+// Rules that Prisma cannot express (row-level security, checks, exclusion constraints) are added by hand to the migration SQL.
+
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -7,171 +10,21 @@ datasource db {
   provider = "postgresql"
 }
 
-enum Role {
-  ADMIN
-  MANAGER
-  TECHNICIAN
-}
+/// Stored answer of a mutation, so that a repeated Idempotency-Key returns the first answer. See docs/data-model/15-shared-infrastructure.md#idempotency_record.
+model IdempotencyRecord {
+  id          String   @id @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  key         String   @db.Uuid
+  actorId     String   @map("actor_id")
+  requestHash String   @map("request_hash")
+  response    Json?
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int      @default(1)
 
-enum LeadStatus {
-  NEW
-  CONTACTED
-  QUALIFIED
-  WON
-  LOST
-}
-
-enum LeadChannel {
-  WEB_FORM
-  PHONE
-  EMAIL
-  CHAT
-  WHATSAPP
-  FACEBOOK
-  YELP
-  GOOGLE_LSA
-}
-
-enum JobStatus {
-  SCHEDULED
-  IN_PROGRESS
-  COMPLETED
-  CANCELLED
-}
-
-model Tenant {
-  id        String   @id @default(cuid())
-  name      String
-  plan      String   @default("Professional")
-  brandColor String  @default("#2563eb")
-  aiTone            String   @default("Friendly")
-  aiOperatingHours  String   @default("Always Active (24/7)")
-  createdAt DateTime @default(now())
-
-  users     User[]
-  leads     Lead[]
-  customers Customer[]
-  jobs      Job[]
-  chatSessions ChatSession[]
-  knowledgeDocuments KnowledgeDocument[]
-  integrations       Integration[]
-}
-
-model User {
-  id        String   @id @default(cuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id])
-  email     String   @unique
-  name      String
-  passwordHash String
-  role      Role     @default(TECHNICIAN)
-  createdAt DateTime @default(now())
-
-  assignedJobs Job[] @relation("AssignedTechnician")
-}
-
-model Customer {
-  id           String   @id @default(cuid())
-  tenantId     String
-  tenant       Tenant   @relation(fields: [tenantId], references: [id])
-  name         String
-  email        String?
-  phone        String?
-  address      String?
-  passwordHash String?
-  createdAt    DateTime @default(now())
-
-  jobs      Job[]
-  leads     Lead[]
-
-  @@unique([tenantId, email])
-}
-
-model Lead {
-  id          String      @id @default(cuid())
-  tenantId    String
-  tenant      Tenant      @relation(fields: [tenantId], references: [id])
-  customerId  String?
-  customer    Customer?   @relation(fields: [customerId], references: [id])
-  name        String
-  email       String?
-  phone       String?
-  serviceType String?
-  channel     LeadChannel @default(WEB_FORM)
-  status      LeadStatus  @default(NEW)
-  notes       String?
-  createdAt   DateTime    @default(now())
-
-  jobs        Job[]
-}
-
-model Job {
-  id            String    @id @default(cuid())
-  tenantId      String
-  tenant        Tenant    @relation(fields: [tenantId], references: [id])
-  leadId        String?
-  lead          Lead?     @relation(fields: [leadId], references: [id])
-  customerId    String
-  customer      Customer  @relation(fields: [customerId], references: [id])
-  technicianId  String?
-  technician    User?     @relation("AssignedTechnician", fields: [technicianId], references: [id])
-  title         String
-  serviceType   String?
-  status        JobStatus @default(SCHEDULED)
-  scheduledAt   DateTime
-  amount        Float?
-  notes         String?
-  createdAt     DateTime  @default(now())
-}
-
-model ChatSession {
-  id               String   @id @default(cuid())
-  tenantId         String
-  tenant           Tenant   @relation(fields: [tenantId], references: [id])
-  convertedLeadId  String?
-  createdAt        DateTime @default(now())
-
-  messages  ChatMessage[]
-}
-
-model ChatMessage {
-  id            String      @id @default(cuid())
-  chatSessionId String
-  chatSession   ChatSession @relation(fields: [chatSessionId], references: [id])
-  role          String
-  content       String
-  createdAt     DateTime    @default(now())
-}
-
-model KnowledgeDocument {
-  id        String   @id @default(cuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id])
-  title     String
-  content   String
-  createdAt DateTime @default(now())
-}
-
-model Integration {
-  id          String   @id @default(cuid())
-  tenantId    String
-  tenant      Tenant   @relation(fields: [tenantId], references: [id])
-  key         String
-  name        String
-  description String
-  category    String
-  connected   Boolean  @default(false)
-  createdAt   DateTime @default(now())
-
-  @@unique([tenantId, key])
-}
-
-model PasswordResetToken {
-  id          String   @id @default(cuid())
-  token       String   @unique
-  accountType String
-  accountId   String
-  expiresAt   DateTime
-  usedAt      DateTime?
-  createdAt   DateTime @default(now())
+  @@unique([tenantId, id])
+  @@unique([tenantId, actorId, key])
+  @@index([tenantId, expiresAt])
+  @@map("idempotency_record")
 }
