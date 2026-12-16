@@ -3,6 +3,11 @@ import { config } from "@/platform/config";
 import { createBucketIfMissing } from "@/platform/files/s3";
 
 async function main() {
+  try {
+    process.loadEnvFile(".env.local");
+  } catch {
+    // Without the file the environment alone is used.
+  }
   const settings = config();
   if (settings.FILES_ADAPTER === "s3") {
     await createBucketIfMissing({

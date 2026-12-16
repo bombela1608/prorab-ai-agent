@@ -13,7 +13,8 @@ function exampleSettings(): Record<string, string> {
 }
 
 function startWorker(env: Record<string, string>) {
-  const child = spawn("npx", ["tsx", "src/worker.ts"], {
+  // Node runs the worker directly, so SIGTERM reaches the worker and not a wrapper such as npx.
+  const child = spawn(process.execPath, ["--import", "tsx", "src/worker.ts"], {
     // Settings in the environment win over .env.local, so the test decides every setting.
     env: { NODE_ENV: "test", PATH: process.env.PATH, HOME: process.env.HOME, ...env },
     stdio: ["ignore", "pipe", "pipe"],
