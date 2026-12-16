@@ -1,0 +1,87 @@
+import {
+  CreateBucketCommand,
+  DeleteObjectCommand,
+  GetObjectCommand,
+  HeadBucketCommand,
+  NoSuchKey,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
+
+export interface S3Settings {
+  bucket: string;
+  region: string;
+  /** Address of another S3 service, such as RustFS. Absent for Amazon S3. */
+  endpoint?: string;
+  accessKeyId?: string;
+  secretAccessKey?: string;
+  forcePathStyle: boolean;
+}
+
+function client(settings: S3Settings): S3Client {
+  return new S3Client({
+    region: settings.region,
+    endpoint: settings.endpoint,
+    forcePathStyle: settings.forcePathStyle,
+    credentials:
+      settings.accessKeyId && settings.secretAccessKey
+        ? { accessKeyId: settings.accessKeyId, secretAccessKey: settings.secretAccessKey }
+        : undefined,
+  });
+}
+
+/** File store on S3, or on any service with the S3 interface, such as RustFS. */
+export function createS3FileStore(settings: S3Settings): FileStore {
+  const s3 = client(settings);
+  const bucket = settings.bucket;
+
+  return {
+    async uploadLink({ key, contentType, now }) {
+      const seconds = UPLOAD_LINK_MINUTES * 60;
+      const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), {
+        expiresIn: seconds,
+        signingDate: now,
+        // The type is part of the signature, so the browser cannot upload another type with this link.
+        signableHeaders: new Set(["content-type"]),
+      });
+      return { url, method: "PUT", headers: { "Content-Type": contentType }, expiresAt: new Date(now.getTime() + seconds * 1000) };
+    },
+
+    async downloadLink({ key, fileName, now }) {
+      const seconds = DOWNLOAD_LINK_MINUTES * 60;
+      const disposition = `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+      const url = await getSignedUrl(
+        s3,
+        new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentDisposition: disposition }),
+        { expiresIn: seconds, signingDate: now },
+      );
+      return { url, method: "GET", headers: {}, expiresAt: new Date(now.getTime() + seconds * 1000) };
+    },
+
+    async read(key) {
+      try {
+        const answer = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+        return await answer.Body!.transformToByteArray();
+      } catch (error) {
+        if (error instanceof NoSuchKey) throw new FileNotFoundError(key, { cause: error });
+        throw error;
+      }
+    },
+
+    async delete(key) {
+      await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+  };
+}
+
+/** Creates the bucket if it does not exist. `npm run dev` and tests use it; online the bucket is made by AWS CDK. */
+export async function createBucketIfMissing(settings: S3Settings): Promise<void> {
+  const s3 = client(settings);
+  try {
+    await s3.send(new HeadBucketCommand({ Bucket: settings.bucket }));
+  } catch {
+    await s3.send(new CreateBucketCommand({ Bucket: settings.bucket }));
+  }
+}

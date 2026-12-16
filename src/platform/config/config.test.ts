@@ -1,0 +1,46 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { ConfigError, loadConfig } from "./index";
+
+const example = Object.fromEntries(
+  readFileSync(".env.example", "utf8")
+    .split("\n")
+    .filter((line) => /^[A-Z_]+=/.test(line))
+    .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
+);
+
+function errorOf(env: Record<string, string | undefined>): ConfigError {
+  try {
+    loadConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigError) return error;
+    throw error;
+  }
+  throw new Error("loadConfig accepted the settings");
+}
+
+describe("loadConfig", () => {
+  it("accepts the values of .env.example", () => {
+    expect(loadConfig(example)).toMatchObject({ FILES_ADAPTER: "s3", SMTP_PORT: 1025, FILES_FORCE_PATH_STYLE: true });
+  });
+
+  it("names a missing DATABASE_URL", () => {
+    const error = errorOf({ ...example, DATABASE_URL: undefined });
+    expect(error.settings).toEqual(["DATABASE_URL"]);
+    expect(error.message).toContain("DATABASE_URL is missing");
+  });
+
+  it("treats an empty value as missing", () => {
+    expect(errorOf({ ...example, DATABASE_URL: "" }).settings).toEqual(["DATABASE_URL"]);
+  });
+
+  it("names every wrong setting at once", () => {
+    const error = errorOf({ ...example, FILES_ADAPTER: "ftp", SMTP_PORT: "many" });
+    expect(error.settings.sort()).toEqual(["FILES_ADAPTER", "SMTP_PORT"]);
+  });
+
+  it("asks for the settings that the chosen adapter needs", () => {
+    const error = errorOf({ ...example, FILES_BUCKET: undefined, SMTP_HOST: undefined });
+    expect(error.settings.sort()).toEqual(["FILES_BUCKET", "SMTP_HOST"]);
+  });
+});

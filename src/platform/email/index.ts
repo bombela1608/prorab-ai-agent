@@ -1,0 +1,49 @@
+import { config } from "@/platform/config";
+import { createFakeEmailSender } from "./fake";
+import { createSmtpEmailSender } from "./smtp";
+
+/**
+ * One email, ready to send. Its texts come from the message files; the caller fills them in.
+ * Reporting returned emails follows with EmailReceiver in the pilot.
+ */
+export interface Email {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  replyTo?: string;
+}
+
+export interface EmailSender {
+  /** Sends one email. Returns the id that the email service gave it. */
+  send(email: Email): Promise<{ messageId: string }>;
+}
+
+/** Thrown when the email service refuses the email or cannot be reached. The cause is the error of the service. */
+export class EmailNotSentError extends Error {
+  constructor(to: string, options?: { cause?: unknown }) {
+    super(`The email to ${to} was not sent.`, options);
+    this.name = "EmailNotSentError";
+  }
+}
+
+let current: EmailSender | undefined;
+
+/** Returns the email sender that EMAIL_ADAPTER selects. */
+export function emailSender(): EmailSender {
+  if (!current) {
+    const settings = config();
+    current =
+      settings.EMAIL_ADAPTER === "smtp"
+        ? createSmtpEmailSender({
+            host: settings.SMTP_HOST!,
+            port: settings.SMTP_PORT!,
+            secure: settings.SMTP_SECURE,
+            user: settings.SMTP_USER,
+            password: settings.SMTP_PASSWORD,
+            from: settings.EMAIL_FROM,
+          })
+        : createFakeEmailSender();
+  }
+  return current;
+}

@@ -8,11 +8,11 @@ Phases and the reasons for them are in the [roadmap](../roadmap.md). Questions w
 
 | Phase | State | Specs |
 |---|---|---|
-| **MVP** | Specified in detail. Not started | [frontend](mvp/frontend.md), [backend](mvp/backend.md), [integration](mvp/integration.md) |
+| **MVP** | Specified in detail. In progress | [frontend](mvp/frontend.md), [backend](mvp/backend.md), [integration](mvp/integration.md) |
 | **Pilot** | Specified in detail. Starts after MVP-I5 | [frontend](pilot/frontend.md), [backend](pilot/backend.md), [integration](pilot/integration.md) |
 | **v1.0** | Specified in detail. Starts after PILOT-I5. What the pilot teaches can change it | [frontend](v1.0/frontend.md), [backend](v1.0/backend.md), [integration](v1.0/integration.md) |
 
-The repository contains an early prototype in `src/` and `prisma/`. It is not the base of the product. MVP-B1 removes it.
+The early prototype is kept under the Git tag `prototype`. MVP-B1 removed it from `src/` and `prisma/`.
 
 ## Order of the MVP
 
@@ -20,7 +20,7 @@ A story can start when the stories in "Needs" are done. Stories in the same step
 
 | Step | Backend | Frontend | Integration | Status |
 |---|---|---|---|---|
-| 1 | [B1 Project base](mvp/backend.md#mvp-b1-project-base) | | | Not started |
+| 1 | [B1 Project base](mvp/backend.md#mvp-b1-project-base) | | | Done 2026-12-16 |
 | 2 | [B2 Companies are separate](mvp/backend.md#mvp-b2-companies-are-separate) | [F1 Application shell](mvp/frontend.md#mvp-f1-application-shell) | [I1 One contract](mvp/integration.md#mvp-i1-one-contract) | Not started |
 | 3 | [B5 Status changes](mvp/backend.md#mvp-b5-status-changes) | [F2 Sign-up](mvp/frontend.md#mvp-f2-sign-up-and-sign-in), [F3 Setup](mvp/frontend.md#mvp-f3-company-setup) | | Not started |
 | 4 | [B3 Sign-up](mvp/backend.md#mvp-b3-sign-up-and-sign-in), then [B4 Permissions](mvp/backend.md#mvp-b4-invitations-and-permissions) | [F4 Team](mvp/frontend.md#mvp-f4-team-and-roles), [F5 Leads](mvp/frontend.md#mvp-f5-leads) | | Not started |

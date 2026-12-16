@@ -8,7 +8,7 @@ Start with the [milestones page](../README.md): order, decisions for all stories
 
 As a developer, I start the whole system with one command and get a tested place for new code.
 
-**Status:** Not started · **Needs:** nothing
+**Status:** Done 2026-12-16 · **Needs:** nothing
 
 **Read first:** [interfaces](../../architecture.md#interfaces), [local stack](../../architecture.md#local-stack), [code structure](../../tech-stack.md#code-structure), [API conventions](../../api/README.md#graphql-conventions), [commands](../README.md#commands)
 

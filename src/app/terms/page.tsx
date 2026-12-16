@@ -1,4 +1,4 @@
-import { LegalPage, LegalSection } from "@/components/legal-page";
+import { LegalPage, LegalSection } from "@/ui/legal-page";
 
 export default function TermsOfUsePage() {
   return (
