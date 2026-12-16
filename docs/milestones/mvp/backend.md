@@ -61,13 +61,13 @@ Tables: [`idempotency_record`](../../data-model/15-shared-infrastructure.md#idem
 
 As a developer, I cannot show data of one company to another, even by mistake.
 
-**Status:** Not started · **Needs:** B1
+**Status:** Done 2026-12-16 · **Needs:** B1
 
 **Read first:** [multi-tenancy](../../multi-tenancy.md), the top of [schema.sql](../../data-model/schema.sql)
 
 **Build**
 - `src/platform/tenancy`: `withTenant(companyId, fn)`, `asSystem(fn)` and `findCompany(slug)`.
-- `src/platform/db/migrations`: a helper that adds the policy, the rights and the composite key to a company table.
+- `apply_tenant_policy(table)`: a SQL function, made by the migration of MVP-B2, that adds the policy, the rights and the composite key to a company table. Every new company table calls it in its migration.
 - The example data with `alpha` and `beta`.
 
 Tables: [`tenant`](../../data-model/01-tenants-and-billing.md#tenant), [`tenant_setting`](../../data-model/01-tenants-and-billing.md#tenant_setting), [`location`](../../data-model/03-organisation-and-hr.md#location)

@@ -1,15 +1,25 @@
-import { afterAll, beforeEach, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, it } from "vitest";
 import { z } from "zod";
 import type { RequestContext } from "@/platform/context";
 import { createDatabase } from "@/platform/db";
 import { isAppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
+import { createCompany } from "../../../test/companies";
 import { defineCommand, executeCommand, IDEMPOTENCY_KEY_HOURS, ok, refused } from "./index";
 
 const database = createDatabase(inject("databaseUrl"));
+// The owner counts rows past row-level security.
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+
+let companyIds: string[] = [];
+
+beforeAll(async () => {
+  companyIds = await Promise.all(Array.from({ length: 12 }, async () => (await createCompany(database)).id));
+});
 
 afterAll(async () => {
   await database.$disconnect();
+  await owner.$disconnect();
 });
 
 // A sample command. Its only change is the stored answer, the one table that MVP-B1 has.
@@ -33,9 +43,12 @@ const rename = defineCommand({
   },
 });
 
+let nextCompany = 0;
+
+// Each test works in a company of its own, so row counts are not shared.
 function context(overrides: Partial<RequestContext> = {}): RequestContext {
   return {
-    tenantId: newId(),
+    tenantId: companyIds[nextCompany++],
     actor: { type: "member", id: newId() },
     requestId: newId(),
     now: new Date(),
@@ -44,7 +57,7 @@ function context(overrides: Partial<RequestContext> = {}): RequestContext {
   };
 }
 
-const rows = (tenantId: string) => database.idempotencyRecord.count({ where: { tenantId } });
+const rows = (tenantId: string) => owner.idempotencyRecord.count({ where: { tenantId } });
 
 beforeEach(() => {
   runs = 0;

@@ -18,7 +18,7 @@ function topLevelError(code: TopLevelCode, message: string, requestId: string, c
   return new GraphQLError(message, { extensions: { code, requestId }, originalError: cause instanceof Error ? cause : undefined });
 }
 
-// Refuses every operation without a session, and every mutation without an Idempotency-Key.
+// Refuses every operation without a session, of another company than the session, and every mutation without an Idempotency-Key.
 function accessRules(): Plugin<GraphQLContext> {
   return {
     onExecute({ args, setResultAndStopExecution }) {
@@ -27,6 +27,11 @@ function accessRules(): Plugin<GraphQLContext> {
         setResultAndStopExecution({
           errors: [topLevelError("UNAUTHENTICATED", "Sign in first.", context.requestId)],
         });
+        return;
+      }
+      // "Unknown company" and "company without access" get the same answer. See docs/multi-tenancy.md#finding-the-company.
+      if (context.companyId !== undefined && context.companyId !== context.session.tenantId) {
+        setResultAndStopExecution({ errors: [topLevelError("NOT_FOUND", "No company here.", context.requestId)] });
         return;
       }
       const isMutation = (args.document as DocumentNode).definitions.some(
@@ -81,6 +86,8 @@ export function createGraphQLServer(options: {
   /** Path of the endpoint, such as `/t/:slug/graphql`. */
   endpoint: string;
   authenticate: Authenticate;
+  /** Finds the id of the company in the address, such as the slug of `/t/:slug/graphql`. Null for an unknown company. */
+  companyOf?: (request: Request) => Promise<string | null>;
 }) {
   return createYoga<{ requestId?: string }, GraphQLContext>({
     schema: options.schema,
@@ -88,10 +95,13 @@ export function createGraphQLServer(options: {
     graphiql: false,
     landingPage: false,
     async context({ request, requestId }) {
+      const session = await options.authenticate(request);
       return {
         requestId: requestId ?? currentRequestId() ?? newId(),
         request,
-        session: await options.authenticate(request),
+        session,
+        // Looked up only for a signed-in person, so the address alone reveals nothing. Cost: one query by slug.
+        companyId: session && options.companyOf ? await options.companyOf(request) : undefined,
         idempotencyKey: request.headers.get(IDEMPOTENCY_KEY_HEADER),
       };
     },
@@ -106,8 +116,8 @@ export function createGraphQLServer(options: {
         if (isAppError(original) && original.code !== "INTERNAL") {
           return topLevelError(original.code, original.message, requestId, original);
         }
-        // An error of the query itself, such as an unknown field, is the caller's mistake.
-        if (graphQLError && !graphQLError.originalError) {
+        // An error of the query or its variables, such as an unknown field or a missing value, is the caller's mistake.
+        if (graphQLError && (!graphQLError.originalError || graphQLError.originalError instanceof GraphQLError)) {
           return topLevelError("VALIDATION", graphQLError.message, requestId);
         }
         errorReporter().report(original instanceof AppError ? original : new AppError("INTERNAL", "Unexpected error", { cause: original }), {

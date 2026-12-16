@@ -2,6 +2,7 @@
 // Operations that are not built answer NOT_IMPLEMENTED. A story replaces notBuilt with its resolver.
 // `npm run check` fails if this schema and the files in docs/api/graphql differ.
 import { builder } from "./builder";
+import { companyResolvers } from "@/modules/company";
 import { get, notBuilt, notBuiltSubscription, typeName } from "../resolvers";
 
 export const NodeRef = builder.interfaceRef<Record<string, unknown>>("Node");
@@ -314,9 +315,9 @@ DeletePayloadRef.implement({ fields: (t) => ({
   }) });
 
 builder.queryType({ fields: (t) => ({
-    tenant: t.field({ type: TenantRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: notBuilt("tenant") }),
-    settings: t.field({ type: [TenantSettingRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: notBuilt("settings") }),
-    locations: t.field({ type: LocationConnectionRef, nullable: false, args: { first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "location.read" } } }, resolve: notBuilt("locations") }),
+    tenant: t.field({ type: TenantRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: companyResolvers.tenant }),
+    settings: t.field({ type: [TenantSettingRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: companyResolvers.settings }),
+    locations: t.field({ type: LocationConnectionRef, nullable: false, args: { first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "location.read" } } }, resolve: companyResolvers.locations }),
     history: t.field({ type: TransitionConnectionRef, nullable: false, args: { subject: t.arg({ type: SubjectInputRef, required: true, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "history.read" } } }, resolve: notBuilt("history") }),
     me: t.field({ type: MembershipRef, nullable: false, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notBuilt("me") }),
     members: t.field({ type: MembershipConnectionRef, nullable: false, args: { status: t.arg({ type: MembershipStatusRef, required: false, }), search: t.arg({ type: "String", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "member.read" } } }, resolve: notBuilt("members") }),
@@ -351,9 +352,9 @@ builder.queryType({ fields: (t) => ({
   }) });
 
 builder.mutationType({ fields: (t) => ({
-    tenantSettingSet: t.field({ type: TenantSettingPayloadRef, nullable: false, args: { key: t.arg({ type: "String", required: true, }), value: t.arg({ type: "JSON", required: true, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("tenantSettingSet") }),
-    locationSave: t.field({ type: LocationPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: LocationInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "location.manage" } } }, resolve: notBuilt("locationSave") }),
-    locationArchive: t.field({ type: LocationPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "location.manage" } } }, resolve: notBuilt("locationArchive") }),
+    tenantSettingSet: t.field({ type: TenantSettingPayloadRef, nullable: false, args: { key: t.arg({ type: "String", required: true, }), value: t.arg({ type: "JSON", required: true, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: companyResolvers.tenantSettingSet }),
+    locationSave: t.field({ type: LocationPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: LocationInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "location.manage" } } }, resolve: companyResolvers.locationSave }),
+    locationArchive: t.field({ type: LocationPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "location.manage" } } }, resolve: companyResolvers.locationArchive }),
     memberInvite: t.field({ type: MembershipPayloadRef, nullable: false, args: { email: t.arg({ type: "String", required: true, }), roleId: t.arg({ type: "ID", required: true, }), locationIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }), employeeId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" } } }, resolve: notBuilt("memberInvite") }),
     memberReinvite: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, transition: { machine: "membership", event: "reinvited" } } }, resolve: notBuilt("memberReinvite") }),
     memberInvitationRevoke: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, transition: { machine: "membership", event: "invitation_revoked" } } }, resolve: notBuilt("memberInvitationRevoke") }),

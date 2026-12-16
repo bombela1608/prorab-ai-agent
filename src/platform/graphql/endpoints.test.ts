@@ -53,12 +53,12 @@ describe("GraphQL endpoints over HTTP", () => {
   });
 
   it("answer an operation that is not built with NOT_IMPLEMENTED", async () => {
-    const { body, requestId } = await answer(await signedInStaff(post(STAFF_URL, "{ locations { totalCount } }")));
+    const { body, requestId } = await answer(await signedInStaff(post(STAFF_URL, "{ employees { totalCount } }")));
     expect(body.errors).toEqual([expect.objectContaining({ extensions: { code: "NOT_IMPLEMENTED", requestId } })]);
   });
 
   it("refuse a mutation without Idempotency-Key with VALIDATION", async () => {
-    const mutation = 'mutation { locationArchive(id: "1") { errors { code } } }';
+    const mutation = 'mutation { customerArchive(id: "1") { errors { code } } }';
     const without = await answer(await signedInStaff(post(STAFF_URL, mutation)));
     expect(without.body.errors?.[0].extensions.code).toBe("VALIDATION");
     const withKey = await answer(await signedInStaff(post(STAFF_URL, mutation, { "Idempotency-Key": newId() })));

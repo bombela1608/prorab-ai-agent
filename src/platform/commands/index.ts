@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import type { z } from "zod";
 import type { RequestContext } from "@/platform/context";
-import { db, type Database, type Transaction } from "@/platform/db";
+import type { Database, Transaction } from "@/platform/db";
 import { AppError, type UserError } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
+import { withTenant } from "@/platform/tenancy";
 
 /** How long a stored answer is returned for a repeated key. See docs/api/README.md#graphql-conventions. */
 export const IDEMPOTENCY_KEY_HOURS = 24;
@@ -11,11 +12,11 @@ export const IDEMPOTENCY_KEY_HOURS = 24;
 /** Header that every change carries. */
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 
-// How long a command may run inside its transaction, waiting for the same key included.
-const TRANSACTION_TIMEOUT_MS = 30_000;
-
-/** Result of a command: a value, or the expected failures that the person caused. */
-export type CommandResult<Value> = { ok: true; value: Value } | { ok: false; errors: UserError[] };
+/**
+ * Result of a command: a value, or the expected failures that the person caused.
+ * A failure can carry the current record, as with `version_old`.
+ */
+export type CommandResult<Value> = { ok: true; value: Value } | { ok: false; errors: UserError[]; current?: unknown };
 
 /** What `run` gets: the request context and the open transaction. */
 export interface CommandScope extends RequestContext {
@@ -44,6 +45,11 @@ export function refused(...errors: UserError[]): CommandResult<never> {
   return { ok: false, errors };
 }
 
+/** A refusal that returns the current record with the errors. */
+export function refusedWith(current: unknown, ...errors: UserError[]): CommandResult<never> {
+  return { ok: false, errors, current };
+}
+
 export interface ExecuteOptions {
   /** The Idempotency-Key of the request, a UUID made by the client. */
   idempotencyKey: string | null | undefined;
@@ -57,7 +63,7 @@ class Refusal {
 }
 
 /**
- * Runs a command: checks the permission, then the input, then runs it in one transaction with its stored answer.
+ * Runs a command: checks the permission, then the input, then runs it in one transaction of the company with its stored answer.
  * The same key with the same input returns the first answer, with another input `CONFLICT` and `key_reused`.
  * A refused or failed command saves nothing, so the same key can be used again.
  * Cost: one transaction with an advisory lock, one read and one write of `idempotency_record`, besides the command itself.
@@ -83,10 +89,9 @@ export async function executeCommand<Input, Value>(
 
   const actorId = `${context.actor.type}:${context.actor.id ?? ""}`;
   const requestHash = hashRequest(command.name, rawInput);
-  const database = options.database ?? db();
-
   try {
-    return await database.$transaction(
+    return await withTenant(
+      context.tenantId,
       async (tx) => {
         // A second request with the same key waits here until the first one has finished.
         await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`${context.tenantId}|${actorId}|${key}`}, 0))`;
@@ -126,7 +131,7 @@ export async function executeCommand<Input, Value>(
         });
         return { ok: true, value };
       },
-      { timeout: TRANSACTION_TIMEOUT_MS, maxWait: TRANSACTION_TIMEOUT_MS },
+      { database: options.database },
     );
   } catch (error) {
     if (error instanceof Refusal) return error.result;

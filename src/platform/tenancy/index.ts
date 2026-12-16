@@ -1,0 +1,78 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import { db, type Database, type Transaction } from "@/platform/db";
+import { isUuid } from "@/platform/ids";
+
+// How long one transaction of a company may run. Long work is split into jobs of the worker.
+export const TENANT_TRANSACTION_TIMEOUT_MS = 30_000;
+
+type Scope = { kind: "tenant"; tenantId: string; tx: Transaction } | { kind: "system"; tx: Transaction };
+
+const open = new AsyncLocalStorage<Scope>();
+
+/** Thrown when code mixes companies, or mixes company work with system work, in one call chain. A defect. */
+export class TenantScopeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TenantScopeError";
+  }
+}
+
+export interface ScopeOptions {
+  /** The database to use. Tests give their own. */
+  database?: Database;
+}
+
+/**
+ * Runs the function inside one transaction of the company, as `app_runtime` with `app.tenant_id` set.
+ * Row-level security limits every query to this company. A call inside another call for the same company uses the same transaction;
+ * a call for another company throws. Cost: one transaction and two `set_config` statements.
+ */
+export async function withTenant<T>(tenantId: string, run: (tx: Transaction) => Promise<T>, options: ScopeOptions = {}): Promise<T> {
+  const current = open.getStore();
+  if (current) {
+    if (current.kind === "tenant" && current.tenantId === tenantId) return run(current.tx);
+    throw new TenantScopeError(
+      current.kind === "tenant" ? "withTenant was called for another company inside withTenant." : "withTenant was called inside asSystem.",
+    );
+  }
+  // The id is checked before it reaches the database, so a wrong value can never select a company.
+  if (!isUuid(tenantId)) throw new TenantScopeError("withTenant needs the id of a company as a UUID.");
+
+  return (options.database ?? db()).$transaction(
+    async (tx) => {
+      await tx.$executeRaw`select set_config('role', 'app_runtime', true), set_config('app.tenant_id', ${tenantId}, true)`;
+      return open.run({ kind: "tenant", tenantId, tx }, () => run(tx));
+    },
+    { timeout: TENANT_TRANSACTION_TIMEOUT_MS, maxWait: TENANT_TRANSACTION_TIMEOUT_MS },
+  );
+}
+
+/**
+ * Runs the function inside one transaction as `app_system`: finding companies, creating them, signing people in, reading queues.
+ * It cannot read company tables. A call inside asSystem uses the same transaction; inside withTenant it throws.
+ */
+export async function asSystem<T>(run: (tx: Transaction) => Promise<T>, options: ScopeOptions = {}): Promise<T> {
+  const current = open.getStore();
+  if (current) {
+    if (current.kind === "system") return run(current.tx);
+    throw new TenantScopeError("asSystem was called inside withTenant.");
+  }
+  return (options.database ?? db()).$transaction(
+    async (tx) => {
+      await tx.$executeRaw`select set_config('role', 'app_system', true)`;
+      return open.run({ kind: "system", tx }, () => run(tx));
+    },
+    { timeout: TENANT_TRANSACTION_TIMEOUT_MS, maxWait: TENANT_TRANSACTION_TIMEOUT_MS },
+  );
+}
+
+export interface Company {
+  id: string;
+  slug: string;
+  status: string;
+}
+
+/** Returns the company with this slug, or null. Unknown and forbidden companies get the same answer from the caller. */
+export async function findCompany(slug: string, options: ScopeOptions = {}): Promise<Company | null> {
+  return asSystem((tx) => tx.tenant.findUnique({ where: { slug }, select: { id: true, slug: true, status: true } }), options);
+}

@@ -1,6 +1,6 @@
 import { defineConfig } from "prisma/config";
 
-// The Prisma CLI reads DATABASE_URL from the environment or from .env.local, as the application does.
+// The Prisma CLI connects as the owner of the schema: MIGRATION_DATABASE_URL, or DATABASE_URL where both are the same.
 try {
   process.loadEnvFile(".env.local");
 } catch {
@@ -9,6 +9,6 @@ try {
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
-  migrations: { path: "prisma/migrations" },
-  datasource: { url: process.env.DATABASE_URL ?? "" },
+  migrations: { path: "prisma/migrations", seed: "tsx prisma/seed.ts" },
+  datasource: { url: process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL ?? "" },
 });

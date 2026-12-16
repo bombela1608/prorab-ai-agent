@@ -8,8 +8,8 @@ export type Database = PrismaClient;
 export type Transaction = Omit<PrismaClient, "$connect" | "$disconnect" | "$on" | "$transaction" | "$extends">;
 
 /** Opens a client for the given database. Tests use it with their own database. */
-export function createDatabase(url: string): Database {
-  return new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+export function createDatabase(url: string, options: { maxConnections?: number } = {}): Database {
+  return new PrismaClient({ adapter: new PrismaPg({ connectionString: url, max: options.maxConnections }) });
 }
 
 // One client per process. In development the module is loaded again after each change, so the client is kept on globalThis.
