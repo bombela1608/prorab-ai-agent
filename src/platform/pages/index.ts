@@ -1,0 +1,120 @@
+import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
+import { execute, GraphQLError, type GraphQLSchema } from "graphql";
+import { cookies, headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { isRoleName, MOCK_ERROR_HEADER, MOCK_ROLE_COOKIE, mockAccountSchema, mockEnabled, mockSession, mockStaffSchema } from "@/mocks/api";
+import type { RequestContext } from "@/platform/context";
+import { errorReporter } from "@/platform/error-reporter";
+import { AppError, isAppError, type TopLevelCode } from "@/platform/errors";
+import { accountSchema } from "@/platform/graphql/account/schema";
+import type { GraphQLContext } from "@/platform/graphql/context";
+import { staffSchema } from "@/platform/graphql/staff/schema";
+import { newId } from "@/platform/ids";
+import { log } from "@/platform/log";
+import { RETURN_TO_HEADER, signInHref } from "./return-to";
+
+// Helpers of the server components of the staff app: who is signed in, and running an operation in the same process.
+// See "Page structure" in docs/ui/README.md.
+
+/** What a page knows after requireStaff. */
+export interface StaffContext {
+  slug: string;
+  session: RequestContext;
+}
+
+/** An operation failed for a reason that the person cannot fix. The digest is the reference number that error.tsx shows. */
+export class OperationError extends Error {
+  readonly digest: string;
+  constructor(
+    readonly code: TopLevelCode,
+    message: string,
+    readonly requestId: string,
+  ) {
+    super(message);
+    this.name = "OperationError";
+    this.digest = requestId;
+  }
+}
+
+async function returnTo(): Promise<string | null> {
+  return (await headers()).get(RETURN_TO_HEADER);
+}
+
+/** Opens sign-in and leads back to this page afterwards. */
+export async function redirectToSignIn(): Promise<never> {
+  redirect(signInHref(await returnTo(), mockEnabled()));
+}
+
+/**
+ * Returns the signed-in person of the company `slug`. Without a session sign-in opens.
+ * An unknown company, a company of others and a missing permission all answer "not found", so the address reveals nothing.
+ * Cost: no query; the shell loads `me` separately.
+ */
+export async function requireStaff(slug: string, permission?: string): Promise<StaffContext> {
+  const requestId = newId();
+  let session: RequestContext | null = null;
+  if (mockEnabled()) {
+    const role = (await cookies()).get(MOCK_ROLE_COOKIE)?.value;
+    if (!isRoleName(role)) return redirectToSignIn();
+    session = mockSession(slug, role, requestId);
+    if (!session) notFound();
+  } else {
+    // MVP-B4 finds the session of the cookie. Until then nobody is signed in.
+    return redirectToSignIn();
+  }
+  if (permission && !session.can(permission)) notFound();
+  return { slug, session };
+}
+
+function schemaOf(surface: "staff" | "account"): GraphQLSchema {
+  if (mockEnabled()) return surface === "staff" ? mockStaffSchema : mockAccountSchema;
+  return surface === "staff" ? staffSchema : accountSchema;
+}
+
+function codeOf(error: GraphQLError): TopLevelCode {
+  const original = error.originalError;
+  if (isAppError(original)) return original.code;
+  if (!original || original instanceof GraphQLError) return "VALIDATION";
+  return "INTERNAL";
+}
+
+/**
+ * Runs a query of a page in the same process, as the signed-in person.
+ * UNAUTHENTICATED opens sign-in, NOT_FOUND and FORBIDDEN show "not found", every other error goes to error.tsx with a reference.
+ */
+export async function runOperation<Result, Variables extends Record<string, unknown>>(
+  context: StaffContext,
+  document: TypedDocumentNode<Result, Variables>,
+  variables: Variables,
+  options: { surface?: "staff" | "account" } = {},
+): Promise<Result> {
+  const requestId = newId();
+  const incoming = await headers();
+  const request = new Request(`http://internal/t/${encodeURIComponent(context.slug)}/graphql`, {
+    headers: mockEnabled() && incoming.get(MOCK_ERROR_HEADER) ? { [MOCK_ERROR_HEADER]: incoming.get(MOCK_ERROR_HEADER)! } : {},
+  });
+  const contextValue: GraphQLContext = {
+    requestId,
+    request,
+    session: { ...context.session, requestId },
+    companyId: context.session.tenantId,
+    idempotencyKey: null,
+  };
+  const result = await execute({ schema: schemaOf(options.surface ?? "staff"), document, variableValues: variables, contextValue });
+  const error = result.errors?.[0];
+  // GraphQL makes objects without a prototype, which cannot be passed to client components. JSON makes them plain.
+  if (!error) return JSON.parse(JSON.stringify(result.data)) as Result;
+
+  const code = codeOf(error);
+  if (code === "UNAUTHENTICATED") return redirectToSignIn();
+  if (code === "NOT_FOUND" || code === "FORBIDDEN") notFound();
+  if (code === "INTERNAL") {
+    errorReporter().report(new AppError("INTERNAL", "A page operation failed", { cause: error.originalError ?? error }), {
+      requestId,
+      tenantId: context.session.tenantId,
+    });
+  } else {
+    log.warn("page operation refused", { requestId, code, message: error.message });
+  }
+  throw new OperationError(code, code === "INTERNAL" ? "Something went wrong." : error.message, requestId);
+}

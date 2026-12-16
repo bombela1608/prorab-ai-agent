@@ -1,0 +1,11 @@
+# Loaded once with the shell. useCan reads the permissions from it.
+query Shell {
+  me {
+    id
+    name
+    email
+    status
+    role { key name permissions { permission scope } }
+  }
+  tenant { id slug legalName status timeZone currency locale }
+}

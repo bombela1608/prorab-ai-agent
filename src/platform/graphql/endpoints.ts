@@ -1,3 +1,4 @@
+import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockStaffSchema } from "@/mocks/api";
 import { withRequestId, currentRequestId } from "@/platform/request";
 import { findCompany } from "@/platform/tenancy";
 import { accountSchema } from "./account/schema";
@@ -14,13 +15,20 @@ export async function companyOfStaffAddress(request: Request): Promise<string | 
   return slug ? ((await findCompany(decodeURIComponent(slug)))?.id ?? null) : null;
 }
 
+// With MOCK_API=1 both endpoints answer from src/mocks, without a database. See docs/milestones/mvp/integration.md#mvp-i1-one-contract.
+const mock = mockEnabled();
+
 const staff = createGraphQLServer({
-  schema: staffSchema,
+  schema: mock ? mockStaffSchema : staffSchema,
   endpoint: STAFF_GRAPHQL_PATH,
-  authenticate: nobodySignedIn,
-  companyOf: companyOfStaffAddress,
+  authenticate: mock ? mockAuthenticate : nobodySignedIn,
+  companyOf: mock ? mockCompanyOf : companyOfStaffAddress,
 });
-const account = createGraphQLServer({ schema: accountSchema, endpoint: ACCOUNT_GRAPHQL_PATH, authenticate: nobodySignedIn });
+const account = createGraphQLServer({
+  schema: mock ? mockAccountSchema : accountSchema,
+  endpoint: ACCOUNT_GRAPHQL_PATH,
+  authenticate: mock ? mockAuthenticate : nobodySignedIn,
+});
 
 /** Route handler of the staff GraphQL endpoint. The company of the slug is checked from MVP-B2 on. */
 export const staffGraphQL = withRequestId((request: Request) =>

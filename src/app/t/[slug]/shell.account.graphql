@@ -1,0 +1,8 @@
+# The companies of the signed-in login, for the switch in the top bar.
+query ShellAccount {
+  account {
+    id
+    fullName
+    memberships { id tenantSlug tenantName status }
+  }
+}

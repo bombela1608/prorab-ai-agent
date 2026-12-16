@@ -1,0 +1,33 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page } from "@playwright/test";
+
+/** Signs in to the mock with a role, as /mock/sign-in does. Needs MOCK_API=1. */
+export async function signIn(page: Page, role = "Owner", next = "/t/alpha/team/employees") {
+  await page.goto(`/mock/sign-in?next=${encodeURIComponent(next)}`);
+  await page.getByLabel("Role").selectOption(role);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith("/mock/"));
+  // The page reacts to the keyboard only once React has started in it.
+  await page.waitForLoadState("networkidle");
+}
+
+/** Fails on any WCAG 2.2 AA problem that axe finds. */
+export async function expectNoAxeErrors(page: Page) {
+  const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
+}
+
+/** Adds the header that asks the mock for an error to the GraphQL requests of the browser. */
+export async function mockErrorOnce(page: Page, value: string) {
+  let used = false;
+  await page.route("**/t/*/graphql", async (route) => {
+    if (used || route.request().method() !== "POST" || !route.request().postData()?.includes("mutation")) return route.continue();
+    used = true;
+    await route.continue({ headers: { ...route.request().headers(), "x-mock-error": value } });
+  });
+}
+
+/** True if the page scrolls sideways, which content must not do from 320 px. */
+export async function scrollsSideways(page: Page) {
+  return page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+}

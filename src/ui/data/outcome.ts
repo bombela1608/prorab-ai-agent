@@ -1,0 +1,128 @@
+import { reasonText, t } from "../messages";
+
+// What a change can end in, and what the person sees for it. See "Changing data" in docs/ui/README.md.
+
+/** An expected failure from `errors` of a payload. */
+export interface UserErrorShape {
+  code: string;
+  reason?: string | null;
+  message: string;
+  field?: readonly string[] | null;
+  details?: unknown;
+}
+
+export type Outcome<Value> =
+  | { kind: "ok"; value: Value }
+  /** The payload refused the change. `current` is the record of the payload, such as the newer version for `version_old`. */
+  | { kind: "refused"; errors: UserErrorShape[]; current: unknown }
+  /** A top-level error, such as UNAUTHENTICATED or INTERNAL. */
+  | { kind: "failed"; code: string; message: string; requestId: string | null }
+  /** The request did not reach the server. */
+  | { kind: "offline" };
+
+interface GraphQLErrorLike {
+  message: string;
+  extensions?: Record<string, unknown>;
+}
+
+/** The parts of an urql result that matter here. */
+export interface ResultLike {
+  data?: unknown;
+  error?: { networkError?: Error; graphQLErrors: GraphQLErrorLike[] };
+}
+
+/** Reads the payload `field` of a mutation result, such as `employeeSave`, into an outcome. */
+export function outcomeOf<Value>(result: ResultLike, field: string): Outcome<Value> {
+  const first = result.error?.graphQLErrors[0];
+  if (first) {
+    return {
+      kind: "failed",
+      code: typeof first.extensions?.code === "string" ? first.extensions.code : "INTERNAL",
+      message: first.message,
+      requestId: typeof first.extensions?.requestId === "string" ? first.extensions.requestId : null,
+    };
+  }
+  if (result.error?.networkError) return { kind: "offline" };
+  const payload = (result.data as Record<string, Record<string, unknown>> | undefined)?.[field];
+  if (!payload) return { kind: "failed", code: "INTERNAL", message: "Empty answer", requestId: null };
+  const recordKey = Object.keys(payload).find((key) => key !== "errors" && key !== "__typename");
+  const record = recordKey ? payload[recordKey] : null;
+  const errors = (payload.errors as UserErrorShape[] | undefined) ?? [];
+  return errors.length > 0 ? { kind: "refused", errors, current: record } : { kind: "ok", value: record as Value };
+}
+
+/** The last part of an API field path, such as `fullName` of `["input", "fullName"]`. */
+export function fieldName(field: readonly string[] | null | undefined): string | null {
+  return field && field.length > 0 ? field[field.length - 1] : null;
+}
+
+export type Failure =
+  /** Messages at the fields; the form shows them there. */
+  | { kind: "fields"; errors: { name: string; text: string }[] }
+  /** `version_old`: both values and a choice. */
+  | { kind: "conflict"; current: unknown }
+  /** A text. `reload` asks to load the record again; `retry` offers to try again with the same key. */
+  | { kind: "message"; text: string; reload?: boolean; retry?: boolean; notFound?: boolean; reference?: string | null }
+  /** Sign-in opens and leads back here. */
+  | { kind: "signIn" };
+
+/** The values of `details` for the text of a reason, such as the minutes of `travel_time`. Lists become words. */
+export function detailValues(details: unknown): Record<string, string | number> | undefined {
+  if (!details || typeof details !== "object") return undefined;
+  return Object.fromEntries(
+    Object.entries(details as Record<string, unknown>).map(([key, value]) => [
+      key,
+      Array.isArray(value) ? value.join(", ") : typeof value === "number" ? value : String(value),
+    ]),
+  );
+}
+
+/** Decides what the person sees for a failed change. */
+export function describeFailure(outcome: Exclude<Outcome<unknown>, { kind: "ok" }>, knownFields: ReadonlySet<string> = new Set()): Failure {
+  if (outcome.kind === "offline") return { kind: "message", text: t("errors.offline"), retry: true };
+  if (outcome.kind === "failed") {
+    switch (outcome.code) {
+      case "UNAUTHENTICATED":
+        return { kind: "signIn" };
+      case "NOT_FOUND":
+        return { kind: "message", text: t("errors.notFound"), notFound: true };
+      case "FORBIDDEN":
+        return { kind: "message", text: t("errors.forbidden") };
+      case "RATE_LIMITED":
+        return { kind: "message", text: t("errors.rateLimited"), retry: true };
+      case "VALIDATION":
+        return { kind: "message", text: outcome.message || t("errors.unknown"), reference: outcome.requestId };
+      default:
+        return { kind: "message", text: t("errors.internal"), retry: true, reference: outcome.requestId };
+    }
+  }
+
+  const [first] = outcome.errors;
+  const fields = outcome.errors
+    .filter((error) => error.code === "VALIDATION" && knownFields.has(fieldName(error.field) ?? ""))
+    .map((error) => ({ name: fieldName(error.field)!, text: reasonText(error.reason, error.message, detailValues(error.details)) }));
+  if (fields.length > 0) return { kind: "fields", errors: fields };
+
+  const text = reasonText(first.reason, first.message, detailValues(first.details));
+  switch (first.code) {
+    case "CONFLICT":
+      return first.reason === "version_old" && outcome.current ? { kind: "conflict", current: outcome.current } : { kind: "message", text };
+    case "INVALID_TRANSITION":
+    case "GUARD_FAILED":
+      return { kind: "message", text, reload: true };
+    case "NOT_FOUND":
+      return { kind: "message", text: t("errors.notFound"), notFound: true };
+    case "APPROVAL_REQUIRED":
+      return { kind: "message", text: reasonText(first.reason, t("errors.approvalRequired")) };
+    case "LIMIT_REACHED":
+      return { kind: "message", text: t("errors.limitReached") };
+    case "READ_ONLY":
+      return { kind: "message", text: t("errors.readOnly") };
+    case "FORBIDDEN":
+      return { kind: "message", text: t("errors.forbidden") };
+    case "RATE_LIMITED":
+      return { kind: "message", text: t("errors.rateLimited"), retry: true };
+    default:
+      return { kind: "message", text };
+  }
+}

@@ -50,9 +50,12 @@ jobs:
       - run: docker compose up --detach --wait
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/create-bucket.ts
+      # The production build must succeed. The pages are then tested with the mock API, which only a dev server serves.
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
+      # Every story of src/ui in Chromium, with axe.
+      - run: npm run test:stories
       - if: failure()
         uses: actions/upload-artifact@v7.0.2
         with:

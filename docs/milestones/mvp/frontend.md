@@ -56,7 +56,7 @@ Routes without `/account` follow `/t/{slug}`. The last column names parts of the
 
 As a developer, I have a frame and basic components, so that every next screen is only content.
 
-**Status:** Not started · **Needs:** B1
+**Status:** Done 2026-12-16 · **Needs:** B1
 
 **Read first:** [UI guide](../../ui/README.md), [tokens](../../ui/tokens.css), [sample page](../../ui/README.md#sample-page), [reasons](../../api/README.md#reasons); wireframe [employees](../../wireframes/employees.svg)
 

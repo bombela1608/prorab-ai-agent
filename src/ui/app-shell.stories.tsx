@@ -1,0 +1,28 @@
+import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { AppShell } from "./app-shell";
+import { staffMenu } from "./menu";
+import { PageHeader } from "./page-header";
+
+const everything = () => true;
+
+const meta = {
+  component: AppShell,
+  parameters: { layout: "fullscreen", nextjs: { navigation: { pathname: "/t/alpha/team/employees" } } },
+  args: {
+    menu: staffMenu("alpha", everything),
+    tenant: { name: "Alpha Home Services LLC", slug: "alpha", status: "ACTIVE" },
+    member: { name: "Dana Brooks", email: "dana@alpha.example" },
+    companies: [
+      { slug: "alpha", name: "Alpha Home Services LLC" },
+      { slug: "beta", name: "Beta Cleaning Co" },
+    ],
+    children: <PageHeader title="Employees" />,
+  },
+} satisfies Meta<typeof AppShell>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Desktop: Story = {};
+export const OneCompany: Story = { args: { companies: [{ slug: "alpha", name: "Alpha Home Services LLC" }] } };
+export const ReadOnly: Story = { args: { tenant: { name: "Alpha Home Services LLC", slug: "alpha", status: "READ_ONLY" } } };
+export const Phone: Story = { globals: { viewport: { value: "phone" } } };
