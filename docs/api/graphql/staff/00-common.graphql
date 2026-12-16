@@ -42,6 +42,8 @@ type UserError {
   reason: String
   message: String!
   field: [String!]
+  "Values for the text of the reason, such as the minutes of travel_time. Null if the reason has none."
+  details: JSON
 }
 
 enum ErrorCode {

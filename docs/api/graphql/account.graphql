@@ -20,6 +20,8 @@ type UserError {
   reason: String
   message: String!
   field: [String!]
+  "Values for the text of the reason, such as the minutes of travel_time. Null if the reason has none."
+  details: JSON
 }
 
 enum ErrorCode {
@@ -181,8 +183,28 @@ type PasskeySetupPayload {
 
 extend type Account {
   mfaEnabled: Boolean!
+  "True if the login is owner or admin in a company."
   mfaRequired: Boolean!
   factors: [Factor!]!
+  recoveryCodesLeft: Int!
+  "Documents that must be accepted before the pages open."
+  termsDue: [TermsDue!]!
+}
+
+enum LegalDocument {
+  TERMS
+  PRIVACY
+  DPA
+}
+
+type TermsDue {
+  document: LegalDocument!
+  documentVersion: String!
+  "What changed, in plain words."
+  summary: String!
+  url: URL!
+  "Set if an owner accepts it for this company."
+  tenantSlug: String
 }
 
 extend type Mutation {
@@ -191,5 +213,7 @@ extend type Mutation {
   passkeyAddStart: PasskeySetupPayload! @auth(permission: "account")
   passkeyAddFinish(name: String!, response: JSON!): AccountPayload! @auth(permission: "account")
   factorRemove(id: ID!, version: Int): AccountPayload! @auth(permission: "account")
+  termsAccept(document: LegalDocument!, documentVersion: String!, tenantSlug: String): AccountPayload! @auth(permission: "account")
+  "Also makes the first codes after a first passkey."
   recoveryCodesRenew: RecoveryCodesPayload! @auth(permission: "account")
 }

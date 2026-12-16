@@ -42,6 +42,9 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 | `EmailReceiver` | Receive emails, returned emails and complaints | `EMAIL_RECEIVER_ADAPTER` | `ses`, and `mailpit` for local work | Any service with a signed call | Pilot |
 | `Geocoder` | Address to position | `GEOCODER_ADAPTER` | `amazon-location`, and `simulated` for local work | Another service | Pilot |
 | `SmsSender` | Send, receive, report delivery | `SMS_ADAPTER` | `twilio` | Another provider | Pilot |
+| `BillingProvider` | Purchase, change and end of our plans, messages from the provider | `BILLING_ADAPTER` | `stripe` | Another provider | v1.0 |
+| `Encryptor` | Encrypt and decrypt a short value with a key outside the database | `ENCRYPTION_ADAPTER` | `kms`, and `local` for local work | `vault` | v1.0 |
+| `FileScanner` | Check a file for malware | `SCANNER_ADAPTER` | `guardduty`, and `simulated` for local work | `clamav` | v1.0 |
 | `SecretStore` | Keys of companies for their integrations | `SECRETS_ADAPTER` | `aws`, and `file` for local work | `vault` | v1.0 |
 | `Integration` | Connect, push, pull, for one outside system | By connection | `quickbooks`, `slack` | More systems | v1.0 |
 
@@ -74,6 +77,11 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 | Amazon Location Service | Adapter `simulated`, which makes a random position from the address | — | Pilot |
 | Hostnames of widget, hooks and companies | `widget.localhost:3000`, `hooks.localhost:3000`, `alpha.localhost:3000` | — | Pilot |
 | Secrets Manager | Adapter `file`, which keeps keys in a local file outside Git | — | v1.0 |
+| KMS | Adapter `local`, with a key from `.env.local` | — | v1.0 |
+| GuardDuty | Adapter `simulated`, which refuses the standard test file for virus scanners | — | v1.0 |
+| Stripe Billing | `stripe-mock` and the test tool of the pilot. With a key, Stripe's test mode | `localhost:12111` | v1.0 |
+| QuickBooks, Slack | `fake`, which keeps records in memory and shows them at `localhost:3000/dev/outbox` | — | v1.0 |
+| Hostnames of API and console | `api.localhost:3000`, `ops.localhost:3000` | — | v1.0 |
 
 - The adapters `s3` and `smtp` are the same locally and online. Only address and keys differ.
 - The same application answers on all hostnames. The hostname decides which routes exist: staff pages are never on the hostname of a company.
@@ -90,4 +98,4 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 | In front | Load balancer with HTTPS | CloudFront and WAF |
 | Files, email | S3, SES | The same |
 
-From the pilot on there is a third container for embeddings, reachable only from the application and the worker. The hostnames `widget.`, `hooks.` and `*.<platform>` lead to the same application. What can be added later, and the sign for it, is in [not now](tech-stack.md#not-now).
+From the pilot on there is a third container for embeddings, reachable only from the application and the worker. The hostnames `widget.`, `hooks.` and `*.<platform>` lead to the same application. `api.` and `ops.` follow in v1.0. What can be added later, and the sign for it, is in [not now](tech-stack.md#not-now).

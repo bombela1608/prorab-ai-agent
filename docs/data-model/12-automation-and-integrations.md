@@ -122,7 +122,7 @@ A tenant's link to a provider. Tenant-owned.
 
 Rules: unique (`tenant_id`, `provider_id`, `external_account_id`) where `status <> 'disconnected'`; index (`tenant_id`, `status`).
 
-**Added when needed.** All providers are enabled, not only Stripe.
+**Added in V1-B3.** QuickBooks and Slack are enabled.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
@@ -163,6 +163,25 @@ Rules: unique (`tenant_id`, `connection_id`, `entity_type`, `external_id`); uniq
 **Added when needed.** New entity type: catalog item.
 
 **Added when needed.** New entity types: purchase order and stock level.
+
+## sync_item
+
+Record that has to be sent to another system. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `connection_id` | uuid | no | — | → [`integration_connection`](12-automation-and-integrations.md#integration_connection) |
+| `entity_type` | text | no | — | Table name of the record |
+| `entity_id` | uuid | no | — | — |
+| `state` | text | no | `'waiting'` | One of `waiting`, `blocked`, `done`. `blocked` waits for a person |
+| `reason` | text | yes | — | Why it is blocked |
+| `candidates` | jsonb | no | `'[]'` | Records of the other system that could be meant |
+| `attempts` | integer | no | `0` | — |
+| `next_attempt_at` | timestamptz | yes | — | — |
+| `claimed_until` | timestamptz | yes | — | — |
+| `occurred_at` | timestamptz | no | — | Time of the change. Decides the order |
+
+Rules: unique (`tenant_id`, `connection_id`, `entity_type`, `entity_id`); index (`tenant_id`, `connection_id`, `state`, `occurred_at`); check `state <> 'blocked' or reason is not null`.
 
 ## sync_log
 

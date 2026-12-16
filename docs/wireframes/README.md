@@ -4,7 +4,7 @@ Low-fidelity screens. They fix content, states and actions, not the final visual
 
 Web screens are 960 wide. Phone screens are 320 wide and show the customer portal, the mobile browser or the app. The staff menu shows all modules; a company sees only those its plan, industry and role allow.
 
-Which wireframe belongs to which MVP page, and which parts of it come later, is in [screens of the MVP](../milestones/mvp/frontend.md#screens). The same for the pilot is in [screens of the pilot](../milestones/pilot/frontend.md#screens).
+Which wireframe belongs to which MVP page, and which parts of it come later, is in [screens of the MVP](../milestones/mvp/frontend.md#screens). The same for the pilot is in [screens of the pilot](../milestones/pilot/frontend.md#screens), and for v1.0 in [screens of v1.0](../milestones/v1.0/frontend.md#screens).
 
 ## Web
 
@@ -102,6 +102,22 @@ Which wireframe belongs to which MVP page, and which parts of it come later, is 
 - [Booking rules](booking-rules.svg)
 - [Tasks](tasks.svg)
 - [Lists](own-lists.svg)
+- [Plan visit for order SO-512](plan-visit.svg)
+- [Notifications in the top bar](notification-list.svg)
+- [Search](search.svg)
+- [Workflows](workflows.svg)
+- [Approve a step](approval.svg)
+- [Get started, v1.0](setup-start.svg)
+- [Help](help.svg)
+- [This company is closed](company-closed.svg)
+- [Set up your second factor](sign-in-setup.svg)
+- [New terms](terms.svg)
+- [Confirm that it is you](identity-confirm.svg)
+- [Delete personal data of Maria Perez](customer-anonymise.svg)
+- [Operator console: Bright Home](operator-tenant.svg)
+- [Operator console: log](operator-log.svg)
+- [Checklist templates](checklist-templates.svg)
+- [Recipe: oak table](recipe.svg)
 
 ## Phone
 
@@ -134,3 +150,9 @@ Which wireframe belongs to which MVP page, and which parts of it come later, is 
 - [Invoice for the customer](invoice-public.svg)
 - [Enter the code from the email](portal-code.svg)
 - [Your visit](portal-visit.svg)
+- [Sign in from the email](portal-sign-in-link.svg)
+- [Your orders](portal-orders.svg)
+- [Chat in the portal](portal-chat.svg)
+- [Your profile](portal-profile.svg)
+- [Stop reminders](portal-unsubscribe.svg)
+- [Code and moving a visit](chat-move.svg)

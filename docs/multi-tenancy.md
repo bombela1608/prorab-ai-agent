@@ -42,9 +42,12 @@ commit;
 |---|---|
 | `app_runtime` | Work inside one company. Cannot bypass RLS |
 | `app_system` | Find the company of a request, sign people in, create companies, read waiting events and timers |
+| `app_operator` | From v1.0: read the tables of the operator console. No company data |
+| `app_support` | From v1.0: read one company while its approved support access has not ended |
+| `app_purge` | From v1.0: delete rows of one company while it is in `purging` |
 | Owner of the schema | Change the structure, only during a release |
 
-The application connects with one database user. This user belongs to `app_runtime` and `app_system` but inherits no rights from them. `withTenant` starts with `set local role app_runtime`, and `asSystem` with `set local role app_system`. A query outside both fails. Migrations use a second connection, as the owner.
+The application connects with one database user. This user belongs to all these roles except the owner, but inherits no rights from them. `withTenant` starts with `set local role app_runtime`, and `asSystem` with `set local role app_system`. A query outside both fails. Migrations use a second connection, as the owner.
 
 ## Finding the company
 
@@ -65,7 +68,8 @@ If no company is found, the request ends. There is no default company. "Unknown"
 
 ## Identity
 
-- **Staff** have one login for all their companies. The role belongs to the membership, and rights of two companies never mix.
+- **Staff** have one login for all their companies. The role belongs to the membership, and rights of two companies never mix. From v1.0 on, a login that is owner or admin anywhere needs a second factor.
+- **Operators** sign in only to the console, with a passkey. Their login cannot be a member of a company.
 - **Customers** have a separate login per company. The same email at two companies is two logins, and neither company can tell.
 - Cookies belong to one hostname. A session stores who the person is; role and membership are read on every request, so removing access works at once.
 
@@ -118,7 +122,9 @@ From v1.0. The code asks for a feature, not for a plan. During MVP and pilot not
 | AI chat | Yes | Yes | Yes | Yes |
 | Workflows | Templates and editor | Templates | Templates and editor | Templates and editor |
 
-Values come from the product description, except the one marked *. Professional also promises analytics, routes and BI export, and Enterprise promises white label and ERP. These features come after v1.0, so **at launch only Trial and Basic can be sold as described**. Professional needs a reduced description or has to wait.
+What is counted, and what happens at each limit, is in [V1-B1](milestones/v1.0/backend.md#v1-b1-plans-trial-limits). Stripe does not count as an integration. A lead source counts if it creates leads by itself.
+
+Values come from the product description, except the one marked *. Professional also promises analytics, routes and BI export, and Enterprise promises white label and ERP. These features come after v1.0, so **at launch only Trial and Basic can be sold as described**. Professional needs a reduced description or has to wait. This is an [open question](OPEN_QUESTIONS.md#professional-at-the-launch).
 
 At a limit: adding a user or integration is refused; customers are always served and the owner is told. Nothing is deleted because of a smaller plan.
 
@@ -127,10 +133,10 @@ At a limit: adding a user or integration is refused; customers are always served
 | Status | Staff | Customers and AI | Phase |
 |---|---|---|---|
 | `active` | Everything | Everything | MVP |
-| `read_only` | Read, export, pay for the plan | Read and pay invoices; no booking, AI off | v1.0 |
+| `read_only` | Read, export, pay for the plan, remove access | Read, pay invoices, stop messages; no booking, no chat | v1.0 |
 | `suspended` | No access, contact shown | "Not available" | v1.0 |
 | `closing` | Owner can export or undo | "Not available" | v1.0 |
-| `deleted` | — | — | v1.0 |
+| `purging`, `deleted` | "Not found" | "Not found" | v1.0 |
 
 Transitions are in the [tenant workflow](state-machines.md#tenant). Until v1.0 a company is deleted by us on request.
 
@@ -143,6 +149,8 @@ On every build:
 3. Without a company every company table returns nothing.
 4. Two companies that share a database connection never see each other's rows.
 5. From the pilot on: AI attack conversations fail to reach another company, another customer or staff documents.
+6. From v1.0 on: `app_support` reads nothing without an approved access, and `app_purge` deletes nothing of a company that is not in `purging`.
+7. From v1.0 on: every mutation is called in `read_only`, and only the listed ones work.
 
 ## Later
 

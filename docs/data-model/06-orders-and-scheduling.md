@@ -37,6 +37,12 @@ A priced offer, one row per revision. Tenant-owned.
 
 Rules: unique (`tenant_id`, `number`, `revision`); index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `valid_until`).
 
+**Added in V1-B8.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `is_ai_assisted` | boolean | no | `false` | The draft was made by AI |
+
 ## quote_line
 
 Line of an offer. Tenant-owned.

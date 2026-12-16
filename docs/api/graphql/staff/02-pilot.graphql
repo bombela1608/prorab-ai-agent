@@ -66,6 +66,8 @@ type ChannelAccount implements Node {
   "Last time the widget was loaded on an allowed website."
   lastSeenAt: DateTime
   registration: ChannelRegistration!
+  "What the carriers still ask for, as stable words: legal_name, tax_number, address, website or other. SMS only."
+  missing: [String!]!
   active: Boolean!
 }
 
@@ -168,7 +170,8 @@ extend type Query {
 extend type Mutation {
   widgetSave(id: ID, input: WidgetInput!, version: Int): ChannelAccountPayload! @auth(permission: "channel.manage")
   conversationAccept(id: ID!, version: Int): ConversationPayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "staff_accepted")
-  messageSend(conversationId: ID!, body: String!): MessagePayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "staff_replied")
+  "suggestionId is used from v1.0 on, if the text began as a suggestion."
+  messageSend(conversationId: ID!, body: String!, suggestionId: ID): MessagePayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "staff_replied")
   messageAddInternal(conversationId: ID!, body: String!): MessagePayload! @auth(permission: "conversation.reply")
   conversationReturnToAi(id: ID!, version: Int): ConversationPayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "returned_to_ai")
   conversationResolve(id: ID!, version: Int): ConversationPayload! @auth(permission: "conversation.reply") @transition(machine: "conversation", event: "staff_resolved")
@@ -355,6 +358,12 @@ extend type Mutation {
   aiAgentTry(id: ID!, input: AiAgentInput!, messages: [AiTryMessage!]!): AiTryPayload! @auth(permission: "ai.manage")
 }
 
+"Leads of a removed stage go to another one with the same status."
+input StageMoveInput {
+  fromStageId: ID!
+  toStageId: ID!
+}
+
 input PipelineStageInput {
   id: ID
   name: String!
@@ -381,6 +390,8 @@ input TaskInput {
   title: String!
   assigneeId: ID
   dueAt: DateTime
+  "False opens a finished task again. True returns VALIDATION, because taskComplete finishes a task."
+  done: Boolean
 }
 
 type Tag implements Node {
@@ -507,7 +518,7 @@ extend type Mutation {
   customerMerge(sourceId: ID!, targetId: ID!): CustomerPayload! @auth(permission: "customer.manage")
   customerImport(fileId: ID!, mapping: JSON!): ImportJobPayload! @auth(permission: "customer.manage")
   leadSourceSave(id: ID, kind: String!, name: String!, active: Boolean!, version: Int): LeadSourcePayload! @auth(permission: "tenant.manage")
-  pipelineSave(id: ID, name: String!, stages: [PipelineStageInput!]!, version: Int): PipelinePayload! @auth(permission: "tenant.manage")
+  pipelineSave(id: ID, name: String!, stages: [PipelineStageInput!]!, moves: [StageMoveInput!], version: Int): PipelinePayload! @auth(permission: "tenant.manage")
   taskSave(id: ID, input: TaskInput!, version: Int): TaskPayload! @auth(permission: "task.manage")
   taskComplete(id: ID!, version: Int): TaskPayload! @auth(permission: "task.manage")
   tagSave(id: ID, name: String!, color: String, version: Int): TagPayload! @auth(permission: "customer.manage")
@@ -611,7 +622,7 @@ extend type Query {
 }
 
 extend type Mutation {
-  catalogCategorySave(id: ID, name: String!, parentId: ID, version: Int): CatalogCategoryPayload! @auth(permission: "catalog.manage")
+  catalogCategorySave(id: ID, name: String!, parentId: ID, archived: Boolean, version: Int): CatalogCategoryPayload! @auth(permission: "catalog.manage")
   skillSave(id: ID, name: String!, version: Int): SkillPayload! @auth(permission: "catalog.manage")
   employeeSkillsSet(employeeId: ID!, skillIds: [ID!]!): EmployeePayload! @auth(permission: "employee.manage")
   serviceAreaSave(id: ID, name: String!, locationId: ID!, postalCodes: [String!]!, travelFee: MoneyInput, version: Int): ServiceAreaPayload! @auth(permission: "catalog.manage")
@@ -659,8 +670,11 @@ type Quote implements Node {
   order: SalesOrder
   pdf: File
   createdBy: Actor!
+  "Latest request. After a rejection it holds the comment. The author can always read it."
   approval: ApprovalRequest
   supersedes: Quote
+  "Revision that took the place of this one."
+  supersededBy: Quote
 }
 
 input QuoteInput {
@@ -690,6 +704,11 @@ type ApprovalRequest implements Node {
   requestedBy: Actor!
   decidedBy: Membership
   decision: ApprovalDecision
+  decidedAt: DateTime
+  "Needed for a rejection."
+  comment: String
+  "Members who can decide. Empty after the decision."
+  approvers: [Membership!]!
   expiresAt: DateTime
 }
 
@@ -978,12 +997,15 @@ extend type Mutation {
 }
 
 type Suggestion {
+  "Id of the AI run, for aiFeedback."
   id: ID!
   body: String!
   citations: [Citation!]!
 }
 
 type AssistantAnswer {
+  "Id of the AI run, for aiFeedback."
+  id: ID!
   body: String!
   citations: [Citation!]!
   subjects: [Subject!]!
@@ -995,11 +1017,12 @@ type AssistantAnswerPayload {
 }
 
 extend type Query {
+  "At most one. Made when it is asked for."
   replySuggestions(conversationId: ID!): [Suggestion!]! @auth(permission: "conversation.reply")
 }
 
 extend type Mutation {
-  assistantAsk(conversationId: ID, question: String!): AssistantAnswerPayload! @auth(permission: "assistant.use")
+  assistantAsk(question: String!): AssistantAnswerPayload! @auth(permission: "assistant.use")
 }
 
 type AiRunPayload {

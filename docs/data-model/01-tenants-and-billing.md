@@ -208,10 +208,12 @@ The tenant's commercial agreement. Tenant-owned.
 | `cancel_reason` | text | yes | — | — |
 | `provider_customer_ref` | text | yes | — | — |
 | `provider_ref` | text | yes | — | Stripe subscription |
+| `payment_method_label` | text | yes | — | Such as Visa 4242 |
+| `access_ends_at` | timestamptz | yes | — | End of access if nothing changes |
 
 Rules: unique (`tenant_id`) where `status not in ('expired','cancelled')`; unique (`tenant_id`, `provider_ref`) where `provider_ref is not null`.
 
-**Added when needed.** An operator can activate a contract instead of a paid plan.
+**Added in V1-B1.** An operator can activate a contract instead of a paid plan.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
@@ -240,12 +242,12 @@ Rules: unique (`tenant_id`, `feature_key`).
 
 ## usage_counter
 
-Metered use per billing period. Tenant-owned.
+Metered use per calendar month in the time zone of the company. Tenant-owned.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
 | `feature_key` | text | no | — | — |
-| `period_start` | date | no | — | — |
+| `period_start` | date | no | — | First day of the month |
 | `used` | bigint | no | `0` | — |
 | `warned_at_percent` | integer | yes | — | 80 or 100 |
 

@@ -18,7 +18,7 @@
 | Public REST | `https://api.<platform>/v1` | API key | Key |
 | Portal GraphQL | `https://{tenant host}/graphql` | Customer session, or a signed link for one record | Hostname |
 | Account GraphQL | `https://app.<platform>/account/graphql` | Session cookie | None |
-| Operator GraphQL | `https://ops.<platform>/graphql` | Operator sign-in | Argument, logged |
+| Operator GraphQL | `https://ops.<platform>/graphql` | Passkey of an operator | Argument, logged |
 | Widget | `https://widget.<platform>/widget` | Visitor token | Widget key |
 | Webhooks | `https://hooks.<platform>/hooks` | Provider signature | Account, number, mailbox or connection |
 
@@ -33,7 +33,7 @@ Staff and customers have separate schemas, so a staff field cannot reach a custo
 - **Top-level errors** are for everything else. `extensions.code` is `UNAUTHENTICATED`, `NOT_FOUND` for a company without access, `FORBIDDEN` or `VALIDATION` for a query, `RATE_LIMITED`, `NOT_IMPLEMENTED` or `INTERNAL`. `INTERNAL` never shows details.
 - **Request id.** Every answer has the header `X-Request-Id`. Top-level errors repeat it in `extensions.requestId`. The same id is in the log, and it is the reference number that a page shows.
 - **Records outside the range.** A query for one record returns null. A mutation returns `NOT_FOUND`.
-- **Nested fields** follow the permission of the query that lists their type. Without it a list is empty and a single value is null. The names of employees and members are visible to every member of the company. Through `me`, every member also reads their own role with its permissions, and their own locations.
+- **Nested fields** follow the permission of the query that lists their type. Without it a list is empty and a single value is null. The names of employees and members are visible to every member of the company. Through `me`, every member also reads their own role with its permissions, and their own locations. The author of a quote reads its `approval` without `approval.read`.
 - **Saving.** In an input, an absent field stays as it is and `null` clears it. A list replaces the whole list: rows with an `id` are changed, rows without one are added, missing rows are removed.
 - **Allowed events.** `allowedEvents` lists the workflow events that this person can send now. It comes from the transition table and the permissions. Buttons use it. A guard can still refuse the event.
 - **Order of lists.** Newest first. `leads` and `conversations` take `sort` to start with the oldest. Customers, employees, members and services are sorted by name, visits by start, unpaid invoices by due date.
@@ -68,6 +68,14 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 ### Reasons
 
 `reason` is a stable word. The page takes its text from `errors.<reason>` in the message files. `message` is the same text in English, for logs and API users. A new reason is added here in the same pull request.
+
+`details` holds the values that a text needs. Reasons without a row here have no `details`.
+
+| Reason | `details` |
+|---|---|
+| `travel_time` | `neededMinutes`, `freeMinutes` |
+| `skill_missing` | `skills`: names of the missing skills |
+| `too_many` | `limit` |
 
 | Code | Reason | Meaning |
 |---|---|---|
@@ -106,6 +114,17 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `stage_needed` | It is the last stage for this status |
 | `GUARD_FAILED` | `email_missing` | No address is given and the customer has none |
 | `GUARD_FAILED` | `file_not_ready` | The file is not uploaded |
+| `CONFLICT` | `export_running` | Another export of the company has not finished |
+| `GUARD_FAILED` | `plan_too_small` | The use is above a limit of the chosen plan |
+| `GUARD_FAILED` | `last_factor`, `last_sign_in` | The last second factor of an owner or admin, or the last way to sign in, must stay |
+| `GUARD_FAILED` | `too_many` | The fixed number of records of this kind is reached |
+| `GUARD_FAILED` | `workflow_invalid` | The draft has problems. The payload has them |
+| `GUARD_FAILED` | `not_verified` | The chat needs a new code before it shows or changes own visits |
+| `GUARD_FAILED` | `subscription_running` | A contract cannot start while the company pays for a plan |
+| `FORBIDDEN` | `confirm_identity` | The person must confirm who they are, then the same request works |
+| `FORBIDDEN` | `support_view` | Support can look but not change |
+| `LIMIT_REACHED` | `staff_users`, `integrations`, `lead_sources`, `workflow_editor` | The plan does not allow more of this feature |
+| `READ_ONLY` | `read_only`, `suspended`, `closing` | Status of the company |
 | `GUARD_FAILED` | `file_refused` | The content does not match the allowed types, or the file is too large |
 
 ## REST conventions
@@ -123,6 +142,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | 404 | `NOT_FOUND`, also for records of another tenant |
 | 409 | `CONFLICT`, `INVALID_TRANSITION`, `GUARD_FAILED`, `APPROVAL_REQUIRED` |
 | 429 | `RATE_LIMITED`, with `Retry-After` |
+| 501 | `NOT_IMPLEMENTED`, for paths of later phases |
 
 Breaking changes create `/v2`. `/v1` then stays for at least 12 months.
 
@@ -139,7 +159,7 @@ data: {"id":"0197c1e2-7a10-7c3e-9a51-3f0c2a6b1d11"}
 
 ## Events
 
-Every transition publishes `<machine>.<event>`, for example `quote.accepted` or `invoice.issued`. The machine is the table name. Outgoing webhooks, workflows, live updates and analytics use the same events.
+Every transition publishes `<machine>.<event>`, for example `quote.accepted` or `invoice.issued`. The machine is the table name. A new record publishes `<machine>.created`, with `from` empty. Outgoing webhooks, workflows, live updates and analytics use the same events.
 
 ```json
 {

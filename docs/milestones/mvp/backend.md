@@ -237,6 +237,7 @@ Operations: `history`
 **Behaviour**
 - A definition is a list of `{ from, event, guard, to, effects }`, as in the tables of [state machines](../../state-machines.md).
 - `transition` locks the record, finds the row, checks the guard, and saves status, history and event in one transaction.
+- `created(context, record)` does the same for a new record: it saves the history with an empty `from` and the event `<table>.created`. Every command that creates a record with a status calls it.
 - No row for this status: `INVALID_TRANSITION`. Guard not met: `GUARD_FAILED`, with a key for the text.
 - The same `event_id` again returns the earlier result and changes nothing.
 - Events are named `<table>.<event>`, such as `sales_order.confirmed`.
@@ -244,7 +245,7 @@ Operations: `history`
 - A handler that fails is repeated after 10 seconds, 1 minute, 10 minutes, 1 hour and 6 hours. After that the event is marked as failed and reported through `ErrorReporter`.
 - `npm run events:retry -- <id>` starts a failed event again.
 - A timer that fails is tried again every minute.
-- Once an hour the worker deletes expired links, sessions, idempotency records and rows of `rate_limit`, each 7 days after its end.
+- Once an hour the worker deletes expired links, sessions, idempotency records and rows of `rate_limit`, each 7 days after its end. It also deletes handled events and finished timers after 30 days. Failed events stay until they are repeated or deleted by us.
 - The worker writes the age of the oldest waiting event to the log every minute. MVP-I5 makes an alarm from it.
 
 | Timer | Started by | Sends |
@@ -262,6 +263,7 @@ The story that creates the table also starts its timer.
 - A command that changes several records locks them in this order: order, visits by id, invoices by id, payments by id. This prevents that two commands wait for each other.
 - Effects that belong to later phases, such as "reserve stock" or "create task", are left out, not prepared.
 - Handlers can run twice and in another order. Each one must give the same result then. This keeps the way open for [another adapter](../../architecture.md#interfaces), such as NATS.
+- Cleaning a company table runs inside `withTenant`, one company after another, because `app_system` may not read these tables. `outbox_event` and `timer` are the exceptions.
 
 **Not here:** queue outside the database, editor for workflows (v1.0).
 
@@ -271,6 +273,8 @@ The story that creates the table also starts its timer.
 3. The worker is killed in the middle of 100 events. After a restart every handler has finished, and each result exists once.
 4. A timer that fires after the status has changed does nothing.
 5. If the second record refuses its event, the first one is unchanged too.
+6. Each record with a status has exactly one `created` in its history. The test takes the tables from the workflows.
+7. The cleaning leaves no expired idempotency record in `alpha` and `beta`.
 
 ## MVP-B6 Leads, customers, services, orders
 
@@ -308,7 +312,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - Balance of a customer = balances of their issued invoices − money taken for orders and not yet on an invoice. `lifetimeValue` = payments that are not returned.
 
 **Decided**
-- A new company gets: one pipeline with the stages New, Contacted, Qualified, Won and Lost; the sources Phone, Email, Website, Referral and Other; one price list "Standard"; one tax rate of 0%.
+- A new company gets: one pipeline with the stages New, Contacted, Qualified, Won and Lost; the sources Phone, Email, Website, Referral and Other, of the kinds `phone`, `email` and, for the last three, `manual`, because a member chooses them by hand; one price list "Standard"; one tax rate of 0%.
 - A tax rate has the country of the company as `jurisdiction` and `standard` as `taxCategory`. A company has one valid rate at a time.
 - A service needs a name, a duration and a price. The price can be zero.
 - Stages have no time limit in the MVP, so `firstResponseDueAt` stays empty.

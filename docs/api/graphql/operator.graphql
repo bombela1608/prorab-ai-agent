@@ -4,6 +4,10 @@ scalar Date
 
 scalar Decimal
 
+scalar JSON
+
+scalar URL
+
 "Permission the caller needs. Own and location scopes are applied to the result."
 directive @auth(permission: String!) on FIELD_DEFINITION
 
@@ -25,6 +29,8 @@ type UserError {
   reason: String
   message: String!
   field: [String!]
+  "Values for the text of the reason, such as the minutes of travel_time. Null if the reason has none."
+  details: JSON
 }
 
 enum ErrorCode {
@@ -73,6 +79,41 @@ type Tenant implements Node {
   status: TenantStatus!
   subscriptionStatus: SubscriptionStatus
   planCode: String
+  contractEndsOn: Date
+  accessEndsAt: DateTime
+  lastActivityAt: DateTime
+  usage: [Usage!]!
+  connections: [ConnectionState!]!
+  failedJobs: Int!
+  supportGrants: [SupportGrant!]!
+}
+
+type Usage {
+  feature: String!
+  used: Int!
+  limit: Int
+}
+
+type ConnectionState {
+  providerKey: String!
+  status: String!
+}
+
+type Operator {
+  email: String!
+  "suspend, contract or emergency"
+  rights: [String!]!
+}
+
+"Opens the pages of the company once, within 60 seconds."
+type SupportSession {
+  url: URL!
+  expiresAt: DateTime!
+}
+
+type SupportSessionPayload {
+  supportSession: SupportSession
+  errors: [UserError!]!
 }
 
 type SupportGrant implements Node {
@@ -83,7 +124,11 @@ type SupportGrant implements Node {
   tenant: Tenant!
   reason: String!
   level: String!
+  requestedBy: String!
+  isEmergency: Boolean!
+  approvedAt: DateTime
   expiresAt: DateTime
+  revokedAt: DateTime
 }
 
 type PlatformAuditEntry implements Node {
@@ -120,7 +165,8 @@ type SupportGrantPayload {
 }
 
 extend type Query {
-  tenants(search: String, status: TenantStatus, first: Int = 50, after: String): TenantConnection! @auth(permission: "operator")
+  operator: Operator! @auth(permission: "operator")
+  tenants(search: String, status: TenantStatus, planCode: String, needsAttention: Boolean, first: Int = 50, after: String): TenantConnection! @auth(permission: "operator")
   tenant(id: ID!): Tenant @auth(permission: "operator")
   platformAudit(tenantId: ID, first: Int = 50, after: String): PlatformAuditEntryConnection! @auth(permission: "operator")
 }
@@ -130,6 +176,7 @@ extend type Mutation {
   tenantReinstate(id: ID!, reason: String!, version: Int): TenantPayload! @auth(permission: "operator.suspend") @transition(machine: "tenant", event: "reinstated")
   contractActivate(tenantId: ID!, planCode: String!, until: Date!, contractRef: String!): TenantPayload! @auth(permission: "operator.contract") @transition(machine: "subscription", event: "plan_purchased")
   supportGrantRequest(tenantId: ID!, reason: String!, level: String!): SupportGrantPayload! @auth(permission: "operator")
+  supportSessionOpen(grantId: ID!): SupportSessionPayload! @auth(permission: "operator")
   emergencyAccessRequest(tenantId: ID!, incidentRef: String!): SupportGrantPayload! @auth(permission: "operator")
   emergencyAccessApprove(id: ID!, version: Int): SupportGrantPayload! @auth(permission: "operator.emergency")
 }

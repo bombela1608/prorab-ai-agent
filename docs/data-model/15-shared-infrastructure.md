@@ -21,7 +21,7 @@ Stored file. Tenant-owned.
 
 Rules: unique (`tenant_id`, `storage_key`); check `size_bytes >= 0`.
 
-**Added when needed.** `clean` now needs a passed scan.
+**Added in V1-I4.** `clean` now needs a passed scan.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
@@ -92,7 +92,7 @@ Rules: unique (`tenant_id`, `event_id`, `entity_type`, `entity_id`); index (`ten
 
 ## outbox_event
 
-Domain events waiting to be published. Tenant-owned, append-only.
+Domain events waiting to be published. Tenant-owned. Deleted 30 days after they were handled.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
@@ -167,9 +167,21 @@ Export of a tenant or one customer. Tenant-owned.
 | `requested_by` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership) |
 | `file_id` | uuid | yes | — | → [`file_object`](15-shared-infrastructure.md#file_object) |
 | `finished_at` | timestamptz | yes | — | — |
+| `failed_at` | timestamptz | yes | — | — |
 | `expires_at` | timestamptz | yes | — | — |
 
-Rules: check `scope = 'tenant' or customer_id is not null`.
+Rules: unique (`tenant_id`) where `scope = 'tenant' and finished_at is null and failed_at is null`; check `scope = 'tenant' or customer_id is not null`.
+
+## example_record
+
+Record that belongs to the example data of a new company. Tenant-owned.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `entity_type` | text | no | — | Table name of the record |
+| `entity_id` | uuid | no | — | — |
+
+Rules: unique (`tenant_id`, `entity_type`, `entity_id`).
 
 ## rate_limit
 

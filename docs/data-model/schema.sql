@@ -6,6 +6,24 @@ create extension if not exists vector;
 -- app_runtime works inside one company. app_system finds companies, signs people in and reads the queues.
 do $$ begin create role app_runtime nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role app_system nologin; exception when duplicate_object then null; end $$;
+-- app_support reads one company while its approved support grant has not ended. app_purge deletes a company in purging.
+do $$ begin create role app_support nologin; exception when duplicate_object then null; end $$;
+do $$ begin create role app_purge nologin; exception when duplicate_object then null; end $$;
+
+create function app_tenant_id() returns uuid language sql stable as
+$$ select nullif(current_setting('app.tenant_id', true), '')::uuid $$;
+
+-- plpgsql, because the tables are created later. Both run with the rights of the caller.
+create function support_is_open() returns boolean language plpgsql stable as $$
+begin
+  return exists (select 1 from support_access_grant
+    where tenant_id = app_tenant_id() and approved_at is not null and revoked_at is null and expires_at > now());
+end $$;
+
+create function purge_is_open() returns boolean language plpgsql stable as $$
+begin
+  return exists (select 1 from tenant where id = app_tenant_id() and status = 'purging');
+end $$;
 
 create function apply_tenant_policy(t regclass, changeable boolean default true) returns void language plpgsql as $$
 begin
@@ -18,6 +36,15 @@ begin
   if changeable then
     execute format('grant update, delete on %s to app_runtime', t);
   end if;
+  -- The inner select lets PostgreSQL check once per query, not once per row.
+  if t::text <> 'support_access_grant' then
+    execute format('create policy support_view on %s for select to app_support
+      using (tenant_id = app_tenant_id() and (select support_is_open()))', t);
+  end if;
+  execute format('grant select on %s to app_support', t);
+  execute format('create policy purge on %s to app_purge
+    using (tenant_id = app_tenant_id() and (select purge_is_open())) with check (false)', t);
+  execute format('grant select, delete on %s to app_purge', t);
 end $$;
 
 create table tenant (
@@ -45,6 +72,10 @@ create policy own_tenant on tenant to app_runtime
   using (id = nullif(current_setting('app.tenant_id', true), '')::uuid);
 create policy system_access on tenant to app_system using (true) with check (true);
 grant select, update on tenant to app_runtime;
+create policy own_tenant_purge on tenant for select to app_purge using (id = app_tenant_id());
+grant select on tenant to app_purge;
+create policy own_tenant_support on tenant for select to app_support using (id = app_tenant_id() and (select support_is_open()));
+grant select on tenant to app_support;
 
 create table tenant_domain (
   id uuid primary key,
@@ -152,7 +183,7 @@ create table outbox_event (
 create index on outbox_event (created_at) where published_at is null and failed_at is null;
 select apply_tenant_policy('outbox_event');
 create policy system_access on outbox_event to app_system using (true) with check (true);
-grant select, update on outbox_event to app_system;
+grant select, update, delete on outbox_event to app_system;
 
 create table timer (
   id uuid primary key,
@@ -172,7 +203,20 @@ create table timer (
 create index on timer (fire_at) where done_at is null;
 select apply_tenant_policy('timer');
 create policy system_access on timer to app_system using (true) with check (true);
-grant select, update on timer to app_system;
+grant select, update, delete on timer to app_system;
+
+create table example_record (
+  id uuid primary key,
+  tenant_id uuid not null references tenant (id),
+  entity_type text not null,
+  entity_id uuid not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  version integer not null default 1,
+  unique (tenant_id, id),
+  unique (tenant_id, entity_type, entity_id)
+);
+select apply_tenant_policy('example_record');
 
 create table rate_limit (
   id uuid primary key,
@@ -267,7 +311,7 @@ grant select, insert, update, delete on auth_token to app_system;
 create table user_session (
   id uuid primary key,
   token_hash text not null,
-  subject_type text not null check (subject_type in ('app_user', 'customer_account')),
+  subject_type text not null check (subject_type in ('app_user', 'customer_account', 'operator')),
   subject_id uuid not null,
   tenant_id uuid,
   device_name text,
@@ -1373,6 +1417,7 @@ create table catalog_category (
   tenant_id uuid not null references tenant (id),
   name text not null,
   parent_id uuid,
+  archived_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
@@ -1939,6 +1984,30 @@ create table external_ref (
 );
 select apply_tenant_policy('external_ref');
 
+create table sync_item (
+  id uuid primary key,
+  tenant_id uuid not null references tenant (id),
+  connection_id uuid not null,
+  entity_type text not null,
+  entity_id uuid not null,
+  state text not null default 'waiting' check (state in ('waiting', 'blocked', 'done')),
+  reason text,
+  candidates jsonb not null default '[]',
+  attempts integer not null default 0,
+  next_attempt_at timestamptz,
+  claimed_until timestamptz,
+  occurred_at timestamptz not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  version integer not null default 1,
+  unique (tenant_id, id),
+  unique (tenant_id, connection_id, entity_type, entity_id),
+  foreign key (tenant_id, connection_id) references integration_connection (tenant_id, id),
+  check (state <> 'blocked' or reason is not null)
+);
+create index on sync_item (tenant_id, connection_id, state, occurred_at);
+select apply_tenant_policy('sync_item');
+
 create table sync_log (
   id uuid primary key,
   tenant_id uuid not null references tenant (id),
@@ -2067,6 +2136,8 @@ create table subscription (
   cancel_reason text,
   provider_customer_ref text,
   provider_ref text,
+  payment_method_label text,
+  access_ends_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
@@ -2139,6 +2210,7 @@ create table data_export (
   requested_by uuid not null,
   file_id uuid,
   finished_at timestamptz,
+  failed_at timestamptz,
   expires_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -2146,6 +2218,7 @@ create table data_export (
   unique (tenant_id, id),
   check (scope = 'tenant' or customer_id is not null)
 );
+create unique index on data_export (tenant_id) where scope = 'tenant' and finished_at is null and failed_at is null;
 select apply_tenant_policy('data_export');
 
 alter table tenant_job_step add foreign key (tenant_id) references tenant (id);
@@ -2196,6 +2269,7 @@ create index on auth_challenge (expires_at);
 grant select, insert, update, delete on auth_challenge to app_system;
 
 alter table user_session
+  add support_grant_id uuid,
   add mfa_at timestamptz,
   add confirmed_at timestamptz;
 
@@ -2228,6 +2302,7 @@ create table support_access_grant (
   approved_by_operator text,
   reason text not null,
   level text not null default 'view' check (level in ('view', 'edit')),
+  approved_at timestamptz,
   expires_at timestamptz,
   revoked_at timestamptz,
   created_at timestamptz not null default now(),
@@ -2237,6 +2312,7 @@ create table support_access_grant (
   check (not is_emergency or approved_by_operator is null or approved_by_operator <> requested_by)
 );
 select apply_tenant_policy('support_access_grant');
+create policy own_grant on support_access_grant for select to app_support using (tenant_id = app_tenant_id());
 
 create table platform_audit_log (
   id uuid primary key,
@@ -2266,6 +2342,11 @@ grant select on plan to app_operator;
 create policy operator_access on support_access_grant for select to app_operator using (true);
 grant select on support_access_grant to app_operator;
 grant select on platform_audit_log to app_operator;
+
+alter table message
+  add is_ai_assisted boolean not null default false;
+alter table quote
+  add is_ai_assisted boolean not null default false;
 
 create table device (
   id uuid primary key,

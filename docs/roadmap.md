@@ -8,7 +8,7 @@ Start of the work: [milestones](milestones/README.md). References: [state machin
 |---|---|---|---|
 | **MVP** | Can a team run a job on it? | Companies sign up, invite their team and take a request to a paid invoice | We and a few invited companies |
 | **Pilot** | Does AI bring in and book work? | AI answers and books on the website. Quotes, card payments, reminders, customer portal, real planning of people | 3 to 5 real companies |
-| **v1.0** | Can we sell it without our help? | Plans, billing, automation, one accounting integration, security, data export | Anyone who signs up |
+| **v1.0** | Can we sell it without our help? | Plans, billing, automation, QuickBooks and Slack, public API, reports, security, data export | Anyone who signs up |
 
 Each phase adds only what its question needs.
 
@@ -18,7 +18,7 @@ Each phase adds only what its question needs.
 |---|---|---|---|
 | **MVP** | [Team, calendar, invoices](milestones/mvp/frontend.md) | [Tenancy, roles, orders, invoices](milestones/mvp/backend.md) | [Connect, test, deploy](milestones/mvp/integration.md) |
 | **Pilot** | [Chat, inbox, portal](milestones/pilot/frontend.md) | [AI, quotes, card payments, messages](milestones/pilot/backend.md) | [Connect AI, Stripe, Twilio; staging](milestones/pilot/integration.md) |
-| **v1.0** | [Billing, automation, settings](milestones/v1.0/frontend.md) | [Plans, workflows, QuickBooks, export](milestones/v1.0/backend.md) | [Connect, harden, launch](milestones/v1.0/integration.md) |
+| **v1.0** | [Billing, automation, reports, security](milestones/v1.0/frontend.md) | [Plans, workflows, QuickBooks, API, export](milestones/v1.0/backend.md) | [Connect, harden, launch](milestones/v1.0/integration.md) |
 
 ```mermaid
 flowchart LR

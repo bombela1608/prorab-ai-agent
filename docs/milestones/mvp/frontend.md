@@ -20,10 +20,10 @@ Routes without `/account` follow `/t/{slug}`. The last column names parts of the
 
 | Route | Wireframes | Story | Not in the MVP |
 |---|---|---|---|
-| `/account/sign-up` | [create login](../../wireframes/create-login.svg) | F2 | — |
+| `/account/sign-up` | [create login](../../wireframes/create-login.svg) | F2 | Google |
 | `/account/check-email` | [check email](../../wireframes/check-email.svg) | F2 | — |
 | `/account/verify/[token]` | [old link](../../wireframes/link-expired.svg) | F2 | — |
-| `/account/sign-in` | [sign in](../../wireframes/sign-in.svg) | F2 | — |
+| `/account/sign-in` | [sign in](../../wireframes/sign-in.svg) | F2 | Google |
 | `/account/forgot` | [forgot password](../../wireframes/forgot-password.svg) | F2 | — |
 | `/account/reset/[token]` | [new password](../../wireframes/password-reset.svg), [old link](../../wireframes/link-expired.svg) | F2 | "Not found in known leaks" |
 | `/account/companies` | [companies](../../wireframes/company-switcher.svg) | F2 | Suspended companies |
@@ -43,7 +43,7 @@ Routes without `/account` follow `/t/{slug}`. The last column names parts of the
 | `/customers/[id]` | [customer](../../wireframes/customer.svg) | F6 | Message, tags, owner, chat |
 | `/orders` | [orders](../../wireframes/orders.svg) | F6 | — |
 | `/orders/new` | [new order](../../wireframes/order-new.svg) | F6 | — |
-| `/orders/[id]` | [order](../../wireframes/order.svg), [cancel](../../wireframes/order-cancel.svg) | F6 | "Put on hold", column "Fulfilled by" |
+| `/orders/[id]` | [order](../../wireframes/order.svg), [cancel](../../wireframes/order-cancel.svg), [plan visit](../../wireframes/plan-visit.svg) | F6 | "Put on hold", column "Fulfilled by" |
 | `/calendar` | [calendar](../../wireframes/calendar.svg), [visit](../../wireframes/visit.svg), [phone](../../wireframes/calendar-phone.svg) | F7 | Skills, travel, column "Unassigned" |
 | `/team/time-off` | [time off](../../wireframes/time-off.svg) | F7 | — |
 | `/work` | [today](../../wireframes/specialist-today.svg) | F8 | Bottom tabs "Chat" and "History" |
@@ -222,7 +222,7 @@ As an owner, I open an order and see who it is for, what was agreed and what is 
 
 **Status:** Not started · **Needs:** F1
 
-**Read first:** [order workflow](../../state-machines.md#order); [path of a new visit](backend.md#mvp-b7-free-times-and-booking); wireframes [customers](../../wireframes/customers.svg), [customer](../../wireframes/customer.svg), [orders](../../wireframes/orders.svg), [new order](../../wireframes/order-new.svg), [cancel](../../wireframes/order-cancel.svg), [order](../../wireframes/order.svg)
+**Read first:** [order workflow](../../state-machines.md#order); [path of a new visit](backend.md#mvp-b7-free-times-and-booking); wireframes [customers](../../wireframes/customers.svg), [customer](../../wireframes/customer.svg), [orders](../../wireframes/orders.svg), [new order](../../wireframes/order-new.svg), [cancel](../../wireframes/order-cancel.svg), [order](../../wireframes/order.svg), [plan visit](../../wireframes/plan-visit.svg)
 
 **Build:** `/customers`, `/customers/[id]`, `/orders`, `/orders/new`, `/orders/[id]`; components EntityPicker, LineItemsEditor, AddressField, PhoneField, ActivityFeed
 Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `customerArchive`, `orders`, `order`, `orderCreate`, `orderUpdate`, `orderConfirm`, `orderDecline`, `orderCancel`, `orderCustomerCancel`, `pricing`, `slots`, `appointmentHold`, `appointmentConfirm`, `appointmentCancel`, `history`, `notes`, `noteAdd`, `attachments`, `uploadCreate`, `attachmentAdd`, `attachmentRemove`
@@ -239,7 +239,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - A person who cannot plan visits, such as a specialist, sees no part for the time. Their order waits for the office.
 - The order page has one main button: the next allowed step. Other steps are in a menu.
 - Cancelling asks who cancels, the customer or the company, and for a reason. It lists the visits that will be cancelled, and the money that was taken. After the first visit has started, only "the company" can be chosen. While a visit is running, the button says that it must end first.
-- An order without an open visit offers "Plan visit" as its main button.
+- An order without an open visit offers "Plan visit" as its main button. It opens a drawer with the free times.
 - The order page shows the notes and photos from the phone, the payments, the invoices and the balance.
 - Photos in HEIC are shown as a file to download, because most browsers cannot display them.
 - After "return needed" the page offers "Plan return visit".

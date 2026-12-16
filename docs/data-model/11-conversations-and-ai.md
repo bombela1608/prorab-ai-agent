@@ -15,7 +15,7 @@ A tenant's number, mailbox, widget or page. Tenant-owned.
 | `allowed_origins` | text[] | no | `'{}'` | — |
 | `registration` | text | no | `'none'` | One of `none`, `pending`, `approved`, `rejected` |
 | `provider_ref` | text | yes | — | — |
-| `settings` | jsonb | no | `'{}'` | Widget: greeting, color |
+| `settings` | jsonb | no | `'{}'` | Widget: greeting, color. SMS: missing |
 | `last_seen_at` | timestamptz | yes | — | Widget loaded on an allowed website |
 | `active` | boolean | no | `true` | — |
 
@@ -42,7 +42,7 @@ One thread with a customer or staff member. Tenant-owned.
 | `visitor_token_hash` | text | yes | — | Hash of the visitor id in the signed token |
 | `visitor_phone` | text | yes | — | E.164. Left by the visitor, or sender of an SMS |
 | `visitor_email` | text | yes | — | Lower case. Left by the visitor, or sender of an email |
-| `customer_verified_at` | timestamptz | yes | — | — |
+| `customer_verified_at` | timestamptz | yes | — | Last use after the code in the chat was confirmed. Used from V1-B8 on |
 | `status` | text | no | `'received'` | State of the [workflow](../state-machines.md#conversation): `received`, `ai_active`, `human_queued`, `waiting_customer`, `resolved`, `human_active`, `closed` |
 | `handled_by` | text | yes | — | One of `ai`, `human` |
 | `assignee_membership_id` | uuid | yes | — | → [`membership`](02-identity-and-access.md#membership) |
@@ -84,6 +84,12 @@ One utterance. Tenant-owned.
 | `delivery_error` | text | yes | — | — |
 
 Rules: index (`tenant_id`, `conversation_id`, `created_at`); unique (`tenant_id`, `conversation_id`, `provider_ref`) where `provider_ref is not null`; unique (`tenant_id`, `conversation_id`, `client_id`) where `client_id is not null`; check `kind in ('text','event') or data is not null`.
+
+**Added in V1-B8.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `is_ai_assisted` | boolean | no | `false` | The text began as a suggestion of AI |
 
 ## voice_call
 

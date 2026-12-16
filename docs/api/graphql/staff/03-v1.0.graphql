@@ -17,6 +17,10 @@ type WorkflowRun implements Node {
   versionNumber: Int!
   status: WorkflowRunStatus!
   trigger: JSON!
+  "Record that started the run. Null for a schedule or a hook."
+  subject: Subject
+  "Why the whole run failed, as a stable word, such as author_not_allowed. Errors of one step are in the step."
+  error: String
   steps: [WorkflowStepRun!]!
   resumeAt: DateTime
 }
@@ -61,6 +65,12 @@ type Workflow implements Node {
   name: String!
   enabled: Boolean!
   draft: JSON
+  "Mistakes of the draft. It can be published when the list is empty."
+  problems: [WorkflowProblem!]!
+  templateKey: String
+  lastRun: WorkflowRun
+  "Failed runs of the last 7 days."
+  failedRuns: Int!
   published: WorkflowVersion
   versions: [WorkflowVersion!]!
 }
@@ -79,11 +89,62 @@ type WorkflowTemplate {
   name: String!
   description: String!
   requiredIntegrations: [String!]!
+  "Settings as JSON Schema."
+  parameters: JSON!
 }
 
 type WorkflowProblem {
   nodeId: String
+  "Stable word, such as not_connected."
+  code: String!
   message: String!
+}
+
+"Event that can start a workflow."
+type WorkflowEventType {
+  "Such as quote.submitted."
+  type: String!
+  name: String!
+  "Fields of the record as JSON Schema, own fields included."
+  record: JSON!
+}
+
+"Kind of step. The editor draws its form from inputs."
+type WorkflowStepType {
+  type: String!
+  name: String!
+  "Form as JSON Schema."
+  inputs: JSON!
+  "Results for later steps as JSON Schema."
+  outputs: JSON!
+  "Permission that the author needs."
+  permission: String
+  "Provider that must be connected."
+  integration: String
+}
+
+type WorkflowCatalog {
+  events: [WorkflowEventType!]!
+  steps: [WorkflowStepType!]!
+}
+
+"The address is returned only once."
+type WorkflowHook {
+  url: URL!
+}
+
+type WorkflowSecret {
+  name: String!
+}
+
+type WorkflowSecretPayload {
+  workflowSecret: WorkflowSecret
+  errors: [UserError!]!
+}
+
+type WorkflowHookPayload {
+  workflowHook: WorkflowHook
+  errors: [UserError!]!
 }
 
 type WorkflowTestResult {
@@ -111,14 +172,75 @@ extend type Query {
   workflows(first: Int = 50, after: String): WorkflowConnection! @auth(permission: "workflow.read")
   workflow(id: ID!): Workflow @auth(permission: "workflow.read")
   workflowTemplates: [WorkflowTemplate!]! @auth(permission: "workflow.read")
+  workflowCatalog: WorkflowCatalog! @auth(permission: "workflow.read")
+  "Names of the stored keys for http_request. Their values are never returned."
+  workflowSecrets: [String!]! @auth(permission: "integration.read")
 }
 
 extend type Mutation {
   workflowSave(id: ID, name: String!, draft: JSON!, version: Int): WorkflowPayload! @auth(permission: "workflow.manage")
   workflowFromTemplate(key: String!, parameters: JSON): WorkflowPayload! @auth(permission: "workflow.manage")
-  workflowTest(id: ID!, sample: JSON!, version: Int): WorkflowTestResultPayload! @auth(permission: "workflow.manage")
+  "Runs the draft without changing, sending or waiting. Without a subject it uses example data."
+  workflowTest(id: ID!, subject: SubjectInput, version: Int): WorkflowTestResultPayload! @auth(permission: "workflow.manage")
   workflowPublish(id: ID!, version: Int): WorkflowPayload! @auth(permission: "workflow.manage")
   workflowEnable(id: ID!, enabled: Boolean!, version: Int): WorkflowPayload! @auth(permission: "workflow.manage")
+  "Stores or replaces a key. An empty value deletes it."
+  workflowSecretSave(name: String!, value: String): WorkflowSecretPayload! @auth(permission: "integration.manage")
+  "Makes a new address for the trigger hook. The old one stops working."
+  workflowHookRenew(id: ID!, version: Int): WorkflowHookPayload! @auth(permission: "workflow.manage")
+}
+
+extend type IntegrationConnection {
+  "Choices of the owner, such as the start day and the accounts. Never contains a key."
+  settings: JSON!
+  "Records that wait for a person."
+  waitingCount: Int!
+}
+
+enum SyncItemState {
+  WAITING
+  BLOCKED
+  DONE
+}
+
+"Record that has to be sent to another system."
+type SyncItem {
+  id: ID!
+  subject: Subject!
+  state: SyncItemState!
+  "Why it needs a person, such as several_matches. Null if the state is not BLOCKED."
+  reason: String
+  "Records of the other system that could be meant."
+  candidates: [IntegrationOption!]!
+  externalId: String
+  "Page of the record in the other system."
+  externalUrl: URL
+  amount: Money
+  occurredAt: DateTime!
+}
+
+type SyncItemConnection {
+  nodes: [SyncItem!]!
+  pageInfo: PageInfo!
+  totalCount: Int
+}
+
+"Item, account or channel of the other system."
+type IntegrationOption {
+  id: String!
+  name: String!
+}
+
+enum IntegrationOptionKind {
+  ITEM
+  ACCOUNT
+  CHANNEL
+}
+
+"Number of records of one kind."
+type SyncCount {
+  type: SubjectType!
+  count: Int!
 }
 
 type SyncLogEntry {
@@ -144,6 +266,11 @@ type IntegrationConnectionPayload {
 
 extend type Query {
   integrationProviders(category: String): [IntegrationProvider!]! @auth(permission: "integration.read")
+  integrationOptions(connectionId: ID!, kind: IntegrationOptionKind!, search: String): [IntegrationOption!]! @auth(permission: "integration.read")
+  "Invoices, payments and credit notes that will be sent with this start day. Sends nothing."
+  syncCounts(connectionId: ID!, startsOn: Date!): [SyncCount!]! @auth(permission: "integration.read")
+  "With a subject it returns only this record."
+  syncItems(connectionId: ID!, state: SyncItemState, subject: SubjectInput, first: Int = 50, after: String): SyncItemConnection! @auth(permission: "integration.read")
   syncLog(connectionId: ID!, failedOnly: Boolean, first: Int = 50, after: String): SyncLogEntryConnection! @auth(permission: "integration.read")
 }
 
@@ -151,7 +278,10 @@ extend type Mutation {
   integrationConnect(providerKey: String!): RedirectTicketPayload! @auth(permission: "integration.manage")
   integrationDisconnect(id: ID!, version: Int): IntegrationConnectionPayload! @auth(permission: "integration.manage") @transition(machine: "integration_connection", event: "disconnected")
   integrationSettingsSave(id: ID!, settings: JSON!, version: Int): IntegrationConnectionPayload! @auth(permission: "integration.manage")
-  syncRetry(connectionId: ID!, entryIds: [ID!]!): IntegrationConnectionPayload! @auth(permission: "integration.manage")
+  "Without itemIds all records that wait are tried again."
+  syncRetry(connectionId: ID!, itemIds: [ID!]): IntegrationConnectionPayload! @auth(permission: "integration.manage")
+  "Names the record in the other system, or marks it as entered by hand if externalId is empty."
+  syncResolve(connectionId: ID!, itemId: ID!, externalId: String): IntegrationConnectionPayload! @auth(permission: "integration.manage")
 }
 
 type ApiKey implements Node {
@@ -162,6 +292,7 @@ type ApiKey implements Node {
   name: String!
   prefix: String!
   permissions: [String!]!
+  createdBy: Membership!
   expiresAt: DateTime
   lastUsedAt: DateTime
   revokedAt: DateTime
@@ -181,6 +312,8 @@ type WebhookEndpoint implements Node {
   url: URL!
   eventTypes: [String!]!
   enabled: Boolean!
+  "Start of the failures, if no delivery succeeded since then."
+  failingSince: DateTime
 }
 
 type WebhookDelivery implements Node {
@@ -213,6 +346,8 @@ type ApiKeyPayload {
 
 type WebhookEndpointPayload {
   webhookEndpoint: WebhookEndpoint
+  "Set only when the address is new or the secret was renewed."
+  secret: String
   errors: [UserError!]!
 }
 
@@ -231,6 +366,8 @@ extend type Mutation {
   apiKeyCreate(name: String!, permissions: [String!]!, expiresAt: DateTime): NewApiKeyPayload! @auth(permission: "api.manage")
   apiKeyRevoke(id: ID!, version: Int): ApiKeyPayload! @auth(permission: "api.manage")
   webhookEndpointSave(id: ID, url: URL!, eventTypes: [String!]!, enabled: Boolean!, version: Int): WebhookEndpointPayload! @auth(permission: "api.manage")
+  "The old secret also signs for 24 hours."
+  webhookSecretRenew(id: ID!, version: Int): WebhookEndpointPayload! @auth(permission: "api.manage")
   webhookEndpointDelete(id: ID!): DeletePayload! @auth(permission: "api.manage")
   webhookReplay(deliveryId: ID!): WebhookDeliveryPayload! @auth(permission: "api.manage")
 }
@@ -244,6 +381,15 @@ type Entitlement {
 
 extend type Tenant {
   entitlements: [Entitlement!]!
+  "Day on which a read-only company starts to close. Null in every other status."
+  closesAt: DateTime
+  "Day on which the data of a closing company is deleted. Null in every other status."
+  deletesAt: DateTime
+  "Last day of the trial. Null without a trial."
+  trialEndsAt: DateTime
+  "Names of the owners, so every member knows whom to ask."
+  ownerNames: [String!]!
+  hasExampleData: Boolean!
 }
 
 enum SubscriptionStatus {
@@ -262,9 +408,16 @@ type BillingSubscription implements Node {
   version: Int!
   planCode: String!
   status: SubscriptionStatus!
+  "Null during a trial and with a contract."
+  period: BillingPeriod
   trialEndsAt: DateTime
   periodStart: DateTime!
   periodEnd: DateTime!
+  "When access ends if nothing changes: end of the trial, of the 14 days after a failed payment, of a cancelled period or of a contract."
+  accessEndsAt: DateTime
+  "Such as Visa 4242."
+  paymentMethod: String
+  isContract: Boolean!
 }
 
 type Plan {
@@ -275,10 +428,18 @@ type Plan {
   entitlements: [Entitlement!]!
 }
 
+"Limit of the new plan that is below the present use."
+type PlanBlocker {
+  feature: String!
+  used: Int!
+  limit: Int!
+}
+
 type PlanChangePreview {
   dueNow: Money!
   nextInvoice: Money!
-  blockers: [String!]!
+  nextInvoiceAt: DateTime!
+  blockers: [PlanBlocker!]!
 }
 
 enum BillingPeriod {
@@ -321,17 +482,58 @@ input ReportFilter {
   employeeId: ID
 }
 
+enum ReportGroup {
+  MONTH
+  SERVICE
+  EMPLOYEE
+  LOCATION
+  SOURCE
+  AGE
+}
+
+enum ReportUnit {
+  "Amount in minor units."
+  MONEY
+  COUNT
+  MINUTES
+  "Share from 0 to 1."
+  SHARE
+}
+
 type BasicReport {
   key: BasicReportKey!
-  total: Decimal!
+  unit: ReportUnit!
+  total: Decimal
+  previousTotal: Decimal
   rows: [ReportRow!]!
 }
 
 type ReportRow {
+  "Names the row in reportRecords. For the group EMPLOYEE it is the id of the employee."
+  key: String!
   label: String!
-  value: Decimal!
+  "Null if there is nothing to count."
+  value: Decimal
   previous: Decimal
-  subjects: [Subject!]!
+  "Number of records behind the value."
+  recordCount: Int!
+  "Won orders of a lead source. Null in other reports."
+  orders: Int
+  "Revenue of a lead source. Null in other reports and without the permission."
+  revenue: Money
+}
+
+type ReportRecord {
+  subject: Subject!
+  "Part of this record in the number."
+  value: Decimal!
+  occurredAt: DateTime!
+}
+
+type ReportRecordConnection {
+  nodes: [ReportRecord!]!
+  pageInfo: PageInfo!
+  totalCount: Int
 }
 
 type FilePayload {
@@ -340,11 +542,13 @@ type FilePayload {
 }
 
 extend type Query {
-  basicReport(key: BasicReportKey!, filter: ReportFilter!): BasicReport! @auth(permission: "report.read")
+  basicReport(key: BasicReportKey!, filter: ReportFilter!, groupBy: ReportGroup): BasicReport! @auth(permission: "report.read")
+  "Records behind the total, or behind one row."
+  reportRecords(key: BasicReportKey!, filter: ReportFilter!, groupBy: ReportGroup, rowKey: String, first: Int = 50, after: String): ReportRecordConnection! @auth(permission: "report.read")
 }
 
 extend type Mutation {
-  reportExportCsv(key: BasicReportKey!, filter: ReportFilter!): FilePayload! @auth(permission: "report.export")
+  reportExportCsv(key: BasicReportKey!, filter: ReportFilter!, groupBy: ReportGroup): FilePayload! @auth(permission: "report.export")
 }
 
 type DataExport implements Node {
@@ -352,9 +556,14 @@ type DataExport implements Node {
   createdAt: DateTime!
   updatedAt: DateTime!
   version: Int!
+  "tenant or customer"
   scope: String!
+  customer: Customer
+  requestedBy: Membership!
   file: File
   finishedAt: DateTime
+  failedAt: DateTime
+  expiresAt: DateTime
 }
 
 type DataExportConnection {
@@ -422,9 +631,18 @@ type SupportGrant implements Node {
   reason: String!
   level: SupportLevel!
   requestedBy: String!
+  isEmergency: Boolean!
   grantedBy: Membership
   expiresAt: DateTime
   revokedAt: DateTime
+  "Pages that support opened, newest first, at most 100."
+  pages: [SupportPage!]!
+}
+
+type SupportPage {
+  "Address of the page after /t/{slug}."
+  path: String!
+  openedAt: DateTime!
 }
 
 enum SupportLevel {
@@ -448,6 +666,113 @@ extend type Query {
 }
 
 extend type Mutation {
+  "EDIT returns VALIDATION in v1.0."
   supportGrantApprove(id: ID!, level: SupportLevel!, expiresAt: DateTime!, version: Int): SupportGrantPayload! @auth(permission: "support.manage")
+  "Ends an access, or refuses a request."
   supportGrantRevoke(id: ID!, version: Int): SupportGrantPayload! @auth(permission: "support.manage")
+}
+
+extend enum SubjectType {
+  CATALOG_ITEM
+  CREDIT_NOTE
+  MEMBERSHIP
+  INTEGRATION_CONNECTION
+  WORKFLOW
+  WORKFLOW_RUN
+  API_KEY
+}
+
+extend type CatalogItem {
+  custom: JSON
+}
+
+extend input CatalogItemInput {
+  custom: JSON
+}
+
+extend type PriceList {
+  isDefault: Boolean!
+  customer: Customer
+}
+
+extend input PriceListInput {
+  "Either a customer or a location."
+  customerId: ID
+}
+
+extend type DocumentLine {
+  "List that gave the price. Null for free lines and prices entered by a person."
+  priceList: PriceList
+}
+
+extend type CustomField {
+  position: Int!
+  archivedAt: DateTime
+  "Number of records with a value."
+  usedBy: Int!
+}
+
+extend input CustomFieldInput {
+  position: Int
+  archived: Boolean
+}
+
+extend type CatalogCategory {
+  archivedAt: DateTime
+}
+
+extend type Message {
+  "True if the text began as a suggestion of AI, also after a person has edited it."
+  isAiAssisted: Boolean!
+}
+
+extend type Quote {
+  isAiAssisted: Boolean!
+}
+
+extend type Mutation {
+  tagDelete(id: ID!): DeletePayload! @auth(permission: "tenant.manage")
+  "Makes a draft from a lead or a conversation. Exactly one of them is given."
+  quoteDraftSuggest(leadId: ID, conversationId: ID): QuotePayload! @auth(permission: "quote.manage")
+  exampleDataAdd: ExampleDataPayload! @auth(permission: "tenant.manage")
+  "Examples that are used in other records stay. The payload names them."
+  exampleDataRemove: ExampleDataPayload! @auth(permission: "tenant.manage")
+}
+
+type ExampleDataPayload {
+  tenant: Tenant
+  "Examples that stay, because own records use them."
+  kept: [Subject!]!
+  errors: [UserError!]!
+}
+
+extend type OnboardingStep {
+  "Can be skipped."
+  optional: Boolean!
+  skipped: Boolean!
+}
+
+extend type Customer {
+  "Belongs to the example data."
+  isExample: Boolean!
+}
+
+extend type Lead {
+  "Belongs to the example data."
+  isExample: Boolean!
+}
+
+extend type SalesOrder {
+  "Belongs to the example data."
+  isExample: Boolean!
+}
+
+extend type Appointment {
+  "Belongs to the example data."
+  isExample: Boolean!
+}
+
+extend type Invoice {
+  "Belongs to the example data."
+  isExample: Boolean!
 }

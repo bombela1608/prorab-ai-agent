@@ -154,4 +154,5 @@ As a pilot company, I move my work over and get help quickly.
 **Done when**
 1. Three companies run all orders on it for four weeks. Goal for AI: 40% of conversations solved alone, 95% of a checked sample correct.
 2. The report shows for each company: orders, visits, conversations, share solved alone, bookings by AI, cost of AI per conversation, messages not reached, and problems with their time to an answer.
-3. The measured cost of AI leads to a decision about the daily limit and the plans of v1.0.
+3. The measured cost of AI leads to a decision about the daily limit and the [plans of v1.0](../../OPEN_QUESTIONS.md#prices-of-the-plans).
+4. The companies have agreed in writing which conversations can become test conversations. At least 250 are ready for [V1-B8](../v1.0/backend.md#v1-b8-ai-second-step).

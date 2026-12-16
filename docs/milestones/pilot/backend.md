@@ -55,7 +55,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 
 **Decided**
 - Live updates use the mechanism of MVP-I3. They carry ids and status only.
-- A company has one widget in the pilot. The first `widgetSave` creates it, its key, and the lead source "Website chat".
+- A company has one widget in the pilot. The first `widgetSave` creates it, its key, and the lead source "Website chat" of the kind `chat`.
 - An allowed website is an origin with `https`, such as `https://www.example.com`. `http://localhost` is accepted only outside production.
 - The key `WIDGET_TOKEN_KEY` signs the visitor tokens. Changing it ends all visitor sessions.
 - A conversation that started on the website stays one conversation, also when the customer answers by email or SMS. Each message stores its own `channel`.
@@ -255,7 +255,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 *Approval*
 - Nobody approves their own quote. AI can draft one but not send it.
-- A quote above the limit of its author goes to `pending_approval`. Only a person whose own limit covers it can approve. Rejecting needs a comment.
+- A quote above the limit of its author goes to `pending_approval`. Only a person whose own limit covers it can approve. Rejecting needs a comment. `Quote.approval` shows its author who can approve, and later the comment.
 
 *Customer*
 - The link opens the quote without signing in. The first opening is stored as `viewed`.
@@ -359,7 +359,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - The account has the full Stripe dashboard, pays its own Stripe fees, and is charged directly. The form is Stripe's own.
 - There is one address for the messages of all accounts, `/hooks/stripe`. The company comes from the account in the signed message.
 - A message from Stripe is stored first and handled by the worker. Without a valid signature it is refused and not stored.
-- `inbound_event` is kept for 30 days after it was handled.
+- `inbound_event` is kept for 30 days after it was handled. The cleaning of [MVP-B5](../mvp/backend.md#mvp-b5-status-changes) deletes it.
 - Our payment id is the idempotency key of each request to Stripe, and is stored at the payment there. If the answer of Stripe is lost, the same request is sent again.
 - Cards only, with the wallets that Stripe shows on its page. No payment is only authorized: the statuses and events for it stay unused.
 - Payments above the balance stay as credit of the customer.
@@ -406,10 +406,10 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 - Shifts, skills and travel time are taken into account, in the office, in the chat and in the portal.
 - A shift replaces the opening hours for this employee. If an employee has a shift in a week, days of that week without a shift are free days. A week without any shift uses the opening hours. A week starts on Monday.
 - Two shifts of one employee cannot overlap.
-- A service can need skills, each with a number of people. The employees of a visit together must cover them. One person can cover several skills. If they do not, booking returns `GUARD_FAILED` with the reason `skill_missing`.
+- A service can need skills, each with a number of people. The employees of a visit together must cover them. One person can cover several skills. If they do not, booking returns `GUARD_FAILED` with the reason `skill_missing` and the names of the missing skills in `details`.
 - `slots` lists a time only if enough employees with the right skills are free. If one person is not enough, `team` names the group that must come together, and `employees` is empty. If several groups are possible, it is the one with the fewest visits on that day, then by name.
 - Between two visits of one employee on the same day there is time to travel. The way to the first visit and from the last one is not counted.
-- A start that leaves too little time to travel returns `GUARD_FAILED` with `travel_time` and the minutes that are needed.
+- A start that leaves too little time to travel returns `GUARD_FAILED` with `travel_time`. `details` holds the minutes that are needed and the minutes that are free.
 - Adding, moving or cancelling a visit calculates the travel time of its neighbours again, in the same transaction.
 - Visits that exist never move because of a new shift, skill or address. The calendar marks those that no longer fit.
 
@@ -520,7 +520,7 @@ As a developer, I reach customers where they allowed it.
 
 **Status:** Not started · **Needs:** B1, B7, B10
 
-**Read first:** [interfaces](../../architecture.md#interfaces), [finding the company](../../multi-tenancy.md#finding-the-company), [conversation workflow](../../state-machines.md#conversation)
+**Read first:** [interfaces](../../architecture.md#interfaces), [finding the company](../../multi-tenancy.md#finding-the-company), [conversation workflow](../../state-machines.md#conversation); wireframe [stop reminders](../../wireframes/portal-unsubscribe.svg)
 
 **Build**
 - `src/modules/messages`: templates, choice of channel, reminders, quiet hours, consent.
@@ -571,11 +571,11 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 - Automatic replies and returned emails never start a conversation.
 
 **Decided**
-- One Twilio subaccount and one number per company.
+- One Twilio subaccount and one number per company. Twilio signs its messages with the token of the subaccount. The application reads this token from Twilio with the keys of our main account, and keeps it in memory for at most an hour. It is in no table, because the `SecretStore` follows in v1.0.
 - Quiet hours are 21:00 to 08:00 in the customer's time zone. It is the zone of the location that serves the customer.
 - If the language of a customer is not known, messages are in the language of the company. The language of a chat or portal is saved at the customer.
 - The email address of a company is `<name>@{slug}.<platform>`, at the start `hello`. All emails to customers come from it, with the display name of the company. The company can forward its own mailbox to it.
-- We register the company with the carriers by hand during the pilot. Until the approval the channel is `pending`, and messages go by email. The state is read from Twilio once a day.
+- We register the company with the carriers by hand during the pilot. Until the approval the channel is `pending`, and messages go by email. The state is read from Twilio once a day. `ChannelAccount.missing` names what the carriers still ask for. The adapter turns the errors of Twilio into these words, and the worker keeps them in `channel_account.settings`.
 - Locally, Mailpit passes received emails to `/hooks/email`. The fake for SMS shows messages in Mailpit.
 - An SMS has at most 320 characters and names the company. Texts are in English and Spanish.
 
@@ -671,12 +671,12 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 - Several events of one record and topic within 5 minutes give one email.
 - A task has a title, and can have a person, a due time and a record. A task without a person is seen by everyone who may read its record.
 - Tasks that the system makes carry the title in the language of the company. Each is made once for its cause.
-- A finished task can be opened again by the same person with `taskSave`.
+- A finished task can be opened again by the same person with `taskSave` and `done: false`.
 - Removing a member with `reassignToId` also gives their open tasks to that member.
 - `search` finds customers, leads, orders, quotes, invoices, and conversations by name, phone, email and number. It returns at most 5 of each kind, and only what is in the range of the person.
 
 **Decided**
-- Notifications are deleted after 90 days.
+- Notifications are deleted after 90 days, in the cleaning of [MVP-B5](../mvp/backend.md#mvp-b5-status-changes).
 - SMS and push for staff are not offered. These values return `VALIDATION`.
 - Search starts with 2 characters and uses the trigram index of PostgreSQL. A number with prefix, such as `INV-104`, is found exactly and comes first.
 

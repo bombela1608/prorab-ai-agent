@@ -2,6 +2,8 @@
 
 Permissions of the staff schema and REST API, with the system roles that have them by default. "Own" means only records the person is assigned to. Analytics and reports show each role only its own area, as in [multi-tenancy](../multi-tenancy.md#access-inside-a-company).
 
+API keys can also have `events.read`, which no role has. It opens `GET /v1/events`. The permissions that a key can never have are in [V1-B4](../milestones/v1.0/backend.md#v1-b4-public-api).
+
 The portal, account and operator schemas do not use these roles. Their access values are `public` (no sign-in), `customer`, `account` (any signed-in staff login), `operator`, and `operator.*` for restricted operator actions.
 
 | Permission | Default roles | GraphQL operations |
@@ -13,7 +15,7 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `analytics.read` | Owner, Admin, Operations, Finance, HR | `metricDefinitions`, `metrics`, `reports`, `metricAsk`, `reportGenerate`, `explainChange`, `forecast`, `scenarios` |
 | `anomaly.manage` | Owner, Admin, Operations, Finance | `anomalyAcknowledge`, `anomalyAct`, `anomalyDismiss` |
 | `anomaly.read` | Owner, Admin, Operations, Finance | `anomalies` |
-| `api.manage` | Owner, Admin | `apiKeys`, `webhookEndpoints`, `webhookDeliveries`, `apiKeyCreate`, `apiKeyRevoke`, `webhookEndpointSave`, `webhookEndpointDelete`, `webhookReplay` |
+| `api.manage` | Owner, Admin | `apiKeys`, `webhookEndpoints`, `webhookDeliveries`, `apiKeyCreate`, `apiKeyRevoke`, `webhookEndpointSave`, `webhookEndpointDelete`, `webhookSecretRenew`, `webhookReplay` |
 | `approval.decide` | Owner, Admin, Operations, Finance | `approvalDecide` |
 | `approval.read` | Owner, Admin, Operations, Finance | `approvals` |
 | `assistant.use` | Owner, Admin, Operations, Finance, HR | `assistantAsk` |
@@ -42,8 +44,8 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `hiring.manage` | Owner, Admin, HR | `vacancySave`, `vacancyClose`, `candidateMove`, `candidateHire` |
 | `hiring.read` | Owner, Admin, HR | `vacancies`, `candidate` |
 | `history.read` | Owner, Admin, Operations, Finance, HR, Specialist (own) | `history` |
-| `integration.manage` | Owner, Admin | `stripeConnect`, `integrationConnect`, `integrationDisconnect`, `integrationSettingsSave`, `syncRetry`, `syncPreview`, `fieldMappingsSave`, `syncStart` |
-| `integration.read` | Owner, Admin | `integrationConnections`, `integrationProviders`, `syncLog`, `fieldMappings`, `reconciliationReports` |
+| `integration.manage` | Owner, Admin | `stripeConnect`, `integrationConnect`, `integrationDisconnect`, `integrationSettingsSave`, `syncRetry`, `syncResolve`, `workflowSecretSave`, `syncPreview`, `fieldMappingsSave`, `syncStart` |
+| `integration.read` | Owner, Admin | `integrationConnections`, `integrationProviders`, `integrationOptions`, `syncCounts`, `workflowSecrets`, `syncItems`, `syncLog`, `fieldMappings`, `reconciliationReports` |
 | `invoice.issue` | Owner, Admin, Finance | `invoiceIssue`, `invoiceSend` |
 | `invoice.manage` | Owner, Admin, Finance | `invoiceSave`, `invoiceDiscard`, `invoiceRemind`, `paymentAllocate` |
 | `invoice.read` | Owner, Admin, Operations, Finance, Specialist (own) | `invoices`, `invoice` |
@@ -75,10 +77,10 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `purchase.manage` | Owner, Admin, Operations | `supplierSave`, `purchaseOrderSave`, `purchaseOrderSubmit`, `purchaseOrderConfirm`, `purchaseOrderCloseShort`, `purchaseOrderCancel` |
 | `purchase.read` | Owner, Admin, Operations, Finance | `suppliers`, `purchaseOrders`, `purchaseOrder` |
 | `quote.approve` | Owner, Admin, Operations | `quoteApprove`, `quoteReject` |
-| `quote.manage` | Owner, Admin, Operations, Specialist (own) | `quoteSave`, `quoteSubmit`, `quoteRevise`, `quoteWithdraw`, `quoteAccept` |
+| `quote.manage` | Owner, Admin, Operations, Specialist (own) | `quoteSave`, `quoteSubmit`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `quoteDraftSuggest` |
 | `quote.read` | Owner, Admin, Operations, Finance, Specialist (own) | `quotes`, `quote` |
 | `report.export` | Owner, Admin, Operations, Finance, HR | `reportExportCsv` |
-| `report.read` | Owner, Admin, Operations, Finance, HR | `ownerDashboard`, `basicReport` |
+| `report.read` | Owner, Admin, Operations, Finance, HR | `ownerDashboard`, `basicReport`, `reportRecords` |
 | `route.manage` | Owner, Admin, Operations | `routeOptimize`, `routeReorder` |
 | `route.read` | Owner, Admin, Operations | `routes`, `positionsChanged` |
 | `schedule.manage` | Owner, Admin, Operations | `appointmentHold`, `appointmentConfirm`, `appointmentReschedule`, `appointmentReassign`, `appointmentCancel`, `reservationHold` |
@@ -97,9 +99,9 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `task.read` | Owner, Admin, Operations, Finance, HR, Specialist (own) | `tasks` |
 | `tenant.close` | Owner | `tenantClose`, `tenantCloseCancel` |
 | `tenant.export` | Owner, Admin | `dataExports`, `tenantExport` |
-| `tenant.manage` | Owner, Admin | `tenantSettingSet`, `leadSourceSave`, `pipelineSave`, `customFieldSave`, `brandingSave`, `resourceSave`, `departmentSave`, `demoDataRemove`, `industryTemplateApply`, `modulesSet`, `customDomains`, `emailDomains`, `customDomainAdd`, `customDomainCheck`, `customDomainRemove`, `emailDomainAdd` |
+| `tenant.manage` | Owner, Admin | `tenantSettingSet`, `leadSourceSave`, `pipelineSave`, `customFieldSave`, `brandingSave`, `resourceSave`, `departmentSave`, `tagDelete`, `exampleDataAdd`, `exampleDataRemove`, `industryTemplateApply`, `modulesSet`, `customDomains`, `emailDomains`, `customDomainAdd`, `customDomainCheck`, `customDomainRemove`, `emailDomainAdd` |
 | `tenant.read` | All | `tenant`, `settings`, `onboarding`, `customFields`, `branding`, `industryTemplates` |
 | `work.perform` | Owner, Admin, Operations, Specialist (own) | `appointmentDepart`, `appointmentArrive`, `appointmentStart`, `appointmentFinish`, `appointmentReturnNeeded`, `appointmentCustomerAbsent`, `workSync`, `positionsReport`, `checklistSubmit`, `deliveryDepart`, `deliveryArrive`, `deliveryStart`, `deliveryFinish`, `deliveryReturn`, `deliveryCustomerAbsent` |
-| `workflow.manage` | Owner, Admin, Operations | `workflowRunCancel`, `workflowRunRetry`, `workflowSave`, `workflowFromTemplate`, `workflowTest`, `workflowPublish`, `workflowEnable` |
-| `workflow.read` | Owner, Admin, Operations | `workflowRuns`, `workflowRun`, `workflows`, `workflow`, `workflowTemplates` |
+| `workflow.manage` | Owner, Admin, Operations | `workflowRunCancel`, `workflowRunRetry`, `workflowSave`, `workflowFromTemplate`, `workflowTest`, `workflowPublish`, `workflowEnable`, `workflowHookRenew` |
+| `workflow.read` | Owner, Admin, Operations | `workflowRuns`, `workflowRun`, `workflows`, `workflow`, `workflowTemplates`, `workflowCatalog` |
 | `workflow.run` | Owner, Admin, Operations | `workflowTrigger` |

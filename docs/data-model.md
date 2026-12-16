@@ -107,7 +107,7 @@ erDiagram
 | [`plan_entitlement`](data-model/01-tenants-and-billing.md#plan_entitlement) | G | What a plan allows |
 | [`subscription`](data-model/01-tenants-and-billing.md#subscription) | T | The tenant's commercial agreement |
 | [`entitlement_override`](data-model/01-tenants-and-billing.md#entitlement_override) | T | Contract exceptions and paid add-ons |
-| [`usage_counter`](data-model/01-tenants-and-billing.md#usage_counter) | T | Metered use per billing period |
+| [`usage_counter`](data-model/01-tenants-and-billing.md#usage_counter) | T | Metered use per month |
 
 A tenant has at most one subscription that is not cancelled or expired, enforced by a partial unique index. Limits are always read through entitlements, never by comparing plan names in code.
 
@@ -329,6 +329,7 @@ erDiagram
 | [`integration_provider`](data-model/12-automation-and-integrations.md#integration_provider) | G | Catalog of connectors |
 | [`integration_connection`](data-model/12-automation-and-integrations.md#integration_connection) | T | A tenant's link to a provider |
 | [`external_ref`](data-model/12-automation-and-integrations.md#external_ref) | T | Our record's identity in another system |
+| [`sync_item`](data-model/12-automation-and-integrations.md#sync_item) | T | Record that has to be sent to another system |
 | [`sync_log`](data-model/12-automation-and-integrations.md#sync_log) | T | One synced or failed record |
 | [`field_mapping`](data-model/12-automation-and-integrations.md#field_mapping) | T | Which field matches which, and who owns it |
 | [`reconciliation_report`](data-model/12-automation-and-integrations.md#reconciliation_report) | T | Daily comparison with an external system |
@@ -380,6 +381,7 @@ KPIs are computed from operational data outside the request path. `data_version`
 | [`outbox_event`](data-model/15-shared-infrastructure.md#outbox_event) | T | Domain events waiting to be published |
 | [`timer`](data-model/15-shared-infrastructure.md#timer) | T | Event to be sent at a set time |
 | [`idempotency_record`](data-model/15-shared-infrastructure.md#idempotency_record) | T | Stored answer for a repeated request |
+| [`example_record`](data-model/15-shared-infrastructure.md#example_record) | T | Record that belongs to the example data |
 | [`rate_limit`](data-model/15-shared-infrastructure.md#rate_limit) | G | Attempts per key and time window |
 | [`import_job`](data-model/15-shared-infrastructure.md#import_job) | T | Import of records from a file |
 | [`data_export`](data-model/15-shared-infrastructure.md#data_export) | T | Export of a tenant or one customer |

@@ -2,7 +2,7 @@
 
 Wireframes are generated: edit `src/screens.py`, then run `.venv/bin/python wireframes.py` in this folder. Add a new one to `wireframes/README.md`.
 
-Do not run `./build.sh`. The GraphQL schema, the milestones, the screens and the texts of the workflows were edited by hand after the last full run, and it would overwrite or remove these changes. Until the generators are repaired, the published files are right and the files in `src/` can be older. Edit the published file. The rest of this page describes the full run.
+Do not run `./build.sh`. The GraphQL schema, the milestones, the screens and the texts of the workflows were edited by hand after the last full run, and it would overwrite or remove these changes. Until the generators are repaired, the published files are right and the files in `src/` can be older. Edit the published file. `check-docs.mjs`, `check-example.mjs` and `check-sql.sh` work alone. The rest of this page describes the full run.
 
 Edit the files in `src/`, then run `./build.sh`. Add `--sql` to also run the schema on PostgreSQL in Docker.
 

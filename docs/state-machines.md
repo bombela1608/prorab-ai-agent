@@ -29,7 +29,8 @@ Each workflow is a deterministic finite automaton extended with guards and effec
 4. Timers are events too. A timer is checked against the current state when it fires, so a late one is rejected rather than applied.
 5. Machines communicate only through events. No machine writes another machine's status. If the other record must change together with the first, its event is sent through `transition` in the same transaction. If it is refused there, nothing is saved.
 6. AI issues the same events as people, under its own permissions. Where a guard requires approval, AI cannot approve its own request.
-7. Every transition needs the tenant to be `active`. From v1.0 there are exceptions: the tenant, subscription and membership workflows, facts reported by providers such as a settled refund, and cancellations caused by losing access.
+7. Every transition needs the tenant to be `active`. From v1.0 there are exceptions: the tenant, subscription and membership workflows, facts reported by providers such as a captured payment or a settled refund, and cancellations caused by losing access.
+8. Creating a record that has a status writes a `state_transition` with an empty `from_state` and the event `created`, and publishes `<table>.created`. This event is in no table below, because it is the same for every workflow.
 
 Durations such as "72 hours" are proposed defaults. They are constants in the code until a company needs its own value.
 
@@ -39,7 +40,7 @@ The tables below describe the finished workflows. Each phase of the [roadmap](ro
 
 | Workflow | Column | Starts in | Part used first |
 |---|---|---|---|
-| [Tenant](#tenant) | `tenant.status` | MVP | Only `provisioning` to `active`. The rest in v1.0 |
+| [Tenant](#tenant) | `tenant.status` | MVP | Only `provisioning` to `active`. The rest in v1.0, without `setup_abandoned`, because a company is created in one transaction until it can have its own database |
 | [Subscription](#subscription) | `subscription.status` | v1.0 | Full |
 | [Membership](#membership) | `membership.status` | MVP | Full |
 | [Conversation](#conversation) | `conversation.status` | Pilot | Without `queue_sla_breached` and `assignee_unavailable`, which follow in v1.0 |
@@ -93,6 +94,35 @@ From the pilot on, this table takes the place of the [MVP transitions](#mvp-tran
 | Stripe form not finished | Connection created | `integration_connection.authorization_failed` after 30 days |
 
 Reminders and payment pages that close are jobs of their story. They change no status by themselves.
+
+### v1.0 transitions
+
+From v1.0 on, this table takes the place of the [pilot transitions](#pilot-transitions) for the workflows that it lists. The other workflows keep their row there, or in the MVP. It is read and checked in the same way.
+
+| Workflow | Statuses | Events | Except |
+|---|---|---|---|
+| Tenant | `provisioning`, `active`, `read_only`, `suspended`, `closing`, `purging`, `deleted` | `provisioned`, `access_lost`, `access_regained`, `platform_suspended`, `reinstated`, `closure_requested`, `retention_elapsed`, `closure_cancelled`, `window_elapsed`, `purge_completed` | — |
+| Subscription | `trialing`, `active`, `past_due`, `cancelling`, `expired`, `cancelled` | `plan_purchased`, `trial_ended`, `cancel_requested`, `renewal_paid`, `plan_changed`, `renewal_failed`, `payment_recovered`, `grace_elapsed`, `cancel_reverted`, `period_ended` | — |
+| Conversation | `received`, `ai_active`, `human_queued`, `waiting_customer`, `resolved`, `human_active`, `closed` | `routed`, `ai_replied`, `handoff_required`, `goal_completed`, `customer_message`, `staff_accepted`, `staff_replied`, `returned_to_ai`, `staff_resolved`, `idle_elapsed`, `reopen_window_elapsed`, `marked_spam`, `queue_sla_breached`, `assignee_unavailable` | — |
+| Lead | `new`, `contacted`, `qualified`, `quoted`, `won`, `lost`, `disqualified` | `contact_made`, `qualified`, `quote_sent`, `quote_closed`, `quote_accepted`, `order_created`, `lead_lost`, `disqualified`, `reopened`, `sla_breached` | — |
+| Workflow run | `queued`, `running`, `waiting`, `awaiting_approval`, `succeeded`, `failed`, `cancelled` | `picked_up`, `step_succeeded`, `step_failed`, `wait_started`, `resumed`, `approval_requested`, `approved`, `rejected`, `approval_expired`, `retried`, `cancelled` | — |
+| Knowledge document version | `uploaded`, `processing`, `in_review`, `published`, `archived`, `failed` | `scan_passed`, `scan_failed`, `indexed`, `indexing_failed`, `retried`, `approved`, `rejected`, `replaced`, `withdrawn` | — |
+| Integration connection | `authorizing`, `connected`, `degraded`, `needs_reauth`, `disconnected` | `authorized`, `authorization_failed`, `sync_succeeded`, `sync_failed`, `credentials_rejected`, `disconnected` | — |
+
+| Timer of v1.0 | Started by | Sends |
+|---|---|---|
+| Trial | Subscription created | `subscription.trial_ended` after 14 days |
+| Unpaid plan | Renewal failed | `subscription.grace_elapsed` after 14 days |
+| End of the paid period | Plan cancelled | `subscription.period_ended` at the end of the period |
+| End of a contract | Contract activated | `subscription.renewal_failed` at the end of its last day |
+| Read-only company | Access lost | `tenant.retention_elapsed` after 90 days |
+| Closing company | Closing started | `tenant.window_elapsed` after 30 days |
+| First answer to a lead | Lead created in a stage with a limit | `lead.sla_breached` after the limit, in opening hours |
+| Waiting conversation | Conversation waits for a person | `conversation.queue_sla_breached` after 15 minutes, in opening hours |
+| Silent assignee | Message of the customer | `conversation.assignee_unavailable` after 30 minutes without an answer, in opening hours |
+| Wait in a workflow | `wait_started`, `step_failed` | `workflow_run.resumed` at `resume_at` |
+| Approval in a workflow | `approval_requested` | `workflow_run.approval_expired` after 7 days |
+| Connection not finished | Connection created | `integration_connection.authorization_failed` after 1 hour, for Stripe after 30 days |
 
 ## How the machines work together
 
@@ -173,7 +203,9 @@ Initial state: `provisioning`. Accepting states: `deleted`.
 
 ## Subscription
 
-Column: `subscription.status`. Commercial state, separate from tenant status. `trialing`, `active`, `past_due` and `cancelling` grant access. A company that returns after `expired` or `cancelled` gets a new subscription row.
+Column: `subscription.status`. Commercial state, separate from tenant status. `trialing`, `active`, `past_due` and `cancelling` grant access. A company that returns after `expired` or `cancelled` gets a new subscription row. It is created with `trial_ends_at` in the past, and `plan_purchased` follows in the same transaction, so there is no second trial.
+
+`access_lost` is sent to the tenant only if the tenant is `active`, and `access_regained` only if it is `read_only`. So a subscription can always end, also when the tenant is already `suspended` or `closing`. `closure_requested` sends `cancel_requested` to a subscription that is `active` or `past_due`. `closure_cancelled` sends `cancel_reverted` if it is still `cancelling`.
 
 ```mermaid
 stateDiagram-v2
@@ -200,11 +232,11 @@ Initial state: `trialing`. Accepting states: `expired`, `cancelled`.
 | `trialing` | `plan_purchased` | Payment method accepted or contract signed | `active` | Apply plan entitlements |
 | `trialing` | `trial_ended` | No plan purchased | `expired` | Emit `access_lost` to the tenant |
 | `trialing` | `cancel_requested` | — | `cancelled` | Emit `access_lost` to the tenant |
-| `active` | `renewal_paid` | — | `active` | Advance the period; reset usage counters |
+| `active` | `renewal_paid` | — | `active` | Advance the period |
 | `active` | `plan_changed` | Current usage fits the new limits | `active` | Prorate; replace entitlements |
-| `active` | `renewal_failed` | — | `past_due` | Retry payment; notify owner |
+| `active` | `renewal_failed` | Payment failed, or a contract ended | `past_due` | Retry payment; notify owner |
 | `active` | `cancel_requested` | — | `cancelling` | Access continues to the end of the period |
-| `past_due` | `payment_recovered` | — | `active` | Advance the period |
+| `past_due` | `payment_recovered` | Renewal paid, or a plan bought after a contract | `active` | Advance the period |
 | `past_due` | `grace_elapsed` | 14 days unpaid | `expired` | Emit `access_lost` to the tenant |
 | `past_due` | `cancel_requested` | — | `cancelled` | Emit `access_lost` to the tenant |
 | `cancelling` | `cancel_reverted` | — | `active` | — |

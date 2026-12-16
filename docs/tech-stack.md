@@ -44,7 +44,12 @@ Each phase adds only what its stories need. Versions are fixed in the repository
 | Workflow editor | React Flow; conditions in CEL |
 | Integrations | QuickBooks Online, Slack |
 | Second factor | Authenticator apps, SimpleWebAuthn |
+| Google sign-in | OpenID Connect, without a sign-in library |
+| Encryption of these secrets | AWS KMS |
 | Secrets of integrations | AWS Secrets Manager |
+| Signing of outgoing webhooks | Standard Webhooks |
+| Malware scan | Amazon GuardDuty Malware Protection for S3 |
+| Load test | k6 |
 
 ## Hosting
 
@@ -53,7 +58,7 @@ Each phase adds only what its stories need. Versions are fixed in the repository
 | MVP, until MVP-I5 | Only the developer's machine, with Docker Compose |
 | MVP, from MVP-I5 | AWS: one container for the application, one for the worker (ECS Fargate), one small PostgreSQL (RDS) with daily backups, S3, SES |
 | Pilot | The same, plus staging with invented data and error monitoring |
-| v1.0 | Second copy of the application, standby database in another zone, CloudFront and WAF in front, malware scan, alarms |
+| v1.0 | Second copy of application, worker and embeddings, standby database in another zone, CloudFront and WAF in front, malware scan, alarms |
 
 The [local stack](architecture.md#local-stack) replaces all AWS services on the developer's machine. The setup is written as code with AWS CDK from MVP-I5 on.
 

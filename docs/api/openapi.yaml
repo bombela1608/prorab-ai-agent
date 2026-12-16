@@ -458,6 +458,7 @@ paths:
     post:
       operationId: workflowHook
       summary: Start a workflow from another system
+      description: The key in the address is the proof. No signature is needed.
       tags:
         - Provider webhooks
       parameters:
@@ -481,8 +482,7 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         4XX:
           $ref: '#/components/responses/Problem'
-      security:
-        - providerSignature: []
+      security: []
   /hooks/billing:
     post:
       operationId: billingHook
@@ -721,10 +721,57 @@ paths:
           $ref: '#/components/responses/Problem'
       security:
         - widgetSession: []
+  /widget/verification:
+    post:
+      operationId: startWidgetVerification
+      summary: Send a code to a known phone or email, from v1.0 on
+      description: The answer is the same for a known and an unknown contact.
+      tags:
+        - Chat widget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WidgetVerification'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
+  /widget/verification/confirm:
+    post:
+      operationId: confirmWidgetVerification
+      summary: Confirm the code, so the chat may show own visits
+      tags:
+        - Chat widget
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WidgetVerificationCode'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WidgetVerified'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security:
+        - widgetSession: []
   /widget/proposals/{id}/confirm:
     post:
       operationId: confirmWidgetProposal
-      summary: Book the time shown on the card
+      summary: Do what the card shows. It books, and from v1.0 on also moves or cancels
       tags:
         - Chat widget
       parameters:
@@ -1687,7 +1734,7 @@ paths:
       summary: Events of the last 30 days, for catching up after an outage
       tags:
         - Events
-      x-permission: api.manage
+      x-permission: events.read
       parameters:
         - $ref: '#/components/parameters/Cursor'
         - $ref: '#/components/parameters/Limit'
@@ -2032,6 +2079,12 @@ components:
           type: string
         code:
           type: string
+        reason:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+          description: Values for the text of the reason, such as the minutes of travel_time.
         errors:
           type: array
           items:
@@ -2645,10 +2698,35 @@ components:
           type: string
         email:
           type: string
+    WidgetVerification:
+      type: object
+      required:
+        - contact
+      properties:
+        contact:
+          type: string
+          description: Phone or email.
+    WidgetVerificationCode:
+      type: object
+      required:
+        - code
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    WidgetVerified:
+      type: object
+      required:
+        - verified_until
+      properties:
+        verified_until:
+          type: string
+          format: date-time
     WidgetProposal:
       type: object
       required:
         - id
+        - action
         - state
         - services
         - starts_at
@@ -2658,6 +2736,31 @@ components:
         id:
           type: string
           format: uuid
+        action:
+          type: string
+          description: Before v1.0 always book.
+          enum:
+            - book
+            - move
+            - cancel
+        previous_starts_at:
+          type: string
+          format: date-time
+          description: Time of the visit before a move.
+        cancellation:
+          type: object
+          description: Set for cancel.
+          required:
+            - rule
+          properties:
+            rule:
+              type: string
+              enum:
+                - free
+                - fee
+                - ask
+            fee:
+              $ref: '#/components/schemas/Money'
         state:
           type: string
           enum:

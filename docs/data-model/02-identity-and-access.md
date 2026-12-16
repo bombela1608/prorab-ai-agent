@@ -129,7 +129,7 @@ Signed-in device of a staff member or customer. Global.
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
 | `token_hash` | text | no | — | — |
-| `subject_type` | text | no | — | One of `app_user`, `customer_account` |
+| `subject_type` | text | no | — | One of `app_user`, `customer_account`, `operator`. An operator is an `app_user` signed in to the console |
 | `subject_id` | uuid | no | — | — |
 | `tenant_id` | uuid | yes | — | → [`tenant`](01-tenants-and-billing.md#tenant). Null for staff |
 | `device_name` | text | yes | — | — |
@@ -140,10 +140,11 @@ Signed-in device of a staff member or customer. Global.
 
 Rules: unique across the platform (`token_hash`); index (`subject_type`, `subject_id`).
 
-**Added when needed.**
+**Added in V1-B5.** A session of support names its grant from V1-B7 on.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
+| `support_grant_id` | uuid | yes | — | → [`support_access_grant`](02-identity-and-access.md#support_access_grant). No foreign key, because the session is global |
 | `mfa_at` | timestamptz | yes | — | Second factor passed |
 | `confirmed_at` | timestamptz | yes | — | Last time the person confirmed their identity again |
 
@@ -290,6 +291,7 @@ Time-limited access for platform support. Tenant-owned.
 | `approved_by_operator` | text | yes | — | Second operator, emergency only |
 | `reason` | text | no | — | — |
 | `level` | text | no | `'view'` | One of `view`, `edit` |
+| `approved_at` | timestamptz | yes | — | — |
 | `expires_at` | timestamptz | yes | — | — |
 | `revoked_at` | timestamptz | yes | — | — |
 

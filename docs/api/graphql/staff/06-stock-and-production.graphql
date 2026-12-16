@@ -665,7 +665,6 @@ extend type Query {
 }
 
 extend type Mutation {
-  demoDataRemove: TenantPayload! @auth(permission: "tenant.manage")
   industryTemplateApply(key: String!): TenantPayload! @auth(permission: "tenant.manage")
   modulesSet(enabled: [String!]!): TenantPayload! @auth(permission: "tenant.manage")
   quickSale(input: QuickSaleInput!): SalesOrderPayload! @auth(permission: "order.manage")

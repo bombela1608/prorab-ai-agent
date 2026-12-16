@@ -10,7 +10,7 @@ Phases and the reasons for them are in the [roadmap](../roadmap.md). Questions w
 |---|---|---|
 | **MVP** | Specified in detail. Not started | [frontend](mvp/frontend.md), [backend](mvp/backend.md), [integration](mvp/integration.md) |
 | **Pilot** | Specified in detail. Starts after MVP-I5 | [frontend](pilot/frontend.md), [backend](pilot/backend.md), [integration](pilot/integration.md) |
-| **v1.0** | Behaviour specified. Details are added before the phase starts | [frontend](v1.0/frontend.md), [backend](v1.0/backend.md), [integration](v1.0/integration.md) |
+| **v1.0** | Specified in detail. Starts after PILOT-I5. What the pilot teaches can change it | [frontend](v1.0/frontend.md), [backend](v1.0/backend.md), [integration](v1.0/integration.md) |
 
 The repository contains an early prototype in `src/` and `prisma/`. It is not the base of the product. MVP-B1 removes it.
 
@@ -42,6 +42,18 @@ It is read in the same way. The items [needed from the owner](pilot/integration.
 | 4 | [B7 Customer access](pilot/backend.md#pilot-b7-customer-access), then [B8 SMS and email](pilot/backend.md#pilot-b8-sms-and-email) | [F6 Portal](pilot/frontend.md#pilot-f6-customer-portal) | [I2 Quote to payment](pilot/integration.md#pilot-i2-from-quote-to-card-payment) | Not started |
 | 5 | | | [I3 Customer side](pilot/integration.md#pilot-i3-customer-side), then [I5 First companies](pilot/integration.md#pilot-i5-first-companies) | Not started |
 
+## Order of v1.0
+
+It is read in the same way. The items [needed from the owner](v1.0/integration.md) with a long wait are asked for in step 1.
+
+| Step | Backend | Frontend | Integration | Status |
+|---|---|---|---|---|
+| 1 | [B1 Plans](v1.0/backend.md#v1-b1-plans-trial-limits), [B5 Second factor](v1.0/backend.md#v1-b5-second-factor-and-access-log), [B9 Own lists](v1.0/backend.md#v1-b9-own-lists-and-fields), [B10 Reports](v1.0/backend.md#v1-b10-reports) | [F1 Plans](v1.0/frontend.md#v1-f1-plans-and-billing), [F4 Reports](v1.0/frontend.md#v1-f4-reports), [F5 Security](v1.0/frontend.md#v1-f5-security-and-own-data), [F7 AI](v1.0/frontend.md#v1-f7-ai-for-customers-and-staff), [F8 Own lists](v1.0/frontend.md#v1-f8-own-lists-and-fields) | | Not started |
+| 2 | [B2 Automation](v1.0/backend.md#v1-b2-automation), [B6 Export, deletion](v1.0/backend.md#v1-b6-export-and-deletion), [B7 Operating](v1.0/backend.md#v1-b7-operating-the-service), [B8 AI](v1.0/backend.md#v1-b8-ai-second-step) | [F2 Automation](v1.0/frontend.md#v1-f2-automation), [F6 Help](v1.0/frontend.md#v1-f6-help-without-us), [F10 Support, console](v1.0/frontend.md#v1-f10-support-access-and-console) | | Not started |
+| 3 | [B3 QuickBooks, Slack](v1.0/backend.md#v1-b3-quickbooks-and-slack), [B4 Public API](v1.0/backend.md#v1-b4-public-api) | [F3 Integrations](v1.0/frontend.md#v1-f3-integrations), [F9 Keys, webhooks](v1.0/frontend.md#v1-f9-keys-and-webhooks) | [I1 Buying](v1.0/integration.md#v1-i1-from-visitor-to-paying-company) | Not started |
+| 4 | | | [I2 Automation](v1.0/integration.md#v1-i2-automation-and-integrations-from-end-to-end), then [I3 Leaving](v1.0/integration.md#v1-i3-leaving) | Not started |
+| 5 | | | [I4 Ready](v1.0/integration.md#v1-i4-ready-for-strangers), then [I5 Launch](v1.0/integration.md#v1-i5-launch) | Not started |
+
 ## A story
 
 | Part | Meaning |
@@ -61,6 +73,7 @@ It is read in the same way. The items [needed from the owner](pilot/integration.
 - The product is in English and uses US dollars as the suggested currency. All texts are in message files. In the pilot, everything that customers see is also in Spanish.
 - Phone numbers without a country code are read as numbers of the company's country.
 - Nobody is limited or billed before v1.0.
+- Assumptions that wait for an answer are in [open questions](../OPEN_QUESTIONS.md). Build what the assumption says.
 
 **Structure**
 - One Next.js application and one worker in one repository, as in [code structure](../tech-stack.md#code-structure). There are no separate services.
@@ -68,7 +81,7 @@ It is read in the same way. The items [needed from the owner](pilot/integration.
 - Every outside part, such as files, email, events, AI and payments, is behind an [interface](../architecture.md#interfaces). Modules do not import SDKs of outside services.
 - The API is the one in [docs/api](../api/README.md). If a story needs something that is missing there, change the schema file in the same pull request.
 - `01-mvp.graphql` already contains some operations that wait for the pilot: `notifications`, `notificationRead`, `orderHold`, `orderRelease`, `orderRework`, `paymentCancel`.
-- In the same way, `02-pilot.graphql` contains operations and fields that wait for later phases and answer `NOT_IMPLEMENTED`: `knowledgeApprove`, `knowledgeReject`, `replySuggestions`, `assistantAsk`, `evaluationRuns`, `aiFeedback`, `leadSourceSave`, `pipelineSave`, `tags`, `tagSave`, `customFields`, `customFieldSave`, `catalogCategories`, `catalogCategorySave`, `Customer.tags`, `tagIds`, `CatalogItem.category`, `CatalogItem.components` and their inputs (v1.0), `approvalDecide`, `Appointment.timeEntries` (later).
+- In the same way, `02-pilot.graphql` contains operations and fields that wait for later phases and answer `NOT_IMPLEMENTED`: `approvalDecide`, `knowledgeApprove`, `knowledgeReject`, `replySuggestions`, `assistantAsk`, `evaluationRuns`, `aiFeedback`, `leadSourceSave`, `pipelineSave`, `tags`, `tagSave`, `customFields`, `customFieldSave`, `catalogCategories`, `catalogCategorySave`, `Customer.tags`, `tagIds`, `CatalogItem.category`, `CatalogItem.components` and their inputs (v1.0), `Appointment.timeEntries` (later).
 
 **Database**
 - A story creates only the tables that it lists. Names, types and rules come from the [data model](../data-model.md).
@@ -126,6 +139,35 @@ It is read in the same way. The items [needed from the owner](pilot/integration.
 | Stored messages of providers | 30 days |
 | Notifications | 90 days |
 
+| Value of v1.0 | Setting |
+|---|---|
+| Trial | 14 days |
+| Failed payment of a plan | 14 days to repair it |
+| Read-only | 90 days, then the company closes |
+| Closing | 30 days to undo it |
+| Notice of a limit | At 80% and 100% |
+| Confirmation of identity | Counts for 10 minutes |
+| Recovery codes | 10, each works once |
+| Codes of the authenticator app | 5 wrong ones end the attempt, 10 in an hour lock it for an hour |
+| Session of an operator | 8 hours |
+| Support access | Up to 7 days; in an emergency 2 hours |
+| Workflow | 100 steps, 5 that start each other, 90 days for a run |
+| Workflows of a company | 50, with 2,000 runs a day |
+| Messages of workflows | 3 a day per customer |
+| Call to another system | 10 seconds, 1 MB |
+| Calls with a key | 10 a second per key, 20 per company |
+| Keys and webhook addresses | 20 and 10 per company |
+| Webhook | 6 attempts, switched off after 3 days without success |
+| Events for catching up | 30 days |
+| Code in the chat | 15 minutes, 5 attempts, 3 an hour |
+| Known customer in the chat | 30 minutes without use |
+| Waiting conversation | Reported after 15 minutes of opening hours |
+| Silent assignee | 30 minutes of opening hours |
+| Own lists | 20 fields per kind, 12 stages, 100 tags, 10 price lists, 50 categories |
+| Report | Up to 24 months, 5 seconds |
+| Export | Deleted after 7 days |
+| Backups | 30 days |
+
 Files for documents can also be DOCX, TXT and MD, and for the import CSV.
 
 ## Commands
@@ -149,6 +191,17 @@ Added in the pilot:
 | `npm run release -- staging` or `production` | Releases one version | PILOT-I4 |
 | `npm run pilot:report -- <slug>` | Numbers of one company | PILOT-I5 |
 | `npm run pilot:sample -- <slug>` | 50 random answers of AI for the check by hand | PILOT-I5 |
+
+Added in v1.0:
+
+| Command | Does | Story |
+|---|---|---|
+| `npm run login:factors-reset -- <email>` | Removes the second factors of a login, in two runs 24 hours apart | V1-B5 |
+| `npm run sign-up -- open` or `closed` | Opens or closes the sign-up | V1-B7 |
+| `npm run load` | Runs the load test on staging | V1-I4 |
+| `npm run launch:report` | Sign-ups, plans and problems of a period | V1-I5 |
+
+From V1-B8 on, `npm run ai:check` runs 300 conversations and stores its result.
 
 **Example data:** two companies, `alpha` and `beta`, each with one person for each role. Emails are `<role>@<company>.test`, such as `owner@alpha.test`. `specialist@alpha.test` also belongs to `beta`, as operations. The password is the same for all and is in the seed script.
 
@@ -184,6 +237,17 @@ Added in the pilot:
 | Put on hold | An agreed order that waits. Not the same as a held time | `sales_order` in `on_hold` |
 | Rework | A completed order is opened again | `rework_opened` |
 | Command | The only way to change data | `defineCommand()` |
+| Plan | What a company buys from us | `plan` |
+| Bill | What a company pays to us. Not an invoice, which a company sends to its customers | Stripe Billing |
+| Feature | Something that a plan allows or limits | `can()`, `remaining()` |
+| Request | A lead, or an order without a lead. Counted for the plan | `requests` |
+| Read-only | A company without a paid plan. Everything can be read | `tenant` in `read_only` |
+| Workflow | Steps that a company defines and that run by themselves | `workflow` |
+| Run | One execution of a workflow | `workflow_run` |
+| Waits for a person | A record that could not be sent to another system | `sync_item` in `blocked` |
+| Operator | One of us, in the console | `OPERATORS` |
+| Support access | Looking into a company, with the approval of its owner or admin | `support_access_grant` |
+| Own field | A field that a company defines | `custom_field_definition` |
 
 ## When to ask the owner
 

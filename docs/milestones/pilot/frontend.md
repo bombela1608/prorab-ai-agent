@@ -30,10 +30,14 @@ Staff routes follow `/t/{slug}`. Portal routes follow `{slug}.<platform>`. The l
 | `/payments` | [payments](../../wireframes/payments.svg) | F5 | Cash report |
 | Portal `/i/[token]` | [invoice](../../wireframes/invoice-public.svg) | F5 | — |
 | Portal `/sign-in` | [sign in](../../wireframes/customer-sign-in.svg), [code](../../wireframes/portal-code.svg) | F6 | Password |
+| Portal `/sign-in/[token]` | [link from the email](../../wireframes/portal-sign-in-link.svg) | F6 | — |
 | Portal `/` | [home](../../wireframes/portal-home.svg) | F6 | — |
 | Portal `/book` | [booking](../../wireframes/portal-booking.svg) | F6 | Photos |
-| Portal `/orders`, `/orders/[id]`, `/v/[token]` | [visit](../../wireframes/portal-visit.svg) | F6 | — |
-| Portal `/chat`, `/profile` | — | F6 | — |
+| Portal `/orders` | [orders](../../wireframes/portal-orders.svg) | F6 | — |
+| Portal `/orders/[id]`, `/v/[token]` | [visit](../../wireframes/portal-visit.svg) | F6 | — |
+| Portal `/chat` | [chat](../../wireframes/portal-chat.svg) | F6 | — |
+| Portal `/profile` | [profile](../../wireframes/portal-profile.svg) | F6 | — |
+| Portal `/unsubscribe/[token]` | [stop reminders](../../wireframes/portal-unsubscribe.svg) | [B8](backend.md#pilot-b8-sms-and-email) | — |
 | `/` | [dashboard](../../wireframes/owner-dashboard.svg) | F7 | Chart |
 | `/customers/import` | [import](../../wireframes/customer-import.svg) | F7 | — |
 | `/customers/[id]` | [customer](../../wireframes/customer.svg), [merge](../../wireframes/customer-merge.svg) | F7 | Tags, "Message" for a new conversation |
@@ -45,6 +49,7 @@ Staff routes follow `/t/{slug}`. Portal routes follow `{slug}.<platform>`. The l
 | `/settings/booking` | [booking rules](../../wireframes/booking-rules.svg) | F8 | — |
 | `/tasks` | [tasks](../../wireframes/tasks.svg) | F9 | — |
 | `/me/notifications` | [notifications](../../wireframes/notification-settings.svg) | F9 | SMS, push |
+| Top bar of all pages | [bell](../../wireframes/notification-list.svg), [search](../../wireframes/search.svg) | F9 | — |
 
 The menu gets Inbox, Quotes and Tasks. Settings gets Booking rules, Assistant, Knowledge, Channels, Payments and Brand. Team gets Shifts.
 
@@ -239,14 +244,14 @@ As a customer, I handle everything about my visits myself.
 
 **Status:** Not started · **Needs:** F1 for the chat, F4, F5
 
-**Read first:** [PILOT-B7](backend.md#pilot-b7-customer-access), [portal schema](../../api/graphql/portal.graphql); wireframes [sign in](../../wireframes/customer-sign-in.svg), [code](../../wireframes/portal-code.svg), [home](../../wireframes/portal-home.svg), [booking](../../wireframes/portal-booking.svg), [visit](../../wireframes/portal-visit.svg)
+**Read first:** [PILOT-B7](backend.md#pilot-b7-customer-access), [portal schema](../../api/graphql/portal.graphql); wireframes [sign in](../../wireframes/customer-sign-in.svg), [code](../../wireframes/portal-code.svg), [home](../../wireframes/portal-home.svg), [booking](../../wireframes/portal-booking.svg), [visit](../../wireframes/portal-visit.svg), [link from the email](../../wireframes/portal-sign-in-link.svg), [orders](../../wireframes/portal-orders.svg), [chat](../../wireframes/portal-chat.svg), [profile](../../wireframes/portal-profile.svg)
 
-**Build:** portal `/sign-in`, `/`, `/book`, `/orders`, `/orders/[id]`, `/v/[token]`, `/chat`, `/profile`; components Steps, CodeField, AddressField
+**Build:** portal `/sign-in`, `/sign-in/[token]`, `/`, `/book`, `/orders`, `/orders/[id]`, `/v/[token]`, `/chat`, `/profile`; components Steps, CodeField, AddressField
 Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`
 
 **Behaviour**
 - It carries the company's name, logo and color.
-- Sign-in by a link or a code in an email. No password needed. The page with the field for the code stays open and accepts the code pasted as a whole.
+- Sign-in by a link or a code in an email. No password needed. The page with the field for the code stays open and accepts the code pasted as a whole. The link opens `/sign-in/[token]` with one button, "Sign in".
 - Book, see visits, reschedule, cancel, accept a quote, pay, chat.
 - The first page shows the next visit, then what needs an answer: quotes and invoices. Then "Book a service" and the latest orders.
 - Booking has the steps service, time, details and confirmation. It starts without sign-in. The code is asked for in the last step, on the same page.
@@ -367,7 +372,7 @@ As a member of the team, I see what waits for me and find every record.
 
 **Status:** Not started · **Needs:** MVP-I5
 
-**Read first:** [PILOT-B10](backend.md#pilot-b10-tasks-notifications-and-search); wireframes [tasks](../../wireframes/tasks.svg), [notifications](../../wireframes/notification-settings.svg)
+**Read first:** [PILOT-B10](backend.md#pilot-b10-tasks-notifications-and-search); wireframes [tasks](../../wireframes/tasks.svg), [notifications](../../wireframes/notification-settings.svg), [bell](../../wireframes/notification-list.svg), [search](../../wireframes/search.svg)
 
 **Build:** `/tasks`, `/me/notifications`, the bell and the search in the top bar; component ActivityFeed
 Operations: `notifications`, `notificationRead`, `notificationReceived`, `notificationPreferences`, `notificationPreferenceSet`, `tasks`, `taskSave`, `taskComplete`, `search`

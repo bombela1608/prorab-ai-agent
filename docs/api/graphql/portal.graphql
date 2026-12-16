@@ -42,6 +42,8 @@ type UserError {
   reason: String
   message: String!
   field: [String!]
+  "Values for the text of the reason, such as the minutes of travel_time. Null if the reason has none."
+  details: JSON
 }
 
 enum ErrorCode {
@@ -420,11 +422,23 @@ enum ProposalState {
   EXPIRED
 }
 
+enum ProposalAction {
+  BOOK
+  MOVE
+  CANCEL
+}
+
 type BookingProposal {
   id: ID!
+  "MOVE and CANCEL are used from v1.0 on."
+  action: ProposalAction!
   state: ProposalState!
   serviceNames: [String!]!
   startsAt: DateTime!
+  "Time of the visit before a move."
+  previousStartsAt: DateTime
+  "Set for CANCEL."
+  cancellation: Cancellation
   address: Address
   price: Money!
   holdExpiresAt: DateTime

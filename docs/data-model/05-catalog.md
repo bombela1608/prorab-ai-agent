@@ -10,6 +10,7 @@ Grouping. Tenant-owned.
 |---|---|---|---|---|
 | `name` | text | no | — | — |
 | `parent_id` | uuid | yes | — | → [`catalog_category`](05-catalog.md#catalog_category) |
+| `archived_at` | timestamptz | yes | — | — |
 
 Rules: unique (`tenant_id`, `parent_id`, `name`).
 
@@ -33,7 +34,7 @@ Anything sold or consumed. Tenant-owned.
 
 Rules: unique (`tenant_id`, `sku`) where `sku is not null`; unique (`tenant_id`, `barcode`) where `barcode is not null`; check `kind <> 'service' or duration_minutes > 0`.
 
-**Added when needed.**
+**Added in V1-B9.**
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
