@@ -5,6 +5,7 @@ import { eventBus } from "@/platform/events";
 import type { PostgresEventBus } from "@/platform/events/postgres";
 import { log } from "@/platform/log";
 import { fireDueTimers } from "@/platform/transitions/timers";
+import { sendAccountMessages } from "@/modules/identity/send-messages";
 
 /** Pause between two rounds when there was nothing to do. */
 export const IDLE_PAUSE_MS = 1_000;
@@ -21,12 +22,13 @@ export const CLEANING_MS = 60 * 60_000;
 let lastReport = 0;
 let lastCleaning = 0;
 
-/** Work of one round: waiting events, due timers, and now and then the report and the cleaning. Returns true if it did something. */
+/** Work of one round: waiting events, due timers, emails to logins, and now and then the report and the cleaning. Returns true if it did something. */
 async function round(): Promise<boolean> {
   const now = new Date();
   const bus = eventBus();
   const delivered = await bus.deliver(now);
   const fired = await fireDueTimers(now);
+  const mailed = await sendAccountMessages(now);
   if (now.getTime() - lastReport >= QUEUE_REPORT_MS && "oldestWaitingMs" in bus) {
     lastReport = now.getTime();
     log.info("Event queue", { oldestWaitingMs: await (bus as PostgresEventBus).oldestWaitingMs(now) });
@@ -35,7 +37,7 @@ async function round(): Promise<boolean> {
     lastCleaning = now.getTime();
     log.info("Cleaning done", { ...(await clean(now)) });
   }
-  return delivered + fired > 0;
+  return delivered + fired + mailed > 0;
 }
 
 async function main() {

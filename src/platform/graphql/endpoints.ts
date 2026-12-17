@@ -2,6 +2,7 @@ import storedOperations from "@/generated/graphql/operations.json";
 import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockStaffSchema } from "@/mocks/api";
 import { withRequestId, currentRequestId } from "@/platform/request";
 import { findCompany } from "@/platform/tenancy";
+import { authenticateAccount } from "@/modules/identity/graphql";
 import { accountSchema } from "./account/schema";
 import { createGraphQLServer, nobodySignedIn } from "./server";
 import { staffSchema } from "./staff/schema";
@@ -32,7 +33,7 @@ const staff = createGraphQLServer({
 const account = createGraphQLServer({
   schema: mock ? mockAccountSchema : accountSchema,
   endpoint: ACCOUNT_GRAPHQL_PATH,
-  authenticate: mock ? mockAuthenticate : nobodySignedIn,
+  authenticate: mock ? mockAuthenticate : authenticateAccount,
   storedOperations: storedOperations.account,
   onlyStoredOperations,
 });

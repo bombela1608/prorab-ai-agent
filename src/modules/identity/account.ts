@@ -1,0 +1,127 @@
+import { asSystem, withTenant } from "@/platform/tenancy";
+import { queueMessage } from "./messages";
+import { emailProblem, fullNameProblem, normalEmail, passwordProblem } from "./sign-in";
+import { hashPassword, passwordMatches } from "./secrets";
+import { endSessions, sessionsOf } from "./sessions";
+
+// The operations of the account schema on the own login: docs/api/graphql/account.graphql and MVP-B3.
+
+export interface AccountError {
+  code: "VALIDATION";
+  reason: string;
+  message: string;
+  field: string[];
+  details: null;
+}
+
+const fieldError = (field: string, reason: string, message: string): AccountError[] => [{ code: "VALIDATION", reason, message, field: [field], details: null }];
+
+/**
+ * The login with its sessions and companies. Memberships and company names are read with asSystem; the role name of
+ * each company inside withTenant, because app_system may not read roles.
+ * Cost: one system transaction, and one short company transaction per company.
+ */
+export async function readAccount(userId: string, currentSessionId: string | null, now: Date = new Date()) {
+  const { user, hasPassword, sessions, memberships } = await asSystem(async (tx) => {
+    const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
+    const identity = await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { id: true } });
+    const sessions = await sessionsOf(tx, userId, now);
+    const memberships = await tx.membership.findMany({
+      where: { userId, status: { in: ["active", "suspended"] } },
+      select: { id: true, tenantId: true, roleId: true, status: true, tenant: { select: { slug: true, legalName: true, status: true } } },
+      orderBy: { createdAt: "asc" },
+    });
+    return { user, hasPassword: identity !== null, sessions, memberships };
+  });
+  const roles = await Promise.all(
+    memberships.map((membership) => withTenant(membership.tenantId, (tx) => tx.role.findUnique({ where: { id: membership.roleId }, select: { name: true } }))),
+  );
+  return {
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+    version: user.version,
+    emailVerified: user.emailVerifiedAt !== null,
+    hasPassword,
+    linkedProviders: [],
+    sessions: sessions.map((session) => ({ id: session.id, device: session.deviceName ?? "", lastSeenAt: session.lastSeenAt, current: session.id === currentSessionId })),
+    memberships: memberships.map((membership, index) => ({
+      id: membership.id,
+      tenantSlug: membership.tenant.slug,
+      tenantName: membership.tenant.legalName,
+      roleName: roles[index]?.name ?? "",
+      // A company that is not active can only be read: the member sees it as suspended.
+      status: membership.status === "active" && membership.tenant.status === "active" ? "ACTIVE" : "SUSPENDED",
+    })),
+    mfaEnabled: user.mfaEnrolledAt !== null,
+    mfaRequired: false,
+    factors: [],
+    recoveryCodesLeft: 0,
+    termsDue: [],
+  };
+}
+
+/** accountSave: the name of the login. Saving the same name again gives the same result. */
+export async function saveAccountName(userId: string, fullName: string, now: Date = new Date()): Promise<AccountError[]> {
+  const name = fullName.trim();
+  const problem = fullNameProblem(name);
+  if (problem) return fieldError("fullName", problem, problem === "required" ? "Enter the name." : "The name is too long.");
+  await asSystem(async (tx) => {
+    const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId }, select: { fullName: true } });
+    if (user.fullName !== name) await tx.appUser.update({ where: { id: userId }, data: { fullName: name, updatedAt: now, version: { increment: 1 } } });
+  });
+  return [];
+}
+
+/** passwordChange: needs the current password, ends all other sessions and tells the address. */
+export async function changeAccountPassword(userId: string, sessionId: string | null, current: string | null, next: string, now: Date = new Date()): Promise<AccountError[]> {
+  const stored = await asSystem((tx) => tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { secretHash: true } }));
+  if (!stored?.secretHash || !(await passwordMatches(stored.secretHash, current ?? ""))) return fieldError("current", "invalid", "The current password is wrong.");
+  const problem = passwordProblem(next);
+  if (problem) return fieldError("new", problem, "The new password is not allowed.");
+  const secretHash = await hashPassword(next);
+  await asSystem(async (tx) => {
+    const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
+    await tx.authIdentity.update({ where: { provider_subject: { provider: "password", subject: userId } }, data: { secretHash, updatedAt: now, version: { increment: 1 } } });
+    await endSessions(tx, userId, now, sessionId ? { except: sessionId } : {});
+    await queueMessage(tx, { template: "password-changed", email: user.email, userId, payload: { fullName: user.fullName } }, now);
+  });
+  return [];
+}
+
+/**
+ * emailChange: sends a link to the new address. The email changes when its button is pressed. An address that has a
+ * login gets "already registered" instead, and the answer does not tell.
+ */
+export async function changeAccountEmail(userId: string, newEmail: string, now: Date = new Date()): Promise<AccountError[]> {
+  const email = normalEmail(newEmail);
+  const problem = emailProblem(email);
+  if (problem) return fieldError("newEmail", problem, "Enter a valid email.");
+  return asSystem(async (tx) => {
+    const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
+    if (email === user.email) return fieldError("newEmail", "same_email", "This is already the email of the login.");
+    const other = await tx.appUser.findUnique({ where: { email }, select: { id: true } });
+    if (other) await queueMessage(tx, { template: "already-registered", email, userId: other.id }, now);
+    else await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName: user.fullName, newEmail: email } }, now);
+    return [];
+  });
+}
+
+/** sessionEnd: ends one session of the own login. Another login's session is left alone, with the same answer. */
+export async function endAccountSession(userId: string, sessionId: string, now: Date = new Date()): Promise<AccountError[]> {
+  await asSystem((tx) => endSessions(tx, userId, now, { only: sessionId }));
+  return [];
+}
+
+/** sessionsEndOthers: ends every session of the own login but the current one. */
+export async function endOtherAccountSessions(userId: string, currentSessionId: string | null, now: Date = new Date()): Promise<AccountError[]> {
+  await asSystem((tx) => endSessions(tx, userId, now, currentSessionId ? { except: currentSessionId } : {}));
+  return [];
+}
+
+/** The founder of a new company: the login with its email and name. */
+export async function founderOf(userId: string) {
+  return asSystem((tx) => tx.appUser.findUniqueOrThrow({ where: { id: userId }, select: { id: true, email: true, fullName: true } }));
+}

@@ -428,7 +428,9 @@ create unique index on employee (tenant_id, membership_id) where membership_id i
 select apply_tenant_policy('employee');
 
 alter table account_message
-  add user_id uuid;
+  add user_id uuid,
+  add attempts integer not null default 0,
+  add next_attempt_at timestamptz;
 
 alter table tenant_setting
   add changed_by uuid;

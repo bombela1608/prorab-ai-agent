@@ -1,7 +1,8 @@
 import type { CommandScope } from "@/platform/commands";
 import type { Actor } from "@/platform/context";
 import { newId } from "@/platform/ids";
-import { asSystem, withTenant, type ScopeOptions } from "@/platform/tenancy";
+import type { Transaction } from "@/platform/db";
+import { inNewCompany, type ScopeOptions } from "@/platform/tenancy";
 import { created, mustTransition, TENANT } from "@/platform/transitions";
 
 // Creating a company: the row in `provisioning`, its history, then `provisioned` to `active`.
@@ -20,22 +21,36 @@ export interface NewCompany {
 /** Who creates a company before anyone is a member of it. */
 const PROVISIONING_ACTOR: Actor = { type: "system", id: null };
 
+/** Work that belongs to the creation of a company, such as its owner. It runs in the same transaction. */
+export interface ProvisionSteps {
+  /** As app_system, after the row of the company: global rows that name it, such as accepted terms. */
+  system?: (tx: Transaction) => Promise<void>;
+  /** As app_runtime inside the company, before it becomes active: roles, owner, employee, location. */
+  company?: (scope: CommandScope) => Promise<void>;
+}
+
 /**
- * Creates an active company with its history. MVP-B3 calls it for a new workspace; the example data and tests use it too.
- * Cost: one system transaction and one company transaction.
+ * Creates an active company with its history, in one transaction with the given steps: if any part fails, no row
+ * remains. MVP-B3 calls it for a new workspace; the example data and tests use it too.
+ * Cost: one transaction.
  */
-export async function provisionCompany(company: NewCompany, options: ScopeOptions = {}): Promise<{ id: string; slug: string }> {
+export async function provisionCompany(company: NewCompany, options: ScopeOptions & { steps?: ProvisionSteps; actor?: Actor } = {}): Promise<{ id: string; slug: string }> {
   const id = company.id ?? newId();
   const now = new Date();
-  await asSystem((tx) => tx.tenant.create({ data: { ...company, id, status: TENANT.initial } }), options);
-  await withTenant(
+  const { steps = {}, actor = PROVISIONING_ACTOR, ...scopeOptions } = options;
+  await inNewCompany(
     id,
     async (tx) => {
-      const scope: CommandScope = { tx, tenantId: id, actor: PROVISIONING_ACTOR, requestId: newId(), now, can: () => true };
+      await tx.tenant.create({ data: { ...company, id, status: TENANT.initial } });
+      await steps.system?.(tx);
+    },
+    async (tx) => {
+      const scope: CommandScope = { tx, tenantId: id, actor, requestId: newId(), now, can: () => true };
       await created(scope, { workflow: TENANT, id });
+      await steps.company?.(scope);
       await mustTransition(scope, { workflow: TENANT, id }, "provisioned");
     },
-    options,
+    scopeOptions,
   );
   return { id, slug: company.slug };
 }

@@ -50,6 +50,13 @@ model Tenant {
 
   settings           TenantSetting[]
   locations          Location[]
+  roles              Role[]
+  rolePermissions    RolePermission[]
+  memberships        Membership[]
+  employees          Employee[]
+  termsAcceptances   TermsAcceptance[]
+  authTokens         AuthToken[]
+  userSessions       UserSession[]
   idempotencyRecords IdempotencyRecord[]
   stateTransitions   StateTransition[]
   outboxEvents       OutboxEvent[]
@@ -157,4 +164,221 @@ model Timer {
   @@unique([tenantId, entityType, entityId, event, fireAt])
   @@index([fireAt], map: "timer_fire_at_idx")
   @@map("timer")
+}
+
+/// A staff member's login, shared by all their companies. Global. See docs/data-model/02-identity-and-access.md#app_user.
+model AppUser {
+  id              String    @id @db.Uuid
+  email           String    @unique
+  fullName        String    @map("full_name")
+  phone           String?
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
+  mfaEnrolledAt   DateTime? @map("mfa_enrolled_at") @db.Timestamptz
+  disabledAt      DateTime? @map("disabled_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int       @default(1)
+
+  identities       AuthIdentity[]
+  termsAcceptances TermsAcceptance[]
+  memberships      Membership[]
+  accountMessages  AccountMessage[]
+
+  @@map("app_user")
+}
+
+/// A way to sign in. Global. See docs/data-model/02-identity-and-access.md#auth_identity.
+model AuthIdentity {
+  id         String    @id @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  provider   String
+  subject    String
+  secretHash String?   @map("secret_hash")
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version    Int       @default(1)
+  user       AppUser   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([provider, subject])
+  @@index([userId])
+  @@map("auth_identity")
+}
+
+/// One-time tokens of links by email. Only the hash is stored. Global. See docs/data-model/02-identity-and-access.md#auth_token.
+model AuthToken {
+  id          String    @id @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  purpose     String
+  subjectType String    @map("subject_type")
+  subjectId   String    @map("subject_id") @db.Uuid
+  tenantId    String?   @map("tenant_id") @db.Uuid
+  attempts    Int       @default(0)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
+  usedAt      DateTime? @map("used_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int       @default(1)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([expiresAt])
+  @@map("auth_token")
+}
+
+/// A signed-in device. Only the hash of the cookie is stored. Global. See docs/data-model/02-identity-and-access.md#user_session.
+model UserSession {
+  id          String    @id @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  subjectType String    @map("subject_type")
+  subjectId   String    @map("subject_id") @db.Uuid
+  tenantId    String?   @map("tenant_id") @db.Uuid
+  deviceName  String?   @map("device_name")
+  ip          String?   @db.Inet
+  lastSeenAt  DateTime  @map("last_seen_at") @db.Timestamptz
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz
+  endedAt     DateTime? @map("ended_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int       @default(1)
+  tenant      Tenant?   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([subjectType, subjectId])
+  @@map("user_session")
+}
+
+/// Proof of accepted legal documents. Global, append-only. See docs/data-model/02-identity-and-access.md#terms_acceptance.
+model TermsAcceptance {
+  id              String   @id @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  tenantId        String?  @map("tenant_id") @db.Uuid
+  document        String
+  documentVersion String   @map("document_version")
+  ip              String?  @db.Inet
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  user            AppUser  @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tenant          Tenant?  @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([userId, tenantId, document, documentVersion])
+  @@map("terms_acceptance")
+}
+
+/// Email to a login, outside any company. The worker sends it. Global. See docs/data-model/02-identity-and-access.md#account_message.
+model AccountMessage {
+  id            String    @id @db.Uuid
+  email         String
+  template      String
+  locale        String
+  payload       Json      @default("{}")
+  dedupKey      String    @unique @map("dedup_key")
+  providerRef   String?   @map("provider_ref")
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz
+  failedAt      DateTime? @map("failed_at") @db.Timestamptz
+  error         String?
+  userId        String?   @map("user_id") @db.Uuid
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int       @default(1)
+  user          AppUser?  @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([email, createdAt])
+  @@map("account_message")
+}
+
+/// Attempts per key and time window. Global. See docs/data-model/15-shared-infrastructure.md#rate_limit.
+model RateLimit {
+  id          String   @id @db.Uuid
+  key         String
+  windowStart DateTime @map("window_start") @db.Timestamptz
+  attempts    Int      @default(0)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int      @default(1)
+
+  @@unique([key, windowStart])
+  @@index([windowStart])
+  @@map("rate_limit")
+}
+
+/// A role of a company. See docs/data-model/02-identity-and-access.md#role.
+model Role {
+  id          String           @id @db.Uuid
+  tenantId    String           @map("tenant_id") @db.Uuid
+  key         String
+  name        String
+  isSystem    Boolean          @default(false) @map("is_system")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime         @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int              @default(1)
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  permissions RolePermission[]
+  memberships Membership[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+  @@map("role")
+}
+
+/// A permission of a role, with its range. See docs/data-model/02-identity-and-access.md#role_permission.
+model RolePermission {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  permission String
+  scope      String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version    Int      @default(1)
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role       Role     @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, roleId, permission])
+  @@map("role_permission")
+}
+
+/// A login's place in one company. See docs/data-model/02-identity-and-access.md#membership.
+model Membership {
+  id           String     @id @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  userId       String?    @map("user_id") @db.Uuid
+  email        String
+  roleId       String     @map("role_id") @db.Uuid
+  status       String     @default("invited")
+  isOwner      Boolean    @default(false) @map("is_owner")
+  allLocations Boolean    @default(true) @map("all_locations")
+  lastSeenAt   DateTime?  @map("last_seen_at") @db.Timestamptz
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime   @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int        @default(1)
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user         AppUser?   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role         Role       @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  employees    Employee[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email])
+  @@index([tenantId, userId])
+  @@map("membership")
+}
+
+/// Anyone who does work, with or without a login. See docs/data-model/03-organisation-and-hr.md#employee.
+model Employee {
+  id           String      @id @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  membershipId String?     @map("membership_id") @db.Uuid
+  fullName     String      @map("full_name")
+  position     String?
+  phone        String?
+  hiredOn      DateTime?   @map("hired_on") @db.Date
+  leftOn       DateTime?   @map("left_on") @db.Date
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int         @default(1)
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  membership   Membership? @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@map("employee")
 }

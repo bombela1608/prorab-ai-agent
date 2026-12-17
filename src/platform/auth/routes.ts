@@ -1,14 +1,21 @@
 import { NextResponse } from "next/server";
 import { cookieOf, mockEnabled } from "@/mocks/api";
-import { deviceOf, MOCK_SESSION_COOKIE, type AuthAnswer } from "@/mocks/auth";
+import { MOCK_SESSION_COOKIE } from "@/mocks/auth";
+import { deviceOf, type AuthAnswer, type AuthRequest } from "@/modules/identity/answers";
+import { SESSION_COOKIE } from "@/modules/identity/rules";
+import { SESSION_MAX_AGE_SECONDS } from "@/modules/identity/sessions";
+import { withRequestId } from "@/platform/request";
+import { clientIp, sameOrigin } from "./request";
+
+export { clientIp, sameOrigin };
 
 // Route handlers of the REST sign-in API under /auth, as in docs/api/openapi.yaml.
-// With MOCK_API=1 they answer from src/mocks/auth.ts. The server answers come with MVP-B3; until then they are 501.
+// With MOCK_API=1 they answer from src/mocks/auth.ts; otherwise from src/modules/identity (MVP-B3).
 
 /** Media type of an error answer. See "REST conventions" in docs/api/README.md. */
 export const PROBLEM_TYPE = "application/problem+json";
 
-type MockHandler = (body: Record<string, unknown>, context: { device: string; sessionId: string | null }) => AuthAnswer;
+type Handler = (body: Record<string, unknown>, request: AuthRequest) => AuthAnswer | Promise<AuthAnswer>;
 
 function problem(answer: Extract<AuthAnswer, { code: string }>): NextResponse {
   const { status, code, reason, title, errors, retryAfter } = answer;
@@ -27,18 +34,31 @@ async function bodyOf(request: Request): Promise<Record<string, unknown> | null>
   }
 }
 
-/** A POST handler of /auth: the mock answer, or 501 until MVP-B3. */
-export function authRoute(mock: MockHandler, options: { body?: boolean } = {}) {
-  return async (request: Request): Promise<NextResponse> => {
-    if (!mockEnabled()) return problem({ status: 501, code: "NOT_IMPLEMENTED", title: "Sign-in on the server comes with MVP-B3." });
+/** Sets the cookie of a session: HttpOnly, Secure, SameSite=Lax and for this hostname only. */
+export function setSessionCookie(response: NextResponse, token: string): void {
+  response.cookies.set(SESSION_COOKIE, token, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: SESSION_MAX_AGE_SECONDS });
+}
+
+function respond(answer: AuthAnswer, cookie: string): NextResponse {
+  if ("code" in answer) return problem(answer);
+  const response = answer.status === 204 ? new NextResponse(null, { status: 204 }) : NextResponse.json(answer.body, { status: answer.status });
+  if ("session" in answer && answer.session) {
+    if (cookie === SESSION_COOKIE) setSessionCookie(response, answer.session.id);
+    else response.cookies.set(cookie, answer.session.id, { httpOnly: true, sameSite: "lax", path: "/" });
+  }
+  if ("endSession" in answer && answer.endSession) response.cookies.delete(cookie);
+  return response;
+}
+
+/** A POST handler of /auth: the mock with MOCK_API=1, the server otherwise. */
+export function authRoute(mock: Handler, server: Handler, options: { body?: boolean } = {}) {
+  return withRequestId(async (request: Request): Promise<Response> => {
+    const useMock = mockEnabled();
+    if (!useMock && !sameOrigin(request)) return problem({ status: 403, code: "FORBIDDEN", title: "This request comes from another site." });
     const body = options.body === false ? {} : await bodyOf(request);
     if (!body) return problem({ status: 400, code: "VALIDATION", title: "The body must be a JSON object." });
-    const answer = mock(body, { device: deviceOf(request.headers.get("user-agent")), sessionId: cookieOf(request, MOCK_SESSION_COOKIE) });
-    if ("code" in answer) return problem(answer);
-    const response = answer.status === 204 ? new NextResponse(null, { status: 204 }) : NextResponse.json(answer.body, { status: answer.status });
-    if ("session" in answer && answer.session) {
-      response.cookies.set(MOCK_SESSION_COOKIE, answer.session.id, { httpOnly: true, sameSite: "lax", path: "/" });
-    }
-    return response;
-  };
+    const cookie = useMock ? MOCK_SESSION_COOKIE : SESSION_COOKIE;
+    const context: AuthRequest = { device: deviceOf(request.headers.get("user-agent")), ip: clientIp(request), sessionId: cookieOf(request, cookie) };
+    return respond(await (useMock ? mock : server)(body, context), cookie);
+  });
 }

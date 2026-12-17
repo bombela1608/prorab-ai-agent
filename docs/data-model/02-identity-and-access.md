@@ -99,11 +99,13 @@ Email sent to a login, outside any company. Global.
 
 Rules: unique across the platform (`dedup_key`); index (`email`, `created_at`).
 
-**Added when needed.**
+**Added in MVP-B3.** The worker sends the emails with the repeats of MVP-B5, as it does events.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
 | `user_id` | uuid | yes | — | → [`app_user`](02-identity-and-access.md#app_user) |
+| `attempts` | integer | no | `0` | Failed attempts to send |
+| `next_attempt_at` | timestamptz | yes | — | When to try again after a failure. Null for a new email |
 
 ## auth_token
 

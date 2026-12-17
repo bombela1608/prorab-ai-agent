@@ -9,10 +9,17 @@ export const EXPIRED_KEPT_MS = 7 * 24 * 60 * 60_000;
 export const HANDLED_KEPT_MS = 30 * 24 * 60 * 60_000;
 
 /**
- * Company tables with an end time. Each story that adds such a table adds it here: MVP-B3 adds links, sessions and
- * rate_limit. The names come from this list only, never from a request.
+ * Company tables with an end time. Each story that adds such a table adds it here.
+ * The names come from these lists only, never from a request.
  */
 export const EXPIRING_TABLES: readonly { table: string; endColumn: string }[] = [{ table: "idempotency_record", endColumn: "expires_at" }];
+
+/** Global tables with an end time, cleaned by app_system: links, sessions and windows of rate limits (MVP-B3). */
+export const EXPIRING_GLOBAL_TABLES: readonly { table: string; endColumn: string }[] = [
+  { table: "auth_token", endColumn: "expires_at" },
+  { table: "user_session", endColumn: "expires_at" },
+  { table: "rate_limit", endColumn: "window_start" },
+];
 
 export interface CleaningResult {
   expired: number;
@@ -39,6 +46,13 @@ export async function clean(now: Date): Promise<CleaningResult> {
       return count;
     });
   }
+  expired += await asSystem(async (tx) => {
+    let count = 0;
+    for (const { table, endColumn } of EXPIRING_GLOBAL_TABLES) {
+      count += await tx.$executeRawUnsafe(`delete from "${table}" where "${endColumn}" < $1`, expiredBefore);
+    }
+    return count;
+  });
   const [events, timers] = await asSystem(async (tx) => [
     await tx.$executeRaw`delete from outbox_event where published_at < ${handledBefore}`,
     await tx.$executeRaw`delete from timer where done_at < ${handledBefore}`,

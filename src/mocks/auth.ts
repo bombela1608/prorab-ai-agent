@@ -8,10 +8,11 @@ import {
   SIGN_IN_ATTEMPTS,
   SIGN_IN_WINDOW_MINUTES,
   VERIFY_LINK_HOURS,
-  type SignInStatus,
 } from "@/modules/identity/rules";
 import { signUpCode } from "@/platform/config";
 import { newId } from "@/platform/ids";
+import { accepted, deviceOf, invalid, type AuthAnswer, type FieldError } from "@/modules/identity/answers";
+export type { AuthAnswer, FieldError };
 import { MOCK_ACCOUNT, MOCK_NOW, TENANTS, type MockTenant } from "./fixtures";
 import type { RoleName } from "./roles";
 
@@ -130,13 +131,7 @@ export function sessionById(id: string | null | undefined): MockAuthSession | nu
   return (id && authState().sessions.get(id)) || null;
 }
 
-/** A short name of the browser and system, such as "Chrome, Mac", for the list of signed-in devices. */
-export function deviceOf(userAgent: string | null): string {
-  const agent = userAgent ?? "";
-  const browser = /Edg\//.test(agent) ? "Edge" : /Firefox\//.test(agent) ? "Firefox" : /Chrome\//.test(agent) ? "Chrome" : /Safari\//.test(agent) ? "Safari" : "Browser";
-  const system = /iPhone|iPad/.test(agent) ? "iPhone" : /Android/.test(agent) ? "Android" : /Mac OS X/.test(agent) ? "Mac" : /Windows/.test(agent) ? "Windows" : /Linux/.test(agent) ? "Linux" : null;
-  return system ? `${browser}, ${system}` : browser;
-}
+export { deviceOf };
 
 export function startSession(loginId: string, device: string, alphaRole: RoleName | null = null): MockAuthSession {
   const session = { id: newId(), loginId, device, lastSeenAt: nowIso(), alphaRole };
@@ -180,13 +175,6 @@ function takeLink(token: string, kinds: LinkKind[]): { link: MockLink; login: Mo
 
 // ----- REST answers of /auth, as in docs/api/openapi.yaml -----
 
-/** An error of one field, as FieldError in openapi.yaml. */
-export interface FieldError {
-  field: string;
-  reason: string;
-  message: string;
-}
-
 const MESSAGES: Record<string, string> = {
   required: "This field is needed.",
   invalid: "The value is not valid.",
@@ -196,18 +184,6 @@ const MESSAGES: Record<string, string> = {
 };
 
 const fieldProblem = (field: string, reason: string): FieldError => ({ field, reason, message: MESSAGES[reason] ?? MESSAGES.invalid });
-
-export type AuthAnswer =
-  | { status: 200 | 201; body: { status: SignInStatus }; session?: MockAuthSession }
-  | { status: 202; body: { received: true } }
-  | { status: 204 }
-  | { status: 400 | 403 | 429 | 501; code: string; reason?: string; title: string; errors?: FieldError[]; retryAfter?: number };
-
-const accepted = (): AuthAnswer => ({ status: 202, body: { received: true } });
-
-function invalid(title: string, errors: FieldError[], reason?: string): AuthAnswer {
-  return { status: 400, code: "VALIDATION", title, errors, ...(reason ? { reason } : {}) };
-}
 
 function passwordErrors(password: unknown, field = "password"): FieldError[] {
   if (typeof password !== "string" || password.length === 0) return [fieldProblem(field, "required")];
