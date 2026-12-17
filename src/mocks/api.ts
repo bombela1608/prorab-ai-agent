@@ -42,6 +42,7 @@ import { markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
+import { announce, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { teamResolvers } from "./team";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
@@ -626,11 +627,27 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
   };
 }
 
+/** Tells the open calendars about the visits that a change returns, once it is done. See src/mocks/live.ts. */
+function announced(resolve: Resolver): Resolver {
+  return (parent, args, context, info) => {
+    const result = resolve(parent, args, context, info);
+    const tenantId = context.session?.tenantId;
+    if (tenantId) void Promise.resolve(result).then((payload) => announce(tenantId, payload));
+    return result;
+  };
+}
+
 /**
  * The schema with the mock resolvers. Root fields in REAL_OPERATIONS keep the real resolver.
  * `own` are the hand-written mocks; every other root field gets the generic one when `generic` is true, NOT_IMPLEMENTED otherwise.
+ * `live` are the subscriptions; with them, every change tells their listeners about the visits it returns.
  */
-function mockSchema(schema: GraphQLSchema, own: Record<string, Record<string, Resolver>>, generic: boolean): GraphQLSchema {
+function mockSchema(
+  schema: GraphQLSchema,
+  own: Record<string, Record<string, Resolver>>,
+  generic: boolean,
+  live?: Record<string, { subscribe: GraphQLFieldResolver<unknown, GraphQLContext, never>; resolve: (value: MockRecord) => unknown }>,
+): GraphQLSchema {
   const resolvers: Record<string, Record<string, Resolver>> = {};
   const roots = new Set([schema.getQueryType(), schema.getMutationType(), schema.getSubscriptionType()].filter(Boolean));
   for (const type of [schema.getQueryType(), schema.getMutationType()]) {
@@ -641,10 +658,13 @@ function mockSchema(schema: GraphQLSchema, own: Record<string, Record<string, Re
         .filter((field) => !REAL_OPERATIONS.includes(field.name))
         .map((field) => {
           const mock = own[type.name]?.[field.name] ?? (generic ? (isMutation ? genericMutation(field) : genericQuery(field)) : (notBuilt(field.name) as Resolver));
-          return [field.name, honourMockError(mock, isMutation)];
+          const answer = honourMockError(mock, isMutation);
+          return [field.name, isMutation && live ? announced(answer) : answer];
         }),
     );
   }
+  const subscription = schema.getSubscriptionType();
+  if (subscription && live) resolvers[subscription.name] = live as unknown as Record<string, Resolver>;
   if (generic) {
     for (const type of Object.values(schema.getTypeMap())) {
       if (!isObjectType(type) || roots.has(type) || type.name.startsWith("__")) continue;
@@ -654,5 +674,5 @@ function mockSchema(schema: GraphQLSchema, own: Record<string, Record<string, Re
   return addResolversToSchema({ schema, resolvers, updateResolversInPlace: false });
 }
 
-export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true);
+export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, liveResolvers({ storeOf }).Subscription);
 export const mockAccountSchema = mockSchema(accountSchema, accountResolvers, false);

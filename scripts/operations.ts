@@ -3,17 +3,19 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { formatDocument, stringifyDocument } from "@urql/core";
-import type { DocumentNode } from "graphql";
+import { Kind, type DocumentNode } from "graphql";
 
 /** The file the endpoints read. Not stored in Git, like the rest of src/generated/graphql. */
 const OUTPUT = "src/generated/graphql/operations.json";
 
 /**
- * The text of an operation as urql sends it: urql adds __typename to every selection before it hashes the text.
- * The server and the browser must hash the same text, so both use this function of urql.
+ * The text of an operation as urql sends it: urql adds __typename to every selection of queries and mutations before
+ * it hashes the text, and sends subscriptions as they are. The server and the browser must hash the same text, so both
+ * use these functions of urql.
  */
 export function operationText(document: DocumentNode): string {
-  return stringifyDocument(formatDocument(document));
+  const subscription = document.definitions.some((definition) => definition.kind === Kind.OPERATION_DEFINITION && definition.operation === "subscription");
+  return stringifyDocument(subscription ? document : formatDocument(document));
 }
 
 export function operationHash(text: string): string {
