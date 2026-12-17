@@ -48,6 +48,19 @@ const CONTROL = cn(
   "read-only:bg-surface-muted disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-text-muted",
 );
 
+// Whether a mouse button or finger is down, for checks on leaving a field. One listener for the whole page.
+let pointerPressed = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => (pointerPressed = true), true);
+  window.addEventListener("pointerup", () => setTimeout(() => (pointerPressed = false)), true);
+  window.addEventListener("pointercancel", () => (pointerPressed = false), true);
+}
+
+/** Runs after the click that the pressed pointer is making. */
+function afterClick(run: () => void) {
+  window.addEventListener("pointerup", () => setTimeout(run), { once: true, capture: true });
+}
+
 function useField(name: string, label: string) {
   const form = useFormContext();
   const state = useFormState();
@@ -61,8 +74,14 @@ function useField(name: string, label: string) {
     ...registered,
     // Checked when leaving the field, once something was typed in it.
     onBlur: async (event: React.FocusEvent) => {
-      await registered.onBlur(event);
-      if (form.getFieldState(name).isDirty) await form.trigger(name);
+      const check = async () => {
+        await registered.onBlur(event);
+        if (form.getFieldState(name).isDirty) await form.trigger(name);
+      };
+      // Leaving by a press, such as on the save button, is checked after the click. A message that appears or goes away
+      // earlier moves the button away from the pointer, and the click is lost.
+      if (pointerPressed) afterClick(() => void check());
+      else await check();
     },
   };
   return { form, field, error: typeof error === "string" ? error : undefined };
@@ -134,5 +153,49 @@ export function SelectField({ name, label, hint, options, required, emptyLabel }
         ))}
       </select>
     </FieldShell>
+  );
+}
+
+export interface CheckboxFieldProps {
+  name: string;
+  /** The text next to the box. It may hold links, such as to the terms. */
+  label: ReactNode;
+  /** The name of the field in messages about it, when the label is not plain text. */
+  plainLabel: string;
+  hint?: ReactNode;
+}
+
+/** One yes-or-no choice, inside a Form. The box and its text are one target. See docs/ui/components.md#checkboxfield. */
+export function CheckboxField({ name, label, plainLabel, hint }: CheckboxFieldProps) {
+  const id = useId();
+  const { field, error } = useField(name, plainLabel);
+  const describedBy = [hint ? hintId(id) : null, error ? errorId(id) : null].filter(Boolean).join(" ") || undefined;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-start gap-3">
+        <input
+          id={id}
+          type="checkbox"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          className="mt-0.5 size-5 shrink-0 accent-brand"
+          {...field}
+        />
+        <label htmlFor={id} className="text-base text-text">
+          {label}
+        </label>
+      </div>
+      {hint && (
+        <p id={hintId(id)} className="text-sm text-text-muted">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId(id)} className="flex items-center gap-1 text-sm font-medium text-danger">
+          <AlertCircle aria-hidden size={16} />
+          {error}
+        </p>
+      )}
+    </div>
   );
 }

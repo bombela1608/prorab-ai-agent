@@ -22,8 +22,9 @@ describe("safeReturnTo", () => {
 
 describe("signInHref", () => {
   it("leads to the real sign-in or the mock with the page to come back to", () => {
-    expect(signInHref("/t/alpha/team/employees", false)).toBe("/account/sign-in?next=%2Ft%2Falpha%2Fteam%2Femployees");
-    expect(signInHref("/t/alpha", true)).toBe("/mock/sign-in?next=%2Ft%2Falpha");
-    expect(signInHref("https://evil.example", false)).toBe("/account/sign-in");
+    expect(signInHref("/t/alpha/team/employees")).toBe("/account/sign-in?next=%2Ft%2Falpha%2Fteam%2Femployees");
+    expect(signInHref("https://evil.example")).toBe("/account/sign-in");
+    expect(signInHref("/account/me")).toBe("/account/sign-in?next=%2Faccount%2Fme");
+    expect(signInHref("/account/reset/abc")).toBe("/account/sign-in");
   });
 });

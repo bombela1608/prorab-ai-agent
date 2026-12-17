@@ -7,8 +7,6 @@ export interface ShellValue {
   slug: string;
   tenantStatus: string;
   permissions: readonly string[];
-  /** True with MOCK_API=1: sign-in is the role choice of /mock/sign-in. */
-  mock: boolean;
 }
 
 const ShellContext = createContext<ShellValue | null>(null);

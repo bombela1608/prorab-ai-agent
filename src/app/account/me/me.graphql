@@ -1,0 +1,46 @@
+fragment MyAccount on Account {
+  id
+  version
+  email
+  fullName
+  sessions { id device lastSeenAt current }
+}
+
+query MyAccount {
+  account { ...MyAccount }
+}
+
+mutation AccountSave($fullName: String!) {
+  accountSave(fullName: $fullName) {
+    account { ...MyAccount }
+    errors { code reason message field details }
+  }
+}
+
+mutation EmailChange($newEmail: String!) {
+  emailChange(newEmail: $newEmail) {
+    account { ...MyAccount }
+    errors { code reason message field details }
+  }
+}
+
+mutation PasswordChange($current: String, $new: String!) {
+  passwordChange(current: $current, new: $new) {
+    account { ...MyAccount }
+    errors { code reason message field details }
+  }
+}
+
+mutation SessionEnd($id: ID!) {
+  sessionEnd(id: $id) {
+    account { ...MyAccount }
+    errors { code reason message field details }
+  }
+}
+
+mutation SessionsEndOthers {
+  sessionsEndOthers {
+    account { ...MyAccount }
+    errors { code reason message field details }
+  }
+}

@@ -91,7 +91,7 @@ Operations: `me`, `tenant`, `account`, `employees`, `employeeSave`; REST `/auth/
 
 As an owner, I create my login and company in two short forms.
 
-**Status:** Not started · **Needs:** F1
+**Status:** Done 2026-12-17 · **Needs:** F1
 
 **Read first:** [MVP-B3](backend.md#mvp-b3-sign-up-and-sign-in); wireframes [create login](../../wireframes/create-login.svg), [check email](../../wireframes/check-email.svg), [sign in](../../wireframes/sign-in.svg), [forgot password](../../wireframes/forgot-password.svg), [old link](../../wireframes/link-expired.svg), [my account](../../wireframes/my-account.svg), [create company](../../wireframes/sign-up.svg), [new password](../../wireframes/password-reset.svg), [companies](../../wireframes/company-switcher.svg)
 

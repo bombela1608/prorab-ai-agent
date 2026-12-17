@@ -5,7 +5,7 @@ import { Button, type ButtonTone } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { goToSignIn, newKey } from "./data/client";
 import { describeFailure, type Outcome } from "./data/outcome";
-import { useOptionalShell, useReadOnly } from "./data/shell";
+import { useReadOnly } from "./data/shell";
 import { t } from "./messages";
 import { useToast } from "./toast";
 
@@ -32,7 +32,6 @@ export interface ActionButtonProps {
  */
 export function ActionButton({ children, run, confirm, successMessage, onDone, onReload, tone = "secondary", disabledReason, icon }: ActionButtonProps) {
   const toast = useToast();
-  const shell = useOptionalShell();
   const readOnly = useReadOnly();
   const [pending, setPending] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -53,7 +52,7 @@ export function ActionButton({ children, run, confirm, successMessage, onDone, o
       return;
     }
     const failure = describeFailure(outcome);
-    if (failure.kind === "signIn") return goToSignIn(shell?.mock ?? false);
+    if (failure.kind === "signIn") return goToSignIn();
     if (failure.kind !== "message" || !failure.retry) setKey(null);
     if (failure.kind === "conflict") {
       toast({ tone: "warning", message: t("errors.conflictTitle") });

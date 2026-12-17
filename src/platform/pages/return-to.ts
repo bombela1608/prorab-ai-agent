@@ -18,9 +18,18 @@ export function safeReturnTo(value: string | null | undefined): string | null {
   }
 }
 
-/** The sign-in page with the address to come back to. With the mock it is the role choice of /mock/sign-in. */
-export function signInHref(returnTo: string | null | undefined, mock: boolean): string {
-  const page = mock ? "/mock/sign-in" : "/account/sign-in";
+/** The sign-in page. With the mock it also leads to the role choice of /mock/sign-in. */
+export const SIGN_IN_PATH = "/account/sign-in";
+
+/** The sign-in page with the address to come back to. Pages of sign-in themselves are not returned to. */
+export function signInHref(returnTo: string | null | undefined): string {
   const back = safeReturnTo(returnTo);
-  return back ? `${page}?next=${encodeURIComponent(back)}` : page;
+  return back && !isSignInFlow(back) ? `${SIGN_IN_PATH}?next=${encodeURIComponent(back)}` : SIGN_IN_PATH;
+}
+
+/** Pages a signed-out person uses, which make no sense to come back to after sign-in. */
+const SIGN_IN_FLOW = ["/account/sign-in", "/account/sign-up", "/account/check-email", "/account/verify/", "/account/forgot", "/account/reset/"];
+
+function isSignInFlow(path: string): boolean {
+  return SIGN_IN_FLOW.some((start) => path.startsWith(start));
 }

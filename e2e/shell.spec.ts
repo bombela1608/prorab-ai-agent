@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { expectNoAxeErrors, scrollsSideways, signIn } from "./helpers";
+import { expectNoAxeErrors, scrollsSideways, signIn, signInWithPassword } from "./helpers";
 
 // MVP-F1: the frame of the staff app, with the mock API (MOCK_API=1).
 
 test("without a session, sign-in opens and leads back to the same page", async ({ page }) => {
   await page.goto("/t/alpha/team/employees?search=dina");
-  await expect(page).toHaveURL(/\/mock\/sign-in\?next=%2Ft%2Falpha%2Fteam%2Femployees%3Fsearch%3Ddina$/);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/account\/sign-in\?next=%2Ft%2Falpha%2Fteam%2Femployees%3Fsearch%3Ddina$/);
+  await signInWithPassword(page);
   await expect(page).toHaveURL(/\/t\/alpha\/team\/employees\?search=dina$/);
   await expect(page.getByRole("button", { name: "Dina Roy" }).first()).toBeVisible();
 });
@@ -15,6 +15,11 @@ test("sign-in never leads to another site", async ({ page }) => {
   await page.goto("/mock/sign-in?next=//evil.example/steal");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/t\/alpha\/team\/employees$/);
+
+  await page.context().clearCookies();
+  await page.goto("/account/sign-in?next=//evil.example/steal");
+  await signInWithPassword(page);
+  await expect(page).toHaveURL(/\/account\/companies\?start=1$/);
 });
 
 test("the menu shows only pages that exist and that the role may open", async ({ page }) => {
@@ -56,9 +61,9 @@ test("the top bar switches between companies and has the person's menu", async (
   await page.getByRole("button", { name: "Menu of Dana Brooks" }).click();
   await expect(page.getByRole("menuitem", { name: "My account" })).toBeVisible();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await expect(page).toHaveURL(/\/mock\/sign-in$/);
+  await expect(page).toHaveURL(/\/account\/sign-in$/);
   await page.goto("/t/alpha/team/employees");
-  await expect(page).toHaveURL(/\/mock\/sign-in/);
+  await expect(page).toHaveURL(/\/account\/sign-in/);
 });
 
 for (const width of [320, 768, 1280]) {

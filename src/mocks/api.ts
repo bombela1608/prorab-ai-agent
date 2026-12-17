@@ -17,6 +17,22 @@ import { notBuilt } from "@/platform/graphql/resolvers";
 import { allowed } from "@/platform/graphql/session";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
+import {
+  changeEmail,
+  changePassword,
+  createWorkspace,
+  endOtherSessions,
+  endSession,
+  authState,
+  mockTenants,
+  resetMockAuth,
+  MOCK_SESSION_COOKIE,
+  saveName,
+  sessionById,
+  slugFree,
+  type MockLogin,
+  type WorkspaceInput,
+} from "./auth";
 import { alphaEmployees, MOCK_ACCOUNT, MOCK_NOW, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
 import { REAL_OPERATIONS } from "./real-operations";
@@ -27,8 +43,7 @@ import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store,
 // the company alpha. It has no business rules: it checks types, permissions, versions and the MVP transitions only.
 // See docs/milestones/mvp/integration.md#mvp-i1-one-contract.
 
-/** Name of the cookie that holds the role of the mock session. /mock/sign-in sets it. */
-export const MOCK_ROLE_COOKIE = "mock_role";
+export { MOCK_SESSION_COOKIE };
 
 /** Header that asks the mock for an error, such as `CONFLICT/version_old` or `UNAUTHENTICATED`. */
 export const MOCK_ERROR_HEADER = "X-Mock-Error";
@@ -66,59 +81,91 @@ export function storeOf(tenantId: string): Store {
 /** Brings back the example records. Tests call it between cases. */
 export function resetMock(): void {
   holder.__prorabMock = undefined;
+  resetMockAuth();
 }
 
-type MockSession = RequestContext & { role: RoleName };
+/** A signed-in person in the mock: in a company (tenantId set) or on the account pages (tenantId empty). */
+export type MockSession = RequestContext & { role: RoleName; loginId: string; sessionId: string | null };
 
 function tenantOf(context: RequestContext): MockTenant {
-  return TENANTS.find((tenant) => tenant.id === context.tenantId)!;
-}
-
-/** The role of the person in a company: the chosen role in alpha, Owner in beta. */
-function roleIn(tenant: MockTenant, role: RoleName): RoleName {
-  return tenant.slug === "alpha" ? role : "Owner";
+  return mockTenants().find((tenant) => tenant.id === context.tenantId)!;
 }
 
 const memberIdOf = (tenant: MockTenant, role: RoleName) => `${tenant.id.slice(0, -4)}${(ROLE_NAMES.indexOf(role) + 1).toString().padStart(4, "f")}`;
 
-/** The mock session of a company for a role, or null if the company is unknown. */
-export function mockSession(slug: string, role: RoleName, requestId: string = newId()): MockSession | null {
-  const tenant = TENANTS.find((candidate) => candidate.slug === slug);
-  if (!tenant) return null;
-  const own = roleIn(tenant, role);
-  const permissions = new Set(roleByName(own).permissions.map((entry) => entry.permission));
+function companySession(tenant: MockTenant, role: RoleName, loginId: string, sessionId: string | null, requestId: string): MockSession {
+  const permissions = new Set(roleByName(role).permissions.map((entry) => entry.permission));
   return {
     tenantId: tenant.id,
-    actor: { type: "member", id: memberIdOf(tenant, own) },
+    actor: { type: "member", id: memberIdOf(tenant, role) },
     requestId,
     now: new Date(),
     can: (permission) => permissions.has(permission),
-    role: own,
+    role,
+    loginId,
+    sessionId,
   };
 }
 
-function roleOfCookie(request: Request): RoleName | null {
+/**
+ * The session of the example login in a company with a role: the role in alpha, Owner in beta. Null if the company is unknown.
+ * Tests use it; the pages find the session of the cookie with mockSessionOf.
+ */
+export function mockSession(slug: string, role: RoleName, requestId: string = newId()): MockSession | null {
+  const tenant = TENANTS.find((candidate) => candidate.slug === slug);
+  if (!tenant) return null;
+  return companySession(tenant, tenant.slug === "alpha" ? role : "Owner", MOCK_ACCOUNT.id, null, requestId);
+}
+
+/** The role of a login in a company: the role chosen on /mock/sign-in for alpha, else that of its membership. */
+function roleOfLogin(login: MockLogin, tenant: MockTenant, alphaRole: RoleName | null): RoleName | null {
+  const membership = login.memberships.find((entry) => entry.tenantId === tenant.id);
+  if (!membership) return null;
+  return tenant.slug === "alpha" && alphaRole ? alphaRole : membership.role;
+}
+
+/**
+ * The person of a mock session: in the company `slug`, or on the account pages when `slug` is null.
+ * Null without a session, and for a company the login is not a member of.
+ */
+export function mockSessionOf(sessionId: string | null | undefined, slug: string | null, requestId: string = newId()): MockSession | null {
+  const session = sessionById(sessionId);
+  const login = session && authState().logins.get(session.loginId);
+  if (!session || !login) return null;
+  session.lastSeenAt = new Date().toISOString();
+  if (slug === null) {
+    return { tenantId: "", actor: { type: "member", id: login.id }, requestId, now: new Date(), can: () => false, role: "Owner", loginId: login.id, sessionId: session.id };
+  }
+  const tenant = mockTenants().find((candidate) => candidate.slug === slug);
+  const role = tenant ? roleOfLogin(login, tenant, session.alphaRole) : null;
+  return tenant && role ? companySession(tenant, role, login.id, session.id, requestId) : null;
+}
+
+/** The value of a cookie in a request. */
+export function cookieOf(request: Request, name: string): string | null {
   const value = request.headers
     .get("cookie")
     ?.split(";")
     .map((part) => part.trim().split("="))
-    .find(([name]) => name === MOCK_ROLE_COOKIE)?.[1];
-  const decoded = value ? decodeURIComponent(value) : undefined;
-  return isRoleName(decoded) ? decoded : null;
+    .find(([key]) => key === name)?.[1];
+  return value ? decodeURIComponent(value) : null;
 }
 
 /** Finds the mock session of a request to /t/{slug}/graphql or /account/graphql. Without the cookie nobody is signed in. */
 export async function mockAuthenticate(request: Request): Promise<RequestContext | null> {
-  const role = roleOfCookie(request);
-  if (!role) return null;
   const parts = new URL(request.url).pathname.split("/");
-  return mockSession(parts[1] === "t" ? decodeURIComponent(parts[2]) : "alpha", role);
+  return mockSessionOf(cookieOf(request, MOCK_SESSION_COOKIE), parts[1] === "t" ? decodeURIComponent(parts[2]) : null);
 }
 
 /** Finds the company of /t/{slug}/graphql among the mock companies. */
 export async function mockCompanyOf(request: Request): Promise<string | null> {
   const slug = decodeURIComponent(new URL(request.url).pathname.split("/")[2] ?? "");
-  return TENANTS.find((tenant) => tenant.slug === slug)?.id ?? null;
+  return mockTenants().find((tenant) => tenant.slug === slug)?.id ?? null;
+}
+
+/** The login of a session, or the example login for sessions that tests make without one. */
+function loginOf(session: MockSession): MockLogin {
+  return authState().logins.get(session.loginId) ?? authState().logins.get(MOCK_ACCOUNT.id)!;
 }
 
 function roleNode(name: RoleName) {
@@ -286,17 +333,17 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
   Query: {
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
-      const tenant = tenantOf(session);
+      const login = loginOf(session);
       return {
         __typename: "Membership",
         id: session.actor.id,
         createdAt: MOCK_NOW,
         updatedAt: MOCK_NOW,
         version: 1,
-        name: MOCK_ACCOUNT.fullName,
-        email: MOCK_ACCOUNT.email,
+        name: login.fullName,
+        email: login.email,
         status: "ACTIVE",
-        role: roleNode(roleIn(tenant, session.role)),
+        role: roleNode(session.role),
         locations: [],
         allowedEvents: [],
         employee: null,
@@ -358,26 +405,75 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
   },
 };
 
+function accountNode(login: MockLogin, current: MockSession) {
+  const sessions = [...authState().sessions.values()]
+    .filter((session) => session.loginId === login.id)
+    .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt))
+    .map((session) => ({ id: session.id, device: session.device, lastSeenAt: session.lastSeenAt, current: session.id === current.sessionId }));
+  const memberships = login.memberships.flatMap((membership) => {
+    const tenant = mockTenants().find((candidate) => candidate.id === membership.tenantId);
+    if (!tenant) return [];
+    // A session that tests make has no stored session; its role in alpha is that of the session itself.
+    const alphaRole = authState().sessions.get(current.sessionId ?? "")?.alphaRole ?? (current.tenantId === TENANTS[0].id ? current.role : null);
+    return [{ id: `${tenant.id}-membership`, tenantSlug: tenant.slug, tenantName: tenant.legalName, roleName: roleOfLogin(login, tenant, alphaRole), status: tenant.status === "READ_ONLY" ? "SUSPENDED" : "ACTIVE" }];
+  });
+  return {
+    id: login.id,
+    email: login.email,
+    fullName: login.fullName,
+    createdAt: login.createdAt,
+    updatedAt: login.updatedAt,
+    version: login.version,
+    emailVerified: login.verified,
+    hasPassword: true,
+    linkedProviders: [],
+    sessions,
+    memberships,
+    mfaEnabled: false,
+    mfaRequired: false,
+    factors: [],
+    recoveryCodesLeft: 0,
+    termsDue: [],
+  };
+}
+
+/** The signed-in login of an account operation. */
+function accountOf(context: GraphQLContext): { login: MockLogin; session: MockSession } {
+  const session = sessionOf(context, "account");
+  return { login: loginOf(session), session };
+}
+
+/** The payload of an account change: the account, or the errors. */
+function accountPayload(context: GraphQLContext, change: (login: MockLogin, session: MockSession) => { errors: unknown[] }) {
+  const { login, session } = accountOf(context);
+  const { errors } = change(login, session);
+  return { account: errors.length > 0 ? null : accountNode(login, session), errors: errors.map((error) => ({ ...(error as object), details: null })) };
+}
+
 const accountResolvers: Record<string, Record<string, Resolver>> = {
   Query: {
     account: (_parent, _args, context) => {
-      const session = allowed(context, "self.read") as MockSession;
+      const { login, session } = accountOf(context);
+      return accountNode(login, session);
+    },
+    slugAvailable: (_parent, args, context) => {
+      sessionOf(context, "account");
+      return slugFree(String(args.slug));
+    },
+  },
+  Mutation: {
+    accountSave: (_parent, args, context) => accountPayload(context, (login) => saveName(login, String(args.fullName))),
+    passwordChange: (_parent, args, context) =>
+      accountPayload(context, (login, session) => changePassword(login, session.sessionId ?? "", (args.current as string | null) ?? null, String(args.new))),
+    emailChange: (_parent, args, context) => accountPayload(context, (login) => changeEmail(login, String(args.newEmail))),
+    sessionEnd: (_parent, args, context) => accountPayload(context, (login) => endSession(login, String(args.id))),
+    sessionsEndOthers: (_parent, _args, context) => accountPayload(context, (login, session) => endOtherSessions(login, session.sessionId ?? "")),
+    workspaceCreate: (_parent, args, context) => {
+      const { login } = accountOf(context);
+      const { tenant, errors } = createWorkspace(login, args.input as WorkspaceInput);
       return {
-        ...MOCK_ACCOUNT,
-        createdAt: MOCK_NOW,
-        updatedAt: MOCK_NOW,
-        version: 1,
-        emailVerified: true,
-        hasPassword: true,
-        linkedProviders: [],
-        sessions: [],
-        memberships: TENANTS.map((tenant) => ({
-          id: `${tenant.id}-membership`,
-          tenantSlug: tenant.slug,
-          tenantName: tenant.legalName,
-          roleName: roleIn(tenant, session.role),
-          status: "ACTIVE",
-        })),
+        workspace: tenant && { slug: tenant.slug, name: tenant.legalName, url: new URL(`/t/${tenant.slug}`, context.request.url).href },
+        errors: errors.map((error) => ({ ...error, details: null })),
       };
     },
   },
