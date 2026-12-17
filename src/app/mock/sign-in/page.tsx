@@ -5,7 +5,7 @@ import { safeReturnTo } from "@/platform/pages/return-to";
 import { AuthShell } from "@/ui/auth-shell";
 import { t } from "@/ui/messages";
 
-/** Sign-in of the mock: the role to see the app with. Exists only with MOCK_API=1, until MVP-F2 builds the real sign-in. */
+/** Role choice of the mock: signs in the example login with a role in alpha. Exists only with MOCK_API=1. */
 export default async function MockSignIn({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   if (!mockEnabled()) notFound();
   const { next } = await searchParams;

@@ -11,6 +11,16 @@ export async function signIn(page: Page, role = "Owner", next = "/t/alpha/team/e
   await page.waitForLoadState("networkidle");
 }
 
+/** The example login of the mock, as in src/mocks/fixtures.ts and src/mocks/auth.ts. */
+export const DANA = { email: "dana@alpha.example", password: "alpha-example-password" };
+
+/** Fills the sign-in form that is open and sends it. */
+export async function signInWithPassword(page: Page, email = DANA.email, password = DANA.password) {
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
 /** Fails on any WCAG 2.2 AA problem that axe finds. */
 export async function expectNoAxeErrors(page: Page) {
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();

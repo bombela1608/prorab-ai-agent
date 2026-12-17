@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { ShellAccountDocument } from "@/generated/graphql/account";
 import { ShellDocument } from "@/generated/graphql/staff";
-import { mockEnabled } from "@/mocks/api";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { AppShell } from "@/ui/app-shell";
 import { GraphQLProvider } from "@/ui/data/client";
@@ -27,7 +26,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
     .map((membership) => ({ slug: membership.tenantSlug, name: membership.tenantName }));
 
   return (
-    <ShellProvider value={{ slug, tenantStatus: shell.tenant.status, permissions, mock: mockEnabled() }}>
+    <ShellProvider value={{ slug, tenantStatus: shell.tenant.status, permissions }}>
       <GraphQLProvider slug={slug}>
         <ToastProvider>
           <AppShell

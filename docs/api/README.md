@@ -76,11 +76,18 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `travel_time` | `neededMinutes`, `freeMinutes` |
 | `skill_missing` | `skills`: names of the missing skills |
 | `too_many` | `limit` |
+| `too_many_attempts` | `minutes`: the wait, from `Retry-After` of a 429 |
 
 | Code | Reason | Meaning |
 |---|---|---|
 | `VALIDATION` | `required`, `invalid`, `too_long`, `taken` | Field is empty, has a wrong form, is too long, or the value is in use |
 | `VALIDATION` | `wrong_currency` | Amount is not in the currency of the company |
+| `VALIDATION` | `wrong_sign_in` | The email or the password is wrong. The same for an unknown email |
+| `VALIDATION` | `link_invalid` | The link of an email was used, is too old, or was replaced by a newer one |
+| `VALIDATION` | `password_short` | The password has fewer than 12 characters |
+| `VALIDATION` | `terms_old` | The accepted version of the terms is not the current one |
+| `VALIDATION` | `same_email` | The new email is the current one |
+| `RATE_LIMITED` | `too_many_attempts` | Too many wrong sign-ins. The page shows the minutes to wait |
 | `VALIDATION` | `time_future`, `time_too_old` | `occurredAt` is outside the allowed time |
 | `CONFLICT` | `version_old` | The record was changed in the meantime. The payload has the current one |
 | `CONFLICT` | `key_reused` | The idempotency key was used with another input |

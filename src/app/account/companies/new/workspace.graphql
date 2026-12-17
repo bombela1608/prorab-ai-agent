@@ -1,0 +1,11 @@
+# Whether an address is free, 400 ms after typing.
+query SlugAvailable($slug: String!) {
+  slugAvailable(slug: $slug)
+}
+
+mutation WorkspaceCreate($input: WorkspaceInput!) {
+  workspaceCreate(input: $input) {
+    workspace { slug name url }
+    errors { code reason message field details }
+  }
+}

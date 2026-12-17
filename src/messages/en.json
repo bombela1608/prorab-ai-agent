@@ -138,13 +138,36 @@
     "read_only": "This company is read-only, so nothing can be changed.",
     "suspended": "This company is suspended, so nothing can be changed.",
     "closing": "This company is closing, so nothing can be changed.",
-    "file_refused": "This file type is not allowed, or the file is too large."
+    "file_refused": "This file type is not allowed, or the file is too large.",
+    "wrong_sign_in": "The email or the password is wrong.",
+    "link_invalid": "This link no longer works.",
+    "password_short": "The password needs 12 characters or more.",
+    "terms_old": "The terms have changed. Load the page again to read them.",
+    "too_many_attempts": "Too many attempts. Try again in {minutes} min.",
+    "same_email": "This is already your email.",
+    "passwords_differ": "The two passwords are not the same.",
+    "terms_needed": "Accept the terms to go on."
   },
   "mock": {
     "title": "Sign in to the mock",
     "intro": "MOCK_API=1 is on. Choose the role to see the app with. Nothing is saved after a restart.",
     "role": "Role",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "mailbox": {
+      "title": "Mailbox of the mock",
+      "intro": "Emails the mock API would send. They stay until a restart.",
+      "empty": "No emails yet.",
+      "to": "To",
+      "open": "Open the link",
+      "sentAt": "Sent",
+      "kinds": {
+        "verify-email": "Confirm your email",
+        "already-registered": "You already have an account",
+        "reset-password": "Set a new password",
+        "password-changed": "Your password was changed",
+        "email-changed": "Your email was changed"
+      }
+    }
   },
   "status": {
     "membership": {
@@ -179,5 +202,140 @@
     "saved": "{name} is saved.",
     "added": "{name} is added.",
     "noPosition": "—"
+  },
+  "account": {
+    "signIn": {
+      "title": "Sign in",
+      "email": "Email",
+      "password": "Password",
+      "submit": "Sign in",
+      "forgot": "Forgot password?",
+      "noCompany": "No company yet?",
+      "createOne": "Create one.",
+      "unverified": "Your email is not confirmed yet. Open the link we sent you, or get a new one.",
+      "resend": "Send the link again",
+      "resent": "We sent a new link to {email}.",
+      "mockHint": "Mock API: sign in as {email} with the password {password}, or",
+      "mockRoles": "choose a role."
+    },
+    "signUp": {
+      "title": "Create your login",
+      "fullName": "Full name",
+      "email": "Email",
+      "password": "Password",
+      "passwordHint": "12 to 128 characters.",
+      "acceptTerms": "I accept the {terms} and the {privacy}",
+      "acceptTermsPlain": "Terms and privacy policy",
+      "terms": "terms",
+      "privacy": "privacy policy",
+      "submit": "Create login",
+      "haveLogin": "You have a login?",
+      "signIn": "Sign in."
+    },
+    "checkEmail": {
+      "title": "Check your email",
+      "sent": "We sent a link to {email}. It works for {hours} hours.",
+      "sentNoEmail": "We sent you a link. It works for {hours} hours.",
+      "spam": "Nothing there? Look in the spam folder.",
+      "resend": "Send again",
+      "resendIn": "Send again ({seconds} s)",
+      "resent": "We sent a new link.",
+      "wrongAddress": "Wrong address?",
+      "startAgain": "Start again.",
+      "mockMailbox": "Mock API: no email leaves this computer. Open the mailbox of the mock."
+    },
+    "verify": {
+      "title": "Confirm your email",
+      "intro": "Press the button to confirm your email and sign in.",
+      "submit": "Confirm email"
+    },
+    "expired": {
+      "title": "This link no longer works",
+      "intro": "It was already used, or it is too old.",
+      "email": "Email",
+      "sendNew": "Send a new link",
+      "sent": "If this email still waits for confirmation, a new link is on its way.",
+      "backToSignIn": "Back to sign-in"
+    },
+    "forgot": {
+      "title": "Forgot password",
+      "email": "Email",
+      "submit": "Send link",
+      "sent": "If there is a login for this email, a link is on its way. It works for {hours} hour.",
+      "backToSignIn": "Back to sign-in"
+    },
+    "reset": {
+      "title": "New password",
+      "password": "New password",
+      "repeat": "Repeat",
+      "submit": "Save and sign in",
+      "signsOut": "You will be signed out on all other devices."
+    },
+    "companies": {
+      "title": "Choose a company",
+      "empty": "You are not a member of a company yet.",
+      "suspended": "Suspended · contact support",
+      "create": "Create a company",
+      "myAccount": "My account",
+      "signOut": "Sign out"
+    },
+    "newCompany": {
+      "title": "Create your company",
+      "name": "Company name",
+      "slug": "Web address",
+      "slugHint": "Lowercase letters, digits and hyphens, starting with a letter. It cannot be changed later.",
+      "slugChecking": "Checking {slug}…",
+      "slugFree": "{slug} is free.",
+      "slugTaken": "{slug} is taken.",
+      "slugReserved": "{slug} is kept for our own use.",
+      "slugInvalid": "Use 3 to 40 lowercase letters, digits and hyphens, starting with a letter.",
+      "industry": "Industry",
+      "country": "Country",
+      "timeZone": "Time zone",
+      "currency": "Currency",
+      "invitationCode": "Invitation code",
+      "invitationCodeHint": "Sign-up is closed while we test. The code comes from us.",
+      "fixed": "Name, country and currency can later be changed only by our support.",
+      "terms": "The {terms} also apply to your company.",
+      "termsLink": "terms",
+      "submit": "Create company",
+      "back": "Back to companies",
+      "industries": {
+        "service_and_maintenance": "Service and maintenance",
+        "retail": "Retail",
+        "hospitality": "Hospitality",
+        "logistics": "Logistics",
+        "manufacturing": "Manufacturing",
+        "professional_services": "Professional services",
+        "other": "Other"
+      }
+    },
+    "me": {
+      "title": "My account",
+      "back": "Back to companies",
+      "nameSection": "Name",
+      "fullName": "Full name",
+      "saveName": "Save name",
+      "nameSaved": "The name is saved.",
+      "emailSection": "Email",
+      "email": "Email",
+      "changeEmail": "Change email",
+      "emailSent": "We sent a link to {email}. Your old address stays valid until you confirm the new one.",
+      "passwordSection": "Password",
+      "current": "Current password",
+      "new": "New password",
+      "newHint": "12 to 128 characters.",
+      "changePassword": "Change password",
+      "signsOut": "You will be signed out on all other devices.",
+      "passwordChanged": "The password is changed. Other devices are signed out.",
+      "devices": "Signed-in devices",
+      "device": "Device",
+      "lastUsed": "Last used",
+      "thisDevice": "Now · this device",
+      "signOut": "Sign out",
+      "signOutOthers": "Sign out on all others",
+      "signedOut": "The device is signed out.",
+      "othersSignedOut": "All other devices are signed out."
+    }
   }
 }

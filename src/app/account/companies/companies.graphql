@@ -1,0 +1,7 @@
+# The companies of the signed-in login.
+query AccountCompanies {
+  account {
+    id
+    memberships { id tenantSlug tenantName roleName status }
+  }
+}

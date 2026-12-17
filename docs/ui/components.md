@@ -206,6 +206,13 @@ Choice from a short list.
 - Props: `options`
 - States: error
 
+### CheckboxField
+
+One yes-or-no choice, such as accepting the terms. The box and its text are one target.
+
+- Props: `name`, `label`, `plainLabel`, `hint`
+- States: checked, error
+
 ### EntityPicker
 
 Search and choose a customer, item or employee; create a new one in place.

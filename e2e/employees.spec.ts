@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectNoAxeErrors, mockErrorOnce, signIn } from "./helpers";
+import { expectNoAxeErrors, mockErrorOnce, signIn, signInWithPassword } from "./helpers";
 
 // MVP-F1, done when 1: the employees page lists, searches, adds and edits with mock data.
 
@@ -155,10 +155,11 @@ test("an ended session opens sign-in and keeps what was typed", async ({ page })
   await signIn(page);
   await page.getByRole("button", { name: "Add employee" }).click();
   await page.getByLabel("Full name").fill("Kept Over Sign In");
-  await mockErrorOnce(page, "UNAUTHENTICATED");
+  // The session ends on the server; the next change answers UNAUTHENTICATED.
+  await page.context().clearCookies();
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/mock\/sign-in\?next=.*employee%3Dnew/);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/account\/sign-in\?next=.*employee%3Dnew/);
+  await signInWithPassword(page);
   await expect(page.getByRole("dialog", { name: "Add employee" })).toBeVisible();
   await expect(page.getByLabel("Full name")).toHaveValue("Kept Over Sign In");
 });

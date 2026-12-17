@@ -2,7 +2,7 @@ import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
 import { execute, GraphQLError, type GraphQLSchema } from "graphql";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { isRoleName, MOCK_ERROR_HEADER, MOCK_ROLE_COOKIE, mockAccountSchema, mockEnabled, mockSession, mockStaffSchema } from "@/mocks/api";
+import { MOCK_ERROR_HEADER, MOCK_SESSION_COOKIE, mockAccountSchema, mockEnabled, mockSessionOf, mockStaffSchema } from "@/mocks/api";
 import type { RequestContext } from "@/platform/context";
 import { errorReporter } from "@/platform/error-reporter";
 import { AppError, isAppError, type TopLevelCode } from "@/platform/errors";
@@ -42,7 +42,7 @@ async function returnTo(): Promise<string | null> {
 
 /** Opens sign-in and leads back to this page afterwards. */
 export async function redirectToSignIn(): Promise<never> {
-  redirect(signInHref(await returnTo(), mockEnabled()));
+  redirect(signInHref(await returnTo()));
 }
 
 /**
@@ -54,9 +54,9 @@ export async function requireStaff(slug: string, permission?: string): Promise<S
   const requestId = newId();
   let session: RequestContext | null = null;
   if (mockEnabled()) {
-    const role = (await cookies()).get(MOCK_ROLE_COOKIE)?.value;
-    if (!isRoleName(role)) return redirectToSignIn();
-    session = mockSession(slug, role, requestId);
+    const sessionId = (await cookies()).get(MOCK_SESSION_COOKIE)?.value;
+    if (!mockSessionOf(sessionId, null, requestId)) return redirectToSignIn();
+    session = mockSessionOf(sessionId, slug, requestId);
     if (!session) notFound();
   } else {
     // MVP-B4 finds the session of the cookie. Until then nobody is signed in.
@@ -64,6 +64,24 @@ export async function requireStaff(slug: string, permission?: string): Promise<S
   }
   if (permission && !session.can(permission)) notFound();
   return { slug, session };
+}
+
+/**
+ * Returns the signed-in login for the pages under /account. Without a session sign-in opens and leads back.
+ * Cost: no query.
+ */
+export async function requireAccount(): Promise<StaffContext> {
+  return (await currentAccount()) ?? redirectToSignIn();
+}
+
+/** The signed-in login, or null. Sign-in and sign-up use it to send a signed-in person on. */
+export async function currentAccount(): Promise<StaffContext | null> {
+  if (!mockEnabled()) {
+    // MVP-B3 finds the session of the cookie. Until then nobody is signed in.
+    return null;
+  }
+  const session = mockSessionOf((await cookies()).get(MOCK_SESSION_COOKIE)?.value, null);
+  return session ? { slug: "", session } : null;
 }
 
 function schemaOf(surface: "staff" | "account"): GraphQLSchema {

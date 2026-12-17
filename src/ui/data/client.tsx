@@ -14,10 +14,19 @@ export const RATE_LIMIT_WAIT_MS = 2000;
 
 /** urql for the client components of one company, at /t/{slug}/graphql. */
 export function GraphQLProvider({ slug, children }: { slug: string; children: ReactNode }) {
+  return <UrqlProvider url={`/t/${encodeURIComponent(slug)}/graphql`}>{children}</UrqlProvider>;
+}
+
+/** urql for the client components of the account pages, at /account/graphql. */
+export function AccountGraphQLProvider({ children }: { children: ReactNode }) {
+  return <UrqlProvider url="/account/graphql">{children}</UrqlProvider>;
+}
+
+function UrqlProvider({ url, children }: { url: string; children: ReactNode }) {
   const client = useMemo(
     () =>
       new Client({
-        url: `/t/${encodeURIComponent(slug)}/graphql`,
+        url,
         // Operations go by their hash. In production the server knows only the stored ones, so the text is never sent;
         // in development an unknown hash is answered by sending the text once.
         exchanges: [
@@ -28,7 +37,7 @@ export function GraphQLProvider({ slug, children }: { slug: string; children: Re
         fetchOptions: { credentials: "same-origin" },
         requestPolicy: "cache-and-network",
       }),
-    [slug],
+    [url],
   );
   return <Provider value={client}>{children}</Provider>;
 }
@@ -70,8 +79,8 @@ export function useRunChange() {
 }
 
 /** Opens sign-in and leads back to this page afterwards. */
-export function goToSignIn(mock: boolean): void {
-  window.location.assign(signInHref(`${window.location.pathname}${window.location.search}`, mock));
+export function goToSignIn(): void {
+  window.location.assign(signInHref(`${window.location.pathname}${window.location.search}`));
 }
 
 interface Connection<Node> {

@@ -9,7 +9,7 @@ import { Button } from "./button";
 import { Callout } from "./callout";
 import { goToSignIn, newKey } from "./data/client";
 import { describeFailure, type Failure, type Outcome } from "./data/outcome";
-import { useOptionalShell, useReadOnly } from "./data/shell";
+import { useReadOnly } from "./data/shell";
 import { t } from "./messages";
 
 /** What the submit function gets besides the values. */
@@ -97,7 +97,6 @@ export function Form<Values extends FieldValues>({
     reValidateMode: "onBlur",
     shouldFocusError: true,
   });
-  const shell = useOptionalShell();
   const readOnly = useReadOnly();
   const [key, setKey] = useState(newKey);
   const [pending, setPending] = useState(false);
@@ -146,7 +145,7 @@ export function Form<Values extends FieldValues>({
         } catch {
           // The draft cannot be kept; sign-in still opens.
         }
-        goToSignIn(shell?.mock ?? false);
+        goToSignIn();
         return;
       }
       if (described.kind === "fields") {
@@ -168,7 +167,7 @@ export function Form<Values extends FieldValues>({
       }
       setFailure(described);
     },
-    [submit, key, methods, onSaved, onReload, id, shell, toValues],
+    [submit, key, methods, onSaved, onReload, id, toValues],
   );
 
   const onSubmit = useCallback(

@@ -33,6 +33,8 @@ const schema = z
     EVENTS_ADAPTER: z.enum(["postgres", "fake"]),
     LIVE_ADAPTER: z.enum(["postgres", "fake"]),
     ERRORS_ADAPTER: z.enum(["log", "fake"]),
+
+    SIGN_UP_CODE: z.string().min(1).optional(),
   })
   .superRefine((config, issues) => {
     const require = (name: keyof typeof config, when: string) => {
@@ -85,4 +87,12 @@ let current: Config | undefined;
 export function config(): Config {
   current ??= loadConfig();
   return current;
+}
+
+/**
+ * The code a new company needs while sign-up is closed, or undefined when it is open. Pages only learn whether it is set.
+ * Read on its own, because the mock API asks for it without the other settings.
+ */
+export function signUpCode(env: Record<string, string | undefined> = process.env): string | undefined {
+  return env.SIGN_UP_CODE || undefined;
 }

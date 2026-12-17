@@ -1,0 +1,33 @@
+// Rules of logins that both the pages and the server use. See docs/milestones/mvp/backend.md#mvp-b3-sign-up-and-sign-in.
+
+/** Shortest password. Long passwords are safer than mixed characters, so only the length is checked. */
+export const PASSWORD_MIN_LENGTH = 12;
+/** Longest password. Argon2id works on the whole text, so a limit keeps one sign-in from costing too much. */
+export const PASSWORD_MAX_LENGTH = 128;
+/** Longest name of a person. */
+export const FULL_NAME_MAX_LENGTH = 200;
+
+/** How long the link of "Confirm your email" works. */
+export const VERIFY_LINK_HOURS = 24;
+/** How long the link of "Set a new password" works. Shorter, because it gives access to the login. */
+export const RESET_LINK_HOURS = 1;
+/** How long the page waits before it offers to send the same link again. */
+export const RESEND_WAIT_SECONDS = 60;
+
+/** Wrong sign-ins per email within SIGN_IN_WINDOW_MINUTES before the answer is 429. */
+export const SIGN_IN_ATTEMPTS = 5;
+export const SIGN_IN_WINDOW_MINUTES = 15;
+
+/** Paths of the REST sign-in API. See the paths under /auth in docs/api/openapi.yaml. */
+export const AUTH_PATHS = {
+  signUp: "/auth/sign-up",
+  signIn: "/auth/sign-in",
+  signOut: "/auth/sign-out",
+  verifyEmail: "/auth/verify-email",
+  resendVerification: "/auth/verify-email/resend",
+  forgotPassword: "/auth/password/forgot",
+  resetPassword: "/auth/password/reset",
+} as const;
+
+/** The answer of a successful sign-in step, as SignIn in openapi.yaml. */
+export type SignInStatus = "signed_in" | "mfa_required" | "mfa_setup_required" | "email_unverified";
