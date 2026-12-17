@@ -178,7 +178,7 @@ export const saveCustomer = defineCommand({
 
 /**
  * Archives a customer. Archived customers are not in lists, search or choices; their page and documents stay.
- * MVP-B6 orders and MVP-B8 invoices refuse it with `customer_in_use` while they are open or unpaid.
+ * Open orders refuse it with `customer_in_use`; MVP-B8 adds unpaid invoices.
  */
 export const archiveCustomer = defineCommand({
   name: "customer.archive",
@@ -195,17 +195,11 @@ export const archiveCustomer = defineCommand({
   },
 });
 
-/** Checks that keep a customer from being archived. The orders of MVP-B6 and invoices of MVP-B8 add theirs. */
-const customerInUseChecks: ((scope: CommandScope, customerId: string) => Promise<boolean>)[] = [];
-
-/** Adds a check that keeps a customer in use, such as an open order. */
-export function addCustomerInUseCheck(check: (scope: CommandScope, customerId: string) => Promise<boolean>): void {
-  customerInUseChecks.push(check);
-}
+/** Orders in these statuses keep a customer in use. MVP-B8 adds unpaid invoices. */
+const OPEN_ORDER_STATUSES = ["requested", "confirmed", "in_progress", "on_hold"];
 
 async function customerInUse(scope: CommandScope, customerId: string): Promise<boolean> {
-  for (const check of customerInUseChecks) if (await check(scope, customerId)) return true;
-  return false;
+  return (await scope.tx.salesOrder.count({ where: { customerId, status: { in: OPEN_ORDER_STATUSES } } })) > 0;
 }
 
 /**

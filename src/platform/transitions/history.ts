@@ -26,9 +26,9 @@ type Args = { subject: { type: string; id: string }; first?: number | null; afte
 
 /**
  * Records whose history a person with the range "own" may read, with the column that names their owner. Leads and
- * customers are theirs if they own them (MVP-B6); orders and visits add theirs in MVP-B6 and MVP-B7.
+ * customers are theirs if they own them, orders if they created them (MVP-B6); visits add theirs in MVP-B7.
  */
-const OWNED_BY: Record<string, string> = { lead: "owner_membership_id", customer: "owner_membership_id" };
+const OWNED_BY: Record<string, string> = { lead: "owner_membership_id", customer: "owner_membership_id", sales_order: "created_by_id" };
 
 /**
  * Resolver of `history`, with the names of the members who acted. For the range "own", a record that is not theirs has

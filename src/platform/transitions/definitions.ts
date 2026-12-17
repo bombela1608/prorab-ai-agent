@@ -118,6 +118,10 @@ const lost = (from: string): TransitionRow => ({ ...row(from, "lead_lost", "lost
 const disqualified = (from: string): TransitionRow => ({ ...row(from, "disqualified", "disqualified"), guard: notARequest });
 const qualifiedFrom = (from: string): TransitionRow => ({ ...row(from, "qualified", "qualified"), guard: needAndContact });
 
+/** An order wins a lead only with a customer; orderCreate links the customer of the order first. */
+const customerLinked: Guard = async ({ record }) => (record.customer_id ? null : { code: "GUARD_FAILED", message: "The lead has no customer." });
+const won = (from: string): TransitionRow => ({ ...row(from, "order_created", "won"), guard: customerLinked });
+
 // The customer of a qualified lead and its stage after a change follow in src/modules/crm, which sends every lead event.
 export const LEAD: Workflow = {
   machine: "lead",
@@ -125,33 +129,39 @@ export const LEAD: Workflow = {
   rows: [
     row("new", "contact_made", "contacted"),
     qualifiedFrom("new"),
-    row("new", "order_created", "won"),
+    won("new"),
     lost("new"),
     disqualified("new"),
     qualifiedFrom("contacted"),
-    row("contacted", "order_created", "won"),
+    won("contacted"),
     lost("contacted"),
     disqualified("contacted"),
-    row("qualified", "order_created", "won"),
+    won("qualified"),
     lost("qualified"),
     disqualified("qualified"),
     row("lost", "reopened", "contacted"),
   ],
 };
 
+/**
+ * Confirming needs a held visit. Visits come with MVP-B7, so until then no order can be confirmed (MVP-B6).
+ * MVP-B7 replaces this guard with the check of the held visit.
+ */
+const visitHeld: Guard = async () => ({ code: "GUARD_FAILED", reason: "visit_missing", message: "The order has no held visit." });
+
 export const SALES_ORDER: Workflow = {
   machine: "sales_order",
   initial: "requested",
   rows: [
-    row("requested", "confirmed", "confirmed"),
-    row("requested", "declined", "cancelled"),
+    { ...row("requested", "confirmed", "confirmed"), guard: visitHeld },
+    { ...row("requested", "declined", "cancelled"), guard: reasonGiven },
     row("requested", "request_expired", "cancelled"),
     row("requested", "customer_cancelled", "cancelled"),
     row("confirmed", "customer_cancelled", "cancelled"),
     row("confirmed", "work_started", "in_progress"),
-    row("confirmed", "business_cancelled", "cancelled"),
+    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven },
     row("in_progress", "work_completed", "completed"),
-    row("in_progress", "business_cancelled", "cancelled"),
+    { ...row("in_progress", "business_cancelled", "cancelled"), guard: reasonGiven },
     row("completed", "settled", "closed"),
   ],
 };

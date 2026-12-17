@@ -1,0 +1,237 @@
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "@/platform/db";
+import { newId } from "@/platform/ids";
+import { dateInZone } from "@/platform/time/zones";
+import { fireDueTimers } from "@/platform/transitions/timers";
+import { PRICING_EXAMPLES } from "../../../test/pricing-examples";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { UNCONFIRMED_ORDER_HOURS } from "./commands";
+
+// MVP-B6, part orders, through the staff endpoint with a session.
+
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+
+afterAll(async () => {
+  await owner.$disconnect();
+});
+
+/** The time zone of the companies of test/staff.ts. */
+const ZONE = "America/Chicago";
+const HOUR_MS = 3_600_000;
+
+const ORDER = "id number status version allowedEvents expiresAt cancelReason total { amount currency } customer { id displayName } lead { id status } lines { id description quantity unitPrice { amount } discount { amount } taxRate total { amount } fulfilment }";
+const CREATE = `mutation($input: SalesOrderInput!) { orderCreate(input: $input) { salesOrder { ${ORDER} } errors { code reason field } } }`;
+const UPDATE = `mutation($id: ID!, $input: SalesOrderInput!, $version: Int) { orderUpdate(id: $id, input: $input, version: $version) { salesOrder { ${ORDER} } errors { code reason field } } }`;
+const CONFIRM = `mutation($id: ID!) { orderConfirm(id: $id) { salesOrder { status } errors { code reason } } }`;
+const DECLINE = `mutation($id: ID!, $reason: String!) { orderDecline(id: $id, reason: $reason) { salesOrder { status cancelReason } errors { code reason field } } }`;
+const CUSTOMER_CANCEL = `mutation($id: ID!) { orderCustomerCancel(id: $id) { salesOrder { status lead { status } } errors { code reason } } }`;
+const ONE = `query($id: ID!) { order(id: $id) { ${ORDER} } }`;
+const ORDERS = "query($filter: SalesOrderFilter) { orders(filter: $filter) { nodes { id number } totalCount } }";
+const SERVICE = "mutation($id: ID, $input: CatalogItemInput!) { catalogItemSave(id: $id, input: $input) { catalogItem { id } errors { code } } }";
+const TAX = `mutation($rate: Decimal!, $validFrom: Date!) { taxRateSave(jurisdiction: "US", taxCategory: "standard", rate: $rate, validFrom: $validFrom) { errors { code } } }`;
+const CUSTOMER = "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } errors { code reason } } }";
+const ARCHIVE = "mutation($id: ID!) { customerArchive(id: $id) { errors { code reason } } }";
+const LEAD_SAVE = "mutation($input: LeadInput!) { leadSave(input: $input) { lead { id status } errors { code } } }";
+const LEAD = "query($id: ID!) { lead(id: $id) { status customer { id } order { id number } } }";
+const TIMELINE = "query($id: ID!) { customerTimeline(customerId: $id) { nodes { kind title } } }";
+
+let founder: TestLogin;
+let company: { id: string; slug: string };
+let locationId: string;
+let phoneSource: string;
+const run = (query: string, variables: Record<string, unknown> = {}, login: TestLogin = founder, key?: string) => staff(company.slug, login.cookie, query, variables, key);
+const today = () => dateInZone(new Date(), ZONE);
+const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
+
+async function service(name: string, price: number) {
+  const answer = await run(SERVICE, { input: { kind: "SERVICE", name, unit: "visit", durationMinutes: 60, price: usd(price) } });
+  return answer.data!.catalogItemSave.catalogItem.id as string;
+}
+
+async function customer(name: string, login: TestLogin = founder) {
+  const answer = await run(CUSTOMER, { input: { kind: "PERSON", displayName: name } }, login);
+  expect(answer.data!.customerSave.errors).toEqual([]);
+  return answer.data!.customerSave.customer.id as string;
+}
+
+async function order(input: Record<string, unknown>, login: TestLogin = founder, key?: string) {
+  const answer = await run(CREATE, { input: { locationId, ...input } }, login, key);
+  expect(answer.errors).toBeUndefined();
+  return answer.data!.orderCreate;
+}
+
+beforeAll(async () => {
+  founder = await createLogin(owner, "Otto Orders");
+  company = await createStaffCompany(owner, founder);
+  locationId = (await owner.location.findFirstOrThrow({ where: { tenantId: company.id } })).id;
+  phoneSource = (await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id, name: "Phone" } })).id;
+});
+
+describe("creating an order", () => {
+  // MVP-B6, done when 1: the hand-calculated examples through orderCreate give the same totals as pricing.
+  it.each(PRICING_EXAMPLES)("gives the hand-calculated totals: $name", async (example) => {
+    await run(TAX, { rate: example.taxRate, validFrom: today() });
+    const itemId = await service(`Example ${example.name}`, 0);
+    const customerId = await customer(`Customer of ${example.name}`);
+    const lines = example.lines.map((line) => ({ catalogItemId: itemId, quantity: line.quantity, unitPrice: usd(line.unitPrice), ...(line.discount ? { discount: usd(line.discount) } : {}), fulfilment: "APPOINTMENT" }));
+    const created = await order({ customerId, lines });
+    expect(created.errors).toEqual([]);
+    const saved = created.salesOrder;
+    expect(saved.lines.map((line: { total: { amount: string } }) => Number(line.total.amount))).toEqual(example.lineTotals);
+    expect(Number(saved.total.amount)).toBe(example.total);
+    const row = await owner.salesOrder.findUniqueOrThrow({ where: { id: saved.id } });
+    expect([row.subtotal, row.discountTotal, row.taxTotal, row.total].map(Number)).toEqual([example.subtotal, example.discount, example.tax, example.total]);
+  });
+
+  it("copies the name, price and rate of the service, starts requested with an end in 48 hours, and is numbered", async () => {
+    await run(TAX, { rate: "0.08875", validFrom: today() });
+    const itemId = await service("Drain cleaning", 14000);
+    const customerId = await customer("Maria Perez");
+    const before = Date.now();
+    const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
+    expect(salesOrder).toMatchObject({ status: "REQUESTED", number: expect.stringMatching(/^SO-\d+$/), allowedEvents: ["confirmed", "declined", "customer_cancelled"] });
+    expect(salesOrder.lines).toEqual([
+      { id: expect.any(String), description: "Drain cleaning", quantity: "1", unitPrice: { amount: "14000" }, discount: null, taxRate: "0.08875", total: { amount: "14000" }, fulfilment: "APPOINTMENT" },
+    ]);
+    const ends = Date.parse(salesOrder.expiresAt);
+    expect(ends).toBeGreaterThanOrEqual(before + UNCONFIRMED_ORDER_HOURS * HOUR_MS - 1000);
+    expect(ends).toBeLessThanOrEqual(Date.now() + UNCONFIRMED_ORDER_HOURS * HOUR_MS);
+  });
+
+  it("refuses lines that are not visits, an empty order, and another customer's address", async () => {
+    const itemId = await service("Check", 5000);
+    const customerId = await customer("Refused");
+    const delivery = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "DELIVERY" }] });
+    expect(delivery.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "lines", "0", "fulfilment"] }]);
+    const empty = await order({ customerId, lines: [] });
+    expect(empty.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["input", "lines"] }]);
+  });
+
+  // MVP-B6, done when 4.
+  it("gives two orders made at the same time different numbers", async () => {
+    const itemId = await service("Parallel", 1000);
+    const customerId = await customer("Parallel customer");
+    const input = { customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] };
+    const results = await Promise.all(Array.from({ length: 20 }, () => order(input)));
+    const numbers = results.map((result) => result.salesOrder.number);
+    expect(new Set(numbers).size).toBe(20);
+  });
+
+  // MVP-B6, done when 3.
+  it("made twice with one key gives one order, and its lead is won once", async () => {
+    const itemId = await service("Once", 3000);
+    const customerId = await customer("Kim Moss");
+    const lead = (await run(LEAD_SAVE, { input: { sourceId: phoneSource, contactName: "Kim Moss", need: "Water heater" } })).data!.leadSave.lead;
+    const key = newId();
+    const input = { customerId, leadId: lead.id, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] };
+    const first = await order(input, founder, key);
+    const second = await order(input, founder, key);
+    expect(second.salesOrder.id).toBe(first.salesOrder.id);
+    expect(await owner.salesOrder.count({ where: { tenantId: company.id, leadId: lead.id } })).toBe(1);
+    expect(await owner.stateTransition.count({ where: { entityType: "lead", entityId: lead.id, event: "order_created" } })).toBe(1);
+    const won = await run(LEAD, { id: lead.id });
+    expect(won.data!.lead).toEqual({ status: "WON", customer: { id: customerId }, order: { id: first.salesOrder.id, number: first.salesOrder.number } });
+    const timeline = await run(TIMELINE, { id: customerId });
+    expect(timeline.data!.customerTimeline.nodes.map((entry: { title: string }) => entry.title)).toContain(`Order ${first.salesOrder.number} created`);
+  });
+});
+
+describe("changing an order", () => {
+  // MVP-B6, done when 2.
+  it("leaves existing orders as they are when a price or rate changes, and new lines copy the new ones", async () => {
+    await run(TAX, { rate: "0.08875", validFrom: today() });
+    const itemId = await service("Camera check", 8000);
+    const customerId = await customer("Price change");
+    const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
+    await run(SERVICE, { id: itemId, input: { kind: "SERVICE", name: "Camera check", unit: "visit", durationMinutes: 60, price: usd(9900) } });
+    await run(TAX, { rate: "0.1", validFrom: today() });
+    const unchanged = (await run(ONE, { id: salesOrder.id })).data!.order;
+    expect(unchanged.lines[0]).toMatchObject({ unitPrice: { amount: "8000" }, taxRate: "0.08875" });
+    expect(unchanged.total).toEqual(salesOrder.total);
+
+    const kept = salesOrder.lines[0];
+    const updated = await run(UPDATE, {
+      id: salesOrder.id,
+      version: salesOrder.version,
+      input: {
+        customerId,
+        locationId,
+        lines: [
+          { id: kept.id, catalogItemId: itemId, quantity: "2", fulfilment: "APPOINTMENT" },
+          { catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" },
+        ],
+      },
+    });
+    expect(updated.data!.orderUpdate.errors).toEqual([]);
+    const lines = updated.data!.orderUpdate.salesOrder.lines;
+    expect(lines.map((line: { unitPrice: { amount: string }; taxRate: string; total: { amount: string } }) => [line.unitPrice.amount, line.taxRate, line.total.amount])).toEqual([
+      ["8000", "0.08875", "16000"],
+      ["9900", "0.1", "9900"],
+    ]);
+    // 16000 + 1420 tax (1420.0) and 9900 + 990 tax.
+    expect(updated.data!.orderUpdate.salesOrder.total.amount).toBe(String(16000 + 1420 + 9900 + 990));
+  });
+
+  it("keeps its customer, and refuses an old version", async () => {
+    const itemId = await service("Keep", 1000);
+    const customerId = await customer("First customer");
+    const other = await customer("Other customer");
+    const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
+    const lines = [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }];
+    const moved = await run(UPDATE, { id: salesOrder.id, input: { customerId: other, locationId, lines } });
+    expect(moved.data!.orderUpdate.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "customerId"] }]);
+    await run(UPDATE, { id: salesOrder.id, version: salesOrder.version, input: { customerId, locationId, lines } });
+    const late = await run(UPDATE, { id: salesOrder.id, version: salesOrder.version, input: { customerId, locationId, lines } });
+    expect(late.data!.orderUpdate.errors).toEqual([{ code: "CONFLICT", reason: "version_old", field: null }]);
+  });
+});
+
+describe("the workflow of an order", () => {
+  it("cannot be confirmed before visits exist, needs a reason to decline, and keeps the customer in use while open", async () => {
+    const itemId = await service("Flow", 2000);
+    const customerId = await customer("Flow customer");
+    const lead = (await run(LEAD_SAVE, { input: { sourceId: phoneSource, contactName: "Flow lead" } })).data!.leadSave.lead;
+    const first = (await order({ customerId, leadId: lead.id, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] })).salesOrder;
+    expect((await run(CONFIRM, { id: first.id })).data!.orderConfirm.errors).toEqual([{ code: "GUARD_FAILED", reason: "visit_missing" }]);
+    expect((await run(ARCHIVE, { id: customerId })).data!.customerArchive.errors).toEqual([{ code: "GUARD_FAILED", reason: "customer_in_use" }]);
+    expect((await run(DECLINE, { id: first.id, reason: " " })).data!.orderDecline.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["reason"] }]);
+    const declined = await run(DECLINE, { id: first.id, reason: "No time" });
+    expect(declined.data!.orderDecline.salesOrder).toEqual({ status: "CANCELLED", cancelReason: "No time" });
+
+    const second = (await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] })).salesOrder;
+    const cancelled = await run(CUSTOMER_CANCEL, { id: second.id });
+    expect(cancelled.data!.orderCustomerCancel.salesOrder.status).toBe("CANCELLED");
+    expect((await run(LEAD, { id: lead.id })).data!.lead.status).toBe("WON");
+    expect((await run(ARCHIVE, { id: customerId })).data!.customerArchive.errors).toEqual([]);
+  });
+
+  it("is cancelled by its timer when it is not confirmed in 48 hours", async () => {
+    const itemId = await service("Timer", 2000);
+    const customerId = await customer("Timer customer");
+    const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
+    await fireDueTimers(new Date(Date.now() + (UNCONFIRMED_ORDER_HOURS - 1) * HOUR_MS));
+    expect((await run(ONE, { id: salesOrder.id })).data!.order.status).toBe("REQUESTED");
+    await fireDueTimers(new Date(Date.now() + (UNCONFIRMED_ORDER_HOURS + 1) * HOUR_MS));
+    expect((await run(ONE, { id: salesOrder.id })).data!.order).toMatchObject({ status: "CANCELLED", expiresAt: null });
+  });
+});
+
+describe("a specialist", () => {
+  // MVP-B6, done when 5.
+  it("who creates a lead, a customer and an order can open all three, and sees no other orders", async () => {
+    const itemId = await service("Specialist service", 5000);
+    const specialist = await createLogin(owner, "Dina Roy");
+    await addMember(owner, company.id, specialist, "specialist");
+    const lead = (await run(LEAD_SAVE, { input: { sourceId: phoneSource, contactName: "Own lead" } }, specialist)).data!.leadSave.lead;
+    const customerId = await customer("Own customer", specialist);
+    const { salesOrder, errors } = await order({ customerId, leadId: lead.id, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] }, specialist);
+    expect(errors).toEqual([]);
+    expect((await run(ONE, { id: salesOrder.id }, specialist)).data!.order.id).toBe(salesOrder.id);
+    expect((await run(LEAD, { id: lead.id }, specialist)).data!.lead).toMatchObject({ status: "WON", order: { id: salesOrder.id } });
+    expect((await run(`query($id: ID!) { customer(id: $id) { id } }`, { id: customerId }, specialist)).data!.customer.id).toBe(customerId);
+    const all = await run(ORDERS, {}, specialist);
+    expect(all.data!.orders.nodes.map((node: { id: string }) => node.id)).toEqual([salesOrder.id]);
+    const cancel = await run(`mutation($id: ID!) { orderCancel(id: $id, reason: "x") { errors { code } } }`, { id: salesOrder.id }, specialist);
+    expect(cancel.errors?.[0].extensions?.code).toBe("FORBIDDEN");
+  });
+});

@@ -75,6 +75,9 @@ model Tenant {
   pipelineStages      PipelineStage[]
   leads               Lead[]
   notes               Note[]
+  salesOrders         SalesOrder[]
+  orderLines          OrderLine[]
+  documentSequences   DocumentSequence[]
 
   @@map("tenant")
 }
@@ -111,6 +114,7 @@ model Location {
   tenant        Tenant                @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   members       MembershipLocation[]
   priceLists    PriceList[]
+  orders        SalesOrder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -443,24 +447,25 @@ model AuditLog {
 
 /// Anything sold or consumed. In the MVP only services. See docs/data-model/05-catalog.md#catalog_item.
 model CatalogItem {
-  id              String    @id @db.Uuid
-  tenantId        String    @map("tenant_id") @db.Uuid
+  id              String      @id @db.Uuid
+  tenantId        String      @map("tenant_id") @db.Uuid
   kind            String
   sku             String?
   barcode         String?
   name            String
   description     String?
-  unit            String    @default("each")
-  durationMinutes Int?      @map("duration_minutes")
-  trackStock      Boolean   @default(false) @map("track_stock")
-  taxCategory     String    @default("standard") @map("tax_category")
-  custom          Json      @default("{}")
-  archivedAt      DateTime? @map("archived_at") @db.Timestamptz
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
-  version         Int       @default(1)
-  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  unit            String      @default("each")
+  durationMinutes Int?        @map("duration_minutes")
+  trackStock      Boolean     @default(false) @map("track_stock")
+  taxCategory     String      @default("standard") @map("tax_category")
+  custom          Json        @default("{}")
+  archivedAt      DateTime?   @map("archived_at") @db.Timestamptz
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int         @default(1)
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   prices          Price[]
+  orderLines      OrderLine[]
 
   @@unique([tenantId, id])
   @@map("catalog_item")
@@ -553,6 +558,7 @@ model Customer {
   addresses         CustomerAddress[]
   leads             Lead[]
   priceLists        PriceList[]
+  orders            SalesOrder[]
 
   @@unique([tenantId, id])
   @@index([tenantId, displayName])
@@ -597,6 +603,7 @@ model CustomerAddress {
   version     Int                   @default(1)
   tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   customer    Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  orders      SalesOrder[]
 
   @@unique([tenantId, id])
   @@index([tenantId, customerId])
@@ -605,16 +612,17 @@ model CustomerAddress {
 
 /// Where demand comes from. See docs/data-model/04-crm.md#lead_source.
 model LeadSource {
-  id        String   @id @db.Uuid
-  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String       @id @db.Uuid
+  tenantId  String       @map("tenant_id") @db.Uuid
   kind      String
   name      String
-  active    Boolean  @default(true)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
-  version   Int      @default(1)
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  active    Boolean      @default(true)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime     @default(now()) @map("updated_at") @db.Timestamptz
+  version   Int          @default(1)
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   leads     Lead[]
+  orders    SalesOrder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -690,6 +698,7 @@ model Lead {
   owner              Membership?   @relation(fields: [tenantId, ownerMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   duplicateOf        Lead?         @relation("LeadDuplicate", fields: [tenantId, duplicateOfId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   duplicates         Lead[]        @relation("LeadDuplicate")
+  orders             SalesOrder[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, stageId])
@@ -714,4 +723,92 @@ model Note {
   @@unique([tenantId, id])
   @@index([tenantId, subjectType, subjectId])
   @@map("note")
+}
+
+/// The agreed commitment to a customer. See docs/data-model/06-orders-and-scheduling.md#sales_order.
+model SalesOrder {
+  id            String           @id @db.Uuid
+  tenantId      String           @map("tenant_id") @db.Uuid
+  number        String
+  customerId    String           @map("customer_id") @db.Uuid
+  locationId    String           @map("location_id") @db.Uuid
+  leadId        String?          @map("lead_id") @db.Uuid
+  sourceId      String?          @map("source_id") @db.Uuid
+  addressId     String?          @map("address_id") @db.Uuid
+  status        String           @default("requested")
+  holdReason    String?          @map("hold_reason")
+  cancelReason  String?          @map("cancel_reason")
+  requestedFrom DateTime?        @map("requested_from") @db.Timestamptz
+  requestedTo   DateTime?        @map("requested_to") @db.Timestamptz
+  subtotal      BigInt
+  discountTotal BigInt           @default(0) @map("discount_total")
+  taxTotal      BigInt           @map("tax_total")
+  total         BigInt
+  currency      String           @db.Char(3)
+  confirmedAt   DateTime?        @map("confirmed_at") @db.Timestamptz
+  completedAt   DateTime?        @map("completed_at") @db.Timestamptz
+  custom        Json             @default("{}")
+  createdByType String           @map("created_by_type")
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int              @default(1)
+  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer      Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location      Location         @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lead          Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  source        LeadSource?      @relation(fields: [tenantId, sourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  address       CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lines         OrderLine[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, customerId])
+  @@index([tenantId, status, locationId])
+  @@map("sales_order")
+}
+
+/// What was ordered. See docs/data-model/06-orders-and-scheduling.md#order_line.
+model OrderLine {
+  id                String       @id @db.Uuid
+  tenantId          String       @map("tenant_id") @db.Uuid
+  orderId           String       @map("order_id") @db.Uuid
+  position          Int
+  catalogItemId     String?      @map("catalog_item_id") @db.Uuid
+  description       String
+  quantity          Decimal      @db.Decimal(14, 4)
+  unitPrice         BigInt       @map("unit_price")
+  discount          BigInt       @default(0)
+  taxRate           Decimal      @default(0) @map("tax_rate") @db.Decimal(7, 6)
+  total             BigInt
+  fulfilment        String
+  fulfilledQuantity Decimal      @default(0) @map("fulfilled_quantity") @db.Decimal(14, 4)
+  removedAt         DateTime?    @map("removed_at") @db.Timestamptz
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime     @default(now()) @map("updated_at") @db.Timestamptz
+  version           Int          @default(1)
+  tenant            Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order             SalesOrder   @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  catalogItem       CatalogItem? @relation(fields: [tenantId, catalogItemId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, position])
+  @@map("order_line")
+}
+
+/// Human-readable numbers per company and kind. See docs/data-model/15-shared-infrastructure.md#document_sequence.
+model DocumentSequence {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  kind      String
+  prefix    String
+  nextValue BigInt   @default(1) @map("next_value")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version   Int      @default(1)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, kind])
+  @@map("document_sequence")
 }
