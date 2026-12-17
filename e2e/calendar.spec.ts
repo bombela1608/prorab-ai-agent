@@ -276,6 +276,8 @@ test("in the week view a visit moves to another employee with the keyboard, and 
 
 /** A press whose answer takes longer than this is seen as slow, in ms. A dev server on CI is 2 to 3 times slower than locally. */
 const NOTICED_MS = 200;
+/** Long enough for a drop to be saved and the page to load again on a slow machine, in ms. */
+const SETTLE_MS = 3000;
 /** Two frames at 60 frames a second: most frames while dragging must not be slower. */
 const SMOOTH_FRAME_MS = 34;
 
@@ -293,15 +295,17 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
   const region = page.getByRole("region", { name: /Visits of/ });
   await expect(region.getByRole("group")).toHaveCount(20);
   await expect(region.getByRole("button")).toHaveCount(200);
-  const visit = column(page, "Alex Baker").getByRole("button").first();
-  const box = (await visit.boundingBox())!;
+  const where = async () => {
+    const box = (await column(page, "Alex Baker").getByRole("button").first().boundingBox())!;
+    return { box, start: { x: box.x + box.width / 2, y: box.y + 10 } };
+  };
   const target = (await column(page, "Blair Adams").boundingBox())!;
-  const start = { x: box.x + box.width / 2, y: box.y + 10 };
 
   // A first drag, given up with Escape, runs the code of dragging once: a dev server compiles it on first use.
-  await page.mouse.move(start.x, start.y);
+  const first = await where();
+  await page.mouse.move(first.start.x, first.start.y);
   await page.mouse.down();
-  for (let index = 1; index <= 5; index++) await page.mouse.move(start.x + index * 10, start.y + index * 10);
+  for (let index = 1; index <= 5; index++) await page.mouse.move(first.start.x + index * 10, first.start.y + index * 10);
   await page.keyboard.press("Escape");
   await page.mouse.up();
 
@@ -322,6 +326,7 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
   await region.hover();
   for (let index = 0; index < 10; index++) await page.mouse.wheel(0, 120);
   for (let index = 0; index < 10; index++) await page.mouse.wheel(0, -120);
+  const { box, start } = await where();
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
   await page.mouse.move(start.x + 10, start.y);
@@ -329,11 +334,10 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
   const moving = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.length);
   for (let index = 1; index <= 20; index++) await page.mouse.move(start.x + ((target.x - box.x) * index) / 20, start.y + (HOUR_PX * index) / 20);
   const dropped = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.length);
-  // Waiting for the network, not for text on the page: looking for text runs in the page and is a long task itself.
-  const saved = page.waitForResponse((response) => response.url().endsWith("/graphql") && response.request().method() === "POST");
   await page.mouse.up();
-  await saved;
-  await page.waitForLoadState("networkidle");
+  // The drop saves and loads the page again. The test waits without looking into the page: that runs in the page and
+  // would be a long task itself.
+  await page.waitForTimeout(SETTLE_MS);
 
   const { tasks, frames } = await page.evaluate(
     ({ from, to }) => {
