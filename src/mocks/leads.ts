@@ -134,7 +134,15 @@ export function leadRecords(withExamples: boolean, now = Date.now()): Record<str
       kind: "PERSON",
       displayName,
       contacts: [contact("PHONE", phone), contact("EMAIL", email)],
-      addresses: [],
+      addresses: [
+        {
+          __typename: "CustomerAddress",
+          id: newId(),
+          label: "Home",
+          address: { __typename: "Address", line1: `${12 + hours} Pine St`, line2: null, city: "San Francisco", region: "CA", postalCode: "94110", country: "US", latitude: null, longitude: null },
+          accessNotes: null,
+        },
+      ],
       owner: null,
       locale: "en-US",
       custom: {},
@@ -299,7 +307,7 @@ function remember(store: Store, lead: MockRecord, from: string | null, event: st
 }
 
 /** The history of a lead, newest first, ending with its creation. */
-function historyOf(store: Store, lead: MockRecord): MockRecord[] {
+export function historyOf(store: Store, lead: MockRecord): MockRecord[] {
   const list = transitionsOf(store).get(lead.id) ?? [];
   const system = {
     __typename: "Actor",
@@ -497,23 +505,6 @@ export function leadResolvers(deps: LeadDeps) {
       if (args.sort !== "OLDEST_FIRST") rows.reverse();
       return deps.connection("LeadConnection", rows, args);
     },
-    // Customers by name, phone or email: enough for the lead page to find a known customer. MVP-F6 shows the list.
-    customers: (_parent, args, context) => {
-      const session = allowed(context, "customer.read");
-      const store = deps.storeOf(session.tenantId);
-      const search = text((args.filter as { search?: string } | null)?.search).toLowerCase();
-      const phone = digits(search);
-      const rows = store
-        .all("Customer")
-        .filter(
-          (customer) =>
-            !search ||
-            String(customer.displayName).toLowerCase().includes(search) ||
-            knownCustomer(store, phone.length >= 7 ? search : null, search.includes("@") ? search : null)?.id === customer.id,
-        )
-        .sort((a, b) => String(a.displayName).localeCompare(String(b.displayName)));
-      return deps.connection("CustomerConnection", rows, args);
-    },
     lead: (_parent, args, context) => {
       const session = allowed(context, "lead.read");
       return visible(context, deps.storeOf(session.tenantId), args.id, "lead.read");
@@ -683,12 +674,13 @@ export function leadResolvers(deps: LeadDeps) {
       if (!body) return fail("required", "Write the note.");
       if (body.length > TEXT_MAX) return fail("too_long", "The note is too long.");
       const lead = subject.type === "LEAD" ? visible(context, store, subject.id, "note.manage") : null;
-      if (subject.type === "LEAD" && !lead)
+      const customer = subject.type === "CUSTOMER" ? store.get("Customer", subject.id) : null;
+      if ((subject.type === "LEAD" && !lead) || (subject.type === "CUSTOMER" && !customer))
         return {
           note: null,
           errors: [error("NOT_FOUND", null, "No lead has this id.", ["subject"])],
         };
-      const label = lead ? String(lead.contactName ?? lead.contactPhone ?? lead.contactEmail) : subject.id;
+      const label = lead ? String(lead.contactName ?? lead.contactPhone ?? lead.contactEmail) : customer ? String(customer.displayName) : subject.id;
       const note = store.put({
         ...base("Note", nowIso()),
         subject: { __typename: "Subject", ...subject, label },

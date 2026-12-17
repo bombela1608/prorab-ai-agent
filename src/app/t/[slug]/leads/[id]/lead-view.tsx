@@ -4,13 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "urql";
-import { z } from "zod";
-import { KnownCustomerDocument, LeadReopenDocument, LeadSaveDocument, NoteAddDocument, type LeadPageQuery } from "@/generated/graphql/staff";
+import { KnownCustomerDocument, LeadReopenDocument, LeadSaveDocument, type LeadPageQuery } from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
 import { useCan, useReadOnly, useShell } from "@/ui/data/shell";
-import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
 import { formatAge, formatMoment } from "@/ui/format";
 import { hasPage } from "@/ui/menu";
@@ -18,18 +16,12 @@ import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
+import { NotesPanel } from "../../notes/notes-panel";
 import { DisqualifyDialog, LoseDialog } from "../lead-dialogs";
 import { LeadFields, leadSchema, leadValues, leadValuesInput, type LeadValues } from "../lead-form";
 import { leadInput, leadsHref, type LeadCard } from "../lead-shared";
 
 type Lead = NonNullable<LeadPageQuery["lead"]>;
-
-/** Longest note. See "Texts" in docs/milestones/README.md#values. */
-const NOTE_MAX = 2000;
-
-const noteSchema = z.object({
-  body: z.string().trim().min(1, t("errors.required")).max(NOTE_MAX, t("errors.too_long")),
-});
 
 /** The customer that the phone or email of a lead belongs to, when the lead has none yet. */
 function useKnownCustomer(lead: Lead) {
@@ -57,7 +49,6 @@ export function LeadView({ slug, title, data, now }: { slug: string; title: stri
   const shell = useShell();
   const readOnly = useReadOnly();
   const canManage = useCan("lead.manage") && !readOnly;
-  const canNote = useCan("note.manage") && !readOnly;
   const [dialog, setDialog] = useState<"lose" | "disqualify" | null>(null);
   const known = useKnownCustomer(lead);
   const can = (permission: string) => shell.permissions.includes(permission);
@@ -82,10 +73,6 @@ export function LeadView({ slug, title, data, now }: { slug: string; title: stri
         attempt.key,
       ),
     [run, lead.id, data.tenant.currency],
-  );
-  const addNote = useCallback(
-    (values: z.infer<typeof noteSchema>, attempt: Attempt) => run(NoteAddDocument, { subject: { type: "LEAD", id: lead.id }, body: values.body.trim() }, "noteAdd", attempt.key),
-    [run, lead.id],
   );
 
   const since = data.history.nodes[0]?.occurredAt ?? lead.createdAt;
@@ -221,36 +208,9 @@ export function LeadView({ slug, title, data, now }: { slug: string; title: stri
           </section>
           <section aria-labelledby="lead-notes" className="flex flex-col gap-3">
             <h2 id="lead-notes" className="text-lg font-semibold">
-              {t("leads.notes")}
+              {t("notes.title")}
             </h2>
-            {data.notes.nodes.length === 0 ? (
-              <p className="text-text-muted">{t("leads.noNotes")}</p>
-            ) : (
-              <ul className="flex flex-col gap-3">
-                {data.notes.nodes.map((note) => (
-                  <li key={note.id} className="rounded-card border border-border p-3">
-                    <p className="whitespace-pre-line">{note.body}</p>
-                    <p className="mt-1 text-sm text-text-muted">
-                      {note.author.name} · {formatMoment(note.createdAt, data.tenant.timeZone)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {canNote && (
-              <Form
-                // A saved note empties the field: the form starts again with the next list of notes.
-                key={data.notes.nodes.length}
-                id={`note-${lead.id}`}
-                schema={noteSchema}
-                defaultValues={{ body: "" }}
-                submit={addNote}
-                onSaved={reload}
-                submitLabel={t("leads.addNote")}
-              >
-                <TextField name="body" label={t("leads.note")} multiline required />
-              </Form>
-            )}
+            <NotesPanel subject={{ type: "LEAD", id: lead.id }} notes={data.notes.nodes} timeZone={data.tenant.timeZone} onAdded={reload} />
           </section>
         </div>
         <aside className="flex flex-col gap-6">

@@ -9,6 +9,7 @@ describe("staffMenu", () => {
     expect(staffMenu("alpha", () => true)).toEqual([
       { key: "dashboard", label: "Dashboard", href: "/t/alpha" },
       { key: "leads", label: "Leads", href: "/t/alpha/leads" },
+      { key: "customers", label: "Customers", href: "/t/alpha/customers" },
       { key: "services", label: "Services", href: "/t/alpha/services" },
       {
         key: "team",
@@ -31,14 +32,14 @@ describe("staffMenu", () => {
     ]);
   });
 
-  // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 adds Leads, without HR.
+  // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads and Customers, without HR.
   it.each([
-    ["Owner", ["dashboard", "leads", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "leads", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Operations", ["dashboard", "leads", "services", "team:employees", "settings:tax"]],
-    ["Finance", ["dashboard", "leads", "services"]],
+    ["Owner", ["dashboard", "leads", "customers", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "leads", "customers", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Operations", ["dashboard", "leads", "customers", "services", "team:employees", "settings:tax"]],
+    ["Finance", ["dashboard", "leads", "customers", "services"]],
     ["HR", ["dashboard", "services", "team:employees"]],
-    ["Specialist", ["dashboard", "leads", "services", "team:employees"]],
+    ["Specialist", ["dashboard", "leads", "customers", "services", "team:employees"]],
   ] as const)("for %s has %j", (role, expected) => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);
     const menu = staffMenu("alpha", (permission) => permissions.includes(permission));

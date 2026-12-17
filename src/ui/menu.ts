@@ -28,7 +28,7 @@ const DEFINITIONS: Definition[] = [
   { key: "myVisits", path: "/work", permission: "work.perform", built: false },
   { key: "leads", path: "/leads", permission: "lead.read", built: true },
   { key: "orders", path: "/orders", permission: "order.read", built: false },
-  { key: "customers", path: "/customers", permission: "customer.read", built: false },
+  { key: "customers", path: "/customers", permission: "customer.read", built: true },
   { key: "services", path: "/services", permission: "catalog.read", built: true },
   { key: "invoices", path: "/invoices", permission: "invoice.read", built: false },
   { key: "payments", path: "/payments", permission: "payment.read", built: false },

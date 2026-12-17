@@ -15,6 +15,9 @@ const TONES: Record<BadgeTone, string> = {
 const STATE_TONES: Record<string, Record<string, BadgeTone>> = {
   membership: { NONE: "neutral", INVITED: "info", ACTIVE: "success", REMOVED: "neutral", SUSPENDED: "warning" },
   lead: { NEW: "info", CONTACTED: "info", QUALIFIED: "warning", QUOTED: "warning", WON: "success", LOST: "neutral", DISQUALIFIED: "neutral" },
+  salesOrder: { REQUESTED: "warning", CONFIRMED: "info", CANCELLED: "neutral", IN_PROGRESS: "info", ON_HOLD: "warning", COMPLETED: "success", CLOSED: "success" },
+  invoice: { DRAFT: "neutral", OPEN: "info", PARTIALLY_PAID: "warning", PAID: "success", VOID: "neutral", UNCOLLECTIBLE: "danger" },
+  customer: { PERSON: "neutral", COMPANY: "neutral" },
   appointment: {
     HELD: "neutral",
     SCHEDULED: "info",

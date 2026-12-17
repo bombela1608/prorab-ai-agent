@@ -27,10 +27,3 @@ query LeadPage($id: ID!, $subject: SubjectInput!) {
 query KnownCustomer($search: String!) {
   customers(filter: { search: $search }, first: 1) { nodes { id displayName } }
 }
-
-mutation NoteAdd($subject: SubjectInput!, $body: String!) {
-  noteAdd(subject: $subject, body: $body) {
-    note { id body createdAt author { name } }
-    errors { code reason message field details }
-  }
-}

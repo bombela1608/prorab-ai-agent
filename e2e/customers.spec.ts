@@ -1,0 +1,112 @@
+import { expect, test, type Page } from "@playwright/test";
+import { expectNoAxeErrors, signIn } from "./helpers";
+
+// MVP-F6, part customers: the list and the page of a customer, with the mock API.
+
+const unique = (name: string) => `${name} ${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
+/** A US phone that no other test uses. */
+const phone = () => `415 55${Math.floor(Math.random() * 10)} ${String(Math.floor(Math.random() * 1e4)).padStart(4, "0")}`;
+
+async function addCustomer(page: Page, name: string, number: string) {
+  await page.getByRole("button", { name: "New customer" }).click();
+  const drawer = page.getByRole("dialog", { name: "New customer" });
+  await drawer.getByLabel("Name", { exact: true }).fill(name);
+  await drawer.getByLabel("Phone").fill(number);
+  await drawer.getByRole("button", { name: "Save" }).click();
+  return drawer;
+}
+
+test("the list finds customers by name and by a part of the phone", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  await expect(page.getByRole("heading", { name: "Customers", level: 1 })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Jane Stone/ })).toContainText("+14155550133");
+  await expectNoAxeErrors(page);
+  await page.getByLabel("Search customers").fill("0150");
+  await expect(page.getByRole("row", { name: /Rachel Cole/ })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Jane Stone/ })).toHaveCount(0);
+});
+
+test("a new customer shows how the phone is saved, and opens on its own page", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  const name = unique("Ana");
+  await page.getByRole("button", { name: "New customer" }).click();
+  const drawer = page.getByRole("dialog", { name: "New customer" });
+  await drawer.getByLabel("Phone").fill("(415) 555-0142");
+  await expect(drawer.getByText("Saved as +14155550142")).toBeVisible();
+  await drawer.getByLabel("Phone").fill("12");
+  await drawer.getByLabel("Name", { exact: true }).fill(name);
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(drawer.getByText("This is not a phone number.")).toBeVisible();
+  await drawer.getByLabel("Phone").fill(phone());
+  await drawer.getByRole("button", { name: "Add address" }).click();
+  await drawer.getByLabel("Street and number").fill("4 Main St");
+  await drawer.getByLabel("City").fill("Oakland");
+  await drawer.getByLabel("State or region").fill("CA");
+  await drawer.getByLabel("Postal code").fill("94601");
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  await expect(page.getByText("4 Main St, Oakland")).toBeVisible();
+  await expectNoAxeErrors(page);
+});
+
+test("a phone of another customer names them and offers to open them", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  const drawer = await addCustomer(page, unique("Dup"), "(415) 555-0133");
+  await expect(drawer.getByText("This phone or email belongs to Jane Stone.")).toBeVisible();
+  await drawer.getByRole("link", { name: "Open Jane Stone" }).click();
+  await expect(page.getByRole("heading", { name: "Jane Stone", level: 1 })).toBeVisible();
+});
+
+test("the page of a customer has one history, orders, invoices and notes", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  await page.getByRole("button", { name: "Rachel Cole" }).click();
+  await expect(page.getByRole("heading", { name: "Rachel Cole", level: 1 })).toBeVisible();
+  const views = page.getByRole("navigation", { name: "Views of the customer" });
+  await expect(page.getByText("Lead created")).toBeVisible();
+  await views.getByRole("link", { name: /Orders/ }).click();
+  await expect(page).toHaveURL(/tab=orders/);
+  await expect(page.getByRole("table", { name: "Orders" }).or(page.getByText("No orders yet."))).toBeVisible();
+  await views.getByRole("link", { name: /Invoices/ }).click();
+  await expect(page.getByRole("table", { name: "Invoices" }).or(page.getByText("No invoices yet."))).toBeVisible();
+  await views.getByRole("link", { name: /Notes/ }).click();
+  const note = unique("Gate code");
+  await page.getByLabel("Note", { exact: true }).fill(note);
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByText(note)).toBeVisible();
+  await views.getByRole("link", { name: /History/ }).click();
+  await expect(page.getByText(note)).toBeVisible();
+  await expectNoAxeErrors(page);
+});
+
+test("a customer without open orders is archived and leaves the list", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  const name = unique("Leaving");
+  await addCustomer(page, name, phone());
+  await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Archive" }).click();
+  await page.getByRole("dialog", { name: `Archive ${name}?` }).getByRole("button", { name: "Archive" }).click();
+  await page.waitForURL(/\/customers$/);
+  await expect(page.getByRole("status").getByText(`${name} is archived.`)).toBeVisible();
+  await page.getByLabel("Search customers").fill(name);
+  await expect(page.getByText("No customers match the search.")).toBeVisible();
+});
+
+for (const [role, sees, manages] of [
+  ["Owner", true, true],
+  ["Finance", true, false],
+  ["HR", false, false],
+] as const) {
+  test(`${role} ${sees ? (manages ? "adds customers" : "reads customers only") : "does not find the customers"}`, async ({ page }) => {
+    await signIn(page, role, "/t/alpha/customers");
+    const menu = page.getByRole("navigation", { name: "Main menu" });
+    if (!sees) {
+      await expect(menu.getByRole("link", { name: "Customers" })).toHaveCount(0);
+      await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
+      return;
+    }
+    await expect(menu.getByRole("link", { name: "Customers" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "New customer" })).toHaveCount(manages ? 1 : 0);
+  });
+}

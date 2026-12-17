@@ -60,3 +60,8 @@ export function formatAge(value: string, now: number = Date.now()): string {
   if (minutes < MINUTES_PER_DAY) return t("common.hours", { hours: Math.floor(minutes / MINUTES_PER_HOUR) });
   return t("common.days", { days: Math.floor(minutes / MINUTES_PER_DAY) });
 }
+
+/** An address on one line, such as "12 Pine St, Apt 4, Seattle". */
+export function formatAddress(address: { line1: string; line2?: string | null; city: string }): string {
+  return [address.line1, address.line2, address.city].filter(Boolean).join(", ");
+}

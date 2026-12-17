@@ -1,0 +1,207 @@
+"use client";
+
+import { Plus, Trash2 } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useMemo, useState } from "react";
+import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
+import { z } from "zod";
+import { CustomerSaveDocument, type CustomerFieldsFragment } from "@/generated/graphql/staff";
+import { CRM_NAME_MAX, CRM_TEXT_MAX } from "@/modules/crm/rules";
+import { Button } from "@/ui/button";
+import { Callout } from "@/ui/callout";
+import { useRunChange } from "@/ui/data/client";
+import type { Outcome } from "@/ui/data/outcome";
+import { Drawer } from "@/ui/drawer";
+import { AddressField, phoneProblem, PhoneField, SelectField, TextField } from "@/ui/fields";
+import { Form, type Attempt } from "@/ui/form";
+import { t } from "@/ui/messages";
+import { customerHref } from "./customer-paths";
+
+export type Customer = CustomerFieldsFragment;
+
+const CONTACT_KINDS = ["PHONE", "EMAIL"] as const;
+
+const addressSchema = z.object({
+  line1: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
+  line2: z.string().trim().max(CRM_NAME_MAX, t("errors.too_long")),
+  city: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
+  region: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
+  postalCode: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
+  country: z.string().regex(/^[A-Z]{2}$/, t("errors.required")),
+});
+
+/** The schema of the form; phones are checked in the country of the company. */
+function schemaOf(country: string) {
+  return z.object({
+    kind: z.enum(["PERSON", "COMPANY"]),
+    displayName: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
+    contacts: z.array(
+      z
+        .object({ id: z.string(), kind: z.enum(CONTACT_KINDS), value: z.string().trim() })
+        .superRefine((contact, check) => {
+          const problem =
+            contact.kind === "PHONE" ? phoneProblem(contact.value, country) : contact.value && !z.email().safeParse(contact.value).success ? t("errors.invalid") : null;
+          if (problem) check.addIssue({ code: "custom", message: problem, path: ["value"] });
+        }),
+    ),
+    addresses: z.array(z.object({ id: z.string(), label: z.string().trim().max(CRM_NAME_MAX, t("errors.too_long")), address: addressSchema, accessNotes: z.string().trim().max(CRM_TEXT_MAX, t("errors.too_long")) })),
+  });
+}
+
+type Values = z.infer<ReturnType<typeof schemaOf>>;
+
+/** The input of customerSave. Empty contacts are left out; the first of each kind is the primary one. */
+function inputOf(values: Values) {
+  const seen = new Set<string>();
+  return {
+    kind: values.kind,
+    displayName: values.displayName.trim(),
+    contacts: values.contacts
+      .filter((contact) => contact.value.trim())
+      .map((contact) => {
+        const isPrimary = !seen.has(contact.kind);
+        seen.add(contact.kind);
+        return { ...(contact.id ? { id: contact.id } : {}), kind: contact.kind, value: contact.value.trim(), isPrimary };
+      }),
+    addresses: values.addresses.map((entry) => ({
+      ...(entry.id ? { id: entry.id } : {}),
+      label: entry.label.trim() || null,
+      address: { ...entry.address, line2: entry.address.line2.trim() || null },
+      accessNotes: entry.accessNotes.trim() || null,
+    })),
+  };
+}
+
+function ContactRows({ country }: { country: string }) {
+  const { control } = useFormContext<Values>();
+  const { fields, append, remove } = useFieldArray({ control, name: "contacts" });
+  const kinds = useWatch({ control, name: "contacts" });
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-1 font-semibold">{t("customers.contacts")}</legend>
+      {fields.map((field, index) => (
+        <div key={field.id} className="grid grid-cols-[8rem_1fr_auto] items-start gap-2">
+          <SelectField name={`contacts.${index}.kind`} label={t("customers.contactKind")} options={CONTACT_KINDS.map((kind) => ({ value: kind, label: t(`customers.kind.${kind}`) }))} required />
+          {kinds?.[index]?.kind === "PHONE" ? (
+            <PhoneField name={`contacts.${index}.value`} label={t("customers.phone")} country={country} />
+          ) : (
+            <TextField name={`contacts.${index}.value`} label={t("customers.email")} type="email" inputMode="email" autoComplete="off" />
+          )}
+          <Button tone="quiet" className="mt-7" aria-label={t("customers.removeContact", { number: index + 1 })} icon={<Trash2 aria-hidden size={16} />} onClick={() => remove(index)} />
+        </div>
+      ))}
+      <div>
+        <Button tone="quiet" icon={<Plus aria-hidden size={16} />} onClick={() => append({ id: "", kind: "PHONE", value: "" })}>
+          {t("customers.addContact")}
+        </Button>
+      </div>
+    </fieldset>
+  );
+}
+
+function AddressRows({ country }: { country: string }) {
+  const { control } = useFormContext<Values>();
+  const { fields, append, remove } = useFieldArray({ control, name: "addresses" });
+  return (
+    <div className="flex flex-col gap-4">
+      {fields.map((field, index) => (
+        <div key={field.id} className="flex flex-col gap-3 rounded-card border border-border p-3">
+          <TextField name={`addresses.${index}.label`} label={t("customers.addressLabel")} hint={t("customers.addressLabelHint")} />
+          <AddressField name={`addresses.${index}.address`} label={t("customers.address", { number: index + 1 })} required />
+          <TextField name={`addresses.${index}.accessNotes`} label={t("customers.accessNotes")} hint={t("customers.accessNotesHint")} multiline />
+          <div>
+            <Button tone="quiet" icon={<Trash2 aria-hidden size={16} />} onClick={() => remove(index)}>
+              {t("customers.removeAddress", { number: index + 1 })}
+            </Button>
+          </div>
+        </div>
+      ))}
+      <div>
+        <Button tone="quiet" icon={<Plus aria-hidden size={16} />} onClick={() => append({ id: "", label: "", address: { line1: "", line2: "", city: "", region: "", postalCode: "", country }, accessNotes: "" })}>
+          {t("customers.addAddress")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Creates or changes a customer with contacts and addresses. A phone or email of another customer names that customer
+ * with a link to them, so the person can use them instead.
+ */
+export function CustomerDrawer({ slug, customer, country, onClose, onSaved }: { slug: string; customer: Customer | null; country: string; onClose: () => void; onSaved: (customer: Customer) => void }) {
+  const run = useRunChange();
+  const [dirty, setDirty] = useState(false);
+  const [known, setKnown] = useState<{ id: string; name: string } | null | "hidden">(null);
+  const schema = useMemo(() => schemaOf(country), [country]);
+  const defaults = useMemo(() => customerValues(customer), [customer]);
+  const submit = useCallback(
+    async (values: Values, attempt: Attempt): Promise<Outcome<unknown>> => {
+      setKnown(null);
+      const outcome = await run(CustomerSaveDocument, { id: customer?.id ?? null, version: customer ? attempt.version : null, input: inputOf(values) }, "customerSave", attempt.key);
+      if (outcome.kind === "refused" && outcome.errors.some((error) => error.reason === "customer_known")) {
+        const other = outcome.current as Customer | null;
+        // A customer outside the person's range is not named.
+        setKnown(other && other.id !== customer?.id ? { id: other.id, name: other.displayName } : "hidden");
+        return { kind: "refused", errors: outcome.errors, current: null };
+      }
+      return outcome;
+    },
+    [run, customer],
+  );
+  return (
+    <Drawer open onClose={onClose} dirty={dirty} title={customer ? t("customers.editTitle", { name: customer.displayName }) : t("customers.newTitle")}>
+      {known && (
+        <Callout
+          tone="warning"
+          className="mb-4"
+          action={
+            known !== "hidden" ? (
+              <Link href={customerHref(slug, known.id)} className="font-medium text-brand underline">
+                {t("customers.useKnown", { name: known.name })}
+              </Link>
+            ) : undefined
+          }
+        >
+          {known !== "hidden" ? t("customers.knownNamed", { name: known.name }) : t("errors.customer_known")}
+        </Callout>
+      )}
+      <Form
+        id={`customer-${customer?.id ?? "new"}`}
+        schema={schema}
+        defaultValues={defaults}
+        version={customer?.version}
+        submit={submit}
+        toValues={(current) => customerValues(current as Customer)}
+        onDirtyChange={setDirty}
+        onSaved={(saved) => onSaved(saved as Customer)}
+        secondaryActions={<Button onClick={onClose}>{t("common.cancel")}</Button>}
+      >
+        <SelectField name="kind" label={t("customers.kindLabel")} options={(["PERSON", "COMPANY"] as const).map((kind) => ({ value: kind, label: t(`customers.kind.${kind}`) }))} required />
+        <TextField name="displayName" label={t("customers.name")} required autoComplete="off" />
+        <ContactRows country={country} />
+        <AddressRows country={country} />
+      </Form>
+    </Drawer>
+  );
+}
+
+/** The values of the form for a customer, or for a new one with an empty phone and email. */
+export function customerValues(customer: Customer | null): Values {
+  return {
+    kind: customer?.kind ?? "PERSON",
+    displayName: customer?.displayName ?? "",
+    contacts: customer
+      ? customer.contacts.filter((contact) => contact.kind !== "MESSENGER").map((contact) => ({ id: contact.id, kind: contact.kind as "PHONE" | "EMAIL", value: contact.value }))
+      : [
+          { id: "", kind: "PHONE", value: "" },
+          { id: "", kind: "EMAIL", value: "" },
+        ],
+    addresses: (customer?.addresses ?? []).map((entry) => ({
+      id: entry.id,
+      label: entry.label ?? "",
+      address: { ...entry.address, line2: entry.address.line2 ?? "" },
+      accessNotes: entry.accessNotes ?? "",
+    })),
+  };
+}
