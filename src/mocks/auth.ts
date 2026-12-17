@@ -9,6 +9,7 @@ import {
   SIGN_IN_WINDOW_MINUTES,
   VERIFY_LINK_HOURS,
 } from "@/modules/identity/rules";
+import { INVITATION_DAYS } from "@/modules/team/rules";
 import { signUpCode } from "@/platform/config";
 import { newId } from "@/platform/ids";
 import { accepted, deviceOf, invalid, type AuthAnswer, type FieldError } from "@/modules/identity/answers";
@@ -29,6 +30,7 @@ export const MOCK_PASSWORD = "alpha-example-password";
 /** Emails with links to one address within an hour. Above that the answer stays the same, and nothing is sent. */
 const LINK_EMAILS_PER_HOUR = 3;
 const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 const MINUTE_MS = 60 * 1000;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -65,7 +67,16 @@ interface MockLink {
   used: boolean;
 }
 
-export type MailKind = "verify-email" | "already-registered" | "reset-password" | "password-changed" | "email-changed";
+export type MailKind = "verify-email" | "already-registered" | "reset-password" | "password-changed" | "email-changed" | "invitation";
+
+/** An invitation link of MVP-B4: for one email and one membership of a company. */
+export interface MockInvitation {
+  tenantId: string;
+  membershipId: string;
+  email: string;
+  expiresAt: number;
+  used: boolean;
+}
 
 /** An email the mock "sent". /mock/mailbox shows them. */
 export interface MockMail {
@@ -86,6 +97,8 @@ interface AuthState {
   failures: Map<string, number[]>;
   /** Companies made with workspaceCreate. */
   tenants: MockTenant[];
+  /** Invitation links by token. */
+  invitations: Map<string, MockInvitation>;
 }
 
 const holder = globalThis as typeof globalThis & { __prorabMockAuth?: AuthState };
@@ -101,7 +114,7 @@ function initialState(): AuthState {
     createdAt: MOCK_NOW,
     updatedAt: MOCK_NOW,
   };
-  return { logins: new Map([[dana.id, dana]]), sessions: new Map(), links: new Map(), mailbox: [], failures: new Map(), tenants: [] };
+  return { logins: new Map([[dana.id, dana]]), sessions: new Map(), links: new Map(), mailbox: [], failures: new Map(), tenants: [], invitations: new Map() };
 }
 
 /** The state on globalThis, where route handlers and pages find the same one. */
@@ -173,6 +186,29 @@ function takeLink(token: string, kinds: LinkKind[]): { link: MockLink; login: Mo
   return { link, login };
 }
 
+/**
+ * "Sends" an invitation: a new link for the membership, and the older ones of the same membership stop working.
+ * As in MVP-B4, the link works INVITATION_DAYS days.
+ */
+export function mockSendInvitation(invitation: Omit<MockInvitation, "expiresAt" | "used">): void {
+  const state = authState();
+  for (const old of state.invitations.values()) if (old.membershipId === invitation.membershipId) old.used = true;
+  const token = `${newId()}${newId()}`.replaceAll("-", "");
+  state.invitations.set(token, { ...invitation, expiresAt: Date.now() + INVITATION_DAYS * DAY_MS, used: false });
+  state.mailbox.unshift({ id: newId(), to: invitation.email, kind: "invitation", link: `/account/invite/${token}`, sentAt: nowIso() });
+}
+
+/** Ends every link of a membership, as withdrawing the invitation does. */
+export function mockEndInvitations(membershipId: string): void {
+  for (const invitation of authState().invitations.values()) if (invitation.membershipId === membershipId) invitation.used = true;
+}
+
+/** The open invitation of a link, or null. */
+export function mockOpenInvitation(token: string): MockInvitation | null {
+  const invitation = authState().invitations.get(token);
+  return invitation && !invitation.used && invitation.expiresAt > Date.now() ? invitation : null;
+}
+
 // ----- REST answers of /auth, as in docs/api/openapi.yaml -----
 
 const MESSAGES: Record<string, string> = {
@@ -196,7 +232,7 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-export function mockSignUp(body: Record<string, unknown>): AuthAnswer {
+export function mockSignUp(body: Record<string, unknown>, device = "Browser"): AuthAnswer {
   const email = normal(text(body.email));
   const fullName = text(body.full_name);
   const errors: FieldError[] = [];
@@ -208,6 +244,16 @@ export function mockSignUp(body: Record<string, unknown>): AuthAnswer {
   if (errors.length > 0) return invalid("The sign-up has errors.", errors);
 
   const known = loginByEmail(email);
+  // The link of an invitation proves its email: the login is confirmed and signed in at once, as in MVP-B4.
+  const invited = typeof body.invitation_token === "string" && mockOpenInvitation(body.invitation_token)?.email === email;
+  if (invited && !known?.verified) {
+    const now = nowIso();
+    const login: MockLogin = known
+      ? Object.assign(known, { fullName, password: body.password as string, verified: true, updatedAt: now, version: known.version + 1 })
+      : { id: newId(), email, fullName, password: body.password as string, verified: true, pendingEmail: null, memberships: [], version: 1, createdAt: now, updatedAt: now };
+    authState().logins.set(login.id, login);
+    return { status: 201, body: { status: "signed_in" }, session: startSession(login.id, device) };
+  }
   if (known?.verified) {
     // Answers like a new login; the owner of the email learns that they already have one.
     send(email, "already-registered");

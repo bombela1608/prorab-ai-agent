@@ -143,3 +143,21 @@ export async function runOperation<Result, Variables extends Record<string, unkn
   }
   throw new OperationError(code, code === "INTERNAL" ? "Something went wrong." : error.message, requestId);
 }
+
+/**
+ * Runs a public operation of a page, such as `invitation`, without a session. Errors go to error.tsx with a reference.
+ * Cost: the operation itself.
+ */
+export async function runPublicOperation<Result, Variables extends Record<string, unknown>>(
+  document: TypedDocumentNode<Result, Variables>,
+  variables: Variables,
+  options: { surface?: "staff" | "account" } = {},
+): Promise<Result> {
+  const requestId = newId();
+  const contextValue: GraphQLContext = { requestId, request: new Request("http://internal/account/graphql"), session: null, idempotencyKey: null };
+  const result = await execute({ schema: schemaOf(options.surface ?? "account"), document, variableValues: variables, contextValue });
+  const error = result.errors?.[0];
+  if (!error) return JSON.parse(JSON.stringify(result.data)) as Result;
+  errorReporter().report(new AppError("INTERNAL", "A public page operation failed", { cause: error.originalError ?? error }), { requestId, tenantId: undefined });
+  throw new OperationError(codeOf(error), "Something went wrong.", requestId);
+}

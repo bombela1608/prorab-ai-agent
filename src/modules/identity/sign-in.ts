@@ -14,6 +14,8 @@ import {
   SIGN_IN_IP_ATTEMPTS,
   SIGN_IN_WINDOW_MINUTES,
   SIGN_UPS_PER_IP_HOUR,
+  emailProblem,
+  normalEmail,
 } from "./rules";
 import { hashPassword, hashToken, passwordMatches, spendPasswordCheck } from "./secrets";
 import { endSessions, startSession } from "./sessions";
@@ -24,9 +26,6 @@ import { endSessions, startSession } from "./sessions";
 const MS_PER_MINUTE = 60_000;
 const SIGN_IN_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * MS_PER_MINUTE;
 const SIGN_UP_WINDOW_MS = 60 * MS_PER_MINUTE;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-/** Longest email, as RFC 5321 allows. */
-const EMAIL_MAX_LENGTH = 254;
 /** The code of PostgreSQL for a broken unique rule, as Prisma reports it. */
 const UNIQUE_VIOLATION = "P2002";
 
@@ -40,14 +39,9 @@ const MESSAGES: Record<string, string> = {
 
 const fieldProblem = (field: string, reason: string): FieldError => ({ field, reason, message: MESSAGES[reason] ?? MESSAGES.invalid });
 
-/** An email as stored: trimmed and in lower case. */
-export const normalEmail = (value: unknown) => (typeof value === "string" ? value.trim().toLowerCase() : "");
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
-export function emailProblem(email: string): string | null {
-  if (!email) return "required";
-  return email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email) ? "invalid" : null;
-}
+export { emailProblem, normalEmail };
 
 export function passwordProblem(password: unknown): string | null {
   if (typeof password !== "string" || password.length === 0) return "required";

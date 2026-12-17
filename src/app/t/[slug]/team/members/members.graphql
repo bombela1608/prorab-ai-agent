@@ -1,0 +1,87 @@
+fragment MemberFields on Membership {
+  id
+  name
+  email
+  status
+  version
+  allowedEvents
+  invitationExpiresAt
+  lastSeenAt
+  role { id key name }
+  locations { id name }
+  employee { id fullName }
+}
+
+query Members($search: String, $after: String) {
+  members(search: $search, first: 50, after: $after) {
+    nodes { ...MemberFields }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+# What the invitation offers: roles, open locations and employees.
+query MemberChoices {
+  tenant { timeZone }
+  roles { id key name }
+  locations(first: 100) { nodes { id name archivedAt } }
+  employees(first: 100) { nodes { id fullName membership { id status } } }
+}
+
+mutation MemberInvite($email: String!, $roleId: ID!, $locationIds: [ID!], $employeeId: ID) {
+  memberInvite(email: $email, roleId: $roleId, locationIds: $locationIds, employeeId: $employeeId) {
+    membership { ...MemberFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation MemberReinvite($id: ID!, $version: Int) {
+  memberReinvite(id: $id, version: $version) {
+    membership { ...MemberFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation MemberInvitationRevoke($id: ID!, $version: Int) {
+  memberInvitationRevoke(id: $id, version: $version) {
+    membership { ...MemberFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation MemberRoleSet($id: ID!, $roleId: ID!, $locationIds: [ID!], $version: Int) {
+  memberRoleSet(id: $id, roleId: $roleId, locationIds: $locationIds, version: $version) {
+    membership { ...MemberFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation MemberSuspend($id: ID!, $version: Int) {
+  memberSuspend(id: $id, version: $version) {
+    membership { ...MemberFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation MemberRestore($id: ID!, $version: Int) {
+  memberRestore(id: $id, version: $version) {
+    membership { ...MemberFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation MemberRemove($id: ID!, $reassignToId: ID, $version: Int) {
+  memberRemove(id: $id, reassignToId: $reassignToId, version: $version) {
+    membership { ...MemberFields }
+    errors { code reason message field details }
+  }
+}
+
+# The open work of a person who leaves, and the visits of who takes over, to see who is free.
+query OpenWork($period: DateTimeRange!, $employeeIds: [ID!]!, $ownerId: ID!) {
+  appointments(period: $period, employeeIds: $employeeIds, status: [HELD, SCHEDULED, EN_ROUTE, ARRIVED], first: 100) {
+    nodes { id startsAt endsAt assignees { id } order { number customer { displayName } } }
+  }
+  leads(filter: { ownerId: $ownerId, status: [NEW, CONTACTED, QUALIFIED, QUOTED] }, first: 100) {
+    nodes { id contactName customer { displayName } owner { id } }
+  }
+}

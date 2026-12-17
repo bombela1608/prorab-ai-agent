@@ -545,6 +545,7 @@ MembershipRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     allowedEvents: t.field({ type: ["String"], nullable: { list: false, items: false }, description: "Events this person can send now, by status and permission. Guards are checked when the event is sent.", resolve: get("allowedEvents") }),
     employee: t.field({ type: EmployeeRef, nullable: true, resolve: get("employee") }),
     lastSeenAt: t.field({ type: "DateTime", nullable: true, resolve: get("lastSeenAt") }),
+    invitationExpiresAt: t.field({ type: "DateTime", nullable: true, description: "Last moment the link of an open invitation works. Null unless the status is INVITED.", resolve: get("invitationExpiresAt") }),
   }) });
 
 RoleRef.implement({ interfaces: [NodeRef], fields: (t) => ({

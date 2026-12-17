@@ -26,7 +26,7 @@ test("the menu shows only pages that exist and that the role may open", async ({
   await signIn(page, "Owner");
   const menu = page.getByRole("navigation", { name: "Main menu" });
   await expect(menu.getByRole("link", { name: "Employees" })).toHaveAttribute("aria-current", "page");
-  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Services", "Employees", "Locations", "Tax"]);
+  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Services", "Employees", "Members", "Locations", "Tax"]);
   await expect(menu.getByText("Team")).toBeVisible();
   await expect(menu.getByText("Settings")).toBeVisible();
 
