@@ -1,0 +1,174 @@
+import type { CommandScope } from "@/platform/commands";
+import type { UserError } from "@/platform/errors";
+
+// The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
+// that table (scripts/check-transitions.ts) and fails on a difference.
+// Guards and effects belong to the story that creates the table of the record; until then a row has none.
+
+/** The record as transition sees it: its id, status and version, and the other columns of its row. */
+export interface RecordRow {
+  id: string;
+  status: string;
+  version: number;
+  [column: string]: unknown;
+}
+
+export interface TransitionData {
+  /** Makes a repeated event harmless: the same id again returns the earlier result. A new id is made when it is missing. */
+  eventId?: string;
+  /** The version the person saw. An older one answers CONFLICT with `version_old`. */
+  version?: number | null;
+  reason?: string | null;
+  /** When it happened, if earlier than now, such as offline work. */
+  occurredAt?: Date;
+  /** Values for guards, effects and the event, such as the new time of a visit. */
+  values?: Record<string, unknown>;
+}
+
+export interface StepInput {
+  scope: CommandScope;
+  record: RecordRow;
+  data: TransitionData;
+}
+
+/** Returns null when the guard holds, or the refusal: GUARD_FAILED with a reason that names the text. */
+export type Guard = (input: StepInput) => Promise<UserError | null>;
+
+/** Runs in the transaction of the change. An effect on another of our records calls transition for it. */
+export type Effect = (input: StepInput & { to: string }) => Promise<void>;
+
+export interface TransitionRow {
+  from: string;
+  event: string;
+  to: string;
+  guard?: Guard;
+  effects?: Effect[];
+}
+
+export interface Workflow {
+  /** As in @transition(machine: ...) and in event names: the table of the status column, such as `sales_order`. */
+  machine: string;
+  initial: string;
+  /** Rows with the same status and event are tried in this order; the first whose guard holds applies. */
+  rows: TransitionRow[];
+}
+
+const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
+
+export const TENANT: Workflow = {
+  machine: "tenant",
+  initial: "provisioning",
+  rows: [row("provisioning", "provisioned", "active")],
+};
+
+export const MEMBERSHIP: Workflow = {
+  machine: "membership",
+  initial: "invited",
+  rows: [
+    row("invited", "owner_created", "active"),
+    row("invited", "invitation_accepted", "active"),
+    row("invited", "invitation_revoked", "removed"),
+    row("invited", "invitation_expired", "removed"),
+    row("active", "access_suspended", "suspended"),
+    row("active", "member_removed", "removed"),
+    row("removed", "reinvited", "invited"),
+    row("suspended", "access_restored", "active"),
+    row("suspended", "member_removed", "removed"),
+  ],
+};
+
+export const LEAD: Workflow = {
+  machine: "lead",
+  initial: "new",
+  rows: [
+    row("new", "contact_made", "contacted"),
+    row("new", "qualified", "qualified"),
+    row("new", "order_created", "won"),
+    row("new", "lead_lost", "lost"),
+    row("new", "disqualified", "disqualified"),
+    row("contacted", "qualified", "qualified"),
+    row("contacted", "order_created", "won"),
+    row("contacted", "lead_lost", "lost"),
+    row("contacted", "disqualified", "disqualified"),
+    row("qualified", "order_created", "won"),
+    row("qualified", "lead_lost", "lost"),
+    row("qualified", "disqualified", "disqualified"),
+    row("lost", "reopened", "contacted"),
+  ],
+};
+
+export const SALES_ORDER: Workflow = {
+  machine: "sales_order",
+  initial: "requested",
+  rows: [
+    row("requested", "confirmed", "confirmed"),
+    row("requested", "declined", "cancelled"),
+    row("requested", "request_expired", "cancelled"),
+    row("requested", "customer_cancelled", "cancelled"),
+    row("confirmed", "customer_cancelled", "cancelled"),
+    row("confirmed", "work_started", "in_progress"),
+    row("confirmed", "business_cancelled", "cancelled"),
+    row("in_progress", "work_completed", "completed"),
+    row("in_progress", "business_cancelled", "cancelled"),
+    row("completed", "settled", "closed"),
+  ],
+};
+
+export const APPOINTMENT: Workflow = {
+  machine: "appointment",
+  initial: "held",
+  rows: [
+    row("held", "confirmed", "scheduled"),
+    row("held", "hold_expired", "cancelled"),
+    row("held", "cancelled", "cancelled"),
+    row("scheduled", "rescheduled", "scheduled"),
+    row("scheduled", "reassigned", "scheduled"),
+    row("scheduled", "departed", "en_route"),
+    row("scheduled", "started", "in_progress"),
+    row("scheduled", "customer_absent", "no_show"),
+    row("scheduled", "cancelled", "cancelled"),
+    row("en_route", "rescheduled", "scheduled"),
+    row("en_route", "arrived", "arrived"),
+    row("en_route", "started", "in_progress"),
+    row("en_route", "customer_absent", "no_show"),
+    row("en_route", "cancelled", "cancelled"),
+    row("arrived", "started", "in_progress"),
+    row("arrived", "customer_absent", "no_show"),
+    row("arrived", "cancelled", "cancelled"),
+    row("in_progress", "finished", "completed"),
+    row("in_progress", "return_needed", "incomplete"),
+  ],
+};
+
+// The three rows of balance_changed per status differ by their guards, which MVP-B8 adds with the invoice table.
+export const INVOICE: Workflow = {
+  machine: "invoice",
+  initial: "draft",
+  rows: [
+    row("draft", "issued", "open"),
+    row("draft", "discarded", "void"),
+    row("open", "due_date_passed", "open"),
+    row("open", "balance_changed", "paid"),
+    row("open", "balance_changed", "partially_paid"),
+    row("open", "balance_changed", "open"),
+    row("open", "voided", "void"),
+    row("partially_paid", "due_date_passed", "partially_paid"),
+    row("partially_paid", "balance_changed", "paid"),
+    row("partially_paid", "balance_changed", "partially_paid"),
+    row("partially_paid", "balance_changed", "open"),
+    row("paid", "balance_changed", "partially_paid"),
+    row("paid", "balance_changed", "open"),
+    row("paid", "balance_changed", "paid"),
+  ],
+};
+
+export const PAYMENT: Workflow = {
+  machine: "payment",
+  initial: "pending",
+  rows: [row("pending", "recorded_offline", "succeeded"), row("succeeded", "payment_returned", "failed")],
+};
+
+/** Every workflow of the MVP by machine. A story adds guards and effects to its rows, not new rows. */
+export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
+  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT].map((workflow) => [workflow.machine, workflow]),
+);

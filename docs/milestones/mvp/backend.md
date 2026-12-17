@@ -223,7 +223,7 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 
 As a developer, I change the status of a record in one way only, and get its history for free.
 
-**Status:** Not started · **Needs:** B2
+**Status:** Done 2026-12-17 · **Needs:** B2
 
 **Read first:** [execution rules](../../state-machines.md#execution-rules), [MVP transitions](../../state-machines.md#mvp-transitions)
 

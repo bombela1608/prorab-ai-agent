@@ -1,5 +1,7 @@
+import { config } from "@/platform/config";
 import type { Transaction } from "@/platform/db";
 import { createFakeEventBus } from "./fake";
+import { createPostgresEventBus } from "./postgres";
 
 /** An event as in docs/api/README.md#events. It carries ids and status, not personal data. */
 export interface DomainEvent {
@@ -32,8 +34,7 @@ let current: EventBus | undefined;
 /** Returns the event bus that EVENTS_ADAPTER selects. */
 export function eventBus(): EventBus {
   if (!current) {
-    // EVENTS_ADAPTER allows only fake until MVP-B5 creates outbox_event for the postgres adapter.
-    current = createFakeEventBus();
+    current = config().EVENTS_ADAPTER === "postgres" ? createPostgresEventBus() : createFakeEventBus();
   }
   return current;
 }

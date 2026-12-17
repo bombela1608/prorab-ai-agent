@@ -1,6 +1,6 @@
 // Example data for local work and tests by hand: the companies alpha and beta. `npm run db:reset` loads it.
 // It runs again without errors, so the ids are fixed.
-import { CLOSED_EVERY_DAY, type BusinessHours } from "@/modules/company";
+import { CLOSED_EVERY_DAY, provisionCompany, type BusinessHours } from "@/modules/company";
 import { asSystem, withTenant } from "@/platform/tenancy";
 
 const WEEKDAY_HOURS: BusinessHours = {
@@ -63,12 +63,14 @@ async function main() {
       slug: company.slug,
       legalName: company.legalName,
       industry: company.industry,
-      status: "active",
       country: "US",
       timeZone: company.timeZone,
       currency: "USD",
     };
-    await asSystem((tx) => tx.tenant.upsert({ where: { id: company.id }, create: { id: company.id, ...tenant }, update: tenant }));
+    // A new company gets its history; an existing one keeps it and only takes the example values again.
+    const exists = await asSystem((tx) => tx.tenant.findUnique({ where: { id: company.id }, select: { id: true } }));
+    if (exists) await asSystem((tx) => tx.tenant.update({ where: { id: company.id }, data: tenant }));
+    else await provisionCompany({ id: company.id, ...tenant });
     await withTenant(company.id, async (tx) => {
       for (const location of company.locations) {
         const data = { name: location.name, address: location.address, timeZone: company.timeZone, businessHours: WEEKDAY_HOURS };

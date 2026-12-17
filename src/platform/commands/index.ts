@@ -64,6 +64,17 @@ class Refusal {
 }
 
 /**
+ * Thrown inside a command when a later step refuses, such as the event of a second record in an effect.
+ * executeCommand rolls the whole transaction back and returns the errors as the result of the command.
+ */
+export class RefusedError extends Error {
+  constructor(readonly errors: UserError[]) {
+    super(errors.map((error) => error.message).join(" "));
+    this.name = "RefusedError";
+  }
+}
+
+/**
  * Runs a command: checks the permission, then the input, then runs it in one transaction of the company with its stored answer.
  * The same key with the same input returns the first answer, with another input `CONFLICT` and `key_reused`.
  * A refused or failed command saves nothing, so the same key can be used again.
@@ -136,6 +147,7 @@ export async function executeCommand<Input, Value>(
     );
   } catch (error) {
     if (error instanceof Refusal) return error.result;
+    if (error instanceof RefusedError) return { ok: false, errors: error.errors };
     throw error;
   }
 }

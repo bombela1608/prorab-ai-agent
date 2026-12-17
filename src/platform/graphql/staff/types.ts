@@ -4,6 +4,7 @@
 import { builder } from "./builder";
 import { companyResolvers } from "@/modules/company";
 import { get, notBuilt, notBuiltSubscription, typeName } from "../resolvers";
+import { history } from "@/platform/transitions/history";
 
 export const NodeRef = builder.interfaceRef<Record<string, unknown>>("Node");
 export const PageInfoRef = builder.objectRef<Record<string, unknown>>("PageInfo");
@@ -318,7 +319,7 @@ builder.queryType({ fields: (t) => ({
     tenant: t.field({ type: TenantRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: companyResolvers.tenant }),
     settings: t.field({ type: [TenantSettingRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: companyResolvers.settings }),
     locations: t.field({ type: LocationConnectionRef, nullable: false, args: { first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "location.read" } } }, resolve: companyResolvers.locations }),
-    history: t.field({ type: TransitionConnectionRef, nullable: false, args: { subject: t.arg({ type: SubjectInputRef, required: true, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "history.read" } } }, resolve: notBuilt("history") }),
+    history: t.field({ type: TransitionConnectionRef, nullable: false, args: { subject: t.arg({ type: SubjectInputRef, required: true, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "history.read" } } }, resolve: history as never }),
     me: t.field({ type: MembershipRef, nullable: false, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notBuilt("me") }),
     members: t.field({ type: MembershipConnectionRef, nullable: false, args: { status: t.arg({ type: MembershipStatusRef, required: false, }), search: t.arg({ type: "String", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "member.read" } } }, resolve: notBuilt("members") }),
     roles: t.field({ type: [RoleRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "member.read" } } }, resolve: notBuilt("roles") }),

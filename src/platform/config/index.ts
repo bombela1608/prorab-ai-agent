@@ -30,8 +30,7 @@ const schema = z
     SMTP_USER: z.string().min(1).optional(),
     SMTP_PASSWORD: z.string().min(1).optional(),
 
-    // The postgres adapter needs the table outbox_event, which MVP-B5 creates.
-    EVENTS_ADAPTER: z.enum(["fake"]),
+    EVENTS_ADAPTER: z.enum(["postgres", "fake"]),
     LIVE_ADAPTER: z.enum(["postgres", "fake"]),
     ERRORS_ADAPTER: z.enum(["log", "fake"]),
   })

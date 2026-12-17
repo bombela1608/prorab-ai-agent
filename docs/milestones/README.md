@@ -22,7 +22,7 @@ A story can start when the stories in "Needs" are done. Stories in the same step
 |---|---|---|---|---|
 | 1 | [B1 Project base](mvp/backend.md#mvp-b1-project-base) | | | Done 2026-12-16 |
 | 2 | [B2 Companies are separate](mvp/backend.md#mvp-b2-companies-are-separate) | [F1 Application shell](mvp/frontend.md#mvp-f1-application-shell) | [I1 One contract](mvp/integration.md#mvp-i1-one-contract) | Done 2026-12-16 |
-| 3 | [B5 Status changes](mvp/backend.md#mvp-b5-status-changes) | [F2 Sign-up](mvp/frontend.md#mvp-f2-sign-up-and-sign-in), [F3 Setup](mvp/frontend.md#mvp-f3-company-setup) | | Not started |
+| 3 | [B5 Status changes](mvp/backend.md#mvp-b5-status-changes) | [F2 Sign-up](mvp/frontend.md#mvp-f2-sign-up-and-sign-in), [F3 Setup](mvp/frontend.md#mvp-f3-company-setup) | | B5 done 2026-12-17 |
 | 4 | [B3 Sign-up](mvp/backend.md#mvp-b3-sign-up-and-sign-in), then [B4 Permissions](mvp/backend.md#mvp-b4-invitations-and-permissions) | [F4 Team](mvp/frontend.md#mvp-f4-team-and-roles), [F5 Leads](mvp/frontend.md#mvp-f5-leads) | | Not started |
 | 5 | [B6 Leads, customers, orders](mvp/backend.md#mvp-b6-leads-customers-services-orders) | [F6 Customers, orders](mvp/frontend.md#mvp-f6-customers-and-orders), [F7 Calendar](mvp/frontend.md#mvp-f7-calendar) | | Not started |
 | 6 | [B7 Booking](mvp/backend.md#mvp-b7-free-times-and-booking), then [B8 Invoices](mvp/backend.md#mvp-b8-invoices-and-recorded-payments) | [F8 Specialist](mvp/frontend.md#mvp-f8-specialist-page), [F9 Invoices](mvp/frontend.md#mvp-f9-invoices-and-payments) | [I2 Working team](mvp/integration.md#mvp-i2-from-sign-up-to-a-working-team), then [I3 A visit](mvp/integration.md#mvp-i3-a-visit-office-and-phone) | Not started |
@@ -183,6 +183,7 @@ MVP-B1 creates them. Later stories use them.
 | `npm run e2e` | Tests in the browser. Accepts a path |
 | `npm run storybook` | Shows the components |
 | `npm run test:stories` | Checks every story in the browser with axe |
+| `npm run events:retry -- <id>` | Starts a failed event again |
 
 Added in the pilot:
 

@@ -4,3 +4,4 @@ export { archiveLocation, saveLocation, setTenantSetting, LOCATION_NAME_MAX } fr
 export { readLocations, readSettings, readTenant } from "./queries";
 export { businessHoursSchema, CLOSED_EVERY_DAY, WEEKDAYS, type BusinessHours } from "./business-hours";
 export { SETTINGS, isSettingKey, type SettingKey } from "./settings";
+export { provisionCompany, type NewCompany } from "./provision";
