@@ -1,4 +1,7 @@
 import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
+import { accountContext } from "@/modules/identity/graphql";
+import { SESSION_COOKIE } from "@/modules/identity/rules";
+import { sessionOfToken } from "@/modules/identity/sessions";
 import { execute, GraphQLError, type GraphQLSchema } from "graphql";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -77,8 +80,9 @@ export async function requireAccount(): Promise<StaffContext> {
 /** The signed-in login, or null. Sign-in and sign-up use it to send a signed-in person on. */
 export async function currentAccount(): Promise<StaffContext | null> {
   if (!mockEnabled()) {
-    // MVP-B3 finds the session of the cookie. Until then nobody is signed in.
-    return null;
+    const session = await sessionOfToken((await cookies()).get(SESSION_COOKIE)?.value);
+    const context = accountContext(session, newId());
+    return context ? { slug: "", session: context } : null;
   }
   const session = mockSessionOf((await cookies()).get(MOCK_SESSION_COOKIE)?.value, null);
   return session ? { slug: "", session } : null;

@@ -37,12 +37,15 @@ afterAll(async () => {
   await owner.$disconnect();
 });
 
-/** All tables with a column tenant_id, read from the catalog, so a new table is checked without a change of this test. */
+/**
+ * All company tables, read from the catalog, so a new table is checked without a change of this test. A company table
+ * has `tenant_id not null` (docs/data-model.md, "Tenant scope"); global tables, such as user_session, may name a company.
+ */
 async function companyTables(): Promise<string[]> {
   const rows = await owner.$queryRaw<{ table_name: string }[]>`
     select c.table_name from information_schema.columns c
     join information_schema.tables t on t.table_name = c.table_name and t.table_schema = c.table_schema
-    where c.table_schema = 'public' and c.column_name = 'tenant_id' and t.table_type = 'BASE TABLE'
+    where c.table_schema = 'public' and c.column_name = 'tenant_id' and c.is_nullable = 'NO' and t.table_type = 'BASE TABLE'
     order by c.table_name`;
   return rows.map((r) => r.table_name);
 }

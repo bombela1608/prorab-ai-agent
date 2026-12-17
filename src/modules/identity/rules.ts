@@ -17,6 +17,21 @@ export const RESEND_WAIT_SECONDS = 60;
 /** Wrong sign-ins per email within SIGN_IN_WINDOW_MINUTES before the answer is 429. */
 export const SIGN_IN_ATTEMPTS = 5;
 export const SIGN_IN_WINDOW_MINUTES = 15;
+/** Wrong sign-ins per IP within SIGN_IN_WINDOW_MINUTES. Higher than per email, because an office shares one address. */
+export const SIGN_IN_IP_ATTEMPTS = 50;
+/** Emails with a link to one address within an hour. Above that the answer stays the same, and nothing is sent. */
+export const LINK_EMAILS_PER_HOUR = 3;
+/** Sign-ups per IP within an hour. */
+export const SIGN_UPS_PER_IP_HOUR = 20;
+
+/** A session ends after this time without use. See "Values" in docs/milestones/README.md. */
+export const SESSION_IDLE_HOURS = 12;
+/** A session ends this long after sign-in, in any case. */
+export const SESSION_MAX_DAYS = 30;
+/** The time of last use is saved at most this often, so a busy page does not write on every request. */
+export const LAST_SEEN_STEP_MINUTES = 5;
+/** Name of the cookie of a staff session, as `session` in docs/api/openapi.yaml. */
+export const SESSION_COOKIE = "session";
 
 /** Paths of the REST sign-in API. See the paths under /auth in docs/api/openapi.yaml. */
 export const AUTH_PATHS = {

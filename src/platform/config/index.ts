@@ -11,6 +11,7 @@ const schema = z
   .object({
     APP_VERSION: z.string().min(1).default("local"),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+    APP_URL: z.url({ protocol: /^https?$/ }).transform((value) => value.replace(/\/+$/, "")),
 
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
 

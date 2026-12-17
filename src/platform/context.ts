@@ -19,4 +19,6 @@ export interface RequestContext {
   now: Date;
   /** Returns true if the actor has the permission. See docs/api/permissions.md. */
   can(permission: string): boolean;
+  /** The session of a signed-in login, for the account pages: the list of devices marks it as current. */
+  sessionId?: string | null;
 }

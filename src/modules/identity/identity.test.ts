@@ -1,0 +1,370 @@
+import type { StartedTestContainer } from "testcontainers";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { POST as forgotPassword } from "@/app/auth/password/forgot/route";
+import { POST as resetPassword } from "@/app/auth/password/reset/route";
+import { POST as signIn } from "@/app/auth/sign-in/route";
+import { POST as signOut } from "@/app/auth/sign-out/route";
+import { POST as signUp } from "@/app/auth/sign-up/route";
+import { POST as verifyEmail } from "@/app/auth/verify-email/route";
+import { TERMS_VERSION } from "@/app/terms/version";
+import { provisionCompany } from "@/modules/company/provision";
+import { createDatabase } from "@/platform/db";
+import { createSmtpEmailSender } from "@/platform/email/smtp";
+import { accountGraphQL } from "@/platform/graphql/endpoints";
+import { newId } from "@/platform/ids";
+import { startMail } from "../../../test/containers";
+import { SESSION_COOKIE } from "./rules";
+import { sendAccountMessages } from "./send-messages";
+import { sessionOfToken } from "./sessions";
+
+// MVP-B3 through HTTP: the route handlers of /auth and the account GraphQL endpoint, with the database of the test
+// run and Mailpit. The worker's sending is called directly. See "Done when" of MVP-B3.
+
+const APP = "http://localhost:3000";
+const PASSWORD = "a long enough password";
+
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+let mail: { container: StartedTestContainer; host: string; smtpPort: number; api: string };
+let sender: ReturnType<typeof createSmtpEmailSender>;
+/** Every secret the tests saw: passwords, cookies and link tokens. None may be stored in readable form. */
+const secrets = new Set<string>([PASSWORD]);
+
+beforeAll(async () => {
+  mail = await startMail();
+  sender = createSmtpEmailSender({ host: mail.host, port: mail.smtpPort, secure: false, from: "no-reply@test.example" });
+});
+
+afterAll(async () => {
+  await owner.$disconnect();
+  await mail?.container.stop();
+});
+
+const uniqueEmail = (name: string) => `${name}-${newId()}@test.example`;
+
+function post(handler: (request: Request) => Promise<Response>, path: string, body: unknown, options: { cookie?: string | null; origin?: string; ip?: string } = {}) {
+  const headers: Record<string, string> = { "content-type": "application/json", "user-agent": "Mozilla/5.0 (Macintosh; Mac OS X) Chrome/140" };
+  if (options.cookie) headers.cookie = `${SESSION_COOKIE}=${options.cookie}`;
+  if (options.origin) headers.origin = options.origin;
+  if (options.ip) headers["x-forwarded-for"] = `198.51.100.1, ${options.ip}`;
+  return handler(new Request(`${APP}${path}`, { method: "POST", headers, body: JSON.stringify(body) }));
+}
+
+/** The session token that an answer sets, or null. */
+function cookieOf(response: Response): string | null {
+  const header = response.headers.getSetCookie().find((value) => value.startsWith(`${SESSION_COOKIE}=`));
+  const token = header?.split(";")[0].split("=")[1] ?? null;
+  if (token) secrets.add(token);
+  return token || null;
+}
+
+/** Sends every waiting email, as the worker does round after round. */
+async function sendAll(): Promise<void> {
+  while ((await sendAccountMessages(new Date(), sender)) > 0);
+}
+
+/** Sends the waiting emails, then returns the newest link of the kind to the address from Mailpit. */
+async function linkFor(email: string, page: "verify" | "reset"): Promise<string> {
+  await sendAll();
+  const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+  const { messages } = (await search.json()) as { messages: { ID: string }[] };
+  for (const { ID } of messages) {
+    const { Text } = (await (await fetch(`${mail.api}/api/v1/message/${ID}`)).json()) as { Text: string };
+    const match = new RegExp(`${APP}/account/${page}/([A-Za-z0-9_-]+)`).exec(Text);
+    if (match) {
+      secrets.add(match[1]);
+      return match[1];
+    }
+  }
+  throw new Error(`No ${page} link was sent to ${email}.`);
+}
+
+async function subjects(email: string): Promise<string[]> {
+  await sendAll();
+  const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+  const { messages } = (await search.json()) as { messages: { Subject: string }[] };
+  return messages.map((message) => message.Subject);
+}
+
+async function account(cookie: string, query: string, variables: Record<string, unknown> = {}) {
+  const response = await accountGraphQL(
+    new Request(`${APP}/account/graphql`, {
+      method: "POST",
+      // Pages send a key with every change; queries ignore it.
+      headers: { "content-type": "application/json", cookie: `${SESSION_COOKIE}=${cookie}`, "idempotency-key": newId() },
+      body: JSON.stringify({ query, variables }),
+    }),
+  );
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- answers are checked field by field in each test
+  return (await response.json()) as { data?: Record<string, any>; errors?: { message: string; extensions?: { code?: string } }[] };
+}
+
+/** A verified login, signed in. Returns its email and session token. */
+async function verifiedLogin(name: string, password = PASSWORD) {
+  const email = uniqueEmail(name);
+  secrets.add(password);
+  expect((await post(signUp, "/auth/sign-up", { email, password, full_name: "Anna Lopez", terms_version: TERMS_VERSION })).status).toBe(201);
+  const verified = await post(verifyEmail, "/auth/verify-email", { token: await linkFor(email, "verify") });
+  expect(verified.status).toBe(200);
+  return { email, cookie: cookieOf(verified)! };
+}
+
+const WORKSPACE = `mutation($input: WorkspaceInput!) { workspaceCreate(input: $input) { workspace { slug name url } errors { code reason field } } }`;
+const workspaceInput = (slug: string) => ({ legalName: "Bright Home Services", slug, industry: "service_and_maintenance", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION });
+const uniqueSlug = () => `bright-${newId().slice(-12)}`;
+
+describe("sign-up to an active company", () => {
+  it("works through HTTP, with the link read from Mailpit", async () => {
+    const email = uniqueEmail("owner");
+    const created = await post(signUp, "/auth/sign-up", { email: email.toUpperCase(), password: PASSWORD, full_name: "Anna Lopez", terms_version: TERMS_VERSION });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ status: "email_unverified" });
+    expect(cookieOf(created)).toBeNull();
+
+    // Before verification, sign-in says so, and signs nobody in.
+    const early = await post(signIn, "/auth/sign-in", { email, password: PASSWORD });
+    expect(await early.json()).toEqual({ status: "email_unverified" });
+    expect(cookieOf(early)).toBeNull();
+
+    const token = await linkFor(email, "verify");
+    const verified = await post(verifyEmail, "/auth/verify-email", { token });
+    expect(verified.status).toBe(200);
+    const cookie = cookieOf(verified)!;
+    expect(verified.headers.getSetCookie()[0]).toMatch(/HttpOnly/i);
+    expect(verified.headers.getSetCookie()[0]).toMatch(/Secure/i);
+    expect(verified.headers.getSetCookie()[0]).toMatch(/SameSite=lax/i);
+    // The link works once.
+    expect((await post(verifyEmail, "/auth/verify-email", { token })).status).toBe(400);
+
+    const me = await account(cookie, "{ account { email fullName emailVerified hasPassword sessions { current } memberships { tenantSlug } } }");
+    expect(me.data?.account).toEqual({ email, fullName: "Anna Lopez", emailVerified: true, hasPassword: true, sessions: [{ current: true }], memberships: [] });
+
+    const slug = uniqueSlug();
+    expect((await account(cookie, "query($slug: String!) { slugAvailable(slug: $slug) }", { slug })).data?.slugAvailable).toBe(true);
+    const made = await account(cookie, WORKSPACE, { input: workspaceInput(slug) });
+    expect(made.data?.workspaceCreate).toEqual({ workspace: { slug, name: "Bright Home Services", url: `${APP}/t/${slug}` }, errors: [] });
+    expect((await account(cookie, "query($slug: String!) { slugAvailable(slug: $slug) }", { slug })).data?.slugAvailable).toBe(false);
+
+    const tenant = await owner.tenant.findUniqueOrThrow({ where: { slug } });
+    expect(tenant.status).toBe("active");
+    const roles = await owner.role.findMany({ where: { tenantId: tenant.id }, include: { permissions: true } });
+    expect(roles.map((role) => role.key).sort()).toEqual(["admin", "finance", "hr", "operations", "owner", "specialist"]);
+    expect(roles.find((role) => role.key === "owner")!.permissions.some((entry) => entry.permission === "billing.manage")).toBe(true);
+    const [membership] = await owner.membership.findMany({ where: { tenantId: tenant.id } });
+    expect(membership).toMatchObject({ email, status: "active", isOwner: true, roleId: roles.find((role) => role.key === "owner")!.id });
+    expect(await owner.employee.findMany({ where: { tenantId: tenant.id } })).toEqual([expect.objectContaining({ fullName: "Anna Lopez", membershipId: membership.id })]);
+    const [location] = await owner.location.findMany({ where: { tenantId: tenant.id } });
+    expect(location).toMatchObject({ name: "Main", address: null, timeZone: "America/Chicago" });
+    expect((location.businessHours as { weekly: Record<string, unknown[]> }).weekly.mon).toEqual([{ from: "09:00", to: "17:00" }]);
+    expect((location.businessHours as { weekly: Record<string, unknown[]> }).weekly.sat).toEqual([]);
+    const terms = await owner.termsAcceptance.findMany({ where: { user: { email } } });
+    expect(terms.map((row) => row.tenantId)).toEqual(expect.arrayContaining([null, tenant.id]));
+
+    const companies = await account(cookie, "{ account { memberships { tenantSlug tenantName roleName status } } }");
+    expect(companies.data?.account.memberships).toEqual([{ tenantSlug: slug, tenantName: "Bright Home Services", roleName: "Owner", status: "ACTIVE" }]);
+
+    // A new sign-in works, and sign-out ends the session.
+    const again = await post(signIn, "/auth/sign-in", { email, password: PASSWORD });
+    expect(await again.json()).toEqual({ status: "signed_in" });
+    const second = cookieOf(again)!;
+    expect((await post(signOut, "/auth/sign-out", {}, { cookie: second })).status).toBe(204);
+    expect((await account(second, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+  });
+
+  it("refuses an older version of the terms and a taken or reserved address", async () => {
+    const { cookie } = await verifiedLogin("terms");
+    const old = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), acceptedTermsVersion: "2020-01" } });
+    expect(old.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "terms_old", field: ["input", "acceptedTermsVersion"] }]);
+    const reserved = await account(cookie, WORKSPACE, { input: workspaceInput("admin") });
+    expect(reserved.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
+  });
+});
+
+describe("creating a company", () => {
+  it("leaves no row behind if any part fails", async () => {
+    const id = newId();
+    const slug = uniqueSlug();
+    const { email } = await verifiedLogin("rollback");
+    const user = await owner.appUser.findUniqueOrThrow({ where: { email } });
+    await expect(
+      provisionCompany(
+        { id, slug, legalName: "Broken", industry: "other", country: "US", timeZone: "UTC", currency: "USD" },
+        {
+          steps: {
+            system: async (tx) => {
+              await tx.termsAcceptance.create({ data: { id: newId(), userId: user.id, tenantId: id, document: "terms", documentVersion: TERMS_VERSION } });
+            },
+            company: async (scope) => {
+              await scope.tx.role.create({ data: { id: newId(), tenantId: id, key: "owner", name: "Owner", isSystem: true } });
+              throw new Error("The last step fails.");
+            },
+          },
+        },
+      ),
+    ).rejects.toThrow("The last step fails.");
+    expect(await owner.tenant.findUnique({ where: { id } })).toBeNull();
+    expect(await owner.role.count({ where: { tenantId: id } })).toBe(0);
+    expect(await owner.termsAcceptance.count({ where: { tenantId: id } })).toBe(0);
+    expect(await owner.stateTransition.count({ where: { tenantId: id } })).toBe(0);
+  });
+
+  it("gives one company and one VALIDATION error on slug for two requests at the same time", async () => {
+    const first = await verifiedLogin("race-a");
+    const second = await verifiedLogin("race-b");
+    const slug = uniqueSlug();
+    const answers = await Promise.all([account(first.cookie, WORKSPACE, { input: workspaceInput(slug) }), account(second.cookie, WORKSPACE, { input: workspaceInput(slug) })]);
+    const errors = answers.flatMap((answer) => answer.data?.workspaceCreate.errors ?? []);
+    expect(answers.filter((answer) => answer.data?.workspaceCreate.workspace).length).toBe(1);
+    expect(errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
+    expect(await owner.tenant.count({ where: { slug } })).toBe(1);
+  });
+});
+
+describe("a known email", () => {
+  it("cannot be taken over: who signs up first with another's email cannot sign in after the owner verified it", async () => {
+    const email = uniqueEmail("victim");
+    const attackerPassword = "the attacker's password";
+    secrets.add(attackerPassword);
+    await post(signUp, "/auth/sign-up", { email, password: attackerPassword, full_name: "Mallory", terms_version: TERMS_VERSION });
+    const attackerLink = await linkFor(email, "verify");
+    // The owner of the email signs up too: the new name and password replace the old ones, and a new link is sent.
+    await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Victoria", terms_version: TERMS_VERSION });
+    await sendAll();
+    // The newest email has the new link; the older link no longer works.
+    expect((await post(verifyEmail, "/auth/verify-email", { token: attackerLink })).status).toBe(400);
+    const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+    const { messages } = (await search.json()) as { messages: { ID: string }[] };
+    const { Text } = (await (await fetch(`${mail.api}/api/v1/message/${messages[0].ID}`)).json()) as { Text: string };
+    const ownerLink = /\/account\/verify\/([A-Za-z0-9_-]+)/.exec(Text)![1];
+    secrets.add(ownerLink);
+    expect((await post(verifyEmail, "/auth/verify-email", { token: ownerLink })).status).toBe(200);
+
+    expect((await post(signIn, "/auth/sign-in", { email, password: attackerPassword })).status).toBe(400);
+    expect(await (await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).json()).toEqual({ status: "signed_in" });
+    expect((await owner.appUser.findUniqueOrThrow({ where: { email } })).fullName).toBe("Victoria");
+  });
+
+  it("answers like a new one once verified, and tells the owner of the email", async () => {
+    const { email } = await verifiedLogin("known");
+    const answer = await post(signUp, "/auth/sign-up", { email, password: "another long password", full_name: "Someone", terms_version: TERMS_VERSION });
+    expect(answer.status).toBe(201);
+    expect(await answer.json()).toEqual({ status: "email_unverified" });
+    expect(await subjects(email)).toContain("You already have an account");
+    expect(await (await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).json()).toEqual({ status: "signed_in" });
+  });
+});
+
+describe("sign-in", () => {
+  it("answers the same for an unknown email and a wrong password, and limits wrong attempts per email", async () => {
+    const { email } = await verifiedLogin("limit");
+    const unknown = await post(signIn, "/auth/sign-in", { email: uniqueEmail("nobody"), password: PASSWORD });
+    const wrong = await post(signIn, "/auth/sign-in", { email, password: "not the password" });
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toEqual(await wrong.json());
+    for (let attempt = 2; attempt <= 5; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" })).status).toBe(400);
+    const limited = await post(signIn, "/auth/sign-in", { email, password: PASSWORD });
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+
+  it("sets the count of the email to zero after a correct sign-in", async () => {
+    const { email } = await verifiedLogin("reset-count");
+    for (let attempt = 1; attempt <= 4; attempt += 1) await post(signIn, "/auth/sign-in", { email, password: "not the password" });
+    expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).status).toBe(200);
+    for (let attempt = 1; attempt <= 4; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" })).status).toBe(400);
+  });
+
+  it("refuses a POST with an Origin that is not ours", async () => {
+    const answer = await post(signIn, "/auth/sign-in", { email: uniqueEmail("x"), password: PASSWORD }, { origin: "https://evil.example" });
+    expect(answer.status).toBe(403);
+    expect((await post(signIn, "/auth/sign-in", { email: uniqueEmail("x"), password: PASSWORD }, { origin: APP })).status).toBe(400);
+  });
+});
+
+describe("limits per IP", () => {
+  it("allow 50 wrong sign-ins and 20 sign-ups per address of the load balancer", async () => {
+    const ip = `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
+    for (let attempt = 1; attempt <= 50; attempt += 1) await post(signIn, "/auth/sign-in", { email: uniqueEmail(`ip${attempt}`), password: "not the password" }, { ip });
+    expect((await post(signIn, "/auth/sign-in", { email: uniqueEmail("ip-last"), password: "not the password" }, { ip })).status).toBe(429);
+    // The address is the last entry of X-Forwarded-For: another one there is another person.
+    expect((await post(signIn, "/auth/sign-in", { email: uniqueEmail("ip-other"), password: "not the password" }, { ip: "203.0.113.251" })).status).toBe(400);
+
+    const signUpIp = `198.18.0.${Math.floor(Math.random() * 250) + 1}`;
+    const body = (n: number) => ({ email: uniqueEmail(`up${n}`), password: PASSWORD, full_name: "Many", terms_version: TERMS_VERSION });
+    for (let n = 1; n <= 20; n += 1) expect((await post(signUp, "/auth/sign-up", body(n), { ip: signUpIp })).status).toBe(201);
+    expect((await post(signUp, "/auth/sign-up", body(21), { ip: signUpIp })).status).toBe(429);
+  });
+});
+
+describe("sessions", () => {
+  it("save the time of last use at most every 5 minutes, and end after 12 hours without use", async () => {
+    const { email, cookie } = await verifiedLogin("idle");
+    const user = await owner.appUser.findUniqueOrThrow({ where: { email } });
+    const seen = async () => (await owner.userSession.findFirstOrThrow({ where: { subjectId: user.id, endedAt: null } })).lastSeenAt.getTime();
+    const start = await seen();
+    expect(await sessionOfToken(cookie, new Date(start + 4 * 60_000))).not.toBeNull();
+    expect(await seen()).toBe(start);
+    expect(await sessionOfToken(cookie, new Date(start + 6 * 60_000))).not.toBeNull();
+    expect(await seen()).toBe(start + 6 * 60_000);
+    expect(await sessionOfToken(cookie, new Date(start + 6 * 60_000 + 12 * 3_600_000 + 1))).toBeNull();
+  });
+});
+
+describe("passwords", () => {
+  it("are reset by the link, which ends all sessions and tells the address; forgot always answers 202", async () => {
+    const { email, cookie } = await verifiedLogin("forgot");
+    expect((await post(forgotPassword, "/auth/password/forgot", { email: uniqueEmail("nobody") })).status).toBe(202);
+    expect((await post(forgotPassword, "/auth/password/forgot", { email })).status).toBe(202);
+    const token = await linkFor(email, "reset");
+    const newPassword = "a brand new password";
+    secrets.add(newPassword);
+    const reset = await post(resetPassword, "/auth/password/reset", { token, password: newPassword });
+    expect(await reset.json()).toEqual({ status: "signed_in" });
+    expect(cookieOf(reset)).not.toBeNull();
+    expect((await account(cookie, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+    expect(await subjects(email)).toContain("Your password was changed");
+    expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).status).toBe(400);
+  });
+
+  it("are changed with the current one, which ends the other sessions", async () => {
+    const { email, cookie } = await verifiedLogin("change");
+    const other = cookieOf(await post(signIn, "/auth/sign-in", { email, password: PASSWORD }))!;
+    const CHANGE = `mutation($current: String, $new: String!) { passwordChange(current: $current, new: $new) { account { email } errors { reason field } } }`;
+    expect((await account(cookie, CHANGE, { current: "wrong", new: "a changed long password" })).data?.passwordChange.errors).toEqual([{ reason: "invalid", field: ["current"] }]);
+    secrets.add("a changed long password");
+    expect((await account(cookie, CHANGE, { current: PASSWORD, new: "a changed long password" })).data?.passwordChange.errors).toEqual([]);
+    expect((await account(other, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+    expect((await account(cookie, "{ account { email } }")).data?.account.email).toBe(email);
+  });
+});
+
+describe("a new email", () => {
+  it("becomes active after the button behind its link, and the old address is told", async () => {
+    const { email, cookie } = await verifiedLogin("move");
+    const newEmail = uniqueEmail("moved");
+    const change = await account(cookie, `mutation($e: String!) { emailChange(newEmail: $e) { errors { reason } } }`, { e: newEmail });
+    expect(change.data?.emailChange.errors).toEqual([]);
+    expect((await account(cookie, "{ account { email } }")).data?.account.email).toBe(email);
+    expect((await post(verifyEmail, "/auth/verify-email", { token: await linkFor(newEmail, "verify") })).status).toBe(200);
+    expect((await account(cookie, "{ account { email } }")).data?.account.email).toBe(newEmail);
+    expect(await subjects(email)).toContain("Your email was changed");
+  });
+});
+
+describe("emails with links", () => {
+  it("stay within 3 per address in an hour, with the same answer", async () => {
+    const { email } = await verifiedLogin("many");
+    for (let attempt = 1; attempt <= 5; attempt += 1) expect((await post(forgotPassword, "/auth/password/forgot", { email })).status).toBe(202);
+    // The verify link of the sign-up counts too.
+    expect(await owner.accountMessage.count({ where: { email, template: { in: ["verify-email", "reset-password"] } } })).toBe(3);
+  });
+});
+
+describe("the identity tables", () => {
+  it("hold no password, link or session token in readable form", async () => {
+    await verifiedLogin("last");
+    const tables = ["app_user", "auth_identity", "auth_token", "user_session", "account_message", "terms_acceptance", "rate_limit"];
+    const dump = (await Promise.all(tables.map((table) => owner.$queryRawUnsafe<unknown[]>(`select * from "${table}"`)))).map((rows) => JSON.stringify(rows)).join("\n");
+    expect(secrets.size).toBeGreaterThan(10);
+    expect([...secrets].filter((secret) => dump.includes(secret))).toEqual([]);
+  });
+});

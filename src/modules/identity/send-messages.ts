@@ -1,0 +1,93 @@
+import { config } from "@/platform/config";
+import { emailSender, type Email, type EmailSender } from "@/platform/email";
+import { CLAIM_LEASE_MS, RETRY_DELAYS_MS } from "@/platform/events/postgres";
+import { log } from "@/platform/log";
+import { asSystem } from "@/platform/tenancy";
+import { t, type MessageKey } from "@/ui/messages";
+import { hasLink, LINKS, type MessagePayload, type Template } from "./messages";
+import { RESET_LINK_HOURS, VERIFY_LINK_HOURS } from "./rules";
+import { hashToken, newToken } from "./secrets";
+
+// The worker sends the emails of account_message, with the repeats of MVP-B5. A link gets its token only here, and
+// the token row has the id of the email, so the link of a changed email finds its new address in the payload.
+
+/** Emails sent in one round. */
+export const MESSAGE_BATCH = 20;
+
+const HOUR_MS = 3_600_000;
+const LINK_HOURS: Record<keyof typeof LINKS, number> = { "verify-email": VERIFY_LINK_HOURS, "reset-password": RESET_LINK_HOURS };
+
+interface Row {
+  id: string;
+  email: string;
+  template: Template;
+  payload: MessagePayload;
+  user_id: string;
+  attempts: number;
+}
+
+/** The text of an email in the message files, with the link and the name filled in. */
+export function renderEmail(template: Template, to: string, values: { link?: string; fullName?: string; hours?: number }): Email {
+  const fill = { link: values.link ?? "", name: values.fullName ?? "", hours: values.hours ?? 0, appName: t("common.appName") };
+  return { to, subject: t(`emails.${template}.subject` as MessageKey, fill), text: t(`emails.${template}.body` as MessageKey, fill) };
+}
+
+async function claim(now: Date): Promise<Row[]> {
+  const lease = new Date(now.getTime() + CLAIM_LEASE_MS);
+  return asSystem(
+    (tx) => tx.$queryRaw<Row[]>`
+      update account_message set next_attempt_at = ${lease}
+      where id in (
+        select id from account_message
+        where sent_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
+        order by created_at limit ${MESSAGE_BATCH} for update skip locked
+      )
+      returning id, email, template, payload, user_id, attempts`,
+  );
+}
+
+/** Makes the token of the link of an email. Older links of the same kind stop working. */
+async function makeLink(row: Row & { template: keyof typeof LINKS }, now: Date): Promise<string> {
+  const { purpose, page } = LINKS[row.template];
+  const token = newToken();
+  await asSystem(async (tx) => {
+    await tx.authToken.updateMany({ where: { purpose, subjectType: "app_user", subjectId: row.user_id, usedAt: null, expiresAt: { gt: now } }, data: { expiresAt: now, updatedAt: now } });
+    await tx.authToken.deleteMany({ where: { id: row.id } });
+    await tx.authToken.create({
+      data: { id: row.id, tokenHash: hashToken(token), purpose, subjectType: "app_user", subjectId: row.user_id, expiresAt: new Date(now.getTime() + LINK_HOURS[row.template] * HOUR_MS) },
+    });
+  });
+  return `${config().APP_URL}${page}/${token}`;
+}
+
+async function failed(row: Row, error: unknown, now: Date): Promise<void> {
+  const attempts = row.attempts + 1;
+  const message = error instanceof Error ? error.message : String(error);
+  const gaveUp = attempts > RETRY_DELAYS_MS.length;
+  await asSystem((tx) =>
+    tx.accountMessage.update({
+      where: { id: row.id },
+      data: gaveUp
+        ? { attempts, failedAt: now, nextAttemptAt: null, error: message, updatedAt: now }
+        : { attempts, nextAttemptAt: new Date(now.getTime() + RETRY_DELAYS_MS[attempts - 1]), error: message, updatedAt: now },
+    }),
+  );
+  if (gaveUp) log.error("Account email failed for good", { messageId: row.id, template: row.template, attempts });
+  else log.warn("Account email failed, tried again later", { messageId: row.id, template: row.template, attempts });
+}
+
+/** Sends the waiting emails of logins. Returns how many it handled. Cost: one claim, and per email two or three statements. */
+export async function sendAccountMessages(now: Date, sender: EmailSender = emailSender()): Promise<number> {
+  const rows = await claim(now);
+  for (const row of rows) {
+    try {
+      const link = hasLink(row.template) ? await makeLink(row as Row & { template: keyof typeof LINKS }, now) : undefined;
+      const hours = hasLink(row.template) ? LINK_HOURS[row.template] : undefined;
+      const { messageId } = await sender.send(renderEmail(row.template, row.email, { link, hours, fullName: row.payload.fullName }));
+      await asSystem((tx) => tx.accountMessage.update({ where: { id: row.id }, data: { sentAt: new Date(), providerRef: messageId, nextAttemptAt: null, error: null, updatedAt: new Date() } }));
+    } catch (error) {
+      await failed(row, error, now);
+    }
+  }
+  return rows.length;
+}

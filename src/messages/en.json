@@ -514,5 +514,27 @@
     "too_high": "The rate must be below 100.",
     "current": "Current rate: {rate} since {date}",
     "noEarlier": "No earlier rates."
+  },
+  "emails": {
+    "verify-email": {
+      "subject": "Confirm your email",
+      "body": "Hello {name},\n\nopen this link and press the button to confirm your email for {appName}:\n\n{link}\n\nThe link works for {hours} hours. If you did not sign up, you can ignore this email."
+    },
+    "already-registered": {
+      "subject": "You already have an account",
+      "body": "Hello,\n\nsomeone tried to sign up for {appName} with this email. You already have a login, so nothing was changed.\n\nIf you forgot your password, choose \"Forgot password?\" on the sign-in page. If it was not you, you can ignore this email."
+    },
+    "reset-password": {
+      "subject": "Set a new password",
+      "body": "Hello {name},\n\nopen this link to set a new password for {appName}:\n\n{link}\n\nThe link works for {hours} hour. If you did not ask for it, you can ignore this email; your password stays as it is."
+    },
+    "password-changed": {
+      "subject": "Your password was changed",
+      "body": "Hello {name},\n\nthe password of your {appName} login was just changed. Other devices were signed out.\n\nIf this was not you, choose \"Forgot password?\" on the sign-in page at once and set a new one."
+    },
+    "email-changed": {
+      "subject": "Your email was changed",
+      "body": "Hello {name},\n\nthe email of your {appName} login was changed to another address. This address no longer signs in.\n\nIf this was not you, write to our support at once."
+    }
   }
 }

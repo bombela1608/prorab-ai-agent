@@ -112,7 +112,7 @@ Operations: `tenant`, `settings`, `tenantSettingSet`, `locations`, `locationSave
 
 As an owner, I get a login and a ready company.
 
-**Status:** Not started · **Needs:** B2, B5
+**Status:** Done 2026-12-17 · **Needs:** B2, B5
 
 **Read first:** [identity](../../multi-tenancy.md#identity), the paths under `/auth` in [openapi.yaml](../../api/openapi.yaml), [account schema](../../api/graphql/account.graphql)
 

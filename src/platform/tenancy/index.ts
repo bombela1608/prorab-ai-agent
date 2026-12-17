@@ -66,6 +66,30 @@ export async function asSystem<T>(run: (tx: Transaction) => Promise<T>, options:
   );
 }
 
+/**
+ * Creates a company in one transaction: first as `app_system`, which may write the row of the company, then as
+ * `app_runtime` inside the new company. If any part fails, no row of either remains. Only provisioning uses it.
+ * Cost: one transaction and three `set_config` statements.
+ */
+export async function inNewCompany<T>(
+  tenantId: string,
+  system: (tx: Transaction) => Promise<void>,
+  company: (tx: Transaction) => Promise<T>,
+  options: ScopeOptions = {},
+): Promise<T> {
+  if (open.getStore()) throw new TenantScopeError("inNewCompany was called inside withTenant or asSystem.");
+  if (!isUuid(tenantId)) throw new TenantScopeError("inNewCompany needs the id of a company as a UUID.");
+  return (options.database ?? db()).$transaction(
+    async (tx) => {
+      await tx.$executeRaw`select set_config('role', 'app_system', true)`;
+      await open.run({ kind: "system", tx }, () => system(tx));
+      await tx.$executeRaw`select set_config('role', 'app_runtime', true), set_config('app.tenant_id', ${tenantId}, true)`;
+      return open.run({ kind: "tenant", tenantId, tx }, () => company(tx));
+    },
+    { timeout: TENANT_TRANSACTION_TIMEOUT_MS, maxWait: TENANT_TRANSACTION_TIMEOUT_MS },
+  );
+}
+
 export interface Company {
   id: string;
   slug: string;
