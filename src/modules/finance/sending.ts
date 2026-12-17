@@ -1,0 +1,152 @@
+import { createHash } from "node:crypto";
+import type { Transaction } from "@/platform/db";
+import { emailSender } from "@/platform/email";
+import type { DomainEvent, EventBus } from "@/platform/events";
+import { fileStore } from "@/platform/files";
+import { newId } from "@/platform/ids";
+import { log } from "@/platform/log";
+import { withTenant } from "@/platform/tenancy";
+import { formatDate, formatMoney } from "@/ui/format";
+import { t } from "@/ui/messages";
+import { locationOfInvoice } from "./billing";
+import { renderInvoicePdf, type InvoiceDocument } from "./pdf";
+
+// The worker makes the PDF of an issued invoice once and sends it to the customer (MVP-B8). invoiceSend sends the same
+// PDF again. A failed send sets sendFailedAt and throws, so the event bus tries again; the email follows once the
+// service is back.
+
+/** Asks the worker to send an issued invoice again, to `data.recipient`. */
+export const INVOICE_SEND_REQUESTED = "invoice.send_requested";
+const PDF_TYPE = "application/pdf";
+
+type Address = InvoiceDocument["company"]["address"];
+
+/** The main email of a customer: the one marked as main, otherwise the oldest one that did not bounce. */
+export async function mainEmail(tx: Transaction, customerId: string): Promise<string | null> {
+  const contact = await tx.customerContact.findFirst({
+    where: { customerId, kind: "email", bouncedAt: null },
+    orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: { value: true },
+  });
+  return contact?.value ?? null;
+}
+
+/** What the PDF shows. The address of the customer is the one of the order, otherwise their first one. */
+async function documentOf(tx: Transaction, invoiceId: string) {
+  const invoice = await tx.invoice.findUniqueOrThrow({
+    where: { id: invoiceId },
+    include: {
+      lines: { orderBy: { position: "asc" } },
+      customer: { include: { addresses: { where: { archivedAt: null }, orderBy: { createdAt: "asc" }, take: 1 } } },
+      order: { include: { address: true } },
+    },
+  });
+  const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: invoice.tenantId }, select: { legalName: true } });
+  const location = await locationOfInvoice(tx, invoice.orderId);
+  const document: InvoiceDocument = {
+    company: { name: tenant.legalName, address: location.address as Address },
+    number: invoice.number!,
+    issuedAt: invoice.issuedAt!,
+    dueAt: invoice.dueAt!,
+    timeZone: location.timeZone,
+    currency: invoice.currency,
+    customer: { name: invoice.customer.displayName, address: (invoice.order?.address?.address ?? invoice.customer.addresses[0]?.address ?? null) as Address },
+    lines: invoice.lines.map((line) => ({
+      description: line.description,
+      quantity: line.quantity.toString(),
+      unitPrice: line.unitPrice,
+      discount: line.discount,
+      total: line.total,
+    })),
+    subtotal: invoice.subtotal,
+    taxTotal: invoice.taxTotal,
+    total: invoice.total,
+    balance: invoice.balance,
+  };
+  return { invoice, document };
+}
+
+/**
+ * The PDF of an invoice, made once. Later calls return the same file. The key is fixed per invoice, so a second worker
+ * that makes it at the same time writes the same file, and only one row names it.
+ * Cost: one render and one write to the file store the first time; reads afterwards.
+ */
+export async function invoicePdf(tenantId: string, invoiceId: string, now: Date) {
+  const made = await withTenant(tenantId, async (tx) => {
+    const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { pdfFile: true } });
+    return invoice.pdfFile ? { file: invoice.pdfFile, content: await fileStore().read(invoice.pdfFile.storageKey) } : null;
+  });
+  if (made) return made;
+  const { invoice, document } = await withTenant(tenantId, (tx) => documentOf(tx, invoiceId));
+  const content = await renderInvoicePdf(document);
+  const storageKey = `${tenantId}/invoices/${invoiceId}.pdf`;
+  await fileStore().write({ key: storageKey, content, contentType: PDF_TYPE });
+  const file = await withTenant(tenantId, async (tx) => {
+    await tx.$executeRaw`select 1 from invoice where id = ${invoiceId}::uuid for update`;
+    const current = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { pdfFile: true } });
+    if (current.pdfFile) return current.pdfFile;
+    const row = await tx.fileObject.create({
+      data: {
+        id: newId(),
+        tenantId,
+        storageKey,
+        name: `${invoice.number}.pdf`,
+        mimeType: PDF_TYPE,
+        sizeBytes: BigInt(content.length),
+        checksum: createHash("sha256").update(content).digest("hex"),
+        // The server made it, so it is checked.
+        scanState: "clean",
+        uploadedByType: "system",
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    await tx.invoice.update({ where: { id: invoiceId }, data: { pdfFileId: row.id } });
+    return row;
+  });
+  return { file, content };
+}
+
+/** Sends the PDF of an issued invoice: to `data.recipient` when it is sent again, otherwise to the main email of the customer. */
+export async function sendInvoice(event: DomainEvent): Promise<void> {
+  const { tenantId } = event;
+  const invoiceId = event.entity.id;
+  const now = new Date();
+  const { file, content } = await invoicePdf(tenantId, invoiceId, now);
+  const email = await withTenant(tenantId, async (tx) => {
+    const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { customer: { select: { displayName: true } } } });
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true } });
+    const location = await locationOfInvoice(tx, invoice.orderId);
+    const to = event.type === INVOICE_SEND_REQUESTED && typeof event.data.recipient === "string" ? event.data.recipient : await mainEmail(tx, invoice.customerId);
+    return to && { to, invoice, company: tenant.legalName, timeZone: location.timeZone };
+  });
+  // Without an email the invoice stays issued, and nothing is sent.
+  if (!email) return;
+  const { invoice } = email;
+  const values = {
+    name: invoice.customer.displayName,
+    number: invoice.number ?? "",
+    company: email.company,
+    balance: formatMoney(invoice.balance, invoice.currency),
+    due: invoice.dueAt ? formatDate(invoice.dueAt.toISOString(), email.timeZone) : "",
+  };
+  try {
+    await emailSender().send({
+      to: email.to,
+      subject: t("emails.invoice.subject", values),
+      text: t("emails.invoice.body", values),
+      attachments: [{ fileName: file.name, contentType: PDF_TYPE, content }],
+    });
+  } catch (error) {
+    await withTenant(tenantId, (tx) => tx.invoice.update({ where: { id: invoiceId }, data: { sendFailedAt: new Date() } }));
+    log.warn("Invoice email failed, tried again later", { invoiceId, eventId: event.id });
+    throw error;
+  }
+  await withTenant(tenantId, (tx) => tx.invoice.update({ where: { id: invoiceId }, data: { sentTo: email.to, sentAt: new Date(), sendFailedAt: null } }));
+}
+
+/** Adds the handlers of this module to the event bus. The worker calls it once. */
+export function registerFinanceHandlers(bus: EventBus): void {
+  bus.on("invoice.issued", sendInvoice);
+  bus.on(INVOICE_SEND_REQUESTED, sendInvoice);
+}

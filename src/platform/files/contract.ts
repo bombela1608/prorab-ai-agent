@@ -50,6 +50,15 @@ export function fileStoreContract(name: string, harness: () => FileStoreHarness)
       expect(answer.ok).toBe(false);
     });
 
+    it("keeps a file that the server writes, and gives it through a download link", async () => {
+      const key = `tenant-a/${newId()}`;
+      const { store, send } = harness();
+      await store.write({ key, content, contentType: "application/pdf" });
+      expect(await store.read(key)).toEqual(content);
+      const link = await store.downloadLink({ key, fileName: "Invoice 1001.pdf", now: new Date() });
+      expect(new Uint8Array(await (await send(link.url, { method: "GET" })).arrayBuffer())).toEqual(content);
+    });
+
     it("reports a missing file with FileNotFoundError", async () => {
       await expect(harness().store.read(`tenant-a/${newId()}`)).rejects.toBeInstanceOf(FileNotFoundError);
     });

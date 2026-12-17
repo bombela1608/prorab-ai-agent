@@ -60,6 +60,10 @@ export function createS3FileStore(settings: S3Settings): FileStore {
       return { url, method: "GET", headers: {}, expiresAt: new Date(now.getTime() + seconds * 1000) };
     },
 
+    async write({ key, content, contentType }) {
+      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: content, ContentType: contentType }));
+    },
+
     async read(key) {
       try {
         const answer = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));

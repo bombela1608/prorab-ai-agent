@@ -33,6 +33,10 @@ export function createFakeFileStore(): FakeFileStore {
       return { url, method: "GET", headers: {}, expiresAt };
     },
 
+    async write({ key, content, contentType }) {
+      files.set(key, { content: content.slice(), contentType });
+    },
+
     async read(key) {
       const file = files.get(key);
       if (!file) throw new FileNotFoundError(key);

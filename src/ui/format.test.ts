@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencySymbol, formatAge, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
+import { currencySymbol, formatAge, formatDate, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
 
 describe("money", () => {
   it("reads what a person types as cents", () => {
@@ -36,5 +36,11 @@ describe("age", () => {
     expect(formatAge("2026-12-17T11:15:00Z", now)).toBe("45 min");
     expect(formatAge("2026-12-17T09:00:00Z", now)).toBe("3 h");
     expect(formatAge("2026-12-15T11:00:00Z", now)).toBe("2 d");
+  });
+});
+
+describe("formatDate", () => {
+  it("gives the day with its year in the time zone of the company", () => {
+    expect(formatDate("2026-12-18T05:00:00Z", "America/Chicago")).toBe("December 17, 2026");
   });
 });

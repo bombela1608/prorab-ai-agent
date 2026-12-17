@@ -5,7 +5,7 @@ import { EmailNotSentError, type Email, type EmailSender } from "./index";
 export interface EmailSenderHarness {
   sender: EmailSender;
   /** Returns the email that arrived for this address, or undefined. */
-  received(to: string): Promise<{ subject: string; text: string; html?: string; replyTo?: string } | undefined>;
+  received(to: string): Promise<{ subject: string; text: string; html?: string; replyTo?: string; attachments?: { fileName: string; contentType: string; size: number }[] } | undefined>;
   /** A sender that cannot reach its service. */
   broken(): EmailSender;
 }
@@ -33,6 +33,14 @@ export function emailSenderContract(name: string, harness: () => EmailSenderHarn
         html: expect.stringContaining("<p>The invoice is attached.</p>"),
         replyTo: "office@alpha.example",
       });
+    });
+
+    it("delivers attached files with their name, type and size", async () => {
+      const to = `${newId()}@customer.example`;
+      const { sender, received } = harness();
+      const content = new TextEncoder().encode("%PDF-1.7 invoice");
+      await sender.send({ ...email(to), attachments: [{ fileName: "INV-1001.pdf", contentType: "application/pdf", content }] });
+      expect((await received(to))?.attachments).toEqual([{ fileName: "INV-1001.pdf", contentType: "application/pdf", size: content.length }]);
     });
 
     it("reports a failure with EmailNotSentError", async () => {

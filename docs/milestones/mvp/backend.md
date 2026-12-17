@@ -395,7 +395,7 @@ Operations: `slots`, `appointments`, `appointment`, `appointmentHold`, `appointm
 
 As a developer, I keep invoices that an accountant accepts.
 
-**Status:** In progress. Invoices, recorded payments, balances, files and attachments built 2026-12-17; the PDF and its email are open · **Needs:** B6, B7
+**Status:** Done 2026-12-17 · **Needs:** B6, B7
 
 **Read first:** [invoice](../../state-machines.md#invoice) and [payment](../../state-machines.md#payment) workflow, [finance](../../data-model/07-finance.md)
 

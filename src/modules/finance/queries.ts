@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { moneyOf } from "@/modules/catalog";
 import { itemOf } from "@/modules/catalog/queries";
 import { customersByIds } from "@/modules/crm";
+import { fileOf } from "@/modules/files/queries";
 import { employeesByIds } from "@/modules/team";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
@@ -85,7 +86,7 @@ export function paymentsInRange(filter: ScopeFilter, oldest: string | null): Pri
 const LINE_INCLUDE = {
   catalogItem: { include: { prices: { where: { priceList: { isDefault: true } }, orderBy: { minQuantity: "asc" }, take: 1 } } },
 } satisfies Prisma.InvoiceLineInclude;
-const INVOICE_INCLUDE = { lines: { orderBy: { position: "asc" }, include: LINE_INCLUDE } } satisfies Prisma.InvoiceInclude;
+const INVOICE_INCLUDE = { lines: { orderBy: { position: "asc" }, include: LINE_INCLUDE }, pdfFile: true } satisfies Prisma.InvoiceInclude;
 
 /** Shows the order of a record. Orders of these records are given; others are read only when a query asks for them. */
 function setOrder(target: Record<string, unknown>, context: RequestContext, orderId: string | null, known: ReadonlyMap<string, unknown>) {
@@ -169,8 +170,9 @@ export async function financeGraph(
       })),
       total: money(row.total),
       balance: money(row.balance),
-      // The PDF and online payment come with later parts of MVP-B8 and with the pilot.
-      pdf: null,
+      // Null until the worker has made it.
+      pdf: row.pdfFile ? fileOf(row.pdfFile, context) : null,
+      // Online payment comes with the pilot.
       paymentUrl: null,
     };
     setOrder(invoice, context, row.orderId, known);

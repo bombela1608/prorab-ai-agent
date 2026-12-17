@@ -30,6 +30,7 @@ interface MailpitMessage {
   Text: string;
   HTML: string;
   ReplyTo: { Address: string }[];
+  Attachments: { FileName: string; ContentType: string; Size: number }[];
 }
 
 emailSenderContract("smtp with Mailpit", () => ({
@@ -40,6 +41,12 @@ emailSenderContract("smtp with Mailpit", () => ({
     const { messages } = (await search.json()) as { messages: { ID: string }[] };
     if (messages.length === 0) return undefined;
     const message = (await (await fetch(`${api}/api/v1/message/${messages[0].ID}`)).json()) as MailpitMessage;
-    return { subject: message.Subject, text: message.Text, html: message.HTML, replyTo: message.ReplyTo[0]?.Address };
+    return {
+      subject: message.Subject,
+      text: message.Text,
+      html: message.HTML,
+      replyTo: message.ReplyTo[0]?.Address,
+      attachments: message.Attachments.length ? message.Attachments.map((file) => ({ fileName: file.FileName, contentType: file.ContentType, size: file.Size })) : undefined,
+    };
   },
 }));

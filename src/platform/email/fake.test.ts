@@ -11,6 +11,7 @@ emailSenderContract("fake", () => ({
     return broken;
   },
   async received(to) {
-    return sender.sent.find((email) => email.to === to);
+    const email = sender.sent.find((entry) => entry.to === to);
+    return email && { ...email, attachments: email.attachments?.map((file) => ({ fileName: file.fileName, contentType: file.contentType, size: file.content.length })) };
   },
 }));
