@@ -1,0 +1,101 @@
+# The calendar: employees, their visits and time off, and the changes of a visit from its panel.
+
+fragment CalendarVisit on Appointment {
+  id
+  version
+  status
+  kind
+  allowedEvents
+  startsAt
+  endsAt
+  holdExpiresAt
+  order { id number customer { id displayName } lines { description catalogItem { id name } } }
+  address { label accessNotes address { line1 line2 city } }
+  assignees { id fullName }
+}
+
+query CalendarSetting {
+  tenant { timeZone }
+  locations(first: 100) { nodes { id name timeZone businessHours archivedAt } }
+}
+
+query CalendarEmployees($after: String) {
+  employees(first: 100, after: $after) {
+    nodes { id fullName position leftOn }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+query CalendarVisits($period: DateTimeRange!, $employeeIds: [ID!], $locationId: ID, $status: [AppointmentStatus!], $after: String) {
+  appointments(period: $period, employeeIds: $employeeIds, locationId: $locationId, status: $status, first: 100, after: $after) {
+    nodes { ...CalendarVisit }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+query CalendarTimeOff($period: DateTimeRange!, $employeeIds: [ID!]) {
+  timeOff(period: $period, employeeIds: $employeeIds) { id kind startsAt endsAt employee { id } }
+}
+
+mutation VisitReschedule($id: ID!, $startsAt: DateTime!, $endsAt: DateTime!, $employeeIds: [ID!], $version: Int) {
+  appointmentReschedule(id: $id, startsAt: $startsAt, endsAt: $endsAt, employeeIds: $employeeIds, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}
+
+mutation VisitReassign($id: ID!, $employeeIds: [ID!]!, $version: Int) {
+  appointmentReassign(id: $id, employeeIds: $employeeIds, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}
+
+mutation VisitCancel($id: ID!, $reason: String!, $version: Int) {
+  appointmentCancel(id: $id, reason: $reason, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}
+
+mutation VisitDepart($id: ID!, $occurredAt: DateTime!, $version: Int) {
+  appointmentDepart(id: $id, occurredAt: $occurredAt, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}
+
+mutation VisitArrive($id: ID!, $occurredAt: DateTime!, $version: Int) {
+  appointmentArrive(id: $id, occurredAt: $occurredAt, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}
+
+mutation VisitStart($id: ID!, $occurredAt: DateTime!, $version: Int) {
+  appointmentStart(id: $id, occurredAt: $occurredAt, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}
+
+mutation VisitFinish($id: ID!, $occurredAt: DateTime!, $note: String, $version: Int) {
+  appointmentFinish(id: $id, occurredAt: $occurredAt, note: $note, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}
+
+mutation VisitReturnNeeded($id: ID!, $occurredAt: DateTime!, $reason: String!, $version: Int) {
+  appointmentReturnNeeded(id: $id, occurredAt: $occurredAt, reason: $reason, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}
+
+mutation VisitCustomerAbsent($id: ID!, $occurredAt: DateTime!, $reason: String!, $version: Int) {
+  appointmentCustomerAbsent(id: $id, occurredAt: $occurredAt, reason: $reason, version: $version) {
+    appointment { ...CalendarVisit }
+    errors { code reason message field details }
+  }
+}

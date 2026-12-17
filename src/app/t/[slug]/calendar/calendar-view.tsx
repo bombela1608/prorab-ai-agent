@@ -1,0 +1,282 @@
+"use client";
+
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { dateInZone } from "@/platform/time/zones";
+import { addDays, type BusinessHours } from "@/ui/calendar-layout";
+import { Calendar, dayLabel, type CalendarBlock, type CalendarEvent } from "@/ui/calendar";
+import { EmptyState } from "@/ui/empty-state";
+import { FilterBar, searchFilter, useUrlFilters } from "@/ui/filter-bar";
+import { formatMoment } from "@/ui/format";
+import { hasMessage, t, type MessageKey } from "@/ui/messages";
+import { PageHeader } from "@/ui/page-header";
+import { StatusBadge } from "@/ui/status-badge";
+import { Tabs } from "@/ui/tabs";
+import { NewOrderButton } from "../orders/new-order-button";
+import { newOrderHref } from "../orders/order-paths";
+import { calendarHref, EMPLOYEES_PER_PAGE, SEARCH_PARAM, type CalendarState } from "./calendar-paths";
+import { awayDuring, customerOf, servicesOf, type TimeOffEntry, type Visit } from "./visit-model";
+import { VisitPanel } from "./visit-panel";
+
+const FILTERS = [searchFilter(SEARCH_PARAM, t("calendar.searchLabel"), t("calendar.searchPlaceholder"))];
+const DAYS_PER_WEEK = 7;
+
+export interface CalendarViewProps {
+  slug: string;
+  state: CalendarState;
+  today: string;
+  dates: string[];
+  zone: string;
+  hours: BusinessHours;
+  locations: { id: string; name: string }[];
+  locationId: string | null;
+  employees: { id: string; fullName: string; position: string | null }[];
+  pages: number;
+  /** All employees that match the search, on every page. */
+  total: number;
+  visits: Visit[];
+  timeOff: TimeOffEntry[];
+  can: { manage: boolean; report: boolean; newOrder: boolean; openOrder: boolean };
+}
+
+const noChange = () => () => {};
+/** The time zone of the browser; null on the server, so the first render of both is the same. */
+function useBrowserZone(): string | null {
+  return useSyncExternalStore(
+    noChange,
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+    () => null,
+  );
+}
+
+/** The name of a kind of time off; a kind the MVP does not know shows as it is. */
+export const kindText = (kind: string) => (hasMessage(`calendar.kind.${kind}`) ? t(`calendar.kind.${kind}` as MessageKey) : kind);
+const statusText = (status: string) => t(`status.appointment.${status}` as MessageKey);
+const timeOfDay = (instant: string, zone: string) => formatMoment(instant, zone).split(", ").at(-1) ?? "";
+
+/** The newer of two copies of a visit: the one saved in the panel, or the one the page loaded again. */
+const newer = (a: Visit, b: Visit | undefined) => (b && b.version > a.version ? b : a);
+
+export function CalendarView({ slug, state, today, dates, zone, hours, locations, locationId, employees, pages, total, visits: loaded, timeOff, can }: CalendarViewProps) {
+  const router = useRouter();
+  const filters = useUrlFilters(FILTERS);
+  const browserZone = useBrowserZone();
+  const [saved, setSaved] = useState<Map<string, Visit>>(() => new Map());
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const visits = useMemo(() => {
+    const all = new Map(loaded.map((visit) => [visit.id, newer(visit, saved.get(visit.id))]));
+    for (const visit of saved.values()) if (!all.has(visit.id)) all.set(visit.id, visit);
+    return [...all.values()].filter((visit) => visit.status !== "CANCELLED").sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+  }, [loaded, saved]);
+  const open = openId ? (visits.find((visit) => visit.id === openId) ?? saved.get(openId) ?? null) : null;
+
+  const events = useMemo<CalendarEvent[]>(
+    () =>
+      visits.map((visit) => {
+        const marked = awayDuring(visit, timeOff).length > 0;
+        const time = `${timeOfDay(visit.startsAt, zone)}–${timeOfDay(visit.endsAt, zone)}`;
+        const status = statusText(visit.status);
+        return {
+          id: visit.id,
+          resourceIds: visit.assignees.map((employee) => employee.id),
+          startsAt: visit.startsAt,
+          endsAt: visit.endsAt,
+          held: visit.status === "HELD",
+          marked,
+          label: [t("calendar.visitLabel", { time, customer: customerOf(visit), services: servicesOf(visit), status }), marked ? t("calendar.inTimeOff") : null]
+            .filter(Boolean)
+            .join(" · "),
+          content: (
+            <>
+              <span className="block truncate font-medium">
+                {state.view === "week" && `${timeOfDay(visit.startsAt, zone)} `}
+                {customerOf(visit)}
+              </span>
+              <span className="block truncate">{servicesOf(visit)}</span>
+              <span className="block truncate text-text-muted">{status}</span>
+            </>
+          ),
+        };
+      }),
+    [visits, timeOff, zone, state.view],
+  );
+  const blocks = useMemo<CalendarBlock[]>(
+    () =>
+      timeOff.map((entry) => ({
+        id: entry.id,
+        resourceId: entry.employee.id,
+        startsAt: entry.startsAt,
+        endsAt: entry.endsAt,
+        label: t("calendar.timeOff", { kind: kindText(entry.kind) }),
+      })),
+    [timeOff],
+  );
+  const resources = useMemo(() => employees.map((employee) => ({ id: employee.id, name: employee.fullName, detail: employee.position })), [employees]);
+
+  const href = (change: Partial<CalendarState>) => calendarHref(slug, { ...state, ...change }, today);
+  const step = state.view === "week" ? DAYS_PER_WEEK : 1;
+  const onFree = useCallback(
+    (employeeId: string, startsAt: string) => {
+      const target = can.newOrder ? newOrderHref(slug, { at: startsAt, employee: employeeId }) : null;
+      if (target) router.push(target);
+    },
+    [can.newOrder, router, slug],
+  );
+  const changed = useCallback(
+    (visit: Visit) => {
+      setSaved((current) => new Map(current).set(visit.id, visit));
+      router.refresh();
+    },
+    [router],
+  );
+  const first = (state.page - 1) * EMPLOYEES_PER_PAGE;
+  const title = state.view === "week" ? t("calendar.week", { date: dayLabel(dates[0]) }) : t("calendar.grid", { date: dayLabel(dates[0]) });
+
+  return (
+    <>
+      <PageHeader title={t("calendar.title")} actions={<NewOrderButton />} />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <Link
+          href={href({ day: addDays(state.day, -step) })}
+          aria-label={state.view === "week" ? t("calendar.previousWeek") : t("calendar.previousDay")}
+          className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-2"
+        >
+          <ChevronLeft aria-hidden size={18} />
+        </Link>
+        <Link href={href({ day: today })} className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-3 font-medium">
+          {t("calendar.today")}
+        </Link>
+        <Link
+          href={href({ day: addDays(state.day, step) })}
+          aria-label={state.view === "week" ? t("calendar.nextWeek") : t("calendar.nextDay")}
+          className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-2"
+        >
+          <ChevronRight aria-hidden size={18} />
+        </Link>
+        <h2 className="text-lg font-semibold">{state.view === "week" ? `${dayLabel(dates[0])} – ${dayLabel(dates.at(-1)!)}` : dayLabel(state.day)}</h2>
+        {locations.length > 1 && (
+          <nav aria-label={t("calendar.location")} className="flex flex-wrap gap-1">
+            {locations.map((location) => (
+              <Link
+                key={location.id}
+                href={href({ location: location.id, page: 1 })}
+                aria-current={location.id === locationId ? "page" : undefined}
+                className="rounded-control px-2 py-1 aria-[current=page]:bg-brand-soft aria-[current=page]:font-semibold"
+              >
+                {location.name}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </div>
+      <Tabs
+        label={t("calendar.views")}
+        value={state.view}
+        items={[
+          { key: "day", label: t("calendar.dayView"), href: href({ view: "day" }) },
+          { key: "week", label: t("calendar.weekView"), href: href({ view: "week" }) },
+        ]}
+      />
+      <FilterBar state={filters} />
+      {browserZone && browserZone !== zone && <p className="mb-2 text-sm text-text-muted">{t("calendar.zoneNote", { zone })}</p>}
+      {employees.length === 0 ? (
+        <EmptyState icon={<CalendarDays size={32} />} title={t("calendar.noEmployees")} description={t("calendar.noEmployeesHint")} />
+      ) : (
+        <>
+          <div className="hidden md:block">
+            <Calendar
+              view={state.view}
+              dates={dates}
+              zone={zone}
+              hours={hours}
+              resources={resources}
+              events={events}
+              blocks={blocks}
+              caption={title}
+              onOpen={setOpenId}
+              onFree={can.newOrder ? onFree : undefined}
+            />
+          </div>
+          <PhoneList dates={dates} zone={zone} visits={visits} timeOff={timeOff} employees={employees} onOpen={setOpenId} />
+          {pages > 1 && (
+            <nav aria-label={t("calendar.employees")} className="mt-4 flex items-center gap-2">
+              {state.page > 1 && (
+                <Link href={href({ page: state.page - 1 })} className="rounded-control border border-border-input bg-surface px-3 py-1">
+                  {t("calendar.previousEmployees")}
+                </Link>
+              )}
+              <span className="text-text-muted">{t("calendar.employeesShown", { from: first + 1, to: first + employees.length, total })}</span>
+              {state.page < pages && (
+                <Link href={href({ page: state.page + 1 })} className="rounded-control border border-border-input bg-surface px-3 py-1">
+                  {t("calendar.nextEmployees")}
+                </Link>
+              )}
+            </nav>
+          )}
+        </>
+      )}
+      {open && <VisitPanel slug={slug} visit={open} zone={zone} timeOff={timeOff} employees={employees} can={can} onClose={() => setOpenId(null)} onChanged={changed} />}
+    </>
+  );
+}
+
+/** On phones: a list per day, without dragging. A visit is moved in its panel. */
+function PhoneList({
+  dates,
+  zone,
+  visits,
+  timeOff,
+  employees,
+  onOpen,
+}: {
+  dates: string[];
+  zone: string;
+  visits: Visit[];
+  timeOff: TimeOffEntry[];
+  employees: { id: string; fullName: string }[];
+  onOpen: (id: string) => void;
+}) {
+  const nameOf = new Map(employees.map((employee) => [employee.id, employee.fullName]));
+  return (
+    <div className="flex flex-col gap-4 md:hidden">
+      {dates.map((date) => {
+        const ofDate = visits.filter((visit) => dateInZone(new Date(visit.startsAt), zone) === date);
+        // Time off ends at the start of its last day plus one, so the last moment before the end names its last day.
+        const away = timeOff.filter((entry) => dateInZone(new Date(entry.startsAt), zone) <= date && date <= dateInZone(new Date(Date.parse(entry.endsAt) - 1), zone));
+        return (
+          <section key={date} aria-label={dayLabel(date)}>
+            {dates.length > 1 && <h3 className="mb-2 font-semibold">{dayLabel(date)}</h3>}
+            <ul className="flex flex-col gap-2">
+              {ofDate.map((visit) => (
+                <li key={visit.id}>
+                  <button
+                    type="button"
+                    onClick={() => onOpen(visit.id)}
+                    className={`w-full rounded-card border bg-surface p-3 text-left ${visit.status === "HELD" ? "border-dashed border-border-input opacity-70" : "border-border"}`}
+                  >
+                    <span className="block font-medium">
+                      {timeOfDay(visit.startsAt, zone)}–{timeOfDay(visit.endsAt, zone)} · {customerOf(visit)}
+                    </span>
+                    <span className="block text-sm text-text-muted">
+                      {[servicesOf(visit), visit.assignees.map((employee) => employee.fullName).join(", ")].filter(Boolean).join(" · ")}
+                    </span>
+                    <StatusBadge machine="appointment" state={visit.status} className="mt-1" />
+                  </button>
+                </li>
+              ))}
+              {away.map((entry) => (
+                <li key={entry.id} className="rounded-card bg-warning-soft p-3 text-warning">
+                  {nameOf.get(entry.employee.id)} · {t("calendar.timeOff", { kind: kindText(entry.kind) })}
+                </li>
+              ))}
+              {ofDate.length === 0 && away.length === 0 && <li className="text-text-muted">{t("calendar.noVisits")}</li>}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

@@ -8,6 +8,7 @@ describe("staffMenu", () => {
   it("shows only built pages that the role may open, grouped under Team", () => {
     expect(staffMenu("alpha", () => true)).toEqual([
       { key: "dashboard", label: "Dashboard", href: "/t/alpha" },
+      { key: "calendar", label: "Calendar", href: "/t/alpha/calendar" },
       { key: "leads", label: "Leads", href: "/t/alpha/leads" },
       { key: "orders", label: "Orders", href: "/t/alpha/orders" },
       { key: "customers", label: "Customers", href: "/t/alpha/customers" },
@@ -33,14 +34,15 @@ describe("staffMenu", () => {
     ]);
   });
 
-  // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads, Orders and Customers, without HR.
+  // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads, Orders and Customers, without HR;
+  // MVP-F7 adds the calendar, without Finance.
   it.each([
-    ["Owner", ["dashboard", "leads", "orders", "customers", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "leads", "orders", "customers", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Operations", ["dashboard", "leads", "orders", "customers", "services", "team:employees", "settings:tax"]],
+    ["Owner", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Operations", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees", "settings:tax"]],
     ["Finance", ["dashboard", "leads", "orders", "customers", "services"]],
-    ["HR", ["dashboard", "services", "team:employees"]],
-    ["Specialist", ["dashboard", "leads", "orders", "customers", "services", "team:employees"]],
+    ["HR", ["dashboard", "calendar", "services", "team:employees"]],
+    ["Specialist", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees"]],
   ] as const)("for %s has %j", (role, expected) => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);
     const menu = staffMenu("alpha", (permission) => permissions.includes(permission));
@@ -66,6 +68,10 @@ describe("firstPage", () => {
   it("falls back to the first page of the menu while the wanted page is not built", () => {
     expect(firstPage("alpha", "hr", allowing("employee.read"))).toBe("/t/alpha/team/employees");
     expect(firstPage("alpha", "finance", allowing("invoice.read"))).toBeNull();
+  });
+
+  it("is the calendar for HR once it is built", () => {
+    expect(firstPage("alpha", "hr", allowing("employee.read", "schedule.read"))).toBe("/t/alpha/calendar");
   });
 
   it("is the start page for a specialist until My visits is built", () => {

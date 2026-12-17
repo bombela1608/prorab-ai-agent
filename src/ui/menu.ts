@@ -24,7 +24,7 @@ interface Definition {
 
 const DEFINITIONS: Definition[] = [
   { key: "dashboard", path: "", permission: "tenant.read", built: true },
-  { key: "calendar", path: "/calendar", permission: "schedule.read", built: false },
+  { key: "calendar", path: "/calendar", permission: "schedule.read", built: true },
   { key: "myVisits", path: "/work", permission: "work.perform", built: false },
   { key: "leads", path: "/leads", permission: "lead.read", built: true },
   { key: "orders", path: "/orders", permission: "order.read", built: true },

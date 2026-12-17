@@ -79,6 +79,19 @@ export function linesOf(services: { service: Service; quantity?: string; discoun
  * The orders, visits, invoices, payments and files of alpha: one order in each state that the order pages show, with
  * visits today and tomorrow in the time zone of the location.
  */
+const DAYS_PER_WEEK = 7;
+const SATURDAY = 6;
+const SUNDAY = 0;
+
+/** Days from a date to the next Monday to Friday, when alpha is open all day. */
+export function nextWeekday(today: string): number {
+  for (let offset = 1; offset <= DAYS_PER_WEEK; offset++) {
+    const weekday = new Date(Date.parse(`${today}T12:00:00Z`) + offset * 24 * HOUR_MS).getUTCDay();
+    if (weekday !== SATURDAY && weekday !== SUNDAY) return offset;
+  }
+  return 1;
+}
+
 export function alphaOrders(input: { customers: MockRecord[]; services: Service[]; employees: { id: string; fullName: string }[]; location: { id: string; timeZone: string } }) {
   const { customers, services, location } = input;
   const zone = location.timeZone;
@@ -128,7 +141,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
     orders.push(record);
     return record;
   };
-  const visit = (owner: MockRecord, fields: { status: string; startsAt: Date; minutes: number; employee: { id: string }; holdMinutes?: number }) => {
+  const visit = (owner: MockRecord, fields: { status: string; startsAt: Date; minutes: number; employee: { id: string }; others?: { id: string }[]; holdMinutes?: number }) => {
     const record = {
       __typename: "Appointment",
       id: newId(),
@@ -143,7 +156,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
       holdExpiresAt: fields.holdMinutes ? new Date(now + fields.holdMinutes * MINUTE_MS).toISOString() : null,
       address: owner.address,
       location: ref("Location", location.id),
-      assignees: [ref("Employee", fields.employee.id)],
+      assignees: [fields.employee, ...(fields.others ?? [])].map((employee) => ref("Employee", employee.id)),
       followUpOf: null,
     } as MockRecord;
     visits.push(record);
@@ -177,6 +190,15 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   const cancelled = order({ customer: rachel, status: "CANCELLED", lines: [camera], hoursAgo: 120, cancelReason: "The customer moved away." });
   const closed = order({ customer: kim, status: "CLOSED", lines: [drain], hoursAgo: 200 });
   visit(closed, { status: "COMPLETED", startsAt: at(-6, "14:00"), minutes: 90, employee: lee });
+
+  // Visits of the next weekday for the calendar (MVP-F7), with employees no other example uses: one visit of two people.
+  const weekday = nextWeekday(today);
+  const person = (name: string) => input.employees.find((employee) => employee.fullName === name)!;
+  const [adams, baker, cruz] = ["Alex Adams", "Alex Baker", "Alex Cruz"].map(person);
+  visit(order({ customer: jane, status: "CONFIRMED", lines: [drain], hoursAgo: 20 }), { status: "SCHEDULED", startsAt: at(weekday, "09:00"), minutes: 90, employee: adams });
+  visit(order({ customer: rachel, status: "CONFIRMED", lines: [camera], hoursAgo: 21 }), { status: "SCHEDULED", startsAt: at(weekday, "13:00"), minutes: 60, employee: adams, others: [cruz] });
+  visit(order({ customer: kim, status: "CONFIRMED", lines: [ac], hoursAgo: 22 }), { status: "SCHEDULED", startsAt: at(weekday, "10:00"), minutes: 120, employee: baker });
+  visit(order({ customer: jane, status: "CONFIRMED", lines: [camera], hoursAgo: 23 }), { status: "SCHEDULED", startsAt: at(weekday, "14:00"), minutes: 30, employee: baker });
 
   // The finished order: an open invoice, a deposit taken before it, and photos from the phone.
   const deposit = { __typename: "Payment", id: newId(), createdAt: done.createdAt, updatedAt: done.createdAt, version: 1, customer: done.customer, method: "CARD", status: "SUCCEEDED", amount: money(5000), refunded: money(0), allocations: [], order: ref("SalesOrder", done.id), unallocated: money(5000), receivedOn: String(done.createdAt).slice(0, 10), reference: null, collectedBy: null } as MockRecord;

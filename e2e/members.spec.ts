@@ -123,7 +123,7 @@ test("an invited person without a login reaches the company with one form, linke
   await invited.getByRole("checkbox").check();
   await invited.getByRole("button", { name: "Create login and join" }).click();
   await invited.waitForURL(/\/t\/alpha/);
-  await expect(invited.getByRole("navigation").getByRole("link", { name: "Employees" })).toBeVisible();
+  await expect(invited.getByRole("navigation", { name: "Main menu" }).getByRole("link", { name: "Employees" })).toBeVisible();
   await context.close();
 
   await page.goto("/t/alpha/team/members");
