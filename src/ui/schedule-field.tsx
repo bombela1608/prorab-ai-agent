@@ -201,15 +201,15 @@ export function ScheduleField({ name, label, hint }: ScheduleFieldProps) {
           const dayLabel = t(`fields.schedule.weekdays.${weekday}`);
           return (
             <div key={weekday} role="group" aria-label={dayLabel} className="grid gap-2 py-3 sm:grid-cols-[8rem_1fr]">
-              <div className="flex flex-col items-start gap-1">
-                <span className="pt-2 text-base font-medium text-text">{dayLabel}</span>
+              <span className="pt-2 text-base font-medium text-text">{dayLabel}</span>
+              <div className="flex min-w-0 flex-col items-start gap-2">
+                <Intervals path={`${name}.weekly.${weekday}`} dayLabel={dayLabel} />
                 {weekday === "mon" && (
                   <Button tone="quiet" onClick={copyMonday}>
                     {t("fields.schedule.copyToWeekdays")}
                   </Button>
                 )}
               </div>
-              <Intervals path={`${name}.weekly.${weekday}`} dayLabel={dayLabel} />
             </div>
           );
         })}
