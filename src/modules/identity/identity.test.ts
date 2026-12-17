@@ -1,4 +1,3 @@
-import type { StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { POST as forgotPassword } from "@/app/auth/password/forgot/route";
 import { POST as resetPassword } from "@/app/auth/password/reset/route";
@@ -12,7 +11,6 @@ import { createDatabase } from "@/platform/db";
 import { createSmtpEmailSender } from "@/platform/email/smtp";
 import { accountGraphQL } from "@/platform/graphql/endpoints";
 import { newId } from "@/platform/ids";
-import { startMail } from "../../../test/containers";
 import { SESSION_COOKIE } from "./rules";
 import { sendAccountMessages } from "./send-messages";
 import { sessionOfToken } from "./sessions";
@@ -24,19 +22,17 @@ const APP = "http://localhost:3000";
 const PASSWORD = "a long enough password";
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
-let mail: { container: StartedTestContainer; host: string; smtpPort: number; api: string };
+const mail = inject("mail");
 let sender: ReturnType<typeof createSmtpEmailSender>;
 /** Every secret the tests saw: passwords, cookies and link tokens. None may be stored in readable form. */
 const secrets = new Set<string>([PASSWORD]);
 
 beforeAll(async () => {
-  mail = await startMail();
   sender = createSmtpEmailSender({ host: mail.host, port: mail.smtpPort, secure: false, from: "no-reply@test.example" });
 });
 
 afterAll(async () => {
   await owner.$disconnect();
-  await mail?.container.stop();
 });
 
 const uniqueEmail = (name: string) => `${name}-${newId()}@test.example`;

@@ -93,11 +93,11 @@ async function join(browser: Browser, email: string, fullName: string) {
 }
 
 test("an invited person without a login reaches the company with one form, linked to their employee", async ({ page, browser }) => {
-  // It opens four pages for the first time; in CI each is compiled on the dev server while other tests run.
-  test.slow();
   await signIn(page, "Owner");
   const name = await newEmployee(page, "Ivy");
   await page.getByLabel("Search employees").fill(name);
+  // The search applies after a pause and replaces the URL; a click before that would be undone by it.
+  await page.waitForURL(/search=/);
   // "Invite" of an employee without a login opens the invitation with this employee.
   await page.getByRole("link", { name: `Invite ${name} to sign in` }).click();
   await page.waitForURL(/\/team\/members\?invite=/);

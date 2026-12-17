@@ -1,0 +1,240 @@
+import { z } from "zod";
+import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
+import type { UserError } from "@/platform/errors";
+import { newId } from "@/platform/ids";
+import { dateInZone } from "@/platform/time/zones";
+import { SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "./rules";
+
+// Commands of services, prices and tax: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
+// the resolver reads the record after the change.
+
+/** Name of the price list that every company has, and that `catalogItemSave` writes the price into. */
+export const STANDARD_PRICE_LIST = "Standard";
+/** The rate of a new company: no tax until the owner sets one. */
+const NEW_COMPANY_RATE = "0";
+/** Decimals of a stored rate, as numeric(7,6) of tax_rate.rate. */
+const RATE_DECIMALS = 6;
+/** The quantity from which the base price applies. */
+const BASE_MIN_QUANTITY = "1";
+
+const id = z.uuid();
+const version = z.number().int().nullish();
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const RATE = new RegExp(`^0(\\.\\d{1,${RATE_DECIMALS}})?$`);
+
+const money = z.object({ amount: z.bigint(), currency: z.string() });
+
+const versionOld = (current: unknown, what: string) => refusedWith(current, { code: "CONFLICT", reason: "version_old", message: `The ${what} was changed in the meantime.` });
+const notFound = (what: string): UserError => ({ code: "NOT_FOUND", message: `No ${what} has this id.`, field: ["id"] });
+const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
+
+async function companyOf(scope: CommandScope) {
+  return scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { currency: true, country: true, timeZone: true } });
+}
+
+/** The default price list of the company in its currency, "Standard". Every company has it from its creation. */
+export async function standardPriceList(scope: CommandScope) {
+  const { currency } = await companyOf(scope);
+  return scope.tx.priceList.findFirstOrThrow({ where: { isDefault: true, currency } });
+}
+
+/** What a new company gets: the price list "Standard" and a tax rate of 0% from today. MVP-B6, decided. */
+export async function setUpCatalog(scope: CommandScope, company: { currency: string; country: string; timeZone: string }): Promise<void> {
+  const { tx, tenantId, now } = scope;
+  await tx.priceList.create({ data: { id: newId(), tenantId, name: STANDARD_PRICE_LIST, currency: company.currency, isDefault: true, createdAt: now, updatedAt: now } });
+  await tx.taxRate.create({
+    data: {
+      id: newId(),
+      tenantId,
+      jurisdiction: company.country,
+      taxCategory: STANDARD_TAX_CATEGORY,
+      rate: NEW_COMPANY_RATE,
+      validFrom: new Date(dateInZone(now, company.timeZone)),
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+}
+
+const itemInput = z.object({
+  kind: z.string(),
+  sku: z.string().nullish(),
+  name: z.string(),
+  unit: z.string(),
+  durationMinutes: z.number().int().nullish(),
+  trackStock: z.boolean().nullish(),
+  taxCategory: z.string().nullish(),
+  price: money.nullish(),
+});
+
+/**
+ * Creates or changes a service. It needs a name, a unit, a duration and a price, which can be zero. The price goes into
+ * the list "Standard". Only services exist in the MVP. Changing a price leaves orders as they are: their lines copied it.
+ */
+export const saveCatalogItem = defineCommand({
+  name: "catalog.item.save",
+  permission: "catalog.manage",
+  input: z.object({ id: id.nullish(), input: itemInput, version }),
+  async run(scope, { id: itemId, input, version: seen }) {
+    const { tx, tenantId, now } = scope;
+    const company = await companyOf(scope);
+    const name = input.name.trim();
+    const unit = input.unit.trim();
+    const sku = input.sku?.trim() || null;
+    const errors: UserError[] = [];
+    if (!name) errors.push(invalid(["input", "name"], "Enter the name.", "required"));
+    else if (name.length > SERVICE_TEXT_MAX) errors.push(invalid(["input", "name"], "The name is too long.", "too_long"));
+    if (!unit) errors.push(invalid(["input", "unit"], "Enter the unit.", "required"));
+    else if (unit.length > SERVICE_TEXT_MAX) errors.push(invalid(["input", "unit"], "The unit is too long.", "too_long"));
+    if (input.kind !== "SERVICE") errors.push(invalid(["input", "kind"], "Only services exist in the MVP."));
+    if (input.durationMinutes == null) errors.push(invalid(["input", "durationMinutes"], "Enter the duration.", "required"));
+    else if (input.durationMinutes < 1) errors.push(invalid(["input", "durationMinutes"], "The duration must be at least one minute."));
+    if (!input.price) errors.push(invalid(["input", "price"], "Enter the price.", "required"));
+    else if (input.price.amount < BigInt(0)) errors.push(invalid(["input", "price"], "The price cannot be negative."));
+    else if (input.price.currency !== company.currency) errors.push(invalid(["input", "price"], "The price must be in the currency of the company.", "wrong_currency"));
+    if (sku && (await tx.catalogItem.count({ where: { sku, id: itemId ? { not: itemId } : undefined } })) > 0) {
+      errors.push(invalid(["input", "sku"], "Another service has this SKU.", "taken"));
+    }
+    if (errors.length > 0) return refused(...errors);
+
+    const data = { kind: "service", name, unit, sku, durationMinutes: input.durationMinutes!, trackStock: false, taxCategory: input.taxCategory?.trim() || STANDARD_TAX_CATEGORY, updatedAt: now };
+    let savedId: string;
+    if (!itemId) {
+      savedId = newId();
+      await tx.catalogItem.create({ data: { id: savedId, tenantId, ...data, createdAt: now } });
+    } else {
+      const current = await tx.catalogItem.findUnique({ where: { id: itemId } });
+      if (!current) return refused(notFound("service"));
+      if (seen != null && seen !== current.version) return versionOld(current, "service");
+      await tx.catalogItem.update({ where: { id: itemId }, data: { ...data, version: { increment: 1 } } });
+      savedId = itemId;
+    }
+    const list = await standardPriceList(scope);
+    await tx.price.upsert({
+      where: { tenantId_priceListId_catalogItemId_minQuantity: { tenantId, priceListId: list.id, catalogItemId: savedId, minQuantity: BASE_MIN_QUANTITY } },
+      create: { id: newId(), tenantId, priceListId: list.id, catalogItemId: savedId, amount: input.price!.amount, createdAt: now, updatedAt: now },
+      update: { amount: input.price!.amount, updatedAt: now, version: { increment: 1 } },
+    });
+    return ok({ id: savedId });
+  },
+});
+
+/** Archives a service. Orders keep their lines; the service is no longer offered. Archiving twice changes nothing. */
+export const archiveCatalogItem = defineCommand({
+  name: "catalog.item.archive",
+  permission: "catalog.manage",
+  input: z.object({ id, version }),
+  async run({ tx, now }, { id: itemId, version: seen }) {
+    const current = await tx.catalogItem.findUnique({ where: { id: itemId } });
+    if (!current) return refused(notFound("service"));
+    if (seen != null && seen !== current.version) return versionOld(current, "service");
+    if (!current.archivedAt) await tx.catalogItem.update({ where: { id: itemId }, data: { archivedAt: now, updatedAt: now, version: { increment: 1 } } });
+    return ok({ id: itemId });
+  },
+});
+
+const priceListInput = z.object({
+  name: z.string(),
+  currency: z.string(),
+  validFrom: z.string().nullish(),
+  validTo: z.string().nullish(),
+  locationId: id.nullish(),
+  prices: z.array(z.object({ itemId: id, amount: money, minQuantity: z.string().nullish() })),
+});
+
+/** Creates or changes a price list with all its prices. Prices are in the currency of the company. */
+export const savePriceList = defineCommand({
+  name: "catalog.priceList.save",
+  permission: "catalog.manage",
+  input: z.object({ id: id.nullish(), input: priceListInput, version }),
+  async run(scope, { id: listId, input, version: seen }) {
+    const { tx, tenantId, now } = scope;
+    const company = await companyOf(scope);
+    const name = input.name.trim();
+    const errors: UserError[] = [];
+    if (!name) errors.push(invalid(["input", "name"], "Enter the name.", "required"));
+    else if (name.length > SERVICE_TEXT_MAX) errors.push(invalid(["input", "name"], "The name is too long.", "too_long"));
+    else if ((await tx.priceList.count({ where: { name, id: listId ? { not: listId } : undefined } })) > 0) errors.push(invalid(["input", "name"], "Another price list has this name.", "taken"));
+    if (input.currency !== company.currency) errors.push(invalid(["input", "currency"], "Prices are in the currency of the company.", "wrong_currency"));
+    for (const [field, value] of [["validFrom", input.validFrom], ["validTo", input.validTo]] as const) {
+      if (value != null && !ISO_DATE.test(value)) errors.push(invalid(["input", field], "Enter a date."));
+    }
+    if (input.validFrom && input.validTo && input.validTo < input.validFrom) errors.push(invalid(["input", "validTo"], "The last day is before the first."));
+    if (input.locationId && (await tx.location.count({ where: { id: input.locationId } })) === 0) errors.push(invalid(["input", "locationId"], "The location does not exist."));
+    const itemIds = [...new Set(input.prices.map((price) => price.itemId))];
+    if ((await tx.catalogItem.count({ where: { id: { in: itemIds } } })) !== itemIds.length) errors.push(invalid(["input", "prices"], "A service does not exist."));
+    input.prices.forEach((price, index) => {
+      if (price.amount.amount < BigInt(0)) errors.push(invalid(["input", "prices", String(index), "amount"], "The price cannot be negative."));
+      if (price.amount.currency !== company.currency) errors.push(invalid(["input", "prices", String(index), "amount"], "The price must be in the currency of the company.", "wrong_currency"));
+    });
+    if (errors.length > 0) return refused(...errors);
+
+    const data = {
+      name,
+      currency: input.currency,
+      validFrom: input.validFrom ? new Date(input.validFrom) : null,
+      validTo: input.validTo ? new Date(input.validTo) : null,
+      locationId: input.locationId ?? null,
+      updatedAt: now,
+    };
+    let savedId: string;
+    if (!listId) {
+      savedId = newId();
+      await tx.priceList.create({ data: { id: savedId, tenantId, ...data, createdAt: now } });
+    } else {
+      const current = await tx.priceList.findUnique({ where: { id: listId } });
+      if (!current) return refused(notFound("price list"));
+      if (seen != null && seen !== current.version) return versionOld(current, "price list");
+      await tx.priceList.update({ where: { id: listId }, data: { ...data, version: { increment: 1 } } });
+      await tx.price.deleteMany({ where: { priceListId: listId } });
+      savedId = listId;
+    }
+    await tx.price.createMany({
+      data: input.prices.map((price) => ({
+        id: newId(),
+        tenantId,
+        priceListId: savedId,
+        catalogItemId: price.itemId,
+        amount: price.amount.amount,
+        minQuantity: price.minQuantity ?? BASE_MIN_QUANTITY,
+        createdAt: now,
+        updatedAt: now,
+      })),
+    });
+    return ok({ id: savedId });
+  },
+});
+
+/**
+ * Saves a tax rate from its first day. A new rate is a new row; the same first day again replaces that rate. Lines of
+ * existing orders keep the rate they copied. The rate is a fraction from 0 to below 1, with up to 6 decimals.
+ */
+export const saveTaxRate = defineCommand({
+  name: "catalog.taxRate.save",
+  permission: "catalog.manage",
+  input: z.object({ id: id.nullish(), jurisdiction: z.string(), taxCategory: z.string(), rate: z.string(), validFrom: z.string(), version }),
+  async run({ tx, tenantId, now }, input) {
+    const jurisdiction = input.jurisdiction.trim();
+    const taxCategory = input.taxCategory.trim();
+    const errors: UserError[] = [];
+    if (!jurisdiction) errors.push(invalid(["jurisdiction"], "Enter the jurisdiction.", "required"));
+    if (!taxCategory) errors.push(invalid(["taxCategory"], "Enter the tax category.", "required"));
+    if (!RATE.test(input.rate) || Number(input.rate) * TAX_PERCENT_LIMIT >= TAX_PERCENT_LIMIT) errors.push(invalid(["rate"], "The rate must be from 0 to below 1, with up to 6 decimals."));
+    if (!ISO_DATE.test(input.validFrom)) errors.push(invalid(["validFrom"], "Enter the first day."));
+    if (errors.length > 0) return refused(...errors);
+
+    const data = { jurisdiction, taxCategory, rate: input.rate, validFrom: new Date(input.validFrom), updatedAt: now };
+    const current = input.id
+      ? await tx.taxRate.findUnique({ where: { id: input.id } })
+      : await tx.taxRate.findUnique({ where: { tenantId_jurisdiction_taxCategory_validFrom: { tenantId, jurisdiction, taxCategory, validFrom: data.validFrom } } });
+    if (input.id && !current) return refused(notFound("tax rate"));
+    if (current) {
+      if (input.id && input.version != null && input.version !== current.version) return versionOld(current, "tax rate");
+      await tx.taxRate.update({ where: { id: current.id }, data: { ...data, version: { increment: 1 } } });
+      return ok({ id: current.id });
+    }
+    const createdId = newId();
+    await tx.taxRate.create({ data: { id: createdId, tenantId, ...data, createdAt: now } });
+    return ok({ id: createdId });
+  },
+});

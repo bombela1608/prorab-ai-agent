@@ -1,4 +1,3 @@
-import type { StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { POST as signUp } from "@/app/auth/sign-up/route";
 import { TERMS_VERSION } from "@/app/terms/version";
@@ -8,7 +7,6 @@ import { createDatabase } from "@/platform/db";
 import { createSmtpEmailSender } from "@/platform/email/smtp";
 import { newId } from "@/platform/ids";
 import { fireDueTimers } from "@/platform/transitions/timers";
-import { startMail } from "../../../test/containers";
 import { account, addMember, APP, createLogin, createStaffCompany, staff, uniqueEmail, type TestLogin } from "../../../test/staff";
 import { INVITATION_DAYS } from "./rules";
 import { queueInvitationEmail } from "./invitations";
@@ -17,17 +15,15 @@ import { queueInvitationEmail } from "./invitations";
 // worker's steps (the event handler, the sending, the timer) called directly. Emails are read from Mailpit.
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
-let mail: { container: StartedTestContainer; host: string; smtpPort: number; api: string };
+const mail = inject("mail");
 let sender: ReturnType<typeof createSmtpEmailSender>;
 
 beforeAll(async () => {
-  mail = await startMail();
   sender = createSmtpEmailSender({ host: mail.host, port: mail.smtpPort, secure: false, from: "no-reply@test.example" });
 });
 
 afterAll(async () => {
   await owner.$disconnect();
-  await mail?.container.stop();
 });
 
 const DAY_MS = 86_400_000;

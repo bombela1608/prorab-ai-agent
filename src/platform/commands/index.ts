@@ -156,8 +156,9 @@ function hashRequest(name: string, input: unknown): string {
   return createHash("sha256").update(name).update("\n").update(stableJson(input)).digest("hex");
 }
 
-// JSON with sorted keys, so the same input always gives the same hash.
+// JSON with sorted keys, so the same input always gives the same hash. Money arrives as bigint: it counts as its digits.
 function stableJson(value: unknown): string {
+  if (typeof value === "bigint") return JSON.stringify(value.toString());
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
