@@ -98,7 +98,10 @@ test("an invited person without a login reaches the company with one form, linke
   await page.getByLabel("Search employees").fill(name);
   // "Invite" of an employee without a login opens the invitation with this employee.
   await page.getByRole("link", { name: `Invite ${name} to sign in` }).click();
+  await page.waitForURL(/\/team\/members\?invite=/);
   const drawer = page.getByRole("dialog", { name: "Invite member" });
+  // The first visit of the page compiles it on the dev server, which takes a while in CI.
+  await expect(drawer).toBeVisible({ timeout: 30_000 });
   await expect(drawer.getByLabel("Employee")).toHaveValue(/.+/);
   const email = uniqueEmail("ivy");
   await drawer.getByLabel("Email").fill(email);
