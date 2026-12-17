@@ -865,8 +865,40 @@
       "expired": "The held time is no longer kept. Choose a time again; everything else stays.",
       "taken": "This time was just taken. Here are the nearest free times.",
       "confirm": "Plan visit",
-      "chooseFirst": "Choose a time first."
+      "chooseFirst": "Choose a time first.",
+      "servicesFirst": "Choose the services first; the free times follow their duration."
     }
+  },
+  "newOrder": {
+    "title": "New order",
+    "customer": "Customer",
+    "customerPlaceholder": "Search name, phone or email",
+    "newCustomer": "New customer",
+    "newCustomerNamed": "New customer “{name}”",
+    "customerNeeded": "Choose or create the customer.",
+    "leadWithoutCustomer": "The lead has no customer yet.",
+    "customerFromLead": "Create customer from the lead",
+    "leadNeeds": "The lead needs: {need}",
+    "address": "Address",
+    "atLocation": "At our location",
+    "location": "Location",
+    "services": "Services",
+    "linesNeeded": "Choose a service and a quantity above zero for each line.",
+    "subtotal": "Subtotal",
+    "tax": "Tax",
+    "total": "Total",
+    "time": "Time",
+    "officePlans": "The office plans the visit. The order waits for it.",
+    "withoutTime": "Without a time",
+    "withoutTimeHint": "The order is saved as requested. It is cancelled after {hours} hours if no time is chosen.",
+    "create": "Create order",
+    "createAndConfirm": "Create and confirm",
+    "tryAgain": "Try again",
+    "savedRequested": "Order {number} is saved as requested. {reason}",
+    "openOrder": "Open order {number}",
+    "confirmed": "Order {number} is confirmed.",
+    "requested": "Order {number} is saved. It is cancelled on {time} if no time is chosen.",
+    "requestedPlain": "Order {number} is saved. It is cancelled after {hours} hours if no time is chosen."
   },
   "notes": {
     "title": "Notes",
@@ -969,5 +1001,19 @@
   },
   "board": {
     "refused": "Cannot go here: {reason}"
+  },
+  "picker": {
+    "change": "Change {label}",
+    "nothing": "Nothing found."
+  },
+  "lines": {
+    "service": "Service {number}",
+    "choose": "Choose a service",
+    "quantity": "Qty",
+    "price": "Price",
+    "discount": "Discount",
+    "total": "Total",
+    "remove": "Remove service {number}",
+    "add": "Add service"
   }
 }

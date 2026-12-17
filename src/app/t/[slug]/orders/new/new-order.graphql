@@ -1,0 +1,44 @@
+# What a new order offers: locations, services and the settings of the company.
+query NewOrderSetting {
+  tenant { country currency timeZone }
+  locations(first: 100) { nodes { id name timeZone archivedAt } }
+  catalogItems(kind: SERVICE, first: 100) { nodes { id name durationMinutes archivedAt basePrice { amount currency } } }
+}
+
+query NewOrderCustomer($id: ID!) {
+  customer(id: $id) { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city } } }
+}
+
+query NewOrderLead($id: ID!) {
+  lead(id: $id) {
+    id
+    contactName
+    contactPhone
+    contactEmail
+    need
+    customer { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city } } }
+  }
+}
+
+query CustomerChoices($search: String) {
+  customers(filter: { search: $search }, first: 10) {
+    nodes { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city } } }
+  }
+}
+
+query OrderPricing($input: PricingInput!) {
+  pricing(input: $input) {
+    lines { total { amount } }
+    subtotal { amount }
+    discount { amount }
+    tax { amount }
+    total { amount currency }
+  }
+}
+
+mutation OrderCreate($input: SalesOrderInput!) {
+  orderCreate(input: $input) {
+    salesOrder { id number version expiresAt }
+    errors { code reason message field details }
+  }
+}

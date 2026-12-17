@@ -129,12 +129,27 @@ function AddressRows({ country }: { country: string }) {
  * Creates or changes a customer with contacts and addresses. A phone or email of another customer names that customer
  * with a link to them, so the person can use them instead.
  */
-export function CustomerDrawer({ slug, customer, country, onClose, onSaved }: { slug: string; customer: Customer | null; country: string; onClose: () => void; onSaved: (customer: Customer) => void }) {
+export function CustomerDrawer({
+  slug,
+  customer,
+  country,
+  prefill,
+  onClose,
+  onSaved,
+}: {
+  slug: string;
+  customer: Customer | null;
+  country: string;
+  /** What a new customer starts with, such as the contact of a lead. */
+  prefill?: CustomerPrefill;
+  onClose: () => void;
+  onSaved: (customer: Customer) => void;
+}) {
   const run = useRunChange();
   const [dirty, setDirty] = useState(false);
   const [known, setKnown] = useState<{ id: string; name: string } | null | "hidden">(null);
   const schema = useMemo(() => schemaOf(country), [country]);
-  const defaults = useMemo(() => customerValues(customer), [customer]);
+  const defaults = useMemo(() => customerValues(customer, prefill), [customer, prefill]);
   const submit = useCallback(
     async (values: Values, attempt: Attempt): Promise<Outcome<unknown>> => {
       setKnown(null);
@@ -186,16 +201,23 @@ export function CustomerDrawer({ slug, customer, country, onClose, onSaved }: { 
   );
 }
 
-/** The values of the form for a customer, or for a new one with an empty phone and email. */
-export function customerValues(customer: Customer | null): Values {
+/** What a new customer can start with. */
+export interface CustomerPrefill {
+  displayName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}
+
+/** The values of the form for a customer, or for a new one with a phone and email, empty or from `prefill`. */
+export function customerValues(customer: Customer | null, prefill: CustomerPrefill = {}): Values {
   return {
     kind: customer?.kind ?? "PERSON",
-    displayName: customer?.displayName ?? "",
+    displayName: customer?.displayName ?? prefill.displayName ?? "",
     contacts: customer
       ? customer.contacts.filter((contact) => contact.kind !== "MESSENGER").map((contact) => ({ id: contact.id, kind: contact.kind as "PHONE" | "EMAIL", value: contact.value }))
       : [
-          { id: "", kind: "PHONE", value: "" },
-          { id: "", kind: "EMAIL", value: "" },
+          { id: "", kind: "PHONE", value: prefill.phone ?? "" },
+          { id: "", kind: "EMAIL", value: prefill.email ?? "" },
         ],
     addresses: (customer?.addresses ?? []).map((entry) => ({
       id: entry.id,

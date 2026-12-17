@@ -17,8 +17,8 @@ export const isOrderView = (value: unknown): value is OrderView => typeof value 
 export const ordersHref = (slug: string) => `/t/${encodeURIComponent(slug)}/orders`;
 export const orderHref = (slug: string, id: string) => `${ordersHref(slug)}/${encodeURIComponent(id)}`;
 
-/** True once the page of a new order exists (MVP-F6, part new order). Links to it wait until then. */
-export const NEW_ORDER_PAGE = false;
+/** True once the page of a new order exists (MVP-F6, part new order). */
+export const NEW_ORDER_PAGE = true;
 
 /** The page of a new order, for a customer or from a lead. Null while it does not exist. */
 export function newOrderHref(slug: string, from: { customer?: string; lead?: string } = {}): string | null {

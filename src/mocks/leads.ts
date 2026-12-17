@@ -700,3 +700,13 @@ export function linkWonOrder(store: Store): void {
   const won = store.all("Lead").find((lead) => lead.status === "WON");
   if (order && won) won.order = ref("SalesOrder", order.id);
 }
+
+/** An order wins a lead: it takes the customer of the order, links the order, and moves to the stage Won. MVP-B6. */
+export function winLead(store: Store, lead: MockRecord, order: MockRecord, actor: MockActor): boolean {
+  const from = String(lead.status);
+  if (!["NEW", "CONTACTED", "QUALIFIED"].includes(from)) return false;
+  Object.assign(lead, { status: "WON", customer: order.customer, order: ref("SalesOrder", order.id), version: Number(lead.version) + 1, updatedAt: nowIso() });
+  followStatus(store, lead);
+  remember(store, lead, from, "order_created", "WON", actor);
+  return true;
+}
