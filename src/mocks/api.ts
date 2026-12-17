@@ -42,6 +42,7 @@ import { markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
+import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { teamResolvers } from "./team";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 
@@ -100,7 +101,8 @@ function alphaRecords(): Record<string, unknown[]> {
   const employees = alphaEmployees();
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) } });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), ...leads, ...orders };
+  const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders };
 }
 
 /** Brings back the example records. Tests call it between cases. */
@@ -395,6 +397,8 @@ const customers = customerResolvers({
   countryOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)?.country ?? "US",
 });
 
+const schedule = scheduleResolvers({ storeOf, connection, transitionTo: (record, event) => transitionTo(catalog, record, event) });
+
 const staffResolvers: Record<string, Record<string, Resolver>> = {
   Query: {
     ...setup.Query,
@@ -402,6 +406,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...leads.Query,
     ...customers.Query,
     ...orders.Query,
+    ...schedule.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -439,6 +444,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...leads.Mutation,
     ...customers.Mutation,
     ...orders.Mutation,
+    ...schedule.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);

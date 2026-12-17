@@ -107,22 +107,6 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
           .all("TaxRate")
           .sort((a, b) => String(b.validFrom).localeCompare(String(a.validFrom)));
       },
-      appointments: (_parent, args, context) => {
-        const session = allowed(context, "schedule.read");
-        const period = args.period as { from: Date | string; to: Date | string };
-        const from = new Date(period.from).getTime();
-        const to = new Date(period.to).getTime();
-        const statuses = (args.status as string[] | null | undefined) ?? null;
-        const visits = storeOf(session.tenantId)
-          .all("Appointment")
-          .filter((visit) => {
-            const starts = Date.parse(String(visit.startsAt));
-            const location = visit.location as { id?: string } | null;
-            return starts >= from && starts < to && (!args.locationId || location?.id === args.locationId) && (!statuses || statuses.includes(String(visit.status)));
-          })
-          .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)));
-        return connection("AppointmentConnection", visits, args);
-      },
     },
     Mutation: {
       tenantSettingSet: (_parent, args, context) => {

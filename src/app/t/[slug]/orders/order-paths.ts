@@ -20,8 +20,12 @@ export const orderHref = (slug: string, id: string) => `${ordersHref(slug)}/${en
 /** True once the page of a new order exists (MVP-F6, part new order). */
 export const NEW_ORDER_PAGE = true;
 
-/** The page of a new order, for a customer or from a lead. Null while it does not exist. */
-export function newOrderHref(slug: string, from: { customer?: string; lead?: string } = {}): string | null {
+/** Query parameters of the new order page: a time and employee chosen in the calendar. */
+export const AT_PARAM = "at";
+export const EMPLOYEE_PARAM = "employee";
+
+/** The page of a new order, for a customer, from a lead, or at a free time of an employee. Null while it does not exist. */
+export function newOrderHref(slug: string, from: { customer?: string; lead?: string; at?: string; employee?: string } = {}): string | null {
   if (!NEW_ORDER_PAGE) return null;
   const query = new URLSearchParams(Object.entries(from).filter((entry): entry is [string, string] => Boolean(entry[1]))).toString();
   return `${ordersHref(slug)}/new${query ? `?${query}` : ""}`;

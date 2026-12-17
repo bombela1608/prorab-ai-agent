@@ -210,6 +210,46 @@ export function CheckboxField({ name, label, plainLabel, hint }: CheckboxFieldPr
   );
 }
 
+export interface ChecksFieldProps {
+  name: string;
+  label: string;
+  hint?: ReactNode;
+  options: { value: string; label: string }[];
+  required?: boolean;
+}
+
+/** Several choices from a short list, inside a Form. The value is the list of the chosen values. */
+export function ChecksField({ name, label, hint, options, required }: ChecksFieldProps) {
+  const id = useId();
+  const { field, error } = useField(name, label);
+  const describedBy = [hint ? hintId(id) : null, error ? errorId(id) : null].filter(Boolean).join(" ") || undefined;
+  return (
+    <fieldset aria-describedby={describedBy} aria-invalid={error ? true : undefined} className="flex flex-col gap-1">
+      <legend className="mb-1 text-base font-medium text-text">
+        {label}
+        {!required && <span className="ml-1 text-sm font-normal text-text-muted">({t("common.optional")})</span>}
+      </legend>
+      {options.map((option) => (
+        <label key={option.value} className="flex min-h-control items-center gap-3 text-base text-text">
+          <input type="checkbox" value={option.value} className="size-5 shrink-0 accent-brand" {...field} />
+          {option.label}
+        </label>
+      ))}
+      {hint && (
+        <p id={hintId(id)} className="text-sm text-text-muted">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId(id)} className="flex items-center gap-1 text-sm font-medium text-danger">
+          <AlertCircle aria-hidden size={16} />
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 export interface MoneyFieldProps {
   name: string;
   label: string;

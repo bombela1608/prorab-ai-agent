@@ -26,7 +26,7 @@ test("the menu shows only pages that exist and that the role may open", async ({
   await signIn(page, "Owner");
   const menu = page.getByRole("navigation", { name: "Main menu" });
   await expect(menu.getByRole("link", { name: "Employees" })).toHaveAttribute("aria-current", "page");
-  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Leads", "Orders", "Customers", "Services", "Employees", "Members", "Locations", "Tax"]);
+  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Calendar", "Leads", "Orders", "Customers", "Services", "Employees", "Members", "Locations", "Tax"]);
   await expect(menu.getByText("Team")).toBeVisible();
   await expect(menu.getByText("Settings")).toBeVisible();
 
@@ -38,9 +38,15 @@ test("the menu shows only pages that exist and that the role may open", async ({
   await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
 });
 
-test("a role whose own first page is not built yet starts on the start page", async ({ page }) => {
-  // HR starts on the calendar, which comes with MVP-F7.
+test("a role starts on its own first page, or on the start page while that is not built", async ({ page }) => {
+  // HR starts on the calendar of MVP-F7.
   await signIn(page, "HR", "/t/alpha");
+  await expect(page).toHaveURL(/\/t\/alpha\/calendar$/);
+  await expect(page.getByRole("heading", { name: "Calendar", level: 1 })).toBeVisible();
+
+  // A specialist starts on My visits, which comes with MVP-F8.
+  await page.context().clearCookies();
+  await signIn(page, "Specialist", "/t/alpha");
   await expect(page).toHaveURL(/\/t\/alpha$/);
   await expect(page.getByRole("heading", { name: /^Today, / })).toBeVisible();
 });

@@ -72,7 +72,20 @@ const freshProgress = (): Progress => ({ order: null, holdAttached: false, keys:
  * Saving calls `orderCreate`, `appointmentHold` with the order and `orderConfirm`, in this order. If a later call fails,
  * the order stays requested, and trying again goes on from that step: it never creates a second order.
  */
-export function NewOrderForm({ slug, setting, customer: initialCustomer, lead }: { slug: string; setting: NewOrderSettingQuery; customer: CustomerShape | null; lead: NewOrderLeadQuery["lead"] }) {
+export function NewOrderForm({
+  slug,
+  setting,
+  customer: initialCustomer,
+  lead,
+  start = null,
+}: {
+  slug: string;
+  setting: NewOrderSettingQuery;
+  customer: CustomerShape | null;
+  lead: NewOrderLeadQuery["lead"];
+  /** A time and employee clicked in the calendar: the free times start there. */
+  start?: { at: string; employeeId: string | null } | null;
+}) {
   const router = useRouter();
   const client = useClient();
   const run = useRunChange();
@@ -285,7 +298,7 @@ export function NewOrderForm({ slug, setting, customer: initialCustomer, lead }:
             {withoutTime ? (
               <p className="text-text-muted">{t("newOrder.withoutTimeHint", { hours: UNCONFIRMED_HOURS })}</p>
             ) : location ? (
-              <SlotPicker zone={zone} itemIds={itemIds} suggestedMinutes={suggested} locationId={location.id} addressId={addressId || null} orderId={null} hold={hold} onHold={setHold} />
+              <SlotPicker zone={zone} itemIds={itemIds} suggestedMinutes={suggested} locationId={location.id} addressId={addressId || null} orderId={null} hold={hold} onHold={setHold} start={start} />
             ) : null}
           </>
         )}

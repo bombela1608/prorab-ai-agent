@@ -73,6 +73,7 @@ export function SlotPicker({
   followUpOfId = null,
   hold,
   onHold,
+  start = null,
 }: {
   zone: string;
   itemIds: string[];
@@ -84,6 +85,8 @@ export function SlotPicker({
   followUpOfId?: string | null;
   hold: Hold | null;
   onHold: (hold: Hold | null) => void;
+  /** Free times from this moment, for this employee, as clicked in the calendar. */
+  start?: { at: string; employeeId: string | null } | null;
 }) {
   const run = useRunChange();
   const durationId = useId();
@@ -91,11 +94,14 @@ export function SlotPicker({
   const suggested = suggestedMinutes > 0 ? suggestedMinutes : FALLBACK_MINUTES;
   const [chosenDuration, setDuration] = useState<number | null>(null);
   const duration = chosenDuration ?? suggested;
-  const [employee, setEmployee] = useState("");
+  const [employee, setEmployee] = useState(start?.employeeId ?? "");
   const [showAll, setShowAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
-  const [period] = useState(() => ({ from: new Date().toISOString(), to: new Date(Date.now() + SEARCH_DAYS * DAY_MS).toISOString() }));
+  const [period] = useState(() => {
+    const from = Math.max(Date.now(), start ? Date.parse(start.at) : 0);
+    return { from: new Date(from).toISOString(), to: new Date(from + SEARCH_DAYS * DAY_MS).toISOString() };
+  });
   const minutesLeft = useMinutesLeft(hold?.holdExpiresAt ?? null);
   const expired = hold !== null && minutesLeft === 0;
   const search = useMemo(
