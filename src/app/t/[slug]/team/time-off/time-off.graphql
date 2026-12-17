@@ -1,0 +1,39 @@
+# Time off of employees: the list, saving and deleting, and the visits that fall into saved time off.
+
+fragment TimeOffRow on TimeOff {
+  id
+  version
+  kind
+  startsAt
+  endsAt
+  employee { id fullName }
+}
+
+query TimeOffSetting {
+  tenant { timeZone }
+  locations(first: 100) { nodes { id timeZone archivedAt } }
+}
+
+query TimeOffList($period: DateTimeRange!, $employeeIds: [ID!]) {
+  timeOff(period: $period, employeeIds: $employeeIds) { ...TimeOffRow }
+}
+
+query TimeOffVisits($period: DateTimeRange!, $employeeIds: [ID!]) {
+  appointments(period: $period, employeeIds: $employeeIds, status: [HELD, SCHEDULED, EN_ROUTE, ARRIVED, IN_PROGRESS], first: 100) {
+    nodes { id startsAt }
+  }
+}
+
+mutation TimeOffSave($id: ID, $employeeId: ID!, $kind: String!, $startsAt: DateTime!, $endsAt: DateTime!, $version: Int) {
+  timeOffSave(id: $id, employeeId: $employeeId, kind: $kind, startsAt: $startsAt, endsAt: $endsAt, version: $version) {
+    timeOff { ...TimeOffRow }
+    errors { code reason message field details }
+  }
+}
+
+mutation TimeOffDelete($id: ID!) {
+  timeOffDelete(id: $id) {
+    deletedId
+    errors { code reason message field details }
+  }
+}

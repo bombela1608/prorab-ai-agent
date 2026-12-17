@@ -1,0 +1,77 @@
+import type { TimeOffRowFragment } from "@/generated/graphql/staff";
+import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { addDays, minutesInDay, timeOfMinutes } from "@/ui/calendar-layout";
+import { formatDay, formatMoment } from "@/ui/format";
+
+// Time off in the form: whole days from one date to another, or some hours of one day, in the zone of the location.
+// It is stored as two instants, the end not included. See MVP-B7.
+
+export type TimeOffRow = TimeOffRowFragment;
+
+export const EMPLOYEE_PARAM = "employee";
+export const WHEN_PARAM = "when";
+export const PAST = "past";
+/** How far the list looks ahead from today, and back for the past, in days. */
+export const LIST_DAYS = 366;
+/** The hours a new entry of some hours suggests. */
+const DEFAULT_HOURS = { from: "09:00", to: "13:00" };
+const MIDNIGHT = "00:00";
+
+export interface TimeOffValues {
+  employeeId: string;
+  kind: string;
+  fromDate: string;
+  toDate: string;
+  allDay: boolean;
+  fromTime: string;
+  toTime: string;
+}
+
+/** True if the instant is a local midnight. */
+const atMidnight = (instant: string, zone: string) => minutesInDay(instant, dateInZone(new Date(instant), zone), zone) === 0;
+
+/** True for time off of whole days: from a midnight to a midnight. */
+export function isWholeDays(entry: { startsAt: string; endsAt: string }, zone: string): boolean {
+  return atMidnight(entry.startsAt, zone) && atMidnight(entry.endsAt, zone);
+}
+
+/** The last day of time off: the day of the moment before its end. */
+export function lastDay(entry: { endsAt: string }, zone: string): string {
+  return dateInZone(new Date(Date.parse(entry.endsAt) - 1), zone);
+}
+
+/** The values of the form for an entry, or for a new one of one day today. */
+export function valuesOf(entry: TimeOffRow | null, zone: string, today: string, employeeId = ""): TimeOffValues {
+  if (!entry) return { employeeId, kind: "vacation", fromDate: today, toDate: today, allDay: true, fromTime: DEFAULT_HOURS.from, toTime: DEFAULT_HOURS.to };
+  const fromDate = dateInZone(new Date(entry.startsAt), zone);
+  const allDay = isWholeDays(entry, zone);
+  const clock = (instant: string) => timeOfMinutes(minutesInDay(instant, dateInZone(new Date(instant), zone), zone));
+  return {
+    employeeId: entry.employee.id,
+    kind: entry.kind,
+    fromDate,
+    toDate: allDay ? lastDay(entry, zone) : dateInZone(new Date(entry.endsAt), zone),
+    allDay,
+    fromTime: allDay ? DEFAULT_HOURS.from : clock(entry.startsAt),
+    toTime: allDay ? DEFAULT_HOURS.to : clock(entry.endsAt),
+  };
+}
+
+/** The instants of the values: whole days end at the midnight after the last day. Null if the end is not after the start. */
+export function spanOf(values: Pick<TimeOffValues, "fromDate" | "toDate" | "allDay" | "fromTime" | "toTime">, zone: string): { startsAt: string; endsAt: string } | null {
+  const startsAt = zonedToUtc(values.fromDate, values.allDay ? MIDNIGHT : values.fromTime, zone);
+  const endsAt = values.allDay ? zonedToUtc(addDays(values.toDate, 1), MIDNIGHT, zone) : zonedToUtc(values.toDate, values.toTime, zone);
+  return endsAt > startsAt ? { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() } : null;
+}
+
+/** The start and end as people read them: days for whole days, else day and time. */
+export function shownSpan(entry: { startsAt: string; endsAt: string }, zone: string): { from: string; to: string } {
+  if (isWholeDays(entry, zone)) return { from: formatDay(entry.startsAt, zone), to: formatDay(zonedToUtc(lastDay(entry, zone), "12:00", zone).toISOString(), zone) };
+  return { from: formatMoment(entry.startsAt, zone), to: formatMoment(entry.endsAt, zone) };
+}
+
+/** The period the list shows: from today on, or the past year. */
+export function listPeriod(when: string | null, today: string, zone: string): { from: string; to: string } {
+  const start = (date: string) => zonedToUtc(date, MIDNIGHT, zone).toISOString();
+  return when === PAST ? { from: start(addDays(today, -LIST_DAYS)), to: start(today) } : { from: start(today), to: start(addDays(today, LIST_DAYS)) };
+}

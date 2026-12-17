@@ -40,7 +40,7 @@ const DEFINITIONS: Definition[] = [
     children: [
       { key: "employees", path: "/team/employees", permission: "employee.read", built: true },
       { key: "members", path: "/team/members", permission: "member.read", built: true },
-      { key: "timeOff", path: "/team/time-off", permission: "shift.manage", built: false },
+      { key: "timeOff", path: "/team/time-off", permission: "shift.manage", built: true },
     ],
   },
   {

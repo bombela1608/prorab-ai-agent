@@ -20,6 +20,7 @@ describe("staffMenu", () => {
         children: [
           { key: "employees", label: "Employees", href: "/t/alpha/team/employees" },
           { key: "members", label: "Members", href: "/t/alpha/team/members" },
+          { key: "timeOff", label: "Time off", href: "/t/alpha/team/time-off" },
         ],
       },
       {
@@ -35,13 +36,13 @@ describe("staffMenu", () => {
   });
 
   // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads, Orders and Customers, without HR;
-  // MVP-F7 adds the calendar, without Finance.
+  // MVP-F7 adds the calendar, without Finance, and time off for owner, admin and HR.
   it.each([
-    ["Owner", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Owner", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees,members,timeOff", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees,members,timeOff", "settings:locations,tax"]],
     ["Operations", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees", "settings:tax"]],
     ["Finance", ["dashboard", "leads", "orders", "customers", "services"]],
-    ["HR", ["dashboard", "calendar", "services", "team:employees"]],
+    ["HR", ["dashboard", "calendar", "services", "team:employees,timeOff"]],
     ["Specialist", ["dashboard", "calendar", "leads", "orders", "customers", "services", "team:employees"]],
   ] as const)("for %s has %j", (role, expected) => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);

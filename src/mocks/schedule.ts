@@ -1,6 +1,7 @@
 import type { GraphQLFieldResolver } from "graphql";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
+import { isTimeOffKind } from "@/modules/schedule/rules";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { minutesInDay, openHours, type BusinessHours } from "@/ui/calendar-layout";
@@ -218,6 +219,32 @@ export function scheduleResolvers(deps: ScheduleDeps) {
       if (refused) return { appointment: visit, errors: [refused] };
       bump(visit, { status: "CANCELLED", holdExpiresAt: null });
       return { appointment: visit, errors: [] };
+    },
+    timeOffSave: (_parent, args, context) => {
+      const session = allowed(context, "shift.manage");
+      const store = deps.storeOf(session.tenantId);
+      const current = typeof args.id === "string" ? store.get("TimeOff", args.id) : null;
+      if (typeof args.id === "string" && !current) return { timeOff: null, errors: [error("NOT_FOUND", null, "No time off has this id.", ["id"])] };
+      if (current && typeof args.version === "number" && args.version !== current.version) {
+        return { timeOff: current, errors: [error("CONFLICT", "version_old", "The time off was changed in the meantime.")] };
+      }
+      if (!store.get("Employee", String(args.employeeId))) return { timeOff: current, errors: [error("NOT_FOUND", null, "No employee has this id.", ["employeeId"])] };
+      if (!isTimeOffKind(args.kind)) return { timeOff: current, errors: [error("VALIDATION", "invalid", "This kind of time off does not exist.", ["kind"])] };
+      const startsAt = new Date(String(args.startsAt)).toISOString();
+      const endsAt = new Date(String(args.endsAt)).toISOString();
+      if (Date.parse(endsAt) <= Date.parse(startsAt)) return { timeOff: current, errors: [error("VALIDATION", "invalid", "The end is before the start.", ["endsAt"])] };
+      // Time off can be saved over visits: they stay, and the calendar marks them (MVP-B7).
+      const fields = { employee: ref("Employee", String(args.employeeId)), kind: args.kind, startsAt, endsAt };
+      if (current) return { timeOff: bump(current, fields), errors: [] };
+      const created = store.put({ __typename: "TimeOff", id: newId(), createdAt: nowIso(), updatedAt: nowIso(), version: 1, approvedBy: null, ...fields });
+      return { timeOff: created, errors: [] };
+    },
+    timeOffDelete: (_parent, args, context) => {
+      const session = allowed(context, "shift.manage");
+      const store = deps.storeOf(session.tenantId);
+      if (!store.get("TimeOff", String(args.id))) return { deletedId: null, errors: [error("NOT_FOUND", null, "No time off has this id.", ["id"])] };
+      store.remove("TimeOff", String(args.id));
+      return { deletedId: args.id, errors: [] };
     },
     appointmentDepart: step("departed", (visit) => (visit.kind === "ON_SITE" ? null : error("GUARD_FAILED", null, "Only a visit at an address has this step."))),
     appointmentArrive: step("arrived"),
