@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import type { TestProject } from "vitest/node";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
-import { IMAGES } from "./containers";
+import type { StartedTestContainer } from "testcontainers";
+import { IMAGES, startMail } from "./containers";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -9,10 +10,16 @@ declare module "vitest" {
     databaseUrl: string;
     /** Owner of the schema, for tests that look past row-level security. */
     ownerDatabaseUrl: string;
+    /**
+     * The one Mailpit of the run. The sending of account messages takes every waiting message of the shared database,
+     * so every test file must send to the same mailbox, or one file would deliver the mail of another elsewhere.
+     */
+    mail: { host: string; smtpPort: number; api: string };
   }
 }
 
 let postgres: StartedPostgreSqlContainer | undefined;
+let mailContainer: StartedTestContainer | undefined;
 
 const APP_LOGIN = "prorab_app";
 const APP_LOGIN_SQL = `CREATE ROLE ${APP_LOGIN} LOGIN PASSWORD '${APP_LOGIN}' NOINHERIT IN ROLE app_runtime, app_system`;
@@ -32,8 +39,12 @@ export async function setup(project: TestProject) {
   app.password = APP_LOGIN;
   project.provide("databaseUrl", app.toString());
   project.provide("ownerDatabaseUrl", ownerDatabaseUrl);
+  const { container, ...mail } = await startMail();
+  mailContainer = container;
+  project.provide("mail", mail);
 }
 
 export async function teardown() {
   await postgres?.stop();
+  await mailContainer?.stop();
 }
