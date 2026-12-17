@@ -131,7 +131,7 @@ test("without a connection the input stays and the same key is tried again", asy
   const keys: string[] = [];
   let failFirst = true;
   await page.route("**/t/*/graphql", async (route) => {
-    if (!route.request().postData()?.includes("mutation")) return route.continue();
+    if (!route.request().headers()["idempotency-key"]) return route.continue();
     keys.push(route.request().headers()["idempotency-key"]);
     if (failFirst) {
       failFirst = false;

@@ -1,3 +1,4 @@
+import storedOperations from "@/generated/graphql/operations.json";
 import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockStaffSchema } from "@/mocks/api";
 import { withRequestId, currentRequestId } from "@/platform/request";
 import { findCompany } from "@/platform/tenancy";
@@ -17,17 +18,23 @@ export async function companyOfStaffAddress(request: Request): Promise<string | 
 
 // With MOCK_API=1 both endpoints answer from src/mocks, without a database. See docs/milestones/mvp/integration.md#mvp-i1-one-contract.
 const mock = mockEnabled();
+// Our pages send their operations by hash. In production nothing else runs; API keys come later (V1-B4).
+const onlyStoredOperations = process.env.NODE_ENV === "production";
 
 const staff = createGraphQLServer({
   schema: mock ? mockStaffSchema : staffSchema,
   endpoint: STAFF_GRAPHQL_PATH,
   authenticate: mock ? mockAuthenticate : nobodySignedIn,
   companyOf: mock ? mockCompanyOf : companyOfStaffAddress,
+  storedOperations: storedOperations.staff,
+  onlyStoredOperations,
 });
 const account = createGraphQLServer({
   schema: mock ? mockAccountSchema : accountSchema,
   endpoint: ACCOUNT_GRAPHQL_PATH,
   authenticate: mock ? mockAuthenticate : nobodySignedIn,
+  storedOperations: storedOperations.account,
+  onlyStoredOperations,
 });
 
 /** Route handler of the staff GraphQL endpoint. The company of the slug is checked from MVP-B2 on. */

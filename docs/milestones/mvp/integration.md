@@ -8,7 +8,7 @@ Start with the [milestones page](../README.md): order, decisions for all stories
 
 As a developer, I notice a broken contract before anyone uses it.
 
-**Status:** Not started · **Needs:** B1
+**Status:** Done 2026-12-16 · **Needs:** B1
 
 **Read first:** [API](../../api/README.md), [MVP transitions](../../state-machines.md#mvp-transitions)
 

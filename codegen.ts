@@ -27,6 +27,8 @@ const config = {
 const codegen: CodegenConfig = {
   overwrite: true,
   silent: true,
+  // The list of stored operations, which production accepts, follows every generation, also in watch mode.
+  hooks: { afterAllFileWrite: ["tsx scripts/operations.ts"] },
   generates: {
     "src/generated/graphql/staff.ts": {
       schema: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`],
