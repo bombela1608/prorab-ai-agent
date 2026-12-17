@@ -18,6 +18,7 @@ const STATE_TONES: Record<string, Record<string, BadgeTone>> = {
   salesOrder: { REQUESTED: "warning", CONFIRMED: "info", CANCELLED: "neutral", IN_PROGRESS: "info", ON_HOLD: "warning", COMPLETED: "success", CLOSED: "success" },
   invoice: { DRAFT: "neutral", OPEN: "info", PARTIALLY_PAID: "warning", PAID: "success", VOID: "neutral", UNCOLLECTIBLE: "danger" },
   customer: { PERSON: "neutral", COMPANY: "neutral" },
+  payment: { PENDING: "warning", SUCCEEDED: "success", FAILED: "danger", REFUNDED: "neutral", PARTIALLY_REFUNDED: "warning", CANCELLED: "neutral", AUTHORIZED: "info", DISPUTED: "danger" },
   appointment: {
     HELD: "neutral",
     SCHEDULED: "info",

@@ -1,0 +1,52 @@
+import type { OrderFieldsFragment } from "@/generated/graphql/staff";
+
+export type Order = OrderFieldsFragment;
+export type Visit = Order["appointments"][number];
+
+/** Visits that still need their employee. A held one keeps its time for 10 minutes. */
+const OPEN_VISITS = new Set(["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS"]);
+/** Events with which someone cancels an order: the customer, or the company for a request or a confirmed order. */
+const CANCEL_EVENTS = ["customer_cancelled", "declined", "business_cancelled"];
+
+export type OrderAction =
+  | { kind: "confirm" }
+  | { kind: "planVisit" }
+  | { kind: "planReturn"; followUpOfId: string }
+  | { kind: "cancel"; disabledReason: "visit_running" | null };
+
+export const openVisits = (order: Order) => order.appointments.filter((visit) => OPEN_VISITS.has(visit.status));
+const heldVisits = (order: Order, now: number) => order.appointments.filter((visit) => visit.status === "HELD" && (!visit.holdExpiresAt || Date.parse(visit.holdExpiresAt) > now));
+
+/**
+ * The steps an order offers now: one main step, and the others for the menu. Every step comes from `allowedEvents` of the
+ * order or from its visits and the person's right to plan them; no list of statuses decides it.
+ */
+export function orderActions(order: Order, can: (permission: string) => boolean, now: number = Date.now()): { main: OrderAction | null; menu: OrderAction[] } {
+  const events = new Set(order.allowedEvents);
+  const canPlan = can("schedule.manage");
+  const open = openVisits(order);
+  let main: OrderAction | null = null;
+  if (events.has("confirmed")) {
+    // A request is confirmed with its held visit; without one, planning the visit confirms it.
+    if (heldVisits(order, now).length > 0) main = { kind: "confirm" };
+    else if (canPlan) main = { kind: "planVisit" };
+  } else if (open.length === 0 && canPlan && events.size > 0) {
+    // A confirmed or started order without an open visit needs one, a return visit after "return needed".
+    const last = [...order.appointments].sort((a, b) => b.startsAt.localeCompare(a.startsAt))[0];
+    const returned = last?.status === "INCOMPLETE" && !order.appointments.some((visit) => visit.followUpOf?.id === last.id);
+    main = returned ? { kind: "planReturn", followUpOfId: last.id } : { kind: "planVisit" };
+  }
+  const menu: OrderAction[] = CANCEL_EVENTS.some((event) => events.has(event))
+    ? [{ kind: "cancel", disabledReason: order.appointments.some((visit) => visit.status === "IN_PROGRESS") ? "visit_running" : null }]
+    : [];
+  return { main, menu };
+}
+
+/** Who may cancel now, and with which event: the customer, and the company by declining a request or cancelling an order. */
+export function cancelChoices(order: Order, can: (permission: string) => boolean) {
+  const events = new Set(order.allowedEvents);
+  return {
+    customer: events.has("customer_cancelled"),
+    company: events.has("declined") ? ("declined" as const) : events.has("business_cancelled") && can("order.cancel") ? ("business_cancelled" as const) : null,
+  };
+}

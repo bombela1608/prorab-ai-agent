@@ -19,6 +19,7 @@ import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
 import { useToast } from "@/ui/toast";
 import { NotesPanel } from "../../notes/notes-panel";
+import { newOrderHref } from "../../orders/order-paths";
 import { CustomerDrawer, type Customer } from "../customer-form";
 import { customerHref, customersHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
 
@@ -101,8 +102,9 @@ export function CustomerView({
     reload();
   };
 
-  const newOrder = pageOf("/orders") && can("order.manage") ? (
-    <Link href={`${base}/orders/new?customer=${encodeURIComponent(customer.id)}`} className="inline-flex min-h-control items-center rounded-control bg-brand px-4 font-medium text-on-brand">
+  const newOrderLink = can("order.manage") ? newOrderHref(slug, { customer: customer.id }) : null;
+  const newOrder = newOrderLink ? (
+    <Link href={newOrderLink} className="inline-flex min-h-control items-center rounded-control bg-brand px-4 font-medium text-on-brand">
       {t("customers.newOrder")}
     </Link>
   ) : null;

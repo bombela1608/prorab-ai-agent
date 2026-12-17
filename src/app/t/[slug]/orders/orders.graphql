@@ -1,0 +1,103 @@
+fragment OrderRow on SalesOrder {
+  id
+  number
+  status
+  createdAt
+  expiresAt
+  customer { id displayName }
+  appointments { id status startsAt assignees { id fullName } }
+  total { amount currency }
+  balance { amount currency }
+}
+
+fragment OrderFields on SalesOrder {
+  id
+  version
+  number
+  status
+  allowedEvents
+  createdAt
+  expiresAt
+  cancelReason
+  customer { id displayName }
+  address { id label address { line1 line2 city } }
+  location { id name timeZone }
+  lines { id description quantity fulfilledQuantity total { amount currency } catalogItem { id durationMinutes } }
+  appointments { id version status kind startsAt endsAt holdExpiresAt assignees { id fullName } followUpOf { id } }
+  invoices { id number status total { amount currency } balance { amount currency } }
+  payments { id status method amount { amount currency } receivedOn }
+  total { amount currency }
+  balance { amount currency }
+}
+
+query Orders($filter: SalesOrderFilter, $after: String) {
+  orders(filter: $filter, first: 50, after: $after) {
+    nodes { ...OrderRow }
+    pageInfo { hasNextPage endCursor }
+    totalCount
+  }
+}
+
+# The numbers on the views that need attention.
+query OrderCounts {
+  tenant { timeZone }
+  toConfirm: orders(filter: { status: [REQUESTED] }, first: 1) { totalCount }
+  needsVisit: orders(filter: { needsVisit: true }, first: 1) { totalCount }
+}
+
+query OrderPage($id: ID!, $subject: SubjectInput!) {
+  tenant { timeZone }
+  order(id: $id) { ...OrderFields }
+  notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
+  history(subject: $subject, first: 50) { nodes { id event to reason occurredAt actor { name } } }
+}
+
+query OrderFiles($subject: SubjectInput!) {
+  attachments(subject: $subject, first: 50) { nodes { id file { id name mimeType downloadUrl } addedBy { name } createdAt } }
+}
+
+query Slots($search: SlotSearch!) {
+  slots(search: $search) { startsAt endsAt employees { id fullName } }
+}
+
+mutation AppointmentHold($id: ID, $input: AppointmentInput!, $version: Int) {
+  appointmentHold(id: $id, input: $input, version: $version) {
+    appointment { id version status startsAt endsAt holdExpiresAt assignees { id fullName } }
+    errors { code reason message field details }
+  }
+}
+
+mutation AppointmentConfirm($id: ID!, $version: Int) {
+  appointmentConfirm(id: $id, version: $version) {
+    appointment { id status }
+    errors { code reason message field details }
+  }
+}
+
+mutation OrderConfirm($id: ID!, $version: Int) {
+  orderConfirm(id: $id, version: $version) {
+    salesOrder { ...OrderFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation OrderDecline($id: ID!, $reason: String!, $version: Int) {
+  orderDecline(id: $id, reason: $reason, version: $version) {
+    salesOrder { ...OrderFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation OrderCancel($id: ID!, $reason: String!, $version: Int) {
+  orderCancel(id: $id, reason: $reason, version: $version) {
+    salesOrder { ...OrderFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation OrderCustomerCancel($id: ID!, $reason: String, $version: Int) {
+  orderCustomerCancel(id: $id, reason: $reason, version: $version) {
+    salesOrder { ...OrderFields }
+    errors { code reason message field details }
+  }
+}
