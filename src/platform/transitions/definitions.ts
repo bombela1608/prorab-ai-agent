@@ -61,6 +61,27 @@ export const TENANT: Workflow = {
   rows: [row("provisioning", "provisioned", "active")],
 };
 
+/** Refuses to take the last active owner out of the company. See MVP-B4. */
+export const notLastOwner: Guard = async ({ scope, record }) => {
+  if (record.is_owner !== true) return null;
+  const owners = await scope.tx.membership.count({ where: { isOwner: true, status: "active", id: { not: record.id } } });
+  return owners > 0 ? null : { code: "GUARD_FAILED", reason: "last_owner", message: "The last owner cannot leave the company." };
+};
+
+/** The event of the invitation timer: sent again, an invitation starts a new timer, and the old one does nothing. */
+export const INVITATION_EXPIRED = "invitation_expired";
+
+/**
+ * An invitation expires only by its newest timer: one sent again starts a newer timer. The event id of a timer is the id
+ * of the timer (see timers.ts), which tells which one fires.
+ */
+const newestInvitation: Guard = async ({ scope, record, data }) => {
+  const firing = data.eventId ? await scope.tx.timer.findUnique({ where: { id: data.eventId }, select: { createdAt: true } }) : null;
+  if (!firing) return null;
+  const newer = await scope.tx.timer.count({ where: { entityType: "membership", entityId: record.id, event: INVITATION_EXPIRED, createdAt: { gt: firing.createdAt } } });
+  return newer === 0 ? null : { code: "GUARD_FAILED", reason: "invitation_sent_again", message: "The invitation was sent again." };
+};
+
 export const MEMBERSHIP: Workflow = {
   machine: "membership",
   initial: "invited",
@@ -68,9 +89,9 @@ export const MEMBERSHIP: Workflow = {
     row("invited", "owner_created", "active"),
     row("invited", "invitation_accepted", "active"),
     row("invited", "invitation_revoked", "removed"),
-    row("invited", "invitation_expired", "removed"),
-    row("active", "access_suspended", "suspended"),
-    row("active", "member_removed", "removed"),
+    { ...row("invited", INVITATION_EXPIRED, "removed"), guard: newestInvitation },
+    { ...row("active", "access_suspended", "suspended"), guard: notLastOwner },
+    { ...row("active", "member_removed", "removed"), guard: notLastOwner },
     row("removed", "reinvited", "invited"),
     row("suspended", "access_restored", "active"),
     row("suspended", "member_removed", "removed"),

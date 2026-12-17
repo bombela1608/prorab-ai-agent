@@ -1,4 +1,4 @@
-import { GraphQLError, Kind, type DefinitionNode, type DocumentNode, type GraphQLSchema } from "graphql";
+import { GraphQLError, Kind, type DefinitionNode, type DocumentNode, type GraphQLSchema, type OperationDefinitionNode } from "graphql";
 // A Yoga plugin, not a React hook; renamed so the hook rules of the linter do not apply.
 import { usePersistedOperations as persistedOperations } from "@graphql-yoga/plugin-persisted-operations";
 import { createYoga, type Plugin } from "graphql-yoga";
@@ -13,18 +13,35 @@ import type { GraphQLContext } from "./context";
 /** Finds the signed-in person of a request. Returns null if nobody is signed in. */
 export type Authenticate = (request: Request) => Promise<RequestContext | null>;
 
-/** Nobody can sign in before MVP-B4, so every operation over HTTP answers UNAUTHENTICATED. */
-export const nobodySignedIn: Authenticate = async () => null;
-
 function topLevelError(code: TopLevelCode, message: string, requestId: string, cause?: unknown): GraphQLError {
   return new GraphQLError(message, { extensions: { code, requestId }, originalError: cause instanceof Error ? cause : undefined });
 }
 
-// Refuses every operation without a session, of another company than the session, and every mutation without an Idempotency-Key.
+/** The access value of an operation that needs no sign-in. See docs/api/permissions.md. */
+export const PUBLIC_ACCESS = "public";
+
+// True if every field at the root of the operation is public, such as `invitation` of the account schema.
+function onlyPublicFields(schema: GraphQLSchema, document: DocumentNode): boolean {
+  const operations = document.definitions.filter((definition): definition is OperationDefinitionNode => definition.kind === Kind.OPERATION_DEFINITION);
+  if (operations.length !== 1) return false;
+  const [operation] = operations;
+  const root = schema.getRootType(operation.operation);
+  if (!root) return false;
+  const fields = root.getFields();
+  return operation.selectionSet.selections.every((selection) => {
+    if (selection.kind !== Kind.FIELD) return false;
+    if (selection.name.value === "__typename") return true;
+    const directives = fields[selection.name.value]?.extensions?.directives as { auth?: { permission?: string } } | undefined;
+    return directives?.auth?.permission === PUBLIC_ACCESS;
+  });
+}
+
+// Refuses every operation without a session, except public ones, of another company than the session, and every mutation without an Idempotency-Key.
 function accessRules(): Plugin<GraphQLContext> {
   return {
     onExecute({ args, setResultAndStopExecution }) {
       const context = args.contextValue;
+      if (!context.session && onlyPublicFields(args.schema, args.document as DocumentNode)) return;
       if (!context.session) {
         setResultAndStopExecution({
           errors: [topLevelError("UNAUTHENTICATED", "Sign in first.", context.requestId)],

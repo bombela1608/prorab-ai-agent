@@ -5,6 +5,7 @@ import { log } from "@/platform/log";
 import { asSystem } from "@/platform/tenancy";
 import { t, type MessageKey } from "@/ui/messages";
 import { hasLink, LINKS, type MessagePayload, type Template } from "./messages";
+import { INVITATION_DAYS } from "@/modules/team/rules";
 import { RESET_LINK_HOURS, VERIFY_LINK_HOURS } from "./rules";
 import { hashToken, newToken } from "./secrets";
 
@@ -15,20 +16,34 @@ import { hashToken, newToken } from "./secrets";
 export const MESSAGE_BATCH = 20;
 
 const HOUR_MS = 3_600_000;
-const LINK_HOURS: Record<keyof typeof LINKS, number> = { "verify-email": VERIFY_LINK_HOURS, "reset-password": RESET_LINK_HOURS };
+const HOURS_PER_DAY = 24;
+const LINK_HOURS: Record<keyof typeof LINKS, number> = {
+  "verify-email": VERIFY_LINK_HOURS,
+  "reset-password": RESET_LINK_HOURS,
+  invitation: INVITATION_DAYS * HOURS_PER_DAY,
+};
 
 interface Row {
   id: string;
   email: string;
   template: Template;
   payload: MessagePayload;
-  user_id: string;
+  user_id: string | null;
   attempts: number;
 }
 
-/** The text of an email in the message files, with the link and the name filled in. */
-export function renderEmail(template: Template, to: string, values: { link?: string; fullName?: string; hours?: number }): Email {
-  const fill = { link: values.link ?? "", name: values.fullName ?? "", hours: values.hours ?? 0, appName: t("common.appName") };
+/** The text of an email in the message files, with the link and the names filled in. */
+export function renderEmail(template: Template, to: string, values: { link?: string; fullName?: string; hours?: number; inviterName?: string; companyName?: string }): Email {
+  const hours = values.hours ?? 0;
+  const fill = {
+    link: values.link ?? "",
+    name: values.fullName ?? "",
+    hours,
+    days: hours / HOURS_PER_DAY,
+    person: values.inviterName ?? "",
+    company: values.companyName ?? "",
+    appName: t("common.appName"),
+  };
   return { to, subject: t(`emails.${template}.subject` as MessageKey, fill), text: t(`emails.${template}.body` as MessageKey, fill) };
 }
 
@@ -46,15 +61,27 @@ async function claim(now: Date): Promise<Row[]> {
   );
 }
 
-/** Makes the token of the link of an email. Older links of the same kind stop working. */
+/** The subject of the token of a link: the login, or for an invitation the membership in its company. */
+function subjectOf(row: Row & { template: keyof typeof LINKS }) {
+  if (row.template === "invitation") {
+    return { subjectType: "membership", subjectId: row.payload.membershipId!, tenantId: row.payload.tenantId! };
+  }
+  return { subjectType: "app_user", subjectId: row.user_id!, tenantId: null };
+}
+
+/** Makes the token of the link of an email. Older links of the same kind and subject stop working. */
 async function makeLink(row: Row & { template: keyof typeof LINKS }, now: Date): Promise<string> {
   const { purpose, page } = LINKS[row.template];
+  const subject = subjectOf(row);
   const token = newToken();
   await asSystem(async (tx) => {
-    await tx.authToken.updateMany({ where: { purpose, subjectType: "app_user", subjectId: row.user_id, usedAt: null, expiresAt: { gt: now } }, data: { expiresAt: now, updatedAt: now } });
+    await tx.authToken.updateMany({
+      where: { purpose, subjectType: subject.subjectType, subjectId: subject.subjectId, usedAt: null, expiresAt: { gt: now } },
+      data: { expiresAt: now, updatedAt: now },
+    });
     await tx.authToken.deleteMany({ where: { id: row.id } });
     await tx.authToken.create({
-      data: { id: row.id, tokenHash: hashToken(token), purpose, subjectType: "app_user", subjectId: row.user_id, expiresAt: new Date(now.getTime() + LINK_HOURS[row.template] * HOUR_MS) },
+      data: { id: row.id, tokenHash: hashToken(token), purpose, ...subject, expiresAt: new Date(now.getTime() + LINK_HOURS[row.template] * HOUR_MS), createdAt: now, updatedAt: now },
     });
   });
   return `${config().APP_URL}${page}/${token}`;
@@ -83,7 +110,7 @@ export async function sendAccountMessages(now: Date, sender: EmailSender = email
     try {
       const link = hasLink(row.template) ? await makeLink(row as Row & { template: keyof typeof LINKS }, now) : undefined;
       const hours = hasLink(row.template) ? LINK_HOURS[row.template] : undefined;
-      const { messageId } = await sender.send(renderEmail(row.template, row.email, { link, hours, fullName: row.payload.fullName }));
+      const { messageId } = await sender.send(renderEmail(row.template, row.email, { link, hours, ...row.payload }));
       await asSystem((tx) => tx.accountMessage.update({ where: { id: row.id }, data: { sentAt: new Date(), providerRef: messageId, nextAttemptAt: null, error: null, updatedAt: new Date() } }));
     } catch (error) {
       await failed(row, error, now);

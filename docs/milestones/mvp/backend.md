@@ -173,7 +173,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 
 As a developer, I ask one function whether a person may do something.
 
-**Status:** Not started · **Needs:** B3
+**Status:** Done 2026-12-17 · **Needs:** B3
 
 **Read first:** [access inside a company](../../multi-tenancy.md#access-inside-a-company), [permissions](../../api/permissions.md), [membership workflow](../../state-machines.md#membership)
 

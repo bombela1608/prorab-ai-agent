@@ -535,6 +535,10 @@
     "email-changed": {
       "subject": "Your email was changed",
       "body": "Hello {name},\n\nthe email of your {appName} login was changed to another address. This address no longer signs in.\n\nIf this was not you, write to our support at once."
+    },
+    "invitation": {
+      "subject": "{person} invited you to {company}",
+      "body": "Hello,\n\n{person} invited you to work with {company} in {appName}.\n\nOpen this link to join:\n\n{link}\n\nThe link works for {days} days. If you did not expect this, you can ignore this email."
     }
   }
 }

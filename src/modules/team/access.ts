@@ -1,0 +1,74 @@
+import type { RequestContext } from "@/platform/context";
+import { canOf, type Scope, type StaffAccess } from "@/platform/permissions";
+import { findCompany, withTenant } from "@/platform/tenancy";
+import { cookieValue } from "@/platform/auth/request";
+import { accountContext } from "@/modules/identity/graphql";
+import { SESSION_COOKIE } from "@/modules/identity/rules";
+import { sessionOfToken } from "@/modules/identity/sessions";
+
+// Who a signed-in login is inside one company. Role and membership are read on every request, without a cache, so
+// removing or suspending a member ends their access with the next request. See MVP-B4.
+
+/**
+ * The access of a login in a company, or null if the login is not an active member there.
+ * Cost: one company transaction with three short queries: the membership with its role ranges, its employee, its locations.
+ */
+export async function staffAccess(tenantId: string, userId: string): Promise<StaffAccess | null> {
+  return withTenant(tenantId, async (tx) => {
+    const membership = await tx.membership.findFirst({
+      where: { userId, status: "active" },
+      select: {
+        id: true,
+        isOwner: true,
+        allLocations: true,
+        role: { select: { permissions: { select: { permission: true, scope: true } } } },
+        employees: { select: { id: true }, take: 1 },
+        locations: { select: { locationId: true } },
+      },
+    });
+    if (!membership) return null;
+    return {
+      userId,
+      membershipId: membership.id,
+      employeeId: membership.employees[0]?.id ?? null,
+      isOwner: membership.isOwner,
+      scopes: new Map(membership.role.permissions.map((entry) => [entry.permission, entry.scope.toUpperCase() as Scope])),
+      locationIds: membership.allLocations ? null : membership.locations.map((entry) => entry.locationId),
+    };
+  });
+}
+
+/** The request context of a member. */
+export function staffContext(tenantId: string, access: StaffAccess, requestId: string, sessionId: string | null): RequestContext {
+  return { tenantId, actor: { type: "member", id: access.membershipId }, requestId, now: new Date(), can: canOf(access.scopes), sessionId, access };
+}
+
+/**
+ * The context of a login in the company of `slug`, or null if the company is unknown or the login is not an active
+ * member. An unknown company and one without access look the same. Cost: one query by slug and staffAccess.
+ */
+export async function staffContextOf(slug: string, session: { id: string; userId: string } | null, requestId: string): Promise<RequestContext | null> {
+  if (!session) return null;
+  const company = await findCompany(slug);
+  if (!company) return null;
+  const access = await staffAccess(company.id, session.userId);
+  return access ? staffContext(company.id, access, requestId, session.id) : null;
+}
+
+/** The slug of an address `/t/{slug}/...`, or null. */
+function slugOf(request: Request): string | null {
+  const slug = new URL(request.url).pathname.split("/")[2];
+  return slug ? decodeURIComponent(slug) : null;
+}
+
+/**
+ * Finds the member of a request to /t/{slug}/graphql from the session cookie. A signed-in login without access to the
+ * company gets a context without company and rights, so the endpoint answers NOT_FOUND rather than UNAUTHENTICATED.
+ * Cost: the session (one transaction), the company by slug, and staffAccess.
+ */
+export async function authenticateStaff(request: Request): Promise<RequestContext | null> {
+  const session = await sessionOfToken(cookieValue(request, SESSION_COOKIE));
+  if (!session) return null;
+  const slug = slugOf(request);
+  return (slug && (await staffContextOf(slug, session, ""))) || accountContext(session, "");
+}

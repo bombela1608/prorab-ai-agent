@@ -6,7 +6,7 @@ import { AppError } from "@/platform/errors";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { isUuid } from "@/platform/ids";
 import { findCompany } from "@/platform/tenancy";
-import { clientIp } from "@/platform/auth/request";
+import { clientIp, cookieValue } from "@/platform/auth/request";
 import { changeAccountEmail, changeAccountPassword, endAccountSession, endOtherAccountSessions, founderOf, readAccount, saveAccountName, type AccountError } from "./account";
 import { SESSION_COOKIE } from "./rules";
 import { sessionOfToken } from "./sessions";
@@ -60,16 +60,6 @@ export const identityResolvers = {
     return { workspace: workspace && { ...workspace, url: `${config().APP_URL}/t/${workspace.slug}` }, errors };
   },
 };
-
-/** The value of a cookie in a request. */
-function cookieValue(request: Request, name: string): string | null {
-  const value = request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((part) => part.trim().split("="))
-    .find(([key]) => key === name)?.[1];
-  return value ? decodeURIComponent(value) : null;
-}
 
 /** The context of a signed-in login on the account pages, or null. It has no company and no permission of a role. */
 export function accountContext(session: { id: string; userId: string } | null, requestId: string): RequestContext | null {

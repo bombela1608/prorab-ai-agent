@@ -6,13 +6,15 @@ import { LINK_EMAILS_PER_HOUR } from "./rules";
 // the kind of link and the login: the worker makes the token when it sends. See MVP-B3 in docs/milestones/mvp/backend.md.
 
 /** The emails of a login, as in the table of MVP-B3. */
-export const TEMPLATES = ["verify-email", "already-registered", "reset-password", "password-changed", "email-changed"] as const;
+export const TEMPLATES = ["verify-email", "already-registered", "reset-password", "password-changed", "email-changed", "invitation"] as const;
 export type Template = (typeof TEMPLATES)[number];
 
 /** The link of an email: the purpose of its token in auth_token, and the page it opens. */
 export const LINKS = {
   "verify-email": { purpose: "verify_email", page: "/account/verify" },
   "reset-password": { purpose: "reset_password", page: "/account/reset" },
+  // The link of an invitation belongs to the membership, not to a login: see MVP-B4.
+  invitation: { purpose: "invitation", page: "/account/invite" },
 } as const satisfies Partial<Record<Template, { purpose: string; page: string }>>;
 
 export type LinkTemplate = keyof typeof LINKS;
@@ -27,6 +29,11 @@ const HOUR_MS = 3_600_000;
 export interface MessagePayload {
   fullName?: string;
   newEmail?: string;
+  /** An invitation: who invited, to which company, and the membership and company of its link. */
+  inviterName?: string;
+  companyName?: string;
+  membershipId?: string;
+  tenantId?: string;
 }
 
 /**
@@ -40,7 +47,8 @@ export async function queueMessage(
 ): Promise<boolean> {
   if (hasLink(message.template)) {
     const recent = await tx.accountMessage.count({
-      where: { email: message.email, template: { in: Object.keys(LINKS) }, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+      // Invitations are sent by members of a company and do not count against the person's own links.
+      where: { email: message.email, template: { in: Object.keys(LINKS).filter((key) => key !== "invitation") }, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } },
     });
     if (recent >= LINK_EMAILS_PER_HOUR) return false;
   }

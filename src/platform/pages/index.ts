@@ -1,5 +1,6 @@
 import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
 import { accountContext } from "@/modules/identity/graphql";
+import { staffContextOf } from "@/modules/team/access";
 import { SESSION_COOKIE } from "@/modules/identity/rules";
 import { sessionOfToken } from "@/modules/identity/sessions";
 import { execute, GraphQLError, type GraphQLSchema } from "graphql";
@@ -51,7 +52,7 @@ export async function redirectToSignIn(): Promise<never> {
 /**
  * Returns the signed-in person of the company `slug`. Without a session sign-in opens.
  * An unknown company, a company of others and a missing permission all answer "not found", so the address reveals nothing.
- * Cost: no query; the shell loads `me` separately.
+ * Cost: the session, the company by slug and the membership with its role (see staffAccess); the shell loads `me` separately.
  */
 export async function requireStaff(slug: string, permission?: string): Promise<StaffContext> {
   const requestId = newId();
@@ -62,8 +63,10 @@ export async function requireStaff(slug: string, permission?: string): Promise<S
     session = mockSessionOf(sessionId, slug, requestId);
     if (!session) notFound();
   } else {
-    // MVP-B4 finds the session of the cookie. Until then nobody is signed in.
-    return redirectToSignIn();
+    const signedIn = await sessionOfToken((await cookies()).get(SESSION_COOKIE)?.value);
+    if (!signedIn) return redirectToSignIn();
+    session = await staffContextOf(slug, signedIn, requestId);
+    if (!session) notFound();
   }
   if (permission && !session.can(permission)) notFound();
   return { slug, session };

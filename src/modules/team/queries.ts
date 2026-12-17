@@ -1,0 +1,181 @@
+import type { RequestContext } from "@/platform/context";
+import type { Prisma } from "@/generated/prisma/client";
+import type { Transaction } from "@/platform/db";
+import { AppError } from "@/platform/errors";
+import { isUuid } from "@/platform/ids";
+import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { withTenant } from "@/platform/tenancy";
+
+// Reads of members, roles and employees for docs/api/graphql/staff/01-mvp.graphql. Each returns plain objects in the
+// shape of the schema, so the fields resolve by name.
+
+/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
+export const MAX_PAGE = 100;
+
+/** Events of the membership workflow that a person with member.manage may send, by status. See MVP-B4. */
+export const MEMBER_EVENTS: Record<string, readonly string[]> = {
+  // Sending an open invitation again withdraws it and invites again: the old link stops working.
+  invited: ["reinvited", "invitation_revoked"],
+  active: ["access_suspended", "member_removed"],
+  suspended: ["access_restored", "member_removed"],
+  removed: ["reinvited"],
+};
+
+const MEMBERSHIP_INCLUDE = {
+  role: { include: { permissions: { orderBy: { permission: "asc" } } } },
+  locations: { include: { location: true }, orderBy: { location: { name: "asc" } } },
+  employees: { take: 1 },
+  user: { select: { fullName: true } },
+} satisfies Prisma.MembershipInclude;
+
+type MembershipRow = Prisma.MembershipGetPayload<{ include: typeof MEMBERSHIP_INCLUDE }>;
+type RoleRow = MembershipRow["role"];
+type EmployeeRow = MembershipRow["employees"][number];
+
+const day = (value: Date | null) => (value ? value.toISOString().slice(0, 10) : null);
+
+/** A role in the shape of the schema. */
+export function roleOf(role: RoleRow) {
+  return { ...role, permissions: role.permissions.map((entry) => ({ permission: entry.permission, scope: entry.scope.toUpperCase() })) };
+}
+
+function employeeOf(employee: EmployeeRow, membership: ReturnType<typeof membershipOf> | null) {
+  return { ...employee, hiredOn: day(employee.hiredOn), leftOn: day(employee.leftOn), membership };
+}
+
+/** A membership in the shape of the schema. Its name is that of its employee, else of its login, else its email. */
+function membershipOf(row: MembershipRow, context: RequestContext) {
+  const employee = row.employees[0] ?? null;
+  const membership: Record<string, unknown> = {
+    ...row,
+    name: employee?.fullName ?? row.user?.fullName ?? row.email,
+    role: roleOf(row.role),
+    locations: row.allLocations ? [] : row.locations.map((entry) => entry.location),
+    status: row.status.toUpperCase(),
+    allowedEvents: context.can("member.manage") ? MEMBER_EVENTS[row.status] ?? [] : [],
+  };
+  membership.employee = employee && employeeOf(employee, membership as ReturnType<typeof membershipOf>);
+  return membership;
+}
+
+function pageSize(first: unknown): number {
+  return Math.min(Math.max(Number(first ?? 50), 0), MAX_PAGE);
+}
+
+function cursor(after: unknown): string | null {
+  if (after == null) return null;
+  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
+  return after;
+}
+
+/** One page by a Prisma cursor: the id of the last record of the page before. */
+async function page<Row extends { id: string }>(
+  first: number,
+  after: string | null,
+  find: (args: { take: number; cursor?: { id: string }; skip?: number }) => Promise<Row[]>,
+) {
+  const rows = await find({ take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+  const nodes = rows.slice(0, first);
+  return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null } };
+}
+
+/** The membership of the signed-in person: `me`. */
+export async function readMe(context: RequestContext) {
+  scopeFilter(context, "self.read");
+  const membershipId = context.access?.membershipId;
+  if (!membershipId) throw new AppError("NOT_FOUND", "No membership in this company.");
+  return readMembership(context, membershipId);
+}
+
+/** One membership, or NOT_FOUND. */
+export async function readMembership(context: RequestContext, id: string) {
+  const row = await withTenant(context.tenantId, (tx) => tx.membership.findUnique({ where: { id }, include: MEMBERSHIP_INCLUDE }));
+  if (!row) throw new AppError("NOT_FOUND", "No member has this id.");
+  return membershipOf(row, context);
+}
+
+/** `members`: without a status every member who is not removed, the oldest first. */
+export async function readMembers(context: RequestContext, args: Record<string, unknown>) {
+  scopeFilter(context, "member.read");
+  const first = pageSize(args.first);
+  const after = cursor(args.after);
+  const search = typeof args.search === "string" ? args.search.trim() : "";
+  const where: Prisma.MembershipWhereInput = {
+    status: typeof args.status === "string" ? args.status.toLowerCase() : { not: "removed" },
+    ...(search
+      ? {
+          OR: [
+            { email: { contains: search, mode: "insensitive" } },
+            { employees: { some: { fullName: { contains: search, mode: "insensitive" } } } },
+            { user: { fullName: { contains: search, mode: "insensitive" } } },
+          ],
+        }
+      : {}),
+  };
+  return withTenant(context.tenantId, async (tx) => {
+    const result = await page(first, after, (options) => tx.membership.findMany({ where, include: MEMBERSHIP_INCLUDE, orderBy: [{ createdAt: "asc" }, { id: "asc" }], ...options }));
+    return { ...result, nodes: result.nodes.map((row) => membershipOf(row, context)), totalCount: await tx.membership.count({ where }) };
+  });
+}
+
+/** `roles`: the roles of the company in the order they were made, owner first. */
+export async function readRoles(context: RequestContext) {
+  scopeFilter(context, "member.read");
+  const roles = await withTenant(context.tenantId, (tx) =>
+    tx.role.findMany({ include: { permissions: { orderBy: { permission: "asc" } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }),
+  );
+  return roles.map(roleOf);
+}
+
+/**
+ * Employees in a range: "own" is the person's own employee. A member limited to locations sees the employees who can
+ * work there: those without a login, those whose member works everywhere, and those limited to one of these locations.
+ */
+export function employeesInRange(filter: ScopeFilter, locationIds: readonly string[] | null = filter.locationIds): Prisma.EmployeeWhereInput {
+  const conditions: Prisma.EmployeeWhereInput[] = [];
+  if (filter.scope === "OWN") conditions.push({ id: filter.employeeId ?? "00000000-0000-0000-0000-000000000000" });
+  if (filter.locationIds !== null) conditions.push(atLocations(filter.locationIds));
+  if (locationIds !== null && locationIds !== filter.locationIds) conditions.push(atLocations(locationIds));
+  return { AND: conditions };
+}
+
+function atLocations(locationIds: readonly string[]): Prisma.EmployeeWhereInput {
+  return {
+    OR: [{ membershipId: null }, { membership: { allLocations: true } }, { membership: { locations: { some: { locationId: { in: [...locationIds] } } } } }],
+  };
+}
+
+const EMPLOYEE_INCLUDE = { membership: { include: { ...MEMBERSHIP_INCLUDE, employees: { take: 1 } } } } satisfies Prisma.EmployeeInclude;
+
+function employeeWithMembership(row: Prisma.EmployeeGetPayload<{ include: typeof EMPLOYEE_INCLUDE }>, context: RequestContext) {
+  const { membership, ...employee } = row;
+  return employeeOf(employee, membership ? membershipOf(membership, context) : null);
+}
+
+/** `employees`: by name, in the range of employee.read. */
+export async function readEmployees(context: RequestContext, args: Record<string, unknown>) {
+  const filter = scopeFilter(context, "employee.read");
+  const first = pageSize(args.first);
+  const after = cursor(args.after);
+  const locationId = args.locationId == null ? null : String(args.locationId);
+  if (locationId !== null && !isUuid(locationId)) throw new AppError("VALIDATION", "The location id is not valid.");
+  const search = typeof args.search === "string" ? args.search.trim() : "";
+  const where: Prisma.EmployeeWhereInput = {
+    AND: [
+      employeesInRange(filter, locationId ? [locationId] : filter.locationIds),
+      search
+        ? { OR: [{ fullName: { contains: search, mode: "insensitive" } }, { position: { contains: search, mode: "insensitive" } }] }
+        : {},
+    ],
+  };
+  return withTenant(context.tenantId, async (tx) => {
+    const result = await page(first, after, (options) => tx.employee.findMany({ where, include: EMPLOYEE_INCLUDE, orderBy: [{ fullName: "asc" }, { id: "asc" }], ...options }));
+    return { ...result, nodes: result.nodes.map((row) => employeeWithMembership(row, context)), totalCount: await tx.employee.count({ where }) };
+  });
+}
+
+/** One employee in the shape of the schema. */
+export async function readEmployee(tx: Transaction, context: RequestContext, id: string) {
+  const row = await tx.employee.findUnique({ where: { id }, include: EMPLOYEE_INCLUDE });
+  return row && employeeWithMembership(row, context);
+}
