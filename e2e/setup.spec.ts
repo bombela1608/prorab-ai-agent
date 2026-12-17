@@ -38,12 +38,12 @@ test("an owner goes through the four steps of the setup and then sees today's vi
   await page.getByLabel("City").fill("Boston");
   await page.getByLabel("State or region").fill("MA");
   await page.getByLabel("Postal code").fill("02101");
+  // A new company is open Monday to Friday 09:00 to 17:00. The owner changes Monday and copies it to the other weekdays.
   const monday = page.getByRole("group", { name: "Monday" });
-  await expect(monday.getByText("Closed")).toBeVisible();
-  await monday.getByRole("button", { name: "Add hours" }).click();
   await expect(monday.getByLabel("Monday, hours 1: From")).toHaveValue("09:00");
+  await monday.getByLabel("Monday, hours 1: To").fill("18:00");
   await page.getByRole("button", { name: "Copy Monday to Tuesday–Friday" }).click();
-  await expect(page.getByRole("group", { name: "Friday" }).getByLabel("Friday, hours 1: To")).toHaveValue("17:00");
+  await expect(page.getByRole("group", { name: "Friday" }).getByLabel("Friday, hours 1: To")).toHaveValue("18:00");
   await expect(page.getByRole("group", { name: "Sunday" }).getByText("Closed")).toBeVisible();
   await expectNoAxeErrors(page);
   await page.getByRole("button", { name: "Save" }).click();

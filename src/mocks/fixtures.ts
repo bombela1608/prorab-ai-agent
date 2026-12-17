@@ -113,6 +113,8 @@ const record = (typename: string, id: string, fields: Record<string, unknown>): 
 });
 
 const WORKDAY = [{ from: "08:00", to: "18:00" }];
+/** The hours of the location of a new company, as MVP-B3 creates it. */
+const OFFICE_DAY = [{ from: "09:00", to: "17:00" }];
 
 /** The location of alpha, as in the wireframe of locations. One location, so no other page asks for one. */
 export function alphaLocations(): Fixed[] {
@@ -160,8 +162,8 @@ export function alphaTaxRates(): Fixed[] {
 }
 
 /**
- * What a new company has before the setup: one location without address, closed every day, and a tax rate of 0 %.
- * See MVP-B2 and MVP-B6 in docs/milestones/mvp/backend.md.
+ * What a new company has before the setup: the location "Main" without address, open Monday to Friday 09:00 to 17:00,
+ * and a tax rate of 0 %. See MVP-B3 and MVP-B6 in docs/milestones/mvp/backend.md.
  */
 export function newCompanyRecords(tenant: MockTenant, today: string): Record<string, Fixed[]> {
   const base = tenant.id.slice(0, -4);
@@ -171,7 +173,7 @@ export function newCompanyRecords(tenant: MockTenant, today: string): Record<str
         name: "Main",
         address: null,
         timeZone: tenant.timeZone,
-        businessHours: { weekly: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, exceptions: [] },
+        businessHours: { weekly: { mon: OFFICE_DAY, tue: OFFICE_DAY, wed: OFFICE_DAY, thu: OFFICE_DAY, fri: OFFICE_DAY, sat: [], sun: [] }, exceptions: [] },
         archivedAt: null,
       }),
     ],

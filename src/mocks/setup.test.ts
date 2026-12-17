@@ -47,11 +47,12 @@ describe("start steps", () => {
 });
 
 describe("a new company", () => {
-  it("has one location without address, closed every day, and a tax rate of 0", async () => {
+  it("has the location Main without address, open Monday to Friday 09:00 to 17:00, and a tax rate of 0", async () => {
     const { nodes } = (await run(LOCATIONS)).locations as { nodes: { address: unknown; businessHours: { weekly: unknown } }[] };
     expect(nodes).toHaveLength(1);
     expect(nodes[0].address).toBeNull();
-    expect(nodes[0].businessHours.weekly).toEqual(CLOSED);
+    const office = [{ from: "09:00", to: "17:00" }];
+    expect(nodes[0].businessHours.weekly).toEqual({ ...CLOSED, mon: office, tue: office, wed: office, thu: office, fri: office });
     expect((await run("{ taxRates { rate } }")).taxRates).toEqual([{ rate: "0" }]);
   });
 });
