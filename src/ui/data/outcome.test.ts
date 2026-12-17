@@ -31,6 +31,18 @@ describe("describeFailure", () => {
     });
   });
 
+  it("puts VALIDATION of a nested field at the field, or inside the group that holds it", () => {
+    const refused = (field: string[], reason: string) => ({ kind: "refused" as const, errors: [{ code: "VALIDATION", reason, message: "m", field }], current: null });
+    expect(describeFailure(refused(["input", "address", "city"], "required"), new Set(["address.city"]))).toEqual({
+      kind: "fields",
+      errors: [{ name: "address.city", text: "Fill this in." }],
+    });
+    expect(describeFailure(refused(["input", "businessHours", "weekly", "tue", "1", "from"], "overlap"), new Set(["businessHours"]))).toEqual({
+      kind: "fields",
+      errors: [{ name: "businessHours.weekly.tue.1.from", text: "These hours overlap other hours of the same day." }],
+    });
+  });
+
   it("shows VALIDATION of an unknown field as a message", () => {
     expect(describeFailure(refused("VALIDATION", "invalid", ["input", "other"]), new Set(["fullName"]))).toEqual({ kind: "message", text: "This value is not valid." });
   });

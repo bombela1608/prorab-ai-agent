@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { FormProvider, useForm, type DefaultValues, type FieldValues, type Path, type Resolver } from "react-hook-form";
+import { FormProvider, get, useForm, type DefaultValues, type FieldValues, type Path, type Resolver } from "react-hook-form";
 import type { z } from "zod";
 import { Button } from "./button";
 import { Callout } from "./callout";
@@ -158,7 +158,9 @@ export function Form<Values extends FieldValues>({
         const saved = toValues ? toValues(described.current) : null;
         const differences = saved
           ? [...labels.current.entries()]
-              .map(([name, label]) => ({ name, label, yours: String(values[name] ?? ""), theirs: String(saved[name] ?? "") }))
+              // Nested names, such as address.city, are read inside the values. Groups, such as opening hours, are not listed.
+              .filter(([name]) => typeof get(values, name) !== "object")
+              .map(([name, label]) => ({ name, label, yours: String(get(values, name) ?? ""), theirs: String(get(saved, name) ?? "") }))
               .filter((row) => row.yours !== row.theirs)
           : [];
         setConflict({ current: described.current, values: saved, differences });

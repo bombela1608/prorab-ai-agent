@@ -126,7 +126,7 @@ Operations: REST `/auth/...`, `account`, `accountSave`, `slugAvailable`, `worksp
 
 As an owner, I enter what we need before the first order.
 
-**Status:** Not started · **Needs:** F1
+**Status:** In progress. Built and tested automatically 2026-12-17; check 1 of "Done when", by hand with three people, is open · **Needs:** F1
 
 **Read first:** [opening hours](backend.md#mvp-b2-companies-are-separate); wireframes [setup](../../wireframes/onboarding.svg), [today](../../wireframes/start-today.svg), [services](../../wireframes/services.svg), [tax](../../wireframes/tax.svg), [locations](../../wireframes/locations.svg), [service](../../wireframes/catalog-item.svg), [employees](../../wireframes/employees.svg)
 

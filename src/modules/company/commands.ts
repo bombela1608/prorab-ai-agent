@@ -2,40 +2,8 @@ import { z } from "zod";
 import { defineCommand, ok, refused, refusedWith } from "@/platform/commands";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { businessHoursSchema } from "./business-hours";
+import { locationInput } from "./location-input";
 import { isSettingKey, SETTINGS } from "./settings";
-
-/** Longest name of a location. See "Texts" in docs/milestones/README.md#values. */
-export const LOCATION_NAME_MAX = 200;
-
-const timeZone = z.string().refine((value) => {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
-});
-
-const address = z
-  .object({
-    line1: z.string().trim().min(1).max(LOCATION_NAME_MAX),
-    line2: z.string().trim().max(LOCATION_NAME_MAX).nullish(),
-    city: z.string().trim().min(1).max(LOCATION_NAME_MAX),
-    region: z.string().trim().min(1).max(LOCATION_NAME_MAX),
-    postalCode: z.string().trim().min(1).max(LOCATION_NAME_MAX),
-    country: z.string().regex(/^[A-Z]{2}$/),
-  })
-  .strict();
-
-const locationInput = z
-  .object({
-    name: z.string().trim().min(1).max(LOCATION_NAME_MAX),
-    address,
-    timeZone,
-    businessHours: businessHoursSchema,
-  })
-  .strict();
 
 type LocationRow = Awaited<ReturnType<Transaction["location"]["findFirstOrThrow"]>>;
 

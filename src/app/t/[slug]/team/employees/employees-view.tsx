@@ -9,7 +9,8 @@ import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
-import { useCan } from "@/ui/data/shell";
+import { useCan, useShell } from "@/ui/data/shell";
+import { hasPage } from "@/ui/menu";
 import { EmptyState } from "@/ui/empty-state";
 import { FilterBar, searchFilter, useUrlFilters } from "@/ui/filter-bar";
 import { t } from "@/ui/messages";
@@ -20,7 +21,10 @@ import { EmployeeDrawer, type EmployeeRow } from "./employee-drawer";
 
 const FILTERS = [searchFilter("search", t("employees.searchLabel"), t("employees.searchPlaceholder"))];
 
-const columns: Column<EmployeeRow>[] = [
+/** URL parameter of the members page that opens the invitation of MVP-F4 for an employee. */
+const INVITE_PARAM = "invite";
+
+const columns = (inviteHref: ((row: EmployeeRow) => string) | null): Column<EmployeeRow>[] => [
   { key: "name", header: t("employees.columnName"), cell: (row) => row.fullName, primary: true },
   { key: "position", header: t("employees.columnPosition"), cell: (row) => row.position ?? t("employees.noPosition") },
   {
@@ -30,7 +34,14 @@ const columns: Column<EmployeeRow>[] = [
       row.membership ? (
         <StatusBadge machine="membership" state={row.membership.status} label={row.membership.status === "ACTIVE" ? row.membership.role.name : undefined} />
       ) : (
-        <StatusBadge machine="membership" state="NONE" />
+        <span className="inline-flex items-center gap-3">
+          <StatusBadge machine="membership" state="NONE" />
+          {inviteHref && (
+            <Link href={inviteHref(row)} aria-label={t("employees.inviteLabel", { name: row.fullName })} className="font-medium text-brand underline" onClick={(event) => event.stopPropagation()}>
+              {t("employees.invite")}
+            </Link>
+          )}
+        </span>
       ),
   },
   { key: "since", header: t("employees.columnSince"), cell: (row) => row.hiredOn?.slice(0, 4) ?? "—" },
@@ -45,6 +56,10 @@ export function EmployeesView({ initial, search }: { initial: EmployeesQuery["em
   const params = useSearchParams();
   const toast = useToast();
   const canManage = useCan("employee.manage");
+  const shell = useShell();
+  // "Invite" opens the invitation of the members page, once that page exists and the person may invite.
+  const canInvite = hasPage(shell.slug, "/team/members", (permission) => shell.permissions.includes(permission)) && shell.permissions.includes("member.manage");
+  const inviteHref = canInvite ? (row: EmployeeRow) => `/t/${encodeURIComponent(shell.slug)}/team/members?${INVITE_PARAM}=${row.id}` : null;
   const filters = useUrlFilters(FILTERS);
   const variables = useMemo(() => ({ search }), [search]);
   const pick = useCallback((result: EmployeesQuery) => result.employees, []);
@@ -75,7 +90,7 @@ export function EmployeesView({ initial, search }: { initial: EmployeesQuery["em
       <FilterBar state={filters} />
       <DataTable
         caption={t("employees.title")}
-        columns={columns}
+        columns={columns(inviteHref)}
         rows={nodes}
         hasNextPage={hasNextPage}
         onLoadMore={loadMore}

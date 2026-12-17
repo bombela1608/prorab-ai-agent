@@ -99,3 +99,82 @@ export function alphaEmployees(): MockEmployee[] {
 export function roleByName(name: RoleName) {
   return mockRoles().find((role) => role.name === name)!;
 }
+
+/** A record of the mock store, as in store.ts. Kept local so the fixtures do not depend on the store. */
+type Fixed = Record<string, unknown> & { __typename: string; id: string };
+
+const record = (typename: string, id: string, fields: Record<string, unknown>): Fixed => ({
+  __typename: typename,
+  id,
+  createdAt: MOCK_NOW,
+  updatedAt: MOCK_NOW,
+  version: 1,
+  ...fields,
+});
+
+const WORKDAY = [{ from: "08:00", to: "18:00" }];
+
+/** The location of alpha, as in the wireframe of locations. One location, so no other page asks for one. */
+export function alphaLocations(): Fixed[] {
+  return [
+    record("Location", "01960000-0000-7000-8000-0000000f0001", {
+      name: "North",
+      address: { __typename: "Address", line1: "12 Main St", line2: null, city: "Los Angeles", region: "CA", postalCode: "90012", country: "US", latitude: null, longitude: null },
+      timeZone: "America/Los_Angeles",
+      businessHours: {
+        weekly: { mon: WORKDAY, tue: WORKDAY, wed: WORKDAY, thu: WORKDAY, fri: WORKDAY, sat: [{ from: "09:00", to: "14:00" }], sun: [] },
+        exceptions: [{ date: "2026-12-25", name: "Christmas", hours: [] }],
+      },
+      archivedAt: null,
+    }),
+  ];
+}
+
+const service = (index: number, name: string, minutes: number, cents: number): Fixed =>
+  record("CatalogItem", `01960000-0000-7000-8000-0000000f010${index}`, {
+    kind: "SERVICE",
+    sku: null,
+    name,
+    unit: "visit",
+    durationMinutes: minutes,
+    trackStock: false,
+    taxCategory: "standard",
+    basePrice: { __typename: "Money", amount: String(cents), currency: "USD" },
+    archivedAt: null,
+  });
+
+/** The services of alpha, as in the wireframe of services. */
+export function alphaServices(): Fixed[] {
+  return [service(1, "AC repair", 120, 18000), service(2, "Camera check", 30, 8000), service(3, "Drain cleaning", 90, 14000)];
+}
+
+const taxRate = (id: string, rate: string, validFrom: string, country: string): Fixed =>
+  record("TaxRate", id, { jurisdiction: country, taxCategory: "standard", rate, validFrom });
+
+/** The tax rates of alpha: the 0 % of a new company, then 8.875 %, as in the wireframe of tax. */
+export function alphaTaxRates(): Fixed[] {
+  return [
+    taxRate("01960000-0000-7000-8000-0000000f0201", "0", "2026-05-02", "US"),
+    taxRate("01960000-0000-7000-8000-0000000f0202", "0.08875", "2026-06-12", "US"),
+  ];
+}
+
+/**
+ * What a new company has before the setup: one location without address, closed every day, and a tax rate of 0 %.
+ * See MVP-B2 and MVP-B6 in docs/milestones/mvp/backend.md.
+ */
+export function newCompanyRecords(tenant: MockTenant, today: string): Record<string, Fixed[]> {
+  const base = tenant.id.slice(0, -4);
+  return {
+    Location: [
+      record("Location", `${base}0f01`, {
+        name: "Main",
+        address: null,
+        timeZone: tenant.timeZone,
+        businessHours: { weekly: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, exceptions: [] },
+        archivedAt: null,
+      }),
+    ],
+    TaxRate: [taxRate(`${base}0f02`, "0", today, tenant.country)],
+  };
+}

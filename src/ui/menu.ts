@@ -23,13 +23,13 @@ interface Definition {
 }
 
 const DEFINITIONS: Definition[] = [
-  { key: "dashboard", path: "", permission: "tenant.read", built: false },
+  { key: "dashboard", path: "", permission: "tenant.read", built: true },
   { key: "calendar", path: "/calendar", permission: "schedule.read", built: false },
   { key: "myVisits", path: "/work", permission: "work.perform", built: false },
   { key: "leads", path: "/leads", permission: "lead.read", built: false },
   { key: "orders", path: "/orders", permission: "order.read", built: false },
   { key: "customers", path: "/customers", permission: "customer.read", built: false },
-  { key: "services", path: "/services", permission: "catalog.read", built: false },
+  { key: "services", path: "/services", permission: "catalog.read", built: true },
   { key: "invoices", path: "/invoices", permission: "invoice.read", built: false },
   { key: "payments", path: "/payments", permission: "payment.read", built: false },
   {
@@ -49,8 +49,8 @@ const DEFINITIONS: Definition[] = [
     permission: "",
     built: true,
     children: [
-      { key: "locations", path: "/settings/locations", permission: "location.manage", built: false },
-      { key: "tax", path: "/settings/tax", permission: "catalog.manage", built: false },
+      { key: "locations", path: "/settings/locations", permission: "location.manage", built: true },
+      { key: "tax", path: "/settings/tax", permission: "catalog.manage", built: true },
     ],
   },
 ];
@@ -82,9 +82,15 @@ export function firstPagePath(roleKey: string): string {
   }
 }
 
-/** The first page of a person that exists. Until the start page of MVP-F3 exists it is the first entry of the menu. */
+/** The first page of a person that exists, or the first entry of the menu while it is not built. */
 export function firstPage(slug: string, roleKey: string, can: (permission: string) => boolean): string | null {
   const wanted = `/t/${encodeURIComponent(slug)}${firstPagePath(roleKey)}`;
   const entries = staffMenu(slug, can).flatMap((group) => group.children ?? [group]);
   return entries.find((entry) => entry.href === wanted)?.href ?? entries[0]?.href ?? null;
+}
+
+/** True if the person has this page in their menu, such as `/leads`: it exists and their role may open it. */
+export function hasPage(slug: string, path: string, can: (permission: string) => boolean): boolean {
+  const href = `/t/${encodeURIComponent(slug)}${path}`;
+  return staffMenu(slug, can).some((group) => group.href === href || group.children?.some((child) => child.href === href));
 }
