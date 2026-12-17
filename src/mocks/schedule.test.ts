@@ -1,4 +1,4 @@
-import { execute, parse } from "graphql";
+import { execute, parse, subscribe } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
@@ -88,5 +88,17 @@ describe("schedule mock", () => {
     expect((await day()).visits.length).toBe(visits.length);
     const DELETE = "mutation($id: ID!) { timeOffDelete(id: $id) { deletedId errors { code } } }";
     expect((await run<{ timeOffDelete: { deletedId: string } }>(DELETE, { id: saved.timeOffSave.timeOff!.id })).timeOffDelete.deletedId).toBe(saved.timeOffSave.timeOff!.id);
+  });
+
+  it("tells listeners of scheduleChanged about a moved visit", async () => {
+    const { visits, byName, at } = await day();
+    const visit = visits.find((entry) => entry.startsAt === at("09:00"))!;
+    const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session: mockSession("alpha", "Owner"), idempotencyKey: null };
+    const stream = (await subscribe({ schema: mockStaffSchema, document: parse("subscription { scheduleChanged { id startsAt } }"), contextValue })) as AsyncGenerator<{ data?: { scheduleChanged: { id: string; startsAt: string } } }>;
+    const next = stream.next();
+    await run(MOVE, { id: visit.id, startsAt: at("15:00"), endsAt: at("16:30"), employeeIds: [byName("Alex Adams")] });
+    const message = await next;
+    expect(message.value?.data?.scheduleChanged).toEqual({ id: visit.id, startsAt: at("15:00") });
+    await stream.return(undefined);
   });
 });

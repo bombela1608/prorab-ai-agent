@@ -99,3 +99,7 @@ mutation VisitCustomerAbsent($id: ID!, $occurredAt: DateTime!, $reason: String!,
     errors { code reason message field details }
   }
 }
+
+subscription ScheduleChanged($locationId: ID) {
+  scheduleChanged(locationId: $locationId) { id status }
+}

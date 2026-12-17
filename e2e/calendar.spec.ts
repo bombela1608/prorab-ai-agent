@@ -375,3 +375,34 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
   expect(longest).toBeLessThan(NOTICED_MS);
   expect(smooth).toBeLessThan(SMOOTH_FRAME_MS);
 });
+
+// MVP-F7: changes of other people appear live, and after a lost connection the calendar loads again. The visit of
+// Casey Baker on the next weekday exists for this test only.
+test("a move in another browser appears at once, also after a lost connection", async ({ page, browser }) => {
+  const day = nextWeekday();
+  const address = `/t/alpha/calendar?day=${day}&search=Casey`;
+  await signIn(page, "Owner", address);
+  await expect(column(page, "Casey Baker").getByRole("button", { name: /09:00–09:30 · Kim Moss/ })).toBeVisible();
+
+  const other = await browser.newContext();
+  const office = await other.newPage();
+  await signIn(office, "Admin", address);
+  const moveTo = async (start: string) => {
+    await column(office, "Casey Baker").getByRole("button", { name: /Kim Moss/ }).click();
+    const visit = panel(office, "Kim Moss");
+    await visit.getByRole("button", { name: "Move" }).click();
+    await visit.getByLabel("Start").fill(start);
+    await visit.getByRole("button", { name: "Move" }).click();
+    await expect(office.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+    await visit.getByRole("button", { name: "Close" }).click();
+  };
+
+  await moveTo("12:00");
+  await expect(column(page, "Casey Baker").getByRole("button", { name: /12:00–12:30 · Kim Moss/ })).toBeVisible();
+
+  await page.context().setOffline(true);
+  await moveTo("14:00");
+  await page.context().setOffline(false);
+  await expect(column(page, "Casey Baker").getByRole("button", { name: /14:00–14:30 · Kim Moss/ })).toBeVisible();
+  await other.close();
+});

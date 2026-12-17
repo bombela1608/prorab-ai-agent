@@ -31,9 +31,11 @@ function UrqlProvider({ url, children }: { url: string; children: ReactNode }) {
         // in development an unknown hash is answered by sending the text once.
         exchanges: [
           cacheExchange,
-          persistedExchange({ enforcePersistedQueries: process.env.NODE_ENV === "production", preferGetForPersistedQueries: false }),
+          persistedExchange({ enforcePersistedQueries: process.env.NODE_ENV === "production", preferGetForPersistedQueries: false, enableForSubscriptions: true }),
           fetchExchange,
         ],
+        // Live updates are subscriptions over server-sent events, sent by fetch like the rest. See docs/api/README.md.
+        fetchSubscriptions: true,
         fetchOptions: { credentials: "same-origin" },
         requestPolicy: "cache-and-network",
       }),

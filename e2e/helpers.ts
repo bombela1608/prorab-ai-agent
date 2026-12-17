@@ -7,11 +7,18 @@ export async function signIn(page: Page, role = "Owner", next = "/t/alpha/team/e
   await page.getByLabel("Role").selectOption(role);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((url) => !url.pathname.startsWith("/mock/"));
-  // The page reacts to the keyboard only once React has started in it.
-  await page.waitForLoadState("networkidle");
+  await reactStarted(page);
 }
 
 /** The example login of the mock, as in src/mocks/fixtures.ts and src/mocks/auth.ts. */
+/**
+ * Waits until React runs in the page: before that, it does not react to the keyboard. That is when the network is
+ * quiet, or, on a page with live updates, which keeps a connection open, when it starts to listen (src/ui/data/live.ts).
+ */
+export async function reactStarted(page: Page) {
+  await Promise.race([page.waitForLoadState("networkidle"), page.locator("html[data-live]").waitFor({ state: "attached" })]);
+}
+
 export const DANA = { email: "dana@alpha.example", password: "alpha-example-password" };
 
 /** Fills the sign-in form that is open and sends it. */

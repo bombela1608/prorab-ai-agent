@@ -3,12 +3,13 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { dateInZone } from "@/platform/time/zones";
 import { addDays, type BusinessHours } from "@/ui/calendar-layout";
-import { VisitRescheduleDocument } from "@/generated/graphql/staff";
+import { ScheduleChangedDocument, VisitRescheduleDocument } from "@/generated/graphql/staff";
 import { Calendar, dayLabel, type CalendarBlock, type CalendarEvent, type CalendarMove } from "@/ui/calendar";
 import { newKey, useRunChange } from "@/ui/data/client";
+import { useLive } from "@/ui/data/live";
 import { EmptyState } from "@/ui/empty-state";
 import { FilterBar, searchFilter, useUrlFilters } from "@/ui/filter-bar";
 import { hasMessage, t, type MessageKey } from "@/ui/messages";
@@ -22,6 +23,9 @@ import { failureText } from "../orders/slot-picker";
 import { calendarHref, EMPLOYEES_PER_PAGE, SEARCH_PARAM, type CalendarState } from "./calendar-paths";
 import { awayDuring, canMove, customerOf, servicesOf, type TimeOffEntry, type Visit } from "./visit-model";
 import { VisitPanel } from "./visit-panel";
+
+/** Changes of others that come close together, such as the visits of one order, load the page once. */
+const LIVE_RELOAD_MS = 200;
 
 const FILTERS = [searchFilter(SEARCH_PARAM, t("calendar.searchLabel"), t("calendar.searchPlaceholder"))];
 const DAYS_PER_WEEK = 7;
@@ -138,6 +142,16 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
   // Moves that are being saved show at their new place at once, and go back if refused.
   const [moving, setMoving] = useState<Map<string, Visit>>(() => new Map());
   const [openId, setOpenId] = useState<string | null>(null);
+
+  // Changes of other people appear live: a message names a visit, and the page loads again (MVP-F7).
+  const reloadTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(reloadTimer.current), []);
+  const reloadSoon = useCallback(() => {
+    window.clearTimeout(reloadTimer.current);
+    reloadTimer.current = window.setTimeout(() => router.refresh(), LIVE_RELOAD_MS);
+  }, [router]);
+  const liveVariables = useMemo(() => ({ locationId: state.location }), [state.location]);
+  useLive(ScheduleChangedDocument, liveVariables, reloadSoon, reloadSoon);
 
   const [pool] = useState(() => new VisitPool());
   const stable = useMemo(() => pool.stable(loaded), [pool, loaded]);
