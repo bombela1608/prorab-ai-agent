@@ -67,6 +67,14 @@ model Tenant {
   priceLists          PriceList[]
   prices              Price[]
   taxRates            TaxRate[]
+  customers           Customer[]
+  customerContacts    CustomerContact[]
+  customerAddresses   CustomerAddress[]
+  leadSources         LeadSource[]
+  pipelines           Pipeline[]
+  pipelineStages      PipelineStage[]
+  leads               Lead[]
+  notes               Note[]
 
   @@map("tenant")
 }
@@ -348,23 +356,26 @@ model RolePermission {
 
 /// A login's place in one company. See docs/data-model/02-identity-and-access.md#membership.
 model Membership {
-  id           String               @id @db.Uuid
-  tenantId     String               @map("tenant_id") @db.Uuid
-  userId       String?              @map("user_id") @db.Uuid
-  email        String
-  roleId       String               @map("role_id") @db.Uuid
-  status       String               @default("invited")
-  isOwner      Boolean              @default(false) @map("is_owner")
-  allLocations Boolean              @default(true) @map("all_locations")
-  lastSeenAt   DateTime?            @map("last_seen_at") @db.Timestamptz
-  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime             @default(now()) @map("updated_at") @db.Timestamptz
-  version      Int                  @default(1)
-  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user         AppUser?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role         Role                 @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  employees    Employee[]
-  locations    MembershipLocation[]
+  id             String               @id @db.Uuid
+  tenantId       String               @map("tenant_id") @db.Uuid
+  userId         String?              @map("user_id") @db.Uuid
+  email          String
+  roleId         String               @map("role_id") @db.Uuid
+  status         String               @default("invited")
+  isOwner        Boolean              @default(false) @map("is_owner")
+  allLocations   Boolean              @default(true) @map("all_locations")
+  lastSeenAt     DateTime?            @map("last_seen_at") @db.Timestamptz
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int                  @default(1)
+  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user           AppUser?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role           Role                 @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  employees      Employee[]
+  locations      MembershipLocation[]
+  ownedCustomers Customer[]
+  ownedLeads     Lead[]
+  notes          Note[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -462,6 +473,7 @@ model PriceList {
   name       String
   currency   String    @db.Char(3)
   locationId String?   @map("location_id") @db.Uuid
+  customerId String?   @map("customer_id") @db.Uuid
   isDefault  Boolean   @default(false) @map("is_default")
   validFrom  DateTime? @map("valid_from") @db.Date
   validTo    DateTime? @map("valid_to") @db.Date
@@ -470,6 +482,7 @@ model PriceList {
   version    Int       @default(1)
   tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   location   Location? @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  customer   Customer? @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   prices     Price[]
 
   @@unique([tenantId, id])
@@ -514,4 +527,191 @@ model TaxRate {
   @@unique([tenantId, id])
   @@unique([tenantId, jurisdiction, taxCategory, validFrom])
   @@map("tax_rate")
+}
+
+/// Person or company being served. See docs/data-model/04-crm.md#customer.
+model Customer {
+  id                String            @id @db.Uuid
+  tenantId          String            @map("tenant_id") @db.Uuid
+  kind              String            @default("person")
+  displayName       String            @map("display_name")
+  ownerMembershipId String?           @map("owner_membership_id") @db.Uuid
+  preferredChannel  String?           @map("preferred_channel")
+  locale            String?
+  custom            Json              @default("{}")
+  mergedIntoId      String?           @map("merged_into_id") @db.Uuid
+  anonymisedAt      DateTime?         @map("anonymised_at") @db.Timestamptz
+  archivedAt        DateTime?         @map("archived_at") @db.Timestamptz
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime          @default(now()) @map("updated_at") @db.Timestamptz
+  version           Int               @default(1)
+  tenant            Tenant            @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  owner             Membership?       @relation(fields: [tenantId, ownerMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  mergedInto        Customer?         @relation("CustomerMerge", fields: [tenantId, mergedIntoId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  mergedFrom        Customer[]        @relation("CustomerMerge")
+  contacts          CustomerContact[]
+  addresses         CustomerAddress[]
+  leads             Lead[]
+  priceLists        PriceList[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, displayName])
+  @@map("customer")
+}
+
+/// Ways to reach a customer. See docs/data-model/04-crm.md#customer_contact.
+model CustomerContact {
+  id              String    @id @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  customerId      String    @map("customer_id") @db.Uuid
+  name            String?
+  kind            String
+  value           String
+  valueNormalized String    @map("value_normalized")
+  isPrimary       Boolean   @default(false) @map("is_primary")
+  bouncedAt       DateTime? @map("bounced_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int       @default(1)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer        Customer  @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, customerId, kind, valueNormalized])
+  @@index([tenantId, kind, valueNormalized])
+  @@map("customer_contact")
+}
+
+/// Saved addresses of a customer. See docs/data-model/04-crm.md#customer_address.
+model CustomerAddress {
+  id          String                @id @db.Uuid
+  tenantId    String                @map("tenant_id") @db.Uuid
+  customerId  String                @map("customer_id") @db.Uuid
+  label       String?
+  address     Json
+  geo         Unsupported("point")?
+  accessNotes String?               @map("access_notes")
+  archivedAt  DateTime?             @map("archived_at") @db.Timestamptz
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime              @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int                   @default(1)
+  tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer    Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId])
+  @@map("customer_address")
+}
+
+/// Where demand comes from. See docs/data-model/04-crm.md#lead_source.
+model LeadSource {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  kind      String
+  name      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version   Int      @default(1)
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  leads     Lead[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("lead_source")
+}
+
+/// Stages of the sales of a company. See docs/data-model/04-crm.md#pipeline.
+model Pipeline {
+  id        String          @id @db.Uuid
+  tenantId  String          @map("tenant_id") @db.Uuid
+  name      String
+  isDefault Boolean         @default(false) @map("is_default")
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime        @default(now()) @map("updated_at") @db.Timestamptz
+  version   Int             @default(1)
+  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  stages    PipelineStage[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("pipeline")
+}
+
+/// A stage, tied to one lead status. See docs/data-model/04-crm.md#pipeline_stage.
+model PipelineStage {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  pipelineId String   @map("pipeline_id") @db.Uuid
+  name       String
+  position   Int
+  leadStatus String   @map("lead_status")
+  slaMinutes Int?     @map("sla_minutes")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version    Int      @default(1)
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  pipeline   Pipeline @relation(fields: [tenantId, pipelineId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  leads      Lead[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, pipelineId, name])
+  /// Deferrable in the migration, so stages can swap their positions in one transaction.
+  @@unique([tenantId, pipelineId, position])
+  @@map("pipeline_stage")
+}
+
+/// A possible sale. See docs/data-model/04-crm.md#lead and the lead workflow in docs/state-machines.md.
+model Lead {
+  id                 String        @id @db.Uuid
+  tenantId           String        @map("tenant_id") @db.Uuid
+  customerId         String?       @map("customer_id") @db.Uuid
+  sourceId           String        @map("source_id") @db.Uuid
+  stageId            String        @map("stage_id") @db.Uuid
+  status             String        @default("new")
+  contactName        String?       @map("contact_name")
+  contactPhone       String?       @map("contact_phone")
+  contactEmail       String?       @map("contact_email")
+  need               String?
+  estimatedValue     BigInt?       @map("estimated_value")
+  currency           String        @db.Char(3)
+  ownerMembershipId  String?       @map("owner_membership_id") @db.Uuid
+  firstResponseDueAt DateTime?     @map("first_response_due_at") @db.Timestamptz
+  lostReason         String?       @map("lost_reason")
+  duplicateOfId      String?       @map("duplicate_of_id") @db.Uuid
+  custom             Json          @default("{}")
+  createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime      @default(now()) @map("updated_at") @db.Timestamptz
+  version            Int           @default(1)
+  tenant             Tenant        @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer           Customer?     @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  source             LeadSource    @relation(fields: [tenantId, sourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  stage              PipelineStage @relation(fields: [tenantId, stageId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  owner              Membership?   @relation(fields: [tenantId, ownerMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  duplicateOf        Lead?         @relation("LeadDuplicate", fields: [tenantId, duplicateOfId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  duplicates         Lead[]        @relation("LeadDuplicate")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, stageId])
+  @@index([tenantId, customerId])
+  @@map("lead")
+}
+
+/// Free text on a record. Notes cannot be changed or deleted. See docs/data-model/04-crm.md#note.
+model Note {
+  id                 String     @id @db.Uuid
+  tenantId           String     @map("tenant_id") @db.Uuid
+  subjectType        String     @map("subject_type")
+  subjectId          String     @map("subject_id") @db.Uuid
+  authorMembershipId String     @map("author_membership_id") @db.Uuid
+  body               String
+  createdAt          DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime   @default(now()) @map("updated_at") @db.Timestamptz
+  version            Int        @default(1)
+  tenant             Tenant     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  author             Membership @relation(fields: [tenantId, authorMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, subjectType, subjectId])
+  @@map("note")
 }

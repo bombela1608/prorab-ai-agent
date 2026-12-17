@@ -100,6 +100,7 @@
     "import_running": "Another import is still running. Wait until it finishes.",
     "need_missing": "Add what the lead needs first.",
     "contact_missing": "Add a phone or an email first.",
+    "reason_missing": "Give the reason first.",
     "customer_in_use": "The customer has open orders or unpaid invoices.",
     "visit_missing": "Plan a visit first.",
     "visit_running": "A visit of this order has started and is not finished.",
@@ -670,6 +671,20 @@
       "disqualified": "Not a request",
       "reopened": "Opened again",
       "sla_breached": "No answer in time"
+    }
+  },
+  "timeline": {
+    "leadCreated": "Lead created",
+    "leadStatus": "Lead: {status}",
+    "actor": {
+      "member": "Member",
+      "customer": "Customer",
+      "visitor": "Visitor",
+      "ai": "AI",
+      "api_key": "API key",
+      "workflow": "Workflow",
+      "support": "Support",
+      "system": "ProRab"
     }
   },
   "members": {

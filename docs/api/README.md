@@ -101,6 +101,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `INVALID_TRANSITION` | — | The event is not allowed in the current status. The payload has the current record |
 | `GUARD_FAILED` | `last_owner`, `last_location` | The last one must stay |
 | `GUARD_FAILED` | `need_missing`, `contact_missing` | The lead has no need, or no phone and email |
+| `GUARD_FAILED` | `reason_missing` | A lost lead needs a reason, and "not a request" needs spam, duplicate or not served |
 | `GUARD_FAILED` | `customer_in_use` | The customer has open orders or unpaid invoices |
 | `GUARD_FAILED` | `visit_missing` | The order has no held visit |
 | `GUARD_FAILED` | `visit_running` | A visit of the order has started and is not finished |

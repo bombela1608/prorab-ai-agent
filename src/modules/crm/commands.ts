@@ -1,0 +1,447 @@
+import { z } from "zod";
+import { addressSchema } from "@/modules/company/location-input";
+import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResult, type CommandScope } from "@/platform/commands";
+import type { UserError } from "@/platform/errors";
+import { newId } from "@/platform/ids";
+import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { created, LEAD, transition, type TransitionData } from "@/platform/transitions";
+import { customersInRange, isNoteSubject, leadsInRange, subjectLabel } from "./queries";
+import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
+
+// Commands of customers, leads and notes: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
+// the resolver reads it after the change.
+
+const id = z.uuid();
+const version = z.number().int().nullish();
+const money = z.object({ amount: z.bigint(), currency: z.string() });
+
+const notFound = (what: string): UserError => ({ code: "NOT_FOUND", message: `No ${what} has this id.`, field: ["id"] });
+const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
+const versionOld = (current: unknown, what: string) => refusedWith(current, { code: "CONFLICT", reason: "version_old", message: `The ${what} was changed in the meantime.` });
+
+async function companyOf(scope: CommandScope) {
+  return scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { currency: true, country: true } });
+}
+
+/** The membership that acts: the actor of a member's request. Null for the system. */
+const memberOf = (scope: CommandScope) => (scope.actor.type === "member" ? scope.actor.id : null);
+
+/** What a new company gets: one pipeline with the stages New to Lost, and the five sources. MVP-B6, decided. */
+export async function setUpCrm(scope: CommandScope): Promise<void> {
+  const { tx, tenantId, now } = scope;
+  const pipelineId = newId();
+  await tx.pipeline.create({ data: { id: pipelineId, tenantId, name: DEFAULT_PIPELINE, isDefault: true, createdAt: now, updatedAt: now } });
+  await tx.pipelineStage.createMany({
+    data: DEFAULT_STAGES.map((stage, position) => ({ id: newId(), tenantId, pipelineId, name: stage.name, position, leadStatus: stage.leadStatus, createdAt: now, updatedAt: now })),
+  });
+  // One millisecond apart, so the sources keep their order: the list reads them by creation.
+  await tx.leadSource.createMany({
+    data: DEFAULT_SOURCES.map((source, index) => ({ id: newId(), tenantId, name: source.name, kind: source.kind, createdAt: new Date(now.getTime() + index), updatedAt: now })),
+  });
+}
+
+/** The owner of a new record: the person, if their range is "own", so the record stays visible to them. */
+async function ownerFor(scope: CommandScope, filter: ScopeFilter, ownerId: string | null | undefined): Promise<string | null | UserError> {
+  if (filter.scope === "OWN") return filter.membershipId ?? memberOf(scope);
+  if (!ownerId) return null;
+  const member = await scope.tx.membership.count({ where: { id: ownerId, status: "active" } });
+  return member > 0 ? ownerId : invalid(["input", "ownerId"], "The owner is not an active member.");
+}
+
+const isError = (value: unknown): value is UserError => typeof value === "object" && value !== null && "code" in value && "message" in value;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Customers
+
+const contactInput = z.object({ id: id.nullish(), name: z.string().nullish(), kind: z.enum(["PHONE", "EMAIL", "MESSENGER"]), value: z.string(), isPrimary: z.boolean().nullish() });
+const addressInput = z.object({ id: id.nullish(), label: z.string().nullish(), address: addressSchema, accessNotes: z.string().nullish() });
+const customerInput = z.object({
+  kind: z.enum(["PERSON", "COMPANY"]),
+  displayName: z.string(),
+  contacts: z.array(contactInput).nullish(),
+  addresses: z.array(addressInput).nullish(),
+  ownerId: id.nullish(),
+  locale: z.string().nullish(),
+  custom: z.record(z.string(), z.unknown()).nullish(),
+});
+
+type Contact = { kind: string; value: string; valueNormalized: string; name: string | null; isPrimary: boolean };
+
+/** The contacts of an input, normalized, with one primary per kind: the marked one, else the first. */
+function contactsOf(input: z.infer<typeof contactInput>[], country: string): Contact[] | UserError[] {
+  const errors: UserError[] = [];
+  const contacts: Contact[] = [];
+  input.forEach((contact, index) => {
+    const kind = contact.kind.toLowerCase();
+    const valueNormalized = normalContact(kind, contact.value, country);
+    if (!valueNormalized) {
+      errors.push(invalid(["input", "contacts", String(index), "value"], kind === "phone" ? "This is not a phone number." : kind === "email" ? "This is not an email address." : "Enter the contact."));
+      return;
+    }
+    if (contacts.some((other) => other.kind === kind && other.valueNormalized === valueNormalized)) return;
+    contacts.push({ kind, value: contact.value.trim(), valueNormalized, name: contact.name?.trim() || null, isPrimary: Boolean(contact.isPrimary) });
+  });
+  if (errors.length > 0) return errors;
+  for (const kind of new Set(contacts.map((contact) => contact.kind))) {
+    const ofKind = contacts.filter((contact) => contact.kind === kind);
+    const primary = ofKind.find((contact) => contact.isPrimary) ?? ofKind[0];
+    for (const contact of ofKind) contact.isPrimary = contact === primary;
+  }
+  return contacts;
+}
+
+/**
+ * The other customer that has one of these phones or emails, or null. In the range of the person, the refusal carries
+ * that customer; outside it, only the reason.
+ */
+async function knownCustomer(scope: CommandScope, contacts: readonly { kind: string; valueNormalized: string }[], exceptId: string | null) {
+  const reachable = contacts.filter((contact) => contact.kind === "phone" || contact.kind === "email");
+  if (reachable.length === 0) return null;
+  return scope.tx.customer.findFirst({
+    where: {
+      archivedAt: null,
+      mergedIntoId: null,
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+      contacts: { some: { OR: reachable.map((contact) => ({ kind: contact.kind, valueNormalized: contact.valueNormalized })) } },
+    },
+    select: { id: true, ownerMembershipId: true },
+  });
+}
+
+async function customerKnownRefusal(scope: CommandScope, known: { id: string; ownerMembershipId: string | null }): Promise<CommandResult<never>> {
+  const error: UserError = { code: "CONFLICT", reason: "customer_known", message: "This phone or email belongs to another customer.", field: ["input", "contacts"] };
+  const filter = scopeFilter(scope, "customer.read");
+  const visible = filter.scope !== "OWN" || known.ownerMembershipId === filter.membershipId;
+  return visible ? refusedWith({ id: known.id }, error) : refused(error);
+}
+
+async function writeContacts(scope: CommandScope, customerId: string, contacts: Contact[]) {
+  const { tx, tenantId, now } = scope;
+  await tx.customerContact.deleteMany({ where: { customerId } });
+  await tx.customerContact.createMany({ data: contacts.map((contact) => ({ id: newId(), tenantId, customerId, ...contact, createdAt: now, updatedAt: now })) });
+}
+
+/**
+ * Creates or changes a customer with their contacts and addresses. Phones are stored as E.164, emails in lower case.
+ * A phone or email of another customer gives CONFLICT `customer_known`. Addresses left out of the input are archived,
+ * because orders keep pointing to them.
+ */
+export const saveCustomer = defineCommand({
+  name: "customer.save",
+  permission: "customer.manage",
+  input: z.object({ id: id.nullish(), input: customerInput, version }),
+  async run(scope, { id: customerId, input, version: seen }) {
+    const { tx, tenantId, now } = scope;
+    const { country } = await companyOf(scope);
+    const filter = scopeFilter(scope, "customer.manage");
+    const displayName = input.displayName.trim();
+    const errors: UserError[] = [];
+    if (!displayName) errors.push(invalid(["input", "displayName"], "Enter the name.", "required"));
+    else if (displayName.length > CRM_NAME_MAX) errors.push(invalid(["input", "displayName"], "The name is too long.", "too_long"));
+    const contacts = contactsOf(input.contacts ?? [], country);
+    if (contacts.length > 0 && isError(contacts[0])) errors.push(...(contacts as UserError[]));
+    (input.addresses ?? []).forEach((address, index) => {
+      if ((address.accessNotes ?? "").length > CRM_TEXT_MAX) errors.push(invalid(["input", "addresses", String(index), "accessNotes"], "The notes are too long.", "too_long"));
+    });
+    if (errors.length > 0) return refused(...errors);
+    const cleanContacts = contacts as Contact[];
+
+    let current = null;
+    if (customerId) {
+      current = await tx.customer.findFirst({ where: { AND: [{ id: customerId }, customersInRange(filter)] } });
+      if (!current) return refused(notFound("customer"));
+      if (seen != null && seen !== current.version) return versionOld(current, "customer");
+    }
+    const known = await knownCustomer(scope, cleanContacts, customerId ?? null);
+    if (known) return customerKnownRefusal(scope, known);
+    const owner = current ? (input.ownerId === undefined || filter.scope === "OWN" ? current.ownerMembershipId : await ownerFor(scope, filter, input.ownerId)) : await ownerFor(scope, filter, input.ownerId);
+    if (isError(owner)) return refused(owner);
+
+    const data = { kind: input.kind.toLowerCase(), displayName, ownerMembershipId: owner, locale: input.locale ?? null, ...(input.custom ? { custom: input.custom as object } : {}), updatedAt: now };
+    const savedId = customerId ?? newId();
+    if (current) await tx.customer.update({ where: { id: savedId }, data: { ...data, version: { increment: 1 } } });
+    else await tx.customer.create({ data: { id: savedId, tenantId, ...data, createdAt: now } });
+    if (input.contacts) await writeContacts(scope, savedId, cleanContacts);
+    if (input.addresses) {
+      const keep = input.addresses.flatMap((address) => (address.id ? [address.id] : []));
+      await tx.customerAddress.updateMany({ where: { customerId: savedId, archivedAt: null, id: { notIn: keep } }, data: { archivedAt: now, updatedAt: now } });
+      for (const address of input.addresses) {
+        const fields = { label: address.label?.trim() || null, address: address.address, accessNotes: address.accessNotes?.trim() || null, updatedAt: now };
+        const existing = address.id ? await tx.customerAddress.findFirst({ where: { id: address.id, customerId: savedId } }) : null;
+        if (existing) await tx.customerAddress.update({ where: { id: existing.id }, data: { ...fields, archivedAt: null, version: { increment: 1 } } });
+        else await tx.customerAddress.create({ data: { id: newId(), tenantId, customerId: savedId, ...fields, createdAt: now } });
+      }
+    }
+    return ok({ id: savedId });
+  },
+});
+
+/**
+ * Archives a customer. Archived customers are not in lists, search or choices; their page and documents stay.
+ * MVP-B6 orders and MVP-B8 invoices refuse it with `customer_in_use` while they are open or unpaid.
+ */
+export const archiveCustomer = defineCommand({
+  name: "customer.archive",
+  permission: "customer.manage",
+  input: z.object({ id, version }),
+  async run(scope, { id: customerId, version: seen }) {
+    const current = await scope.tx.customer.findFirst({ where: { AND: [{ id: customerId }, customersInRange(scopeFilter(scope, "customer.manage"))] } });
+    if (!current) return refused(notFound("customer"));
+    if (seen != null && seen !== current.version) return versionOld(current, "customer");
+    const inUse = await customerInUse(scope, customerId);
+    if (inUse) return refusedWith(current, { code: "GUARD_FAILED", reason: "customer_in_use", message: "The customer has open orders or unpaid invoices." });
+    if (!current.archivedAt) await scope.tx.customer.update({ where: { id: customerId }, data: { archivedAt: scope.now, updatedAt: scope.now, version: { increment: 1 } } });
+    return ok({ id: customerId });
+  },
+});
+
+/** Checks that keep a customer from being archived. The orders of MVP-B6 and invoices of MVP-B8 add theirs. */
+const customerInUseChecks: ((scope: CommandScope, customerId: string) => Promise<boolean>)[] = [];
+
+/** Adds a check that keeps a customer in use, such as an open order. */
+export function addCustomerInUseCheck(check: (scope: CommandScope, customerId: string) => Promise<boolean>): void {
+  customerInUseChecks.push(check);
+}
+
+async function customerInUse(scope: CommandScope, customerId: string): Promise<boolean> {
+  for (const check of customerInUseChecks) if (await check(scope, customerId)) return true;
+  return false;
+}
+
+/**
+ * The customer with the phone or email of a lead, or a new one made from the lead, as qualifying links it.
+ * Archived and merged customers are not matched.
+ */
+export async function customerForLead(scope: CommandScope, lead: { contactName: string | null; contactPhone: string | null; contactEmail: string | null; ownerMembershipId: string | null }): Promise<string> {
+  const contacts = [
+    ...(lead.contactPhone ? [{ kind: "phone", value: lead.contactPhone, valueNormalized: lead.contactPhone }] : []),
+    ...(lead.contactEmail ? [{ kind: "email", value: lead.contactEmail, valueNormalized: lead.contactEmail }] : []),
+  ];
+  const known = await knownCustomer(scope, contacts, null);
+  if (known) return known.id;
+  const customerId = newId();
+  const { tx, tenantId, now } = scope;
+  await tx.customer.create({
+    data: { id: customerId, tenantId, kind: "person", displayName: lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? "", ownerMembershipId: lead.ownerMembershipId, createdAt: now, updatedAt: now },
+  });
+  await writeContacts(scope, customerId, contacts.map((contact) => ({ ...contact, name: null, isPrimary: true })));
+  return customerId;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Leads
+
+/**
+ * Sends an event to a lead. Every change of a lead status goes through here, orders too:
+ * - qualifying links the customer with the phone or email of the lead, or creates one;
+ * - a lead that leaves Lost loses its reason;
+ * - after a change the lead moves to the first stage with its new status, unless its stage has it already. A
+ *   disqualified lead keeps its stage but leaves the board.
+ * A refusal rolls the whole command back when `mustSucceed` is set.
+ */
+export async function sendLeadEvent(scope: CommandScope, leadId: string, event: string, data: TransitionData = {}): Promise<UserError[] | null> {
+  const result = await transition(scope, { workflow: LEAD, id: leadId }, event, data);
+  if (!result.ok) return result.errors;
+  if (result.repeated) return null;
+  const lead = await scope.tx.lead.findUniqueOrThrow({ where: { id: leadId }, include: { stage: true } });
+  // Only a lost lead has a reason; the database checks it.
+  if (result.from === "lost" && lead.lostReason !== null) await scope.tx.lead.update({ where: { id: leadId }, data: { lostReason: null } });
+  if (event === "qualified" && !lead.customerId) {
+    const customerId = await customerForLead(scope, lead);
+    await scope.tx.lead.update({ where: { id: leadId }, data: { customerId } });
+  }
+  if (result.to !== "disqualified" && lead.stage.leadStatus !== result.to) {
+    const stage = await scope.tx.pipelineStage.findFirst({ where: { pipelineId: lead.stage.pipelineId, leadStatus: result.to }, orderBy: { position: "asc" } });
+    if (stage) await scope.tx.lead.update({ where: { id: leadId }, data: { stageId: stage.id } });
+  }
+  return null;
+}
+
+/** The same as sendLeadEvent, for a step of another command: a refusal rolls the whole command back. */
+export async function mustSendLeadEvent(scope: CommandScope, leadId: string, event: string, data: TransitionData = {}): Promise<void> {
+  const errors = await sendLeadEvent(scope, leadId, event, data);
+  if (errors) throw new RefusedError(errors);
+}
+
+const leadInput = z.object({
+  sourceId: id,
+  customerId: id.nullish(),
+  contactName: z.string().nullish(),
+  contactPhone: z.string().nullish(),
+  contactEmail: z.string().nullish(),
+  need: z.string().nullish(),
+  estimatedValue: money.nullish(),
+  ownerId: id.nullish(),
+  custom: z.record(z.string(), z.unknown()).nullish(),
+});
+
+/** The lead of a change in the person's range, locked, with its version checked. */
+async function leadFor(scope: CommandScope, leadId: string, seen: number | null | undefined) {
+  await scope.tx.$executeRaw`select 1 from lead where id = ${leadId}::uuid for update`;
+  const lead = await scope.tx.lead.findFirst({ where: { AND: [{ id: leadId }, leadsInRange(scopeFilter(scope, "lead.manage"))] } });
+  if (!lead) return refused(notFound("lead"));
+  if (seen != null && seen !== lead.version) return versionOld(lead, "lead");
+  return lead;
+}
+
+const isRefusal = (value: unknown): value is CommandResult<never> => typeof value === "object" && value !== null && "ok" in value && (value as { ok: boolean }).ok === false;
+
+/**
+ * Creates or changes a lead. It needs a name, a phone or an email; phones are stored as E.164, emails in lower case.
+ * A new lead starts in the first stage of the default pipeline. Its status changes only through events.
+ */
+export const saveLead = defineCommand({
+  name: "lead.save",
+  permission: "lead.manage",
+  input: z.object({ id: id.nullish(), input: leadInput, version }),
+  async run(scope, { id: leadId, input, version: seen }) {
+    const { tx, tenantId, now } = scope;
+    const { country, currency } = await companyOf(scope);
+    const filter = scopeFilter(scope, "lead.manage");
+    const name = input.contactName?.trim() || null;
+    const need = input.need?.trim() || null;
+    const phone = input.contactPhone?.trim() ? normalPhone(input.contactPhone, country) : null;
+    const email = input.contactEmail?.trim() ? normalContactEmail(input.contactEmail) : null;
+    const errors: UserError[] = [];
+    if (!name && !input.contactPhone?.trim() && !input.contactEmail?.trim()) errors.push(invalid(["input", "contactName"], "Enter a name, a phone or an email.", "required"));
+    if (name && name.length > CRM_NAME_MAX) errors.push(invalid(["input", "contactName"], "The name is too long.", "too_long"));
+    if (input.contactPhone?.trim() && !phone) errors.push(invalid(["input", "contactPhone"], "This is not a phone number."));
+    if (input.contactEmail?.trim() && !email) errors.push(invalid(["input", "contactEmail"], "This is not an email address."));
+    if (need && need.length > CRM_TEXT_MAX) errors.push(invalid(["input", "need"], "The need is too long.", "too_long"));
+    if (input.estimatedValue && input.estimatedValue.amount < BigInt(0)) errors.push(invalid(["input", "estimatedValue"], "The value cannot be negative."));
+    if (input.estimatedValue && input.estimatedValue.currency !== currency) errors.push(invalid(["input", "estimatedValue"], "The value must be in the currency of the company.", "wrong_currency"));
+    if ((await tx.leadSource.count({ where: { id: input.sourceId } })) === 0) errors.push(invalid(["input", "sourceId"], "The source does not exist."));
+    if (input.customerId && (await tx.customer.count({ where: { AND: [{ id: input.customerId }, customersInRange(scopeFilter(scope, "lead.manage"))] } })) === 0) {
+      errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+    }
+    if (errors.length > 0) return refused(...errors);
+
+    const data = {
+      sourceId: input.sourceId,
+      contactName: name,
+      contactPhone: phone,
+      contactEmail: email,
+      need,
+      estimatedValue: input.estimatedValue?.amount ?? null,
+      ...(input.customerId !== undefined ? { customerId: input.customerId ?? null } : {}),
+      ...(input.custom ? { custom: input.custom as object } : {}),
+      updatedAt: now,
+    };
+    if (leadId) {
+      const lead = await leadFor(scope, leadId, seen);
+      if (isRefusal(lead)) return lead;
+      const owner = input.ownerId === undefined || filter.scope === "OWN" ? lead.ownerMembershipId : await ownerFor(scope, filter, input.ownerId);
+      if (isError(owner)) return refused(owner);
+      await tx.lead.update({ where: { id: leadId }, data: { ...data, ownerMembershipId: owner, version: { increment: 1 } } });
+      return ok({ id: leadId });
+    }
+    const owner = await ownerFor(scope, filter, input.ownerId);
+    if (isError(owner)) return refused(owner);
+    const first = await tx.pipelineStage.findFirst({ where: { pipeline: { isDefault: true } }, orderBy: { position: "asc" } });
+    if (!first) throw new Error("The company has no default pipeline.");
+    const createdId = newId();
+    await tx.lead.create({ data: { id: createdId, tenantId, ...data, stageId: first.id, status: LEAD.initial, currency, ownerMembershipId: owner, createdAt: now } });
+    await created(scope, { workflow: LEAD, id: createdId });
+    return ok({ id: createdId });
+  },
+});
+
+/** Events that a move sends. Lost and "not a request" need a reason, and Won comes from an order: they have their own operations. */
+const MOVE_EVENTS = new Set(["contact_made", "qualified", "reopened"]);
+
+/**
+ * Moves a lead to a stage: a stage of the same status changes only the stage; another status sends the one event that
+ * leads there. If no single event leads there, the move is refused.
+ */
+export const moveLead = defineCommand({
+  name: "lead.move",
+  permission: "lead.manage",
+  input: z.object({ id, stageId: id, version }),
+  async run(scope, { id: leadId, stageId, version: seen }) {
+    const lead = await leadFor(scope, leadId, seen);
+    if (isRefusal(lead)) return lead;
+    const stage = await scope.tx.pipelineStage.findUnique({ where: { id: stageId } });
+    if (!stage) return refusedWith(lead, invalid(["stageId"], "The stage does not exist."));
+    if (stage.leadStatus === lead.status) {
+      await scope.tx.lead.update({ where: { id: leadId }, data: { stageId, updatedAt: scope.now, version: { increment: 1 } } });
+      return ok({ id: leadId });
+    }
+    const events = [...new Set(LEAD.rows.filter((row) => row.from === lead.status && row.to === stage.leadStatus && MOVE_EVENTS.has(row.event)).map((row) => row.event))];
+    if (events.length !== 1) {
+      return refusedWith(lead, { code: "INVALID_TRANSITION", message: `No single event leads from ${lead.status} to ${stage.leadStatus}.` });
+    }
+    const errors = await sendLeadEvent(scope, leadId, events[0], { version: seen });
+    if (errors) return refusedWith(lead, ...errors);
+    await scope.tx.lead.update({ where: { id: leadId }, data: { stageId } });
+    return ok({ id: leadId });
+  },
+});
+
+/** A command that sends one lead event, with a reason when the event needs one. */
+function leadEventCommand(name: string, event: string, extra: z.ZodRawShape = {}, prepare?: (scope: CommandScope, lead: { id: string }, input: Record<string, unknown>) => Promise<UserError | null>) {
+  return defineCommand({
+    name,
+    permission: "lead.manage",
+    input: z.object({ id, version, ...extra }),
+    async run(scope, input: Record<string, unknown> & { id: string; version?: number | null }) {
+      const lead = await leadFor(scope, input.id, input.version);
+      if (isRefusal(lead)) return lead;
+      const problem = prepare ? await prepare(scope, lead, input) : null;
+      if (problem) return refusedWith(lead, problem);
+      const reason = typeof input.reason === "string" ? input.reason.trim() : null;
+      const errors = await sendLeadEvent(scope, input.id, event, { version: input.version, reason });
+      return errors ? refusedWith(lead, ...errors) : ok({ id: input.id });
+    },
+  });
+}
+
+export const contactLead = leadEventCommand("lead.contact", "contact_made");
+export const qualifyLead = leadEventCommand("lead.qualify", "qualified");
+
+/** Lost needs a reason, which the lead keeps. */
+export const loseLead = leadEventCommand("lead.lose", "lead_lost", { reason: z.string() }, async (scope, lead, input) => {
+  const reason = String(input.reason).trim();
+  if (!reason) return invalid(["reason"], "Enter the reason.", "required");
+  if (reason.length > CRM_TEXT_MAX) return invalid(["reason"], "The reason is too long.", "too_long");
+  await scope.tx.lead.update({ where: { id: lead.id }, data: { lostReason: reason } });
+  return null;
+});
+
+/** "Not a request": spam, a duplicate of another lead, which is linked, or a request the company does not serve. */
+export const disqualifyLead = leadEventCommand("lead.disqualify", "disqualified", { reason: z.string(), duplicateOfId: id.nullish() }, async (scope, lead, input) => {
+  const reason = String(input.reason);
+  if (!(DISQUALIFY_REASONS as readonly string[]).includes(reason)) return invalid(["reason"], "Choose spam, duplicate or not served.");
+  const duplicateOfId = (input.duplicateOfId as string | null | undefined) ?? null;
+  if (reason !== "duplicate") return null;
+  if (!duplicateOfId || duplicateOfId === lead.id) return invalid(["duplicateOfId"], "Choose the other lead.", "required");
+  if ((await scope.tx.lead.count({ where: { id: duplicateOfId } })) === 0) return invalid(["duplicateOfId"], "The other lead does not exist.");
+  await scope.tx.lead.update({ where: { id: lead.id }, data: { duplicateOfId } });
+  return null;
+});
+
+/** A lost lead opened again is contacted, and its reason is cleared. */
+export const reopenLead = leadEventCommand("lead.reopen", "reopened");
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Notes
+
+/** Adds a note to a lead or customer in the person's range. Notes cannot be changed or deleted. */
+export const addNote = defineCommand({
+  name: "note.add",
+  permission: "note.manage",
+  input: z.object({ subject: z.object({ type: z.string(), id }), body: z.string() }),
+  async run(scope, { subject, body }) {
+    const text = body.trim();
+    if (!text) return refused(invalid(["body"], "Write the note.", "required"));
+    if (text.length > CRM_TEXT_MAX) return refused(invalid(["body"], "The note is too long.", "too_long"));
+    const author = memberOf(scope);
+    if (!author) return refused({ code: "FORBIDDEN", message: "Only a member can write a note." });
+    const label = isNoteSubject(subject.type) ? await subjectLabel(scope.tx, scope, subject.type, subject.id, "note.manage") : null;
+    if (label === null) return refused({ code: "NOT_FOUND", message: "No record has this id.", field: ["subject", "id"] });
+    const noteId = newId();
+    await scope.tx.note.create({
+      data: { id: noteId, tenantId: scope.tenantId, subjectType: subject.type.toLowerCase(), subjectId: subject.id, authorMembershipId: author, body: text, createdAt: scope.now, updatedAt: scope.now },
+    });
+    return ok({ id: noteId });
+  },
+});

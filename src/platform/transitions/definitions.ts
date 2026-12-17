@@ -98,22 +98,43 @@ export const MEMBERSHIP: Workflow = {
   ],
 };
 
+/** Qualifying needs a need and a phone or email. MVP-B6. */
+export const needAndContact: Guard = async ({ record }) => {
+  if (typeof record.need !== "string" || !record.need.trim()) return { code: "GUARD_FAILED", reason: "need_missing", message: "The lead has no need." };
+  if (!record.contact_phone && !record.contact_email) return { code: "GUARD_FAILED", reason: "contact_missing", message: "The lead has no phone and no email." };
+  return null;
+};
+
+/** A lost lead has a reason. */
+const reasonGiven: Guard = async ({ data }) =>
+  data.reason?.trim() ? null : { code: "GUARD_FAILED", reason: "reason_missing", message: "A reason is needed." };
+
+/** The reasons of "not a request". The command checks the other lead of a duplicate. */
+export const DISQUALIFY_REASON_VALUES: readonly string[] = ["spam", "duplicate", "not_served"];
+const notARequest: Guard = async ({ data }) =>
+  data.reason && DISQUALIFY_REASON_VALUES.includes(data.reason) ? null : { code: "GUARD_FAILED", reason: "reason_missing", message: "Spam, duplicate or not served is needed." };
+
+const lost = (from: string): TransitionRow => ({ ...row(from, "lead_lost", "lost"), guard: reasonGiven });
+const disqualified = (from: string): TransitionRow => ({ ...row(from, "disqualified", "disqualified"), guard: notARequest });
+const qualifiedFrom = (from: string): TransitionRow => ({ ...row(from, "qualified", "qualified"), guard: needAndContact });
+
+// The customer of a qualified lead and its stage after a change follow in src/modules/crm, which sends every lead event.
 export const LEAD: Workflow = {
   machine: "lead",
   initial: "new",
   rows: [
     row("new", "contact_made", "contacted"),
-    row("new", "qualified", "qualified"),
+    qualifiedFrom("new"),
     row("new", "order_created", "won"),
-    row("new", "lead_lost", "lost"),
-    row("new", "disqualified", "disqualified"),
-    row("contacted", "qualified", "qualified"),
+    lost("new"),
+    disqualified("new"),
+    qualifiedFrom("contacted"),
     row("contacted", "order_created", "won"),
-    row("contacted", "lead_lost", "lost"),
-    row("contacted", "disqualified", "disqualified"),
+    lost("contacted"),
+    disqualified("contacted"),
     row("qualified", "order_created", "won"),
-    row("qualified", "lead_lost", "lost"),
-    row("qualified", "disqualified", "disqualified"),
+    lost("qualified"),
+    disqualified("qualified"),
     row("lost", "reopened", "contacted"),
   ],
 };

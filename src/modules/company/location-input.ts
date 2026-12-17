@@ -16,7 +16,7 @@ export const timeZone = z.string().refine((value) => {
   }
 });
 
-const address = z
+export const addressSchema = z
   .object({
     line1: z.string().trim().min(1).max(LOCATION_NAME_MAX),
     line2: z.string().trim().max(LOCATION_NAME_MAX).nullish(),
@@ -30,7 +30,7 @@ const address = z
 export const locationInput = z
   .object({
     name: z.string().trim().min(1).max(LOCATION_NAME_MAX),
-    address,
+    address: addressSchema,
     timeZone,
     businessHours: businessHoursSchema,
   })
