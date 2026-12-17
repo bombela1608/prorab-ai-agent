@@ -5,6 +5,7 @@ import { eventBus } from "@/platform/events";
 import type { PostgresEventBus } from "@/platform/events/postgres";
 import { log } from "@/platform/log";
 import { fireDueTimers } from "@/platform/transitions/timers";
+import { deleteUnkeptFiles } from "@/modules/files";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
 import { registerScheduleHandlers } from "@/modules/schedule";
 import { registerTeamHandlers } from "@/modules/team";
@@ -18,7 +19,7 @@ export const STOP_GRACE_MS = 30_000;
 /** How often the age of the oldest waiting event is written to the log. MVP-I5 makes an alarm from it. */
 export const QUEUE_REPORT_MS = 60_000;
 
-/** How often expired rows, handled events and finished timers are deleted. */
+/** How often expired rows, handled events, finished timers and unkept files are deleted. */
 export const CLEANING_MS = 60 * 60_000;
 
 let lastReport = 0;
@@ -37,7 +38,7 @@ async function round(): Promise<boolean> {
   }
   if (now.getTime() - lastCleaning >= CLEANING_MS) {
     lastCleaning = now.getTime();
-    log.info("Cleaning done", { ...(await clean(now)) });
+    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now) });
   }
   return delivered + fired + mailed > 0;
 }
