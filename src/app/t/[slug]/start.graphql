@@ -1,0 +1,26 @@
+# The start page: the steps of the setup for owner and admin, then today's visits.
+query Start {
+  tenant { timeZone }
+  onboarding { key done }
+  settings { key value }
+}
+
+query Today($period: DateTimeRange!) {
+  appointments(period: $period, first: 50) {
+    nodes {
+      id
+      startsAt
+      endsAt
+      status
+      order { id customer { displayName } lines { description catalogItem { name } } }
+      assignees { id fullName }
+    }
+  }
+}
+
+mutation OnboardingClose {
+  tenantSettingSet(key: "onboarding.closed", value: true) {
+    tenantSetting { key value }
+    errors { code reason message field details }
+  }
+}

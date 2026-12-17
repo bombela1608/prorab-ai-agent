@@ -1,0 +1,60 @@
+import { AlertCircle, Check } from "lucide-react";
+import Link from "next/link";
+import { cn } from "./cn";
+import { t } from "./messages";
+
+export type StepState = "done" | "current" | "next" | "failed";
+
+export interface Step {
+  key: string;
+  label: string;
+  state: StepState;
+  /** The page of the step. A step without a page is plain text. */
+  href?: string;
+}
+
+export interface StepsProps {
+  /** The name of the list for screen readers, such as "Get started". */
+  label: string;
+  steps: Step[];
+}
+
+const MARK: Record<StepState, string> = {
+  done: "border-success bg-success text-on-brand",
+  current: "border-brand text-brand",
+  next: "border-border-input text-text-muted",
+  failed: "border-danger text-danger",
+};
+
+/** Progress of a longer flow: done, current, next and failed steps, each with its page. See docs/ui/components.md#steps. */
+export function Steps({ label, steps }: StepsProps) {
+  return (
+    <ol aria-label={label} className="flex flex-col gap-1">
+      {steps.map((step, index) => {
+        const mark = (
+          <span aria-hidden className={cn("flex size-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-semibold", MARK[step.state])}>
+            {step.state === "done" ? <Check size={16} /> : step.state === "failed" ? <AlertCircle size={16} /> : index + 1}
+          </span>
+        );
+        const text = (
+          <>
+            {mark}
+            <span className={cn("text-base", step.state === "current" ? "font-semibold text-text" : "text-text")}>{step.label}</span>
+            <span className="sr-only">, {t(`fields.steps.${step.state}`)}</span>
+          </>
+        );
+        return (
+          <li key={step.key} aria-current={step.state === "current" ? "step" : undefined}>
+            {step.href ? (
+              <Link href={step.href} className="flex min-h-control items-center gap-3 rounded-control px-2 py-1 hover:bg-surface-muted">
+                {text}
+              </Link>
+            ) : (
+              <div className="flex min-h-control items-center gap-3 px-2 py-1">{text}</div>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

@@ -1,0 +1,11 @@
+query TaxRates {
+  taxRates { id rate validFrom version }
+  tenant { country currency timeZone }
+}
+
+mutation TaxRateSave($jurisdiction: String!, $taxCategory: String!, $rate: Decimal!, $validFrom: Date!) {
+  taxRateSave(jurisdiction: $jurisdiction, taxCategory: $taxCategory, rate: $rate, validFrom: $validFrom) {
+    taxRate { id rate validFrom version }
+    errors { code reason message field details }
+  }
+}

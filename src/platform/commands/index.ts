@@ -168,9 +168,12 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
-function toUserError(issue: z.core.$ZodIssue): UserError {
+/** A Zod issue as a VALIDATION error of the API. A custom check may name its reason in `params.reason`. */
+export function toUserError(issue: z.core.$ZodIssue): UserError {
   const missing = issue.code === "invalid_type" && issue.input === undefined;
-  const reason = missing ? "required" : issue.code === "too_big" ? "too_long" : "invalid";
+  // A custom check names its own reason, such as `overlap` of opening hours.
+  const own = issue.code === "custom" && typeof issue.params?.reason === "string" ? issue.params.reason : null;
+  const reason = own ?? (missing ? "required" : issue.code === "too_big" ? "too_long" : "invalid");
   return {
     code: "VALIDATION",
     reason,

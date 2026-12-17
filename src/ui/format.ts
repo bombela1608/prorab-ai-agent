@@ -1,0 +1,40 @@
+import { MINUTES_PER_HOUR } from "@/modules/catalog/rules";
+import { t } from "./messages";
+
+// Money and durations as people read and type them. Money is an integer in cents; the product has only currencies
+// with two decimals. See "Database" in docs/milestones/README.md#decisions-for-all-stories.
+
+const CENTS_DIGITS = 2;
+const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+/** Cents of an amount that a person typed, such as "1,234.5" → "123450". Null if it is not an amount. */
+export function parseMoney(text: string): string | null {
+  const value = text.trim().replaceAll(",", "");
+  if (!AMOUNT.test(value)) return null;
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole + fraction.padEnd(CENTS_DIGITS, "0")).toString();
+}
+
+/** Cents as the text of an amount field, such as "14000" → "140.00". */
+export function moneyText(cents: string | bigint): string {
+  const digits = BigInt(cents).toString().padStart(CENTS_DIGITS + 1, "0");
+  return `${digits.slice(0, -CENTS_DIGITS)}.${digits.slice(-CENTS_DIGITS)}`;
+}
+
+/** Cents with the currency, such as "$140.00". */
+export function formatMoney(cents: string | bigint, currency: string, locale = "en-US"): string {
+  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(Number(moneyText(cents)));
+}
+
+/** The symbol of a currency, such as "$" for USD, for the start of an amount field. */
+export function currencySymbol(currency: string, locale = "en-US"): string {
+  return new Intl.NumberFormat(locale, { style: "currency", currency }).formatToParts(0).find((part) => part.type === "currency")?.value ?? currency;
+}
+
+/** Minutes as hours and minutes, such as 90 → "1 h 30 min". */
+export function formatDuration(minutes: number): string {
+  const hours = Math.floor(minutes / MINUTES_PER_HOUR);
+  const rest = minutes % MINUTES_PER_HOUR;
+  if (hours === 0) return t("common.minutes", { minutes: rest });
+  return rest === 0 ? t("common.hours", { hours }) : t("common.hoursMinutes", { hours, minutes: rest });
+}

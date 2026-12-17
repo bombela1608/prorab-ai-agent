@@ -14,7 +14,7 @@ test("without a session, sign-in opens and leads back to the same page", async (
 test("sign-in never leads to another site", async ({ page }) => {
   await page.goto("/mock/sign-in?next=//evil.example/steal");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/t\/alpha\/team\/employees$/);
+  await expect(page).toHaveURL(/\/t\/alpha$/);
 
   await page.context().clearCookies();
   await page.goto("/account/sign-in?next=//evil.example/steal");
@@ -26,21 +26,23 @@ test("the menu shows only pages that exist and that the role may open", async ({
   await signIn(page, "Owner");
   const menu = page.getByRole("navigation", { name: "Main menu" });
   await expect(menu.getByRole("link", { name: "Employees" })).toHaveAttribute("aria-current", "page");
-  await expect(menu.getByRole("link")).toHaveCount(1);
+  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Services", "Employees", "Locations", "Tax"]);
   await expect(menu.getByText("Team")).toBeVisible();
-  await expect(menu.getByText("Settings")).toHaveCount(0);
+  await expect(menu.getByText("Settings")).toBeVisible();
 
   await page.context().clearCookies();
   await signIn(page, "Finance", "/t/alpha");
-  // Finance may not read employees, and its own first page, Invoices, is not built yet.
-  await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
+  // Finance may not read employees or change settings, and its own first page, Invoices, is not built yet.
+  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Services"]);
   await page.goto("/t/alpha/team/employees");
   await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
 });
 
-test("the first page after sign-in is the first page of the menu until the start page exists", async ({ page }) => {
+test("a role whose own first page is not built yet starts on the start page", async ({ page }) => {
+  // HR starts on the calendar, which comes with MVP-F7.
   await signIn(page, "HR", "/t/alpha");
-  await expect(page).toHaveURL(/\/t\/alpha\/team\/employees$/);
+  await expect(page).toHaveURL(/\/t\/alpha$/);
+  await expect(page.getByRole("heading", { name: /^Today, / })).toBeVisible();
 });
 
 test("another company's address shows not found", async ({ page }) => {
@@ -53,8 +55,9 @@ test("the top bar switches between companies and has the person's menu", async (
   await signIn(page, "Owner");
   await page.getByRole("button", { name: /Switch company/ }).click();
   await page.getByRole("menuitem", { name: "Beta Cleaning Co" }).click();
-  await expect(page).toHaveURL(/\/t\/beta\/team\/employees$/);
-  await expect(page.getByText("No employees yet")).toBeVisible();
+  await expect(page).toHaveURL(/\/t\/beta$/);
+  // Beta has not been set up yet, so its owner sees the steps.
+  await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible();
   // Switching loads the other company's page anew; its menus react once React has started.
   await page.waitForLoadState("networkidle");
 

@@ -1,0 +1,34 @@
+fragment ServiceFields on CatalogItem {
+  id
+  name
+  unit
+  durationMinutes
+  version
+  archivedAt
+  basePrice { amount currency }
+}
+
+query Services($search: String, $after: String) {
+  catalogItems(search: $search, kind: SERVICE, first: 50, after: $after) {
+    nodes { ...ServiceFields }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+query Service($id: ID!) {
+  catalogItem(id: $id) { ...ServiceFields }
+}
+
+mutation ServiceSave($id: ID, $input: CatalogItemInput!, $version: Int) {
+  catalogItemSave(id: $id, input: $input, version: $version) {
+    catalogItem { ...ServiceFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation ServiceArchive($id: ID!, $version: Int) {
+  catalogItemArchive(id: $id, version: $version) {
+    catalogItem { ...ServiceFields }
+    errors { code reason message field details }
+  }
+}

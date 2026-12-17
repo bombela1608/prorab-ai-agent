@@ -1,5 +1,6 @@
 "use client";
 
+import { countryOptions, timeZoneOptions } from "@/ui/places";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { useClient } from "urql";
@@ -45,17 +46,6 @@ function browserDefaults(): Pick<Values, "country" | "timeZone"> {
     })
     .find((code) => code && COUNTRIES.includes(code));
   return { country: region ?? SUGGESTED_COUNTRY, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? "" };
-}
-
-function countryOptions() {
-  const names = new Intl.DisplayNames(["en"], { type: "region" });
-  return COUNTRIES.map((code) => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label));
-}
-
-/** The time zones of the browser's list, and the browser's own zone. The list leaves out UTC, which many computers use. */
-function timeZoneOptions(own: string) {
-  const zones = Intl.supportedValuesOf("timeZone");
-  return (own && !zones.includes(own) ? [own, ...zones] : zones).map((zone) => ({ value: zone, label: zone.replaceAll("_", " ") }));
 }
 
 /** Name, address, industry, country, time zone and currency. Creating it opens the company. */

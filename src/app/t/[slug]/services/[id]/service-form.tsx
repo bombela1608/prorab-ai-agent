@@ -1,0 +1,147 @@
+"use client";
+
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useMemo } from "react";
+import { z } from "zod";
+import { ServiceArchiveDocument, ServiceSaveDocument, type ServiceFieldsFragment } from "@/generated/graphql/staff";
+import { MINUTES_PER_HOUR, SERVICE_TEXT_MAX } from "@/modules/catalog/rules";
+import { ActionButton } from "@/ui/action-button";
+import { Callout } from "@/ui/callout";
+import { useRunChange } from "@/ui/data/client";
+import { MoneyField, TextField } from "@/ui/fields";
+import { Form, type Attempt } from "@/ui/form";
+import { moneyText, parseMoney } from "@/ui/format";
+import { t } from "@/ui/messages";
+import { PageHeader } from "@/ui/page-header";
+import { useToast } from "@/ui/toast";
+import { BackToStart } from "../../back-to-start";
+import { FROM_PARAM } from "../../start-paths";
+
+const WHOLE = /^\d+$/;
+/** The duration a new service suggests: one hour. */
+const NEW_HOURS = "1";
+
+const text = z.string().trim().min(1, t("errors.required")).max(SERVICE_TEXT_MAX, t("errors.too_long"));
+
+const schema = z
+  .object({
+    name: text,
+    hours: z.string().trim().regex(WHOLE, t("services.wholeNumber")),
+    minutes: z
+      .string()
+      .trim()
+      .regex(WHOLE, t("services.wholeNumber"))
+      .refine((value) => Number(value) < MINUTES_PER_HOUR, t("services.minutesRange")),
+    unit: text,
+    price: z.string().refine((value) => parseMoney(value) !== null, t("fields.money.invalid")),
+  })
+  .superRefine((values, issues) => {
+    if (WHOLE.test(values.hours) && WHOLE.test(values.minutes) && Number(values.hours) * MINUTES_PER_HOUR + Number(values.minutes) === 0) {
+      issues.addIssue({ code: "custom", path: ["hours"], message: t("services.durationNeeded") });
+    }
+  });
+
+type Values = z.infer<typeof schema>;
+
+function toValues(service: ServiceFieldsFragment | null): Values {
+  const minutes = service?.durationMinutes ?? null;
+  return {
+    name: service?.name ?? "",
+    hours: minutes === null ? NEW_HOURS : String(Math.floor(minutes / MINUTES_PER_HOUR)),
+    minutes: minutes === null ? "0" : String(minutes % MINUTES_PER_HOUR),
+    unit: service?.unit ?? t("services.defaultUnit"),
+    price: service?.basePrice ? moneyText(service.basePrice.amount) : "",
+  };
+}
+
+/** Adds or edits a service: name, duration in hours and minutes, unit and price. */
+export function ServiceForm({ service, currency }: { service: ServiceFieldsFragment | null; currency: string }) {
+  const run = useRunChange();
+  const router = useRouter();
+  const toast = useToast();
+  const params = useSearchParams();
+  const { slug } = useParams<{ slug: string }>();
+  const from = params.get(FROM_PARAM);
+  const listHref = `/t/${encodeURIComponent(slug)}/services${from ? `?${FROM_PARAM}=${from}` : ""}`;
+  const defaults = useMemo(() => toValues(service), [service]);
+
+  const submit = useCallback(
+    (values: Values, attempt: Attempt) =>
+      run(
+        ServiceSaveDocument,
+        {
+          id: service?.id ?? null,
+          version: service ? attempt.version : null,
+          input: {
+            kind: "SERVICE",
+            name: values.name,
+            unit: values.unit,
+            durationMinutes: Number(values.hours) * MINUTES_PER_HOUR + Number(values.minutes),
+            price: { amount: parseMoney(values.price)!, currency },
+          },
+        },
+        "catalogItemSave",
+        attempt.key,
+      ),
+    [run, service, currency],
+  );
+
+  const back = () => {
+    router.push(listHref);
+    router.refresh();
+  };
+
+  return (
+    <>
+      <BackToStart />
+      <PageHeader title={service ? service.name : t("services.newTitle")} />
+      <section className="max-w-xl rounded-card border border-border bg-surface p-4 sm:p-6">
+        {service?.archivedAt && (
+          <Callout tone="warning" className="mb-4">
+            {t("services.isArchived")}
+          </Callout>
+        )}
+        <Form
+          id={`service-${service?.id ?? "new"}`}
+          schema={schema}
+          defaultValues={defaults}
+          version={service?.version}
+          submit={submit}
+          toValues={(current) => toValues(current as ServiceFieldsFragment)}
+          onSaved={(saved) => {
+            toast({ tone: "success", message: t(service ? "services.saved" : "services.added", { name: (saved as ServiceFieldsFragment).name }) });
+            back();
+          }}
+          onReload={() => router.refresh()}
+          listHref={listHref}
+          secondaryActions={
+            service && !service.archivedAt ? (
+              <ActionButton
+                tone="danger"
+                confirm={{ title: t("services.archiveTitle", { name: service.name }), consequence: t("services.archiveConsequence"), confirmLabel: t("services.archive"), destructive: true }}
+                run={(key) => run(ServiceArchiveDocument, { id: service.id, version: service.version }, "catalogItemArchive", key)}
+                successMessage={t("services.archived", { name: service.name })}
+                onDone={back}
+                onReload={() => router.refresh()}
+              >
+                {t("services.archive")}
+              </ActionButton>
+            ) : undefined
+          }
+        >
+          <TextField name="name" label={t("services.name")} required autoComplete="off" />
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-base font-medium text-text">{t("services.duration")}</legend>
+            <div className="grid max-w-xs grid-cols-2 gap-4">
+              <TextField name="hours" label={t("services.hours")} inputMode="numeric" autoComplete="off" required />
+              <TextField name="minutes" label={t("services.minutes")} inputMode="numeric" autoComplete="off" required />
+            </div>
+            <p className="text-sm text-text-muted">{t("services.durationHint")}</p>
+          </fieldset>
+          <TextField name="unit" label={t("services.unit")} hint={t("services.unitHint")} required autoComplete="off" />
+          <MoneyField name="price" label={t("services.price")} hint={t("services.priceHint")} currency={currency} required />
+        </Form>
+      </section>
+    </>
+  );
+}

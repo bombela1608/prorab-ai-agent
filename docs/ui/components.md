@@ -222,7 +222,7 @@ Search and choose a customer, item or employee; create a new one in place.
 
 ### MoneyField
 
-Amount with currency.
+Amount with currency. The value is the typed text; `parseMoney` in `src/ui/format.ts` turns it into cents.
 
 - Props: `currency`
 - States: error
@@ -243,9 +243,9 @@ Phone with country, saved as E.164.
 
 ### AddressField
 
-Address with suggestions and map point.
+Address with suggestions and map point. Until the Geocoder of the pilot, the address is entered by hand.
 
-- Props: —
+- Props: `name`, `label`
 - States: not found, entered by hand
 
 ### LineItemsEditor
@@ -271,9 +271,9 @@ Tree of conditions for segments and workflows.
 
 ### ScheduleField
 
-Business hours and special days.
+Business hours and special days. Check it with `scheduleSchema`; its rules are those of the server in `src/modules/company/business-hours.ts`.
 
-- Props: `value`
+- Props: `name`, `label`
 - States: overlap
 
 ### CodeField

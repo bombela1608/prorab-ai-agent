@@ -179,14 +179,14 @@ describe("locations", () => {
   });
 
   it.each([
-    ["an end before the start", { mon: [{ from: "17:00", to: "09:00" }] }, ["input", "businessHours", "weekly", "mon", "0", "to"]],
-    ["overlapping intervals", { tue: [{ from: "09:00", to: "13:00" }, { from: "12:00", to: "17:00" }] }, ["input", "businessHours", "weekly", "tue", "1", "from"]],
-    ["24:00 as a start", { wed: [{ from: "24:00", to: "24:00" }] }, ["input", "businessHours", "weekly", "wed", "0", "from"]],
-  ])("refuses opening hours with %s", async (_name, days, field) => {
+    ["an end before the start", { mon: [{ from: "17:00", to: "09:00" }] }, ["input", "businessHours", "weekly", "mon", "0", "to"], "after_midnight"],
+    ["overlapping intervals", { tue: [{ from: "09:00", to: "13:00" }, { from: "12:00", to: "17:00" }] }, ["input", "businessHours", "weekly", "tue", "1", "from"], "overlap"],
+    ["24:00 as a start", { wed: [{ from: "24:00", to: "24:00" }] }, ["input", "businessHours", "weekly", "wed", "0", "from"], "invalid"],
+  ])("refuses opening hours with %s", async (_name, days, field, reason) => {
     const company = await createCompany(owner);
     const hours = { ...HOURS, weekly: { ...HOURS.weekly, ...days } };
     const result = (await staffClient(company)(SAVE, { input: input("Hours", { businessHours: hours }) })).data?.locationSave;
-    expect(result.errors).toEqual([expect.objectContaining({ code: "VALIDATION", field })]);
+    expect(result.errors).toEqual([expect.objectContaining({ code: "VALIDATION", field, reason })]);
   });
 
   it("accepts 24:00 as the end of a day", async () => {

@@ -33,10 +33,12 @@ import {
   type MockLogin,
   type WorkspaceInput,
 } from "./auth";
-import { alphaEmployees, MOCK_ACCOUNT, MOCK_NOW, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
+import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
+import { markSetupDone, setupResolvers, visitsAroundToday } from "./setup";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 
 // The mock API of MVP-I1: every operation of the staff schema answers without a database, from example records of
@@ -73,7 +75,19 @@ export function storeOf(tenantId: string): Store {
   const { stores } = holder.__prorabMock;
   if (!stores.has(tenantId)) {
     const alpha = tenantId === TENANTS[0].id;
-    stores.set(tenantId, new Store(catalog, alpha, { Employee: alpha ? alphaEmployees().map(employeeRecord) : [] }));
+    const tenant = mockTenants().find((candidate) => candidate.id === tenantId);
+    const today = dateInZone(new Date(), tenant?.timeZone ?? "UTC");
+    // Alpha has done the setup; every other company starts as a new one, as after sign-up.
+    const fixed = alpha
+      ? { Employee: alphaEmployees().map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates() }
+      : { Employee: [], CatalogItem: [], ...(tenant ? newCompanyRecords(tenant, today) : {}) };
+    const store = new Store(catalog, alpha, fixed as Record<string, MockRecord[]>);
+    if (alpha) {
+      markSetupDone(store);
+      const [location] = alphaLocations();
+      visitsAroundToday(store, location.id, String(location.timeZone), zonedToUtc, dateInZone(new Date(), String(location.timeZone)));
+    }
+    stores.set(tenantId, store);
   }
   return stores.get(tenantId)!;
 }
@@ -329,8 +343,11 @@ function genericMutation(field: GraphQLField<unknown, unknown>): Resolver {
   };
 }
 
+const setup = setupResolvers({ storeOf, tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!, connection });
+
 const staffResolvers: Record<string, Record<string, Resolver>> = {
   Query: {
+    ...setup.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -363,6 +380,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     },
   },
   Mutation: {
+    ...setup.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);

@@ -3,6 +3,7 @@ import { EmployeesDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
+import { BackToStart } from "../../back-to-start";
 import { AddEmployeeButton } from "./add-employee-button";
 import { EmployeesView } from "./employees-view";
 
@@ -24,6 +25,7 @@ export default async function EmployeesPage({
 
   return (
     <>
+      <BackToStart />
       <PageHeader title={t("employees.title")} actions={<AddEmployeeButton />} />
       <EmployeesView initial={first.employees} search={text} />
     </>

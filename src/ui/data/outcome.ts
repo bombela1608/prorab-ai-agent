@@ -51,9 +51,19 @@ export function outcomeOf<Value>(result: ResultLike, field: string): Outcome<Val
   return errors.length > 0 ? { kind: "refused", errors, current: record } : { kind: "ok", value: record as Value };
 }
 
-/** The last part of an API field path, such as `fullName` of `["input", "fullName"]`. */
+/**
+ * The form field of an API field path, without the argument `input`: `fullName` of `["input", "fullName"]`,
+ * `address.city` of `["input", "address", "city"]`.
+ */
 export function fieldName(field: readonly string[] | null | undefined): string | null {
-  return field && field.length > 0 ? field[field.length - 1] : null;
+  if (!field || field.length === 0) return null;
+  const path = field[0] === "input" ? field.slice(1) : field;
+  return path.length > 0 ? path.join(".") : null;
+}
+
+/** True if the form has this field, or a field that holds it, such as `businessHours` for `businessHours.weekly.mon.0.from`. */
+function knownField(name: string | null, known: ReadonlySet<string>): name is string {
+  return name !== null && (known.has(name) || known.has(name.split(".")[0]));
 }
 
 export type Failure =
@@ -99,7 +109,7 @@ export function describeFailure(outcome: Exclude<Outcome<unknown>, { kind: "ok" 
 
   const [first] = outcome.errors;
   const fields = outcome.errors
-    .filter((error) => error.code === "VALIDATION" && knownFields.has(fieldName(error.field) ?? ""))
+    .filter((error) => error.code === "VALIDATION" && knownField(fieldName(error.field), knownFields))
     .map((error) => ({ name: fieldName(error.field)!, text: reasonText(error.reason, error.message, detailValues(error.details)) }));
   if (fields.length > 0) return { kind: "fields", errors: fields };
 

@@ -21,7 +21,12 @@
     "discardConfirm": "Discard changes",
     "typeToConfirm": "Type {word} to confirm",
     "typeFirst": "Type {word} first.",
-    "undo": "Undo"
+    "undo": "Undo",
+    "minutes": "{minutes} min",
+    "hours": "{hours} h",
+    "hoursMinutes": "{hours} h {minutes} min",
+    "remove": "Remove",
+    "archived": "Archived"
   },
   "shell": {
     "skipToContent": "Skip to content",
@@ -146,7 +151,11 @@
     "too_many_attempts": "Too many attempts. Try again in {minutes} min.",
     "same_email": "This is already your email.",
     "passwords_differ": "The two passwords are not the same.",
-    "terms_needed": "Accept the terms to go on."
+    "terms_needed": "Accept the terms to go on.",
+    "after_midnight": "Work after midnight belongs to the next day. End this day at 24:00 and start the next one at 00:00.",
+    "ends_at_start": "The end must be later than the start.",
+    "overlap": "These hours overlap other hours of the same day.",
+    "date_taken": "This date already has special hours."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -176,6 +185,17 @@
       "ACTIVE": "Active",
       "REMOVED": "Removed",
       "SUSPENDED": "Suspended"
+    },
+    "appointment": {
+      "HELD": "Held",
+      "SCHEDULED": "Scheduled",
+      "CANCELLED": "Cancelled",
+      "EN_ROUTE": "On the way",
+      "ARRIVED": "Arrived",
+      "IN_PROGRESS": "In progress",
+      "NO_SHOW": "No show",
+      "COMPLETED": "Done",
+      "INCOMPLETE": "Not finished"
     }
   },
   "employees": {
@@ -198,10 +218,12 @@
     "positionHint": "Such as Plumber or Office manager.",
     "hiredOn": "Started on",
     "leftOn": "Left on",
-    "leftOnHint": "Fill in only when the person has left.",
+    "leftOnHint": "The last working day. After it, the person gets no new visits.",
     "saved": "{name} is saved.",
     "added": "{name} is added.",
-    "noPosition": "—"
+    "noPosition": "—",
+    "invite": "Invite",
+    "inviteLabel": "Invite {name} to sign in"
   },
   "account": {
     "signIn": {
@@ -337,5 +359,160 @@
       "signedOut": "The device is signed out.",
       "othersSignedOut": "All other devices are signed out."
     }
+  },
+  "fields": {
+    "schedule": {
+      "weekdays": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      },
+      "closed": "Closed",
+      "addHours": "Add hours",
+      "addMoreHours": "Add more hours",
+      "removeHours": "Remove these hours",
+      "from": "From",
+      "to": "To",
+      "hoursLabel": "{day}, hours {number}: {part}",
+      "copyToWeekdays": "Copy Monday to Tuesday–Friday",
+      "specialDays": "Special days",
+      "specialDaysHint": "Holidays and other days with other hours.",
+      "addSpecialDay": "Add a special day",
+      "specialDate": "Date",
+      "specialName": "Name",
+      "specialNameHint": "Such as Christmas.",
+      "removeSpecialDay": "Remove this special day",
+      "specialDayLabel": "Special day {number}",
+      "timeFormat": "Enter a time such as 09:00. Use 24:00 for the end of the day."
+    },
+    "address": {
+      "line1": "Street and number",
+      "line2": "Apartment, suite, floor",
+      "city": "City",
+      "region": "State or region",
+      "postalCode": "Postal code",
+      "country": "Country"
+    },
+    "money": {
+      "invalid": "Enter an amount, such as 140.00."
+    },
+    "steps": {
+      "done": "done",
+      "current": "current step",
+      "next": "not done yet",
+      "failed": "failed"
+    }
+  },
+  "start": {
+    "title": "Get started",
+    "steps": {
+      "location": "Address and opening hours",
+      "services": "Services and prices",
+      "tax": "Tax",
+      "team": "Team"
+    },
+    "later": "You can change everything later.",
+    "allDone": "Everything is set up. You can close this list.",
+    "close": "Close the list",
+    "todayTitle": "Today, {date}",
+    "newLead": "New lead",
+    "newOrder": "New order",
+    "columnTime": "Time",
+    "columnCustomer": "Customer",
+    "columnService": "Service",
+    "columnEmployee": "Employee",
+    "columnStatus": "Status",
+    "noVisits": "No visits today",
+    "noVisitsHint": "Booked visits show up here.",
+    "openCalendar": "Open calendar",
+    "nobody": "—",
+    "continue": {
+      "location": "Continue with the address",
+      "services": "Continue with services",
+      "tax": "Continue with tax",
+      "team": "Continue with the team"
+    },
+    "backToStart": "Back to Get started",
+    "closed": "The list is closed. Today’s visits show here now."
+  },
+  "locations": {
+    "title": "Locations",
+    "add": "Add location",
+    "newTitle": "New location",
+    "name": "Name",
+    "timeZone": "Time zone",
+    "address": "Address",
+    "hours": "Opening hours",
+    "hoursHint": "Visits can be booked only within these hours.",
+    "noAddress": "No address yet",
+    "archive": "Archive",
+    "archiveTitle": "Archive {name}?",
+    "archiveConsequence": "It leaves the list. Its visits stay as they are.",
+    "archived": "{name} is archived.",
+    "saved": "{name} is saved.",
+    "added": "{name} is added.",
+    "nothingSelected": "Choose a location to see its details.",
+    "firstTime": "Enter the address of your company and the hours you work. Customers see them.",
+    "zoneChanged": "Visits keep their time. In {zone}, the next ones will read:",
+    "zoneVisit": "{before} → {after}",
+    "zoneNoVisits": "No visits are planned here yet, so no times change.",
+    "backToList": "All locations"
+  },
+  "services": {
+    "title": "Services",
+    "add": "New service",
+    "newTitle": "New service",
+    "searchLabel": "Search services",
+    "searchPlaceholder": "Name",
+    "columnName": "Name",
+    "columnDuration": "Duration",
+    "columnUnit": "Unit",
+    "columnPrice": "Price",
+    "empty": "No services yet",
+    "emptyHint": "Add what you sell, with how long it takes and its price.",
+    "noResults": "No service matches",
+    "showArchived": "Show archived services",
+    "name": "Name",
+    "duration": "Duration",
+    "durationHint": "How long one visit takes.",
+    "hours": "Hours",
+    "minutes": "Minutes",
+    "unit": "Unit",
+    "unitHint": "Such as visit, hour or window.",
+    "defaultUnit": "visit",
+    "price": "Price",
+    "priceHint": "Enter 0 for a free service.",
+    "archive": "Archive",
+    "archiveTitle": "Archive {name}?",
+    "archiveConsequence": "It stays on existing orders but cannot be chosen for new ones.",
+    "archived": "{name} is archived.",
+    "saved": "{name} is saved.",
+    "added": "{name} is added.",
+    "backToList": "All services",
+    "durationNeeded": "Enter how long it takes.",
+    "minutesRange": "Enter 0 to 59 minutes.",
+    "wholeNumber": "Enter a whole number.",
+    "isArchived": "This service is archived. It stays on existing orders but cannot be chosen for new ones."
+  },
+  "tax": {
+    "title": "Tax",
+    "rate": "Tax rate in percent",
+    "rateHint": "Up to 4 decimals, such as 8.875.",
+    "validFrom": "Valid from",
+    "example": "Example: {net} + {tax} tax = {gross}",
+    "note": "Orders and invoices that exist keep their rate. Enter 0 if you charge no tax.",
+    "earlier": "Earlier rates",
+    "columnRate": "Rate",
+    "columnValidFrom": "Valid from",
+    "saved": "The tax rate is saved.",
+    "percent": "{rate} %",
+    "too_many_decimals": "Use up to 4 decimals.",
+    "too_high": "The rate must be below 100.",
+    "current": "Current rate: {rate} since {date}",
+    "noEarlier": "No earlier rates."
   }
 }

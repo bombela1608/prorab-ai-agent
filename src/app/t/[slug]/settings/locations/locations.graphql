@@ -1,0 +1,32 @@
+fragment LocationFields on Location {
+  id
+  name
+  version
+  timeZone
+  businessHours
+  address { line1 line2 city region postalCode country }
+}
+
+query Locations {
+  locations(first: 50) { nodes { ...LocationFields } }
+  tenant { country timeZone }
+}
+
+# The next visits of a location, for the preview of a new time zone.
+query NextVisits($period: DateTimeRange!, $locationId: ID!) {
+  appointments(period: $period, locationId: $locationId, first: 2) { nodes { id startsAt } }
+}
+
+mutation LocationSave($id: ID, $input: LocationInput!, $version: Int) {
+  locationSave(id: $id, input: $input, version: $version) {
+    location { ...LocationFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation LocationArchive($id: ID!, $version: Int) {
+  locationArchive(id: $id, version: $version) {
+    location { id archivedAt version }
+    errors { code reason message field details }
+  }
+}

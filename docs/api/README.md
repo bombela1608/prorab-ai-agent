@@ -87,6 +87,8 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `password_short` | The password has fewer than 12 characters |
 | `VALIDATION` | `terms_old` | The accepted version of the terms is not the current one |
 | `VALIDATION` | `same_email` | The new email is the current one |
+| `VALIDATION` | `after_midnight`, `ends_at_start`, `overlap` | An interval of opening hours goes past midnight, ends at its start, or overlaps another of the same day |
+| `VALIDATION` | `date_taken` | A date of opening hours has two special days |
 | `RATE_LIMITED` | `too_many_attempts` | Too many wrong sign-ins. The page shows the minutes to wait |
 | `VALIDATION` | `time_future`, `time_too_old` | `occurredAt` is outside the allowed time |
 | `CONFLICT` | `version_old` | The record was changed in the meantime. The payload has the current one |
