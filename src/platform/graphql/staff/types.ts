@@ -7,10 +7,10 @@ import { teamResolvers } from "@/modules/team";
 import { catalogResolvers } from "@/modules/catalog";
 import { crmResolvers } from "@/modules/crm";
 import { orderResolvers } from "@/modules/orders";
-import { scheduleResolvers } from "@/modules/schedule";
+import { scheduleResolvers, subscribeScheduleChanged } from "@/modules/schedule";
 import { readOnboarding } from "@/modules/company/onboarding";
 import { allowed } from "../session";
-import { get, notBuilt, notBuiltSubscription, typeName } from "../resolvers";
+import { get, notBuilt, typeName } from "../resolvers";
 import { history } from "@/platform/transitions/history";
 
 export const NodeRef = builder.interfaceRef<Record<string, unknown>>("Node");
@@ -422,7 +422,7 @@ builder.mutationType({ fields: (t) => ({
   }) });
 
 builder.subscriptionType({ fields: (t) => ({
-    scheduleChanged: t.field({ type: AppointmentRef, nullable: false, args: { locationId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, subscribe: notBuiltSubscription("scheduleChanged"), resolve: (value) => value as never }),
+    scheduleChanged: t.field({ type: AppointmentRef, nullable: false, args: { locationId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, subscribe: subscribeScheduleChanged as never, resolve: (value) => value as never }),
   }) });
 
 ActorRef.implement({ fields: (t) => ({
