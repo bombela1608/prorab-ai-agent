@@ -1,0 +1,65 @@
+fragment LeadCard on Lead {
+  id
+  version
+  status
+  allowedEvents
+  createdAt
+  contactName
+  contactPhone
+  contactEmail
+  need
+  stage { id }
+  source { id name }
+  estimatedValue { amount currency }
+}
+
+# The stages and sources of the board and the new lead form.
+query LeadBoard {
+  tenant { currency }
+  pipelines { id name stages { id name position leadStatus } }
+  leadSources { id name kind active }
+}
+
+# One column of the board, or the list.
+query LeadColumn($filter: LeadFilter!, $sort: ListSort!, $after: String) {
+  leads(filter: $filter, sort: $sort, first: 50, after: $after) {
+    nodes { ...LeadCard }
+    pageInfo { hasNextPage endCursor }
+    totalCount
+  }
+}
+
+mutation LeadSave($id: ID, $input: LeadInput!, $version: Int) {
+  leadSave(id: $id, input: $input, version: $version) {
+    lead { ...LeadCard }
+    errors { code reason message field details }
+  }
+}
+
+mutation LeadMove($id: ID!, $stageId: ID!, $version: Int) {
+  leadMove(id: $id, stageId: $stageId, version: $version) {
+    lead { ...LeadCard }
+    errors { code reason message field details }
+  }
+}
+
+mutation LeadLose($id: ID!, $reason: String!, $version: Int) {
+  leadLose(id: $id, reason: $reason, version: $version) {
+    lead { ...LeadCard }
+    errors { code reason message field details }
+  }
+}
+
+mutation LeadDisqualify($id: ID!, $reason: String!, $duplicateOfId: ID, $version: Int) {
+  leadDisqualify(id: $id, reason: $reason, duplicateOfId: $duplicateOfId, version: $version) {
+    lead { ...LeadCard }
+    errors { code reason message field details }
+  }
+}
+
+mutation LeadReopen($id: ID!, $version: Int) {
+  leadReopen(id: $id, version: $version) {
+    lead { ...LeadCard }
+    errors { code reason message field details }
+  }
+}

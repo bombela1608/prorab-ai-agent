@@ -190,7 +190,7 @@ Operations: `members`, `roles`, `memberInvite`, `memberReinvite`, `memberInvitat
 
 As an owner, I follow requests that are not agreed yet.
 
-**Status:** Not started · **Needs:** F1
+**Status:** Done 2026-12-17 · **Needs:** F1
 
 **Read first:** [lead workflow](../../state-machines.md#lead); wireframes [leads](../../wireframes/leads.svg), [lead](../../wireframes/lead.svg)
 

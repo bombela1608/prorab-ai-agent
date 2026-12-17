@@ -1,0 +1,36 @@
+# A lead with its notes and history. The lead has the fields of LeadCard, so the dialogs of the board work here too.
+query LeadPage($id: ID!, $subject: SubjectInput!) {
+  tenant { currency timeZone }
+  leadSources { id name kind active }
+  lead(id: $id) {
+    id
+    version
+    status
+    allowedEvents
+    createdAt
+    contactName
+    contactPhone
+    contactEmail
+    need
+    source { id name }
+    estimatedValue { amount currency }
+    lostReason
+    stage { id name leadStatus }
+    customer { id displayName }
+    order { id number }
+  }
+  notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
+  history(subject: $subject, first: 50) { nodes { id from event to reason occurredAt actor { name } } }
+}
+
+# The customer with this phone or email, if the lead is not linked to one.
+query KnownCustomer($search: String!) {
+  customers(filter: { search: $search }, first: 1) { nodes { id displayName } }
+}
+
+mutation NoteAdd($subject: SubjectInput!, $body: String!) {
+  noteAdd(subject: $subject, body: $body) {
+    note { id body createdAt author { name } }
+    errors { code reason message field details }
+  }
+}

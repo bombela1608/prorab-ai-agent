@@ -9,11 +9,18 @@ import { t } from "./messages";
 /** How long typing pauses before the search runs, in ms. */
 export const SEARCH_DELAY_MS = 300;
 
-export type FilterDefinition = { kind: "search"; name: string; label: string; placeholder?: string };
+export type FilterDefinition =
+  | { kind: "search"; name: string; label: string; placeholder?: string }
+  | { kind: "select"; name: string; label: string; allLabel: string; options: { value: string; label: string }[] };
 
 /** A search box kept in the URL under `name`. */
 export function searchFilter(name: string, label: string, placeholder?: string): FilterDefinition {
   return { kind: "search", name, label, placeholder };
+}
+
+/** A choice kept in the URL under `name`. The empty choice, `allLabel`, filters nothing. */
+export function selectFilter(name: string, label: string, allLabel: string, options: { value: string; label: string }[]): FilterDefinition {
+  return { kind: "select", name, label, allLabel, options };
 }
 
 /**
@@ -52,9 +59,11 @@ export function useUrlFilters(filters: FilterDefinition[]) {
       const values = { ...draft, [name]: value };
       setDraft(values);
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => apply(values), SEARCH_DELAY_MS);
+      // Typing waits for a pause; a choice applies at once.
+      const delay = filters.find((filter) => filter.name === name)?.kind === "select" ? 0 : SEARCH_DELAY_MS;
+      timer.current = window.setTimeout(() => apply(values), delay);
     },
-    [draft, apply],
+    [draft, apply, filters],
   );
 
   const clear = useCallback(() => {
@@ -75,7 +84,27 @@ export function FilterBar({ state }: { state: UrlFilters }) {
   const id = useId();
   return (
     <div role="search" className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end">
-      {state.filters.map((filter) => (
+      {state.filters.map((filter) =>
+        filter.kind === "select" ? (
+          <div key={filter.name} className="flex w-full max-w-xs flex-col gap-1">
+            <label htmlFor={`${id}-${filter.name}`} className="sr-only">
+              {filter.label}
+            </label>
+            <select
+              id={`${id}-${filter.name}`}
+              value={state.draft[filter.name] ?? ""}
+              onChange={(event) => state.set(filter.name, event.target.value)}
+              className="min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base text-text"
+            >
+              <option value="">{filter.allLabel}</option>
+              {filter.options.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
         <div key={filter.name} className="flex w-full max-w-md flex-col gap-1">
           <label htmlFor={`${id}-${filter.name}`} className="sr-only">
             {filter.label}
@@ -93,7 +122,8 @@ export function FilterBar({ state }: { state: UrlFilters }) {
             />
           </div>
         </div>
-      ))}
+        ),
+      )}
       {state.activeCount > 0 && (
         <div className="flex items-center gap-2">
           <span className="text-sm text-text-muted">{t("common.activeFilters", { count: state.activeCount })}</span>
