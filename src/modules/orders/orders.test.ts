@@ -209,9 +209,10 @@ describe("the workflow of an order", () => {
     const itemId = await service("Timer", 2000);
     const customerId = await customer("Timer customer");
     const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
-    await fireDueTimers(new Date(Date.now() + (UNCONFIRMED_ORDER_HOURS - 1) * HOUR_MS));
+    // Only the timers of this company, in rounds until none is due: a round takes at most 50.
+    while ((await fireDueTimers(new Date(Date.now() + (UNCONFIRMED_ORDER_HOURS - 1) * HOUR_MS), { tenantId: company.id })) > 0);
     expect((await run(ONE, { id: salesOrder.id })).data!.order.status).toBe("REQUESTED");
-    await fireDueTimers(new Date(Date.now() + (UNCONFIRMED_ORDER_HOURS + 1) * HOUR_MS));
+    while ((await fireDueTimers(new Date(Date.now() + (UNCONFIRMED_ORDER_HOURS + 1) * HOUR_MS), { tenantId: company.id })) > 0);
     expect((await run(ONE, { id: salesOrder.id })).data!.order).toMatchObject({ status: "CANCELLED", expiresAt: null });
   });
 });

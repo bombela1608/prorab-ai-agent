@@ -9,10 +9,11 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { SALES_ORDER } from "@/platform/transitions";
 import { searchDigits } from "@/modules/crm/rules";
+import { OPEN_STATUSES, visitsOfOrders } from "@/modules/schedule";
 
 // Reads of orders for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema. "Own" for a specialist: orders
-// they created; MVP-B7 adds orders of the visits assigned to their employee. A member limited to locations sees the
-// orders of these locations.
+// they created, and orders with a visit of their employee (MVP-B7). A member limited to locations sees the orders of
+// these locations.
 
 /** Largest page of a list. See docs/api/README.md#graphql-conventions. */
 const MAX_PAGE = 100;
@@ -42,7 +43,9 @@ type OrderRow = Prisma.SalesOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
 export function ordersInRange(filter: ScopeFilter): Prisma.SalesOrderWhereInput {
   return {
     AND: [
-      filter.scope === "OWN" ? { createdById: filter.membershipId ?? NO_ONE } : {},
+      filter.scope === "OWN"
+        ? { OR: [{ createdById: filter.membershipId ?? NO_ONE }, { appointments: { some: { assignments: { some: { employeeId: filter.employeeId ?? NO_ONE } } } } }] }
+        : {},
       filter.locationIds !== null ? { locationId: { in: [...filter.locationIds] } } : {},
     ],
   };
@@ -93,14 +96,29 @@ export async function ordersOf(tx: Transaction, context: RequestContext, rows: O
       total: money(row.total, row.currency),
       // What is still owed: payments come with MVP-B8.
       balance: money(row.total, row.currency),
-      // Visits, invoices and payments come with MVP-B7 and B8.
-      appointments: [],
+      // Visits are added below; invoices and payments come with MVP-B8.
+      appointments: [] as unknown[],
       invoices: [],
       payments: [],
     };
   });
   for (const order of shaped) if (order.lead) (order.lead as { order: unknown }).order = order;
+  // The visits of each order name the order itself, so they are not read twice.
+  const visits = await visitsOfOrders(tx, context, new Map(shaped.map((order) => [order.id, order])));
+  for (const order of shaped) order.appointments = visits.get(order.id) ?? [];
   return shaped;
+}
+
+const periodOf = (value: unknown) => {
+  const { from, to } = value as { from: Date | string; to: Date | string };
+  return { from: new Date(from), to: new Date(to) };
+};
+
+/** Orders by id in the range of order.read, in the shape of the schema. Visits show their order with it. */
+export async function ordersByIds(tx: Transaction, context: RequestContext, ids: readonly string[]): Promise<Map<string, unknown>> {
+  if (ids.length === 0) return new Map();
+  const rows = await tx.salesOrder.findMany({ where: { AND: [{ id: { in: [...ids] } }, ordersInRange(scopeFilter(context, "order.read"))] }, include: ORDER_INCLUDE });
+  return new Map((await ordersOf(tx, context, rows)).map((order) => [order.id, order]));
 }
 
 /** The search of orders: parts of the number, or of the name, phone or email of the customer. */
@@ -117,8 +135,8 @@ function orderSearch(search: string): Prisma.SalesOrderWhereInput {
 }
 
 /**
- * `orders`: newest first, in the range of order.read. Until MVP-B7 there are no visits: an order with a visit in a period
- * does not exist, and every confirmed or started order needs a visit. Until MVP-B8 no line is billed.
+ * `orders`: newest first, in the range of order.read. `period` finds orders with a visit in it; `needsVisit` finds
+ * confirmed and started orders without an open visit. Until MVP-B8 no line is billed.
  */
 export async function readOrders(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "order.read");
@@ -133,8 +151,8 @@ export async function readOrders(context: RequestContext, args: Record<string, u
       input.status?.length ? { status: { in: input.status.map((status) => status.toLowerCase()) } } : {},
       input.customerId ? { customerId: input.customerId } : {},
       input.locationId ? { locationId: input.locationId } : {},
-      input.period ? { id: { in: [] } } : {},
-      input.needsVisit ? { status: { in: ["confirmed", "in_progress"] } } : {},
+      input.period ? { appointments: { some: { startsAt: { lt: periodOf(input.period).to }, endsAt: { gt: periodOf(input.period).from } } } } : {},
+      input.needsVisit ? { status: { in: ["confirmed", "in_progress"] }, appointments: { none: { status: { in: OPEN_STATUSES } } } } : {},
       input.unbilled ? { status: "completed" } : {},
       search ? orderSearch(search) : {},
     ],

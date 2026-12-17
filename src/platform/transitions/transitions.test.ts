@@ -235,10 +235,10 @@ describe("timers", () => {
     const id = await provisioningCompany();
     const fireAt = new Date(Date.now() + 1000);
     await withTenant(id, (tx) => startTimer(scopeOf(tx, id), { workflow: TENANT, id }, "provisioned", fireAt));
-    await fireDueTimers(new Date(fireAt.getTime() - 1));
+    await fireDueTimers(new Date(fireAt.getTime() - 1), { tenantId: id });
     expect((await asSystem((tx) => tx.tenant.findUnique({ where: { id } })))?.status).toBe("provisioning");
-    await fireDueTimers(fireAt);
-    await fireDueTimers(new Date(fireAt.getTime() + 60_000));
+    await fireDueTimers(fireAt, { tenantId: id });
+    await fireDueTimers(new Date(fireAt.getTime() + 60_000), { tenantId: id });
     expect((await asSystem((tx) => tx.tenant.findUnique({ where: { id } })))?.status).toBe("active");
     const rows = await withTenant(id, (tx) => tx.stateTransition.findMany({ where: { entityId: id, event: "provisioned" } }));
     expect(rows).toHaveLength(1);
@@ -253,7 +253,7 @@ describe("timers", () => {
       await mustTransition(scopeOf(tx, id), { workflow: TENANT, id }, "provisioned");
     });
     const before = await withTenant(id, (tx) => tx.stateTransition.count({ where: { entityId: id } }));
-    await fireDueTimers(fireAt);
+    await fireDueTimers(fireAt, { tenantId: id });
     expect(await withTenant(id, (tx) => tx.stateTransition.count({ where: { entityId: id } }))).toBe(before);
     const timer = await withTenant(id, (tx) => tx.timer.findFirst({ where: { entityId: id } }));
     expect(timer?.doneAt).not.toBeNull();

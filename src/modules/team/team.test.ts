@@ -204,10 +204,10 @@ describe("an invitation", () => {
     const due = (timer: { id: string }) => owner.timer.update({ where: { id: timer.id }, data: { fireAt: new Date(Date.now() - 1000) } });
     // The timer of the first invitation does nothing: the invitation was sent again since.
     await due(timers[0]);
-    while ((await fireDueTimers(new Date())) > 0);
+    while ((await fireDueTimers(new Date(), { tenantId })) > 0);
     expect(await owner.membership.findUniqueOrThrow({ where: { id: membershipId } })).toMatchObject({ status: "invited" });
     await due(timers[2]);
-    while ((await fireDueTimers(new Date())) > 0);
+    while ((await fireDueTimers(new Date(), { tenantId })) > 0);
     expect(await owner.membership.findUniqueOrThrow({ where: { id: membershipId } })).toMatchObject({ status: "removed" });
     expect((await account(null, INVITATION, { token: third.token })).data?.invitation).toBeNull();
     expect(await owner.stateTransition.count({ where: { tenantId, entityId: membershipId, event: "invitation_expired" } })).toBe(1);

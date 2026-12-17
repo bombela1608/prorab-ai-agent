@@ -1,3 +1,4 @@
+import { openIntervalsOn } from "@/modules/company/business-hours";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 
 // Where things go in the calendar: minutes of the local day, lanes of overlapping visits, closed hours and days.
@@ -10,7 +11,7 @@ export const MINUTES_PER_DAY = 1440;
 /** The hours shown when the location has no opening hours on the shown days and no visits. */
 export const DEFAULT_HOURS = { from: 8 * MINUTES_PER_HOUR, to: 18 * MINUTES_PER_HOUR };
 const DAYS_PER_WEEK = 7;
-const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+type Weekday = "sun" | "mon" | "tue" | "wed" | "thu" | "fri" | "sat";
 
 export interface Interval {
   from: string;
@@ -19,14 +20,9 @@ export interface Interval {
 
 /** Opening hours of a location as MVP-B3 saves them: per weekday, and exceptions on dates. */
 export interface BusinessHours {
-  weekly: Partial<Record<(typeof WEEKDAYS)[number], Interval[]>>;
+  weekly: Partial<Record<Weekday, Interval[]>>;
   exceptions?: { date: string; name?: string | null; hours: Interval[] }[];
 }
-
-const minutesOf = (time: string) => {
-  const [hour, minute] = time.split(":").map(Number);
-  return hour * MINUTES_PER_HOUR + minute;
-};
 
 /** "HH:MM" of minutes since midnight. */
 export function timeOfMinutes(minutes: number): string {
@@ -106,9 +102,7 @@ export function snap(minutes: number): number {
 
 /** The opening hours of a date, in minutes: the exception of the date, else those of its weekday. */
 export function openHours(hours: BusinessHours, date: string): { from: number; to: number }[] {
-  const exception = hours.exceptions?.find((entry) => entry.date === date);
-  const weekday = WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()];
-  return (exception ? exception.hours : (hours.weekly[weekday] ?? [])).map((interval) => ({ from: minutesOf(interval.from), to: minutesOf(interval.to) }));
+  return openIntervalsOn(hours as Parameters<typeof openIntervalsOn>[0], date);
 }
 
 /** The closed parts of a date between `from` and `to` minutes: the gaps around and between the opening hours. */

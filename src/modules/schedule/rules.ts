@@ -5,3 +5,20 @@ export const TIME_OFF_KINDS = ["vacation", "sick", "unpaid", "other"] as const;
 export type TimeOffKind = (typeof TIME_OFF_KINDS)[number];
 
 export const isTimeOffKind = (value: unknown): value is TimeOffKind => TIME_OFF_KINDS.includes(value as TimeOffKind);
+
+/** A held time is kept this long while the order is made. See "Values" in docs/milestones/README.md. */
+export const HOLD_MINUTES = 10;
+/** Free times start on quarter hours, and visits move in these steps. */
+export const SLOT_STEP_MINUTES = 15;
+/** `slots` answers at most this many start times. */
+export const SLOT_LIMIT = 50;
+/** A start this long ago still counts as now; earlier is refused with `time_past`. */
+export const PAST_START_MINUTES = 15;
+/** A reported step may be this far ahead, and counts as now. */
+export const STEP_AHEAD_MINUTES = 5;
+/** A reported step may be this long after it happened. */
+export const STEP_LATE_HOURS = 24;
+/** The duration when the services name none, in minutes. */
+export const FALLBACK_DURATION_MINUTES = 60;
+/** Longest reason or note of a visit. See "Texts" in docs/milestones/README.md#values. */
+export const VISIT_TEXT_MAX = 2000;
