@@ -39,6 +39,7 @@ import { isNodeType } from "./generate";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers, visitsAroundToday } from "./setup";
+import { customerResolvers } from "./customers";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { teamResolvers } from "./team";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
@@ -366,11 +367,23 @@ const leads = leadResolvers({
   ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
 });
 
+const customers = customerResolvers({
+  storeOf,
+  connection,
+  actorOf: (context) => {
+    const session = context.session as MockSession;
+    return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
+  },
+  ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
+  countryOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)?.country ?? "US",
+});
+
 const staffResolvers: Record<string, Record<string, Resolver>> = {
   Query: {
     ...setup.Query,
     ...team.Query,
     ...leads.Query,
+    ...customers.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -406,6 +419,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...setup.Mutation,
     ...team.Mutation,
     ...leads.Mutation,
+    ...customers.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);

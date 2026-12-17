@@ -58,18 +58,26 @@ async function sendAll(): Promise<void> {
   while ((await sendAccountMessages(new Date(), sender)) > 0);
 }
 
+/** How often and how long to look for an email: another test file may be sending it right now. */
+const MAIL_TRIES = 25;
+const MAIL_WAIT_MS = 200;
+
 /** Sends the waiting emails, then returns the newest link of the kind to the address from Mailpit. */
 async function linkFor(email: string, page: "verify" | "reset"): Promise<string> {
-  await sendAll();
-  const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
-  const { messages } = (await search.json()) as { messages: { ID: string }[] };
-  for (const { ID } of messages) {
-    const { Text } = (await (await fetch(`${mail.api}/api/v1/message/${ID}`)).json()) as { Text: string };
-    const match = new RegExp(`${APP}/account/${page}/([A-Za-z0-9_-]+)`).exec(Text);
-    if (match) {
-      secrets.add(match[1]);
-      return match[1];
+  for (let attempt = 1; attempt <= MAIL_TRIES; attempt += 1) {
+    // Every test file sends the waiting emails of the shared database. One that claimed ours may still be sending it.
+    await sendAll();
+    const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+    const { messages } = (await search.json()) as { messages: { ID: string }[] };
+    for (const { ID } of messages) {
+      const { Text } = (await (await fetch(`${mail.api}/api/v1/message/${ID}`)).json()) as { Text: string };
+      const match = new RegExp(`${APP}/account/${page}/([A-Za-z0-9_-]+)`).exec(Text);
+      if (match) {
+        secrets.add(match[1]);
+        return match[1];
+      }
     }
+    await new Promise((resolve) => setTimeout(resolve, MAIL_WAIT_MS));
   }
   throw new Error(`No ${page} link was sent to ${email}.`);
 }

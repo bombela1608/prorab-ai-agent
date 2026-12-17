@@ -1,0 +1,235 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useClient } from "urql";
+import { CustomerArchiveDocument, CustomerTimelineDocument, type CustomerInvoicesQuery, type CustomerOrdersQuery, type CustomerPageQuery } from "@/generated/graphql/staff";
+import { ActivityFeed, type ActivityItem } from "@/ui/activity-feed";
+import { ConfirmDialog } from "@/ui/confirm-dialog";
+import { DataTable, type Column } from "@/ui/data-table";
+import { newKey, useRunChange } from "@/ui/data/client";
+import { describeFailure } from "@/ui/data/outcome";
+import { useCan, useReadOnly, useShell } from "@/ui/data/shell";
+import { formatAddress, formatDay, formatMoment, formatMoney } from "@/ui/format";
+import { hasPage } from "@/ui/menu";
+import { t } from "@/ui/messages";
+import { PageHeader } from "@/ui/page-header";
+import { StatusBadge } from "@/ui/status-badge";
+import { Tabs } from "@/ui/tabs";
+import { useToast } from "@/ui/toast";
+import { NotesPanel } from "../../notes/notes-panel";
+import { CustomerDrawer, type Customer } from "../customer-form";
+import { customerHref, customersHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
+
+type Timeline = CustomerPageQuery["customerTimeline"];
+type Order = CustomerOrdersQuery["orders"]["nodes"][number];
+type Invoice = CustomerInvoicesQuery["invoices"]["nodes"][number];
+
+/** The pages of the records on the timeline, once they exist. */
+const SUBJECT_PATHS: Record<string, string> = { LEAD: "/leads", SALES_ORDER: "/orders", INVOICE: "/invoices" };
+
+export function CustomerView({
+  slug,
+  tab,
+  data,
+  orders,
+  invoices,
+}: {
+  slug: string;
+  tab: CustomerTab;
+  data: CustomerPageQuery;
+  orders: CustomerOrdersQuery["orders"] | null;
+  invoices: CustomerInvoicesQuery["invoices"] | null;
+}) {
+  const customer = data.customer as Customer;
+  const { timeZone, country } = data.tenant;
+  const router = useRouter();
+  const client = useClient();
+  const run = useRunChange();
+  const toast = useToast();
+  const shell = useShell();
+  const readOnly = useReadOnly();
+  const canManage = useCan("customer.manage") && !readOnly;
+  const can = (permission: string) => shell.permissions.includes(permission);
+  const base = `/t/${encodeURIComponent(slug)}`;
+  const pageOf = (path: string) => hasPage(slug, path, can);
+  const [editing, setEditing] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [timeline, setTimeline] = useState<Timeline>(data.customerTimeline);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const reload = () => router.refresh();
+
+  const tabHref = (key: CustomerTab) => (key === "timeline" ? customerHref(slug, customer.id) : `${customerHref(slug, customer.id)}?${TAB_PARAM}=${key}`);
+  const tabs = [
+    { key: "timeline" as const, label: t("customers.tabs.timeline"), href: tabHref("timeline") },
+    ...(orders ? [{ key: "orders" as const, label: t("customers.tabs.orders"), href: tabHref("orders"), count: orders.totalCount }] : []),
+    ...(invoices ? [{ key: "invoices" as const, label: t("customers.tabs.invoices"), href: tabHref("invoices"), count: invoices.totalCount }] : []),
+    { key: "notes" as const, label: t("customers.tabs.notes"), href: tabHref("notes"), count: data.notes.nodes.length },
+  ];
+  const shown = tabs.some((entry) => entry.key === tab) ? tab : "timeline";
+
+  const items: ActivityItem[] = timeline.nodes.map((entry) => {
+    const path = SUBJECT_PATHS[entry.subject.type];
+    const href = path && pageOf(path) ? `${base}${path}/${encodeURIComponent(entry.subject.id)}` : null;
+    return {
+      id: entry.id,
+      title: entry.title,
+      meta: `${entry.actor.name} · ${formatMoment(entry.occurredAt, timeZone)}`,
+      subject: entry.subject.type === "CUSTOMER" ? null : { label: entry.subject.label, href },
+    };
+  });
+
+  const loadOlder = async () => {
+    setLoadingOlder(true);
+    const result = await client.query(CustomerTimelineDocument, { id: customer.id, after: timeline.pageInfo.endCursor }, { requestPolicy: "network-only" }).toPromise();
+    setLoadingOlder(false);
+    if (!result.data) return toast({ tone: "danger", message: t("errors.internal") });
+    const page = result.data.customerTimeline;
+    setTimeline((current) => ({ nodes: [...current.nodes, ...page.nodes], pageInfo: page.pageInfo }));
+  };
+
+  const archive = async () => {
+    const outcome = await run(CustomerArchiveDocument, { id: customer.id, version: customer.version }, "customerArchive", newKey());
+    setArchiving(false);
+    if (outcome.kind === "ok") {
+      toast({ tone: "success", message: t("customers.archived", { name: customer.displayName }) });
+      return router.push(customersHref(slug));
+    }
+    const failure = describeFailure(outcome);
+    toast({ tone: "danger", message: failure.kind === "message" ? failure.text : t("errors.conflictTitle") });
+    reload();
+  };
+
+  const newOrder = pageOf("/orders") && can("order.manage") ? (
+    <Link href={`${base}/orders/new?customer=${encodeURIComponent(customer.id)}`} className="inline-flex min-h-control items-center rounded-control bg-brand px-4 font-medium text-on-brand">
+      {t("customers.newOrder")}
+    </Link>
+  ) : null;
+
+  const orderColumns: Column<Order>[] = [
+    { key: "number", header: t("customers.orderNumber"), primary: true, cell: (order) => (pageOf("/orders") ? <Link href={`${base}/orders/${encodeURIComponent(order.id)}`} className="font-medium underline-offset-2 hover:underline">{order.number}</Link> : order.number) },
+    { key: "status", header: t("customers.status"), cell: (order) => <StatusBadge machine="salesOrder" state={order.status} /> },
+    { key: "date", header: t("customers.created"), cell: (order) => formatDay(order.createdAt, timeZone) },
+    { key: "total", header: t("customers.total"), numeric: true, cell: (order) => formatMoney(order.total.amount, order.total.currency) },
+  ];
+  const invoiceColumns: Column<Invoice>[] = [
+    { key: "number", header: t("customers.invoiceNumber"), primary: true, cell: (invoice) => invoice.number ?? t("customers.draft") },
+    { key: "status", header: t("customers.status"), cell: (invoice) => <StatusBadge machine="invoice" state={invoice.status} /> },
+    { key: "due", header: t("customers.due"), cell: (invoice) => (invoice.dueAt ? formatDay(invoice.dueAt, timeZone) : "—") },
+    { key: "total", header: t("customers.total"), numeric: true, cell: (invoice) => formatMoney(invoice.total.amount, invoice.total.currency) },
+    { key: "balance", header: t("customers.balance"), numeric: true, cell: (invoice) => formatMoney(invoice.balance.amount, invoice.balance.currency) },
+  ];
+
+  return (
+    <>
+      <p className="mb-2 text-sm">
+        <Link href={customersHref(slug)} className="text-brand underline">
+          {t("customers.backToList")}
+        </Link>
+      </p>
+      <PageHeader
+        title={customer.displayName}
+        status={<StatusBadge machine="customer" state={customer.kind} label={t(`customers.kind.${customer.kind}`)} />}
+        actions={newOrder}
+        more={
+          canManage
+            ? [
+                { label: t("customers.edit"), onSelect: () => setEditing(true) },
+                { label: t("customers.archive"), onSelect: () => setArchiving(true) },
+              ]
+            : []
+        }
+      />
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        <aside className="flex flex-col gap-6">
+          <section aria-labelledby="customer-contacts">
+            <h2 id="customer-contacts" className="mb-2 text-lg font-semibold">
+              {t("customers.contacts")}
+            </h2>
+            {customer.contacts.length === 0 ? (
+              <p className="text-text-muted">{t("customers.noContacts")}</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {customer.contacts.map((contact) => (
+                  <li key={contact.id}>
+                    <a href={contact.kind === "PHONE" ? `tel:${contact.value}` : contact.kind === "EMAIL" ? `mailto:${contact.value}` : undefined} className="font-medium text-brand underline">
+                      {contact.value}
+                    </a>
+                    <p className="text-sm text-text-muted">{[t(`customers.kind.${contact.kind}`), contact.isPrimary ? t("customers.primary") : null].filter(Boolean).join(" · ")}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section aria-labelledby="customer-addresses">
+            <h2 id="customer-addresses" className="mb-2 text-lg font-semibold">
+              {t("customers.addresses")}
+            </h2>
+            {customer.addresses.length === 0 ? (
+              <p className="text-text-muted">{t("customers.noAddresses")}</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {customer.addresses.map((entry) => (
+                  <li key={entry.id}>
+                    <p className="font-medium">{formatAddress(entry.address)}</p>
+                    <p className="text-sm text-text-muted">{[entry.label, entry.accessNotes].filter(Boolean).join(" · ")}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          {customer.owner && (
+            <section aria-labelledby="customer-owner">
+              <h2 id="customer-owner" className="mb-1 text-lg font-semibold">
+                {t("customers.owner")}
+              </h2>
+              <p>{customer.owner.name}</p>
+            </section>
+          )}
+          <dl className="grid grid-cols-3 gap-3 rounded-card border border-border p-3">
+            {[
+              [t("customers.orders"), orders ? String(orders.totalCount ?? orders.nodes.length) : "—"],
+              [t("customers.spent"), formatMoney(customer.lifetimeValue.amount, customer.lifetimeValue.currency)],
+              [t("customers.balance"), formatMoney(customer.balance.amount, customer.balance.currency)],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-sm text-text-muted">{label}</dt>
+                <dd className="text-lg font-semibold">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        </aside>
+        <div>
+          <Tabs label={t("customers.views")} items={tabs} value={shown} />
+          {shown === "timeline" && <ActivityFeed items={items} empty={t("customers.noHistory")} hasOlder={timeline.pageInfo.hasNextPage} loadingOlder={loadingOlder} onLoadOlder={() => void loadOlder()} />}
+          {shown === "orders" && orders && <DataTable caption={t("customers.tabs.orders")} columns={orderColumns} rows={orders.nodes} empty={<p className="text-text-muted">{t("customers.noOrders")}</p>} />}
+          {shown === "invoices" && invoices && <DataTable caption={t("customers.tabs.invoices")} columns={invoiceColumns} rows={invoices.nodes} empty={<p className="text-text-muted">{t("customers.noInvoices")}</p>} />}
+          {shown === "notes" && <NotesPanel subject={{ type: "CUSTOMER", id: customer.id }} notes={data.notes.nodes} timeZone={timeZone} onAdded={reload} />}
+        </div>
+      </div>
+      {editing && (
+        <CustomerDrawer
+          slug={slug}
+          customer={customer}
+          country={country}
+          onClose={() => setEditing(false)}
+          onSaved={(saved) => {
+            setEditing(false);
+            toast({ tone: "success", message: t("customers.saved", { name: saved.displayName }) });
+            reload();
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={archiving}
+        onOpenChange={setArchiving}
+        title={t("customers.archiveTitle", { name: customer.displayName })}
+        consequence={t("customers.archiveConsequence")}
+        confirmLabel={t("customers.archive")}
+        destructive
+        onConfirm={() => void archive()}
+      />
+    </>
+  );
+}

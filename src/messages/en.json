@@ -28,7 +28,8 @@
     "remove": "Remove",
     "archived": "Archived",
     "ageNow": "now",
-    "days": "{days} d"
+    "days": "{days} d",
+    "loadOlder": "Show older"
   },
   "shell": {
     "skipToContent": "Skip to content",
@@ -223,6 +224,18 @@
       "ON_HOLD": "On hold",
       "COMPLETED": "Completed",
       "CLOSED": "Closed"
+    },
+    "invoice": {
+      "DRAFT": "Draft",
+      "OPEN": "Open",
+      "PARTIALLY_PAID": "Partly paid",
+      "PAID": "Paid",
+      "VOID": "Void",
+      "UNCOLLECTIBLE": "Uncollectible"
+    },
+    "customer": {
+      "PERSON": "Person",
+      "COMPANY": "Company"
     }
   },
   "employees": {
@@ -449,6 +462,11 @@
       "current": "current step",
       "next": "not done yet",
       "failed": "failed"
+    },
+    "phone": {
+      "hint": "A number without a country code is read as one of your country.",
+      "savedAs": "Saved as {phone}",
+      "invalid": "This is not a phone number."
     }
   },
   "start": {
@@ -658,10 +676,6 @@
     "emailKnown": "This email belongs to {name}.",
     "linkCustomer": "Link customer",
     "customerLinked": "{name} is linked to the lead.",
-    "notes": "Notes",
-    "noNotes": "No notes yet.",
-    "note": "Note",
-    "addNote": "Add note",
     "stageSince": "{stage} · {age}",
     "linked": "Linked",
     "customer": "Customer",
@@ -681,6 +695,83 @@
       "reopened": "Opened again",
       "sla_breached": "No answer in time"
     }
+  },
+  "customers": {
+    "title": "Customers",
+    "customerTitle": "Customer",
+    "new": "New customer",
+    "newTitle": "New customer",
+    "editTitle": "Edit {name}",
+    "searchLabel": "Search customers",
+    "searchPlaceholder": "Name, phone or email",
+    "empty": "No customers yet",
+    "emptyHint": "Add the people and companies you work for. Leads become customers when they are qualified.",
+    "noResults": "No customers match the search.",
+    "name": "Name",
+    "phone": "Phone",
+    "email": "Email",
+    "addressColumn": "Address",
+    "balance": "Balance",
+    "kindLabel": "Kind",
+    "kind": {
+      "PERSON": "Person",
+      "COMPANY": "Company",
+      "PHONE": "Phone",
+      "EMAIL": "Email",
+      "MESSENGER": "Messenger"
+    },
+    "contacts": "Contacts",
+    "contactKind": "Kind",
+    "addContact": "Add phone or email",
+    "removeContact": "Remove contact {number}",
+    "noContacts": "No phone or email yet.",
+    "primary": "primary",
+    "addresses": "Addresses",
+    "address": "Address {number}",
+    "addressLabel": "Label",
+    "addressLabelHint": "Such as Home or Office.",
+    "accessNotes": "Access notes",
+    "accessNotesHint": "Gate code, floor, where to park.",
+    "addAddress": "Add address",
+    "removeAddress": "Remove address {number}",
+    "noAddresses": "No address yet.",
+    "knownNamed": "This phone or email belongs to {name}.",
+    "useKnown": "Open {name}",
+    "added": "{name} is added.",
+    "saved": "{name} is saved.",
+    "archived": "{name} is archived.",
+    "edit": "Edit",
+    "archive": "Archive",
+    "archiveTitle": "Archive {name}?",
+    "archiveConsequence": "The customer leaves the lists and the search. Their page, orders and invoices stay.",
+    "backToList": "All customers",
+    "newOrder": "New order",
+    "owner": "Owner",
+    "orders": "Orders",
+    "spent": "Total spent",
+    "views": "Views of the customer",
+    "tabs": {
+      "timeline": "History",
+      "orders": "Orders",
+      "invoices": "Invoices",
+      "notes": "Notes"
+    },
+    "noHistory": "Nothing has happened yet.",
+    "noOrders": "No orders yet.",
+    "noInvoices": "No invoices yet.",
+    "orderNumber": "Order",
+    "invoiceNumber": "Invoice",
+    "status": "Status",
+    "created": "Created",
+    "due": "Due",
+    "total": "Total",
+    "draft": "Draft"
+  },
+  "notes": {
+    "title": "Notes",
+    "none": "No notes yet.",
+    "note": "Note",
+    "add": "Add note"
   },
   "timeline": {
     "leadCreated": "Lead created",

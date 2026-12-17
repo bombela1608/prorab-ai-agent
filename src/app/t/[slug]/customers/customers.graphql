@@ -1,0 +1,69 @@
+fragment CustomerFields on Customer {
+  id
+  version
+  kind
+  displayName
+  contacts { id name kind value isPrimary }
+  addresses { id label address { line1 line2 city region postalCode country } accessNotes }
+  owner { id name }
+  balance { amount currency }
+  lifetimeValue { amount currency }
+}
+
+# What the customer pages need of the company: the country of phones, the currency and the time zone.
+query CustomerSetting {
+  tenant { country currency timeZone }
+}
+
+query Customers($search: String, $after: String) {
+  customers(filter: { search: $search }, first: 50, after: $after) {
+    nodes { ...CustomerFields }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+# The page of a customer: data, notes and the newest entries of the timeline.
+query CustomerPage($id: ID!, $subject: SubjectInput!) {
+  tenant { country currency timeZone }
+  customer(id: $id) { ...CustomerFields }
+  notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
+  customerTimeline(customerId: $id, first: 50) {
+    nodes { id kind title subject { type id label } actor { name } occurredAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+query CustomerTimeline($id: ID!, $after: String) {
+  customerTimeline(customerId: $id, first: 50, after: $after) {
+    nodes { id kind title subject { type id label } actor { name } occurredAt }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+query CustomerOrders($customerId: ID!) {
+  orders(filter: { customerId: $customerId }, first: 50) {
+    nodes { id number status createdAt total { amount currency } }
+    totalCount
+  }
+}
+
+query CustomerInvoices($customerId: ID!) {
+  invoices(customerId: $customerId, first: 50) {
+    nodes { id number status dueAt total { amount currency } balance { amount currency } }
+    totalCount
+  }
+}
+
+mutation CustomerSave($id: ID, $input: CustomerInput!, $version: Int) {
+  customerSave(id: $id, input: $input, version: $version) {
+    customer { ...CustomerFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation CustomerArchive($id: ID!, $version: Int) {
+  customerArchive(id: $id, version: $version) {
+    customer { ...CustomerFields }
+    errors { code reason message field details }
+  }
+}

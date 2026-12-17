@@ -2,7 +2,8 @@
 
 import { AlertCircle } from "lucide-react";
 import { useEffect, useId, type InputHTMLAttributes, type ReactNode } from "react";
-import { get, useFormContext } from "react-hook-form";
+import { get, useFormContext, useWatch } from "react-hook-form";
+import { normalPhone } from "@/modules/crm/rules";
 import { browserOptions, countryOptions, useInBrowser } from "./places";
 import { currencySymbol } from "./format";
 import { cn } from "./cn";
@@ -279,4 +280,38 @@ export function AddressField({ name, label, required }: AddressFieldProps) {
       </div>
     </fieldset>
   );
+}
+
+export interface PhoneFieldProps {
+  name: string;
+  label: string;
+  /** Two letters, ISO 3166: the country of a number typed without a country code. */
+  country: string;
+  required?: boolean;
+}
+
+/**
+ * A phone as a person types it, inside a Form. The hint shows how it is saved: E.164, with the country of the company
+ * for a number without a country code. The schema of the form checks it with `phoneProblem`. See docs/ui/components.md#phonefield.
+ */
+export function PhoneField({ name, label, country, required }: PhoneFieldProps) {
+  const form = useFormContext();
+  const value = String(useWatch({ control: form.control, name }) ?? "");
+  const saved = value.trim() ? normalPhone(value, country) : null;
+  return (
+    <TextField
+      name={name}
+      label={label}
+      type="tel"
+      inputMode="tel"
+      autoComplete="tel"
+      required={required}
+      hint={saved ? t("fields.phone.savedAs", { phone: saved }) : t("fields.phone.hint")}
+    />
+  );
+}
+
+/** Why a phone is refused: null if it is empty or a possible number of the country. */
+export function phoneProblem(value: string, country: string): string | null {
+  return !value.trim() || normalPhone(value, country) ? null : t("fields.phone.invalid");
 }

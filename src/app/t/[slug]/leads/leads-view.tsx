@@ -6,7 +6,6 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { LeadColumnDocument, type LeadColumnQuery, type LeadFilter } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
-import { cn } from "@/ui/cn";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
@@ -14,6 +13,7 @@ import { FilterBar, searchFilter, selectFilter, useUrlFilters } from "@/ui/filte
 import { formatAge } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
+import { Tabs } from "@/ui/tabs";
 import type { SourceChoice } from "./lead-form";
 import { leadHref, leadName, leadsHref, LIST_VIEW, SEARCH_PARAM, SOURCE_PARAM, STAGE_PARAM, VIEW_PARAM, type LeadCard, type StageChoice } from "./lead-shared";
 import { LeadsBoard, type ColumnPage } from "./leads-board";
@@ -89,18 +89,14 @@ export function LeadsView({
 
   return (
     <>
-      <nav aria-label={t("leads.views")} className="mb-4 flex gap-1 border-b border-border">
-        {(["board", "list"] as const).map((target) => (
-          <Link
-            key={target}
-            href={tabHref(target)}
-            aria-current={view === target ? "page" : undefined}
-            className={cn("-mb-px border-b-2 px-3 py-2 font-medium", view === target ? "border-brand text-text" : "border-transparent text-text-muted hover:text-text")}
-          >
-            {t(target === "board" ? "leads.boardTab" : "leads.listTab")}
-          </Link>
-        ))}
-      </nav>
+      <Tabs
+        label={t("leads.views")}
+        value={view}
+        items={[
+          { key: "board", label: t("leads.boardTab"), href: tabHref("board") },
+          { key: "list", label: t("leads.listTab"), href: tabHref("list") },
+        ]}
+      />
       <FilterBar state={filters} />
       {view === "board" && columns ? (
         <LeadsBoard

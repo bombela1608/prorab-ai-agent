@@ -220,7 +220,7 @@ Operations: `leads`, `lead`, `pipelines`, `leadSources`, `leadSave`, `leadMove`,
 
 As an owner, I open an order and see who it is for, what was agreed and what is next.
 
-**Status:** Not started · **Needs:** F1
+**Status:** In progress: customers done 2026-12-17; orders and the new order open · **Needs:** F1
 
 **Read first:** [order workflow](../../state-machines.md#order); [path of a new visit](backend.md#mvp-b7-free-times-and-booking); wireframes [customers](../../wireframes/customers.svg), [customer](../../wireframes/customer.svg), [orders](../../wireframes/orders.svg), [new order](../../wireframes/order-new.svg), [cancel](../../wireframes/order-cancel.svg), [order](../../wireframes/order.svg), [plan visit](../../wireframes/plan-visit.svg)
 

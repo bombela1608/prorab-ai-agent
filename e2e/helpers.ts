@@ -16,6 +16,8 @@ export const DANA = { email: "dana@alpha.example", password: "alpha-example-pass
 
 /** Fills the sign-in form that is open and sends it. */
 export async function signInWithPassword(page: Page, email = DANA.email, password = DANA.password) {
+  // Pressed before React has started, the form would be sent by the browser itself (issue #16).
+  await page.waitForLoadState("networkidle");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
