@@ -210,6 +210,12 @@ async function pickUp(page: Page, name: string) {
   await expect(page.locator("[id^=DndLiveRegion]")).toContainText(`${name}: `);
 }
 
+/** Presses a key while a visit is picked up, and waits until the calendar says where it is now, as a person would. */
+async function step(page: Page, key: string, where: string) {
+  await page.keyboard.press(key);
+  await expect(page.locator("[id^=DndLiveRegion]")).toContainText(where);
+}
+
 /** One hour of the day view in pixels: four steps of 1rem. */
 const HOUR_PX = 64;
 
@@ -226,6 +232,21 @@ test("a visit is dragged with the mouse to another time and employee, and stays 
   await expect(column(page, "Blair Baker").getByRole("button", { name: /10:00–11:00 · Kim Moss/ })).toBeVisible();
 });
 
+test("a drag given up with Escape leaves the visit in place and opens nothing", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Blair`);
+  const visit = column(page, "Blair Baker").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ });
+  const box = (await visit.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  for (let index = 1; index <= 5; index++) await page.mouse.move(box.x + box.width / 2 + index * 20, box.y + 10 + index * 20);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/calendar\?/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(column(page, "Blair Baker").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ })).toBeVisible();
+});
+
 test("a visit is moved with the keyboard to another time and employee", async ({ page }) => {
   const day = nextWeekday();
   await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Blair`);
@@ -233,9 +254,9 @@ test("a visit is moved with the keyboard to another time and employee", async ({
   await expect(visit).toHaveAttribute("aria-roledescription", "draggable");
   await visit.focus();
   await pickUp(page, "Jane Stone");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowRight");
+  await step(page, "ArrowDown", "Jane Stone: 11:15, Blair Adams.");
+  await step(page, "ArrowDown", "Jane Stone: 11:30, Blair Adams.");
+  await step(page, "ArrowRight", "Jane Stone: 11:30, Blair Baker.");
   await page.keyboard.press("Space");
   await expect(column(page, "Blair Baker").getByRole("button", { name: /11:30–12:30 · Jane Stone/ })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -251,6 +272,7 @@ test("a refused move goes back, and the reason appears", async ({ page }) => {
   await pickUp(page, "Rachel Cole");
   // 13:00 plus 5 hours is 18:00, when the location is closed.
   for (let index = 0; index < 20; index++) await page.keyboard.press("ArrowDown");
+  await expect(page.locator("[id^=DndLiveRegion]")).toContainText("Rachel Cole: 18:00, Blair Baker.");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status").getByText("The visit was not moved: This time is outside the opening hours.")).toBeVisible();
   await expect(column(page, "Blair Baker").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ })).toBeVisible();
@@ -262,7 +284,7 @@ test("in the week view a visit moves to another employee with the keyboard, and 
   const visit = page.getByRole("row", { name: /Blair Cruz/ }).getByRole("button", { name: /Jane Stone · Camera check/ });
   await visit.focus();
   await pickUp(page, "Jane Stone");
-  await page.keyboard.press("ArrowUp");
+  await step(page, "ArrowUp", "Blair Baker.");
   await page.keyboard.press("Space");
   await expect(page.getByRole("row", { name: /Blair Baker/ }).getByRole("button", { name: /15:00–15:30 · Jane Stone/ })).toBeVisible();
 

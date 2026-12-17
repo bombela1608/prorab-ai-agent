@@ -271,9 +271,11 @@ function sameColumn(a: DayColumnProps, b: DayColumnProps): boolean {
 
 const DayColumn = memo(function DayColumn({ resource, date, zone, range, closed, events, blocks, onOpen, onFree }: DayColumnProps) {
   const lanes = useMemo(() => lanesOf(events), [events]);
+  const { justDropped } = useContext(DragState);
   const top = (instant: string) => Math.max(range.from, Math.min(range.to, minutesInDay(instant, date, zone))) - range.from;
   const free = (event: MouseEvent<HTMLDivElement>) => {
-    if (!onFree || event.target !== event.currentTarget) return;
+    // Letting go of a visit beside it, also after Escape, is the end of a drag, not a click on a free time.
+    if (!onFree || event.target !== event.currentTarget || justDropped()) return;
     const box = event.currentTarget.getBoundingClientRect();
     const minutes = range.from + Math.floor((((event.clientY - box.top) / box.height) * (range.to - range.from)) / STEP_MINUTES) * STEP_MINUTES;
     onFree(resource.id, instantOf(date, minutes, zone));
