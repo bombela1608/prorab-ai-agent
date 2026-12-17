@@ -83,15 +83,15 @@ export async function contextOf(tenantId: string, login: TestLogin): Promise<Req
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- answers are checked field by field in each test
 export type Answer = { data?: Record<string, any> | null; errors?: { message: string; extensions?: { code?: string } }[] };
 
-function graphQLRequest(url: string, cookie: string | null, query: string, variables: Record<string, unknown>): Request {
-  const headers: Record<string, string> = { "content-type": "application/json", "idempotency-key": newId() };
+function graphQLRequest(url: string, cookie: string | null, query: string, variables: Record<string, unknown>, key: string = newId()): Request {
+  const headers: Record<string, string> = { "content-type": "application/json", "idempotency-key": key };
   if (cookie) headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   return new Request(url, { method: "POST", headers, body: JSON.stringify({ query, variables }) });
 }
 
-/** An operation on /t/{slug}/graphql with the session cookie, as a page sends it. */
-export async function staff(slug: string, cookie: string | null, query: string, variables: Record<string, unknown> = {}): Promise<Answer> {
-  return (await (await staffGraphQL(graphQLRequest(`${APP}/t/${slug}/graphql`, cookie, query, variables))).json()) as Answer;
+/** An operation on /t/{slug}/graphql with the session cookie, as a page sends it. A retry passes the same key. */
+export async function staff(slug: string, cookie: string | null, query: string, variables: Record<string, unknown> = {}, key?: string): Promise<Answer> {
+  return (await (await staffGraphQL(graphQLRequest(`${APP}/t/${slug}/graphql`, cookie, query, variables, key))).json()) as Answer;
 }
 
 /** An operation on /account/graphql with the session cookie, or without one. */

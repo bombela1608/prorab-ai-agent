@@ -214,6 +214,15 @@
       "WON": "Won",
       "LOST": "Lost",
       "DISQUALIFIED": "Not a request"
+    },
+    "salesOrder": {
+      "REQUESTED": "Requested",
+      "CONFIRMED": "Confirmed",
+      "CANCELLED": "Cancelled",
+      "IN_PROGRESS": "In progress",
+      "ON_HOLD": "On hold",
+      "COMPLETED": "Completed",
+      "CLOSED": "Closed"
     }
   },
   "employees": {
@@ -685,7 +694,9 @@
       "workflow": "Workflow",
       "support": "Support",
       "system": "ProRab"
-    }
+    },
+    "orderCreated": "Order {number} created",
+    "orderStatus": "Order {number}: {status}"
   },
   "members": {
     "title": "Team members",

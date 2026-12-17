@@ -1,0 +1,170 @@
+import type { Prisma } from "@/generated/prisma/client";
+import { itemOf } from "@/modules/catalog/queries";
+import { customersByIds, LEAD_INCLUDE, leadsOf } from "@/modules/crm";
+import type { RequestContext } from "@/platform/context";
+import type { Transaction } from "@/platform/db";
+import { AppError } from "@/platform/errors";
+import { isUuid } from "@/platform/ids";
+import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { withTenant } from "@/platform/tenancy";
+import { SALES_ORDER } from "@/platform/transitions";
+import { searchDigits } from "@/modules/crm/rules";
+
+// Reads of orders for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema. "Own" for a specialist: orders
+// they created; MVP-B7 adds orders of the visits assigned to their employee. A member limited to locations sees the
+// orders of these locations.
+
+/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
+const MAX_PAGE = 100;
+const DEFAULT_PAGE = 50;
+const NO_ONE = "00000000-0000-0000-0000-000000000000";
+/** The event of the timer of an unconfirmed order; commands.ts starts it. */
+const REQUEST_EXPIRED = "request_expired";
+
+/** Events of an order that people send through an operation, with the permission of each. */
+const ORDER_EVENT_PERMISSIONS: Record<string, string> = {
+  confirmed: "order.manage",
+  declined: "order.manage",
+  customer_cancelled: "order.manage",
+  business_cancelled: "order.cancel",
+};
+
+const ORDER_INCLUDE = {
+  location: true,
+  source: true,
+  address: true,
+  lead: { include: LEAD_INCLUDE },
+  lines: { where: { removedAt: null }, orderBy: { position: "asc" }, include: { catalogItem: { include: { prices: { where: { priceList: { isDefault: true } }, orderBy: { minQuantity: "asc" }, take: 1 } } } } },
+} satisfies Prisma.SalesOrderInclude;
+type OrderRow = Prisma.SalesOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
+
+/** Orders in the range of a filter. */
+export function ordersInRange(filter: ScopeFilter): Prisma.SalesOrderWhereInput {
+  return {
+    AND: [
+      filter.scope === "OWN" ? { createdById: filter.membershipId ?? NO_ONE } : {},
+      filter.locationIds !== null ? { locationId: { in: [...filter.locationIds] } } : {},
+    ],
+  };
+}
+
+function pageSize(first: unknown): number {
+  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
+}
+
+const money = (amount: bigint, currency: string) => ({ amount, currency });
+
+/** Orders in the shape of the schema. */
+export async function ordersOf(tx: Transaction, context: RequestContext, rows: OrderRow[]) {
+  if (rows.length === 0) return [];
+  const customers = await customersByIds(tx, context, rows.map((row) => row.customerId));
+  // The lead of an order names this order; reading the order of each lead again would never end.
+  const leads = context.can("lead.read") ? await leadsOf(tx, context, rows.flatMap((row) => (row.lead ? [row.lead] : [])), { orders: new Map() }) : [];
+  const timers = await tx.timer.findMany({
+    where: { entityType: "sales_order", entityId: { in: rows.filter((row) => row.status === "requested").map((row) => row.id) }, event: REQUEST_EXPIRED, doneAt: null },
+    select: { entityId: true, fireAt: true },
+  });
+  const ends = new Map(timers.map((timer) => [timer.entityId, timer.fireAt]));
+  const shaped = rows.map((row) => {
+    const events = [...new Set(SALES_ORDER.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event))].filter(
+      (event) => ORDER_EVENT_PERMISSIONS[event] && context.can(ORDER_EVENT_PERMISSIONS[event]),
+    );
+    return {
+      ...row,
+      status: row.status.toUpperCase(),
+      holdReason: row.holdReason?.toUpperCase() ?? null,
+      allowedEvents: events,
+      customer: customers.get(row.customerId),
+      lead: leads.find((lead) => lead.id === row.leadId) ?? null,
+      lines: row.lines.map((line) => ({
+        ...line,
+        catalogItem: line.catalogItem && itemOf(line.catalogItem, row.currency),
+        quantity: line.quantity.toString(),
+        fulfilledQuantity: line.fulfilledQuantity.toString(),
+        unitPrice: money(line.unitPrice, row.currency),
+        discount: line.discount > BigInt(0) ? money(line.discount, row.currency) : null,
+        taxRate: line.taxRate.toString(),
+        total: money(line.total, row.currency),
+        fulfilment: line.fulfilment.toUpperCase(),
+        // Invoices come with MVP-B8.
+        isBilled: false,
+      })),
+      expiresAt: row.status === "requested" ? (ends.get(row.id) ?? null) : null,
+      total: money(row.total, row.currency),
+      // What is still owed: payments come with MVP-B8.
+      balance: money(row.total, row.currency),
+      // Visits, invoices and payments come with MVP-B7 and B8.
+      appointments: [],
+      invoices: [],
+      payments: [],
+    };
+  });
+  for (const order of shaped) if (order.lead) (order.lead as { order: unknown }).order = order;
+  return shaped;
+}
+
+/** The search of orders: parts of the number, or of the name, phone or email of the customer. */
+function orderSearch(search: string): Prisma.SalesOrderWhereInput {
+  const digits = searchDigits(search);
+  return {
+    OR: [
+      { number: { contains: search, mode: "insensitive" } },
+      { customer: { displayName: { contains: search, mode: "insensitive" } } },
+      { customer: { contacts: { some: { valueNormalized: { contains: search.toLowerCase() } } } } },
+      ...(digits ? [{ customer: { contacts: { some: { kind: "phone", valueNormalized: { contains: digits } } } } }] : []),
+    ],
+  };
+}
+
+/**
+ * `orders`: newest first, in the range of order.read. Until MVP-B7 there are no visits: an order with a visit in a period
+ * does not exist, and every confirmed or started order needs a visit. Until MVP-B8 no line is billed.
+ */
+export async function readOrders(context: RequestContext, args: Record<string, unknown>) {
+  const filter = scopeFilter(context, "order.read");
+  const first = pageSize(args.first);
+  const after = args.after == null ? null : String(args.after);
+  if (after !== null && !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
+  const input = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; period?: unknown; needsVisit?: boolean | null; unbilled?: boolean | null; search?: string | null };
+  const search = input.search?.trim() ?? "";
+  const where: Prisma.SalesOrderWhereInput = {
+    AND: [
+      ordersInRange(filter),
+      input.status?.length ? { status: { in: input.status.map((status) => status.toLowerCase()) } } : {},
+      input.customerId ? { customerId: input.customerId } : {},
+      input.locationId ? { locationId: input.locationId } : {},
+      input.period ? { id: { in: [] } } : {},
+      input.needsVisit ? { status: { in: ["confirmed", "in_progress"] } } : {},
+      input.unbilled ? { status: "completed" } : {},
+      search ? orderSearch(search) : {},
+    ],
+  };
+  return withTenant(context.tenantId, async (tx) => {
+    const rows = await tx.salesOrder.findMany({ where, include: ORDER_INCLUDE, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+    const nodes = await ordersOf(tx, context, rows.slice(0, first));
+    return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.salesOrder.count({ where }) };
+  });
+}
+
+/** One order in the range, or null. */
+export async function readOrder(context: RequestContext, id: string) {
+  const filter = scopeFilter(context, "order.read");
+  if (!isUuid(id)) return null;
+  return withTenant(context.tenantId, async (tx) => {
+    const row = await tx.salesOrder.findFirst({ where: { AND: [{ id }, ordersInRange(filter)] }, include: ORDER_INCLUDE });
+    return row ? (await ordersOf(tx, context, [row]))[0] : null;
+  });
+}
+
+/** The order that won each lead, the first one made with it, in the range of the person. */
+export async function ordersWinning(tx: Transaction, context: RequestContext, leadIds: string[]): Promise<Map<string, unknown>> {
+  const rows = await tx.salesOrder.findMany({
+    where: { AND: [{ leadId: { in: leadIds } }, ordersInRange(scopeFilter(context, "order.read"))] },
+    include: ORDER_INCLUDE,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const first = new Map<string, OrderRow>();
+  for (const row of rows) if (row.leadId && !first.has(row.leadId)) first.set(row.leadId, row);
+  const shaped = await ordersOf(tx, context, [...first.values()]);
+  return new Map(shaped.map((order) => [order.leadId as string, order]));
+}

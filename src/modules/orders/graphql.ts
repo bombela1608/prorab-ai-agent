@@ -1,0 +1,32 @@
+import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
+import type { GraphQLContext } from "@/platform/graphql/context";
+import { allowed } from "@/platform/graphql/session";
+import { cancelOrder, confirmOrder, createOrder, customerCancelOrder, declineOrder, updateOrder } from "./commands";
+import { readOrder, readOrders } from "./queries";
+
+type Args = Record<string, unknown>;
+type AnyCommand = Command<unknown, { id: string }>;
+
+/** Runs a command of an order and answers with the order as it is now, or the errors with the current order. */
+function orderMutation(command: AnyCommand) {
+  return async (_parent: unknown, args: Args, context: GraphQLContext) => {
+    const session = allowed(context, command.permission);
+    const result = (await executeCommand(command, session, args, { idempotencyKey: context.idempotencyKey })) as CommandResult<{ id: string }>;
+    const read = (id: string) => readOrder(allowed(context, "order.read"), id).catch(() => null);
+    if (result.ok) return { salesOrder: await read(result.value.id), errors: [] };
+    const id = (result.current as { id?: string } | undefined)?.id;
+    return { salesOrder: id ? await read(id) : null, errors: result.errors };
+  };
+}
+
+/** Resolvers of the order operations in docs/api/graphql/staff/01-mvp.graphql. */
+export const orderResolvers = {
+  orders: (_parent: unknown, args: Args, context: GraphQLContext) => readOrders(allowed(context, "order.read"), args),
+  order: (_parent: unknown, args: Args, context: GraphQLContext) => readOrder(allowed(context, "order.read"), String(args.id)),
+  orderCreate: orderMutation(createOrder as AnyCommand),
+  orderUpdate: orderMutation(updateOrder as AnyCommand),
+  orderConfirm: orderMutation(confirmOrder as AnyCommand),
+  orderDecline: orderMutation(declineOrder as AnyCommand),
+  orderCancel: orderMutation(cancelOrder as AnyCommand),
+  orderCustomerCancel: orderMutation(customerCancelOrder as AnyCommand),
+};

@@ -1,0 +1,266 @@
+import { z } from "zod";
+import { calculatePrice, priceLines, type LineInput } from "@/modules/catalog";
+import { customersInRange, leadsInRange, mustSendLeadEvent } from "@/modules/crm";
+import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
+import type { UserError } from "@/platform/errors";
+import { newId } from "@/platform/ids";
+import { scopeFilter } from "@/platform/permissions";
+import { created, SALES_ORDER, startTimer, transition } from "@/platform/transitions";
+import { ordersInRange } from "./queries";
+
+// Commands of orders: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its order; the resolver reads it
+// after the change.
+
+/** An order that stays `requested` this long is cancelled by a timer. See "Values" in docs/milestones/README.md. */
+export const UNCONFIRMED_ORDER_HOURS = 48;
+const HOUR_MS = 3_600_000;
+/** The event of the timer of an unconfirmed order. */
+export const REQUEST_EXPIRED = "request_expired";
+/** Order numbers are SO-1, SO-2 and so on, per company. */
+const ORDER_PREFIX = "SO-";
+const ORDER_SEQUENCE = "sales_order";
+/** Statuses in which the lines of an order can change: until it is completed. */
+const CHANGEABLE = new Set(["requested", "confirmed", "in_progress", "on_hold"]);
+/** Longest reason. See "Texts" in docs/milestones/README.md#values. */
+const REASON_MAX = 2000;
+
+const id = z.uuid();
+const version = z.number().int().nullish();
+const money = z.object({ amount: z.bigint(), currency: z.string() });
+
+const lineInput = z.object({
+  id: id.nullish(),
+  catalogItemId: id.nullish(),
+  description: z.string().nullish(),
+  quantity: z.string(),
+  unitPrice: money.nullish(),
+  discount: money.nullish(),
+  fulfilment: z.enum(["APPOINTMENT", "DELIVERY", "PICKUP", "PRODUCTION"]),
+});
+const orderInput = z.object({
+  customerId: id,
+  addressId: id.nullish(),
+  locationId: id,
+  leadId: id.nullish(),
+  lines: z.array(lineInput),
+  requested: z.object({ from: z.date(), to: z.date() }).nullish(),
+  custom: z.record(z.string(), z.unknown()).nullish(),
+});
+type OrderInput = z.infer<typeof orderInput>;
+
+const notFound = (what: string, field: string[] = ["id"]): UserError => ({ code: "NOT_FOUND", message: `No ${what} has this id.`, field });
+const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
+
+/** The next number of a kind of document: SO-1, SO-2. The row of the sequence is locked, so numbers never repeat. */
+async function nextNumber(scope: CommandScope): Promise<string> {
+  const rows = await scope.tx.$queryRaw<{ value: bigint }[]>`
+    insert into document_sequence (id, tenant_id, kind, prefix, next_value, created_at, updated_at)
+    values (${newId()}::uuid, ${scope.tenantId}::uuid, ${ORDER_SEQUENCE}, ${ORDER_PREFIX}, 2, ${scope.now}, ${scope.now})
+    on conflict (tenant_id, kind) do update set next_value = document_sequence.next_value + 1, updated_at = excluded.updated_at
+    returning next_value - 1 as value`;
+  return `${ORDER_PREFIX}${rows[0].value}`;
+}
+
+/**
+ * The checks of an order input that do not depend on the order: the customer and its address, the location, the lead,
+ * the fulfilment, and the requested time. Only services with visits exist in the MVP.
+ */
+async function checkInput(scope: CommandScope, input: OrderInput): Promise<{ errors: UserError[]; timeZone: string | null }> {
+  const { tx } = scope;
+  const errors: UserError[] = [];
+  const customer = await tx.customer.findFirst({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } });
+  if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+  if (input.addressId && (await tx.customerAddress.count({ where: { id: input.addressId, customerId: input.customerId, archivedAt: null } })) === 0) {
+    errors.push(invalid(["input", "addressId"], "The address is not one of the customer."));
+  }
+  const location = await tx.location.findFirst({ where: { id: input.locationId, archivedAt: null }, select: { id: true, timeZone: true } });
+  const locations = scopeFilter(scope, "order.manage").locationIds;
+  if (!location || (locations !== null && !locations.includes(location.id))) errors.push(invalid(["input", "locationId"], "The location does not exist."));
+  input.lines.forEach((line, index) => {
+    if (line.fulfilment !== "APPOINTMENT") errors.push(invalid(["input", "lines", String(index), "fulfilment"], "Only services with a visit exist in the MVP."));
+  });
+  if (input.requested && input.requested.to <= input.requested.from) errors.push(invalid(["input", "requested"], "The end is before the start."));
+  return { errors, timeZone: location?.timeZone ?? null };
+}
+
+type Priced = Exclude<Awaited<ReturnType<typeof priceLines>>, UserError[]>;
+
+async function writeLines(scope: CommandScope, orderId: string, priced: Priced, startAt: number) {
+  await scope.tx.orderLine.createMany({
+    data: priced.lines.map((line, index) => ({
+      id: line.id,
+      tenantId: scope.tenantId,
+      orderId,
+      position: startAt + index,
+      catalogItemId: line.catalogItemId,
+      description: line.description,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      discount: line.discount,
+      taxRate: line.taxRate,
+      total: line.total,
+      fulfilment: "appointment",
+      createdAt: scope.now,
+      updatedAt: scope.now,
+    })),
+  });
+}
+
+const totalsOf = (priced: Priced) => ({ subtotal: priced.totals.subtotal, discountTotal: priced.totals.discount, taxTotal: priced.totals.tax, total: priced.totals.total });
+
+/**
+ * Creates an order in `requested`, numbered SO-n. Each line copies the name, price and tax rate of its service. With a
+ * lead, the lead gets the customer of the order and is won in the same transaction. A timer cancels the order if it is
+ * not confirmed in 48 hours.
+ */
+export const createOrder = defineCommand({
+  name: "order.create",
+  permission: "order.manage",
+  input: z.object({ input: orderInput }),
+  async run(scope, { input }) {
+    const { tx, tenantId, now } = scope;
+    const { errors, timeZone } = await checkInput(scope, input);
+    const lead = input.leadId ? await tx.lead.findFirst({ where: { AND: [{ id: input.leadId }, leadsInRange(scopeFilter(scope, "lead.manage"))] } }) : null;
+    if (input.leadId && !lead) errors.push(invalid(["input", "leadId"], "The lead does not exist."));
+    const priced = await priceLines(tx, tenantId, input.lines as LineInput[], { at: now, timeZone: timeZone ?? "UTC", prefix: ["input", "lines"] });
+    if (Array.isArray(priced)) errors.push(...priced);
+    if (errors.length > 0) return refused(...errors);
+    const prices = priced as Priced;
+
+    const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
+    const orderId = newId();
+    await tx.salesOrder.create({
+      data: {
+        id: orderId,
+        tenantId,
+        number: await nextNumber(scope),
+        customerId: input.customerId,
+        locationId: input.locationId,
+        leadId: lead?.id ?? null,
+        sourceId: lead?.sourceId ?? null,
+        addressId: input.addressId ?? null,
+        status: SALES_ORDER.initial,
+        requestedFrom: input.requested?.from ?? null,
+        requestedTo: input.requested?.to ?? null,
+        ...totalsOf(prices),
+        currency,
+        custom: (input.custom ?? {}) as object,
+        createdByType: scope.actor.type,
+        createdById: scope.actor.type === "member" ? scope.actor.id : null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    await writeLines(scope, orderId, prices, 0);
+    await created(scope, { workflow: SALES_ORDER, id: orderId });
+    await startTimer(scope, { workflow: SALES_ORDER, id: orderId }, REQUEST_EXPIRED, new Date(now.getTime() + UNCONFIRMED_ORDER_HOURS * HOUR_MS));
+    if (lead) {
+      // The order wins the lead, which takes its customer. If the order is cancelled later, the lead stays won.
+      await tx.lead.update({ where: { id: lead.id }, data: { customerId: input.customerId } });
+      await mustSendLeadEvent(scope, lead.id, "order_created", { values: { orderId } });
+    }
+    return ok({ id: orderId });
+  },
+});
+
+/** The order of a change in the person's range, locked, with its version checked. */
+async function orderFor(scope: CommandScope, orderId: string, seen: number | null | undefined, permission: string) {
+  await scope.tx.$executeRaw`select 1 from sales_order where id = ${orderId}::uuid for update`;
+  const order = await scope.tx.salesOrder.findFirst({ where: { AND: [{ id: orderId }, ordersInRange(scopeFilter(scope, permission))] } });
+  if (!order) return { refusal: refused(notFound("order")) };
+  if (seen != null && seen !== order.version) return { refusal: refusedWith({ id: order.id }, { code: "CONFLICT", reason: "version_old", message: "The order was changed in the meantime." }) };
+  return { order };
+}
+
+/**
+ * Changes an order until it is completed. The customer cannot change. Lines that stay keep their tax rate and, unless
+ * a person enters another, their price; new lines copy those of the service. Lines left out are removed.
+ */
+export const updateOrder = defineCommand({
+  name: "order.update",
+  permission: "order.manage",
+  input: z.object({ id, input: orderInput, version }),
+  async run(scope, { id: orderId, input, version: seen }) {
+    const { tx, tenantId, now } = scope;
+    const found = await orderFor(scope, orderId, seen, "order.manage");
+    if (!found.order) return found.refusal!;
+    const { order } = found;
+    if (!CHANGEABLE.has(order.status)) return refusedWith({ id: orderId }, { code: "INVALID_TRANSITION", message: `A ${order.status} order cannot change.` });
+    if (input.customerId !== order.customerId) return refusedWith({ id: orderId }, invalid(["input", "customerId"], "The customer of an order cannot change."));
+    const { errors, timeZone } = await checkInput(scope, input);
+    const existing = await tx.orderLine.findMany({ where: { orderId, removedAt: null } });
+    const kept = new Map(existing.map((line) => [line.id, line]));
+    // A line that stays keeps its rate; its price stays unless a person enters another.
+    const lines = input.lines.map((line) => {
+      const old = line.id ? kept.get(line.id) : undefined;
+      return old ? { ...line, unitPrice: line.unitPrice ?? { amount: old.unitPrice, currency: order.currency } } : { ...line, id: null };
+    });
+    const priced = await priceLines(tx, tenantId, lines as LineInput[], { at: now, timeZone: timeZone ?? "UTC", prefix: ["input", "lines"] });
+    if (Array.isArray(priced)) errors.push(...priced);
+    if (errors.length > 0) return refusedWith({ id: orderId }, ...errors);
+    const prices = priced as Priced;
+    for (const line of prices.lines) {
+      const old = kept.get(line.id);
+      if (old) line.taxRate = old.taxRate.toString();
+    }
+    // The totals follow the kept rates.
+    const totals = calculatePrice(prices.lines);
+    prices.lines.forEach((line, index) => (line.total = totals.lines[index].total));
+    const repriced = { totals, lines: prices.lines };
+
+    const stay = new Set(prices.lines.map((line) => line.id));
+    await tx.orderLine.updateMany({ where: { orderId, removedAt: null, id: { notIn: [...stay] } }, data: { removedAt: now, updatedAt: now } });
+    const maxPosition = (await tx.orderLine.aggregate({ where: { orderId }, _max: { position: true } }))._max.position ?? -1;
+    const fresh = repriced.lines.filter((line) => !kept.has(line.id));
+    for (const line of repriced.lines.filter((entry) => kept.has(entry.id))) {
+      await tx.orderLine.update({
+        where: { id: line.id },
+        data: { description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, discount: line.discount, total: line.total, updatedAt: now, version: { increment: 1 } },
+      });
+    }
+    await writeLines(scope, orderId, { totals, lines: fresh }, maxPosition + 1);
+    await tx.salesOrder.update({
+      where: { id: orderId },
+      data: {
+        addressId: input.addressId ?? null,
+        locationId: input.locationId,
+        requestedFrom: input.requested?.from ?? null,
+        requestedTo: input.requested?.to ?? null,
+        ...totalsOf(repriced),
+        ...(input.custom ? { custom: input.custom as object } : {}),
+        updatedAt: now,
+        version: { increment: 1 },
+      },
+    });
+    return ok({ id: orderId });
+  },
+});
+
+/** A command that sends one order event, with a reason when the event has one. */
+function orderEventCommand(name: string, permission: string, event: string, extra: z.ZodRawShape = {}, reasonRequired = false) {
+  return defineCommand({
+    name,
+    permission,
+    input: z.object({ id, version, ...extra }),
+    async run(scope, input: Record<string, unknown> & { id: string; version?: number | null }) {
+      const found = await orderFor(scope, input.id, input.version, permission);
+      if (!found.order) return found.refusal!;
+      const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+      if (reasonRequired && !reason) return refusedWith({ id: input.id }, invalid(["reason"], "Enter the reason.", "required"));
+      if (reason.length > REASON_MAX) return refusedWith({ id: input.id }, invalid(["reason"], "The reason is too long.", "too_long"));
+      const result = await transition(scope, { workflow: SALES_ORDER, id: input.id }, event, { version: input.version, reason: reason || null });
+      if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
+      if (result.to === "cancelled" && reason) await scope.tx.salesOrder.update({ where: { id: input.id }, data: { cancelReason: reason } });
+      if (result.to === "confirmed") await scope.tx.salesOrder.update({ where: { id: input.id }, data: { confirmedAt: scope.now } });
+      return ok({ id: input.id });
+    },
+  });
+}
+
+/** Needs a held visit, which comes with MVP-B7: until then it answers `visit_missing`. */
+export const confirmOrder = orderEventCommand("order.confirm", "order.manage", "confirmed");
+export const declineOrder = orderEventCommand("order.decline", "order.manage", "declined", { reason: z.string() }, true);
+/** Cancelling by the company needs a reason and order.cancel. Always free of charge in the MVP. */
+export const cancelOrder = orderEventCommand("order.cancel", "order.cancel", "business_cancelled", { reason: z.string() }, true);
+/** The customer cancels, entered by staff. Always free of charge in the MVP; chargeFee waits for the pilot. */
+export const customerCancelOrder = orderEventCommand("order.customerCancel", "order.manage", "customer_cancelled", { reason: z.string().nullish(), chargeFee: z.boolean().nullish() });

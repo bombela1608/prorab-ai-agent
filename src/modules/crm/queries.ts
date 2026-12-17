@@ -43,9 +43,28 @@ function cursor(after: unknown): string | null {
 
 const money = (amount: bigint, currency: string) => ({ amount, currency });
 
-/** Customers in the range of a filter: "own" are those the person owns. */
+/** Customers in the range of a filter: "own" are those the person owns, and the customers of the orders they created. */
 export function customersInRange(filter: ScopeFilter): Prisma.CustomerWhereInput {
-  return filter.scope === "OWN" ? { ownerMembershipId: filter.membershipId ?? NO_ONE } : {};
+  if (filter.scope !== "OWN") return {};
+  const me = filter.membershipId ?? NO_ONE;
+  return { OR: [{ ownerMembershipId: me }, { orders: { some: { createdById: me } } }] };
+}
+
+/**
+ * What the orders module gives to customers and leads: the order that won each lead, and the range of orders. Orders
+ * import this module, so they register here when they load, instead of being imported back.
+ */
+export interface OrderLinks {
+  ordersInRange: (filter: ScopeFilter) => Prisma.SalesOrderWhereInput;
+  /** The order that won each lead, in the shape of the schema, by lead id. */
+  wonBy: (tx: Transaction, context: RequestContext, leadIds: string[]) => Promise<Map<string, unknown>>;
+}
+
+let orderLinks: OrderLinks | null = null;
+
+/** Called once by src/modules/orders. */
+export function linkOrders(links: OrderLinks): void {
+  orderLinks = links;
 }
 
 /** Leads in the range of a filter: "own" are those the person owns. */
@@ -136,6 +155,8 @@ export async function leadsOf(tx: Transaction, context: RequestContext, rows: Le
   const counts = await stageCounts(tx, filter);
   const owners = await membershipsByIds(tx, context, [...rows.map((row) => row.ownerMembershipId), ...rows.map((row) => row.customer?.ownerMembershipId ?? null)]);
   const canManage = context.can("lead.manage");
+  const won = rows.filter((row) => row.status === "won").map((row) => row.id);
+  const orders = options.orders ?? (orderLinks && won.length > 0 && context.can("order.read") ? await orderLinks.wonBy(tx, context, won) : new Map());
   return rows.map((row) => {
     const events = canManage ? [...new Set(LEAD.rows.filter((entry) => entry.from === row.status && LEAD_OPERATION_EVENTS.has(entry.event)).map((entry) => entry.event))] : [];
     return {
@@ -147,7 +168,7 @@ export async function leadsOf(tx: Transaction, context: RequestContext, rows: Le
       customer: row.customer ? customerShape(row.customer, currency, owners) : null,
       owner: row.ownerMembershipId ? (owners.get(row.ownerMembershipId) ?? null) : null,
       estimatedValue: row.estimatedValue === null ? null : money(row.estimatedValue, row.currency),
-      order: options.orders?.get(row.id) ?? null,
+      order: orders.get(row.id) ?? null,
     };
   });
 }
@@ -271,9 +292,9 @@ interface TimelineEntry {
 }
 
 /**
- * `customerTimeline`, newest first: created leads and changes of their status, and notes on the customer and its leads.
- * Each person sees only entries in their range. Orders follow with them in MVP-B6; visits, invoices and payments with
- * MVP-B7 and B8. Cost: one transaction with four reads; the entries of one customer are few, so they are joined in memory.
+ * `customerTimeline`, newest first: created leads and orders, changes of their status, and notes on the customer and its
+ * leads. Each person sees only entries in their range. Visits, invoices and payments follow with MVP-B7 and B8.
+ * Cost: one transaction with five reads; the entries of one customer are few, so they are joined in memory.
  */
 export async function readTimeline(context: RequestContext, args: { customerId: string; first?: number | null; after?: string | null }) {
   scopeFilter(context, "customer.read");
@@ -286,22 +307,43 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
     const leads = leadFilter
       ? await tx.lead.findMany({ where: { AND: [{ customerId: args.customerId }, leadsInRange(leadFilter)] }, select: { id: true, contactName: true, contactPhone: true, contactEmail: true } })
       : [];
-    const labels = new Map<string, string>([[args.customerId, customer], ...leads.map((lead) => [lead.id, lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? ""] as [string, string])]);
-    const transitions = await tx.stateTransition.findMany({ where: { entityType: "lead", entityId: { in: leads.map((lead) => lead.id) } } });
+    const orders =
+      orderLinks && context.can("order.read")
+        ? await tx.salesOrder.findMany({ where: { AND: [{ customerId: args.customerId }, orderLinks.ordersInRange(scopeFilter(context, "order.read"))] }, select: { id: true, number: true } })
+        : [];
+    const labels = new Map<string, string>([
+      [args.customerId, customer],
+      ...leads.map((lead) => [lead.id, lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? ""] as [string, string]),
+      ...orders.map((order) => [order.id, order.number] as [string, string]),
+    ]);
+    const transitions = await tx.stateTransition.findMany({
+      where: { OR: [{ entityType: "lead", entityId: { in: leads.map((lead) => lead.id) } }, { entityType: "sales_order", entityId: { in: orders.map((order) => order.id) } }] },
+    });
     const notes = context.can("note.read")
       ? await tx.note.findMany({ where: { OR: [{ subjectType: "customer", subjectId: args.customerId }, { subjectType: "lead", subjectId: { in: leads.map((lead) => lead.id) } }] } })
       : [];
     const names = await memberNames(tx, [...transitions.map((row) => row.actorId), ...notes.map((note) => note.authorMembershipId)]);
     const actor = (type: string, id: string | null) => ({ type: type.toUpperCase(), id, name: (id && names.get(id)) ?? t(`timeline.actor.${type}` as never) });
     const entries: TimelineEntry[] = [
-      ...transitions.map((row) => ({
-        id: row.id,
-        kind: row.event === "created" ? "lead.created" : "lead.status",
-        title: row.event === "created" ? t("timeline.leadCreated") : t("timeline.leadStatus", { status: t(`status.lead.${row.toState.toUpperCase()}` as never) }),
-        subject: { type: "LEAD", id: row.entityId, label: labels.get(row.entityId) ?? "" },
-        actor: actor(row.actorType, row.actorId),
-        occurredAt: row.occurredAt,
-      })),
+      ...transitions.map((row) => {
+        const order = row.entityType === "sales_order";
+        const label = labels.get(row.entityId) ?? "";
+        const status = t(`status.${order ? "salesOrder" : "lead"}.${row.toState.toUpperCase()}` as never);
+        return {
+          id: row.id,
+          kind: `${order ? "order" : "lead"}.${row.event === "created" ? "created" : "status"}`,
+          title: order
+            ? row.event === "created"
+              ? t("timeline.orderCreated", { number: label })
+              : t("timeline.orderStatus", { number: label, status })
+            : row.event === "created"
+              ? t("timeline.leadCreated")
+              : t("timeline.leadStatus", { status }),
+          subject: { type: order ? "SALES_ORDER" : "LEAD", id: row.entityId, label },
+          actor: actor(row.actorType, row.actorId),
+          occurredAt: row.occurredAt,
+        };
+      }),
       ...notes.map((note) => ({
         id: note.id,
         kind: "note",
@@ -320,4 +362,10 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
 /** True if a record is in the range of a permission, for the lead and customer an operation names. */
 export function leadInRange(filter: ScopeFilter, lead: { ownerMembershipId: string | null }): boolean {
   return inRange(filter, { memberships: [lead.ownerMembershipId] });
+}
+
+/** Customers by id in the shape of the schema, archived ones too, as documents show them. Cost: two queries. */
+export async function customersByIds(tx: Transaction, context: RequestContext, ids: readonly string[]) {
+  const rows = await tx.customer.findMany({ where: { id: { in: [...new Set(ids)] } }, include: CUSTOMER_INCLUDE });
+  return new Map((await customersOf(tx, context, rows)).map((customer) => [customer.id, customer]));
 }
