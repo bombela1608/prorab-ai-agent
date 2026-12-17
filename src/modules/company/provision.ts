@@ -4,6 +4,7 @@ import { newId } from "@/platform/ids";
 import type { Transaction } from "@/platform/db";
 import { inNewCompany, type ScopeOptions } from "@/platform/tenancy";
 import { created, mustTransition, TENANT } from "@/platform/transitions";
+import { setUpCatalog } from "@/modules/catalog/commands";
 
 // Creating a company: the row in `provisioning`, its history, then `provisioned` to `active`.
 // In the MVP a company is created in one go, so both steps follow at once. See "Phases" in docs/state-machines.md.
@@ -47,6 +48,8 @@ export async function provisionCompany(company: NewCompany, options: ScopeOption
     async (tx) => {
       const scope: CommandScope = { tx, tenantId: id, actor, requestId: newId(), now, can: () => true };
       await created(scope, { workflow: TENANT, id });
+      // What every new company has, as MVP-B6 decides: the price list "Standard" and a tax rate of 0%.
+      await setUpCatalog(scope, company);
       await steps.company?.(scope);
       await mustTransition(scope, { workflow: TENANT, id }, "provisioned");
     },

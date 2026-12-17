@@ -63,6 +63,10 @@ model Tenant {
   timers              Timer[]
   membershipLocations MembershipLocation[]
   auditLogs           AuditLog[]
+  catalogItems        CatalogItem[]
+  priceLists          PriceList[]
+  prices              Price[]
+  taxRates            TaxRate[]
 
   @@map("tenant")
 }
@@ -98,6 +102,7 @@ model Location {
   version       Int                   @default(1)
   tenant        Tenant                @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   members       MembershipLocation[]
+  priceLists    PriceList[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -423,4 +428,90 @@ model AuditLog {
   @@index([tenantId, createdAt])
   @@index([tenantId, entityType, entityId])
   @@map("audit_log")
+}
+
+/// Anything sold or consumed. In the MVP only services. See docs/data-model/05-catalog.md#catalog_item.
+model CatalogItem {
+  id              String    @id @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  kind            String
+  sku             String?
+  barcode         String?
+  name            String
+  description     String?
+  unit            String    @default("each")
+  durationMinutes Int?      @map("duration_minutes")
+  trackStock      Boolean   @default(false) @map("track_stock")
+  taxCategory     String    @default("standard") @map("tax_category")
+  custom          Json      @default("{}")
+  archivedAt      DateTime? @map("archived_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int       @default(1)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  prices          Price[]
+
+  @@unique([tenantId, id])
+  @@map("catalog_item")
+}
+
+/// Prices by segment, location or period. See docs/data-model/05-catalog.md#price_list.
+model PriceList {
+  id         String    @id @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  name       String
+  currency   String    @db.Char(3)
+  locationId String?   @map("location_id") @db.Uuid
+  isDefault  Boolean   @default(false) @map("is_default")
+  validFrom  DateTime? @map("valid_from") @db.Date
+  validTo    DateTime? @map("valid_to") @db.Date
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version    Int       @default(1)
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location   Location? @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  prices     Price[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("price_list")
+}
+
+/// A price of an item in a price list. See docs/data-model/05-catalog.md#price.
+model Price {
+  id            String      @id @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  priceListId   String      @map("price_list_id") @db.Uuid
+  catalogItemId String      @map("catalog_item_id") @db.Uuid
+  amount        BigInt
+  minQuantity   Decimal     @default(1) @map("min_quantity") @db.Decimal(14, 4)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int         @default(1)
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  priceList     PriceList   @relation(fields: [tenantId, priceListId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  catalogItem   CatalogItem @relation(fields: [tenantId, catalogItemId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, priceListId, catalogItemId, minQuantity])
+  @@map("price")
+}
+
+/// Tax by jurisdiction. A new rate is a new row with its first day. See docs/data-model/05-catalog.md#tax_rate.
+model TaxRate {
+  id           String    @id @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  jurisdiction String
+  taxCategory  String    @map("tax_category")
+  rate         Decimal   @db.Decimal(7, 6)
+  validFrom    DateTime  @map("valid_from") @db.Date
+  validTo      DateTime? @map("valid_to") @db.Date
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int       @default(1)
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, jurisdiction, taxCategory, validFrom])
+  @@map("tax_rate")
 }
