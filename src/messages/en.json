@@ -1098,6 +1098,15 @@
       "sick": "sick",
       "unpaid": "unpaid",
       "other": "other"
-    }
+    },
+    "drag": {
+      "instructions": "To move a visit, press Space. Arrow up and down change the time in steps of 15 minutes, arrow left and right change the employee or day. Press Space or Enter to drop, Escape to cancel.",
+      "picked": "Picked up {name}.",
+      "moving": "{name}: {time}, {resource}.",
+      "dropped": "{name} dropped at {time}, {resource}.",
+      "cancelled": "Moving {name} was cancelled.",
+      "saving": "Saving…"
+    },
+    "moveRefused": "The visit was not moved: {reason}"
   }
 }

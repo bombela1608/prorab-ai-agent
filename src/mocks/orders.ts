@@ -5,6 +5,7 @@ import { allowed } from "@/platform/graphql/session";
 import { AppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
 
@@ -90,6 +91,52 @@ export function nextWeekday(today: string): number {
     if (weekday !== SATURDAY && weekday !== SUNDAY) return offset;
   }
   return 1;
+}
+
+/** The first day of the busy day of the calendar: four weeks ahead, then the next weekday. */
+export const BUSY_DAY_WEEKS = 4;
+/** Employees and visits of each on the busy day: the size that MVP-F7 must show without delay. */
+const BUSY_EMPLOYEES = 20;
+const BUSY_VISITS_EACH = 10;
+const BUSY_START_HOUR = 8;
+/** Each visit of the busy day leaves a gap before the next one starts on the hour. */
+const BUSY_VISIT_MINUTES = 45;
+
+/** The date of the busy day. */
+export function busyDate(today: string): string {
+  const base = new Date(Date.parse(`${today}T12:00:00Z`) + BUSY_DAY_WEEKS * DAYS_PER_WEEK * 24 * HOUR_MS).toISOString().slice(0, 10);
+  return new Date(Date.parse(`${base}T12:00:00Z`) + nextWeekday(base) * 24 * HOUR_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * 200 visits without an order on one day, ten for each of the first 20 employees by name, for "Done when" 2 of MVP-F7.
+ * They have no order, so no list of orders or customers shows them.
+ */
+function busyDay(employees: { id: string; fullName: string }[], location: { id: string; timeZone: string }, today: string): MockRecord[] {
+  const date = busyDate(today);
+  const first = [...employees].sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id)).slice(0, BUSY_EMPLOYEES);
+  return first.flatMap((employee) =>
+    Array.from({ length: BUSY_VISITS_EACH }, (_, index) => {
+      const startsAt = zonedToUtc(date, `${String(BUSY_START_HOUR + index).padStart(2, "0")}:00`, location.timeZone);
+      return {
+        __typename: "Appointment",
+        id: newId(),
+        createdAt: MOCK_NOW,
+        updatedAt: MOCK_NOW,
+        version: 1,
+        order: null,
+        kind: "ON_PREMISES",
+        status: "SCHEDULED",
+        startsAt: startsAt.toISOString(),
+        endsAt: new Date(startsAt.getTime() + BUSY_VISIT_MINUTES * MINUTE_MS).toISOString(),
+        holdExpiresAt: null,
+        address: null,
+        location: ref("Location", location.id),
+        assignees: [ref("Employee", employee.id)],
+        followUpOf: null,
+      } as MockRecord;
+    }),
+  );
 }
 
 export function alphaOrders(input: { customers: MockRecord[]; services: Service[]; employees: { id: string; fullName: string }[]; location: { id: string; timeZone: string } }) {
@@ -199,6 +246,13 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   visit(order({ customer: rachel, status: "CONFIRMED", lines: [camera], hoursAgo: 21 }), { status: "SCHEDULED", startsAt: at(weekday, "13:00"), minutes: 60, employee: adams, others: [cruz] });
   visit(order({ customer: kim, status: "CONFIRMED", lines: [ac], hoursAgo: 22 }), { status: "SCHEDULED", startsAt: at(weekday, "10:00"), minutes: 120, employee: baker });
   visit(order({ customer: jane, status: "CONFIRMED", lines: [camera], hoursAgo: 23 }), { status: "SCHEDULED", startsAt: at(weekday, "14:00"), minutes: 30, employee: baker });
+  // For dragging: Blair Adams, Blair Baker and Blair Cruz on the same weekday.
+  const [blairAdams, blairBaker, blairCruz] = ["Blair Adams", "Blair Baker", "Blair Cruz"].map(person);
+  visit(order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 24 }), { status: "SCHEDULED", startsAt: at(weekday, "09:00"), minutes: 60, employee: blairAdams });
+  visit(order({ customer: jane, status: "CONFIRMED", lines: [drain], hoursAgo: 25 }), { status: "SCHEDULED", startsAt: at(weekday, "11:00"), minutes: 60, employee: blairAdams });
+  visit(order({ customer: rachel, status: "CONFIRMED", lines: [camera], hoursAgo: 26 }), { status: "SCHEDULED", startsAt: at(weekday, "13:00"), minutes: 60, employee: blairBaker });
+  visit(order({ customer: jane, status: "CONFIRMED", lines: [camera], hoursAgo: 27 }), { status: "SCHEDULED", startsAt: at(weekday, "15:00"), minutes: 30, employee: blairCruz });
+  visits.push(...busyDay(input.employees, location, today));
 
   // The finished order: an open invoice, a deposit taken before it, and photos from the phone.
   const deposit = { __typename: "Payment", id: newId(), createdAt: done.createdAt, updatedAt: done.createdAt, version: 1, customer: done.customer, method: "CARD", status: "SUCCEEDED", amount: money(5000), refunded: money(0), allocations: [], order: ref("SalesOrder", done.id), unallocated: money(5000), receivedOn: String(done.createdAt).slice(0, 10), reference: null, collectedBy: null } as MockRecord;
