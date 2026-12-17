@@ -246,3 +246,11 @@ for (const width of [320, 768]) {
     }
   });
 }
+
+test.describe("with a browser in UTC", () => {
+  test.use({ timezoneId: "UTC" });
+  test("the company form suggests UTC", async ({ page }) => {
+    await newLogin(page, "utc");
+    await expect(page.getByLabel("Time zone")).toHaveValue("UTC");
+  });
+});

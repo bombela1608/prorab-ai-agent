@@ -52,8 +52,10 @@ function countryOptions() {
   return COUNTRIES.map((code) => ({ value: code, label: names.of(code) ?? code })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-function timeZoneOptions() {
-  return Intl.supportedValuesOf("timeZone").map((zone) => ({ value: zone, label: zone.replaceAll("_", " ") }));
+/** The time zones of the browser's list, and the browser's own zone. The list leaves out UTC, which many computers use. */
+function timeZoneOptions(own: string) {
+  const zones = Intl.supportedValuesOf("timeZone");
+  return (own && !zones.includes(own) ? [own, ...zones] : zones).map((zone) => ({ value: zone, label: zone.replaceAll("_", " ") }));
 }
 
 /** Name, address, industry, country, time zone and currency. Creating it opens the company. */
@@ -66,7 +68,7 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
     [inBrowser],
   );
   const countries = useMemo(() => countryOptions(), []);
-  const zones = useMemo(() => timeZoneOptions(), []);
+  const zones = useMemo(() => timeZoneOptions(defaults?.timeZone ?? ""), [defaults]);
   const submit = useCallback(
     (values: Values, attempt: { key: string }) =>
       run(

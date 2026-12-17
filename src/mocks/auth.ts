@@ -392,6 +392,15 @@ export interface WorkspaceInput {
   invitationCode?: string | null;
 }
 
+/** True for a time zone that Intl knows, such as America/Chicago or UTC. */
+function validTimeZone(zone: string): boolean {
+  try {
+    return Boolean(zone) && new Intl.DateTimeFormat("en-US", { timeZone: zone }).resolvedOptions().timeZone.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Makes a company with the login as its owner, as workspaceCreate does. */
 export function createWorkspace(login: MockLogin, input: WorkspaceInput): { tenant: MockTenant | null; errors: AccountError[] } {
   const errors: AccountError[] = [];
@@ -404,7 +413,7 @@ export function createWorkspace(login: MockLogin, input: WorkspaceInput): { tena
   else if (problem) add("slug", problem, "The address is not valid.");
   if (!(INDUSTRIES as readonly string[]).includes(input.industry)) add("industry", "required", "Choose the industry.");
   if (!COUNTRIES.includes(input.country)) add("country", "required", "Choose the country.");
-  if (!Intl.supportedValuesOf("timeZone").includes(input.timeZone) && input.timeZone !== "UTC") add("timeZone", "required", "Choose the time zone.");
+  if (!validTimeZone(input.timeZone)) add("timeZone", "required", "Choose the time zone.");
   if (!(CURRENCIES as readonly string[]).includes(input.currency)) add("currency", "required", "Choose the currency.");
   if (input.acceptedTermsVersion !== TERMS_VERSION) add("acceptedTermsVersion", "terms_old", "The terms have changed. Load the page again.");
   const code = signUpCode();
