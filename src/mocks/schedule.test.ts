@@ -76,4 +76,17 @@ describe("schedule mock", () => {
     expect((await move("17:30", "19:00", "Alex Adams")).appointmentReschedule.errors).toEqual([{ code: "GUARD_FAILED", reason: "outside_hours" }]);
     expect((await move("17:30", "19:00", "Alex Adams")).appointmentReschedule.appointment.startsAt).toBe(at("09:00"));
   });
+
+  it("saves time off over visits, which stay, and refuses unknown kinds and an end before the start", async () => {
+    const { visits, byName, at } = await day();
+    const SAVE = "mutation($employeeId: ID!, $kind: String!, $startsAt: DateTime!, $endsAt: DateTime!) { timeOffSave(employeeId: $employeeId, kind: $kind, startsAt: $startsAt, endsAt: $endsAt) { timeOff { id kind } errors { code reason } } }";
+    const save = (kind: string, from: string, to: string) => run<{ timeOffSave: { timeOff: { id: string; kind: string } | null; errors: { code: string; reason: string }[] } }>(SAVE, { employeeId: byName("Alex Adams"), kind, startsAt: at(from), endsAt: at(to) });
+    expect((await save("holiday", "08:00", "18:00")).timeOffSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+    expect((await save("sick", "18:00", "08:00")).timeOffSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+    const saved = await save("sick", "08:00", "18:00");
+    expect(saved.timeOffSave.timeOff?.kind).toBe("sick");
+    expect((await day()).visits.length).toBe(visits.length);
+    const DELETE = "mutation($id: ID!) { timeOffDelete(id: $id) { deletedId errors { code } } }";
+    expect((await run<{ timeOffDelete: { deletedId: string } }>(DELETE, { id: saved.timeOffSave.timeOff!.id })).timeOffDelete.deletedId).toBe(saved.timeOffSave.timeOff!.id);
+  });
 });

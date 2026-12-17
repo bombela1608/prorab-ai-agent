@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
 import {
-  CalendarEmployeesDocument,
   CalendarSettingDocument,
   CalendarTimeOffDocument,
   CalendarVisitsDocument,
   type AppointmentStatus,
-  type CalendarEmployeesQuery,
   type CalendarVisitFragment,
   type CalendarVisitsQuery,
 } from "@/generated/graphql/staff";
@@ -14,23 +12,13 @@ import { dateInZone } from "@/platform/time/zones";
 import { periodOf, weekDates, type BusinessHours } from "@/ui/calendar-layout";
 import { t } from "@/ui/messages";
 import { calendarState, EMPLOYEES_PER_PAGE, matching, worksOn } from "./calendar-paths";
+import { allEmployees } from "./load";
 import { CalendarView } from "./calendar-view";
 
 export const metadata: Metadata = { title: t("calendar.title") };
 
 /** Cancelled visits free their time, so the calendar leaves them out. */
 const SHOWN_STATUSES: AppointmentStatus[] = ["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS", "COMPLETED", "INCOMPLETE", "NO_SHOW"];
-
-async function allEmployees(context: StaffContext) {
-  const employees = [];
-  let after: string | null = null;
-  do {
-    const page: CalendarEmployeesQuery = await runOperation(context, CalendarEmployeesDocument, { after });
-    employees.push(...page.employees.nodes);
-    after = page.employees.pageInfo.hasNextPage ? page.employees.pageInfo.endCursor : null;
-  } while (after);
-  return employees;
-}
 
 async function allVisits(context: StaffContext, variables: { period: { from: string; to: string }; employeeIds: string[]; locationId: string | null }) {
   const visits: CalendarVisitFragment[] = [];
