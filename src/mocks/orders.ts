@@ -2,9 +2,10 @@ import type { GraphQLFieldResolver } from "graphql";
 import { calculatePrice } from "@/modules/catalog/pricing";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
+import { AppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
-import type { MockActor } from "./leads";
+import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
 
 // The orders and visits of alpha for MVP-F6, one order in each state the pages show, and the mock of the order
@@ -26,6 +27,8 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** A held time is kept this long. See "Values" in docs/milestones/README.md. */
 export const HOLD_MINUTES = 10;
+/** An order that stays requested this long is cancelled. See "Values" in docs/milestones/README.md. */
+const UNCONFIRMED_HOURS = 48;
 /** Free times are offered in steps of this many minutes, at most this many in one answer. */
 const SLOT_STEP_MINUTES = 15;
 const SLOT_LIMIT = 50;
@@ -296,6 +299,20 @@ export function orderResolvers(deps: OrderDeps) {
   const workers = (store: Store) => store.all("Employee").filter((employee) => ["Plumber", "Electrician"].includes(String(employee.position))).slice(0, 4);
 
   const Query: Record<string, Resolver> = {
+    pricing: (_parent, args, context) => {
+      const session = allowed(context, "catalog.read");
+      const store = deps.storeOf(session.tenantId);
+      const result = priceInput(store, true, (args.input as { lines: Parameters<typeof priceInput>[2] }).lines);
+      if (!result.priced) throw new AppError("VALIDATION", result.errors.map((entry) => entry.message).join(" "));
+      return {
+        __typename: "PricingResult",
+        lines: result.lines.map((line) => ({ ...line, __typename: "DocumentLine" })),
+        subtotal: money(result.priced.subtotal),
+        discount: money(result.priced.discount),
+        tax: money(result.priced.tax),
+        total: money(result.priced.total),
+      };
+    },
     orders: (_parent, args, context) => {
       const session = allowed(context, "order.read");
       const store = deps.storeOf(session.tenantId);
@@ -364,7 +381,84 @@ export function orderResolvers(deps: OrderDeps) {
     },
   };
 
+  /** Prices lines as the server does: the service's name and price unless entered, the rate of alpha, half up per line. */
+  function priceInput(store: Store, lenient: boolean, lines: { catalogItemId?: string | null; description?: string | null; quantity: string; unitPrice?: { amount: bigint | string } | null; discount?: { amount: bigint | string } | null }[]) {
+    const errors: ReturnType<typeof error>[] = [];
+    const entries = lines.map((line, index) => {
+      // As elsewhere in the mock, an id it does not know stands for its first record of the type.
+      // As elsewhere in the mock, an id it does not know stands for its first record of the type. A price check without
+      // a service is answered with that one too; an order needs one.
+      const item = line.catalogItemId || lenient ? (store.get("CatalogItem", line.catalogItemId ?? "") ?? store.all("CatalogItem")[0] ?? null) : null;
+      if (!item) errors.push(error("VALIDATION", "required", "Choose a service.", ["input", "lines", String(index), "catalogItemId"]));
+      if (!/^\d+(\.\d{1,4})?$/.test(line.quantity) || Number(line.quantity) <= 0) errors.push(error("VALIDATION", "not_positive", "The quantity must be above zero.", ["input", "lines", String(index), "quantity"]));
+      const unit = BigInt(line.unitPrice?.amount ?? (item?.basePrice as { amount: string } | undefined)?.amount ?? 0);
+      const discount = BigInt(line.discount?.amount ?? 0);
+      if (discount > (unit * BigInt(Math.round(Number(line.quantity) * 10_000))) / BigInt(10_000)) errors.push(error("VALIDATION", "too_high", "The discount is more than the price of the line.", ["input", "lines", String(index), "discount"]));
+      return { item, line, unit, discount };
+    });
+    if (lines.length === 0) errors.push(error("VALIDATION", "required", "Add at least one service.", ["input", "lines"]));
+    if (errors.length > 0) return { errors };
+    const priced = calculatePrice(entries.map((entry) => ({ quantity: entry.line.quantity, unitPrice: entry.unit, discount: entry.discount, taxRate: ALPHA_RATE })));
+    const documentLines = entries.map((entry, index) => ({
+      __typename: "OrderLine",
+      id: newId(),
+      orderLineId: null,
+      catalogItem: ref("CatalogItem", entry.item!.id),
+      description: entry.line.description?.trim() || String(entry.item!.name),
+      quantity: entry.line.quantity,
+      fulfilledQuantity: "0",
+      unitPrice: money(entry.unit),
+      discount: entry.discount > BigInt(0) ? money(entry.discount) : null,
+      taxRate: ALPHA_RATE,
+      total: money(priced.lines[index].total),
+      fulfilment: "APPOINTMENT",
+      isBilled: false,
+    }));
+    return { errors, priced, lines: documentLines };
+  }
+
   const Mutation: Record<string, Resolver> = {
+    orderCreate: (_parent, args, context) => {
+      const session = allowed(context, "order.manage");
+      const store = deps.storeOf(session.tenantId);
+      const input = args.input as { customerId: string; addressId?: string | null; locationId: string; leadId?: string | null; lines: Parameters<typeof priceInput>[2] };
+      const customer = store.get("Customer", input.customerId);
+      if (!customer) return { salesOrder: null, errors: [error("VALIDATION", "invalid", "The customer does not exist.", ["input", "customerId"])] };
+      const result = priceInput(store, false, input.lines);
+      if (!result.priced) return { salesOrder: null, errors: result.errors };
+      const address = ((customer.addresses ?? []) as { id: string }[]).find((entry) => entry.id === input.addressId) ?? null;
+      const now = nowIso();
+      const created = store.put({
+        __typename: "SalesOrder",
+        id: newId(),
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+        number: `SO-${store.all("SalesOrder").length + 1}`,
+        status: "REQUESTED",
+        customer: ref("Customer", customer.id),
+        location: ref("Location", input.locationId),
+        address,
+        lead: input.leadId ? ref("Lead", input.leadId) : null,
+        source: null,
+        lines: result.lines,
+        holdReason: null,
+        cancelReason: null,
+        expiresAt: new Date(Date.now() + UNCONFIRMED_HOURS * HOUR_MS).toISOString(),
+        requestedFrom: null,
+        requestedTo: null,
+        total: money(result.priced.total),
+        balance: money(result.priced.total),
+        appointments: [],
+        invoices: [],
+        payments: [],
+        custom: {},
+        createdById: deps.actorOf(context).id,
+      });
+      const lead = input.leadId ? store.get("Lead", input.leadId) : null;
+      if (lead) winLead(store, lead, created, deps.actorOf(context));
+      return { salesOrder: created, errors: [] };
+    },
     orderConfirm: (_parent, args, context) => {
       const loaded = load(context, args, "order.manage");
       if ("refusal" in loaded) return loaded.refusal;

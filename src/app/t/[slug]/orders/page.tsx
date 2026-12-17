@@ -4,6 +4,7 @@ import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { isOrderView, ORDER_VIEWS, SEARCH_PARAM, VIEW_PARAM } from "./order-paths";
+import { NewOrderButton } from "./new-order-button";
 import { OrdersView } from "./orders-view";
 
 export const metadata: Metadata = { title: t("orders.title") };
@@ -19,7 +20,7 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
   const [first, counts] = await Promise.all([runOperation(context, OrdersDocument, { filter }), runOperation(context, OrderCountsDocument, {})]);
   return (
     <>
-      <PageHeader title={t("orders.title")} />
+      <PageHeader title={t("orders.title")} actions={<NewOrderButton />} />
       <OrdersView key={`${view}:${search ?? ""}`} slug={slug} view={view} filter={filter} initial={first.orders} counts={{ toConfirm: counts.toConfirm.totalCount ?? 0, needsVisit: counts.needsVisit.totalCount ?? 0 }} zone={counts.tenant.timeZone} />
     </>
   );
