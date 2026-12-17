@@ -7,12 +7,13 @@ import { scopeFilter } from "@/platform/permissions";
 import { APPOINTMENT, created, HOLD_EXPIRED, startTimer, transition } from "@/platform/transitions";
 import { withinOpeningHours } from "./free-time";
 import { visitsInRange } from "./queries";
-import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES } from "./rules";
+import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX } from "./rules";
 
 // Commands of visits and time off: MVP-B7 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
 // resolver reads it after the change.
 
 const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 /** Orders that can get a visit. */
 const ORDERS_WITH_VISITS = new Set(["requested", "confirmed", "in_progress"]);
 /** Kinds of visits in the MVP. Reservations come later. */
@@ -33,7 +34,7 @@ const appointmentInput = z.object({
 });
 
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
-const guard = (reason: string, message: string): UserError => ({ code: "GUARD_FAILED", reason, message });
+const guard = (reason: string | null, message: string): UserError => ({ code: "GUARD_FAILED", ...(reason ? { reason } : {}), message });
 const TIME_TAKEN: UserError = { code: "CONFLICT", reason: "time_taken", message: "Someone on the team is not free at this time." };
 
 /** True for the error of the database when an employee would be at two visits at once. */
@@ -247,3 +248,145 @@ export const deleteTimeOff = defineCommand({
     return ok({ id: current.id });
   },
 });
+
+/**
+ * Moves a scheduled or en-route visit to a new time, and with employeeIds also to other employees, in one step. The
+ * new time must be free and in the opening hours, and not in time off; a refused move leaves the visit where it was.
+ */
+export const rescheduleAppointment = defineCommand({
+  name: "appointment.reschedule",
+  permission: "schedule.manage",
+  input: z.object({ id, startsAt: z.date(), endsAt: z.date(), employeeIds: z.array(id).nullish(), notify: z.boolean().nullish(), version }),
+  async run(scope, input) {
+    const { tx, now } = scope;
+    const found = await visitFor(scope, input.id, input.version, "schedule.manage");
+    if (!found.visit) return found.refusal!;
+    const { visit } = found;
+    if (input.endsAt <= input.startsAt) return refusedWith({ id: visit.id }, invalid(["endsAt"], "The end is before the start."));
+    if (input.startsAt.getTime() < now.getTime() - PAST_START_MINUTES * MINUTE_MS) return refusedWith({ id: visit.id }, guard("time_past", "This time is in the past."));
+    const employeeIds =
+      input.employeeIds ?? (await tx.appointmentAssignment.findMany({ where: { appointmentId: visit.id }, orderBy: { createdAt: "asc" } })).map((entry) => entry.employeeId);
+    if (employeeIds.length === 0) return refusedWith({ id: visit.id }, invalid(["employeeIds"], "Choose who comes.", "required"));
+    const result = await transition(scope, { workflow: APPOINTMENT, id: visit.id }, "rescheduled", {
+      version: input.version,
+      values: { startsAt: input.startsAt, endsAt: input.endsAt, employeeIds },
+    });
+    if (!result.ok) return refusedWith({ id: visit.id }, ...result.errors);
+    await lockEmployees(scope, employeeIds);
+    await releaseExpiredHolds(scope);
+    const problem = await employeeProblem(scope, { employeeIds, startsAt: input.startsAt, endsAt: input.endsAt, locationId: visit.locationId });
+    // Refusing throws, so the status and history written above are rolled back with the rest.
+    if (problem) throw new RefusedError([problem]);
+    await tx.appointment.update({ where: { id: visit.id }, data: { startsAt: input.startsAt, endsAt: input.endsAt, departedAt: null, updatedAt: now } });
+    await assign(scope, visit.id, employeeIds, input.startsAt, input.endsAt);
+    return ok({ id: visit.id });
+  },
+});
+
+/** Gives a scheduled visit to other employees, who must be free at its time. */
+export const reassignAppointment = defineCommand({
+  name: "appointment.reassign",
+  permission: "schedule.manage",
+  input: z.object({ id, employeeIds: z.array(id), version }),
+  async run(scope, input) {
+    const found = await visitFor(scope, input.id, input.version, "schedule.manage");
+    if (!found.visit) return found.refusal!;
+    const { visit } = found;
+    if (input.employeeIds.length === 0) return refusedWith({ id: visit.id }, invalid(["employeeIds"], "Choose who comes.", "required"));
+    const result = await transition(scope, { workflow: APPOINTMENT, id: visit.id }, "reassigned", { version: input.version, values: { employeeIds: input.employeeIds } });
+    if (!result.ok) return refusedWith({ id: visit.id }, ...result.errors);
+    await lockEmployees(scope, input.employeeIds);
+    await releaseExpiredHolds(scope);
+    const problem = await employeeProblem(scope, { employeeIds: input.employeeIds, startsAt: visit.startsAt, endsAt: visit.endsAt, locationId: visit.locationId });
+    if (problem) throw new RefusedError([problem]);
+    await assign(scope, visit.id, input.employeeIds, visit.startsAt, visit.endsAt);
+    return ok({ id: visit.id });
+  },
+});
+
+/** Cancels a visit with a reason; its time is free at once. Cancelling the only visit leaves the order confirmed. */
+export const cancelAppointment = defineCommand({
+  name: "appointment.cancel",
+  permission: "schedule.manage",
+  input: z.object({ id, reason: z.string(), version }),
+  async run(scope, input) {
+    const reason = input.reason.trim();
+    if (!reason) return refused(invalid(["reason"], "Enter the reason.", "required"));
+    if (reason.length > VISIT_TEXT_MAX) return refused(invalid(["reason"], "The reason is too long.", "too_long"));
+    const found = await visitFor(scope, input.id, input.version, "schedule.manage");
+    if (!found.visit) return found.refusal!;
+    const result = await transition(scope, { workflow: APPOINTMENT, id: input.id }, "cancelled", { version: input.version, reason });
+    if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
+    await scope.tx.appointment.update({ where: { id: input.id }, data: { cancelReason: reason } });
+    return ok({ id: input.id });
+  },
+});
+
+/** The column of the time of each step. */
+const STEP_COLUMNS: Record<string, "departedAt" | "arrivedAt" | "startedAt" | "finishedAt" | null> = {
+  departed: "departedAt",
+  arrived: "arrivedAt",
+  started: "startedAt",
+  finished: "finishedAt",
+  return_needed: "finishedAt",
+  customer_absent: null,
+};
+
+/**
+ * A step of a visit, reported by its employee or by the office, with the time it happened. It may be up to 5 minutes
+ * ahead, which counts as now, and up to 24 hours old. The note of "finish" and the reasons of "return needed" and
+ * "customer absent" are saved as notes on the order.
+ */
+function stepCommand(name: string, event: string, text: "none" | "note" | "reason") {
+  const extra = text === "note" ? { note: z.string().nullish() } : text === "reason" ? { reason: z.string() } : {};
+  return defineCommand({
+    name,
+    permission: "work.perform",
+    input: z.object({ id, occurredAt: z.date(), version, ...extra }),
+    async run(scope, input: { id: string; occurredAt: Date; version?: number | null; note?: string | null; reason?: string }) {
+      const { tx, now } = scope;
+      if (input.occurredAt.getTime() > now.getTime() + STEP_AHEAD_MINUTES * MINUTE_MS) return refused(invalid(["occurredAt"], "This time is in the future.", "time_future"));
+      if (input.occurredAt.getTime() < now.getTime() - STEP_LATE_HOURS * HOUR_MS) return refused(invalid(["occurredAt"], "This time is too long ago.", "time_too_old"));
+      const occurredAt = input.occurredAt > now ? now : input.occurredAt;
+      const words = (text === "reason" ? (input.reason ?? "") : (input.note ?? "")).trim();
+      if (text === "reason" && !words) return refused(invalid(["reason"], "Enter the reason.", "required"));
+      if (words.length > VISIT_TEXT_MAX) return refused(invalid([text === "reason" ? "reason" : "note"], "This is too long.", "too_long"));
+      const found = await visitFor(scope, input.id, input.version, "work.perform");
+      if (!found.visit) return found.refusal!;
+      const { visit } = found;
+      const employees = await tx.appointmentAssignment.count({ where: { appointmentId: visit.id } });
+      if (event === "departed" && (visit.kind !== "on_site" || employees === 0))
+        return refusedWith({ id: visit.id }, guard(null, "Only a visit at an address with an employee has this step."));
+      if (event === "started" && employees === 0) return refusedWith({ id: visit.id }, guard(null, "The visit has no employee."));
+      if (event === "customer_absent" && occurredAt < visit.startsAt)
+        return refusedWith({ id: visit.id }, guard("too_early", "The customer cannot be marked absent before the visit starts."));
+      const result = await transition(scope, { workflow: APPOINTMENT, id: visit.id }, event, { version: input.version, occurredAt, reason: text === "reason" ? words : null });
+      if (!result.ok) return refusedWith({ id: visit.id }, ...result.errors);
+      const column = STEP_COLUMNS[event];
+      if (column) await tx.appointment.update({ where: { id: visit.id }, data: { [column]: occurredAt } });
+      const author = scope.actor.type === "member" ? scope.actor.id : null;
+      if (words && visit.orderId && author) {
+        await tx.note.create({
+          data: {
+            id: newId(),
+            tenantId: scope.tenantId,
+            subjectType: "sales_order",
+            subjectId: visit.orderId,
+            authorMembershipId: author,
+            body: words,
+            createdAt: now,
+            updatedAt: now,
+          },
+        });
+      }
+      return ok({ id: visit.id });
+    },
+  });
+}
+
+export const departAppointment = stepCommand("appointment.depart", "departed", "none");
+export const arriveAppointment = stepCommand("appointment.arrive", "arrived", "none");
+export const startAppointment = stepCommand("appointment.start", "started", "none");
+export const finishAppointment = stepCommand("appointment.finish", "finished", "note");
+export const returnNeededAppointment = stepCommand("appointment.returnNeeded", "return_needed", "reason");
+export const customerAbsentAppointment = stepCommand("appointment.customerAbsent", "customer_absent", "reason");

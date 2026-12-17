@@ -217,3 +217,122 @@ describe("visits and time off", () => {
     expect((await run(TIME_OFF, { period: { from: at(12, "00:00"), to: at(13, "00:00") } })).data!.timeOff).toEqual([]);
   });
 });
+
+const RESCHEDULE = `mutation($id: ID!, $startsAt: DateTime!, $endsAt: DateTime!, $employeeIds: [ID!], $version: Int) { appointmentReschedule(id: $id, startsAt: $startsAt, endsAt: $endsAt, employeeIds: $employeeIds, version: $version) { appointment { ${VISIT} } errors { code reason } } }`;
+const REASSIGN = `mutation($id: ID!, $employeeIds: [ID!]!) { appointmentReassign(id: $id, employeeIds: $employeeIds) { appointment { ${VISIT} } errors { code reason } } }`;
+const CANCEL = `mutation($id: ID!, $reason: String!) { appointmentCancel(id: $id, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
+const START = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentStart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
+const FINISH = `mutation($id: ID!, $occurredAt: DateTime!, $note: String) { appointmentFinish(id: $id, occurredAt: $occurredAt, note: $note) { appointment { ${VISIT} } errors { code reason } } }`;
+const RETURN = `mutation($id: ID!, $occurredAt: DateTime!, $reason: String!) { appointmentReturnNeeded(id: $id, occurredAt: $occurredAt, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
+const ABSENT = `mutation($id: ID!, $occurredAt: DateTime!, $reason: String!) { appointmentCustomerAbsent(id: $id, occurredAt: $occurredAt, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
+const ORDER_CANCEL = "mutation($id: ID!, $reason: String!) { orderCancel(id: $id, reason: $reason) { salesOrder { status appointments { status } } errors { code reason } } }";
+const NEEDS_VISIT = "query { orders(filter: { needsVisit: true }) { nodes { id } } }";
+
+const strip = (errors: { code: string; reason?: string | null }[]) => errors.map(({ code, reason }) => ({ code, reason: reason ?? null }));
+
+/** A confirmed order with one scheduled visit of each employee at its start, one after the other. */
+async function scheduled(employeeIds: string[], starts: string[]) {
+  const order = await run(ORDER_CREATE, { input: { customerId, locationId, lines: [{ catalogItemId: serviceId, quantity: "1", fulfilment: "APPOINTMENT" }] } });
+  const orderId = order.data!.orderCreate.salesOrder.id as string;
+  const visits: string[] = [];
+  for (const [index, start] of starts.entries()) {
+    const held = await hold([employeeIds[index % employeeIds.length]], start, 60, { orderId });
+    expect(held.errors).toEqual([]);
+    visits.push(held.appointment!.id);
+    if (index === 0) expect((await run(ORDER_CONFIRM, { id: orderId })).data!.orderConfirm.errors).toEqual([]);
+    else await run(CONFIRM, { id: held.appointment!.id });
+  }
+  return { orderId, visits };
+}
+
+describe("changing a visit", () => {
+  // MVP-B7, done when 4.
+  it("refuses a move into time off, and the visit stays where it was", async () => {
+    const tina = await employee("Tina Time");
+    const { visits } = await scheduled([tina], [at(14, "09:00")]);
+    await run(TIME_OFF_SAVE, { employeeId: tina, kind: "vacation", startsAt: at(15, "00:00"), endsAt: at(16, "00:00") });
+    const moved = await run(RESCHEDULE, { id: visits[0], startsAt: at(15, "09:00"), endsAt: at(15, "10:00") });
+    expect(strip(moved.data!.appointmentReschedule.errors)).toEqual([{ code: "GUARD_FAILED", reason: "time_off" }]);
+    const visit = await owner.appointment.findUniqueOrThrow({ where: { id: visits[0] } });
+    expect(visit.startsAt.toISOString()).toBe(at(14, "09:00"));
+    expect(visit.status).toBe("scheduled");
+  });
+
+  it("moves to another time and employee in one step, and gives a visit only to someone free", async () => {
+    const [max, nia] = [await employee("Max Move"), await employee("Nia New")];
+    const { visits } = await scheduled([max], [at(14, "13:00")]);
+    const moved = await run(RESCHEDULE, { id: visits[0], startsAt: at(14, "15:00"), endsAt: at(14, "16:00"), employeeIds: [nia] });
+    expect(moved.data!.appointmentReschedule.errors).toEqual([]);
+    expect(moved.data!.appointmentReschedule.appointment.assignees.map((person: { fullName: string }) => person.fullName)).toEqual(["Nia New"]);
+    expect((await hold([max], at(14, "13:00"))).errors).toEqual([]);
+
+    const busy = await scheduled([max], [at(14, "15:00")]);
+    expect(strip((await run(REASSIGN, { id: busy.visits[0], employeeIds: [nia] })).data!.appointmentReassign.errors)).toEqual([{ code: "CONFLICT", reason: "time_taken" }]);
+    const free = await employee("Olga Free");
+    expect((await run(REASSIGN, { id: busy.visits[0], employeeIds: [free] })).data!.appointmentReassign.appointment.assignees[0].fullName).toBe("Olga Free");
+  });
+
+  it("cancels with a reason; the time is free and the order needs a new visit", async () => {
+    const paul = await employee("Paul Cancel");
+    const { orderId, visits } = await scheduled([paul], [at(14, "18:00")]);
+    expect(strip((await run(CANCEL, { id: visits[0], reason: " " })).data!.appointmentCancel.errors)).toEqual([{ code: "VALIDATION", reason: "required" }]);
+    expect((await run(CANCEL, { id: visits[0], reason: "The customer called." })).data!.appointmentCancel.appointment.status).toBe("CANCELLED");
+    expect((await run(ORDER, { id: orderId })).data!.order.status).toBe("CONFIRMED");
+    expect((await run(NEEDS_VISIT)).data!.orders.nodes.map((order: { id: string }) => order.id)).toContain(orderId);
+    expect((await hold([paul], at(14, "18:00"))).errors).toEqual([]);
+  });
+});
+
+describe("the steps of a visit", () => {
+  // MVP-B7, done when 5.
+  it("complete an order with two visits only after both are finished", async () => {
+    const [quinn, rosa] = [await employee("Quinn Two"), await employee("Rosa Two")];
+    const { orderId, visits } = await scheduled([quinn, rosa], [at(16, "09:00"), at(16, "11:00")]);
+    const now = new Date().toISOString();
+    expect((await run(START, { id: visits[0], occurredAt: now })).data!.appointmentStart.appointment.order.status).toBe("IN_PROGRESS");
+    expect((await run(FINISH, { id: visits[0], occurredAt: now, note: "Pipe cleaned." })).data!.appointmentFinish.errors).toEqual([]);
+    expect((await run(ORDER, { id: orderId })).data!.order.status).toBe("IN_PROGRESS");
+    await run(START, { id: visits[1], occurredAt: now });
+    await run(FINISH, { id: visits[1], occurredAt: now });
+    expect((await run(ORDER, { id: orderId })).data!.order.status).toBe("COMPLETED");
+    expect(await owner.note.count({ where: { subjectId: orderId, body: "Pipe cleaned." } })).toBe(1);
+    const lines = await owner.orderLine.findMany({ where: { orderId } });
+    expect(lines.every((line) => line.fulfilledQuantity.equals(line.quantity))).toBe(true);
+  });
+
+  it("keep an order in progress after 'return needed' until its follow-up is finished, and refuse cancelling it meanwhile", async () => {
+    const sam = await employee("Sam Return");
+    const { orderId, visits } = await scheduled([sam], [at(17, "09:00")]);
+    const now = new Date().toISOString();
+    await run(START, { id: visits[0], occurredAt: now });
+    expect(strip((await run(ORDER_CANCEL, { id: orderId, reason: "Too late." })).data!.orderCancel.errors)).toEqual([{ code: "GUARD_FAILED", reason: "visit_running" }]);
+    expect((await run(RETURN, { id: visits[0], occurredAt: now, reason: "A part is missing." })).data!.appointmentReturnNeeded.appointment.status).toBe("INCOMPLETE");
+    const followUp = await hold([sam], at(18, "09:00"), 60, { orderId, followUpOfId: visits[0] });
+    await run(CONFIRM, { id: followUp.appointment!.id });
+    await run(START, { id: followUp.appointment!.id, occurredAt: now });
+    await run(FINISH, { id: followUp.appointment!.id, occurredAt: now });
+    expect((await run(ORDER, { id: orderId })).data!.order.status).toBe("COMPLETED");
+  });
+
+  it("take a time of the last 24 hours, and refuse 'customer absent' before the start", async () => {
+    const tara = await employee("Tara Times");
+    const { visits } = await scheduled([tara], [at(19, "09:00")]);
+    expect(strip((await run(START, { id: visits[0], occurredAt: new Date(Date.now() + 10 * MINUTE_MS).toISOString() })).data!.appointmentStart.errors)).toEqual([
+      { code: "VALIDATION", reason: "time_future" },
+    ]);
+    expect(strip((await run(START, { id: visits[0], occurredAt: new Date(Date.now() - 25 * 60 * MINUTE_MS).toISOString() })).data!.appointmentStart.errors)).toEqual([
+      { code: "VALIDATION", reason: "time_too_old" },
+    ]);
+    expect(strip((await run(ABSENT, { id: visits[0], occurredAt: new Date().toISOString(), reason: "Nobody home." })).data!.appointmentCustomerAbsent.errors)).toEqual([
+      { code: "GUARD_FAILED", reason: "too_early" },
+    ]);
+  });
+
+  it("are cancelled with their order", async () => {
+    const uma = await employee("Uma Order");
+    const { orderId } = await scheduled([uma], [at(20, "09:00")]);
+    const cancelled = await run(ORDER_CANCEL, { id: orderId, reason: "The customer moved." });
+    expect(cancelled.data!.orderCancel.salesOrder).toEqual({ status: "CANCELLED", appointments: [{ status: "CANCELLED" }] });
+    expect((await hold([uma], at(20, "09:00"))).errors).toEqual([]);
+  });
+});
