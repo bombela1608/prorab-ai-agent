@@ -14,6 +14,7 @@ const TONES: Record<BadgeTone, string> = {
 /** One tone per state and meaning. Each workflow adds its states here. */
 const STATE_TONES: Record<string, Record<string, BadgeTone>> = {
   membership: { NONE: "neutral", INVITED: "info", ACTIVE: "success", REMOVED: "neutral", SUSPENDED: "warning" },
+  lead: { NEW: "info", CONTACTED: "info", QUALIFIED: "warning", QUOTED: "warning", WON: "success", LOST: "neutral", DISQUALIFIED: "neutral" },
   appointment: {
     HELD: "neutral",
     SCHEDULED: "info",

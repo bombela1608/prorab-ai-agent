@@ -1,0 +1,32 @@
+"use client";
+
+import { Plus } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Button } from "@/ui/button";
+import { useCan } from "@/ui/data/shell";
+import { t } from "@/ui/messages";
+
+/** Name of the URL parameter that opens the form of a new lead. */
+export const NEW_LEAD_PARAM = "new";
+
+/** Opens the form of a new lead. Hidden without lead.manage. */
+export function NewLeadButton() {
+  const can = useCan("lead.manage");
+  const pathname = usePathname();
+  const params = useSearchParams();
+  if (!can) return null;
+  return (
+    <Button
+      tone="primary"
+      icon={<Plus aria-hidden size={16} />}
+      onClick={() => {
+        const next = new URLSearchParams(params.toString());
+        next.set(NEW_LEAD_PARAM, "1");
+        // Only the URL changes, without loading the page again.
+        window.history.pushState(null, "", `${pathname}?${next}`);
+      }}
+    >
+      {t("leads.newLead")}
+    </Button>
+  );
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencySymbol, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
+import { currencySymbol, formatAge, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
 
 describe("money", () => {
   it("reads what a person types as cents", () => {
@@ -26,5 +26,15 @@ describe("durations", () => {
     expect(formatDuration(30)).toBe("30 min");
     expect(formatDuration(120)).toBe("2 h");
     expect(formatDuration(90)).toBe("1 h 30 min");
+  });
+});
+
+describe("age", () => {
+  it("is the largest whole unit", () => {
+    const now = Date.parse("2026-12-17T12:00:00Z");
+    expect(formatAge("2026-12-17T11:59:40Z", now)).toBe("now");
+    expect(formatAge("2026-12-17T11:15:00Z", now)).toBe("45 min");
+    expect(formatAge("2026-12-17T09:00:00Z", now)).toBe("3 h");
+    expect(formatAge("2026-12-15T11:00:00Z", now)).toBe("2 d");
   });
 });

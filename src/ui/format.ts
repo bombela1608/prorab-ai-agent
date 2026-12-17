@@ -48,3 +48,15 @@ export function formatDay(value: string, timeZone: string, locale = "en-US"): st
 export function formatMoment(value: string, timeZone: string, locale = "en-US"): string {
   return new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
 }
+
+const MS_PER_MINUTE = 60_000;
+const MINUTES_PER_DAY = 1440;
+
+/** How long ago something happened, in its largest whole unit, such as "3 h" or "2 d". Under a minute is "now". */
+export function formatAge(value: string, now: number = Date.now()): string {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(value)) / MS_PER_MINUTE));
+  if (minutes < 1) return t("common.ageNow");
+  if (minutes < MINUTES_PER_HOUR) return t("common.minutes", { minutes });
+  if (minutes < MINUTES_PER_DAY) return t("common.hours", { hours: Math.floor(minutes / MINUTES_PER_HOUR) });
+  return t("common.days", { days: Math.floor(minutes / MINUTES_PER_DAY) });
+}

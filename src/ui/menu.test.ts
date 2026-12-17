@@ -8,6 +8,7 @@ describe("staffMenu", () => {
   it("shows only built pages that the role may open, grouped under Team", () => {
     expect(staffMenu("alpha", () => true)).toEqual([
       { key: "dashboard", label: "Dashboard", href: "/t/alpha" },
+      { key: "leads", label: "Leads", href: "/t/alpha/leads" },
       { key: "services", label: "Services", href: "/t/alpha/services" },
       {
         key: "team",
@@ -30,14 +31,14 @@ describe("staffMenu", () => {
     ]);
   });
 
-  // MVP-F4, done when 1: the menu of each role, from the permissions table.
+  // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 adds Leads, without HR.
   it.each([
-    ["Owner", ["dashboard", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Operations", ["dashboard", "services", "team:employees", "settings:tax"]],
-    ["Finance", ["dashboard", "services"]],
+    ["Owner", ["dashboard", "leads", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "leads", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Operations", ["dashboard", "leads", "services", "team:employees", "settings:tax"]],
+    ["Finance", ["dashboard", "leads", "services"]],
     ["HR", ["dashboard", "services", "team:employees"]],
-    ["Specialist", ["dashboard", "services", "team:employees"]],
+    ["Specialist", ["dashboard", "leads", "services", "team:employees"]],
   ] as const)("for %s has %j", (role, expected) => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);
     const menu = staffMenu("alpha", (permission) => permissions.includes(permission));
@@ -74,6 +75,6 @@ describe("hasPage", () => {
   it("is true only for a built page that the role may open", () => {
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.manage"))).toBe(true);
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.read"))).toBe(false);
-    expect(hasPage("alpha", "/leads", () => true)).toBe(false);
+    expect(hasPage("alpha", "/orders", () => true)).toBe(false);
   });
 });
