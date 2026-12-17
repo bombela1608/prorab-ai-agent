@@ -102,7 +102,7 @@ Domain events waiting to be published. Tenant-owned. Deleted 30 days after they 
 | `payload` | jsonb | no | — | — |
 | `published_at` | timestamptz | yes | — | — |
 | `attempts` | integer | no | `0` | — |
-| `next_attempt_at` | timestamptz | yes | — | Null before the first error |
+| `next_attempt_at` | timestamptz | yes | — | When the event may be taken again: after an error, or when the hold of the worker that took it ends. Null before it is first taken |
 | `failed_at` | timestamptz | yes | — | Set after the last attempt |
 | `last_error` | text | yes | — | — |
 

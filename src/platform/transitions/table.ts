@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The workflows of the MVP, read from docs/state-machines.md: the rows of each workflow table that the table
-// "MVP transitions" lets in. The mock uses them for @transition operations and for allowedEvents.
+// The workflows of the MVP as docs/state-machines.md writes them: the rows of each workflow table that the table
+// "MVP transitions" lets in. `npm run check` compares the definitions in code with them, and the mock API follows them.
 
 export interface TransitionRow {
   from: string;

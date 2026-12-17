@@ -13,7 +13,7 @@ import type { RequestContext } from "@/platform/context";
 import { newId } from "@/platform/ids";
 import { MOCK_NOW } from "./fixtures";
 import { Generator, isNodeType, isRef, mockId, type Ref } from "./generate";
-import { eventsFrom, mvpMachines, nextStatus, type Machine } from "./machines";
+import { eventsFrom, mvpMachines, nextStatus, type Machine } from "@/platform/transitions/table";
 
 // The records of the mock, by company and type, and the generic answers for operations without their own mock.
 // MVP-I1: no business rules; types, permissions, versions and the MVP transitions only.

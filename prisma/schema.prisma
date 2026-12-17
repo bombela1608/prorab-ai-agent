@@ -51,6 +51,9 @@ model Tenant {
   settings           TenantSetting[]
   locations          Location[]
   idempotencyRecords IdempotencyRecord[]
+  stateTransitions   StateTransition[]
+  outboxEvents       OutboxEvent[]
+  timers             Timer[]
 
   @@map("tenant")
 }
@@ -89,4 +92,69 @@ model Location {
   @@unique([tenantId, id])
   @@unique([tenantId, name])
   @@map("location")
+}
+
+/// History of every status change. Append-only. See docs/data-model/15-shared-infrastructure.md#state_transition.
+model StateTransition {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  entityType String   @map("entity_type")
+  entityId   String   @map("entity_id") @db.Uuid
+  fromState  String?  @map("from_state")
+  event      String
+  toState    String   @map("to_state")
+  actorType  String   @map("actor_type")
+  actorId    String?  @map("actor_id") @db.Uuid
+  reason     String?
+  eventId    String   @map("event_id") @db.Uuid
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, eventId, entityType, entityId])
+  @@index([tenantId, entityType, entityId, createdAt])
+  @@map("state_transition")
+}
+
+/// Domain events waiting to be published. See docs/data-model/15-shared-infrastructure.md#outbox_event.
+model OutboxEvent {
+  id            String    @id @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  eventType     String    @map("event_type")
+  entityType    String    @map("entity_type")
+  entityId      String    @map("entity_id") @db.Uuid
+  payload       Json
+  publishedAt   DateTime? @map("published_at") @db.Timestamptz
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz
+  failedAt      DateTime? @map("failed_at") @db.Timestamptz
+  lastError     String?   @map("last_error")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([createdAt], map: "outbox_event_created_at_idx")
+  @@map("outbox_event")
+}
+
+/// Event to be sent at a set time. See docs/data-model/15-shared-infrastructure.md#timer.
+model Timer {
+  id           String    @id @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  entityType   String    @map("entity_type")
+  entityId     String    @map("entity_id") @db.Uuid
+  event        String
+  fireAt       DateTime  @map("fire_at") @db.Timestamptz
+  claimedUntil DateTime? @map("claimed_until") @db.Timestamptz
+  doneAt       DateTime? @map("done_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int       @default(1)
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, entityType, entityId, event, fireAt])
+  @@index([fireAt], map: "timer_fire_at_idx")
+  @@map("timer")
 }
