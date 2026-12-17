@@ -2,7 +2,21 @@ import { executeCommand, type Command, type CommandResult } from "@/platform/com
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { withTenant } from "@/platform/tenancy";
-import { confirmAppointment, deleteTimeOff, holdAppointment, saveTimeOff } from "./commands";
+import {
+  arriveAppointment,
+  cancelAppointment,
+  confirmAppointment,
+  customerAbsentAppointment,
+  deleteTimeOff,
+  departAppointment,
+  finishAppointment,
+  holdAppointment,
+  reassignAppointment,
+  rescheduleAppointment,
+  returnNeededAppointment,
+  saveTimeOff,
+  startAppointment,
+} from "./commands";
 import { readAppointment, readAppointments, readSlots, readTimeOff, timeOffOf } from "./queries";
 
 type Args = Record<string, unknown>;
@@ -37,6 +51,15 @@ export const scheduleResolvers = {
   timeOff: (_parent: unknown, args: Args, context: GraphQLContext) => readTimeOff(allowed(context, "schedule.read"), args),
   appointmentHold: visitMutation(holdAppointment as AnyCommand),
   appointmentConfirm: visitMutation(confirmAppointment as AnyCommand),
+  appointmentReschedule: visitMutation(rescheduleAppointment as AnyCommand),
+  appointmentReassign: visitMutation(reassignAppointment as AnyCommand),
+  appointmentCancel: visitMutation(cancelAppointment as AnyCommand),
+  appointmentDepart: visitMutation(departAppointment as AnyCommand),
+  appointmentArrive: visitMutation(arriveAppointment as AnyCommand),
+  appointmentStart: visitMutation(startAppointment as AnyCommand),
+  appointmentFinish: visitMutation(finishAppointment as AnyCommand),
+  appointmentReturnNeeded: visitMutation(returnNeededAppointment as AnyCommand),
+  appointmentCustomerAbsent: visitMutation(customerAbsentAppointment as AnyCommand),
   timeOffSave: async (_parent: unknown, args: Args, context: GraphQLContext) => {
     const session = allowed(context, "shift.manage");
     const result = (await executeCommand(saveTimeOff as AnyCommand, session, args, { idempotencyKey: context.idempotencyKey })) as CommandResult<{ id: string }>;

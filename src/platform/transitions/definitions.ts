@@ -182,19 +182,65 @@ const freeTime: Effect = async ({ scope, record }) => {
   await scope.tx.appointmentAssignment.updateMany({ where: { appointmentId: record.id, isBlocking: true }, data: { isBlocking: false, updatedAt: scope.now } });
 };
 
+/** Visits that still take the time of their employees. */
+const OPEN_VISITS = ["held", "scheduled", "en_route", "arrived", "in_progress"];
+
+/** An order cannot be cancelled while a visit of it runs: it must first end with "finish" or "return needed" (MVP-B7). */
+const noVisitRunning: Guard = async ({ scope, record }) =>
+  (await scope.tx.appointment.count({ where: { orderId: record.id, status: "in_progress" } })) === 0
+    ? null
+    : { code: "GUARD_FAILED", reason: "visit_running", message: "A visit of this order has started and is not finished." };
+
+const cancelGuard = (also?: Guard): Guard => async (input) => (also ? await also(input) : null) ?? (await noVisitRunning(input));
+
+/** Cancelling an order cancels its open visits, with the same reason. */
+const cancelOpenVisits: Effect = async ({ scope, record, data }) => {
+  const visits = await scope.tx.appointment.findMany({ where: { orderId: record.id, status: { in: OPEN_VISITS } }, select: { id: true } });
+  for (const visit of visits) {
+    await mustTransition(scope, { workflow: APPOINTMENT, id: visit.id }, "cancelled", { reason: data.reason ?? null });
+    if (data.reason) await scope.tx.appointment.update({ where: { id: visit.id }, data: { cancelReason: data.reason } });
+  }
+};
+
+/** The first started visit moves its order to `in_progress`. */
+const orderWorkStarted: Effect = async ({ scope, record }) => {
+  const orderId = record.order_id as string | null;
+  if (!orderId) return;
+  const order = await scope.tx.salesOrder.findUnique({ where: { id: orderId }, select: { status: true } });
+  if (order?.status === "confirmed") await mustTransition(scope, { workflow: SALES_ORDER, id: orderId }, "work_started");
+};
+
+/**
+ * When a visit is finished, no other visit of its order is open, and every visit that needed a return has a finished
+ * follow-up, all open lines are fulfilled and the order is completed (MVP-B7).
+ */
+const orderWorkCompleted: Effect = async ({ scope, record }) => {
+  const orderId = record.order_id as string | null;
+  if (!orderId) return;
+  const order = await scope.tx.salesOrder.findUnique({ where: { id: orderId }, select: { status: true } });
+  if (order?.status !== "in_progress") return;
+  const visits = await scope.tx.appointment.findMany({ where: { orderId }, select: { id: true, status: true, followUpOfId: true } });
+  if (visits.some((visit) => OPEN_VISITS.includes(visit.status))) return;
+  const returned = visits.filter((visit) => visit.status === "incomplete");
+  if (returned.some((visit) => !visits.some((other) => other.followUpOfId === visit.id && other.status === "completed"))) return;
+  await scope.tx.$executeRaw`update order_line set fulfilled_quantity = quantity, updated_at = ${scope.now}, version = version + 1 where order_id = ${orderId}::uuid and removed_at is null and fulfilment = 'appointment'`;
+  await mustTransition(scope, { workflow: SALES_ORDER, id: orderId }, "work_completed");
+  await scope.tx.salesOrder.update({ where: { id: orderId }, data: { completedAt: scope.now } });
+};
+
 export const SALES_ORDER: Workflow = {
   machine: "sales_order",
   initial: "requested",
   rows: [
     { ...row("requested", "confirmed", "confirmed"), guard: visitHeld, effects: [confirmHeldVisits] },
-    { ...row("requested", "declined", "cancelled"), guard: reasonGiven },
-    row("requested", "request_expired", "cancelled"),
-    row("requested", "customer_cancelled", "cancelled"),
-    row("confirmed", "customer_cancelled", "cancelled"),
+    { ...row("requested", "declined", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
+    { ...row("requested", "request_expired", "cancelled"), effects: [cancelOpenVisits] },
+    { ...row("requested", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
+    { ...row("confirmed", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
     row("confirmed", "work_started", "in_progress"),
-    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven },
+    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
     row("in_progress", "work_completed", "completed"),
-    { ...row("in_progress", "business_cancelled", "cancelled"), guard: reasonGiven },
+    { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits] },
     row("completed", "settled", "closed"),
   ],
 };
@@ -209,19 +255,19 @@ export const APPOINTMENT: Workflow = {
     row("scheduled", "rescheduled", "scheduled"),
     row("scheduled", "reassigned", "scheduled"),
     row("scheduled", "departed", "en_route"),
-    row("scheduled", "started", "in_progress"),
-    row("scheduled", "customer_absent", "no_show"),
-    row("scheduled", "cancelled", "cancelled"),
+    { ...row("scheduled", "started", "in_progress"), effects: [orderWorkStarted] },
+    { ...row("scheduled", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("scheduled", "cancelled", "cancelled"), effects: [freeTime] },
     row("en_route", "rescheduled", "scheduled"),
     row("en_route", "arrived", "arrived"),
-    row("en_route", "started", "in_progress"),
-    row("en_route", "customer_absent", "no_show"),
-    row("en_route", "cancelled", "cancelled"),
-    row("arrived", "started", "in_progress"),
-    row("arrived", "customer_absent", "no_show"),
-    row("arrived", "cancelled", "cancelled"),
-    row("in_progress", "finished", "completed"),
-    row("in_progress", "return_needed", "incomplete"),
+    { ...row("en_route", "started", "in_progress"), effects: [orderWorkStarted] },
+    { ...row("en_route", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("en_route", "cancelled", "cancelled"), effects: [freeTime] },
+    { ...row("arrived", "started", "in_progress"), effects: [orderWorkStarted] },
+    { ...row("arrived", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("arrived", "cancelled", "cancelled"), effects: [freeTime] },
+    { ...row("in_progress", "finished", "completed"), effects: [freeTime, orderWorkCompleted] },
+    { ...row("in_progress", "return_needed", "incomplete"), effects: [freeTime] },
   ],
 };
 
