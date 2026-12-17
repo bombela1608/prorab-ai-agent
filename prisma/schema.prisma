@@ -48,19 +48,21 @@ model Tenant {
   updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz
   version      Int       @default(1)
 
-  settings           TenantSetting[]
-  locations          Location[]
-  roles              Role[]
-  rolePermissions    RolePermission[]
-  memberships        Membership[]
-  employees          Employee[]
-  termsAcceptances   TermsAcceptance[]
-  authTokens         AuthToken[]
-  userSessions       UserSession[]
-  idempotencyRecords IdempotencyRecord[]
-  stateTransitions   StateTransition[]
-  outboxEvents       OutboxEvent[]
-  timers             Timer[]
+  settings            TenantSetting[]
+  locations           Location[]
+  roles               Role[]
+  rolePermissions     RolePermission[]
+  memberships         Membership[]
+  employees           Employee[]
+  termsAcceptances    TermsAcceptance[]
+  authTokens          AuthToken[]
+  userSessions        UserSession[]
+  idempotencyRecords  IdempotencyRecord[]
+  stateTransitions    StateTransition[]
+  outboxEvents        OutboxEvent[]
+  timers              Timer[]
+  membershipLocations MembershipLocation[]
+  auditLogs           AuditLog[]
 
   @@map("tenant")
 }
@@ -95,6 +97,7 @@ model Location {
   updatedAt     DateTime              @default(now()) @map("updated_at") @db.Timestamptz
   version       Int                   @default(1)
   tenant        Tenant                @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  members       MembershipLocation[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -340,22 +343,23 @@ model RolePermission {
 
 /// A login's place in one company. See docs/data-model/02-identity-and-access.md#membership.
 model Membership {
-  id           String     @id @db.Uuid
-  tenantId     String     @map("tenant_id") @db.Uuid
-  userId       String?    @map("user_id") @db.Uuid
+  id           String               @id @db.Uuid
+  tenantId     String               @map("tenant_id") @db.Uuid
+  userId       String?              @map("user_id") @db.Uuid
   email        String
-  roleId       String     @map("role_id") @db.Uuid
-  status       String     @default("invited")
-  isOwner      Boolean    @default(false) @map("is_owner")
-  allLocations Boolean    @default(true) @map("all_locations")
-  lastSeenAt   DateTime?  @map("last_seen_at") @db.Timestamptz
-  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime   @default(now()) @map("updated_at") @db.Timestamptz
-  version      Int        @default(1)
-  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user         AppUser?   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role         Role       @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  roleId       String               @map("role_id") @db.Uuid
+  status       String               @default("invited")
+  isOwner      Boolean              @default(false) @map("is_owner")
+  allLocations Boolean              @default(true) @map("all_locations")
+  lastSeenAt   DateTime?            @map("last_seen_at") @db.Timestamptz
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int                  @default(1)
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user         AppUser?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role         Role                 @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   employees    Employee[]
+  locations    MembershipLocation[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -381,4 +385,42 @@ model Employee {
 
   @@unique([tenantId, id])
   @@map("employee")
+}
+
+model MembershipLocation {
+  id           String     @id @db.Uuid
+  tenantId     String     @map("tenant_id") @db.Uuid
+  membershipId String     @map("membership_id") @db.Uuid
+  locationId   String     @map("location_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime   @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int        @default(1)
+  tenant       Tenant     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  membership   Membership @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location     Location   @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, membershipId, locationId])
+  @@map("membership_location")
+}
+
+model AuditLog {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  actorType  String   @map("actor_type")
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  entityType String?  @map("entity_type")
+  entityId   String?  @map("entity_id") @db.Uuid
+  before     Json?
+  after      Json?
+  ip         String?  @db.Inet
+  requestId  String?  @map("request_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, entityType, entityId])
+  @@map("audit_log")
 }

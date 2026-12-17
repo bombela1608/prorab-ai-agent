@@ -4,6 +4,7 @@ import { newId } from "@/platform/ids";
 import { attemptsOf, countAttempt, resetAttempts, secondsLeft } from "@/platform/rate-limit";
 import { asSystem } from "@/platform/tenancy";
 import { accepted, invalid, type AuthAnswer, type AuthRequest, type FieldError } from "./answers";
+import { invitedEmail } from "@/modules/team/invitations";
 import { queueMessage, type MessagePayload } from "./messages";
 import {
   FULL_NAME_MAX_LENGTH,
@@ -102,30 +103,37 @@ export async function signUp(body: Record<string, unknown>, request: AuthRequest
 
   // Argon2id takes time and memory, so it runs before the transaction.
   const secretHash = await hashPassword(body.password as string);
+  // The link of an invitation proves the email it was sent to: such a sign-up is verified and signed in at once.
+  const invited = (await invitedEmail(body.invitation_token, now)) === email;
   const register = () =>
-    asSystem(async (tx) => {
+    asSystem(async (tx): Promise<string | null> => {
       const known = await tx.appUser.findUnique({ where: { email } });
       if (known?.emailVerifiedAt) {
         await queueMessage(tx, { template: "already-registered", email, userId: known.id }, now);
-        return;
+        return null;
       }
       const userId = known?.id ?? newId();
+      const verified = invited ? { emailVerifiedAt: now } : {};
       if (known) {
-        await tx.appUser.update({ where: { id: userId }, data: { fullName, updatedAt: now, version: { increment: 1 } } });
+        await tx.appUser.update({ where: { id: userId }, data: { fullName, ...verified, updatedAt: now, version: { increment: 1 } } });
       } else {
-        await tx.appUser.create({ data: { id: userId, email, fullName, createdAt: now, updatedAt: now } });
+        await tx.appUser.create({ data: { id: userId, email, fullName, ...verified, createdAt: now, updatedAt: now } });
       }
       await setPassword(tx, userId, secretHash, now);
       await acceptTerms(tx, userId, request.ip, null, now);
+      if (invited) return startSession(tx, userId, request.device, request.ip, now);
       await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName } }, now);
+      return null;
     });
+  let token: string | null;
   try {
-    await register();
+    token = await register();
   } catch (error) {
     // Two sign-ups with the same new email at once: the second finds the login of the first and goes the known way.
     if (!isUniqueViolation(error)) throw error;
-    await register();
+    token = await register();
   }
+  if (token) return { status: 201, body: { status: "signed_in" }, session: { id: token } };
   return { status: 201, body: { status: "email_unverified" } };
 }
 

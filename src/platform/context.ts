@@ -1,3 +1,5 @@
+import type { StaffAccess } from "@/platform/permissions";
+
 /** Who does something. The values are those of `actor_type` in the data model. */
 export type ActorType = "member" | "customer" | "visitor" | "ai" | "api_key" | "workflow" | "support" | "system";
 
@@ -9,7 +11,7 @@ export interface Actor {
 
 /**
  * What a command knows about its request. It never comes from the input of the request.
- * Until MVP-B4 tests make it themselves; from then on the sign-in code makes it.
+ * The sign-in code makes it; tests of commands make it themselves.
  */
 export interface RequestContext {
   tenantId: string;
@@ -21,4 +23,6 @@ export interface RequestContext {
   can(permission: string): boolean;
   /** The session of a signed-in login, for the account pages: the list of devices marks it as current. */
   sessionId?: string | null;
+  /** The member, role ranges and locations of a signed-in staff member. Missing for the system and in tests of commands. */
+  access?: StaffAccess;
 }

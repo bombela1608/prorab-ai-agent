@@ -3,8 +3,9 @@ import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockSt
 import { withRequestId, currentRequestId } from "@/platform/request";
 import { findCompany } from "@/platform/tenancy";
 import { authenticateAccount } from "@/modules/identity/graphql";
+import { authenticateStaff } from "@/modules/team/access";
 import { accountSchema } from "./account/schema";
-import { createGraphQLServer, nobodySignedIn } from "./server";
+import { createGraphQLServer } from "./server";
 import { staffSchema } from "./staff/schema";
 
 /** Paths of the GraphQL endpoints. See "Structure" in docs/milestones/README.md. */
@@ -25,7 +26,7 @@ const onlyStoredOperations = process.env.NODE_ENV === "production";
 const staff = createGraphQLServer({
   schema: mock ? mockStaffSchema : staffSchema,
   endpoint: STAFF_GRAPHQL_PATH,
-  authenticate: mock ? mockAuthenticate : nobodySignedIn,
+  authenticate: mock ? mockAuthenticate : authenticateStaff,
   companyOf: mock ? mockCompanyOf : companyOfStaffAddress,
   storedOperations: storedOperations.staff,
   onlyStoredOperations,

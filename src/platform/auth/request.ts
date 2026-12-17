@@ -17,3 +17,13 @@ export function sameOrigin(request: Request): boolean {
   return !origin || origin === new URL(config().APP_URL).origin;
 }
 
+
+/** The value of a cookie in a request, or null. */
+export function cookieValue(request: Request, name: string): string | null {
+  const value = request.headers
+    .get("cookie")
+    ?.split(";")
+    .map((part) => part.trim().split("="))
+    .find(([key]) => key === name)?.[1];
+  return value ? decodeURIComponent(value) : null;
+}

@@ -4,6 +4,7 @@
 import { builder } from "./builder";
 import { get, notBuilt, typeName } from "../resolvers";
 import { identityResolvers } from "@/modules/identity/graphql";
+import { invitationResolvers } from "@/modules/team";
 
 export const NodeRef = builder.interfaceRef<Record<string, unknown>>("Node");
 export const UserErrorRef = builder.objectRef<Record<string, unknown>>("UserError");
@@ -67,12 +68,12 @@ UserErrorRef.implement({ fields: (t) => ({
 
 builder.queryType({ fields: (t) => ({
     account: t.field({ type: AccountRef, nullable: false, extensions: { directives: { auth: { permission: "account" } } }, resolve: identityResolvers.account }),
-    invitation: t.field({ type: InvitationRef, nullable: true, args: { token: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "public" } } }, resolve: notBuilt("invitation") }),
+    invitation: t.field({ type: InvitationRef, nullable: true, args: { token: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "public" } } }, resolve: invitationResolvers.invitation }),
     slugAvailable: t.field({ type: "Boolean", nullable: false, args: { slug: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "account" } } }, resolve: identityResolvers.slugAvailable }),
   }) });
 
 builder.mutationType({ fields: (t) => ({
-    invitationAccept: t.field({ type: AccountMembershipPayloadRef, nullable: false, args: { token: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "account" }, transition: { machine: "membership", event: "invitation_accepted" } } }, resolve: notBuilt("invitationAccept") }),
+    invitationAccept: t.field({ type: AccountMembershipPayloadRef, nullable: false, args: { token: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "account" }, transition: { machine: "membership", event: "invitation_accepted" } } }, resolve: invitationResolvers.invitationAccept }),
     accountSave: t.field({ type: AccountPayloadRef, nullable: false, args: { fullName: t.arg({ type: "String", required: true, }), phone: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "account" } } }, resolve: identityResolvers.accountSave }),
     passwordChange: t.field({ type: AccountPayloadRef, nullable: false, args: { current: t.arg({ type: "String", required: false, }), new: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "account" } } }, resolve: identityResolvers.passwordChange }),
     emailChange: t.field({ type: AccountPayloadRef, nullable: false, args: { newEmail: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "account" } } }, resolve: identityResolvers.emailChange }),

@@ -4,7 +4,7 @@ import type { RequestContext } from "@/platform/context";
 export interface GraphQLContext {
   requestId: string;
   request: Request;
-  /** The signed-in person, or null. Until MVP-B4 nobody signs in over HTTP. */
+  /** The signed-in person, or null. */
   session: RequestContext | null;
   /** The company of the address, or null if it is unknown. Undefined for addresses without a company. */
   companyId?: string | null;
