@@ -1,6 +1,7 @@
 import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
+import { applyOrderMoney, billCompletedOrder, locationOfInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -228,6 +229,13 @@ const orderWorkCompleted: Effect = async ({ scope, record }) => {
   await scope.tx.salesOrder.update({ where: { id: orderId }, data: { completedAt: scope.now } });
 };
 
+/** A completed order gets a draft invoice of what is not billed, or is closed at once with a total of zero (MVP-B8). */
+const billOrder: Effect = async ({ scope, record }) => billCompletedOrder(scope, record.id);
+
+/** Closing needs a paid invoice, nothing to issue or to pay, and no line that is not billed (MVP-B8). */
+const nothingToBill: Guard = async ({ scope, record }) =>
+  (await orderSettles(scope.tx, record.id)) ? null : { code: "GUARD_FAILED", message: "Something of the order is not billed or not paid." };
+
 export const SALES_ORDER: Workflow = {
   machine: "sales_order",
   initial: "requested",
@@ -239,9 +247,9 @@ export const SALES_ORDER: Workflow = {
     { ...row("confirmed", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
     row("confirmed", "work_started", "in_progress"),
     { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
-    row("in_progress", "work_completed", "completed"),
+    { ...row("in_progress", "work_completed", "completed"), effects: [billOrder] },
     { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits] },
-    row("completed", "settled", "closed"),
+    { ...row("completed", "settled", "closed"), guard: nothingToBill },
   ],
 };
 
@@ -271,32 +279,67 @@ export const APPOINTMENT: Workflow = {
   ],
 };
 
-// The three rows of balance_changed per status differ by their guards, which MVP-B8 adds with the invoice table.
+const money = (value: unknown) => BigInt(value as bigint | number | string);
+
+/** Issuing needs lines with a total above zero, and an address of the location for the invoice (MVP-B8). */
+const issuable: Guard = async ({ scope, record }) => {
+  const lines = await scope.tx.invoiceLine.count({ where: { invoiceId: record.id } });
+  if (lines === 0 || money(record.total) <= BigInt(0)) return { code: "GUARD_FAILED", reason: "total_not_positive", message: "The invoice has no lines or its total is zero." };
+  const location = await locationOfInvoice(scope.tx, record.order_id as string | null);
+  return location.address ? null : { code: "GUARD_FAILED", reason: "address_missing", message: "The location has no address, so no invoice can be issued." };
+};
+
+/** The money already taken for the order goes on the invoice. The command gave the number first; sending comes with the PDF. */
+const orderMoney: Effect = async ({ scope, record }) => applyOrderMoney(scope, record.id);
+
+/** Only an invoice without money on it can be voided, and it needs a reason. */
+const voidable: Guard = async (input) => {
+  const missing = await reasonGiven(input);
+  if (missing) return missing;
+  const paid = await input.scope.tx.paymentAllocation.count({ where: { invoiceId: input.record.id, reversedAt: null } });
+  return paid === 0 ? null : { code: "GUARD_FAILED", reason: "has_payments", message: "The invoice has payments and cannot be voided." };
+};
+
+// The guards of balance_changed choose the new status from the balance that refreshBalance has just saved.
+const balanceZero: Guard = async ({ record }) => (money(record.balance) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
+const partlyPaid: Guard = async ({ record }) =>
+  money(record.balance) > BigInt(0) && money(record.balance) < money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
+const nothingPaid: Guard = async ({ record }) => (money(record.balance) >= money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." });
+
+/** A paid or void invoice may let its order close. */
+const settleInvoiceOrder: Effect = async ({ scope, record }) => {
+  if (record.order_id) await settleOrder(scope, record.order_id as string);
+};
+
+const balanceRows = (from: string): TransitionRow[] => [
+  { ...row(from, "balance_changed", "paid"), guard: balanceZero, effects: from === "paid" ? [] : [settleInvoiceOrder] },
+  { ...row(from, "balance_changed", "partially_paid"), guard: partlyPaid },
+  { ...row(from, "balance_changed", "open"), guard: nothingPaid },
+];
+
 export const INVOICE: Workflow = {
   machine: "invoice",
   initial: "draft",
   rows: [
-    row("draft", "issued", "open"),
+    { ...row("draft", "issued", "open"), guard: issuable, effects: [orderMoney] },
     row("draft", "discarded", "void"),
     row("open", "due_date_passed", "open"),
-    row("open", "balance_changed", "paid"),
-    row("open", "balance_changed", "partially_paid"),
-    row("open", "balance_changed", "open"),
-    row("open", "voided", "void"),
+    ...balanceRows("open"),
+    { ...row("open", "voided", "void"), guard: voidable, effects: [settleInvoiceOrder] },
     row("partially_paid", "due_date_passed", "partially_paid"),
-    row("partially_paid", "balance_changed", "paid"),
-    row("partially_paid", "balance_changed", "partially_paid"),
-    row("partially_paid", "balance_changed", "open"),
-    row("paid", "balance_changed", "partially_paid"),
-    row("paid", "balance_changed", "open"),
-    row("paid", "balance_changed", "paid"),
+    ...balanceRows("partially_paid"),
+    ...balanceRows("paid"),
   ],
 };
+
+/** Taking a payment back needs a reason, and takes its money off every invoice. */
+const returnable: Guard = async (input) => reasonGiven(input);
+const takeMoneyBack: Effect = async ({ scope, record }) => reverseAllocations(scope, record.id);
 
 export const PAYMENT: Workflow = {
   machine: "payment",
   initial: "pending",
-  rows: [row("pending", "recorded_offline", "succeeded"), row("succeeded", "payment_returned", "failed")],
+  rows: [row("pending", "recorded_offline", "succeeded"), { ...row("succeeded", "payment_returned", "failed"), guard: returnable, effects: [takeMoneyBack] }],
 };
 
 /** Every workflow of the MVP by machine. A story adds guards and effects to its rows, not new rows. */

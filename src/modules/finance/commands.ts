@@ -1,0 +1,347 @@
+import { z } from "zod";
+import { rateOn } from "@/modules/catalog";
+import { grossOf, normalQuantity, quantityProblem } from "@/modules/catalog/pricing";
+import { customersInRange } from "@/modules/crm";
+import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
+import type { UserError } from "@/platform/errors";
+import { newId } from "@/platform/ids";
+import { scopeFilter } from "@/platform/permissions";
+import { dateInZone } from "@/platform/time/zones";
+import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platform/transitions";
+import { allocate, createInvoice, numberInvoice, hasUnpaidInvoice, locationOfInvoice, orderBalance, refreshBalance, unallocated, writeInvoiceLines, type InvoiceLineData } from "./billing";
+import { invoicesInRange, oldestLocationId, ordersInRange, paymentsInRange } from "./queries";
+import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, REASON_MAX, RECORDED_METHODS, UNPAID_STATUSES } from "./rules";
+
+// Commands of invoices and payments: MVP-B8 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
+// resolver reads it after the change.
+
+const id = z.uuid();
+const version = z.number().int().nullish();
+const money = z.object({ amount: z.bigint(), currency: z.string() });
+const ZERO = BigInt(0);
+
+const lineInput = z.object({
+  id: id.nullish(),
+  orderLineId: id.nullish(),
+  catalogItemId: id.nullish(),
+  description: z.string().nullish(),
+  quantity: z.string(),
+  unitPrice: money.nullish(),
+  discount: money.nullish(),
+});
+const invoiceInput = z.object({
+  customerId: id,
+  orderId: id.nullish(),
+  kind: z.enum(["DEPOSIT", "FINAL", "STANDALONE"]),
+  lines: z.array(lineInput),
+  dueAt: z.date().nullish(),
+});
+type LineInput = z.infer<typeof lineInput>;
+
+const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
+const notFound = (what: string, field: string[] = ["id"]): UserError => ({ code: "NOT_FOUND", message: `No ${what} has this id.`, field });
+
+/** The checked lines of an invoice, or the errors. Lines of the order copy it; services take their price; free text needs one. */
+async function invoiceLines(scope: CommandScope, orderId: string | null, invoiceId: string | null, lines: LineInput[], currency: string) {
+  const { tx, tenantId, now } = scope;
+  const errors: UserError[] = [];
+  const at = (index: number, field: string) => ["input", "lines", String(index), field];
+  if (lines.length === 0) errors.push(invalid(["input", "lines"], "Add at least one line.", "required"));
+  const orderLineIds = lines.flatMap((line) => (line.orderLineId ? [line.orderLineId] : []));
+  const orderLines = new Map(
+    (await tx.orderLine.findMany({ where: { id: { in: orderLineIds }, removedAt: null }, include: { invoiceLines: { include: { invoice: true } } } })).map((line) => [
+      line.id,
+      line,
+    ]),
+  );
+  const items = new Map(
+    (
+      await tx.catalogItem.findMany({
+        where: { id: { in: lines.flatMap((line) => (line.catalogItemId ? [line.catalogItemId] : [])) } },
+        include: { prices: { where: { priceList: { isDefault: true } }, orderBy: { minQuantity: "asc" }, take: 1 } },
+      })
+    ).map((item) => [item.id, item]),
+  );
+  const timeZone = (await locationOfInvoice(tx, orderId)).timeZone;
+  const today = dateInZone(now, timeZone);
+  const result: InvoiceLineData[] = [];
+  const seen = new Set<string>();
+  for (const [index, line] of lines.entries()) {
+    const quantityIssue = quantityProblem(line.quantity);
+    if (quantityIssue) errors.push(invalid(at(index, "quantity"), "The quantity must be above zero, with up to four decimals.", quantityIssue));
+    for (const [field, value] of [
+      ["unitPrice", line.unitPrice],
+      ["discount", line.discount],
+    ] as const) {
+      if (value && value.currency !== currency) errors.push(invalid(at(index, field), "The amount must be in the currency of the company.", "wrong_currency"));
+      if (value && value.amount < ZERO) errors.push(invalid(at(index, field), "The amount cannot be negative."));
+    }
+    let base: (Omit<InvoiceLineData, "quantity" | "unitPrice" | "discount"> & { unitPrice: bigint | null; discount: bigint }) | null = null;
+    if (line.orderLineId) {
+      const orderLine = orderLines.get(line.orderLineId);
+      if (!orderLine || orderLine.orderId !== orderId || seen.has(orderLine.id)) {
+        errors.push(invalid(at(index, "orderLineId"), "The line is not one of the order of this invoice."));
+        continue;
+      }
+      seen.add(orderLine.id);
+      // A line is billed as a whole while it is on an invoice that is not void, drafts included.
+      if (orderLine.invoiceLines.some((entry) => entry.invoice.status !== "void" && entry.invoiceId !== invoiceId)) {
+        errors.push(invalid(at(index, "orderLineId"), "The line is already on another invoice.", "taken"));
+        continue;
+      }
+      base = {
+        orderLineId: orderLine.id,
+        catalogItemId: orderLine.catalogItemId,
+        description: orderLine.description,
+        unitPrice: orderLine.unitPrice,
+        discount: orderLine.discount,
+        taxRate: orderLine.taxRate.toString(),
+      };
+    } else if (line.catalogItemId) {
+      const item = items.get(line.catalogItemId);
+      if (!item || item.kind !== "service") {
+        errors.push(invalid(at(index, "catalogItemId"), "Choose a service."));
+        continue;
+      }
+      base = {
+        orderLineId: null,
+        catalogItemId: item.id,
+        description: item.name,
+        unitPrice: item.prices[0]?.amount ?? null,
+        discount: ZERO,
+        taxRate: await rateOn(tx, tenantId, today, item.taxCategory),
+      };
+    } else {
+      // Free text gets the tax rate of the company.
+      base = { orderLineId: null, catalogItemId: null, description: "", unitPrice: null, discount: ZERO, taxRate: await rateOn(tx, tenantId, today) };
+    }
+    const description = line.description?.trim() || base.description;
+    if (!description) errors.push(invalid(at(index, "description"), "Enter what the line is for.", "required"));
+    if (description.length > DESCRIPTION_MAX) errors.push(invalid(at(index, "description"), "The description is too long.", "too_long"));
+    const unitPrice = line.unitPrice?.amount ?? base.unitPrice;
+    if (unitPrice === null) errors.push(invalid(at(index, "unitPrice"), "Enter a price.", "required"));
+    const discount = line.discount?.amount ?? base.discount;
+    if (!quantityIssue && unitPrice !== null && unitPrice >= ZERO && discount > grossOf(line.quantity, unitPrice)) {
+      errors.push(invalid(at(index, "discount"), "The discount is more than the price of the line.", "too_high"));
+    }
+    if (!quantityIssue && unitPrice !== null) result.push({ ...base, description, quantity: normalQuantity(line.quantity), unitPrice, discount });
+  }
+  return errors.length > 0 ? { errors } : { lines: result };
+}
+
+/** The invoice of a change in the person's range, locked, with its version checked. */
+async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number | null | undefined, permission: string) {
+  await scope.tx.$executeRaw`select 1 from invoice where id = ${invoiceId}::uuid for update`;
+  const invoice = await scope.tx.invoice.findFirst({ where: { AND: [{ id: invoiceId }, invoicesInRange(scopeFilter(scope, permission), await oldestLocationId(scope.tx))] } });
+  if (!invoice) return { refusal: refused(notFound("invoice")) };
+  if (seen != null && seen !== invoice.version)
+    return { refusal: refusedWith({ id: invoice.id }, { code: "CONFLICT", reason: "version_old", message: "The invoice was changed in the meantime." }) };
+  return { invoice };
+}
+
+/**
+ * Saves a draft. Without an id it makes a new one by hand: for an order, such as after a void invoice, or for a customer
+ * alone. The customer, order and kind of a draft stay. An issued invoice cannot change.
+ */
+export const saveInvoice = defineCommand({
+  name: "invoice.save",
+  permission: "invoice.manage",
+  input: z.object({ id: id.nullish(), input: invoiceInput, version }),
+  async run(scope, { id: invoiceId, input, version: seen }) {
+    const { tx, tenantId, now } = scope;
+    const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
+    const kind = input.kind.toLowerCase();
+    if (invoiceId) {
+      const found = await invoiceFor(scope, invoiceId, seen, "invoice.manage");
+      if (!found.invoice) return found.refusal!;
+      const { invoice } = found;
+      if (invoice.status !== "draft") return refusedWith({ id: invoiceId }, { code: "INVALID_TRANSITION", message: "Only a draft invoice can change." });
+      if (input.customerId !== invoice.customerId || (input.orderId ?? null) !== invoice.orderId || kind !== invoice.kind) {
+        return refusedWith({ id: invoiceId }, invalid(["input"], "The customer, order and kind of an invoice cannot change."));
+      }
+      const checked = await invoiceLines(scope, invoice.orderId, invoiceId, input.lines, currency);
+      if (checked.errors) return refusedWith({ id: invoiceId }, ...checked.errors);
+      await writeInvoiceLines(scope, invoiceId, checked.lines);
+      await tx.invoice.update({ where: { id: invoiceId }, data: { dueAt: input.dueAt ?? null, version: { increment: 1 }, updatedAt: now } });
+      return ok({ id: invoiceId });
+    }
+
+    const errors: UserError[] = [];
+    const customer = await tx.customer.findFirst({ where: { AND: [{ id: input.customerId }, customersInRange(scopeFilter(scope, "customer.read"))] } });
+    if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+    // Deposits come with the pilot.
+    if (kind === "deposit") errors.push(invalid(["input", "kind"], "Deposit invoices come later."));
+    if (kind === "final" && !input.orderId) errors.push(invalid(["input", "orderId"], "A final invoice needs its order.", "required"));
+    if (kind === "standalone" && input.orderId) errors.push(invalid(["input", "orderId"], "An invoice for a customer alone has no order."));
+    if (input.orderId) {
+      const order = await tx.salesOrder.findUnique({ where: { id: input.orderId } });
+      if (!order || order.customerId !== input.customerId || order.status === "cancelled") errors.push(invalid(["input", "orderId"], "The order is not one of this customer."));
+    }
+    if (input.dueAt && input.dueAt <= now) errors.push(invalid(["input", "dueAt"], "The due date must be in the future."));
+    if (errors.length > 0) return refused(...errors);
+    const checked = await invoiceLines(scope, input.orderId ?? null, null, input.lines, currency);
+    if (checked.errors) return refused(...checked.errors);
+    return ok({ id: await createInvoice(scope, { customerId: input.customerId, orderId: input.orderId ?? null, kind, dueAt: input.dueAt ?? null }, checked.lines) });
+  },
+});
+
+/** A command that sends one invoice event, with a reason when the event has one. */
+function invoiceEventCommand(name: string, permission: string, event: string, extra: z.ZodRawShape = {}) {
+  return defineCommand({
+    name,
+    permission,
+    input: z.object({ id, version, ...extra }),
+    async run(scope, input: Record<string, unknown> & { id: string; version?: number | null }) {
+      const found = await invoiceFor(scope, input.id, input.version, permission);
+      if (!found.invoice) return found.refusal!;
+      const reason = typeof input.reason === "string" ? input.reason.trim() : null;
+      if (reason && reason.length > REASON_MAX) return refusedWith({ id: input.id }, invalid(["reason"], "The reason is too long.", "too_long"));
+      // An issued invoice has a number, so the number comes first.
+      if (event === "issued" && found.invoice.status === "draft") await numberInvoice(scope, input.id);
+      const result = await transition(scope, { workflow: INVOICE, id: input.id }, event, { version: input.version, reason });
+      if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
+      if (event === "voided") await scope.tx.invoice.update({ where: { id: input.id }, data: { voidReason: reason } });
+      return ok({ id: input.id });
+    },
+  });
+}
+
+/** Issues a draft: number, due date, and the money already taken for its order. Then it cannot change. */
+export const issueInvoice = invoiceEventCommand("invoice.issue", "invoice.issue", "issued");
+/** Throws a draft away. Its order lines are open again. */
+export const discardInvoice = invoiceEventCommand("invoice.discard", "invoice.manage", "discarded");
+/** Voids an issued invoice without payments. The number stays used. */
+export const voidInvoice = invoiceEventCommand("invoice.void", "invoice.void", "voided", { reason: z.string() });
+
+const paymentInput = z.object({
+  customerId: id,
+  method: z.enum(["CARD", "WALLET", "CASH", "CHECK", "BANK"]),
+  amount: money,
+  allocations: z.array(z.object({ invoiceId: id, amount: money })),
+  orderId: id.nullish(),
+  receivedOn: z.string().nullish(),
+  note: z.string().nullish(),
+});
+
+/**
+ * Records money that came by cash, check or bank transfer. It is `succeeded` at once. It goes on invoices, which add up
+ * to the payment, or, before the invoice of an order is issued, it is kept for that order. No invoice and no order gets
+ * more than its balance. The person who records it is the collector.
+ */
+export const recordOfflinePayment = defineCommand({
+  name: "payment.recordOffline",
+  permission: "payment.collect",
+  input: z.object({ input: paymentInput }),
+  async run(scope, { input }) {
+    const { tx, tenantId, now } = scope;
+    const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
+    const errors: UserError[] = [];
+    const method = input.method.toLowerCase();
+    if (!RECORDED_METHODS.includes(method)) errors.push(invalid(["input", "method"], "Only cash, check and bank transfer are recorded by hand."));
+    if (input.amount.currency !== currency) errors.push(invalid(["input", "amount"], "The amount must be in the currency of the company.", "wrong_currency"));
+    if (input.amount.amount <= ZERO) errors.push(invalid(["input", "amount"], "The amount must be above zero."));
+    const note = input.note?.trim() || null;
+    if (note && note.length > REASON_MAX) errors.push(invalid(["input", "note"], "The note is too long.", "too_long"));
+    if (input.receivedOn && !/^\d{4}-\d{2}-\d{2}$/.test(input.receivedOn)) errors.push(invalid(["input", "receivedOn"], "The date is not valid."));
+    const customer = await tx.customer.findFirst({ where: { AND: [{ id: input.customerId }, customersInRange(scopeFilter(scope, "customer.read"))] } });
+    if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+    if (input.allocations.length === 0 && !input.orderId) errors.push(invalid(["input", "allocations"], "Choose the invoices that get the money.", "required"));
+    if (input.allocations.length > 0 && input.orderId) errors.push(invalid(["input", "orderId"], "Money goes on invoices or on an order, not both."));
+    const sum = input.allocations.reduce((all, entry) => all + entry.amount.amount, ZERO);
+    if (input.allocations.length > 0 && sum !== input.amount.amount) errors.push(invalid(["input", "allocations"], "The amounts on the invoices must add up to the payment."));
+    if (new Set(input.allocations.map((entry) => entry.invoiceId)).size !== input.allocations.length) errors.push(invalid(["input", "allocations"], "An invoice is named twice."));
+    if (errors.length > 0) return refused(...errors);
+
+    // The invoices or the order are locked, so two payments at once cannot both take the same balance.
+    const range = scopeFilter(scope, "payment.collect");
+    const oldest = await oldestLocationId(tx);
+    const guards: UserError[] = [];
+    for (const [index, entry] of input.allocations.entries()) {
+      await tx.$executeRaw`select 1 from invoice where id = ${entry.invoiceId}::uuid for update`;
+      const invoice = await tx.invoice.findFirst({ where: { AND: [{ id: entry.invoiceId }, invoicesInRange(range, oldest)] } });
+      const field = ["input", "allocations", String(index), "invoiceId"];
+      if (!invoice || invoice.customerId !== input.customerId) errors.push(invalid(field, "The invoice is not one of this customer."));
+      else if (entry.amount.currency !== currency || entry.amount.amount <= ZERO)
+        errors.push(invalid(["input", "allocations", String(index), "amount"], "The amount must be above zero, in the currency of the company."));
+      else if (!UNPAID_STATUSES.includes(invoice.status)) errors.push(invalid(field, "The invoice does not wait for money."));
+      else if (entry.amount.amount > invoice.balance) guards.push({ code: "GUARD_FAILED", reason: "amount_too_high", message: "More than the balance of the invoice.", field });
+    }
+    let locationId: string | null = null;
+    if (input.orderId) {
+      await tx.$executeRaw`select 1 from sales_order where id = ${input.orderId}::uuid for update`;
+      const order = await tx.salesOrder.findFirst({ where: { AND: [{ id: input.orderId }, ordersInRange(range)] } });
+      if (!order || order.customerId !== input.customerId || ["cancelled", "closed"].includes(order.status)) {
+        errors.push(invalid(["input", "orderId"], "The order is not open for this customer."));
+      } else if (await hasUnpaidInvoice(tx, order.id)) {
+        errors.push(invalid(["input", "orderId"], "The order has an issued invoice. Put the money on it."));
+      } else {
+        locationId = order.locationId;
+        const taken = await tx.payment.findMany({ where: { orderId: order.id, status: { in: COUNTING_PAYMENT_STATUSES } }, select: { id: true, amount: true, status: true } });
+        const forOrder = [];
+        for (const payment of taken) forOrder.push({ status: payment.status, unallocated: await unallocated(tx, payment) });
+        const invoices = await tx.invoice.findMany({ where: { orderId: order.id }, select: { status: true, balance: true } });
+        if (input.amount.amount > orderBalance(order, invoices, forOrder))
+          guards.push({ code: "GUARD_FAILED", reason: "amount_too_high", message: "More than the balance of the order.", field: ["input", "amount"] });
+      }
+    }
+    if (errors.length > 0) return refused(...errors);
+    if (guards.length > 0) return refused(...guards);
+
+    if (!locationId && input.allocations.length > 0) {
+      const first = await tx.invoice.findUniqueOrThrow({ where: { id: input.allocations[0].invoiceId }, select: { orderId: true } });
+      locationId = (await locationOfInvoice(tx, first.orderId)).id;
+    }
+    const location = locationId ? await tx.location.findUniqueOrThrow({ where: { id: locationId } }) : await locationOfInvoice(tx, null);
+    const paymentId = newId();
+    await tx.payment.create({
+      data: {
+        id: paymentId,
+        tenantId,
+        customerId: input.customerId,
+        orderId: input.orderId ?? null,
+        method,
+        amount: input.amount.amount,
+        capturedAmount: input.amount.amount,
+        currency,
+        collectedByEmployeeId: scope.access?.employeeId ?? null,
+        receivedOn: new Date(input.receivedOn ?? dateInZone(now, location.timeZone)),
+        idempotencyKey: newId(),
+        note,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    await created(scope, { workflow: PAYMENT, id: paymentId });
+    await mustTransition(scope, { workflow: PAYMENT, id: paymentId }, "recorded_offline");
+    for (const entry of input.allocations) {
+      await allocate(scope, paymentId, entry.invoiceId, entry.amount.amount);
+      await refreshBalance(scope, entry.invoiceId);
+    }
+    return ok({ id: paymentId });
+  },
+});
+
+/**
+ * Takes a recorded payment back, for a bounced check or a wrong entry. Its money leaves its invoices, which are open
+ * again. A closed order stays closed.
+ */
+export const returnPayment = defineCommand({
+  name: "payment.returned",
+  permission: "payment.refund",
+  input: z.object({ id, reason: z.string(), version }),
+  async run(scope, { id: paymentId, reason, version: seen }) {
+    const { tx } = scope;
+    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for update`;
+    const payment = await tx.payment.findFirst({ where: { AND: [{ id: paymentId }, paymentsInRange(scopeFilter(scope, "payment.refund"), await oldestLocationId(tx))] } });
+    if (!payment) return refused(notFound("payment"));
+    const text = reason.trim();
+    if (text.length > REASON_MAX) return refusedWith({ id: paymentId }, invalid(["reason"], "The reason is too long.", "too_long"));
+    // Card payments are given back with a refund, which comes with the pilot.
+    if (["card", "wallet"].includes(payment.method))
+      return refusedWith({ id: paymentId }, { code: "GUARD_FAILED", reason: "card_payment", message: "A card payment is given back with a refund." });
+    const result = await transition(scope, { workflow: PAYMENT, id: paymentId }, "payment_returned", { version: seen, reason: text || null });
+    if (!result.ok) return refusedWith({ id: paymentId }, ...result.errors);
+    await tx.payment.update({ where: { id: paymentId }, data: { failureReason: text } });
+    return ok({ id: paymentId });
+  },
+});

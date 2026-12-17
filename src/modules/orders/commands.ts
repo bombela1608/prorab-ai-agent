@@ -2,6 +2,7 @@ import { z } from "zod";
 import { calculatePrice, priceLines, type LineInput } from "@/modules/catalog";
 import { customersInRange, leadsInRange, mustSendLeadEvent } from "@/modules/crm";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
+import { nextNumber } from "@/platform/commands/numbers";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
@@ -17,8 +18,7 @@ const HOUR_MS = 3_600_000;
 /** The event of the timer of an unconfirmed order. */
 export const REQUEST_EXPIRED = "request_expired";
 /** Order numbers are SO-1, SO-2 and so on, per company. */
-const ORDER_PREFIX = "SO-";
-const ORDER_SEQUENCE = "sales_order";
+const ORDER_NUMBERS = { kind: "sales_order", prefix: "SO-" };
 /** Statuses in which the lines of an order can change: until it is completed. */
 const CHANGEABLE = new Set(["requested", "confirmed", "in_progress", "on_hold"]);
 /** Longest reason. See "Texts" in docs/milestones/README.md#values. */
@@ -50,16 +50,6 @@ type OrderInput = z.infer<typeof orderInput>;
 
 const notFound = (what: string, field: string[] = ["id"]): UserError => ({ code: "NOT_FOUND", message: `No ${what} has this id.`, field });
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
-
-/** The next number of a kind of document: SO-1, SO-2. The row of the sequence is locked, so numbers never repeat. */
-async function nextNumber(scope: CommandScope): Promise<string> {
-  const rows = await scope.tx.$queryRaw<{ value: bigint }[]>`
-    insert into document_sequence (id, tenant_id, kind, prefix, next_value, created_at, updated_at)
-    values (${newId()}::uuid, ${scope.tenantId}::uuid, ${ORDER_SEQUENCE}, ${ORDER_PREFIX}, 2, ${scope.now}, ${scope.now})
-    on conflict (tenant_id, kind) do update set next_value = document_sequence.next_value + 1, updated_at = excluded.updated_at
-    returning next_value - 1 as value`;
-  return `${ORDER_PREFIX}${rows[0].value}`;
-}
 
 /**
  * The checks of an order input that do not depend on the order: the customer and its address, the location, the lead,
@@ -133,7 +123,7 @@ export const createOrder = defineCommand({
       data: {
         id: orderId,
         tenantId,
-        number: await nextNumber(scope),
+        number: await nextNumber(scope, ORDER_NUMBERS),
         customerId: input.customerId,
         locationId: input.locationId,
         leadId: lead?.id ?? null,
