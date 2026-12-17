@@ -1,0 +1,385 @@
+import type { Prisma } from "@/generated/prisma/client";
+import { moneyOf } from "@/modules/catalog";
+import { itemOf } from "@/modules/catalog/queries";
+import { customersByIds } from "@/modules/crm";
+import { employeesByIds } from "@/modules/team";
+import type { RequestContext } from "@/platform/context";
+import type { Transaction } from "@/platform/db";
+import { AppError } from "@/platform/errors";
+import { isUuid } from "@/platform/ids";
+import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { withTenant } from "@/platform/tenancy";
+import { INVOICE, PAYMENT } from "@/platform/transitions";
+import { orderBalance } from "./billing";
+import { COUNTING_PAYMENT_STATUSES, UNPAID_STATUSES } from "./rules";
+
+// Reads of invoices and payments for docs/api/graphql/staff/01-mvp.graphql (MVP-B8). An invoice belongs to the location
+// of its order, otherwise to the oldest location; "own" invoices are those of own orders. A payment belongs to its
+// order, otherwise to the order of an invoice it pays, otherwise to the oldest location; "own" payments are those the
+// person collected or of own orders.
+
+const MAX_PAGE = 100;
+const DEFAULT_PAGE = 50;
+const NONE = { id: { in: [] as string[] } };
+const ZERO = BigInt(0);
+
+/** Events of an invoice and of a payment that people send through an operation, with the permission of each. */
+const INVOICE_EVENT_PERMISSIONS: Record<string, string> = { issued: "invoice.issue", discarded: "invoice.manage", voided: "invoice.void" };
+const PAYMENT_EVENT_PERMISSIONS: Record<string, string> = { payment_returned: "payment.refund" };
+
+type OrdersInRange = (filter: ScopeFilter) => Prisma.SalesOrderWhereInput;
+type OrdersByIds = (tx: Transaction, context: RequestContext, ids: readonly string[]) => Promise<Map<string, unknown>>;
+let orders: { inRange: OrdersInRange; byIds: OrdersByIds } | null = null;
+
+/** Called once by src/modules/orders: invoices and payments show their order, and own ones are those of own orders. */
+export function linkInvoiceOrders(inRange: OrdersInRange, byIds: OrdersByIds): void {
+  orders = { inRange, byIds };
+}
+
+function linkedOrders() {
+  if (!orders) throw new Error("src/modules/orders is not loaded, so invoices cannot show their orders.");
+  return orders;
+}
+
+/** Orders in the range of a filter, as src/modules/orders defines it. */
+export const ordersInRange: OrdersInRange = (filter) => linkedOrders().inRange(filter);
+
+/** The oldest location of the company: invoices and payments without an order belong to it. */
+async function oldestLocationId(tx: Transaction): Promise<string | null> {
+  return (await tx.location.findFirst({ orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } }))?.id ?? null;
+}
+
+/** Invoices in the range of a filter. */
+export function invoicesInRange(filter: ScopeFilter, oldest: string | null): Prisma.InvoiceWhereInput {
+  const locations = filter.locationIds;
+  return {
+    AND: [
+      filter.scope === "OWN" ? { order: linkedOrders().inRange(filter) } : {},
+      locations !== null ? { OR: [{ order: { locationId: { in: [...locations] } } }, oldest && locations.includes(oldest) ? { orderId: null } : NONE] } : {},
+    ],
+  };
+}
+
+/** Payments in the range of a filter. */
+export function paymentsInRange(filter: ScopeFilter, oldest: string | null): Prisma.PaymentWhereInput {
+  const locations = filter.locationIds;
+  const own = linkedOrders().inRange(filter);
+  return {
+    AND: [
+      filter.scope === "OWN"
+        ? { OR: [{ collectedByEmployeeId: filter.employeeId ?? "00000000-0000-0000-0000-000000000000" }, { order: own }, { allocations: { some: { invoice: { order: own } } } }] }
+        : {},
+      locations !== null
+        ? {
+            OR: [
+              { order: { locationId: { in: [...locations] } } },
+              { orderId: null, allocations: { some: { invoice: { order: { locationId: { in: [...locations] } } } } } },
+              oldest && locations.includes(oldest) ? { orderId: null, allocations: { none: { invoice: { orderId: { not: null } } } } } : NONE,
+            ],
+          }
+        : {},
+    ],
+  };
+}
+
+const LINE_INCLUDE = {
+  catalogItem: { include: { prices: { where: { priceList: { isDefault: true } }, orderBy: { minQuantity: "asc" }, take: 1 } } },
+} satisfies Prisma.InvoiceLineInclude;
+const INVOICE_INCLUDE = { lines: { orderBy: { position: "asc" }, include: LINE_INCLUDE } } satisfies Prisma.InvoiceInclude;
+
+/** Shows the order of a record. Orders of these records are given; others are read only when a query asks for them. */
+function setOrder(target: Record<string, unknown>, context: RequestContext, orderId: string | null, known: ReadonlyMap<string, unknown>) {
+  if (!orderId) return void (target.order = null);
+  if (known.has(orderId)) return void (target.order = known.get(orderId));
+  let read: Promise<unknown> | null = null;
+  Object.defineProperty(target, "order", {
+    enumerable: true,
+    configurable: true,
+    get: () => (read ??= withTenant(context.tenantId, async (tx) => (await linkedOrders().byIds(tx, context, [orderId])).get(orderId) ?? null)),
+  });
+}
+
+type Graph = { invoices: Map<string, Record<string, unknown>>; payments: Map<string, Record<string, unknown>> };
+
+/**
+ * Invoices and payments by id in the shape of the schema. Invoices and payments that they name through money, and are
+ * not among them, are read together only when a query asks for one of them, so a long history of a customer costs
+ * nothing until it is shown.
+ * Cost: one read each of allocations, invoices, payments, customers and employees; one more transaction for the
+ * neighbours when they are asked for.
+ */
+export async function financeGraph(
+  tx: Transaction,
+  context: RequestContext,
+  wanted: { invoiceIds?: readonly string[]; paymentIds?: readonly string[]; orders?: ReadonlyMap<string, unknown> },
+): Promise<Graph> {
+  const invoiceIds = [...new Set(wanted.invoiceIds ?? [])];
+  const paymentIds = [...new Set(wanted.paymentIds ?? [])];
+  // One transaction runs one query at a time, so the reads follow each other.
+  const allocations =
+    invoiceIds.length + paymentIds.length === 0
+      ? []
+      : await tx.paymentAllocation.findMany({
+          where: { OR: [{ invoiceId: { in: invoiceIds } }, { paymentId: { in: paymentIds } }] },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        });
+  const invoiceRows = invoiceIds.length ? await tx.invoice.findMany({ where: { id: { in: invoiceIds } }, include: INVOICE_INCLUDE }) : [];
+  const paymentRows = paymentIds.length ? await tx.payment.findMany({ where: { id: { in: paymentIds } } }) : [];
+  const customers = await customersByIds(
+    tx,
+    context,
+    [...invoiceRows, ...paymentRows].map((row) => row.customerId),
+  );
+  const collectors = await employeesByIds(
+    tx,
+    context,
+    paymentRows.flatMap((row) => (row.collectedByEmployeeId ? [row.collectedByEmployeeId] : [])),
+  );
+  const known = wanted.orders ?? new Map<string, unknown>();
+  // The invoices and payments named through money that are not shown here, read once when a query asks for them.
+  let others: Promise<Graph> | null = null;
+  const neighbours = () =>
+    (others ??= withTenant(context.tenantId, (next) =>
+      financeGraph(next, context, {
+        invoiceIds: allocations.map((allocation) => allocation.invoiceId).filter((id) => !invoiceIds.includes(id)),
+        paymentIds: allocations.map((allocation) => allocation.paymentId).filter((id) => !paymentIds.includes(id)),
+        orders: known,
+      }),
+    ));
+
+  const invoices = new Map<string, Record<string, unknown>>();
+  for (const row of invoiceRows) {
+    const money = (amount: bigint) => moneyOf(amount, row.currency);
+    const events = [...new Set(INVOICE.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event))];
+    const invoice: Record<string, unknown> = {
+      ...row,
+      kind: row.kind.toUpperCase(),
+      status: row.status.toUpperCase(),
+      allowedEvents: events.filter((event) => INVOICE_EVENT_PERMISSIONS[event] && context.can(INVOICE_EVENT_PERMISSIONS[event])),
+      isOverdue: UNPAID_STATUSES.includes(row.status) && row.dueAt !== null && row.dueAt < context.now,
+      customer: customers.get(row.customerId),
+      lines: row.lines.map((line) => ({
+        ...line,
+        catalogItem: line.catalogItem && itemOf(line.catalogItem, row.currency),
+        quantity: line.quantity.toString(),
+        unitPrice: money(line.unitPrice),
+        discount: line.discount > ZERO ? money(line.discount) : null,
+        taxRate: line.taxRate.toString(),
+        total: money(line.total),
+      })),
+      total: money(row.total),
+      balance: money(row.balance),
+      // The PDF and online payment come with later parts of MVP-B8 and with the pilot.
+      pdf: null,
+      paymentUrl: null,
+    };
+    setOrder(invoice, context, row.orderId, known);
+    invoices.set(row.id, invoice);
+  }
+
+  const payments = new Map<string, Record<string, unknown>>();
+  for (const row of paymentRows) {
+    const money = (amount: bigint) => moneyOf(amount, row.currency);
+    const own = allocations.filter((allocation) => allocation.paymentId === row.id);
+    const active = own.filter((allocation) => allocation.reversedAt === null);
+    const used = active.reduce((sum, allocation) => sum + allocation.amount, ZERO);
+    const events = [...new Set(PAYMENT.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event))];
+    const payment: Record<string, unknown> = {
+      ...row,
+      method: row.method.toUpperCase(),
+      status: row.status.toUpperCase(),
+      allowedEvents: events.filter((event) => PAYMENT_EVENT_PERMISSIONS[event] && context.can(PAYMENT_EVENT_PERMISSIONS[event])),
+      customer: customers.get(row.customerId),
+      amount: money(row.amount),
+      // Refunds come with card payments in the pilot.
+      refunded: money(ZERO),
+      allocations: active.map((allocation) => {
+        const entry: Record<string, unknown> = { amount: money(allocation.amount) };
+        Object.defineProperty(entry, "invoice", {
+          enumerable: true,
+          get: () => invoices.get(allocation.invoiceId) ?? neighbours().then((other) => other.invoices.get(allocation.invoiceId)),
+        });
+        return entry;
+      }),
+      unallocated: money(COUNTING_PAYMENT_STATUSES.includes(row.status) ? row.amount - used : ZERO),
+      receivedOn: row.receivedOn.toISOString().slice(0, 10),
+      collectedBy: row.collectedByEmployeeId ? (collectors.get(row.collectedByEmployeeId) ?? null) : null,
+      receipt: null,
+    };
+    setOrder(payment, context, row.orderId, known);
+    payments.set(row.id, payment);
+  }
+  const newestFirst = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+    (b.createdAt as Date).getTime() - (a.createdAt as Date).getTime() || String(b.id).localeCompare(String(a.id));
+  for (const [id, invoice] of invoices) {
+    const paying = [...new Set(allocations.filter((allocation) => allocation.invoiceId === id).map((allocation) => allocation.paymentId))];
+    Object.defineProperty(invoice, "payments", {
+      enumerable: true,
+      get: () =>
+        paying.every((paymentId) => payments.has(paymentId))
+          ? paying.map((paymentId) => payments.get(paymentId)!).sort(newestFirst)
+          : neighbours().then((other) => paying.map((paymentId) => payments.get(paymentId) ?? other.payments.get(paymentId)!).sort(newestFirst)),
+    });
+  }
+  return { invoices, payments };
+}
+
+/**
+ * What an order shows of money: its invoices, the payments taken for it or put on its invoices, newest first, its
+ * balance, and which of its lines are billed. Invoices and payments need their read permission.
+ */
+export async function billingOfOrders(tx: Transaction, context: RequestContext, shaped: ReadonlyMap<string, unknown>, rows: { id: string; status: string; total: bigint }[]) {
+  const ids = rows.map((row) => row.id);
+  const invoiceRows = await tx.invoice.findMany({
+    where: { orderId: { in: ids } },
+    select: { id: true, orderId: true, status: true, balance: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  const paymentRows = await tx.payment.findMany({
+    where: { OR: [{ orderId: { in: ids } }, { allocations: { some: { invoice: { orderId: { in: ids } } } } }] },
+    select: { id: true, orderId: true, status: true, amount: true, allocations: { where: { reversedAt: null }, select: { amount: true, invoice: { select: { orderId: true } } } } },
+  });
+  const billed = await tx.invoiceLine.findMany({
+    where: { orderLineId: { not: null }, invoice: { orderId: { in: ids }, status: { not: "void" } } },
+    select: { orderLineId: true },
+  });
+  const canInvoices = context.can("invoice.read");
+  const canPayments = context.can("payment.read");
+  const graph = await financeGraph(tx, context, {
+    invoiceIds: canInvoices ? invoiceRows.map((row) => row.id) : [],
+    paymentIds: canPayments ? paymentRows.map((row) => row.id) : [],
+    orders: shaped,
+  });
+  const result = new Map<string, { invoices: unknown[]; payments: unknown[]; balance: bigint }>();
+  for (const order of rows) {
+    const invoices = invoiceRows.filter((row) => row.orderId === order.id);
+    const payments = paymentRows.filter((row) => row.orderId === order.id || row.allocations.some((allocation) => allocation.invoice.orderId === order.id));
+    const forOrder = paymentRows
+      .filter((row) => row.orderId === order.id)
+      .map((row) => ({ status: row.status, unallocated: row.amount - row.allocations.reduce((sum, allocation) => sum + allocation.amount, ZERO) }));
+    result.set(order.id, {
+      invoices: canInvoices ? invoices.map((row) => graph.invoices.get(row.id)!) : [],
+      payments: canPayments ? payments.map((row) => graph.payments.get(row.id)!).sort((a, b) => (b.createdAt as Date).getTime() - (a.createdAt as Date).getTime()) : [],
+      balance: orderBalance(order, invoices, forOrder),
+    });
+  }
+  return { byOrder: result, billedLineIds: new Set(billed.map((line) => line.orderLineId!)) };
+}
+
+function pageSize(first: unknown): number {
+  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
+}
+
+function cursorOf(after: unknown): string | null {
+  if (after == null) return null;
+  if (!isUuid(String(after))) throw new AppError("VALIDATION", "The cursor is not valid.");
+  return String(after);
+}
+
+/** The orders of the shown records, read once, so the main records show their order without another request. */
+async function withOrders(tx: Transaction, context: RequestContext, orderIds: (string | null)[], read: (orders: ReadonlyMap<string, unknown>) => ReturnType<typeof financeGraph>) {
+  const ids = [...new Set(orderIds.filter((id): id is string => id !== null))];
+  const known = context.can("order.read") && ids.length > 0 ? await linkedOrders().byIds(tx, context, ids) : new Map<string, unknown>();
+  return read(known);
+}
+
+/** `invoices`: newest first, in the range of invoice.read. */
+export async function readInvoices(context: RequestContext, args: Record<string, unknown>) {
+  const filter = scopeFilter(context, "invoice.read");
+  const first = pageSize(args.first);
+  const after = cursorOf(args.after);
+  const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
+  return withTenant(context.tenantId, async (tx) => {
+    const oldest = await oldestLocationId(tx);
+    const locationId = args.locationId ? String(args.locationId) : null;
+    const where: Prisma.InvoiceWhereInput = {
+      AND: [
+        invoicesInRange(filter, oldest),
+        statuses?.length ? { status: { in: statuses } } : {},
+        args.overdue === true ? { status: { in: UNPAID_STATUSES }, dueAt: { lt: context.now } } : {},
+        args.overdue === false ? { NOT: { status: { in: UNPAID_STATUSES }, dueAt: { lt: context.now } } } : {},
+        args.customerId ? { customerId: String(args.customerId) } : {},
+        locationId ? { OR: [{ order: { locationId } }, locationId === oldest ? { orderId: null } : NONE] } : {},
+      ],
+    };
+    const rows = await tx.invoice.findMany({
+      where,
+      select: { id: true, orderId: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: first + 1,
+      ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+    });
+    const page = rows.slice(0, first);
+    const graph = await withOrders(
+      tx,
+      context,
+      page.map((row) => row.orderId),
+      (orders) => financeGraph(tx, context, { invoiceIds: page.map((row) => row.id), orders }),
+    );
+    const nodes = page.map((row) => graph.invoices.get(row.id)!);
+    return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: page.at(-1)?.id ?? null }, totalCount: await tx.invoice.count({ where }) };
+  });
+}
+
+/** One invoice in the range, or null. */
+export async function readInvoice(context: RequestContext, id: string) {
+  const filter = scopeFilter(context, "invoice.read");
+  if (!isUuid(id)) return null;
+  return withTenant(context.tenantId, async (tx) => {
+    const row = await tx.invoice.findFirst({ where: { AND: [{ id }, invoicesInRange(filter, await oldestLocationId(tx))] }, select: { id: true, orderId: true } });
+    if (!row) return null;
+    return (await withOrders(tx, context, [row.orderId], (orders) => financeGraph(tx, context, { invoiceIds: [id], orders }))).invoices.get(id)!;
+  });
+}
+
+/** `payments`: newest first, in the range of payment.read. `period` is the time the payment was recorded. */
+export async function readPayments(context: RequestContext, args: Record<string, unknown>) {
+  const filter = scopeFilter(context, "payment.read");
+  const first = pageSize(args.first);
+  const after = cursorOf(args.after);
+  const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
+  const period = args.period as { from: Date | string; to: Date | string } | null | undefined;
+  return withTenant(context.tenantId, async (tx) => {
+    const oldest = await oldestLocationId(tx);
+    const locationId = args.locationId ? String(args.locationId) : null;
+    const where: Prisma.PaymentWhereInput = {
+      AND: [
+        paymentsInRange(filter, oldest),
+        statuses?.length ? { status: { in: statuses } } : {},
+        args.customerId ? { customerId: String(args.customerId) } : {},
+        args.collectedById ? { collectedByEmployeeId: String(args.collectedById) } : {},
+        locationId ? paymentsInRange({ scope: "ALL", membershipId: null, employeeId: null, locationIds: [locationId] }, oldest) : {},
+        period ? { createdAt: { gte: new Date(period.from), lt: new Date(period.to) } } : {},
+      ],
+    };
+    const rows = await tx.payment.findMany({
+      where,
+      select: { id: true, orderId: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: first + 1,
+      ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+    });
+    const page = rows.slice(0, first);
+    const graph = await withOrders(
+      tx,
+      context,
+      page.map((row) => row.orderId),
+      (orders) => financeGraph(tx, context, { paymentIds: page.map((row) => row.id), orders }),
+    );
+    const nodes = page.map((row) => graph.payments.get(row.id)!);
+    return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: page.at(-1)?.id ?? null }, totalCount: await tx.payment.count({ where }) };
+  });
+}
+
+/** One payment in the range, or null. */
+export async function readPayment(context: RequestContext, id: string) {
+  const filter = scopeFilter(context, "payment.read");
+  if (!isUuid(id)) return null;
+  return withTenant(context.tenantId, async (tx) => {
+    const row = await tx.payment.findFirst({ where: { AND: [{ id }, paymentsInRange(filter, await oldestLocationId(tx))] }, select: { id: true, orderId: true } });
+    if (!row) return null;
+    return (await withOrders(tx, context, [row.orderId], (orders) => financeGraph(tx, context, { paymentIds: [id], orders }))).payments.get(id)!;
+  });
+}
+
+export { oldestLocationId };

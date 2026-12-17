@@ -9,6 +9,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { SALES_ORDER } from "@/platform/transitions";
 import { searchDigits } from "@/modules/crm/rules";
+import { billingOfOrders } from "@/modules/finance";
 import { OPEN_STATUSES, visitsOfOrders } from "@/modules/schedule";
 
 // Reads of orders for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema. "Own" for a specialist: orders
@@ -89,23 +90,30 @@ export async function ordersOf(tx: Transaction, context: RequestContext, rows: O
         taxRate: line.taxRate.toString(),
         total: money(line.total, row.currency),
         fulfilment: line.fulfilment.toUpperCase(),
-        // Invoices come with MVP-B8.
+        // Set below from the invoices.
         isBilled: false,
       })),
       expiresAt: row.status === "requested" ? (ends.get(row.id) ?? null) : null,
       total: money(row.total, row.currency),
-      // What is still owed: payments come with MVP-B8.
+      // Visits, invoices, payments and the balance are added below.
       balance: money(row.total, row.currency),
-      // Visits are added below; invoices and payments come with MVP-B8.
       appointments: [] as unknown[],
-      invoices: [],
-      payments: [],
+      invoices: [] as unknown[],
+      payments: [] as unknown[],
     };
   });
   for (const order of shaped) if (order.lead) (order.lead as { order: unknown }).order = order;
   // The visits of each order name the order itself, so they are not read twice.
   const visits = await visitsOfOrders(tx, context, new Map(shaped.map((order) => [order.id, order])));
   for (const order of shaped) order.appointments = visits.get(order.id) ?? [];
+  const billing = await billingOfOrders(tx, context, new Map(shaped.map((order) => [order.id, order])), rows);
+  for (const order of shaped) {
+    const money = billing.byOrder.get(order.id)!;
+    order.invoices = money.invoices;
+    order.payments = money.payments;
+    order.balance = { amount: money.balance, currency: order.currency };
+    for (const line of order.lines) line.isBilled = billing.billedLineIds.has(line.id);
+  }
   return shaped;
 }
 
@@ -136,7 +144,7 @@ function orderSearch(search: string): Prisma.SalesOrderWhereInput {
 
 /**
  * `orders`: newest first, in the range of order.read. `period` finds orders with a visit in it; `needsVisit` finds
- * confirmed and started orders without an open visit. Until MVP-B8 no line is billed.
+ * confirmed and started orders without an open visit; `unbilled` finds completed orders with a line on no invoice.
  */
 export async function readOrders(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "order.read");
@@ -153,7 +161,7 @@ export async function readOrders(context: RequestContext, args: Record<string, u
       input.locationId ? { locationId: input.locationId } : {},
       input.period ? { appointments: { some: { startsAt: { lt: periodOf(input.period).to }, endsAt: { gt: periodOf(input.period).from } } } } : {},
       input.needsVisit ? { status: { in: ["confirmed", "in_progress"] }, appointments: { none: { status: { in: OPEN_STATUSES } } } } : {},
-      input.unbilled ? { status: "completed" } : {},
+      input.unbilled ? { status: "completed", lines: { some: { removedAt: null, invoiceLines: { none: { invoice: { status: { not: "void" } } } } } } } : {},
       search ? orderSearch(search) : {},
     ],
   };

@@ -81,6 +81,10 @@ model Tenant {
   appointments        Appointment[]
   assignments         AppointmentAssignment[]
   timeOff             TimeOff[]
+  invoices            Invoice[]
+  invoiceLines        InvoiceLine[]
+  payments            Payment[]
+  paymentAllocations  PaymentAllocation[]
 
   @@map("tenant")
 }
@@ -409,6 +413,7 @@ model Employee {
   membership   Membership?             @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   assignments  AppointmentAssignment[]
   timeOff      TimeOff[]
+  payments     Payment[]
 
   @@unique([tenantId, id])
   @@map("employee")
@@ -454,25 +459,26 @@ model AuditLog {
 
 /// Anything sold or consumed. In the MVP only services. See docs/data-model/05-catalog.md#catalog_item.
 model CatalogItem {
-  id              String      @id @db.Uuid
-  tenantId        String      @map("tenant_id") @db.Uuid
+  id              String        @id @db.Uuid
+  tenantId        String        @map("tenant_id") @db.Uuid
   kind            String
   sku             String?
   barcode         String?
   name            String
   description     String?
-  unit            String      @default("each")
-  durationMinutes Int?        @map("duration_minutes")
-  trackStock      Boolean     @default(false) @map("track_stock")
-  taxCategory     String      @default("standard") @map("tax_category")
-  custom          Json        @default("{}")
-  archivedAt      DateTime?   @map("archived_at") @db.Timestamptz
-  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz
-  version         Int         @default(1)
-  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  unit            String        @default("each")
+  durationMinutes Int?          @map("duration_minutes")
+  trackStock      Boolean       @default(false) @map("track_stock")
+  taxCategory     String        @default("standard") @map("tax_category")
+  custom          Json          @default("{}")
+  archivedAt      DateTime?     @map("archived_at") @db.Timestamptz
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime      @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int           @default(1)
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   prices          Price[]
   orderLines      OrderLine[]
+  invoiceLines    InvoiceLine[]
 
   @@unique([tenantId, id])
   @@map("catalog_item")
@@ -566,6 +572,8 @@ model Customer {
   leads             Lead[]
   priceLists        PriceList[]
   orders            SalesOrder[]
+  invoices          Invoice[]
+  payments          Payment[]
 
   @@unique([tenantId, id])
   @@index([tenantId, displayName])
@@ -769,6 +777,8 @@ model SalesOrder {
   address       CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   lines         OrderLine[]
   appointments  Appointment[]
+  invoices      Invoice[]
+  payments      Payment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -779,26 +789,27 @@ model SalesOrder {
 
 /// What was ordered. See docs/data-model/06-orders-and-scheduling.md#order_line.
 model OrderLine {
-  id                String       @id @db.Uuid
-  tenantId          String       @map("tenant_id") @db.Uuid
-  orderId           String       @map("order_id") @db.Uuid
+  id                String        @id @db.Uuid
+  tenantId          String        @map("tenant_id") @db.Uuid
+  orderId           String        @map("order_id") @db.Uuid
   position          Int
-  catalogItemId     String?      @map("catalog_item_id") @db.Uuid
+  catalogItemId     String?       @map("catalog_item_id") @db.Uuid
   description       String
-  quantity          Decimal      @db.Decimal(14, 4)
-  unitPrice         BigInt       @map("unit_price")
-  discount          BigInt       @default(0)
-  taxRate           Decimal      @default(0) @map("tax_rate") @db.Decimal(7, 6)
+  quantity          Decimal       @db.Decimal(14, 4)
+  unitPrice         BigInt        @map("unit_price")
+  discount          BigInt        @default(0)
+  taxRate           Decimal       @default(0) @map("tax_rate") @db.Decimal(7, 6)
   total             BigInt
   fulfilment        String
-  fulfilledQuantity Decimal      @default(0) @map("fulfilled_quantity") @db.Decimal(14, 4)
-  removedAt         DateTime?    @map("removed_at") @db.Timestamptz
-  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime     @default(now()) @map("updated_at") @db.Timestamptz
-  version           Int          @default(1)
-  tenant            Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  order             SalesOrder   @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  catalogItem       CatalogItem? @relation(fields: [tenantId, catalogItemId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  fulfilledQuantity Decimal       @default(0) @map("fulfilled_quantity") @db.Decimal(14, 4)
+  removedAt         DateTime?     @map("removed_at") @db.Timestamptz
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime      @default(now()) @map("updated_at") @db.Timestamptz
+  version           Int           @default(1)
+  tenant            Tenant        @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order             SalesOrder    @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  catalogItem       CatalogItem?  @relation(fields: [tenantId, catalogItemId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  invoiceLines      InvoiceLine[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, orderId, position])
@@ -899,4 +910,124 @@ model TimeOff {
   @@unique([tenantId, id])
   @@index([tenantId, employeeId, startsAt])
   @@map("time_off")
+}
+
+// Finance: MVP-B8. docs/data-model/07-finance.md. invoice.pdf_file_id comes with file_object.
+
+model Invoice {
+  id           String              @id @db.Uuid
+  tenantId     String              @map("tenant_id") @db.Uuid
+  number       String?
+  customerId   String              @map("customer_id") @db.Uuid
+  orderId      String?             @map("order_id") @db.Uuid
+  kind         String
+  status       String              @default("draft")
+  issuedAt     DateTime?           @map("issued_at") @db.Timestamptz
+  dueAt        DateTime?           @map("due_at") @db.Timestamptz
+  subtotal     BigInt
+  taxTotal     BigInt              @map("tax_total")
+  total        BigInt
+  balance      BigInt
+  currency     String              @db.Char(3)
+  sentTo       String?             @map("sent_to")
+  sentAt       DateTime?           @map("sent_at") @db.Timestamptz
+  sendFailedAt DateTime?           @map("send_failed_at") @db.Timestamptz
+  voidReason   String?             @map("void_reason")
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime            @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int                 @default(1)
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer     Customer            @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  order        SalesOrder?         @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lines        InvoiceLine[]       @relation("InvoiceLines")
+  depositLines InvoiceLine[]       @relation("DepositLines")
+  allocations  PaymentAllocation[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId])
+  @@index([tenantId, status, dueAt])
+  @@map("invoice")
+}
+
+model InvoiceLine {
+  id               String       @id @db.Uuid
+  tenantId         String       @map("tenant_id") @db.Uuid
+  invoiceId        String       @map("invoice_id") @db.Uuid
+  position         Int
+  orderLineId      String?      @map("order_line_id") @db.Uuid
+  depositInvoiceId String?      @map("deposit_invoice_id") @db.Uuid
+  catalogItemId    String?      @map("catalog_item_id") @db.Uuid
+  description      String
+  quantity         Decimal      @db.Decimal(14, 4)
+  unitPrice        BigInt       @map("unit_price")
+  discount         BigInt       @default(0)
+  taxRate          Decimal      @default(0) @map("tax_rate") @db.Decimal(7, 6)
+  total            BigInt
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime     @default(now()) @map("updated_at") @db.Timestamptz
+  version          Int          @default(1)
+  tenant           Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  invoice          Invoice      @relation("InvoiceLines", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  orderLine        OrderLine?   @relation(fields: [tenantId, orderLineId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  depositInvoice   Invoice?     @relation("DepositLines", fields: [tenantId, depositInvoiceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  catalogItem      CatalogItem? @relation(fields: [tenantId, catalogItemId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, invoiceId, position])
+  @@map("invoice_line")
+}
+
+model Payment {
+  id                    String              @id @db.Uuid
+  tenantId              String              @map("tenant_id") @db.Uuid
+  customerId            String              @map("customer_id") @db.Uuid
+  orderId               String?             @map("order_id") @db.Uuid
+  method                String
+  status                String              @default("pending")
+  amount                BigInt
+  capturedAmount        BigInt              @default(0) @map("captured_amount")
+  currency              String              @db.Char(3)
+  collectedByEmployeeId String?             @map("collected_by_employee_id") @db.Uuid
+  receivedOn            DateTime            @map("received_on") @db.Date
+  handedOverAt          DateTime?           @map("handed_over_at") @db.Timestamptz
+  provider              String?
+  providerRef           String?             @map("provider_ref")
+  providerAccountRef    String?             @map("provider_account_ref")
+  idempotencyKey        String              @map("idempotency_key")
+  failureReason         String?             @map("failure_reason")
+  note                  String?
+  createdAt             DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime            @default(now()) @map("updated_at") @db.Timestamptz
+  version               Int                 @default(1)
+  tenant                Tenant              @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer              Customer            @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  order                 SalesOrder?         @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  collectedBy           Employee?           @relation(fields: [tenantId, collectedByEmployeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  allocations           PaymentAllocation[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, customerId, createdAt])
+  @@index([tenantId, orderId])
+  @@map("payment")
+}
+
+model PaymentAllocation {
+  id         String    @id @db.Uuid
+  tenantId   String    @map("tenant_id") @db.Uuid
+  paymentId  String    @map("payment_id") @db.Uuid
+  invoiceId  String    @map("invoice_id") @db.Uuid
+  amount     BigInt
+  reversedAt DateTime? @map("reversed_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version    Int       @default(1)
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment    Payment   @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  invoice    Invoice   @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, invoiceId])
+  @@index([tenantId, paymentId])
+  @@map("payment_allocation")
 }
