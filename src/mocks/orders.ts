@@ -1,0 +1,452 @@
+import type { GraphQLFieldResolver } from "graphql";
+import { calculatePrice } from "@/modules/catalog/pricing";
+import type { GraphQLContext } from "@/platform/graphql/context";
+import { allowed } from "@/platform/graphql/session";
+import { newId } from "@/platform/ids";
+import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import type { MockActor } from "./leads";
+import type { MockRecord, Store } from "./store";
+
+// The orders and visits of alpha for MVP-F6, one order in each state the pages show, and the mock of the order
+// operations. It keeps the rules of MVP-B6 and MVP-B7 that the pages show: an order is confirmed only with a held visit,
+// cancelling cancels the open visits and is refused while a visit is running, holds last 10 minutes, and a time that is
+// taken answers `time_taken`.
+
+type Args = Record<string, unknown>;
+type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
+
+export interface OrderDeps {
+  storeOf: (tenantId: string) => Store;
+  connection: (typename: string, records: MockRecord[], args: Args) => unknown;
+  actorOf: (context: GraphQLContext) => MockActor;
+  ownOnly: (context: GraphQLContext, permission: string) => boolean;
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+/** A held time is kept this long. See "Values" in docs/milestones/README.md. */
+export const HOLD_MINUTES = 10;
+/** Free times are offered in steps of this many minutes, at most this many in one answer. */
+const SLOT_STEP_MINUTES = 15;
+const SLOT_LIMIT = 50;
+/** The tax rate of alpha today: 8.875 %, as in its tax rates. */
+const ALPHA_RATE = "0.08875";
+/** A small picture for the example photo of the mock. */
+const PHOTO_URL = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#cbd5e1"/><path d="M20 100 L70 40 L110 80 L130 60 L150 100 Z" fill="#64748b"/></svg>')}`;
+
+/** Visits that still need their employee. */
+export const OPEN_VISITS = ["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS"];
+
+const ref = (type: string, id: string) => ({ __ref: type, id });
+const idOf = (value: unknown) => (value as { id?: string } | null)?.id ?? null;
+const money = (amount: bigint | number) => ({ __typename: "Money", amount: String(amount), currency: "USD" });
+const nowIso = () => new Date().toISOString();
+const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
+
+interface Service {
+  id: string;
+  name: string;
+  durationMinutes: number;
+  basePrice: { amount: string };
+}
+
+/** Lines of services in the shape of OrderLine, with their totals at the rate of alpha. */
+export function linesOf(services: { service: Service; quantity?: string; discount?: number }[]) {
+  const priced = calculatePrice(services.map((entry) => ({ quantity: entry.quantity ?? "1", unitPrice: BigInt(entry.service.basePrice.amount), discount: BigInt(entry.discount ?? 0), taxRate: ALPHA_RATE })));
+  return {
+    lines: services.map((entry, index) => ({
+      __typename: "OrderLine",
+      id: newId(),
+      catalogItem: ref("CatalogItem", entry.service.id),
+      description: entry.service.name,
+      quantity: entry.quantity ?? "1",
+      fulfilledQuantity: "0",
+      unitPrice: money(BigInt(entry.service.basePrice.amount)),
+      discount: entry.discount ? money(entry.discount) : null,
+      taxRate: ALPHA_RATE,
+      total: money(priced.lines[index].total),
+      fulfilment: "APPOINTMENT",
+      isBilled: false,
+    })),
+    total: priced.total,
+  };
+}
+
+/**
+ * The orders, visits, invoices, payments and files of alpha: one order in each state that the order pages show, with
+ * visits today and tomorrow in the time zone of the location.
+ */
+export function alphaOrders(input: { customers: MockRecord[]; services: Service[]; employees: { id: string; fullName: string }[]; location: { id: string; timeZone: string } }) {
+  const { customers, services, location } = input;
+  const zone = location.timeZone;
+  const today = dateInZone(new Date(), zone);
+  const day = (offset: number) => new Date(Date.parse(`${today}T12:00:00Z`) + offset * 24 * HOUR_MS).toISOString().slice(0, 10);
+  const at = (offset: number, time: string) => zonedToUtc(day(offset), time, zone);
+  const now = Date.now();
+  const [ac, camera, drain] = [0, 1, 2].map((index) => services[index]);
+  const dina = input.employees.find((employee) => employee.fullName === "Dina Roy")!;
+  const lee = input.employees.find((employee) => employee.fullName === "Lee Chan")!;
+  const orders: MockRecord[] = [];
+  const visits: MockRecord[] = [];
+  const invoices: MockRecord[] = [];
+  const payments: MockRecord[] = [];
+  const attachments: MockRecord[] = [];
+  let number = 0;
+
+  const order = (fields: { customer: MockRecord; status: string; lines: Service[]; hoursAgo: number; expiresAt?: string | null; cancelReason?: string }) => {
+    const priced = linesOf(fields.lines.map((service) => ({ service })));
+    const record = {
+      __typename: "SalesOrder",
+      id: newId(),
+      createdAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
+      updatedAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
+      version: 1,
+      number: `SO-${++number}`,
+      status: fields.status,
+      customer: ref("Customer", fields.customer.id),
+      location: ref("Location", location.id),
+      address: (fields.customer.addresses as unknown[])[0] ?? null,
+      lead: null,
+      source: null,
+      lines: priced.lines,
+      holdReason: null,
+      cancelReason: fields.cancelReason ?? null,
+      expiresAt: fields.expiresAt ?? null,
+      requestedFrom: null,
+      requestedTo: null,
+      total: money(priced.total),
+      balance: money(["COMPLETED", "CLOSED"].includes(fields.status) ? 0 : priced.total),
+      appointments: [] as unknown[],
+      invoices: [] as unknown[],
+      payments: [] as unknown[],
+      custom: {},
+      createdById: null,
+    } as MockRecord;
+    orders.push(record);
+    return record;
+  };
+  const visit = (owner: MockRecord, fields: { status: string; startsAt: Date; minutes: number; employee: { id: string }; holdMinutes?: number }) => {
+    const record = {
+      __typename: "Appointment",
+      id: newId(),
+      createdAt: owner.createdAt,
+      updatedAt: owner.updatedAt,
+      version: 1,
+      order: ref("SalesOrder", owner.id),
+      kind: "ON_SITE",
+      status: fields.status,
+      startsAt: fields.startsAt.toISOString(),
+      endsAt: new Date(fields.startsAt.getTime() + fields.minutes * MINUTE_MS).toISOString(),
+      holdExpiresAt: fields.holdMinutes ? new Date(now + fields.holdMinutes * MINUTE_MS).toISOString() : null,
+      address: owner.address,
+      location: ref("Location", location.id),
+      assignees: [ref("Employee", fields.employee.id)],
+      followUpOf: null,
+    } as MockRecord;
+    visits.push(record);
+    (owner.appointments as unknown[]).push(ref("Appointment", record.id));
+    return record;
+  };
+  const [jane, rachel, kim] = customers;
+
+  order({ customer: jane, status: "REQUESTED", lines: [drain], hoursAgo: 18, expiresAt: new Date(now + 30 * HOUR_MS).toISOString() });
+  const held = order({ customer: rachel, status: "REQUESTED", lines: [camera], hoursAgo: 1, expiresAt: new Date(now + 47 * HOUR_MS).toISOString() });
+  visit(held, { status: "HELD", startsAt: at(1, "11:00"), minutes: 30, employee: lee, holdMinutes: 8 });
+  const confirmed = order({ customer: kim, status: "CONFIRMED", lines: [ac], hoursAgo: 30 });
+  visit(confirmed, { status: "SCHEDULED", startsAt: at(1, "10:00"), minutes: 120, employee: dina });
+  const today1330 = order({ customer: jane, status: "CONFIRMED", lines: [camera, drain], hoursAgo: 50 });
+  visit(today1330, { status: "SCHEDULED", startsAt: at(0, "13:30"), minutes: 120, employee: dina });
+  const needsVisit = order({ customer: rachel, status: "CONFIRMED", lines: [drain], hoursAgo: 70 });
+  visit(needsVisit, { status: "CANCELLED", startsAt: at(-1, "15:00"), minutes: 90, employee: lee });
+  const running = order({ customer: rachel, status: "IN_PROGRESS", lines: [ac], hoursAgo: 26 });
+  visit(running, { status: "IN_PROGRESS", startsAt: at(0, "09:00"), minutes: 120, employee: lee });
+  const returning = order({ customer: kim, status: "IN_PROGRESS", lines: [drain, camera], hoursAgo: 80 });
+  visit(returning, { status: "INCOMPLETE", startsAt: at(-1, "09:00"), minutes: 120, employee: dina });
+  const done = order({ customer: jane, status: "COMPLETED", lines: [ac], hoursAgo: 100 });
+  visit(done, { status: "COMPLETED", startsAt: at(-2, "10:00"), minutes: 120, employee: dina });
+  // On the way, arrived, and a customer who was not there: visits of today in their other states.
+  const onTheWay = order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 40 });
+  visit(onTheWay, { status: "EN_ROUTE", startsAt: at(0, "11:30"), minutes: 30, employee: dina });
+  const arrived = order({ customer: jane, status: "CONFIRMED", lines: [camera], hoursAgo: 42 });
+  visit(arrived, { status: "ARRIVED", startsAt: at(0, "08:30"), minutes: 30, employee: lee });
+  const absent = order({ customer: kim, status: "CONFIRMED", lines: [drain], hoursAgo: 60 });
+  visit(absent, { status: "NO_SHOW", startsAt: at(-1, "16:00"), minutes: 90, employee: dina });
+  const cancelled = order({ customer: rachel, status: "CANCELLED", lines: [camera], hoursAgo: 120, cancelReason: "The customer moved away." });
+  const closed = order({ customer: kim, status: "CLOSED", lines: [drain], hoursAgo: 200 });
+  visit(closed, { status: "COMPLETED", startsAt: at(-6, "14:00"), minutes: 90, employee: lee });
+
+  // The finished order: an open invoice, a deposit taken before it, and photos from the phone.
+  const deposit = { __typename: "Payment", id: newId(), createdAt: done.createdAt, updatedAt: done.createdAt, version: 1, customer: done.customer, method: "CARD", status: "SUCCEEDED", amount: money(5000), refunded: money(0), allocations: [], order: ref("SalesOrder", done.id), unallocated: money(5000), receivedOn: String(done.createdAt).slice(0, 10), reference: null, collectedBy: null } as MockRecord;
+  payments.push(deposit);
+  (done.payments as unknown[]).push(ref("Payment", deposit.id));
+  const invoice = {
+    __typename: "Invoice",
+    id: newId(),
+    createdAt: done.createdAt,
+    updatedAt: done.createdAt,
+    version: 1,
+    number: "INV-1",
+    kind: "FINAL",
+    status: "OPEN",
+    isOverdue: false,
+    customer: done.customer,
+    order: ref("SalesOrder", done.id),
+    lines: [],
+    total: done.total,
+    balance: money(BigInt((done.total as { amount: string }).amount) - BigInt(5000)),
+    payments: [],
+    issuedAt: done.createdAt,
+    dueAt: new Date(now + 10 * 24 * HOUR_MS).toISOString(),
+    pdf: null,
+    sentTo: null,
+    sentAt: null,
+  } as MockRecord;
+  invoices.push(invoice);
+  (done.invoices as unknown[]).push(ref("Invoice", invoice.id));
+  done.balance = invoice.balance;
+  // The mock has no file store: the links carry small files themselves, a picture and some bytes of a HEIC.
+  for (const [name, mimeType, url] of [
+    ["kitchen-sink.jpg", "image/jpeg", PHOTO_URL],
+    ["water-heater.heic", "image/heic", "data:image/heic;base64,AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWlj"],
+  ]) {
+    const file = { __typename: "File", id: newId(), createdAt: done.createdAt, updatedAt: done.createdAt, version: 1, name, mimeType, size: "245000", scanState: "CLEAN", downloadUrl: url };
+    attachments.push({
+      __typename: "Attachment",
+      id: newId(),
+      createdAt: done.createdAt,
+      updatedAt: done.createdAt,
+      version: 1,
+      file,
+      subject: { __typename: "Subject", type: "SALES_ORDER", id: done.id, label: done.number },
+      visibility: "INTERNAL",
+      addedBy: { __typename: "Actor", type: "MEMBER", id: null, name: "Dina Roy" },
+    } as MockRecord);
+  }
+  // An invoice and a payment in each of their other states, on the closed and the cancelled order.
+  const extraInvoice = (owner: MockRecord, status: string, numbered: boolean, balance: bigint) => {
+    const record = { ...invoice, id: newId(), number: numbered ? `INV-${invoices.length + 1}` : null, status, order: ref("SalesOrder", owner.id), customer: owner.customer, total: owner.total, balance: money(balance), issuedAt: numbered ? owner.createdAt : null } as MockRecord;
+    invoices.push(record);
+    (owner.invoices as unknown[]).push(ref("Invoice", record.id));
+  };
+  extraInvoice(closed, "PAID", true, BigInt(0));
+  extraInvoice(closed, "VOID", true, BigInt(0));
+  extraInvoice(running, "DRAFT", false, BigInt((running.total as { amount: string }).amount));
+  extraInvoice(returning, "PARTIALLY_PAID", true, BigInt((returning.total as { amount: string }).amount) / BigInt(2));
+  for (const [owner, status] of [
+    [returning, "PENDING"],
+    [cancelled, "FAILED"],
+  ] as const) {
+    const record = { ...deposit, id: newId(), status, customer: owner.customer, order: ref("SalesOrder", owner.id) } as MockRecord;
+    payments.push(record);
+    (owner.payments as unknown[]).push(ref("Payment", record.id));
+  }
+  return { SalesOrder: orders, Appointment: visits, Invoice: invoices, Payment: payments, Attachment: attachments };
+}
+
+export function orderResolvers(deps: OrderDeps) {
+  const visitsOf = (store: Store, order: MockRecord) => (order.appointments as { id: string }[]).map((entry) => store.get("Appointment", entry.id)).filter((visit): visit is MockRecord => visit !== null);
+
+  /** Holds whose 10 minutes are over count as cancelled. */
+  function expireHolds(store: Store) {
+    const now = Date.now();
+    for (const visit of store.all("Appointment")) {
+      if (visit.status === "HELD" && typeof visit.holdExpiresAt === "string" && Date.parse(visit.holdExpiresAt) <= now) Object.assign(visit, { status: "CANCELLED" });
+    }
+  }
+
+  function load(context: GraphQLContext, args: Args, permission: string) {
+    const session = allowed(context, permission);
+    const store = deps.storeOf(session.tenantId);
+    expireHolds(store);
+    const order = store.get("SalesOrder", String(args.id));
+    if (!order) return { refusal: { salesOrder: null, errors: [error("NOT_FOUND", null, "No order has this id.", ["id"])] } };
+    if (typeof args.version === "number" && args.version !== order.version) {
+      return { refusal: { salesOrder: order, errors: [error("CONFLICT", "version_old", "The order was changed in the meantime.")] } };
+    }
+    return { store, order };
+  }
+
+  const bump = (record: MockRecord, fields: Record<string, unknown>) => Object.assign(record, fields, { version: Number(record.version) + 1, updatedAt: nowIso() });
+
+  /** Cancels an order with its open visits, unless a visit is running. */
+  function cancel(store: Store, order: MockRecord, reason: string | null) {
+    const visits = visitsOf(store, order);
+    if (visits.some((visit) => visit.status === "IN_PROGRESS")) {
+      return { salesOrder: order, errors: [error("GUARD_FAILED", "visit_running", "A visit of this order has started and is not finished.")] };
+    }
+    for (const visit of visits) if (OPEN_VISITS.includes(String(visit.status))) bump(visit, { status: "CANCELLED", holdExpiresAt: null });
+    bump(order, { status: "CANCELLED", cancelReason: reason, expiresAt: null });
+    return { salesOrder: order, errors: [] };
+  }
+
+  function overlaps(store: Store, employeeId: string, startsAt: number, endsAt: number, exceptId: string | null) {
+    return store
+      .all("Appointment")
+      .some(
+        (visit) =>
+          visit.id !== exceptId &&
+          OPEN_VISITS.includes(String(visit.status)) &&
+          (visit.assignees as { id: string }[]).some((employee) => employee.id === employeeId) &&
+          Date.parse(String(visit.startsAt)) < endsAt &&
+          startsAt < Date.parse(String(visit.endsAt)),
+      );
+  }
+
+  /** The employees who do the work in the mock: those with a trade. */
+  const workers = (store: Store) => store.all("Employee").filter((employee) => ["Plumber", "Electrician"].includes(String(employee.position))).slice(0, 4);
+
+  const Query: Record<string, Resolver> = {
+    orders: (_parent, args, context) => {
+      const session = allowed(context, "order.read");
+      const store = deps.storeOf(session.tenantId);
+      expireHolds(store);
+      const filter = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; needsVisit?: boolean | null; search?: string | null };
+      const search = (filter.search ?? "").trim().toLowerCase();
+      const own = deps.ownOnly(context, "order.read") ? deps.actorOf(context).id : null;
+      const rows = store
+        .all("SalesOrder")
+        .filter((order) => !own || order.createdById === own)
+        .filter((order) => !filter.status?.length || filter.status.includes(String(order.status)))
+        .filter((order) => !filter.customerId || idOf(order.customer) === filter.customerId)
+        .filter((order) => !filter.locationId || idOf(order.location) === filter.locationId)
+        .filter((order) => !filter.needsVisit || (["CONFIRMED", "IN_PROGRESS"].includes(String(order.status)) && !visitsOf(store, order).some((visit) => OPEN_VISITS.includes(String(visit.status)))))
+        .filter((order) => {
+          if (!search) return true;
+          const customer = store.get("Customer", idOf(order.customer) ?? "");
+          return String(order.number).toLowerCase().includes(search) || String(customer?.displayName ?? "").toLowerCase().includes(search);
+        })
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
+      return deps.connection("SalesOrderConnection", rows, args);
+    },
+    order: (_parent, args, context) => {
+      const session = allowed(context, "order.read");
+      const store = deps.storeOf(session.tenantId);
+      expireHolds(store);
+      return store.get("SalesOrder", String(args.id));
+    },
+    attachments: (_parent, args, context) => {
+      const session = allowed(context, "file.read");
+      const subject = args.subject as { type: string; id: string };
+      const rows = deps
+        .storeOf(session.tenantId)
+        .all("Attachment")
+        .filter((attachment) => {
+          const about = attachment.subject as { type: string; id: string };
+          return about.type === subject.type && about.id === subject.id;
+        });
+      return deps.connection("AttachmentConnection", rows, args);
+    },
+    slots: (_parent, args, context) => {
+      const session = allowed(context, "schedule.read");
+      const store = deps.storeOf(session.tenantId);
+      expireHolds(store);
+      const search = args.search as { catalogItemIds: string[]; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
+      const items = search.catalogItemIds.map((id) => store.get("CatalogItem", id)).filter((item): item is MockRecord => item !== null);
+      const minutes = search.durationMinutes ?? items.reduce((sum, item) => sum + Number(item.durationMinutes ?? 0), 0);
+      if (minutes <= 0) return [];
+      const location = store.all("Location")[0];
+      const zone = String(location.timeZone);
+      const people = workers(store).filter((employee) => !search.employeeId || employee.id === search.employeeId);
+      const from = Math.max(new Date(search.period.from).getTime(), Date.now());
+      const to = new Date(search.period.to).getTime();
+      const step = SLOT_STEP_MINUTES * MINUTE_MS;
+      const slots = [];
+      for (let start = Math.ceil(from / step) * step; start + minutes * MINUTE_MS <= to && slots.length < SLOT_LIMIT; start += step) {
+        const local = new Date(start).toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+        const end = start + minutes * MINUTE_MS;
+        const localEnd = new Date(end).toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+        // Opening hours of the mock: 08:00 to 18:00.
+        if (local < "08:00" || localEnd > "18:00" || localEnd < local) continue;
+        const free = people.filter((employee) => !overlaps(store, employee.id, start, end, search.appointmentId ?? null));
+        if (free.length > 0) slots.push({ __typename: "Slot", startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), employees: free, travelMinutes: null });
+      }
+      return slots;
+    },
+  };
+
+  const Mutation: Record<string, Resolver> = {
+    orderConfirm: (_parent, args, context) => {
+      const loaded = load(context, args, "order.manage");
+      if ("refusal" in loaded) return loaded.refusal;
+      const { store, order } = loaded;
+      if (order.status !== "REQUESTED") return { salesOrder: order, errors: [error("INVALID_TRANSITION", null, "Only a requested order can be confirmed.")] };
+      const held = visitsOf(store, order).filter((visit) => visit.status === "HELD");
+      if (held.length === 0) return { salesOrder: order, errors: [error("GUARD_FAILED", "visit_missing", "The order has no held visit.")] };
+      for (const visit of held) bump(visit, { status: "SCHEDULED", holdExpiresAt: null });
+      bump(order, { status: "CONFIRMED", expiresAt: null });
+      return { salesOrder: order, errors: [] };
+    },
+    orderDecline: (_parent, args, context) => {
+      const loaded = load(context, args, "order.manage");
+      if ("refusal" in loaded) return loaded.refusal;
+      if (loaded.order.status !== "REQUESTED") return { salesOrder: loaded.order, errors: [error("INVALID_TRANSITION", null, "Only a requested order can be declined.")] };
+      const reason = String(args.reason ?? "").trim();
+      if (!reason) return { salesOrder: loaded.order, errors: [error("VALIDATION", "required", "Enter the reason.", ["reason"])] };
+      return cancel(loaded.store, loaded.order, reason);
+    },
+    orderCancel: (_parent, args, context) => {
+      const loaded = load(context, args, "order.cancel");
+      if ("refusal" in loaded) return loaded.refusal;
+      if (!["CONFIRMED", "IN_PROGRESS"].includes(String(loaded.order.status))) return { salesOrder: loaded.order, errors: [error("INVALID_TRANSITION", null, "This order cannot be cancelled by the company now.")] };
+      const reason = String(args.reason ?? "").trim();
+      if (!reason) return { salesOrder: loaded.order, errors: [error("VALIDATION", "required", "Enter the reason.", ["reason"])] };
+      return cancel(loaded.store, loaded.order, reason);
+    },
+    orderCustomerCancel: (_parent, args, context) => {
+      const loaded = load(context, args, "order.manage");
+      if ("refusal" in loaded) return loaded.refusal;
+      if (!["REQUESTED", "CONFIRMED"].includes(String(loaded.order.status))) return { salesOrder: loaded.order, errors: [error("INVALID_TRANSITION", null, "After the first visit has started, only the company can cancel.")] };
+      return cancel(loaded.store, loaded.order, String(args.reason ?? "").trim() || null);
+    },
+    appointmentHold: (_parent, args, context) => {
+      const session = allowed(context, "schedule.manage");
+      const store = deps.storeOf(session.tenantId);
+      const input = args.input as { orderId?: string | null; kind: string; startsAt: Date | string; endsAt: Date | string; addressId?: string | null; locationId: string; employeeIds: string[]; followUpOfId?: string | null };
+      const startsAt = new Date(input.startsAt).getTime();
+      const endsAt = new Date(input.endsAt).getTime();
+      const id = typeof args.id === "string" ? args.id : null;
+      const current = id ? store.get("Appointment", id) : null;
+      if (id && !current) return { appointment: null, errors: [error("NOT_FOUND", null, "No visit has this id.", ["id"])] };
+      if (current && current.status === "HELD" && Date.parse(String(current.holdExpiresAt)) <= Date.now()) {
+        bump(current, { status: "CANCELLED" });
+        return { appointment: current, errors: [error("GUARD_FAILED", "hold_expired", "The held time is no longer kept.")] };
+      }
+      if (input.employeeIds.length === 0) return { appointment: current, errors: [error("VALIDATION", "required", "Choose who comes.", ["input", "employeeIds"])] };
+      if (input.employeeIds.some((employeeId) => overlaps(store, employeeId, startsAt, endsAt, id))) {
+        return { appointment: current, errors: [error("CONFLICT", "time_taken", "Someone on the team is not free at this time.")] };
+      }
+      const order = input.orderId ? store.get("SalesOrder", input.orderId) : null;
+      const address = order && input.addressId ? ((order.address as { id?: string } | null)?.id === input.addressId ? order.address : null) : (order?.address ?? null);
+      const fields = {
+        order: order ? ref("SalesOrder", order.id) : null,
+        kind: input.kind,
+        startsAt: new Date(startsAt).toISOString(),
+        endsAt: new Date(endsAt).toISOString(),
+        holdExpiresAt: new Date(Date.now() + HOLD_MINUTES * MINUTE_MS).toISOString(),
+        address,
+        location: ref("Location", input.locationId),
+        assignees: input.employeeIds.map((employeeId) => ref("Employee", employeeId)),
+        followUpOf: input.followUpOfId ? ref("Appointment", input.followUpOfId) : null,
+      };
+      const visit = current ? bump(current, fields) : store.put({ __typename: "Appointment", id: newId(), createdAt: nowIso(), updatedAt: nowIso(), version: 1, status: "HELD", ...fields });
+      if (order && !(order.appointments as { id: string }[]).some((entry) => entry.id === visit.id)) (order.appointments as unknown[]).push(ref("Appointment", visit.id));
+      return { appointment: visit, errors: [] };
+    },
+    appointmentConfirm: (_parent, args, context) => {
+      const session = allowed(context, "schedule.manage");
+      const store = deps.storeOf(session.tenantId);
+      expireHolds(store);
+      const visit = store.get("Appointment", String(args.id));
+      if (!visit) return { appointment: null, errors: [error("NOT_FOUND", null, "No visit has this id.", ["id"])] };
+      if (visit.status !== "HELD") return { appointment: visit, errors: [error("GUARD_FAILED", "hold_expired", "The held time is no longer kept.")] };
+      const order = store.get("SalesOrder", idOf(visit.order) ?? "");
+      if (!order || !["CONFIRMED", "IN_PROGRESS"].includes(String(order.status))) {
+        return { appointment: visit, errors: [error("INVALID_TRANSITION", null, "A visit of a requested order is confirmed with the order.")] };
+      }
+      bump(visit, { status: "SCHEDULED", holdExpiresAt: null });
+      return { appointment: visit, errors: [] };
+    },
+  };
+
+  return { Query, Mutation };
+}

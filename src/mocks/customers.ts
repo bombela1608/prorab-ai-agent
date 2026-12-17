@@ -136,22 +136,6 @@ export function customerResolvers(deps: CustomerDeps) {
       ].sort((a, b) => String(b.occurredAt).localeCompare(String(a.occurredAt)));
       return deps.connection("TimelineItemConnection", items as MockRecord[], args);
     },
-    orders: (_parent, args, context) => {
-      const session = allowed(context, "order.read");
-      const store = deps.storeOf(session.tenantId);
-      const filter = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; search?: string | null };
-      const search = text(filter.search).toLowerCase();
-      const own = deps.ownOnly(context, "order.read") ? deps.actorOf(context).id : null;
-      const rows = store
-        .all("SalesOrder")
-        .filter((order) => !own || order.createdById === own)
-        .filter((order) => !filter.status?.length || filter.status.includes(String(order.status)))
-        .filter((order) => !filter.customerId || idOf(order.customer) === filter.customerId)
-        .filter((order) => !filter.locationId || idOf(order.location) === filter.locationId)
-        .filter((order) => !search || String(order.number).toLowerCase().includes(search))
-        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
-      return deps.connection("SalesOrderConnection", rows, args);
-    },
     invoices: (_parent, args, context) => {
       const session = allowed(context, "invoice.read");
       const store = deps.storeOf(session.tenantId);

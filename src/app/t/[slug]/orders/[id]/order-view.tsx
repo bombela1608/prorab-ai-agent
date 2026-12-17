@@ -1,0 +1,280 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { OrderConfirmDocument, type OrderFilesQuery, type OrderPageQuery } from "@/generated/graphql/staff";
+import { ActionButton } from "@/ui/action-button";
+import { Button } from "@/ui/button";
+import { Callout } from "@/ui/callout";
+import { useRunChange } from "@/ui/data/client";
+import { useReadOnly, useShell } from "@/ui/data/shell";
+import { formatAddress, formatMoment, formatMoney } from "@/ui/format";
+import { hasPage } from "@/ui/menu";
+import { hasMessage, t } from "@/ui/messages";
+import { PageHeader } from "@/ui/page-header";
+import { StatusBadge } from "@/ui/status-badge";
+import { Steps, type Step } from "@/ui/steps";
+import { NotesPanel } from "../../notes/notes-panel";
+import { orderActions, type Order, type OrderAction } from "../order-actions";
+import { ordersHref } from "../order-paths";
+import { CancelDialog } from "./cancel-dialog";
+import { PlanVisitDrawer } from "./plan-visit-drawer";
+
+type File = OrderFilesQuery["attachments"]["nodes"][number];
+
+/** The way of an order through its workflow. A cancelled order shows where it stopped. */
+const FLOW = ["REQUESTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CLOSED"];
+/** Pictures that browsers show. Others, such as HEIC from phones, are offered as files to download. */
+const SHOWN_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
+
+function flowSteps(order: Order): Step[] {
+  const reached = FLOW.indexOf(order.status);
+  return FLOW.map((status, index) => ({
+    key: status,
+    label: t(`status.salesOrder.${status}` as never),
+    state: order.status === "CANCELLED" ? (index === 0 ? "failed" : "next") : index < reached ? "done" : index === reached ? "current" : "next",
+  }));
+}
+
+function FileItem({ file }: { file: File }) {
+  const shown = SHOWN_IMAGES.has(file.file.mimeType) && file.file.downloadUrl;
+  return (
+    <li className="flex flex-col gap-1">
+      {shown ? (
+        // eslint-disable-next-line @next/next/no-img-element -- files come from their own short-lived links
+        <img src={file.file.downloadUrl!} alt={file.file.name} className="h-32 w-full rounded-card border border-border object-cover" />
+      ) : (
+        <span className="flex h-32 items-center justify-center rounded-card border border-border bg-surface-muted text-sm text-text-muted">{t("orders.fileNotShown")}</span>
+      )}
+      {file.file.downloadUrl ? (
+        <a href={file.file.downloadUrl} download={file.file.name} className="text-sm text-brand underline">
+          {t("orders.download", { name: file.file.name })}
+        </a>
+      ) : (
+        <span className="text-sm">{file.file.name}</span>
+      )}
+      <span className="text-sm text-text-muted">{file.addedBy.name}</span>
+    </li>
+  );
+}
+
+export function OrderView({ slug, data, files }: { slug: string; data: OrderPageQuery; files: File[] }) {
+  const order = data.order as Order;
+  const zone = order.location.timeZone;
+  const router = useRouter();
+  const run = useRunChange();
+  const shell = useShell();
+  const readOnly = useReadOnly();
+  const can = (permission: string) => !readOnly && shell.permissions.includes(permission);
+  const [dialog, setDialog] = useState<OrderAction | null>(null);
+  const reload = () => router.refresh();
+  const { main, menu } = orderActions(order, can);
+  const base = `/t/${encodeURIComponent(slug)}`;
+  const customerLink = hasPage(slug, "/customers", (permission) => shell.permissions.includes(permission));
+
+  const mainButton =
+    main?.kind === "confirm" ? (
+      <ActionButton tone="primary" run={(key) => run(OrderConfirmDocument, { id: order.id, version: order.version }, "orderConfirm", key)} successMessage={t("orders.confirmed", { number: order.number })} onDone={reload} onReload={reload}>
+        {t("orders.action.confirm")}
+      </ActionButton>
+    ) : main ? (
+      <Button tone="primary" onClick={() => setDialog(main)}>
+        {t(main.kind === "planReturn" ? "orders.action.planReturn" : "orders.action.planVisit")}
+      </Button>
+    ) : null;
+  const more = menu.map((action) => ({
+    label: t("orders.action.cancel"),
+    onSelect: () => setDialog(action),
+    disabledReason: action.kind === "cancel" && action.disabledReason ? t("orders.visitRunning") : undefined,
+  }));
+  const events = data.history.nodes;
+
+  return (
+    <>
+      <p className="mb-2 text-sm">
+        <Link href={ordersHref(slug)} className="text-brand underline">
+          {t("orders.backToList")}
+        </Link>
+      </p>
+      <PageHeader title={t("orders.heading", { number: order.number })} status={<StatusBadge machine="salesOrder" state={order.status} />} actions={mainButton} more={more} />
+      <div className="mb-6">
+        <Steps label={t("orders.flow")} steps={flowSteps(order)} />
+      </div>
+      {order.status === "REQUESTED" && order.expiresAt && <Callout tone="warning" className="mb-4">{t("orders.expires", { time: formatMoment(order.expiresAt, zone) })}</Callout>}
+      {order.status === "CANCELLED" && order.cancelReason && <Callout tone="info" className="mb-4">{t("orders.cancelledBecause", { reason: order.cancelReason })}</Callout>}
+      {menu.some((action) => action.kind === "cancel" && action.disabledReason) && <Callout tone="info" className="mb-4">{t("orders.visitRunning")}</Callout>}
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="flex flex-col gap-8">
+          <section aria-labelledby="order-lines">
+            <h2 id="order-lines" className="mb-2 text-lg font-semibold">
+              {t("orders.lines")}
+            </h2>
+            <table className="w-full text-left">
+              <thead className="text-sm text-text-muted">
+                <tr>
+                  <th scope="col">{t("orders.item")}</th>
+                  <th scope="col">{t("orders.quantity")}</th>
+                  <th scope="col">{t("orders.done")}</th>
+                  <th scope="col" className="text-right">
+                    {t("orders.total")}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {order.lines.map((line) => (
+                  <tr key={line.id} className="border-t border-border">
+                    <td className="py-2">{line.description}</td>
+                    <td>{line.quantity}</td>
+                    <td>{line.fulfilledQuantity}</td>
+                    <td className="text-right">{formatMoney(line.total.amount, line.total.currency)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <section aria-labelledby="order-visits">
+            <h2 id="order-visits" className="mb-2 text-lg font-semibold">
+              {t("orders.visits")}
+            </h2>
+            {order.appointments.length === 0 ? (
+              <p className="text-text-muted">{t("orders.noVisits")}</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {[...order.appointments]
+                  .sort((a, b) => a.startsAt.localeCompare(b.startsAt))
+                  .map((visit) => (
+                    <li key={visit.id} className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium">
+                        {formatMoment(visit.startsAt, zone)}–{formatMoment(visit.endsAt, zone).split(", ").at(-1)}
+                      </span>
+                      <StatusBadge machine="appointment" state={visit.status} />
+                      <span className="text-text-muted">
+                        {[visit.assignees.map((employee) => employee.fullName).join(", "), visit.status === "HELD" && visit.holdExpiresAt ? t("orders.heldUntil", { time: formatMoment(visit.holdExpiresAt, zone) }) : null]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </li>
+                  ))}
+              </ul>
+            )}
+          </section>
+          <section aria-labelledby="order-files">
+            <h2 id="order-files" className="mb-2 text-lg font-semibold">
+              {t("orders.files")}
+            </h2>
+            {files.length === 0 ? (
+              <p className="text-text-muted">{t("orders.noFiles")}</p>
+            ) : (
+              <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {files.map((file) => (
+                  <FileItem key={file.id} file={file} />
+                ))}
+              </ul>
+            )}
+          </section>
+          <section aria-labelledby="order-notes">
+            <h2 id="order-notes" className="mb-2 text-lg font-semibold">
+              {t("notes.title")}
+            </h2>
+            <NotesPanel subject={{ type: "SALES_ORDER", id: order.id }} notes={data.notes.nodes} timeZone={data.tenant.timeZone} onAdded={reload} />
+          </section>
+        </div>
+        <aside className="flex flex-col gap-6">
+          <dl className="grid gap-3">
+            <div>
+              <dt className="text-sm text-text-muted">{t("orders.customer")}</dt>
+              <dd className="font-medium">
+                {customerLink ? (
+                  <Link href={`${base}/customers/${encodeURIComponent(order.customer.id)}`} className="text-brand underline">
+                    {order.customer.displayName}
+                  </Link>
+                ) : (
+                  order.customer.displayName
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-sm text-text-muted">{t("orders.address")}</dt>
+              <dd>{order.address ? formatAddress(order.address.address) : t("orders.atLocation", { name: order.location.name })}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-text-muted">{t("orders.total")}</dt>
+              <dd className="text-lg font-semibold">{formatMoney(order.total.amount, order.total.currency)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-text-muted">{t("orders.balance")}</dt>
+              <dd className="text-lg font-semibold">{formatMoney(order.balance.amount, order.balance.currency)}</dd>
+            </div>
+          </dl>
+          <section aria-labelledby="order-money">
+            <h2 id="order-money" className="mb-2 text-lg font-semibold">
+              {t("orders.money")}
+            </h2>
+            {order.invoices.length === 0 && order.payments.length === 0 ? (
+              <p className="text-text-muted">{t("orders.noMoney")}</p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {order.invoices.map((invoice) => (
+                  <li key={invoice.id} className="flex flex-wrap items-center gap-2">
+                    <span>{invoice.number ?? t("customers.draft")}</span>
+                    <StatusBadge machine="invoice" state={invoice.status} />
+                    <span className="text-text-muted">{formatMoney(invoice.total.amount, invoice.total.currency)}</span>
+                  </li>
+                ))}
+                {order.payments.map((payment) => (
+                  <li key={payment.id} className="flex flex-wrap items-center gap-2">
+                    <span>{t("orders.payment", { amount: formatMoney(payment.amount.amount, payment.amount.currency) })}</span>
+                    <StatusBadge machine="payment" state={payment.status} />
+                    <span className="text-text-muted">{payment.receivedOn}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section aria-labelledby="order-history">
+            <h2 id="order-history" className="mb-2 text-lg font-semibold">
+              {t("orders.history")}
+            </h2>
+            <ol className="flex flex-col gap-2">
+              {events.map((entry) => {
+                const key = `status.salesOrder.${entry.to.toUpperCase()}`;
+                return (
+                  <li key={entry.id}>
+                    <p className="font-medium">{hasMessage(key) ? t(key) : entry.to}</p>
+                    {entry.reason && <p className="text-sm">{entry.reason}</p>}
+                    <p className="text-sm text-text-muted">
+                      {entry.actor.name} · {formatMoment(entry.occurredAt, zone)}
+                    </p>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        </aside>
+      </div>
+      {dialog?.kind === "cancel" && (
+        <CancelDialog
+          order={order}
+          can={can}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null);
+            reload();
+          }}
+        />
+      )}
+      {(dialog?.kind === "planVisit" || dialog?.kind === "planReturn") && (
+        <PlanVisitDrawer
+          order={order}
+          followUpOfId={dialog.kind === "planReturn" ? dialog.followUpOfId : null}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null);
+            reload();
+          }}
+        />
+      )}
+    </>
+  );
+}

@@ -17,6 +17,7 @@ import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { NotesPanel } from "../../notes/notes-panel";
+import { newOrderHref } from "../../orders/order-paths";
 import { DisqualifyDialog, LoseDialog } from "../lead-dialogs";
 import { LeadFields, leadSchema, leadValues, leadValuesInput, type LeadValues } from "../lead-form";
 import { leadInput, leadsHref, type LeadCard } from "../lead-shared";
@@ -89,10 +90,11 @@ export function LeadView({ slug, title, data, now }: { slug: string; title: stri
           : []),
       ]
     : [];
+  const createOrderLink = can("order.manage") && lead.status !== "WON" && lead.status !== "LOST" && lead.status !== "DISQUALIFIED" ? newOrderHref(slug, { lead: lead.id }) : null;
   const createOrder =
-    ordersBuilt && can("order.manage") && lead.status !== "WON" && lead.status !== "LOST" && lead.status !== "DISQUALIFIED" ? (
+    createOrderLink ? (
       <Link
-        href={`${base}/orders/new?lead=${encodeURIComponent(lead.id)}`}
+        href={createOrderLink}
         className="inline-flex min-h-control items-center rounded-control bg-brand px-4 font-medium text-on-brand"
       >
         {t("leads.createOrder")}

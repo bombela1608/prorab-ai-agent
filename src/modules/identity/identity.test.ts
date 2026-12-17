@@ -62,6 +62,18 @@ async function sendAll(): Promise<void> {
 const MAIL_TRIES = 25;
 const MAIL_WAIT_MS = 200;
 
+/** Waits until Mailpit has this many emails to the address: another test file may be sending one right now. */
+async function waitForMails(email: string, count: number): Promise<void> {
+  for (let attempt = 1; attempt <= MAIL_TRIES; attempt += 1) {
+    await sendAll();
+    const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+    const { messages } = (await search.json()) as { messages: unknown[] };
+    if (messages.length >= count) return;
+    await new Promise((resolve) => setTimeout(resolve, MAIL_WAIT_MS));
+  }
+  throw new Error(`Fewer than ${count} emails were sent to ${email}.`);
+}
+
 /** Sends the waiting emails, then returns the newest link of the kind to the address from Mailpit. */
 async function linkFor(email: string, page: "verify" | "reset"): Promise<string> {
   for (let attempt = 1; attempt <= MAIL_TRIES; attempt += 1) {
@@ -232,7 +244,8 @@ describe("a known email", () => {
     const attackerLink = await linkFor(email, "verify");
     // The owner of the email signs up too: the new name and password replace the old ones, and a new link is sent.
     await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Victoria", terms_version: TERMS_VERSION });
-    await sendAll();
+    // The old link stops working when the new one is made, as the email is sent.
+    await waitForMails(email, 2);
     // The newest email has the new link; the older link no longer works.
     expect((await post(verifyEmail, "/auth/verify-email", { token: attackerLink })).status).toBe(400);
     const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);

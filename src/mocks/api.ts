@@ -33,12 +33,13 @@ import {
   type MockLogin,
   type WorkspaceInput,
 } from "./auth";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone } from "@/platform/time/zones";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
-import { markSetupDone, setupResolvers, visitsAroundToday } from "./setup";
+import { markSetupDone, setupResolvers } from "./setup";
+import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { teamResolvers } from "./team";
@@ -81,19 +82,25 @@ export function storeOf(tenantId: string): Store {
     const tenant = mockTenants().find((candidate) => candidate.id === tenantId);
     const today = dateInZone(new Date(), tenant?.timeZone ?? "UTC");
     // Alpha has done the setup; every other company starts as a new one, as after sign-up.
-    const fixed = alpha
-      ? { Employee: alphaEmployees().map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), ...leadRecords(true) }
-      : { Employee: [], CatalogItem: [], ...(tenant ? newCompanyRecords(tenant, today) : {}), ...leadRecords(false) };
+    const fixed = alpha ? alphaRecords() : { Employee: [], CatalogItem: [], ...(tenant ? newCompanyRecords(tenant, today) : {}), ...leadRecords(false) };
     const store = new Store(catalog, alpha, fixed as Record<string, MockRecord[]>);
     if (alpha) {
       markSetupDone(store);
       linkWonOrder(store);
-      const [location] = alphaLocations();
-      visitsAroundToday(store, location.id, String(location.timeZone), zonedToUtc, dateInZone(new Date(), String(location.timeZone)));
     }
     stores.set(tenantId, store);
   }
   return stores.get(tenantId)!;
+}
+
+/** The records of alpha: the setup, leads and customers, and orders with visits today and tomorrow. */
+function alphaRecords(): Record<string, unknown[]> {
+  const leads = leadRecords(true);
+  const [location] = alphaLocations();
+  const employees = alphaEmployees();
+  const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
+  const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) } });
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), ...leads, ...orders };
 }
 
 /** Brings back the example records. Tests call it between cases. */
@@ -367,6 +374,16 @@ const leads = leadResolvers({
   ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
 });
 
+const orders = orderResolvers({
+  storeOf,
+  connection,
+  actorOf: (context) => {
+    const session = context.session as MockSession;
+    return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
+  },
+  ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
+});
+
 const customers = customerResolvers({
   storeOf,
   connection,
@@ -384,6 +401,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...team.Query,
     ...leads.Query,
     ...customers.Query,
+    ...orders.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -420,6 +438,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...team.Mutation,
     ...leads.Mutation,
     ...customers.Mutation,
+    ...orders.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);

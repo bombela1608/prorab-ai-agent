@@ -9,6 +9,7 @@ describe("staffMenu", () => {
     expect(staffMenu("alpha", () => true)).toEqual([
       { key: "dashboard", label: "Dashboard", href: "/t/alpha" },
       { key: "leads", label: "Leads", href: "/t/alpha/leads" },
+      { key: "orders", label: "Orders", href: "/t/alpha/orders" },
       { key: "customers", label: "Customers", href: "/t/alpha/customers" },
       { key: "services", label: "Services", href: "/t/alpha/services" },
       {
@@ -32,14 +33,14 @@ describe("staffMenu", () => {
     ]);
   });
 
-  // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads and Customers, without HR.
+  // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads, Orders and Customers, without HR.
   it.each([
-    ["Owner", ["dashboard", "leads", "customers", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "leads", "customers", "services", "team:employees,members", "settings:locations,tax"]],
-    ["Operations", ["dashboard", "leads", "customers", "services", "team:employees", "settings:tax"]],
-    ["Finance", ["dashboard", "leads", "customers", "services"]],
+    ["Owner", ["dashboard", "leads", "orders", "customers", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "leads", "orders", "customers", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Operations", ["dashboard", "leads", "orders", "customers", "services", "team:employees", "settings:tax"]],
+    ["Finance", ["dashboard", "leads", "orders", "customers", "services"]],
     ["HR", ["dashboard", "services", "team:employees"]],
-    ["Specialist", ["dashboard", "leads", "customers", "services", "team:employees"]],
+    ["Specialist", ["dashboard", "leads", "orders", "customers", "services", "team:employees"]],
   ] as const)("for %s has %j", (role, expected) => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);
     const menu = staffMenu("alpha", (permission) => permissions.includes(permission));
@@ -76,6 +77,6 @@ describe("hasPage", () => {
   it("is true only for a built page that the role may open", () => {
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.manage"))).toBe(true);
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.read"))).toBe(false);
-    expect(hasPage("alpha", "/orders", () => true)).toBe(false);
+    expect(hasPage("alpha", "/invoices", () => true)).toBe(false);
   });
 });
