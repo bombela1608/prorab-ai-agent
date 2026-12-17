@@ -92,10 +92,6 @@ describe("mock API", () => {
     expect(topLevel.errors?.[0].extensions?.code).toBe("INTERNAL");
   });
 
-  it("answers NOT_IMPLEMENTED for operations it does not have yet", async () => {
-    expect((await run("{ locations { nodes { id } } }")).errors?.[0].extensions?.code).toBe("NOT_IMPLEMENTED");
-  });
-
   it("lists the companies of the login", async () => {
     const result = await execute({ schema: mockAccountSchema, document: parse("{ account { memberships { tenantSlug roleName } } }"), contextValue: context("HR") });
     expect(JSON.parse(JSON.stringify(result.data))).toEqual({

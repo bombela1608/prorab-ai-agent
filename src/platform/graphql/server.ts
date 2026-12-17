@@ -1,4 +1,6 @@
 import { GraphQLError, Kind, type DefinitionNode, type DocumentNode, type GraphQLSchema } from "graphql";
+// A Yoga plugin, not a React hook; renamed so the hook rules of the linter do not apply.
+import { usePersistedOperations as persistedOperations } from "@graphql-yoga/plugin-persisted-operations";
 import { createYoga, type Plugin } from "graphql-yoga";
 import { IDEMPOTENCY_KEY_HEADER } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
@@ -88,7 +90,12 @@ export function createGraphQLServer(options: {
   authenticate: Authenticate;
   /** Finds the id of the company in the address, such as the slug of `/t/:slug/graphql`. Null for an unknown company. */
   companyOf?: (request: Request) => Promise<string | null>;
+  /** The stored operations of our pages by SHA-256, from scripts/operations.ts. A request may name one by its hash. */
+  storedOperations?: Record<string, string>;
+  /** True in production: only stored operations run. See "Our own apps" in docs/api/README.md#graphql-conventions. */
+  onlyStoredOperations?: boolean;
 }) {
+  const stored = options.storedOperations ?? {};
   return createYoga<{ requestId?: string }, GraphQLContext>({
     schema: options.schema,
     graphqlEndpoint: options.endpoint,
@@ -105,7 +112,19 @@ export function createGraphQLServer(options: {
         idempotencyKey: request.headers.get(IDEMPOTENCY_KEY_HEADER),
       };
     },
-    plugins: [accessRules(), queryMistakes()],
+    plugins: [
+      persistedOperations<GraphQLContext>({
+        getPersistedOperation: (hash) => stored[hash] ?? null,
+        allowArbitraryOperations: !options.onlyStoredOperations,
+        customErrors: {
+          notFound: { message: "PersistedQueryNotFound", extensions: { code: "VALIDATION" } },
+          persistedQueryOnly: { message: "Only the stored operations of our pages are accepted.", extensions: { code: "VALIDATION" } },
+          keyNotFound: { message: "The request names no stored operation.", extensions: { code: "VALIDATION" } },
+        },
+      }),
+      accessRules(),
+      queryMistakes(),
+    ],
     maskedErrors: {
       maskError(error) {
         const requestId = currentRequestId() ?? "";

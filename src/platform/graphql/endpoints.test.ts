@@ -70,3 +70,43 @@ describe("GraphQL endpoints over HTTP", () => {
     expect(body.errors?.[0].extensions.code).toBe("VALIDATION");
   });
 });
+
+describe("stored operations", () => {
+  const text = "query Count { employees { totalCount } }";
+  const hash = "a".repeat(64);
+  const production = createGraphQLServer({
+    schema: staffSchema,
+    endpoint: "/t/:slug/graphql",
+    authenticate: async () => signedIn,
+    storedOperations: { [hash]: text },
+    onlyStoredOperations: true,
+  });
+  const productionStaff = withRequestId((request: Request) => production.handleRequest(request, {}));
+  const byHash = (sha256Hash: string) =>
+    new Request(STAFF_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ extensions: { persistedQuery: { version: 1, sha256Hash } } }),
+    });
+
+  it("run a stored operation named by its hash", async () => {
+    const { body } = await answer(await productionStaff(byHash(hash)));
+    // The operation ran: employees is not built yet.
+    expect(body.errors?.[0].extensions.code).toBe("NOT_IMPLEMENTED");
+  });
+
+  it("refuse the text of an operation in production", async () => {
+    const { body } = await answer(await productionStaff(post(STAFF_URL, text)));
+    expect(body.errors?.[0]).toMatchObject({ message: "Only the stored operations of our pages are accepted.", extensions: { code: "VALIDATION" } });
+  });
+
+  it("answer an unknown hash so that the browser can send the text where that is allowed", async () => {
+    const { body } = await answer(await productionStaff(byHash("b".repeat(64))));
+    expect(body.errors?.[0]).toMatchObject({ message: "PersistedQueryNotFound", extensions: { code: "VALIDATION" } });
+  });
+
+  it("accept the text outside production", async () => {
+    const { body } = await answer(await signedInStaff(post(STAFF_URL, text)));
+    expect(body.errors?.[0].extensions.code).toBe("NOT_IMPLEMENTED");
+  });
+});

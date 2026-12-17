@@ -1,0 +1,169 @@
+import {
+  execute,
+  getNamedType,
+  isEnumType,
+  isInputObjectType,
+  isInterfaceType,
+  isListType,
+  isNonNullType,
+  isObjectType,
+  isUnionType,
+  parse,
+  type GraphQLInputType,
+  type GraphQLNamedType,
+  type GraphQLObjectType,
+} from "graphql";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { GraphQLContext } from "@/platform/graphql/context";
+import { staffSchema } from "@/platform/graphql/staff/schema";
+import { mockSession, mockStaffSchema, resetMock, storeOf } from "./api";
+import { MOCK_NOW, TENANTS } from "./fixtures";
+import type { RoleName } from "./roles";
+import { Catalog } from "./store";
+
+// MVP-I1: the mock answers every operation of the staff schema, with the MVP transitions of docs/state-machines.md.
+
+const context = (role: RoleName = "Owner"): GraphQLContext => ({
+  requestId: "t",
+  request: new Request("http://test/"),
+  session: mockSession("alpha", role),
+  idempotencyKey: null,
+});
+
+async function run(query: string, variables: Record<string, unknown> = {}, role: RoleName = "Owner") {
+  const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue: context(role) });
+  return JSON.parse(JSON.stringify({ data: result.data, errors: result.errors?.map((error) => ({ message: error.message, path: error.path })) }));
+}
+
+// A selection of every field up to a depth, so that each field of each type is resolved once.
+function selection(type: GraphQLNamedType, depth: number): string {
+  if (isInterfaceType(type) || isUnionType(type)) return "{ __typename }";
+  if (!isObjectType(type)) return "";
+  if (depth > 2) return type.getFields().id ? "{ id }" : "{ __typename }";
+  const fields = Object.values(type.getFields())
+    .filter((field) => field.args.every((arg) => !isNonNullType(arg.type)))
+    .map((field) => `${field.name} ${selection(getNamedType(field.type), depth + 1)}`);
+  return `{ ${fields.join(" ")} }`;
+}
+
+function sample(type: GraphQLInputType): unknown {
+  if (isNonNullType(type)) return sample(type.ofType);
+  if (isListType(type)) return [sample(type.ofType)];
+  if (isEnumType(type)) return type.getValues()[0].value;
+  if (isInputObjectType(type)) {
+    return Object.fromEntries(
+      Object.values(type.getFields())
+        .filter((field) => isNonNullType(field.type))
+        .map((field) => [field.name, sample(field.type)]),
+    );
+  }
+  switch (type.name) {
+    case "Int":
+      return 1;
+    case "Boolean":
+      return true;
+    case "DateTime":
+      return MOCK_NOW;
+    case "Date":
+      return MOCK_NOW.slice(0, 10);
+    case "JSON":
+      return {};
+    case "BigInt":
+      return "100";
+    case "Decimal":
+      return "1.00";
+    default:
+      return "x";
+  }
+}
+
+/** An operation of one root field with its required arguments, selecting `select` or every field. */
+function operation(kind: "query" | "mutation", root: GraphQLObjectType, name: string, select?: string) {
+  const field = root.getFields()[name];
+  const required = field.args.filter((arg) => isNonNullType(arg.type));
+  const variables = Object.fromEntries(required.map((arg) => [arg.name, sample(arg.type)]));
+  const definitions = required.map((arg) => `$${arg.name}: ${arg.type.toString()}`).join(", ");
+  const passed = required.map((arg) => `${arg.name}: $${arg.name}`).join(", ");
+  const head = definitions ? `${kind}(${definitions})` : kind;
+  const call = passed ? `${name}(${passed})` : name;
+  return { text: `${head} { ${call} ${select ?? selection(getNamedType(field.type), 0)} }`, variables };
+}
+
+beforeEach(() => resetMock());
+
+describe("mock contract", () => {
+  it.each([
+    ["query", () => staffSchema.getQueryType()!],
+    ["mutation", () => staffSchema.getMutationType()!],
+  ] as const)("answers every %s of the staff schema without errors", async (kind, root) => {
+    const failures: string[] = [];
+    for (const name of Object.keys(root().getFields())) {
+      const { text, variables } = operation(kind, root(), name);
+      const result = await run(text, variables);
+      if (result.errors) failures.push(`${name}: ${result.errors[0].message} at ${result.errors[0].path?.join(".")}`);
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it("has a record in every MVP status of each workflow", () => {
+    const catalog = new Catalog(staffSchema);
+    const store = storeOf(TENANTS[0].id);
+    const missing: string[] = [];
+    for (const [type, machine] of catalog.machineOfType) {
+      const present = new Set(store.all(type).map((record) => String(record.status).toLowerCase()));
+      for (const status of machine.statuses) if (!present.has(status)) missing.push(`${type}: ${status}`);
+    }
+    expect(catalog.machineOfType.size).toBeGreaterThanOrEqual(5);
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("transitions in the mock", () => {
+  const ORDERS = "{ orders(first: 100) { nodes { id status version allowedEvents } } }";
+  const CONFIRM =
+    "mutation($id: ID!, $version: Int) { orderConfirm(id: $id, version: $version) { salesOrder { id status version allowedEvents } errors { code reason message } } }";
+
+  async function orderIn(status: string, role: RoleName = "Owner") {
+    const orders = (await run(ORDERS, {}, role)).data.orders.nodes as { id: string; status: string; allowedEvents: string[] }[];
+    return orders.find((order) => order.status === status)!;
+  }
+
+  it("confirms a requested order, offers the next events, and refuses to confirm it again", async () => {
+    const requested = await orderIn("REQUESTED");
+    expect(requested.allowedEvents).toEqual(expect.arrayContaining(["confirmed", "declined", "customer_cancelled"]));
+    // A timer is not offered to people.
+    expect(requested.allowedEvents).not.toContain("request_expired");
+
+    const confirmed = (await run(CONFIRM, { id: requested.id })).data.orderConfirm;
+    expect(confirmed.errors).toEqual([]);
+    expect(confirmed.salesOrder.status).toBe("CONFIRMED");
+    expect(confirmed.salesOrder.allowedEvents).toEqual(expect.arrayContaining(["customer_cancelled", "business_cancelled"]));
+    expect(confirmed.salesOrder.allowedEvents).not.toContain("confirmed");
+
+    const again = (await run(CONFIRM, { id: requested.id })).data.orderConfirm;
+    expect(again.errors[0].code).toBe("INVALID_TRANSITION");
+    expect(again.salesOrder.status).toBe("CONFIRMED");
+  });
+
+  it("refuses an old version with the current record", async () => {
+    const requested = await orderIn("REQUESTED");
+    const old = (await run(CONFIRM, { id: requested.id, version: 99 })).data.orderConfirm;
+    expect(old.errors[0]).toMatchObject({ code: "CONFLICT", reason: "version_old" });
+    expect(old.salesOrder.status).toBe("REQUESTED");
+  });
+
+  it("offers only the events that the role may send", async () => {
+    expect((await orderIn("REQUESTED", "Finance")).allowedEvents).toEqual([]);
+  });
+
+  it("refuses events that are not in the MVP, such as putting an order on hold", async () => {
+    const confirmedOrder = await orderIn("CONFIRMED");
+    const held = await run("mutation($id: ID!) { orderHold(id: $id, reason: PARTS) { errors { code } } }", { id: confirmedOrder.id });
+    expect(held.data.orderHold.errors[0].code).toBe("INVALID_TRANSITION");
+  });
+
+  it("creates a record with its event, such as a payment recorded by hand", async () => {
+    const { text, variables } = operation("mutation", staffSchema.getMutationType()!, "paymentRecordOffline", "{ payment { status } errors { code } }");
+    expect((await run(text, variables)).data.paymentRecordOffline).toEqual({ payment: { status: "SUCCEEDED" }, errors: [] });
+  });
+});

@@ -2,6 +2,7 @@
 
 import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { persistedExchange } from "@urql/exchange-persisted";
 import { cacheExchange, Client, fetchExchange, Provider, useClient } from "urql";
 import { IDEMPOTENCY_KEY_HEADER } from "@/platform/commands/header";
 import { newId } from "@/platform/ids";
@@ -17,7 +18,13 @@ export function GraphQLProvider({ slug, children }: { slug: string; children: Re
     () =>
       new Client({
         url: `/t/${encodeURIComponent(slug)}/graphql`,
-        exchanges: [cacheExchange, fetchExchange],
+        // Operations go by their hash. In production the server knows only the stored ones, so the text is never sent;
+        // in development an unknown hash is answered by sending the text once.
+        exchanges: [
+          cacheExchange,
+          persistedExchange({ enforcePersistedQueries: process.env.NODE_ENV === "production", preferGetForPersistedQueries: false }),
+          fetchExchange,
+        ],
         fetchOptions: { credentials: "same-origin" },
         requestPolicy: "cache-and-network",
       }),

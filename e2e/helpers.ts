@@ -17,11 +17,11 @@ export async function expectNoAxeErrors(page: Page) {
   expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
 }
 
-/** Adds the header that asks the mock for an error to the GraphQL requests of the browser. */
+/** Adds the header that asks the mock for an error to the next change of the browser. A change carries an Idempotency-Key. */
 export async function mockErrorOnce(page: Page, value: string) {
   let used = false;
   await page.route("**/t/*/graphql", async (route) => {
-    if (used || route.request().method() !== "POST" || !route.request().postData()?.includes("mutation")) return route.continue();
+    if (used || route.request().method() !== "POST" || !route.request().headers()["idempotency-key"]) return route.continue();
     used = true;
     await route.continue({ headers: { ...route.request().headers(), "x-mock-error": value } });
   });
