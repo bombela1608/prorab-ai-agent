@@ -3,7 +3,7 @@
 import { AlertCircle } from "lucide-react";
 import { useEffect, useId, type InputHTMLAttributes, type ReactNode } from "react";
 import { get, useFormContext } from "react-hook-form";
-import { countryOptions } from "./places";
+import { browserOptions, countryOptions, useInBrowser } from "./places";
 import { currencySymbol } from "./format";
 import { cn } from "./cn";
 import { useFormState } from "./form";
@@ -261,7 +261,9 @@ export interface AddressFieldProps {
  * See docs/ui/components.md#addressfield.
  */
 export function AddressField({ name, label, required }: AddressFieldProps) {
-  const countries = countryOptions();
+  const inBrowser = useInBrowser();
+  const form = useFormContext();
+  const countries = browserOptions(inBrowser, countryOptions, String(form.getValues(`${name}.country`) ?? ""));
   return (
     <fieldset className="flex flex-col gap-4">
       <legend className="mb-2 text-base font-semibold text-text">{label}</legend>

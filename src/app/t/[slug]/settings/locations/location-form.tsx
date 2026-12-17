@@ -12,7 +12,7 @@ import { useRunChange } from "@/ui/data/client";
 import { AddressField, SelectField, TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
 import { t } from "@/ui/messages";
-import { timeZoneOptions } from "@/ui/places";
+import { browserOptions, timeZoneOptions, useInBrowser } from "@/ui/places";
 import { ScheduleField, scheduleSchema, type ScheduleValue } from "@/ui/schedule-field";
 import { useToast } from "@/ui/toast";
 import { useFromStart } from "../../back-to-start";
@@ -99,7 +99,8 @@ export function LocationForm({
   const fromStart = useFromStart();
   const { slug } = useParams<{ slug: string }>();
   const defaults = useMemo(() => toValues(location, country, zone), [location, country, zone]);
-  const zones = useMemo(() => timeZoneOptions(location?.timeZone ?? "", zone), [location, zone]);
+  const inBrowser = useInBrowser();
+  const zones = useMemo(() => browserOptions(inBrowser, () => timeZoneOptions(location?.timeZone ?? "", zone), location?.timeZone ?? zone), [inBrowser, location, zone]);
 
   const submit = useCallback(
     (values: Values, attempt: Attempt) =>
