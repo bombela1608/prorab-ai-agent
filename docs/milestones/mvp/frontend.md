@@ -261,7 +261,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 
 As an owner, I see who works where and move visits.
 
-**Status:** In progress. Part 1, views and visit panel, built 2026-12-17; dragging, time off page and live changes are open · **Needs:** F1
+**Status:** In progress. Views, visit panel and dragging built 2026-12-17; the time off page and live changes are open · **Needs:** F1
 
 **Read first:** [appointment workflow](../../state-machines.md#appointment); wireframes [calendar](../../wireframes/calendar.svg), [visit](../../wireframes/visit.svg), [phone](../../wireframes/calendar-phone.svg), [time off](../../wireframes/time-off.svg)
 

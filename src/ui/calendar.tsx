@@ -1,15 +1,29 @@
 "use client";
 
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type Active,
+  type Announcements,
+  type DragEndEvent,
+  type Over,
+  type Translate,
+} from "@dnd-kit/core";
 import { AlertTriangle } from "lucide-react";
-import { memo, useMemo, type MouseEvent, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { dateInZone } from "@/platform/time/zones";
+import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, landing, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
 import { closedHours, instantOf, lanesOf, minutesInDay, openHours, shownHours, STEP_MINUTES, timeOfMinutes, MINUTES_PER_HOUR, type BusinessHours } from "./calendar-layout";
 import { cn } from "./cn";
 import { t } from "./messages";
 
-// Day view with a column per resource and week view with a row per resource. See docs/ui/components.md#calendar.
-
-/** Height of 15 minutes in the day view, in rem. One hour is four of them. */
-const STEP_REM = 1;
+// Day view with a column per resource and week view with a row per resource, where events are dragged with the
+// pointer or the keyboard. See docs/ui/components.md#calendar.
 
 export interface CalendarResource {
   id: string;
@@ -25,11 +39,17 @@ export interface CalendarEvent {
   endsAt: string;
   /** The text a screen reader says for the event. It contains the words of `content`, so voice control finds it. */
   label: string;
+  /** A short name for messages while dragging, such as the customer. */
+  name: string;
   content: ReactNode;
   /** A held time looks lighter. */
   held?: boolean;
   /** Something is wrong with it, such as time off of its employee. */
   marked?: boolean;
+  /** It can be dragged. */
+  movable?: boolean;
+  /** A move is being saved. */
+  saving?: boolean;
 }
 
 export interface CalendarBlock {
@@ -38,6 +58,15 @@ export interface CalendarBlock {
   startsAt: string;
   endsAt: string;
   label: string;
+}
+
+/** A dropped event: from the column of one resource to a time and resource. The other resources stay. */
+export interface CalendarMove {
+  id: string;
+  fromResourceId: string;
+  toResourceId: string;
+  startsAt: string;
+  endsAt: string;
 }
 
 export interface CalendarProps {
@@ -54,26 +83,153 @@ export interface CalendarProps {
   onOpen: (id: string) => void;
   /** Clicking a free time of the day view. */
   onFree?: (resourceId: string, startsAt: string) => void;
+  /** Dropping a movable event somewhere else. */
+  onMove?: (move: CalendarMove) => void;
 }
 
 const weekdayFormat = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
 /** A date such as "Mon, Dec 14". */
 export const dayLabel = (date: string) => weekdayFormat.format(new Date(`${date}T12:00:00Z`));
 
+const rem = (minutes: number) => `${(minutes / STEP_MINUTES) * STEP_REM}rem`;
+const clockOf = (instant: string, zone: string) => timeOfMinutes(minutesInDay(instant, dateInZone(new Date(instant), zone), zone));
+
+interface DragKey {
+  eventId: string;
+  resourceId: string;
+}
+interface Spot {
+  resourceId: string;
+  date: string;
+}
+
+/** Shared with the events: where the dragged one would land, and whether a click just ended a drag. */
+/**
+ * Where the dragged event would land, as a text. Only the dragged event listens to it, so a move of the pointer draws
+ * one event again, not all of them.
+ */
+class PreviewStore {
+  private current: { key: string; text: string } | null = null;
+  private listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  textOf(key: string): string | null {
+    return this.current?.key === key ? this.current.text : null;
+  }
+
+  set(next: { key: string; text: string } | null) {
+    if (next?.key === this.current?.key && next?.text === this.current?.text) return;
+    this.current = next;
+    for (const listener of this.listeners) listener();
+  }
+}
+
+const DragState = createContext<{ preview: PreviewStore; justDropped: () => boolean }>({ preview: new PreviewStore(), justDropped: () => false });
+
+/**
+ * The current drag: its distance, and the steps of time made with the keyboard. When the page scrolls instead of the
+ * visit, the distance leaves the scroll out, so keyboard drags count their steps.
+ */
+class DragTracker {
+  private delta: Translate = { x: 0, y: 0 };
+  private keySteps: number | null = null;
+
+  start() {
+    this.delta = { x: 0, y: 0 };
+    this.keySteps = null;
+  }
+
+  moved(delta: Translate) {
+    this.delta = delta;
+  }
+
+  addSteps(steps: number) {
+    this.keySteps = (this.keySteps ?? 0) + steps;
+  }
+
+  /** Steps of time of the drag: those of the keyboard, else the distance in whole steps. */
+  steps(stepPx: number): number {
+    return this.keySteps ?? Math.round(this.delta.y / stepPx);
+  }
+}
+
+const keyOf = (eventId: string, resourceId: string) => `${eventId}|${resourceId}`;
+
 /** The text of an event: the whole label for screen readers, which also contains the words that are shown. */
-function EventText({ event }: { event: CalendarEvent }) {
+const EventText = memo(function EventText({ event, preview }: { event: CalendarEvent; preview: string | null }) {
   return (
     <>
       <span className="sr-only">{event.label}</span>
       <span aria-hidden>
         {event.marked && <AlertTriangle size={14} className="float-right text-warning" />}
+        {preview && <span className="block font-semibold text-brand">{preview}</span>}
+        {event.saving && <span className="block text-text-muted">{t("calendar.drag.saving")}</span>}
         {event.content}
       </span>
     </>
   );
+});
+
+/**
+ * The place where a dragged event can land, over a whole column. It is its own small part, so starting a drag draws
+ * these again, not the columns with all their events.
+ */
+function DropZone({ id, spot }: { id: string; spot: Spot }) {
+  const { setNodeRef, isOver } = useDroppable({ id, data: spot });
+  return <div ref={setNodeRef} aria-hidden className={cn("pointer-events-none absolute inset-0", isOver && "bg-brand-soft/40")} />;
 }
 
-const rem = (minutes: number) => `${(minutes / STEP_MINUTES) * STEP_REM}rem`;
+/** An event in a column or cell. A movable one is dragged with the pointer, or with Space and the arrows. */
+const EventButton = memo(function EventButton({
+  event,
+  resourceId,
+  className,
+  style,
+  onOpen,
+}: {
+  event: CalendarEvent;
+  resourceId: string;
+  className: string;
+  style?: CSSProperties;
+  onOpen: (id: string) => void;
+}) {
+  const state = useContext(DragState);
+  const key = keyOf(event.id, resourceId);
+  const preview = useSyncExternalStore(
+    state.preview.subscribe,
+    () => state.preview.textOf(key),
+    () => null,
+  );
+  const movable = Boolean(event.movable) && !event.saving;
+  const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({ id: key, data: { eventId: event.id, resourceId } satisfies DragKey, disabled: !movable });
+  // The draggable attributes say "draggable" instead of "button"; an event that cannot move stays a plain button.
+  const dragAttributes = movable ? { "aria-roledescription": attributes["aria-roledescription"], "aria-describedby": attributes["aria-describedby"] } : {};
+  return (
+    <button
+      ref={setNodeRef}
+      type="button"
+      {...dragAttributes}
+      {...(movable ? listeners : {})}
+      onClick={() => !state.justDropped() && onOpen(event.id)}
+      className={cn(
+        className,
+        "rounded-control border bg-brand-soft px-1 text-left text-text",
+        event.held ? "border-dashed border-border-input opacity-70" : "border-brand",
+        event.marked && "border-2 border-warning",
+        movable && "cursor-grab touch-none",
+        isDragging && "z-30 cursor-grabbing shadow-overlay",
+        event.saving && "opacity-70",
+      )}
+      style={{ ...style, transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined }}
+    >
+      <EventText event={event} preview={isDragging ? preview : null} />
+    </button>
+  );
+});
 
 function byResource<T extends { id: string }>(items: T[], resourceIds: (item: T) => string[]) {
   const map = new Map<string, T[]>();
@@ -81,17 +237,7 @@ function byResource<T extends { id: string }>(items: T[], resourceIds: (item: T)
   return map;
 }
 
-const DayColumn = memo(function DayColumn({
-  resource,
-  date,
-  zone,
-  range,
-  closed,
-  events,
-  blocks,
-  onOpen,
-  onFree,
-}: {
+type DayColumnProps = {
   resource: CalendarResource;
   date: string;
   zone: string;
@@ -101,17 +247,42 @@ const DayColumn = memo(function DayColumn({
   blocks: CalendarBlock[];
   onOpen: (id: string) => void;
   onFree?: (resourceId: string, startsAt: string) => void;
-}) {
+};
+
+const sameItems = <T,>(a: T[], b: T[]) => a.length === b.length && a.every((item, index) => item === b[index]);
+const sameSpans = (a: { from: number; to: number }[], b: { from: number; to: number }[]) =>
+  a.length === b.length && a.every((span, index) => span.from === b[index].from && span.to === b[index].to);
+
+/** A column draws again only when its own events, blocks or hours change, so a move redraws one or two columns of twenty. */
+function sameColumn(a: DayColumnProps, b: DayColumnProps): boolean {
+  return (
+    a.resource === b.resource &&
+    a.date === b.date &&
+    a.zone === b.zone &&
+    a.onOpen === b.onOpen &&
+    a.onFree === b.onFree &&
+    a.range.from === b.range.from &&
+    a.range.to === b.range.to &&
+    sameSpans(a.closed, b.closed) &&
+    sameItems(a.events, b.events) &&
+    sameItems(a.blocks, b.blocks)
+  );
+}
+
+const DayColumn = memo(function DayColumn({ resource, date, zone, range, closed, events, blocks, onOpen, onFree }: DayColumnProps) {
   const lanes = useMemo(() => lanesOf(events), [events]);
+  const { justDropped } = useContext(DragState);
   const top = (instant: string) => Math.max(range.from, Math.min(range.to, minutesInDay(instant, date, zone))) - range.from;
   const free = (event: MouseEvent<HTMLDivElement>) => {
-    if (!onFree || event.target !== event.currentTarget) return;
+    // Letting go of a visit beside it, also after Escape, is the end of a drag, not a click on a free time.
+    if (!onFree || event.target !== event.currentTarget || justDropped()) return;
     const box = event.currentTarget.getBoundingClientRect();
     const minutes = range.from + Math.floor((((event.clientY - box.top) / box.height) * (range.to - range.from)) / STEP_MINUTES) * STEP_MINUTES;
     onFree(resource.id, instantOf(date, minutes, zone));
   };
   return (
     <div role="group" aria-label={resource.name} className="relative border-l border-border" style={{ height: rem(range.to - range.from) }} onClick={free}>
+      <DropZone id={resource.id} spot={{ resourceId: resource.id, date }} />
       {Array.from({ length: (range.to - range.from) / MINUTES_PER_HOUR }, (_, hour) => (
         <div key={hour} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-border" style={{ top: rem(hour * MINUTES_PER_HOUR) }} />
       ))}
@@ -141,24 +312,22 @@ const DayColumn = memo(function DayColumn({
         const to = top(event.endsAt);
         const lane = lanes.get(event.id) ?? { lane: 0, lanes: 1 };
         return (
-          <button
+          <EventButton
             key={event.id}
-            type="button"
-            onClick={() => onOpen(event.id)}
-            className={cn(
-              "absolute overflow-hidden rounded-control border bg-brand-soft px-1 text-left text-sm text-text hover:z-10 hover:shadow-overlay focus-visible:z-10",
-              event.held ? "border-dashed border-border-input opacity-70" : "border-brand",
-              event.marked && "border-2 border-warning",
-            )}
+            event={event}
+            resourceId={resource.id}
+            onOpen={onOpen}
+            className="absolute overflow-hidden text-sm hover:z-10 hover:shadow-overlay focus-visible:z-10"
             style={{ top: rem(from), height: rem(Math.max(STEP_MINUTES, to - from)), left: `${(lane.lane / lane.lanes) * 100}%`, width: `${100 / lane.lanes}%` }}
-          >
-            <EventText event={event} />
-          </button>
+          />
         );
       })}
     </div>
   );
-});
+}, sameColumn);
+
+const NO_EVENTS: CalendarEvent[] = [];
+const NO_BLOCKS: CalendarBlock[] = [];
 
 function DayGrid({ dates, zone, hours, resources, events, blocks, caption, onOpen, onFree }: CalendarProps) {
   const [date] = dates;
@@ -205,8 +374,40 @@ function DayGrid({ dates, zone, hours, resources, events, blocks, caption, onOpe
   );
 }
 
-const NO_EVENTS: CalendarEvent[] = [];
-const NO_BLOCKS: CalendarBlock[] = [];
+function WeekCell({
+  resource,
+  date,
+  closed,
+  away,
+  visits,
+  onOpen,
+}: {
+  resource: CalendarResource;
+  date: string;
+  closed: boolean;
+  away: CalendarBlock[];
+  visits: CalendarEvent[];
+  onOpen: (id: string) => void;
+}) {
+  const { setNodeRef, isOver } = useDroppable({ id: keyOf(resource.id, date), data: { resourceId: resource.id, date } satisfies Spot });
+  return (
+    <td ref={setNodeRef} className={cn("w-40 border-l border-border p-1 align-top", closed && "bg-surface-muted", isOver && "bg-brand-soft")}>
+      {closed && visits.length === 0 && <span className="text-text-muted">{t("calendar.closed")}</span>}
+      {away.map((block) => (
+        <p key={block.id} className="mb-1 rounded-control bg-warning-soft px-1 text-warning">
+          {block.label}
+        </p>
+      ))}
+      <ul className="flex flex-col gap-1">
+        {visits.map((event) => (
+          <li key={event.id}>
+            <EventButton event={event} resourceId={resource.id} onOpen={onOpen} className="relative w-full" />
+          </li>
+        ))}
+      </ul>
+    </td>
+  );
+}
 
 function WeekGrid({ dates, zone, hours, resources, events, blocks, caption, onOpen }: CalendarProps) {
   const eventsOf = useMemo(() => byResource(events, (event) => event.resourceIds), [events]);
@@ -231,42 +432,21 @@ function WeekGrid({ dates, zone, hours, resources, events, blocks, caption, onOp
         <tbody>
           {resources.map((resource) => (
             <tr key={resource.id} className="border-t border-border">
-              <th scope="row" className="sticky left-0 bg-surface p-2 text-left align-top font-semibold">
+              <th scope="row" className="sticky left-0 z-10 bg-surface p-2 text-left align-top font-semibold">
                 {resource.name}
                 {resource.detail && <span className="block font-normal text-text-muted">{resource.detail}</span>}
               </th>
-              {dates.map((date) => {
-                const closed = openHours(hours, date).length === 0;
-                const away = (blocksOf.get(resource.id) ?? []).filter((block) => onDate(block.startsAt, block.endsAt, date));
-                const visits = (eventsOf.get(resource.id) ?? []).filter((event) => onDate(event.startsAt, event.endsAt, date));
-                return (
-                  <td key={date} className={cn("w-40 border-l border-border p-1 align-top", closed && "bg-surface-muted")}>
-                    {closed && visits.length === 0 && <span className="text-text-muted">{t("calendar.closed")}</span>}
-                    {away.map((block) => (
-                      <p key={block.id} className="mb-1 rounded-control bg-warning-soft px-1 text-warning">
-                        {block.label}
-                      </p>
-                    ))}
-                    <ul className="flex flex-col gap-1">
-                      {visits.map((event) => (
-                        <li key={event.id}>
-                          <button
-                            type="button"
-                            onClick={() => onOpen(event.id)}
-                            className={cn(
-                              "w-full rounded-control border bg-brand-soft px-1 text-left",
-                              event.held ? "border-dashed border-border-input opacity-70" : "border-brand",
-                              event.marked && "border-2 border-warning",
-                            )}
-                          >
-                            <EventText event={event} />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                );
-              })}
+              {dates.map((date) => (
+                <WeekCell
+                  key={date}
+                  resource={resource}
+                  date={date}
+                  closed={openHours(hours, date).length === 0}
+                  away={(blocksOf.get(resource.id) ?? []).filter((block) => onDate(block.startsAt, block.endsAt, date))}
+                  visits={(eventsOf.get(resource.id) ?? []).filter((event) => onDate(event.startsAt, event.endsAt, date))}
+                  onOpen={onOpen}
+                />
+              ))}
             </tr>
           ))}
         </tbody>
@@ -277,5 +457,98 @@ function WeekGrid({ dates, zone, hours, resources, events, blocks, caption, onOp
 
 /** The calendar of employees and their visits. */
 export function Calendar(props: CalendarProps) {
-  return props.view === "day" ? <DayGrid {...props} /> : <WeekGrid {...props} />;
+  const { view, zone, events, resources, onMove } = props;
+  // The ids dnd-kit gives its descriptions must be the same on the server and in the browser.
+  const id = useId();
+  const dropped = useRef(0);
+  const [drag] = useState(() => new DragTracker());
+  const [preview] = useState(() => new PreviewStore());
+  const step = useCallback(() => stepPixels(), []);
+  const coordinateGetter = useMemo(() => arrowMoves(view, step, (steps) => drag.addSteps(steps)), [view, step, drag]);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: DRAG_DISTANCE_PX } }),
+    useSensor(KeyboardSensor, { keyboardCodes: KEYBOARD_CODES, coordinateGetter }),
+  );
+  const modifiers = useMemo(() => (view === "day" ? [snapToSteps(step)] : []), [view, step]);
+  const eventById = useMemo(() => new Map(events.map((event) => [event.id, event])), [events]);
+  const nameOf = useMemo(() => new Map(resources.map((resource) => [resource.id, resource.name])), [resources]);
+
+  /** Where a dragged event lands: the same local time moved by whole steps, in the column or cell under it. */
+  const landingOf = useCallback(
+    (active: Active, over: Over | null): CalendarMove | null => {
+      const key = active.data.current as DragKey | undefined;
+      const event = key && eventById.get(key.eventId);
+      if (!key || !event) return null;
+      const from = dateInZone(new Date(event.startsAt), zone);
+      const spot = (over?.data.current as Spot | undefined) ?? { resourceId: key.resourceId, date: from };
+      const steps = view === "week" ? 0 : drag.steps(stepPixels());
+      const startsAt = instantOf(spot.date, minutesInDay(event.startsAt, from, zone) + steps * STEP_MINUTES, zone);
+      const endsAt = new Date(Date.parse(startsAt) + Date.parse(event.endsAt) - Date.parse(event.startsAt)).toISOString();
+      return { id: event.id, fromResourceId: key.resourceId, toResourceId: spot.resourceId, startsAt, endsAt };
+    },
+    [eventById, view, zone, drag],
+  );
+  const describe = useCallback(
+    (move: CalendarMove) => ({
+      name: eventById.get(move.id)?.name ?? "",
+      time: `${view === "week" ? `${dayLabel(dateInZone(new Date(move.startsAt), zone))}, ` : ""}${clockOf(move.startsAt, zone)}`,
+      resource: nameOf.get(move.toResourceId) ?? "",
+    }),
+    [eventById, nameOf, view, zone],
+  );
+
+  const announcements = useMemo<Announcements>(() => {
+    const said = (active: Active, over: Over | null, message: "calendar.drag.moving" | "calendar.drag.dropped" | "calendar.drag.cancelled") => {
+      const move = landingOf(active, over);
+      return move ? t(message, describe(move)) : undefined;
+    };
+    return {
+      onDragStart: ({ active }) => t("calendar.drag.picked", { name: eventById.get((active.data.current as DragKey).eventId)?.name ?? "" }),
+      onDragMove: ({ active, over }) => said(active, over, "calendar.drag.moving"),
+      onDragOver: ({ active, over }) => said(active, over, "calendar.drag.moving"),
+      onDragEnd: ({ active, over }) => said(active, over, "calendar.drag.dropped"),
+      onDragCancel: ({ active, over }) => said(active, over, "calendar.drag.cancelled"),
+    };
+  }, [describe, eventById, landingOf]);
+
+  const end = useCallback(
+    ({ active, over, delta }: DragEndEvent) => {
+      preview.set(null);
+      dropped.current = Date.now();
+      drag.moved(delta);
+      const move = landingOf(active, over);
+      const event = move && eventById.get(move.id);
+      if (!move || !event || (move.startsAt === event.startsAt && move.toResourceId === move.fromResourceId)) return;
+      onMove?.(move);
+    },
+    [eventById, landingOf, onMove, drag, preview],
+  );
+  const justDropped = useCallback(() => Date.now() - dropped.current < CLICK_AFTER_DRAG_MS, []);
+  const state = useMemo(() => ({ preview, justDropped }), [preview, justDropped]);
+
+  return (
+    <DragState.Provider value={state}>
+      <DndContext
+        id={id}
+        sensors={sensors}
+        modifiers={modifiers}
+        collisionDetection={landing}
+        accessibility={{ announcements, screenReaderInstructions: { draggable: t("calendar.drag.instructions") } }}
+        onDragStart={() => drag.start()}
+        onDragMove={({ active, over, delta }) => {
+          drag.moved(delta);
+          const move = landingOf(active, over);
+          const text = move && `${describe(move).time} · ${describe(move).resource}`;
+          preview.set(move && text ? { key: String(active.id), text } : null);
+        }}
+        onDragEnd={end}
+        onDragCancel={() => {
+          preview.set(null);
+          dropped.current = Date.now();
+        }}
+      >
+        {view === "day" ? <DayGrid {...props} /> : <WeekGrid {...props} />}
+      </DndContext>
+    </DragState.Provider>
+  );
 }

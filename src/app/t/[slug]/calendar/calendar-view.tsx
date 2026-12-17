@@ -6,18 +6,21 @@ import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { dateInZone } from "@/platform/time/zones";
 import { addDays, type BusinessHours } from "@/ui/calendar-layout";
-import { Calendar, dayLabel, type CalendarBlock, type CalendarEvent } from "@/ui/calendar";
+import { VisitRescheduleDocument } from "@/generated/graphql/staff";
+import { Calendar, dayLabel, type CalendarBlock, type CalendarEvent, type CalendarMove } from "@/ui/calendar";
+import { newKey, useRunChange } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
 import { FilterBar, searchFilter, useUrlFilters } from "@/ui/filter-bar";
-import { formatMoment } from "@/ui/format";
 import { hasMessage, t, type MessageKey } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
+import { useToast } from "@/ui/toast";
 import { NewOrderButton } from "../orders/new-order-button";
 import { newOrderHref } from "../orders/order-paths";
+import { failureText } from "../orders/slot-picker";
 import { calendarHref, EMPLOYEES_PER_PAGE, SEARCH_PARAM, type CalendarState } from "./calendar-paths";
-import { awayDuring, customerOf, servicesOf, type TimeOffEntry, type Visit } from "./visit-model";
+import { awayDuring, canMove, customerOf, servicesOf, type TimeOffEntry, type Visit } from "./visit-model";
 import { VisitPanel } from "./visit-panel";
 
 const FILTERS = [searchFilter(SEARCH_PARAM, t("calendar.searchLabel"), t("calendar.searchPlaceholder"))];
@@ -54,45 +57,123 @@ function useBrowserZone(): string | null {
 /** The name of a kind of time off; a kind the MVP does not know shows as it is. */
 export const kindText = (kind: string) => (hasMessage(`calendar.kind.${kind}`) ? t(`calendar.kind.${kind}` as MessageKey) : kind);
 const statusText = (status: string) => t(`status.appointment.${status}` as MessageKey);
-const timeOfDay = (instant: string, zone: string) => formatMoment(instant, zone).split(", ").at(-1) ?? "";
+const clockFormats = new Map<string, Intl.DateTimeFormat>();
+/** The time of day such as "09:30", in the zone. One formatter per zone: making them is slow, and a day has 200 visits. */
+function timeOfDay(instant: string, zone: string): string {
+  let format = clockFormats.get(zone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    clockFormats.set(zone, format);
+  }
+  return format.format(new Date(instant));
+}
+
+/** Tailwind's `md`: from here on the calendar is a grid, below it a list per day. */
+const WIDE_SCREEN = "(min-width: 48rem)";
+const onWidthChange = (change: () => void) => {
+  const query = window.matchMedia(WIDE_SCREEN);
+  query.addEventListener("change", change);
+  return () => query.removeEventListener("change", change);
+};
+/**
+ * True on a wide screen, false on a narrow one, null on the server. The server sends both layouts, hidden by CSS; the
+ * browser then draws only the one that fits, so 200 visits are not drawn twice.
+ */
+function useWide(): boolean | null {
+  return useSyncExternalStore(
+    onWidthChange,
+    () => window.matchMedia(WIDE_SCREEN).matches,
+    () => null,
+  );
+}
+
+/** Remembers what `make` gives for each object, so the same object gives the same result again. */
+function remembered<Key extends object, Value, Extra>(make: (key: Key, extra: Extra) => Value): (key: Key, extra: Extra) => Value {
+  const made = new WeakMap<Key, Value>();
+  return (key, extra) => {
+    if (!made.has(key)) made.set(key, make(key, extra));
+    return made.get(key)!;
+  };
+}
+
+/**
+ * Keeps the copy of a visit that the page already has when a reload brings the same version: every change raises the
+ * version, so the same version is the same visit. Its event then stays, and its column does not draw again.
+ */
+class VisitPool {
+  private known = new Map<string, Visit>();
+
+  stable(visits: Visit[]): Visit[] {
+    const next = new Map<string, Visit>();
+    const result = visits.map((visit) => {
+      const old = this.known.get(visit.id);
+      const kept = old && old.version === visit.version ? old : visit;
+      next.set(visit.id, kept);
+      return kept;
+    });
+    this.known = next;
+    return result;
+  }
+}
 
 /** The newer of two copies of a visit: the one saved in the panel, or the one the page loaded again. */
 const newer = (a: Visit, b: Visit | undefined) => (b && b.version > a.version ? b : a);
 
+/** The employees after a drop: the one of the column is replaced by the one of the target, the others stay. */
+export function movedAssignees(visit: Visit, move: CalendarMove, employees: { id: string; fullName: string }[]): Visit["assignees"] {
+  const target = employees.find((employee) => employee.id === move.toResourceId) ?? visit.assignees.find((employee) => employee.id === move.toResourceId);
+  const replaced = visit.assignees.map((employee) => (employee.id === move.fromResourceId && target ? { id: target.id, fullName: target.fullName } : employee));
+  return replaced.filter((employee, index) => replaced.findIndex((other) => other.id === employee.id) === index);
+}
+
 export function CalendarView({ slug, state, today, dates, zone, hours, locations, locationId, employees, pages, total, visits: loaded, timeOff, can }: CalendarViewProps) {
   const router = useRouter();
+  const { view } = state;
   const filters = useUrlFilters(FILTERS);
   const browserZone = useBrowserZone();
+  const wide = useWide();
+  const run = useRunChange();
+  const toast = useToast();
   const [saved, setSaved] = useState<Map<string, Visit>>(() => new Map());
+  // Moves that are being saved show at their new place at once, and go back if refused.
+  const [moving, setMoving] = useState<Map<string, Visit>>(() => new Map());
   const [openId, setOpenId] = useState<string | null>(null);
 
+  const [pool] = useState(() => new VisitPool());
+  const stable = useMemo(() => pool.stable(loaded), [pool, loaded]);
   const visits = useMemo(() => {
-    const all = new Map(loaded.map((visit) => [visit.id, newer(visit, saved.get(visit.id))]));
+    const all = new Map(stable.map((visit) => [visit.id, newer(visit, saved.get(visit.id))]));
     for (const visit of saved.values()) if (!all.has(visit.id)) all.set(visit.id, visit);
+    for (const visit of moving.values()) all.set(visit.id, visit);
     return [...all.values()].filter((visit) => visit.status !== "CANCELLED").sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  }, [loaded, saved]);
+  }, [stable, saved, moving]);
   const open = openId ? (visits.find((visit) => visit.id === openId) ?? saved.get(openId) ?? null) : null;
 
-  const events = useMemo<CalendarEvent[]>(
+  // One event per copy of a visit, made once: a move or a reload changes only the events of the visits that changed,
+  // so the other columns of the calendar do not draw again. A copy being moved is a new object, so it is "saving".
+  const eventOf = useMemo(
     () =>
-      visits.map((visit) => {
+      remembered((visit: Visit, saving: boolean): CalendarEvent => {
         const marked = awayDuring(visit, timeOff).length > 0;
         const time = `${timeOfDay(visit.startsAt, zone)}–${timeOfDay(visit.endsAt, zone)}`;
         const status = statusText(visit.status);
-        return {
+        const event: CalendarEvent = {
           id: visit.id,
           resourceIds: visit.assignees.map((employee) => employee.id),
           startsAt: visit.startsAt,
           endsAt: visit.endsAt,
           held: visit.status === "HELD",
           marked,
+          name: customerOf(visit),
+          movable: canMove(visit, can.manage),
+          saving,
           label: [t("calendar.visitLabel", { time, customer: customerOf(visit), services: servicesOf(visit), status }), marked ? t("calendar.inTimeOff") : null]
             .filter(Boolean)
             .join(" · "),
           content: (
             <>
               <span className="block truncate font-medium">
-                {state.view === "week" && `${timeOfDay(visit.startsAt, zone)} `}
+                {view === "week" && `${timeOfDay(visit.startsAt, zone)} `}
                 {customerOf(visit)}
               </span>
               <span className="block truncate">{servicesOf(visit)}</span>
@@ -100,9 +181,11 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
             </>
           ),
         };
+        return event;
       }),
-    [visits, timeOff, zone, state.view],
+    [timeOff, zone, view, can.manage],
   );
+  const events = useMemo(() => visits.map((visit) => eventOf(visit, moving.get(visit.id) === visit)), [visits, eventOf, moving]);
   const blocks = useMemo<CalendarBlock[]>(
     () =>
       timeOff.map((entry) => ({
@@ -131,6 +214,28 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
       router.refresh();
     },
     [router],
+  );
+  const onMove = useCallback(
+    async (move: CalendarMove) => {
+      const visit = visits.find((entry) => entry.id === move.id);
+      if (!visit) return;
+      const assignees = movedAssignees(visit, move, employees);
+      setMoving((current) => new Map(current).set(visit.id, { ...visit, startsAt: move.startsAt, endsAt: move.endsAt, assignees }));
+      const outcome = await run(
+        VisitRescheduleDocument,
+        { id: visit.id, startsAt: move.startsAt, endsAt: move.endsAt, employeeIds: assignees.map((employee) => employee.id), version: visit.version },
+        "appointmentReschedule",
+        newKey(),
+      );
+      setMoving((current) => {
+        const next = new Map(current);
+        next.delete(visit.id);
+        return next;
+      });
+      if (outcome.kind === "ok") changed(outcome.value as Visit);
+      else toast({ tone: "danger", message: t("calendar.moveRefused", { reason: failureText(outcome) }) });
+    },
+    [visits, employees, run, changed, toast],
   );
   const first = (state.page - 1) * EMPLOYEES_PER_PAGE;
   const title = state.view === "week" ? t("calendar.week", { date: dayLabel(dates[0]) }) : t("calendar.grid", { date: dayLabel(dates[0]) });
@@ -186,21 +291,24 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
         <EmptyState icon={<CalendarDays size={32} />} title={t("calendar.noEmployees")} description={t("calendar.noEmployeesHint")} />
       ) : (
         <>
-          <div className="hidden md:block">
-            <Calendar
-              view={state.view}
-              dates={dates}
-              zone={zone}
-              hours={hours}
-              resources={resources}
-              events={events}
-              blocks={blocks}
-              caption={title}
-              onOpen={setOpenId}
-              onFree={can.newOrder ? onFree : undefined}
-            />
-          </div>
-          <PhoneList dates={dates} zone={zone} visits={visits} timeOff={timeOff} employees={employees} onOpen={setOpenId} />
+          {wide !== false && (
+            <div className="hidden md:block">
+              <Calendar
+                view={state.view}
+                dates={dates}
+                zone={zone}
+                hours={hours}
+                resources={resources}
+                events={events}
+                blocks={blocks}
+                caption={title}
+                onOpen={setOpenId}
+                onFree={can.newOrder ? onFree : undefined}
+                onMove={can.manage ? onMove : undefined}
+              />
+            </div>
+          )}
+          {wide !== true && <PhoneList dates={dates} zone={zone} visits={visits} timeOff={timeOff} employees={employees} onOpen={setOpenId} />}
           {pages > 1 && (
             <nav aria-label={t("calendar.employees")} className="mt-4 flex items-center gap-2">
               {state.page > 1 && (

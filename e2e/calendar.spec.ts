@@ -192,3 +192,186 @@ test.describe("on a phone", () => {
     await expect(panel(page, "Rachel Cole").getByRole("button", { name: "Move" })).toBeVisible();
   });
 });
+
+// MVP-F7, done when 1: every move with the mouse can also be made with the keyboard. The visits of Blair Adams,
+// Blair Baker and Blair Cruz on the next weekday exist for these tests.
+
+/** Drags with the mouse by some pixels, in small steps as a hand does. */
+async function drag(page: Page, from: { x: number; y: number }, by: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  for (let index = 1; index <= 10; index++) await page.mouse.move(from.x + (by.x * index) / 10, from.y + (by.y * index) / 10);
+  await page.mouse.up();
+}
+
+/** Picks up the focused visit with Space, and waits until the calendar says where it is: it listens for the arrows from then on. */
+async function pickUp(page: Page, name: string) {
+  await page.keyboard.press("Space");
+  await expect(page.locator("[id^=DndLiveRegion]")).toContainText(`${name}: `);
+}
+
+/** Presses a key while a visit is picked up, and waits until the calendar says where it is now, as a person would. */
+async function step(page: Page, key: string, where: string) {
+  await page.keyboard.press(key);
+  await expect(page.locator("[id^=DndLiveRegion]")).toContainText(where);
+}
+
+/** One hour of the day view in pixels: four steps of 1rem. */
+const HOUR_PX = 64;
+
+test("a visit is dragged with the mouse to another time and employee, and stays there", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Blair`);
+  const visit = column(page, "Blair Adams").getByRole("button", { name: /Kim Moss · Camera check/ });
+  const box = (await visit.boundingBox())!;
+  const target = (await column(page, "Blair Baker").boundingBox())!;
+  await drag(page, { x: box.x + box.width / 2, y: box.y + 10 }, { x: target.x - box.x, y: HOUR_PX });
+  await expect(column(page, "Blair Baker").getByRole("button", { name: /10:00–11:00 · Kim Moss/ })).toBeVisible();
+  await expect(column(page, "Blair Adams").getByRole("button", { name: /Kim Moss/ })).toHaveCount(0);
+  await page.reload();
+  await expect(column(page, "Blair Baker").getByRole("button", { name: /10:00–11:00 · Kim Moss/ })).toBeVisible();
+});
+
+test("a drag given up with Escape leaves the visit in place and opens nothing", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Blair`);
+  const visit = column(page, "Blair Baker").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ });
+  const box = (await visit.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + 10);
+  await page.mouse.down();
+  for (let index = 1; index <= 5; index++) await page.mouse.move(box.x + box.width / 2 + index * 20, box.y + 10 + index * 20);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/calendar\?/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(column(page, "Blair Baker").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ })).toBeVisible();
+});
+
+test("a visit is moved with the keyboard to another time and employee", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Blair`);
+  const visit = column(page, "Blair Adams").getByRole("button", { name: /Jane Stone · Drain cleaning/ });
+  await expect(visit).toHaveAttribute("aria-roledescription", "draggable");
+  await visit.focus();
+  await pickUp(page, "Jane Stone");
+  await step(page, "ArrowDown", "Jane Stone: 11:15, Blair Adams.");
+  await step(page, "ArrowDown", "Jane Stone: 11:30, Blair Adams.");
+  await step(page, "ArrowRight", "Jane Stone: 11:30, Blair Baker.");
+  await page.keyboard.press("Space");
+  await expect(column(page, "Blair Baker").getByRole("button", { name: /11:30–12:30 · Jane Stone/ })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.reload();
+  await expect(column(page, "Blair Baker").getByRole("button", { name: /11:30–12:30 · Jane Stone/ })).toBeVisible();
+});
+
+test("a refused move goes back, and the reason appears", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Blair`);
+  const visit = column(page, "Blair Baker").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ });
+  await visit.focus();
+  await pickUp(page, "Rachel Cole");
+  // 13:00 plus 5 hours is 18:00, when the location is closed.
+  for (let index = 0; index < 20; index++) await page.keyboard.press("ArrowDown");
+  await expect(page.locator("[id^=DndLiveRegion]")).toContainText("Rachel Cole: 18:00, Blair Baker.");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status").getByText("The visit was not moved: This time is outside the opening hours.")).toBeVisible();
+  await expect(column(page, "Blair Baker").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ })).toBeVisible();
+});
+
+test("in the week view a visit moves to another employee with the keyboard, and a started visit cannot be dragged", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&view=week&search=Blair`);
+  const visit = page.getByRole("row", { name: /Blair Cruz/ }).getByRole("button", { name: /Jane Stone · Camera check/ });
+  await visit.focus();
+  await pickUp(page, "Jane Stone");
+  await step(page, "ArrowUp", "Blair Baker.");
+  await page.keyboard.press("Space");
+  await expect(page.getByRole("row", { name: /Blair Baker/ }).getByRole("button", { name: /15:00–15:30 · Jane Stone/ })).toBeVisible();
+
+  await page.goto("/t/alpha/calendar?search=Lee");
+  await expect(column(page, "Lee Chan").getByRole("button", { name: /Rachel Cole · AC repair · In progress/ })).not.toHaveAttribute("aria-roledescription", "draggable");
+});
+
+// MVP-F7, done when 2: a day with 20 employees and 200 visits scrolls and drags without visible delay. The busy day is
+// four weeks ahead, then the next weekday (src/mocks/orders.ts). Tests run on a dev server, which is several times
+// slower than a production build, so the limits are those of a person noticing a delay, not of a fast machine.
+
+/** A press whose answer takes longer than this is seen as slow, in ms. A dev server on CI is 2 to 3 times slower than locally. */
+const NOTICED_MS = 200;
+/** Long enough for a drop to be saved and the page to load again on a slow machine, in ms. */
+const SETTLE_MS = 3000;
+/** Two frames at 60 frames a second: most frames while dragging must not be slower. */
+const SMOOTH_FRAME_MS = 34;
+
+function busyDay(): string {
+  const base = Date.parse(`${today()}T12:00:00Z`) + 28 * DAY_MS;
+  for (let offset = 1; ; offset++) {
+    const weekday = new Date(base + offset * DAY_MS).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) return new Date(base + offset * DAY_MS).toISOString().slice(0, 10);
+  }
+}
+
+test("a day with 20 employees and 200 visits scrolls and drags without visible delay", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${busyDay()}`);
+  const region = page.getByRole("region", { name: /Visits of/ });
+  await expect(region.getByRole("group")).toHaveCount(20);
+  await expect(region.getByRole("button")).toHaveCount(200);
+  const where = async () => {
+    const box = (await column(page, "Alex Baker").getByRole("button").first().boundingBox())!;
+    return { box, start: { x: box.x + box.width / 2, y: box.y + 10 } };
+  };
+  const target = (await column(page, "Blair Adams").boundingBox())!;
+
+  // A first drag, given up with Escape, runs the code of dragging once: a dev server compiles it on first use.
+  const first = await where();
+  await page.mouse.move(first.start.x, first.start.y);
+  await page.mouse.down();
+  for (let index = 1; index <= 5; index++) await page.mouse.move(first.start.x + index * 10, first.start.y + index * 10);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+
+  // From here on: long tasks of the page, and the time of each frame.
+  await page.evaluate(() => {
+    const record = window as unknown as { tasks: number[]; frames: number[] };
+    record.tasks = [];
+    record.frames = [];
+    new PerformanceObserver((list) => list.getEntries().forEach((entry) => record.tasks.push(entry.duration))).observe({ type: "longtask" });
+    let last = performance.now();
+    const frame = (now: number) => {
+      record.frames.push(now - last);
+      last = now;
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+  await region.hover();
+  for (let index = 0; index < 10; index++) await page.mouse.wheel(0, 120);
+  for (let index = 0; index < 10; index++) await page.mouse.wheel(0, -120);
+  const { box, start } = await where();
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 10, start.y);
+  // Frames count while the visit moves: from its pick-up to its drop.
+  const moving = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.length);
+  for (let index = 1; index <= 20; index++) await page.mouse.move(start.x + ((target.x - box.x) * index) / 20, start.y + (HOUR_PX * index) / 20);
+  const dropped = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.length);
+  await page.mouse.up();
+  // The drop saves and loads the page again. The test waits without looking into the page: that runs in the page and
+  // would be a long task itself.
+  await page.waitForTimeout(SETTLE_MS);
+
+  const { tasks, frames } = await page.evaluate(
+    ({ from, to }) => {
+      const record = window as unknown as { tasks: number[]; frames: number[] };
+      return { tasks: record.tasks, frames: record.frames.slice(from, to) };
+    },
+    { from: moving, to: dropped },
+  );
+  const sorted = [...frames].sort((a, b) => a - b);
+  const longest = Math.round(Math.max(0, ...tasks));
+  const smooth = Math.round(sorted[Math.floor(sorted.length * 0.95)]);
+  console.log(`Busy day: longest task ${longest} ms, 95 % of frames while dragging within ${smooth} ms.`);
+  expect(longest).toBeLessThan(NOTICED_MS);
+  expect(smooth).toBeLessThan(SMOOTH_FRAME_MS);
+});

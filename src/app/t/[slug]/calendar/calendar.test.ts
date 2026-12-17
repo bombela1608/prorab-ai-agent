@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { movedAssignees } from "./calendar-view";
 import { calendarHref, calendarState, matching, worksOn } from "./calendar-paths";
 import { awayDuring, canMove, occurredAt, stepsOf, type Visit } from "./visit-model";
 
@@ -59,5 +60,18 @@ describe("calendar", () => {
     expect(occurredAt({ when: "earlier", at: "2026-12-16T11:59" }, ZONE, NOW)).toEqual({ problem: "Choose a time in the last 24 hours." });
     expect(occurredAt({ when: "earlier", at: "2026-12-17T12:06" }, ZONE, NOW)).toEqual({ problem: "This time is in the future." });
     expect(occurredAt({ when: "earlier", at: "2026-12-17T12:05" }, ZONE, NOW)).toHaveProperty("value");
+  });
+
+  it("replaces only the employee of the dragged column, and keeps the others", () => {
+    const two = visit({
+      assignees: [
+        { id: "e1", fullName: "Dina Roy" },
+        { id: "e2", fullName: "Lee Chan" },
+      ],
+    });
+    const team = [{ id: "e3", fullName: "Sam Ortiz" }];
+    const move = { id: "v", startsAt: two.startsAt, endsAt: two.endsAt };
+    expect(movedAssignees(two, { ...move, fromResourceId: "e2", toResourceId: "e3" }, team).map((employee) => employee.id)).toEqual(["e1", "e3"]);
+    expect(movedAssignees(two, { ...move, fromResourceId: "e2", toResourceId: "e1" }, team).map((employee) => employee.id)).toEqual(["e1"]);
   });
 });

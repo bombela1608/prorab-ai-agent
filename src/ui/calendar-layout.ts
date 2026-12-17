@@ -64,9 +64,23 @@ export function periodOf(dates: string[], zone: string): { from: string; to: str
 }
 
 const clockFormats = new Map<string, Intl.DateTimeFormat>();
+/** Results of minutesInDay. A day of 200 visits asks for each of them several times, and Intl is slow. */
+const knownMinutes = new Map<string, number>();
+/** Enough for several weeks of visits; past it the cache starts again. */
+const KNOWN_MINUTES_MAX = 20_000;
 
 /** Minutes since the local midnight of `date`: 0 for an instant before that day, 1440 for one after it. */
 export function minutesInDay(instant: string, date: string, zone: string): number {
+  const key = `${instant}|${date}|${zone}`;
+  const known = knownMinutes.get(key);
+  if (known !== undefined) return known;
+  if (knownMinutes.size >= KNOWN_MINUTES_MAX) knownMinutes.clear();
+  const minutes = wallMinutes(instant, date, zone);
+  knownMinutes.set(key, minutes);
+  return minutes;
+}
+
+function wallMinutes(instant: string, date: string, zone: string): number {
   const local = dateInZone(new Date(instant), zone);
   if (local < date) return 0;
   if (local > date) return MINUTES_PER_DAY;
