@@ -28,16 +28,20 @@ interface TimerRow {
  * Sends the events of the due timers. Each timer is taken with FOR UPDATE SKIP LOCKED and held for TIMER_RETRY_MS;
  * its event and `done_at` are saved in one transaction of its company, so a timer fires at most once.
  * The id of the timer is the event id, so a repeat after a crash changes nothing.
- * Cost: one claiming update per round, one transaction per timer. Returns the number of timers handled.
+ * Cost: one claiming update per round, one transaction per timer. Returns the number of timers handled. `only` limits
+ * the round to one company, for tests that move the clock.
  */
-export async function fireDueTimers(now: Date): Promise<number> {
+export async function fireDueTimers(now: Date, only: { tenantId?: string } = {}): Promise<number> {
   const until = new Date(now.getTime() + TIMER_RETRY_MS);
+  // Tests that move the clock forward limit the round to their own company, so timers of other tests stay.
+  const tenantId = only.tenantId ?? null;
   const due = await asSystem(
     (tx) => tx.$queryRaw<TimerRow[]>`
       update timer set claimed_until = ${until}, updated_at = ${now}
       where id in (
         select id from timer
         where done_at is null and fire_at <= ${now} and (claimed_until is null or claimed_until <= ${now})
+          and (${tenantId}::uuid is null or tenant_id = ${tenantId}::uuid)
         order by fire_at
         limit ${TIMER_BATCH}
         for update skip locked

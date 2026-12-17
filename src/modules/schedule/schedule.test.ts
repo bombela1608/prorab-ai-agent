@@ -160,7 +160,7 @@ describe("holding a time", () => {
     await owner.appointment.update({ where: { id: first.appointment!.id }, data: { holdExpiresAt: past } });
     expect((await hold([eva], at(3, "17:00"))).errors).toEqual([]);
     await owner.timer.updateMany({ where: { entityId: first.appointment!.id }, data: { fireAt: past } });
-    await fireDueTimers(new Date());
+    while ((await fireDueTimers(new Date(), { tenantId: company.id })) > 0);
     expect((await owner.appointment.findUniqueOrThrow({ where: { id: first.appointment!.id } })).status).toBe("cancelled");
   });
 });
