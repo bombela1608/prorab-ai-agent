@@ -36,6 +36,7 @@
     "@urql/exchange-persisted": "^5.0.1",
     "graphql": "^17.1.0",
     "graphql-yoga": "^6.2.0",
+    "libphonenumber-js": "1.13.18",
     "lucide-react": "^1.24.0",
     "next": "16.2.10",
     "nodemailer": "^10.6.7",
