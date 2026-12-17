@@ -1,0 +1,137 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { defineCommand, ok, refused } from "@/platform/commands";
+import type { UserError } from "@/platform/errors";
+import { FileNotFoundError, fileStore } from "@/platform/files";
+import { isUuid, newId } from "@/platform/ids";
+import { contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FILE_TYPES, isFileType, UNATTACHED_HOURS } from "./rules";
+import { isAttachmentSubject, subjectLabel } from "./subjects";
+
+// Commands of files and attachments: MVP-B8. The browser sends a file straight to the file store with an upload link;
+// the server checks it when it is attached.
+
+const HOUR_MS = 3_600_000;
+const id = z.uuid();
+
+const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
+const refusedFile = (message: string): UserError => ({ code: "GUARD_FAILED", reason: "file_refused", message });
+const actorId = (value: string | null) => (value && isUuid(value) ? value : null);
+
+/**
+ * Describes a file and returns a link to upload it. The file is pending until it is attached; one that is not attached
+ * within 24 hours is deleted. Returns the ticket.
+ */
+export const createUpload = defineCommand({
+  name: "file.upload",
+  permission: "file.manage",
+  input: z.object({ name: z.string(), mimeType: z.string(), size: z.bigint() }),
+  async run(scope, input) {
+    const { tx, tenantId, now } = scope;
+    const name = input.name.trim();
+    const errors: UserError[] = [];
+    if (!name) errors.push(invalid(["name"], "The file needs a name.", "required"));
+    if (name.length > FILE_NAME_MAX) errors.push(invalid(["name"], "The file name is too long.", "too_long"));
+    if (!isFileType(input.mimeType)) errors.push({ ...refusedFile(`Only ${FILE_TYPES.join(", ")} files are allowed.`), field: ["mimeType"] });
+    if (input.size <= BigInt(0) || input.size > BigInt(FILE_MAX_BYTES)) errors.push({ ...refusedFile("A file must be larger than zero and at most 25 MB."), field: ["size"] });
+    if (errors.length > 0) return refused(...errors);
+
+    const fileId = newId();
+    // The key starts with the company, so the files of one company never mix with those of another.
+    const storageKey = `${tenantId}/files/${fileId}`;
+    await tx.fileObject.create({
+      data: {
+        id: fileId,
+        tenantId,
+        storageKey,
+        name,
+        mimeType: input.mimeType,
+        sizeBytes: input.size,
+        uploadedByType: scope.actor.type,
+        uploadedById: actorId(scope.actor.id),
+        retentionUntil: new Date(now.getTime() + UNATTACHED_HOURS * HOUR_MS),
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    const link = await fileStore().uploadLink({ key: storageKey, contentType: input.mimeType, now });
+    return ok({ id: fileId, uploadUrl: link.url, headers: link.headers, expiresAt: link.expiresAt });
+  },
+});
+
+/**
+ * Attaches an uploaded file to a record in the person's range. The first time, the server reads the file: its size
+ * must be the declared one, and its first bytes must match its type. Then it is checked and can be opened. Only
+ * INTERNAL attachments exist in the MVP, because customers have no access.
+ * Cost: reads the whole file from the file store, up to 25 MB, while the transaction is open.
+ */
+export const addAttachment = defineCommand({
+  name: "attachment.add",
+  permission: "file.manage",
+  input: z.object({ subject: z.object({ type: z.string(), id }), fileId: id, visibility: z.enum(["INTERNAL", "CUSTOMER"]) }),
+  async run(scope, { subject, fileId, visibility }) {
+    const { tx, tenantId, now } = scope;
+    if (visibility !== "INTERNAL") return refused(invalid(["visibility"], "Customers cannot see files yet."));
+    const label = isAttachmentSubject(subject.type) ? await subjectLabel(tx, scope, subject.type, subject.id) : null;
+    if (label === null) return refused({ code: "NOT_FOUND", message: "No record has this id.", field: ["subject", "id"] });
+
+    await tx.$executeRaw`select 1 from file_object where id = ${fileId}::uuid for update`;
+    const file = await tx.fileObject.findFirst({ where: { id: fileId, deletedAt: null } });
+    if (!file || file.scanState === "rejected") return refused({ code: "NOT_FOUND", message: "No file has this id.", field: ["fileId"] });
+    if (file.scanState === "pending") {
+      let content: Uint8Array;
+      try {
+        content = await fileStore().read(file.storageKey);
+      } catch (error) {
+        if (error instanceof FileNotFoundError) return refused({ code: "GUARD_FAILED", reason: "file_not_ready", message: "The file is not uploaded.", field: ["fileId"] });
+        throw error;
+      }
+      if (BigInt(content.length) !== file.sizeBytes || content.length > FILE_MAX_BYTES || !isFileType(file.mimeType) || !contentMatches(file.mimeType, content)) {
+        return refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
+      }
+      // The malware scan comes with v1.0; until then a file whose content matches its type is clean.
+      const checksum = createHash("sha256").update(content).digest("hex");
+      await tx.fileObject.update({ where: { id: fileId }, data: { scanState: "clean", checksum, updatedAt: now, version: { increment: 1 } } });
+    }
+    const type = subject.type.toLowerCase();
+    if ((await tx.attachment.count({ where: { subjectType: type, subjectId: subject.id, fileId } })) > 0) {
+      return refused(invalid(["fileId"], "The file is already attached to this record.", "taken"));
+    }
+    // An attached file is kept.
+    await tx.fileObject.update({ where: { id: fileId }, data: { retentionUntil: null } });
+    const attachmentId = newId();
+    await tx.attachment.create({
+      data: {
+        id: attachmentId,
+        tenantId,
+        fileId,
+        subjectType: type,
+        subjectId: subject.id,
+        visibility: "internal",
+        addedByType: scope.actor.type,
+        addedById: actorId(scope.actor.id),
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    return ok({ id: attachmentId });
+  },
+});
+
+/** Takes a file off a record. A file that is then attached nowhere is deleted by the next cleaning. */
+export const removeAttachment = defineCommand({
+  name: "attachment.remove",
+  permission: "file.manage",
+  input: z.object({ id }),
+  async run(scope, { id: attachmentId }) {
+    const { tx, now } = scope;
+    const attachment = await tx.attachment.findUnique({ where: { id: attachmentId } });
+    const type = attachment?.subjectType.toUpperCase() ?? "";
+    const label = attachment && isAttachmentSubject(type) ? await subjectLabel(tx, scope, type, attachment.subjectId) : null;
+    if (!attachment || label === null) return refused({ code: "NOT_FOUND", message: "No attachment has this id.", field: ["id"] });
+    await tx.attachment.delete({ where: { id: attachmentId } });
+    const elsewhere = await tx.attachment.count({ where: { fileId: attachment.fileId } });
+    const document = await tx.invoice.count({ where: { pdfFileId: attachment.fileId } });
+    if (elsewhere === 0 && document === 0) await tx.fileObject.update({ where: { id: attachment.fileId }, data: { retentionUntil: now, updatedAt: now } });
+    return ok({ id: attachmentId });
+  },
+});

@@ -85,6 +85,8 @@ model Tenant {
   invoiceLines        InvoiceLine[]
   payments            Payment[]
   paymentAllocations  PaymentAllocation[]
+  fileObjects         FileObject[]
+  attachments         Attachment[]
 
   @@map("tenant")
 }
@@ -912,7 +914,7 @@ model TimeOff {
   @@map("time_off")
 }
 
-// Finance: MVP-B8. docs/data-model/07-finance.md. invoice.pdf_file_id comes with file_object.
+// Finance: MVP-B8. docs/data-model/07-finance.md.
 
 model Invoice {
   id           String              @id @db.Uuid
@@ -929,6 +931,7 @@ model Invoice {
   total        BigInt
   balance      BigInt
   currency     String              @db.Char(3)
+  pdfFileId    String?             @map("pdf_file_id") @db.Uuid
   sentTo       String?             @map("sent_to")
   sentAt       DateTime?           @map("sent_at") @db.Timestamptz
   sendFailedAt DateTime?           @map("send_failed_at") @db.Timestamptz
@@ -939,6 +942,7 @@ model Invoice {
   tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   customer     Customer            @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   order        SalesOrder?         @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  pdfFile      FileObject?         @relation(fields: [tenantId, pdfFileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   lines        InvoiceLine[]       @relation("InvoiceLines")
   depositLines InvoiceLine[]       @relation("DepositLines")
   allocations  PaymentAllocation[]
@@ -1030,4 +1034,51 @@ model PaymentAllocation {
   @@index([tenantId, invoiceId])
   @@index([tenantId, paymentId])
   @@map("payment_allocation")
+}
+
+// Files: MVP-B8. docs/data-model/15-shared-infrastructure.md.
+
+model FileObject {
+  id             String       @id @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  storageKey     String       @map("storage_key")
+  name           String
+  mimeType       String       @map("mime_type")
+  sizeBytes      BigInt       @map("size_bytes")
+  checksum       String?
+  scanState      String       @default("pending") @map("scan_state")
+  uploadedByType String       @map("uploaded_by_type")
+  uploadedById   String?      @map("uploaded_by_id") @db.Uuid
+  retentionUntil DateTime?    @map("retention_until") @db.Timestamptz
+  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int          @default(1)
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  attachments    Attachment[]
+  invoicePdfs    Invoice[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, storageKey])
+  @@map("file_object")
+}
+
+model Attachment {
+  id          String     @id @db.Uuid
+  tenantId    String     @map("tenant_id") @db.Uuid
+  fileId      String     @map("file_id") @db.Uuid
+  subjectType String     @map("subject_type")
+  subjectId   String     @map("subject_id") @db.Uuid
+  visibility  String     @default("internal")
+  addedByType String     @map("added_by_type")
+  addedById   String?    @map("added_by_id") @db.Uuid
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime   @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int        @default(1)
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  file        FileObject @relation(fields: [tenantId, fileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, subjectType, subjectId, fileId])
+  @@map("attachment")
 }

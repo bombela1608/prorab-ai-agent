@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "@/platform/db";
+import { fileStore, FileNotFoundError } from "@/platform/files";
+import type { FakeFileStore } from "@/platform/files/fake";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { deleteUnkeptFiles } from "./cleaning";
+
+// MVP-B8, files and attachments, through the staff GraphQL endpoint as the pages use it. The file store is the fake one
+// in memory, which answers upload and download links as S3 does.
+process.env.FILES_ADAPTER = "fake";
+
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+const HOUR_MS = 3_600_000;
+const PDF = new TextEncoder().encode("%PDF-1.7\n1 0 obj << >> endobj\n%%EOF\n");
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+
+const UPLOAD = "mutation($name: String!, $mimeType: String!, $size: BigInt!) { uploadCreate(name: $name, mimeType: $mimeType, size: $size) { uploadTicket { fileId uploadUrl headers expiresAt } errors { code reason field } } }";
+const ADD = `mutation($subject: SubjectInput!, $fileId: ID!, $visibility: Visibility!) { attachmentAdd(subject: $subject, fileId: $fileId, visibility: $visibility) {
+  attachment { id subject { type id label } visibility addedBy { type name } file { id name mimeType size scanState downloadUrl } } errors { code reason field } } }`;
+const LIST = "query($subject: SubjectInput!) { attachments(subject: $subject) { nodes { id file { id name scanState } } totalCount } }";
+const REMOVE = "mutation($id: ID!) { attachmentRemove(id: $id) { deletedId errors { code reason } } }";
+
+let founder: TestLogin;
+let specialist: TestLogin;
+let company: { id: string; slug: string };
+let customerId: string;
+const store = () => fileStore() as FakeFileStore;
+const run = (query: string, variables: Record<string, unknown> = {}, login = founder) => staff(company.slug, login.cookie, query, variables);
+const strip = (errors: { code: string; reason?: string | null }[]) => errors.map(({ code, reason }) => ({ code, reason: reason ?? null }));
+const subject = () => ({ type: "CUSTOMER", id: customerId });
+
+afterAll(async () => {
+  await owner.$disconnect();
+});
+
+beforeAll(async () => {
+  founder = await createLogin(owner, "Freya Files");
+  specialist = await createLogin(owner, "Sam Special");
+  company = await createStaffCompany(owner, founder);
+  await addMember(owner, company.id, specialist, "specialist");
+  customerId = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Petra Photo" } })).data!
+    .customerSave.customer.id;
+});
+
+/** Asks for an upload of a declared type and size, and sends the content with the link, as the browser does. */
+async function upload(name: string, mimeType: string, content: Uint8Array | null, size = content?.length ?? 0) {
+  const answer = await run(UPLOAD, { name, mimeType, size: String(size) });
+  expect(answer.data!.uploadCreate.errors).toEqual([]);
+  const ticket = answer.data!.uploadCreate.uploadTicket;
+  if (content) expect((await store().fetch(ticket.uploadUrl, { method: "PUT", body: content, headers: ticket.headers })).status).toBe(200);
+  return ticket.fileId as string;
+}
+
+const attach = (fileId: string, login = founder, visibility = "INTERNAL") => run(ADD, { subject: subject(), fileId, visibility }, login);
+
+describe("attachments", () => {
+  it("keep an uploaded PDF on a record, checked, with a download link", async () => {
+    const fileId = await upload("Contract.pdf", "application/pdf", PDF);
+    const answer = await attach(fileId);
+    expect(answer.data!.attachmentAdd.errors).toEqual([]);
+    const attachment = answer.data!.attachmentAdd.attachment;
+    expect(attachment).toMatchObject({
+      subject: { type: "CUSTOMER", id: customerId, label: "Petra Photo" },
+      visibility: "INTERNAL",
+      addedBy: { type: "MEMBER", name: "Freya Files" },
+      file: { id: fileId, name: "Contract.pdf", mimeType: "application/pdf", size: String(PDF.length), scanState: "CLEAN" },
+    });
+    const download = await store().fetch(attachment.file.downloadUrl);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(PDF);
+    const list = await run(LIST, { subject: subject() });
+    expect(list.data!.attachments.nodes.map((node: { id: string }) => node.id)).toContain(attachment.id);
+  });
+
+  // MVP-B8, done when 4.
+  it("refuse a file that claims to be a PDF but is not", async () => {
+    const fileId = await upload("Not really.pdf", "application/pdf", PNG);
+    const answer = await attach(fileId);
+    expect(strip(answer.data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
+    const row = await owner.fileObject.findUniqueOrThrow({ where: { id: fileId } });
+    expect(row.scanState).toBe("pending");
+    expect(await owner.attachment.count({ where: { fileId } })).toBe(0);
+  });
+
+  it("refuse a file whose size is not the declared one, and one that is not uploaded", async () => {
+    const bigger = await upload("Photo.png", "image/png", PNG, PNG.length + 1);
+    expect(strip((await attach(bigger)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
+    const missing = await upload("Later.pdf", "application/pdf", null, PDF.length);
+    expect(strip((await attach(missing)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_not_ready" }]);
+  });
+
+  it("are INTERNAL only, and reach only records in the person's range", async () => {
+    const fileId = await upload("Plan.pdf", "application/pdf", PDF);
+    expect(strip((await attach(fileId, founder, "CUSTOMER")).data!.attachmentAdd.errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+    // The customer belongs to the founder, so it is not one of the specialist's own records.
+    expect(strip((await attach(fileId, specialist)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    expect((await run(LIST, { subject: subject() }, specialist)).data!.attachments.totalCount).toBe(0);
+  });
+
+  it("can be taken off, and a file attached nowhere is deleted by the next cleaning", async () => {
+    const fileId = await upload("Old.pdf", "application/pdf", PDF);
+    const attachmentId = (await attach(fileId)).data!.attachmentAdd.attachment.id;
+    expect((await run(REMOVE, { id: attachmentId })).data!.attachmentRemove).toEqual({ deletedId: attachmentId, errors: [] });
+    const key = (await owner.fileObject.findUniqueOrThrow({ where: { id: fileId } })).storageKey;
+    await deleteUnkeptFiles(new Date(Date.now() + 1_000));
+    await expect(store().read(key)).rejects.toBeInstanceOf(FileNotFoundError);
+    expect((await owner.fileObject.findUniqueOrThrow({ where: { id: fileId } })).deletedAt).not.toBeNull();
+  });
+});
+
+describe("uploads", () => {
+  it("allow PDF, JPEG, PNG and HEIC up to 25 MB", async () => {
+    const refusedType = await run(UPLOAD, { name: "notes.txt", mimeType: "text/plain", size: "10" });
+    expect(strip(refusedType.data!.uploadCreate.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
+    const tooBig = await run(UPLOAD, { name: "huge.pdf", mimeType: "application/pdf", size: String(25 * 1024 * 1024 + 1) });
+    expect(strip(tooBig.data!.uploadCreate.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
+    for (const mimeType of ["application/pdf", "image/jpeg", "image/png", "image/heic"]) {
+      expect((await run(UPLOAD, { name: "file", mimeType, size: String(25 * 1024 * 1024) })).data!.uploadCreate.errors).toEqual([]);
+    }
+  });
+
+  it("that are not attached within 24 hours are deleted; attached ones stay", async () => {
+    const lonely = await upload("Forgotten.png", "image/png", PNG);
+    const kept = await upload("Kept.pdf", "application/pdf", PDF);
+    expect((await attach(kept)).data!.attachmentAdd.errors).toEqual([]);
+    await deleteUnkeptFiles(new Date(Date.now() + 23 * HOUR_MS));
+    expect((await owner.fileObject.findUniqueOrThrow({ where: { id: lonely } })).deletedAt).toBeNull();
+    await deleteUnkeptFiles(new Date(Date.now() + 25 * HOUR_MS));
+    expect((await owner.fileObject.findUniqueOrThrow({ where: { id: lonely } })).deletedAt).not.toBeNull();
+    expect((await owner.fileObject.findUniqueOrThrow({ where: { id: kept } })).deletedAt).toBeNull();
+    // A deleted upload can no longer be attached.
+    expect(strip((await attach(lonely)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+  });
+
+  it("of one company cannot be attached in another", async () => {
+    const fileId = await upload("Private.pdf", "application/pdf", PDF);
+    const otherFounder = await createLogin(owner, "Olga Other");
+    const other = await createStaffCompany(owner, otherFounder);
+    const otherCustomer = (
+      await staff(other.slug, otherFounder.cookie, "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Oscar" } })
+    ).data!.customerSave.customer.id;
+    const answer = await staff(other.slug, otherFounder.cookie, ADD, { subject: { type: "CUSTOMER", id: otherCustomer }, fileId, visibility: "INTERNAL" });
+    expect(strip(answer.data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+  });
+});
