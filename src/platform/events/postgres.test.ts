@@ -36,7 +36,17 @@ const eventOf = (type: string, tenantId = company.id): DomainEvent => ({
 });
 
 eventBusContract("postgres", () => {
-  const bus = createPostgresEventBus();
+  const inner = createPostgresEventBus();
+  // Other test files leave events in the same database, and one round takes DELIVERY_BATCH of them. Here a delivery
+  // goes on until nothing is left, so the event of the contract is surely among them.
+  const bus: typeof inner = {
+    ...inner,
+    async deliver(now) {
+      let total = 0;
+      for (let delivered = await inner.deliver(now); delivered > 0; delivered = await inner.deliver(now)) total += delivered;
+      return total;
+    },
+  };
   return {
     bus,
     // The contract makes events with invented companies; here they belong to a real one, as row-level security requires.
@@ -54,6 +64,11 @@ eventBusContract("postgres", () => {
       ),
   };
 });
+
+/** Delivers until a round delivers nothing, so that the events of other test files are out of the way. */
+async function drain(bus: { deliver(now: Date): Promise<number> }, now: Date) {
+  while ((await bus.deliver(now)) > 0);
+}
 
 describe("postgres event bus", () => {
   async function outbox(id: string) {
@@ -80,20 +95,20 @@ describe("postgres event bus", () => {
     });
     await withTenant(company.id, (tx) => bus.publish(tx, event));
     let now = new Date();
-    await bus.deliver(now);
+    await drain(bus, now);
     for (const delay of RETRY_DELAYS_MS) {
       const row = await outbox(event.id);
       expect(row.nextAttemptAt?.getTime()).toBe(now.getTime() + delay);
       // Not before its time.
-      await bus.deliver(new Date(now.getTime() + delay - 1));
+      await drain(bus, new Date(now.getTime() + delay - 1));
       now = new Date(now.getTime() + delay);
-      await bus.deliver(now);
+      await drain(bus, now);
     }
     const row = await outbox(event.id);
     expect(calls).toBe(RETRY_DELAYS_MS.length + 1);
     expect(row.failedAt).not.toBeNull();
     expect(row.lastError).toBe("always fails");
-    await bus.deliver(new Date(now.getTime() + 365 * 86_400_000));
+    await drain(bus, new Date(now.getTime() + 365 * 86_400_000));
     expect(calls).toBe(RETRY_DELAYS_MS.length + 1);
 
     // npm run events:retry starts it again.
