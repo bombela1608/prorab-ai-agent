@@ -1,0 +1,323 @@
+import type { Prisma } from "@/generated/prisma/client";
+import { membershipsByIds, memberNames } from "@/modules/team/queries";
+import type { RequestContext } from "@/platform/context";
+import type { Transaction } from "@/platform/db";
+import { AppError } from "@/platform/errors";
+import { isUuid } from "@/platform/ids";
+import { inRange, scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { withTenant } from "@/platform/tenancy";
+import { LEAD } from "@/platform/transitions";
+import { t } from "@/ui/messages";
+import { searchDigits } from "./rules";
+
+// Reads of customers, leads, sources, pipelines, notes and the timeline for docs/api/graphql/staff/01-mvp.graphql, in
+// the shape of the schema. "Own" for a specialist: customers and leads that they own (MVP-B4); MVP-B6 orders add the
+// customers of their orders.
+
+/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
+const MAX_PAGE = 100;
+const DEFAULT_PAGE = 50;
+const NO_ONE = "00000000-0000-0000-0000-000000000000";
+
+/** Events of a lead that people send through an operation. order_created comes with an order, timers with none. */
+const LEAD_OPERATION_EVENTS = new Set(["contact_made", "qualified", "lead_lost", "disqualified", "reopened"]);
+
+export const CUSTOMER_INCLUDE = {
+  contacts: { orderBy: [{ kind: "asc" }, { isPrimary: "desc" }, { createdAt: "asc" }] },
+  addresses: { where: { archivedAt: null }, orderBy: { createdAt: "asc" } },
+} satisfies Prisma.CustomerInclude;
+type CustomerRow = Prisma.CustomerGetPayload<{ include: typeof CUSTOMER_INCLUDE }>;
+
+export const LEAD_INCLUDE = { stage: true, source: true, customer: { include: CUSTOMER_INCLUDE } } satisfies Prisma.LeadInclude;
+type LeadRow = Prisma.LeadGetPayload<{ include: typeof LEAD_INCLUDE }>;
+
+function pageSize(first: unknown): number {
+  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
+}
+
+function cursor(after: unknown): string | null {
+  if (after == null) return null;
+  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
+  return after;
+}
+
+const money = (amount: bigint, currency: string) => ({ amount, currency });
+
+/** Customers in the range of a filter: "own" are those the person owns. */
+export function customersInRange(filter: ScopeFilter): Prisma.CustomerWhereInput {
+  return filter.scope === "OWN" ? { ownerMembershipId: filter.membershipId ?? NO_ONE } : {};
+}
+
+/** Leads in the range of a filter: "own" are those the person owns. */
+export function leadsInRange(filter: ScopeFilter): Prisma.LeadWhereInput {
+  return filter.scope === "OWN" ? { ownerMembershipId: filter.membershipId ?? NO_ONE } : {};
+}
+
+/** Customers and their contacts in the shape of the schema, with their owners. */
+async function customersOf(tx: Transaction, context: RequestContext, rows: CustomerRow[]) {
+  const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
+  const owners = await membershipsByIds(tx, context, rows.map((row) => row.ownerMembershipId));
+  return rows.map((row) => customerShape(row, currency, owners));
+}
+
+function customerShape(row: CustomerRow, currency: string, owners: Map<string, unknown>) {
+  return {
+    ...row,
+    kind: row.kind.toUpperCase(),
+    contacts: row.contacts.map((contact) => ({ ...contact, kind: contact.kind.toUpperCase() })),
+    addresses: row.addresses,
+    owner: row.ownerMembershipId ? (owners.get(row.ownerMembershipId) ?? null) : null,
+    // Invoices and payments come with MVP-B8.
+    balance: money(BigInt(0), currency),
+    lifetimeValue: money(BigInt(0), currency),
+  };
+}
+
+/** The search of customers: parts of the name, the phone or the email. */
+function customerSearch(search: string): Prisma.CustomerWhereInput {
+  const digits = searchDigits(search);
+  return {
+    OR: [
+      { displayName: { contains: search, mode: "insensitive" } },
+      { contacts: { some: { valueNormalized: { contains: search.toLowerCase() } } } },
+      ...(digits ? [{ contacts: { some: { kind: "phone", valueNormalized: { contains: digits } } } }] : []),
+    ],
+  };
+}
+
+/** `customers`: by name, without archived ones, in the range of customer.read. */
+export async function readCustomers(context: RequestContext, args: Record<string, unknown>) {
+  const filter = scopeFilter(context, "customer.read");
+  const first = pageSize(args.first);
+  const after = cursor(args.after);
+  const input = (args.filter ?? {}) as { search?: string | null; ownerId?: string | null; kind?: string | null };
+  const search = input.search?.trim() ?? "";
+  const where: Prisma.CustomerWhereInput = {
+    AND: [
+      customersInRange(filter),
+      { archivedAt: null, mergedIntoId: null },
+      input.ownerId ? { ownerMembershipId: input.ownerId } : {},
+      input.kind ? { kind: input.kind.toLowerCase() } : {},
+      search ? customerSearch(search) : {},
+    ],
+  };
+  return withTenant(context.tenantId, async (tx) => {
+    const rows = await tx.customer.findMany({ where, include: CUSTOMER_INCLUDE, orderBy: [{ displayName: "asc" }, { id: "asc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+    const nodes = await customersOf(tx, context, rows.slice(0, first));
+    return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.customer.count({ where }) };
+  });
+}
+
+/** One customer in the range, archived ones too, so their page stays. Null otherwise. */
+export async function readCustomer(context: RequestContext, id: string) {
+  const filter = scopeFilter(context, "customer.read");
+  if (!isUuid(id)) return null;
+  return withTenant(context.tenantId, async (tx) => {
+    const row = await tx.customer.findFirst({ where: { AND: [{ id }, customersInRange(filter)] }, include: CUSTOMER_INCLUDE });
+    return row ? (await customersOf(tx, context, [row]))[0] : null;
+  });
+}
+
+/** The number of leads on the board of each stage: disqualified leads keep their stage but are not on the board. */
+async function stageCounts(tx: Transaction, filter: ScopeFilter): Promise<Map<string, number>> {
+  const groups = await tx.lead.groupBy({ by: ["stageId"], where: { AND: [leadsInRange(filter), { status: { not: "disqualified" } }] }, _count: { _all: true } });
+  return new Map(groups.map((group) => [group.stageId, group._count._all]));
+}
+
+function stageShape(stage: LeadRow["stage"], counts: Map<string, number>) {
+  return { ...stage, leadStatus: stage.leadStatus.toUpperCase(), leadCount: counts.get(stage.id) ?? 0 };
+}
+
+/** Leads in the shape of the schema. MVP-B6 orders fill `order`. */
+export async function leadsOf(tx: Transaction, context: RequestContext, rows: LeadRow[], options: { orders?: Map<string, unknown> } = {}) {
+  if (rows.length === 0) return [];
+  const filter = scopeFilter(context, "lead.read");
+  const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
+  const counts = await stageCounts(tx, filter);
+  const owners = await membershipsByIds(tx, context, [...rows.map((row) => row.ownerMembershipId), ...rows.map((row) => row.customer?.ownerMembershipId ?? null)]);
+  const canManage = context.can("lead.manage");
+  return rows.map((row) => {
+    const events = canManage ? [...new Set(LEAD.rows.filter((entry) => entry.from === row.status && LEAD_OPERATION_EVENTS.has(entry.event)).map((entry) => entry.event))] : [];
+    return {
+      ...row,
+      status: row.status.toUpperCase(),
+      allowedEvents: events,
+      stage: stageShape(row.stage, counts),
+      source: row.source,
+      customer: row.customer ? customerShape(row.customer, currency, owners) : null,
+      owner: row.ownerMembershipId ? (owners.get(row.ownerMembershipId) ?? null) : null,
+      estimatedValue: row.estimatedValue === null ? null : money(row.estimatedValue, row.currency),
+      order: options.orders?.get(row.id) ?? null,
+    };
+  });
+}
+
+/** The search of leads: parts of the name, the phone, the email or the need. */
+function leadSearch(search: string): Prisma.LeadWhereInput {
+  const digits = searchDigits(search);
+  return {
+    OR: [
+      { contactName: { contains: search, mode: "insensitive" } },
+      { contactEmail: { contains: search.toLowerCase() } },
+      { need: { contains: search, mode: "insensitive" } },
+      { contactPhone: { contains: digits || search } },
+    ],
+  };
+}
+
+/** `leads`: newest first, or oldest first with `sort`, in the range of lead.read. */
+export async function readLeads(context: RequestContext, args: Record<string, unknown>) {
+  const filter = scopeFilter(context, "lead.read");
+  const first = pageSize(args.first);
+  const after = cursor(args.after);
+  const input = (args.filter ?? {}) as { pipelineId?: string | null; status?: string[] | null; stageId?: string | null; ownerId?: string | null; sourceId?: string | null; search?: string | null };
+  const search = input.search?.trim() ?? "";
+  const where: Prisma.LeadWhereInput = {
+    AND: [
+      leadsInRange(filter),
+      input.pipelineId ? { stage: { pipelineId: input.pipelineId } } : {},
+      input.status?.length ? { status: { in: input.status.map((status) => status.toLowerCase()) } } : {},
+      input.stageId ? { stageId: input.stageId } : {},
+      input.ownerId ? { ownerMembershipId: input.ownerId } : {},
+      input.sourceId ? { sourceId: input.sourceId } : {},
+      search ? leadSearch(search) : {},
+    ],
+  };
+  const direction = args.sort === "OLDEST_FIRST" ? "asc" : "desc";
+  return withTenant(context.tenantId, async (tx) => {
+    const rows = await tx.lead.findMany({ where, include: LEAD_INCLUDE, orderBy: [{ createdAt: direction }, { id: direction }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+    const nodes = await leadsOf(tx, context, rows.slice(0, first));
+    return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.lead.count({ where }) };
+  });
+}
+
+/** One lead in the range, or null. */
+export async function readLead(context: RequestContext, id: string) {
+  const filter = scopeFilter(context, "lead.read");
+  if (!isUuid(id)) return null;
+  return withTenant(context.tenantId, async (tx) => {
+    const row = await tx.lead.findFirst({ where: { AND: [{ id }, leadsInRange(filter)] }, include: LEAD_INCLUDE });
+    return row ? (await leadsOf(tx, context, [row]))[0] : null;
+  });
+}
+
+/** `leadSources`: by name. */
+export async function readLeadSources(context: RequestContext) {
+  scopeFilter(context, "lead.read");
+  return withTenant(context.tenantId, (tx) => tx.leadSource.findMany({ orderBy: [{ createdAt: "asc" }, { name: "asc" }] }));
+}
+
+/** `pipelines`: the default first, each with its stages in their order and the leads on the board of each. */
+export async function readPipelines(context: RequestContext) {
+  const filter = scopeFilter(context, "lead.read");
+  return withTenant(context.tenantId, async (tx) => {
+    const counts = await stageCounts(tx, filter);
+    const rows = await tx.pipeline.findMany({ include: { stages: { orderBy: { position: "asc" } } }, orderBy: [{ isDefault: "desc" }, { name: "asc" }] });
+    return rows.map((row) => ({ ...row, stages: row.stages.map((stage) => stageShape(stage, counts)) }));
+  });
+}
+
+/** Subjects that have notes in the MVP, with the read permission that decides who sees them. */
+const NOTE_SUBJECTS = { LEAD: "lead.read", CUSTOMER: "customer.read" } as const;
+export type NoteSubjectType = keyof typeof NOTE_SUBJECTS;
+export const isNoteSubject = (type: string): type is NoteSubjectType => type in NOTE_SUBJECTS;
+
+/** The label of a subject that the person may see, or null if it is unknown or outside their range. */
+export async function subjectLabel(tx: Transaction, context: RequestContext, type: NoteSubjectType, id: string, permission: string): Promise<string | null> {
+  const filter = scopeFilter(context, permission);
+  if (type === "LEAD") {
+    const lead = await tx.lead.findFirst({ where: { AND: [{ id }, leadsInRange(filter)] }, select: { contactName: true, contactPhone: true, contactEmail: true } });
+    return lead && (lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? "");
+  }
+  const customer = await tx.customer.findFirst({ where: { AND: [{ id }, customersInRange(filter)] }, select: { displayName: true } });
+  return customer?.displayName ?? null;
+}
+
+/** Notes in the shape of the schema, with the names of their authors. */
+export async function notesOf(tx: Transaction, rows: { id: string; subjectType: string; subjectId: string; authorMembershipId: string; body: string; createdAt: Date; updatedAt: Date; version: number }[], labels: Map<string, string>) {
+  const names = await memberNames(tx, rows.map((row) => row.authorMembershipId));
+  return rows.map((row) => ({
+    ...row,
+    subject: { type: row.subjectType.toUpperCase(), id: row.subjectId, label: labels.get(row.subjectId) ?? "" },
+    author: { type: "MEMBER", id: row.authorMembershipId, name: names.get(row.authorMembershipId) ?? "" },
+  }));
+}
+
+/** `notes` of a lead or customer, newest first. A subject outside the range has none. */
+export async function readNotes(context: RequestContext, args: { subject: { type: string; id: string }; first?: number | null; after?: string | null }) {
+  scopeFilter(context, "note.read");
+  const { type, id } = args.subject;
+  const first = pageSize(args.first);
+  const after = cursor(args.after);
+  const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 };
+  if (!isNoteSubject(type) || !isUuid(id)) return empty;
+  return withTenant(context.tenantId, async (tx) => {
+    const label = await subjectLabel(tx, context, type, id, NOTE_SUBJECTS[type]);
+    if (label === null) return empty;
+    const where = { subjectType: type.toLowerCase(), subjectId: id };
+    const rows = await tx.note.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+    const nodes = await notesOf(tx, rows.slice(0, first), new Map([[id, label]]));
+    return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.note.count({ where }) };
+  });
+}
+
+interface TimelineEntry {
+  id: string;
+  kind: string;
+  title: string;
+  subject: { type: string; id: string; label: string };
+  actor: { type: string; id: string | null; name: string };
+  occurredAt: Date;
+}
+
+/**
+ * `customerTimeline`, newest first: created leads and changes of their status, and notes on the customer and its leads.
+ * Each person sees only entries in their range. Orders follow with them in MVP-B6; visits, invoices and payments with
+ * MVP-B7 and B8. Cost: one transaction with four reads; the entries of one customer are few, so they are joined in memory.
+ */
+export async function readTimeline(context: RequestContext, args: { customerId: string; first?: number | null; after?: string | null }) {
+  scopeFilter(context, "customer.read");
+  const leadFilter = context.can("lead.read") ? scopeFilter(context, "lead.read") : null;
+  const first = pageSize(args.first);
+  const after = args.after ?? null;
+  return withTenant(context.tenantId, async (tx) => {
+    const customer = await subjectLabel(tx, context, "CUSTOMER", args.customerId, "customer.read");
+    if (customer === null) throw new AppError("NOT_FOUND", "No customer has this id.");
+    const leads = leadFilter
+      ? await tx.lead.findMany({ where: { AND: [{ customerId: args.customerId }, leadsInRange(leadFilter)] }, select: { id: true, contactName: true, contactPhone: true, contactEmail: true } })
+      : [];
+    const labels = new Map<string, string>([[args.customerId, customer], ...leads.map((lead) => [lead.id, lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? ""] as [string, string])]);
+    const transitions = await tx.stateTransition.findMany({ where: { entityType: "lead", entityId: { in: leads.map((lead) => lead.id) } } });
+    const notes = context.can("note.read")
+      ? await tx.note.findMany({ where: { OR: [{ subjectType: "customer", subjectId: args.customerId }, { subjectType: "lead", subjectId: { in: leads.map((lead) => lead.id) } }] } })
+      : [];
+    const names = await memberNames(tx, [...transitions.map((row) => row.actorId), ...notes.map((note) => note.authorMembershipId)]);
+    const actor = (type: string, id: string | null) => ({ type: type.toUpperCase(), id, name: (id && names.get(id)) ?? t(`timeline.actor.${type}` as never) });
+    const entries: TimelineEntry[] = [
+      ...transitions.map((row) => ({
+        id: row.id,
+        kind: row.event === "created" ? "lead.created" : "lead.status",
+        title: row.event === "created" ? t("timeline.leadCreated") : t("timeline.leadStatus", { status: t(`status.lead.${row.toState.toUpperCase()}` as never) }),
+        subject: { type: "LEAD", id: row.entityId, label: labels.get(row.entityId) ?? "" },
+        actor: actor(row.actorType, row.actorId),
+        occurredAt: row.occurredAt,
+      })),
+      ...notes.map((note) => ({
+        id: note.id,
+        kind: "note",
+        title: note.body,
+        subject: { type: note.subjectType.toUpperCase(), id: note.subjectId, label: labels.get(note.subjectId) ?? "" },
+        actor: actor("member", note.authorMembershipId),
+        occurredAt: note.createdAt,
+      })),
+    ].sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || (a.id < b.id ? 1 : -1));
+    const start = after ? entries.findIndex((entry) => entry.id === after) + 1 : 0;
+    const nodes = entries.slice(start, start + first);
+    return { nodes, pageInfo: { hasNextPage: start + first < entries.length, endCursor: nodes.at(-1)?.id ?? null }, totalCount: entries.length };
+  });
+}
+
+/** True if a record is in the range of a permission, for the lead and customer an operation names. */
+export function leadInRange(filter: ScopeFilter, lead: { ownerMembershipId: string | null }): boolean {
+  return inRange(filter, { memberships: [lead.ownerMembershipId] });
+}

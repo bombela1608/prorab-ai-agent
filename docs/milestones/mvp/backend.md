@@ -280,7 +280,7 @@ The story that creates the table also starts its timer.
 
 As a developer, I have the records that daily work needs.
 
-**Status:** In progress: catalog, prices, tax, `pricing` and `onboarding` done 2026-12-17 · **Needs:** B4, B5
+**Status:** In progress: catalog, prices, tax, `pricing` and `onboarding` done 2026-12-17; customers, leads, notes and the timeline done 2026-12-17; orders open · **Needs:** B4, B5
 
 **Read first:** [lead](../../state-machines.md#lead) and [order](../../state-machines.md#order) workflow
 

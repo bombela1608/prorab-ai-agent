@@ -53,12 +53,12 @@ describe("GraphQL endpoints over HTTP", () => {
   });
 
   it("answer an operation that is not built with NOT_IMPLEMENTED", async () => {
-    const { body, requestId } = await answer(await signedInStaff(post(STAFF_URL, "{ customers { totalCount } }")));
+    const { body, requestId } = await answer(await signedInStaff(post(STAFF_URL, "{ notifications { totalCount } }")));
     expect(body.errors).toEqual([expect.objectContaining({ extensions: { code: "NOT_IMPLEMENTED", requestId } })]);
   });
 
   it("refuse a mutation without Idempotency-Key with VALIDATION", async () => {
-    const mutation = 'mutation { customerArchive(id: "1") { errors { code } } }';
+    const mutation = 'mutation { notificationRead(id: "1") { errors { code } } }';
     const without = await answer(await signedInStaff(post(STAFF_URL, mutation)));
     expect(without.body.errors?.[0].extensions.code).toBe("VALIDATION");
     const withKey = await answer(await signedInStaff(post(STAFF_URL, mutation, { "Idempotency-Key": newId() })));
@@ -72,7 +72,7 @@ describe("GraphQL endpoints over HTTP", () => {
 });
 
 describe("stored operations", () => {
-  const text = "query Count { customers { totalCount } }";
+  const text = "query Count { notifications { totalCount } }";
   const hash = "a".repeat(64);
   const production = createGraphQLServer({
     schema: staffSchema,
@@ -91,7 +91,7 @@ describe("stored operations", () => {
 
   it("run a stored operation named by its hash", async () => {
     const { body } = await answer(await productionStaff(byHash(hash)));
-    // The operation ran: customers is not built yet.
+    // The operation ran: notifications are not built yet.
     expect(body.errors?.[0].extensions.code).toBe("NOT_IMPLEMENTED");
   });
 

@@ -1,0 +1,232 @@
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "@/platform/db";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+
+// MVP-B6, part CRM, through the staff endpoint with a session: customers, leads, notes, history and the timeline.
+
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+
+afterAll(async () => {
+  await owner.$disconnect();
+});
+
+const CUSTOMER = "customer { id displayName kind version contacts { kind value isPrimary } addresses { id label address { city } } owner { id } balance { amount } }";
+const CUSTOMER_SAVE = `mutation($id: ID, $input: CustomerInput!, $version: Int) { customerSave(id: $id, input: $input, version: $version) { ${CUSTOMER} errors { code reason field } } }`;
+const CUSTOMER_ARCHIVE = `mutation($id: ID!) { customerArchive(id: $id) { ${CUSTOMER} errors { code reason } } }`;
+const CUSTOMERS = "query($filter: CustomerFilter) { customers(filter: $filter) { nodes { id displayName } totalCount } }";
+const LEAD = "id status version allowedEvents contactName contactPhone contactEmail need lostReason stage { id name leadStatus } source { name } customer { id displayName } owner { id } estimatedValue { amount currency }";
+const LEAD_SAVE = `mutation($id: ID, $input: LeadInput!, $version: Int) { leadSave(id: $id, input: $input, version: $version) { lead { ${LEAD} } errors { code reason field } } }`;
+const LEAD_MOVE = `mutation($id: ID!, $stageId: ID!, $version: Int) { leadMove(id: $id, stageId: $stageId, version: $version) { lead { ${LEAD} } errors { code reason } } }`;
+const LEAD_LOSE = `mutation($id: ID!, $reason: String!) { leadLose(id: $id, reason: $reason) { lead { ${LEAD} } errors { code reason field } } }`;
+const LEAD_REOPEN = `mutation($id: ID!) { leadReopen(id: $id) { lead { ${LEAD} } errors { code reason } } }`;
+const LEAD_QUALIFY = `mutation($id: ID!) { leadQualify(id: $id) { lead { ${LEAD} } errors { code reason } } }`;
+const LEAD_DISQUALIFY = `mutation($id: ID!, $reason: String!, $other: ID) { leadDisqualify(id: $id, reason: $reason, duplicateOfId: $other) { lead { ${LEAD} } errors { code reason field } } }`;
+const LEADS = `query($filter: LeadFilter, $sort: ListSort) { leads(filter: $filter, sort: $sort) { nodes { ${LEAD} } totalCount } }`;
+const ONE_LEAD = `query($id: ID!) { lead(id: $id) { ${LEAD} } }`;
+const BOARD = "{ pipelines { name stages { id name position leadStatus leadCount } } leadSources { id name kind active } }";
+const NOTE_ADD = "mutation($subject: SubjectInput!, $body: String!) { noteAdd(subject: $subject, body: $body) { note { id body author { name } subject { type label } } errors { code reason } } }";
+const NOTES = "query($subject: SubjectInput!) { notes(subject: $subject) { nodes { body author { name } } totalCount } }";
+const HISTORY = "query($subject: SubjectInput!) { history(subject: $subject) { nodes { event to actor { name } reason } } }";
+const TIMELINE = "query($id: ID!) { customerTimeline(customerId: $id) { nodes { kind title subject { type label } actor { name } } totalCount } }";
+
+let founder: TestLogin;
+let company: { id: string; slug: string };
+let stages: Record<string, string>;
+let phoneSource: string;
+const run = (query: string, variables: Record<string, unknown> = {}, login: TestLogin = founder) => staff(company.slug, login.cookie, query, variables);
+const unique = () => Math.floor(Math.random() * 9_000_000 + 1_000_000).toString();
+/** A US phone that no other test uses. */
+const phone = () => `(415) 5${unique().slice(0, 2)}-${unique().slice(0, 4)}`;
+
+async function newLead(fields: Record<string, unknown>, login: TestLogin = founder) {
+  const answer = await run(LEAD_SAVE, { input: { sourceId: phoneSource, ...fields } }, login);
+  expect(answer.data!.leadSave.errors).toEqual([]);
+  return answer.data!.leadSave.lead;
+}
+
+beforeAll(async () => {
+  founder = await createLogin(owner, "Lena Leads");
+  company = await createStaffCompany(owner, founder);
+  const board = (await run(BOARD)).data!;
+  stages = Object.fromEntries(board.pipelines[0].stages.map((stage: { id: string; leadStatus: string }) => [stage.leadStatus, stage.id]));
+  phoneSource = board.leadSources.find((source: { name: string }) => source.name === "Phone").id;
+});
+
+describe("a new company", () => {
+  it("has one pipeline with the stages New to Lost and the five sources", async () => {
+    const board = (await run(BOARD)).data!;
+    expect(board.pipelines.map((pipeline: { name: string }) => pipeline.name)).toEqual(["Main pipeline"]);
+    expect(board.pipelines[0].stages.map((stage: { name: string; leadStatus: string }) => `${stage.name}:${stage.leadStatus}`)).toEqual([
+      "New:NEW",
+      "Contacted:CONTACTED",
+      "Qualified:QUALIFIED",
+      "Won:WON",
+      "Lost:LOST",
+    ]);
+    expect(board.leadSources.map((source: { name: string; kind: string }) => `${source.name}:${source.kind}`)).toEqual(["Phone:phone", "Email:email", "Website:manual", "Referral:manual", "Other:manual"]);
+  });
+});
+
+describe("customers", () => {
+  it("keep phones as E.164 and emails in lower case, and a known phone gives the other customer", async () => {
+    const number = phone();
+    const saved = await run(CUSTOMER_SAVE, {
+      input: {
+        kind: "PERSON",
+        displayName: "Jane Stone",
+        contacts: [
+          { kind: "PHONE", value: number },
+          { kind: "EMAIL", value: " Jane.Stone@Example.COM " },
+        ],
+        addresses: [{ label: "Home", address: { line1: "12 Pine St", city: "Seattle", region: "WA", postalCode: "98101", country: "US" } }],
+      },
+    });
+    const customer = saved.data!.customerSave.customer;
+    expect(customer.contacts).toEqual([
+      { kind: "EMAIL", value: "Jane.Stone@Example.COM", isPrimary: true },
+      { kind: "PHONE", value: number, isPrimary: true },
+    ]);
+    const stored = await owner.customerContact.findMany({ where: { customerId: customer.id }, orderBy: { kind: "asc" } });
+    expect(stored.map((contact) => contact.valueNormalized)).toEqual(["jane.stone@example.com", `+1${number.replace(/\D/g, "")}`]);
+    expect(customer.balance).toEqual({ amount: "0" });
+
+    const again = await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "J. Stone", contacts: [{ kind: "PHONE", value: `+1${number.replace(/\D/g, "")}` }] } });
+    expect(again.data!.customerSave).toMatchObject({ customer: { id: customer.id, displayName: "Jane Stone" }, errors: [{ code: "CONFLICT", reason: "customer_known" }] });
+
+    const bad = await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Bad", contacts: [{ kind: "PHONE", value: "12" }] } });
+    expect(bad.data!.customerSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "contacts", "0", "value"] }]);
+  });
+
+  it("are found by parts of name, phone and email, and leave lists and search when archived", async () => {
+    const number = phone();
+    const saved = (await run(CUSTOMER_SAVE, { input: { kind: "COMPANY", displayName: "Oak Dental Office", contacts: [{ kind: "PHONE", value: number }, { kind: "EMAIL", value: "front@oakdental.example" }] } })).data!.customerSave.customer;
+    for (const search of ["dental", number.replace(/\D/g, "").slice(-6), "oakdental"]) {
+      const found = await run(CUSTOMERS, { filter: { search } });
+      expect(found.data!.customers.nodes.map((node: { id: string }) => node.id)).toContain(saved.id);
+    }
+    const archived = await run(CUSTOMER_ARCHIVE, { id: saved.id });
+    expect(archived.data!.customerArchive.errors).toEqual([]);
+    expect((await owner.customer.findUniqueOrThrow({ where: { id: saved.id } })).archivedAt).not.toBeNull();
+    const after = await run(CUSTOMERS, { filter: { search: "dental" } });
+    expect(after.data!.customers.nodes.map((node: { id: string }) => node.id)).not.toContain(saved.id);
+    const page = await run(`query($id: ID!) { customer(id: $id) { id } }`, { id: saved.id });
+    expect(page.data!.customer.id).toBe(saved.id);
+  });
+});
+
+describe("leads", () => {
+  it("need a name, a phone or an email, and start in the first stage", async () => {
+    const empty = await run(LEAD_SAVE, { input: { sourceId: phoneSource, need: "Roof" } });
+    expect(empty.data!.leadSave.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["input", "contactName"] }]);
+    const lead = await newLead({ contactPhone: "415 555 0170", estimatedValue: { amount: "40000", currency: "USD" } });
+    expect(lead).toMatchObject({ status: "NEW", contactPhone: "+14155550170", stage: { name: "New" }, source: { name: "Phone" }, estimatedValue: { amount: "40000", currency: "USD" } });
+    expect(lead.allowedEvents).toEqual(["contact_made", "qualified", "lead_lost", "disqualified"]);
+  });
+
+  it("move with the one event that leads to the stage, and refuse other moves", async () => {
+    const lead = await newLead({ contactName: "Maria Perez", need: "Leaking pipe" });
+    const moved = await run(LEAD_MOVE, { id: lead.id, stageId: stages.CONTACTED, version: lead.version });
+    expect(moved.data!.leadMove.lead).toMatchObject({ status: "CONTACTED", stage: { name: "Contacted" } });
+    const back = await run(LEAD_MOVE, { id: lead.id, stageId: stages.NEW });
+    expect(back.data!.leadMove).toMatchObject({ lead: { status: "CONTACTED" }, errors: [{ code: "INVALID_TRANSITION", reason: null }] });
+    const won = await run(LEAD_MOVE, { id: lead.id, stageId: stages.WON });
+    expect(won.data!.leadMove.errors[0].code).toBe("INVALID_TRANSITION");
+    const late = await run(LEAD_MOVE, { id: lead.id, stageId: stages.QUALIFIED, version: lead.version });
+    expect(late.data!.leadMove.errors).toEqual([{ code: "CONFLICT", reason: "version_old" }]);
+    const history = await run(HISTORY, { subject: { type: "LEAD", id: lead.id } });
+    expect(history.data!.history.nodes.map((entry: { event: string; actor: { name: string } }) => `${entry.event}:${entry.actor.name}`)).toEqual(["contact_made:Lena Leads", "created:Lena Leads"]);
+  });
+
+  it("qualify only with a need and a contact, and link the customer of the phone or create one", async () => {
+    const noNeed = await newLead({ contactName: "Sam Ortiz", contactPhone: phone() });
+    const refused = await run(LEAD_MOVE, { id: noNeed.id, stageId: stages.QUALIFIED });
+    expect(refused.data!.leadMove.errors).toEqual([{ code: "GUARD_FAILED", reason: "need_missing" }]);
+    const noContact = await newLead({ contactName: "Walk-in", need: "Gutters" });
+    expect((await run(LEAD_QUALIFY, { id: noContact.id })).data!.leadQualify.errors).toEqual([{ code: "GUARD_FAILED", reason: "contact_missing" }]);
+
+    const number = phone();
+    const known = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Rachel Cole", contacts: [{ kind: "PHONE", value: number }] } })).data!.customerSave.customer;
+    const lead = await newLead({ contactName: "R. Cole", contactPhone: number, need: "Bathroom remodel" });
+    const qualified = await run(LEAD_MOVE, { id: lead.id, stageId: stages.QUALIFIED });
+    expect(qualified.data!.leadMove.lead).toMatchObject({ status: "QUALIFIED", stage: { name: "Qualified" }, customer: { id: known.id, displayName: "Rachel Cole" } });
+
+    const unknown = await newLead({ contactName: "Tom Reed", contactEmail: "Tom@Reed.example", need: "New outlet" });
+    const made = await run(LEAD_QUALIFY, { id: unknown.id });
+    expect(made.data!.leadQualify.lead).toMatchObject({ status: "QUALIFIED", contactEmail: "tom@reed.example", customer: { displayName: "Tom Reed" } });
+  });
+
+  it("are lost with a reason, open again as contacted, and leave the board when they are not a request", async () => {
+    const lead = await newLead({ contactName: "Hill Cafe", need: "Grease trap" });
+    expect((await run(LEAD_LOSE, { id: lead.id, reason: "  " })).data!.leadLose.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["reason"] }]);
+    const lost = await run(LEAD_LOSE, { id: lead.id, reason: "Chose another company" });
+    expect(lost.data!.leadLose.lead).toMatchObject({ status: "LOST", lostReason: "Chose another company", stage: { name: "Lost" } });
+    const reopened = await run(LEAD_REOPEN, { id: lead.id });
+    expect(reopened.data!.leadReopen.lead).toMatchObject({ status: "CONTACTED", lostReason: null, stage: { name: "Contacted" } });
+
+    const before = (await run(BOARD)).data!.pipelines[0].stages.find((stage: { leadStatus: string }) => stage.leadStatus === "NEW").leadCount;
+    const spam = await newLead({ contactPhone: phone() });
+    const original = await newLead({ contactName: "Original" });
+    const withoutOther = await run(LEAD_DISQUALIFY, { id: spam.id, reason: "duplicate" });
+    expect(withoutOther.data!.leadDisqualify.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["duplicateOfId"] }]);
+    const duplicate = await run(LEAD_DISQUALIFY, { id: spam.id, reason: "duplicate", other: original.id });
+    expect(duplicate.data!.leadDisqualify.lead).toMatchObject({ status: "DISQUALIFIED", stage: { name: "New" }, allowedEvents: [] });
+    const after = (await run(BOARD)).data!.pipelines[0].stages.find((stage: { leadStatus: string }) => stage.leadStatus === "NEW").leadCount;
+    expect(after).toBe(before + 1);
+    const history = await run(HISTORY, { subject: { type: "LEAD", id: spam.id } });
+    expect(history.data!.history.nodes[0]).toMatchObject({ event: "disqualified", reason: "duplicate" });
+  });
+
+  it("are listed oldest first for the board, and found by name, phone and need", async () => {
+    const first = await newLead({ contactName: "Board One", need: "Window cleaning" });
+    const second = await newLead({ contactName: "Board Two", contactPhone: "415 555 0181" });
+    const oldest = await run(LEADS, { filter: { stageId: stages.NEW, search: "Board" }, sort: "OLDEST_FIRST" });
+    expect(oldest.data!.leads.nodes.map((lead: { id: string }) => lead.id)).toEqual([first.id, second.id]);
+    for (const search of ["window", "5550181", "board two"]) {
+      expect((await run(LEADS, { filter: { search } })).data!.leads.totalCount).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("a specialist", () => {
+  // MVP-B6, done when 5, for leads and customers. Orders follow in their part.
+  it("owns the leads and customers they create, opens them, and sees no others", async () => {
+    const specialist = await createLogin(owner, "Dina Roy");
+    const { membershipId } = await addMember(owner, company.id, specialist, "specialist");
+    const lead = await newLead({ contactName: "Own lead", contactPhone: phone(), need: "Fence" }, specialist);
+    expect(lead.owner).toEqual({ id: membershipId });
+    const customer = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Own customer" } }, specialist)).data!.customerSave.customer;
+    expect(customer.owner).toEqual({ id: membershipId });
+    expect((await run(ONE_LEAD, { id: lead.id }, specialist)).data!.lead.id).toBe(lead.id);
+    expect((await run(`query($id: ID!) { customer(id: $id) { id } }`, { id: customer.id }, specialist)).data!.customer.id).toBe(customer.id);
+
+    const others = await run(LEADS, {}, specialist);
+    expect(others.data!.leads.nodes.map((node: { id: string }) => node.id)).toEqual([lead.id]);
+    const foreign = await newLead({ contactName: "Not theirs" });
+    expect((await run(ONE_LEAD, { id: foreign.id }, specialist)).data!.lead).toBeNull();
+    expect((await run(HISTORY, { subject: { type: "LEAD", id: foreign.id } }, specialist)).data!.history.nodes).toEqual([]);
+    expect((await run(HISTORY, { subject: { type: "LEAD", id: lead.id } }, specialist)).data!.history.nodes).toHaveLength(1);
+    const move = await run(LEAD_MOVE, { id: foreign.id, stageId: stages.CONTACTED }, specialist);
+    expect(move.data!.leadMove.errors).toEqual([{ code: "NOT_FOUND", reason: null }]);
+  });
+});
+
+describe("notes and the timeline", () => {
+  it("add notes that cannot be empty, and join leads and notes on the timeline of the customer", async () => {
+    const number = phone();
+    const lead = await newLead({ contactName: "Kim Moss", contactPhone: number, need: "Water heater" });
+    expect((await run(NOTE_ADD, { subject: { type: "LEAD", id: lead.id }, body: " " })).data!.noteAdd.errors).toEqual([{ code: "VALIDATION", reason: "required" }]);
+    const note = await run(NOTE_ADD, { subject: { type: "LEAD", id: lead.id }, body: "Prefers mornings" });
+    expect(note.data!.noteAdd.note).toMatchObject({ body: "Prefers mornings", author: { name: "Lena Leads" }, subject: { type: "LEAD", label: "Kim Moss" } });
+    expect((await run(NOTES, { subject: { type: "LEAD", id: lead.id } })).data!.notes).toEqual({ nodes: [{ body: "Prefers mornings", author: { name: "Lena Leads" } }], totalCount: 1 });
+
+    const qualified = (await run(LEAD_QUALIFY, { id: lead.id })).data!.leadQualify.lead;
+    await run(NOTE_ADD, { subject: { type: "CUSTOMER", id: qualified.customer.id }, body: "Gate code 1234" });
+    const timeline = await run(TIMELINE, { id: qualified.customer.id });
+    expect(timeline.data!.customerTimeline.nodes.map((entry: { kind: string; title: string }) => `${entry.kind}:${entry.title}`)).toEqual([
+      "note:Gate code 1234",
+      "lead.status:Lead: Qualified",
+      "note:Prefers mornings",
+      "lead.created:Lead created",
+    ]);
+  });
+});

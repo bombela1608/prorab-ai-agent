@@ -189,3 +189,19 @@ export async function readEmployee(tx: Transaction, context: RequestContext, id:
   const row = await tx.employee.findUnique({ where: { id }, include: EMPLOYEE_INCLUDE });
   return row && employeeWithMembership(row, context);
 }
+
+/** Memberships by id in the shape of the schema, such as the owners of leads and customers. Cost: one query. */
+export async function membershipsByIds(tx: Transaction, context: RequestContext, ids: readonly (string | null)[]): Promise<Map<string, ReturnType<typeof membershipOf>>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) return new Map();
+  const rows = await tx.membership.findMany({ where: { id: { in: wanted } }, include: MEMBERSHIP_INCLUDE });
+  return new Map(rows.map((row) => [row.id, membershipOf(row, context)]));
+}
+
+/** The names of members as people see them: their employee, else their login, else their email. Cost: one query. */
+export async function memberNames(tx: Transaction, ids: readonly (string | null)[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null && isUuid(id)))];
+  if (wanted.length === 0) return new Map();
+  const rows = await tx.membership.findMany({ where: { id: { in: wanted } }, select: { id: true, email: true, employees: { select: { fullName: true }, take: 1 }, user: { select: { fullName: true } } } });
+  return new Map(rows.map((row) => [row.id, row.employees[0]?.fullName ?? row.user?.fullName ?? row.email]));
+}
