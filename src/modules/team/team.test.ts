@@ -34,7 +34,7 @@ const DAY_MS = 86_400_000;
 const PASSWORD = "a long enough password";
 
 const ME = "{ me { id name email status role { key } employee { id fullName } } }";
-const MEMBERS = "{ members { nodes { id email status name allowedEvents role { key } locations { id } } totalCount } }";
+const MEMBERS = "{ members { nodes { id email status name allowedEvents invitationExpiresAt role { key } locations { id } } totalCount } }";
 const ROLES = "{ roles { id key name permissions { permission scope } } }";
 const EMPLOYEES = "query($locationId: ID) { employees(locationId: $locationId) { nodes { id fullName membership { id } } totalCount } }";
 const PAYLOAD = "membership { id email status version role { key } locations { id } } errors { code reason field }";
@@ -285,6 +285,9 @@ describe("members", () => {
     const members = (await staff(slug, founder.cookie, MEMBERS)).data?.members;
     expect(members.totalCount).toBe(2);
     expect(members.nodes[1]).toMatchObject({ id: membership.id, status: "INVITED", allowedEvents: ["reinvited", "invitation_revoked"], role: { key: "hr" }, locations: [] });
+    // The last day of the invitation is that of its timer; a member who joined has none.
+    expect(Math.abs(Date.parse(members.nodes[1].invitationExpiresAt) - (Date.now() + INVITATION_DAYS * DAY_MS))).toBeLessThan(60_000);
+    expect(members.nodes[0].invitationExpiresAt).toBeNull();
     const list = (await staff(slug, founder.cookie, ROLES)).data?.roles as { key: string; permissions: { permission: string; scope: string }[] }[];
     expect(list.map((role) => role.key)).toEqual(["owner", "admin", "operations", "finance", "hr", "specialist"]);
     expect(list.find((role) => role.key === "specialist")!.permissions).toContainEqual({ permission: "employee.read", scope: "OWN" });

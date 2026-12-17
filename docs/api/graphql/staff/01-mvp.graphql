@@ -115,6 +115,8 @@ type Membership implements Node {
   allowedEvents: [String!]!
   employee: Employee
   lastSeenAt: DateTime
+  "Last moment the link of an open invitation works. Null unless the status is INVITED."
+  invitationExpiresAt: DateTime
 }
 
 type Role implements Node {

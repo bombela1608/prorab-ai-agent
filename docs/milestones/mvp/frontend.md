@@ -159,7 +159,7 @@ Operations: `onboarding`, `settings`, `tenantSettingSet`, `appointments`, `locat
 
 As an owner, I invite my team, and each person sees only their part.
 
-**Status:** Not started · **Needs:** F1
+**Status:** Done 2026-12-17 · **Needs:** F1
 
 **Read first:** [MVP-B4](backend.md#mvp-b4-invitations-and-permissions); wireframes [members](../../wireframes/members.svg), [invite](../../wireframes/member-invite.svg), [remove](../../wireframes/member-remove.svg), [invitation](../../wireframes/accept-invitation.svg)
 

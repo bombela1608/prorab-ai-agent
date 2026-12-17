@@ -1,0 +1,16 @@
+# The invitation of a link. It needs no sign-in.
+query Invitation($token: String!) {
+  invitation(token: $token) { tenantName roleName email expiresAt }
+}
+
+mutation InvitationAccept($token: String!) {
+  invitationAccept(token: $token) {
+    accountMembership { id tenantSlug tenantName roleName status }
+    errors { code reason message field details }
+  }
+}
+
+# The login that is signed in, if any: the page compares its email with the invitation.
+query InvitationLogin {
+  account { id email }
+}

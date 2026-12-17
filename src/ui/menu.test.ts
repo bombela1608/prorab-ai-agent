@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { systemRoles } from "@/platform/permissions/roles";
 import { firstPage, firstPagePath, hasPage, staffMenu } from "./menu";
 
 const allowing = (...permissions: string[]) => (permission: string) => permissions.includes(permission);
@@ -8,7 +9,15 @@ describe("staffMenu", () => {
     expect(staffMenu("alpha", () => true)).toEqual([
       { key: "dashboard", label: "Dashboard", href: "/t/alpha" },
       { key: "services", label: "Services", href: "/t/alpha/services" },
-      { key: "team", label: "Team", href: "/t/alpha/team/employees", children: [{ key: "employees", label: "Employees", href: "/t/alpha/team/employees" }] },
+      {
+        key: "team",
+        label: "Team",
+        href: "/t/alpha/team/employees",
+        children: [
+          { key: "employees", label: "Employees", href: "/t/alpha/team/employees" },
+          { key: "members", label: "Members", href: "/t/alpha/team/members" },
+        ],
+      },
       {
         key: "settings",
         label: "Settings",
@@ -19,6 +28,20 @@ describe("staffMenu", () => {
         ],
       },
     ]);
+  });
+
+  // MVP-F4, done when 1: the menu of each role, from the permissions table.
+  it.each([
+    ["Owner", ["dashboard", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "services", "team:employees,members", "settings:locations,tax"]],
+    ["Operations", ["dashboard", "services", "team:employees", "settings:tax"]],
+    ["Finance", ["dashboard", "services"]],
+    ["HR", ["dashboard", "services", "team:employees"]],
+    ["Specialist", ["dashboard", "services", "team:employees"]],
+  ] as const)("for %s has %j", (role, expected) => {
+    const permissions = systemRoles()[role].map((entry) => entry.permission);
+    const menu = staffMenu("alpha", (permission) => permissions.includes(permission));
+    expect(menu.map((group) => (group.children ? `${group.key}:${group.children.map((child) => child.key).join(",")}` : group.key))).toEqual(expected);
   });
 
   it("leaves out a group without entries", () => {

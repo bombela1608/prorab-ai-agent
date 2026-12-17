@@ -46,3 +46,16 @@ export const AUTH_PATHS = {
 
 /** The answer of a successful sign-in step, as SignIn in openapi.yaml. */
 export type SignInStatus = "signed_in" | "mfa_required" | "mfa_setup_required" | "email_unverified";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** Longest email, as RFC 5321 allows. */
+const EMAIL_MAX_LENGTH = 254;
+
+/** An email as stored: trimmed and in lower case. */
+export const normalEmail = (value: unknown) => (typeof value === "string" ? value.trim().toLowerCase() : "");
+
+/** The reason an email cannot be used, or null. */
+export function emailProblem(email: string): string | null {
+  if (!email) return "required";
+  return email.length > EMAIL_MAX_LENGTH || !EMAIL_PATTERN.test(email) ? "invalid" : null;
+}

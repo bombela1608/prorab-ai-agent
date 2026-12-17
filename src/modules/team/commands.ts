@@ -5,7 +5,7 @@ import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { inRange, scopeFilter } from "@/platform/permissions";
 import { created, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, startTimer, transition } from "@/platform/transitions";
-import { emailProblem, normalEmail } from "@/modules/identity/sign-in";
+import { emailProblem, normalEmail } from "@/modules/identity/rules";
 import { INVITATION_DAYS, OWNER_ROLE_KEY } from "./rules";
 
 // Commands of members and employees: MVP-B4 in docs/milestones/mvp/backend.md. Each returns the id of its record; the

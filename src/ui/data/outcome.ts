@@ -129,7 +129,7 @@ export function describeFailure(outcome: Exclude<Outcome<unknown>, { kind: "ok" 
     case "READ_ONLY":
       return { kind: "message", text: t("errors.readOnly") };
     case "FORBIDDEN":
-      return { kind: "message", text: t("errors.forbidden") };
+      return { kind: "message", text: reasonText(first.reason, t("errors.forbidden")) };
     case "RATE_LIMITED":
       // A reason such as too_many_attempts names the wait; trying again at once would not help then.
       return first.reason ? { kind: "message", text } : { kind: "message", text: t("errors.rateLimited"), retry: true };

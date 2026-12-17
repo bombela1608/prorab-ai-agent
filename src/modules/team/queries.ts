@@ -4,22 +4,15 @@ import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { INVITATION_EXPIRED } from "@/platform/transitions";
 import { withTenant } from "@/platform/tenancy";
+import { MEMBER_EVENTS } from "./rules";
 
 // Reads of members, roles and employees for docs/api/graphql/staff/01-mvp.graphql. Each returns plain objects in the
 // shape of the schema, so the fields resolve by name.
 
 /** Largest page of a list. See docs/api/README.md#graphql-conventions. */
 export const MAX_PAGE = 100;
-
-/** Events of the membership workflow that a person with member.manage may send, by status. See MVP-B4. */
-export const MEMBER_EVENTS: Record<string, readonly string[]> = {
-  // Sending an open invitation again withdraws it and invites again: the old link stops working.
-  invited: ["reinvited", "invitation_revoked"],
-  active: ["access_suspended", "member_removed"],
-  suspended: ["access_restored", "member_removed"],
-  removed: ["reinvited"],
-};
 
 const MEMBERSHIP_INCLUDE = {
   role: { include: { permissions: { orderBy: { permission: "asc" } } } },
@@ -44,7 +37,7 @@ function employeeOf(employee: EmployeeRow, membership: ReturnType<typeof members
 }
 
 /** A membership in the shape of the schema. Its name is that of its employee, else of its login, else its email. */
-function membershipOf(row: MembershipRow, context: RequestContext) {
+function membershipOf(row: MembershipRow, context: RequestContext, ends: ReadonlyMap<string, Date> = new Map()) {
   const employee = row.employees[0] ?? null;
   const membership: Record<string, unknown> = {
     ...row,
@@ -53,9 +46,22 @@ function membershipOf(row: MembershipRow, context: RequestContext) {
     locations: row.allLocations ? [] : row.locations.map((entry) => entry.location),
     status: row.status.toUpperCase(),
     allowedEvents: context.can("member.manage") ? MEMBER_EVENTS[row.status] ?? [] : [],
+    invitationExpiresAt: row.status === "invited" ? (ends.get(row.id) ?? null) : null,
   };
   membership.employee = employee && employeeOf(employee, membership as ReturnType<typeof membershipOf>);
   return membership;
+}
+
+/** When the open invitations of these members end: the time of the newest invitation timer of each. */
+async function invitationEnds(tx: Transaction, rows: readonly { id: string; status: string }[]): Promise<Map<string, Date>> {
+  const ids = rows.filter((row) => row.status === "invited").map((row) => row.id);
+  if (ids.length === 0) return new Map();
+  const timers = await tx.timer.findMany({
+    where: { entityType: "membership", entityId: { in: ids }, event: INVITATION_EXPIRED, doneAt: null },
+    orderBy: { createdAt: "asc" },
+    select: { entityId: true, fireAt: true },
+  });
+  return new Map(timers.map((timer) => [timer.entityId, timer.fireAt]));
 }
 
 function pageSize(first: unknown): number {
@@ -89,9 +95,12 @@ export async function readMe(context: RequestContext) {
 
 /** One membership, or NOT_FOUND. */
 export async function readMembership(context: RequestContext, id: string) {
-  const row = await withTenant(context.tenantId, (tx) => tx.membership.findUnique({ where: { id }, include: MEMBERSHIP_INCLUDE }));
-  if (!row) throw new AppError("NOT_FOUND", "No member has this id.");
-  return membershipOf(row, context);
+  const found = await withTenant(context.tenantId, async (tx) => {
+    const row = await tx.membership.findUnique({ where: { id }, include: MEMBERSHIP_INCLUDE });
+    return row && { row, ends: await invitationEnds(tx, [row]) };
+  });
+  if (!found) throw new AppError("NOT_FOUND", "No member has this id.");
+  return membershipOf(found.row, context, found.ends);
 }
 
 /** `members`: without a status every member who is not removed, the oldest first. */
@@ -114,7 +123,8 @@ export async function readMembers(context: RequestContext, args: Record<string, 
   };
   return withTenant(context.tenantId, async (tx) => {
     const result = await page(first, after, (options) => tx.membership.findMany({ where, include: MEMBERSHIP_INCLUDE, orderBy: [{ createdAt: "asc" }, { id: "asc" }], ...options }));
-    return { ...result, nodes: result.nodes.map((row) => membershipOf(row, context)), totalCount: await tx.membership.count({ where }) };
+    const ends = await invitationEnds(tx, result.nodes);
+    return { ...result, nodes: result.nodes.map((row) => membershipOf(row, context, ends)), totalCount: await tx.membership.count({ where }) };
   });
 }
 

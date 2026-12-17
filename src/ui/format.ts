@@ -38,3 +38,13 @@ export function formatDuration(minutes: number): string {
   if (hours === 0) return t("common.minutes", { minutes: rest });
   return rest === 0 ? t("common.hours", { hours }) : t("common.hoursMinutes", { hours, minutes: rest });
 }
+
+/** A day such as "June 19", in the time zone of the company, so server and browser give the same text. */
+export function formatDay(value: string, timeZone: string, locale = "en-US"): string {
+  return new Intl.DateTimeFormat(locale, { timeZone, month: "long", day: "numeric" }).format(new Date(value));
+}
+
+/** A moment such as "Jun 12, 10:00", in the time zone of the company. */
+export function formatMoment(value: string, timeZone: string, locale = "en-US"): string {
+  return new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
+}

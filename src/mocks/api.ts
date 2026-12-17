@@ -39,6 +39,7 @@ import { isNodeType } from "./generate";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers, visitsAroundToday } from "./setup";
+import { teamResolvers } from "./team";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 
 // The mock API of MVP-I1: every operation of the staff schema answers without a database, from example records of
@@ -344,10 +345,19 @@ function genericMutation(field: GraphQLField<unknown, unknown>): Resolver {
 }
 
 const setup = setupResolvers({ storeOf, tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!, connection });
+const team = teamResolvers({
+  storeOf,
+  tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!,
+  connection,
+  roleNode,
+  roleOf: (context) => (context.session as MockSession).role,
+  loginOf: (context) => loginOf(sessionOf(context, "account")),
+});
 
 const staffResolvers: Record<string, Record<string, Resolver>> = {
   Query: {
     ...setup.Query,
+    ...team.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -381,6 +391,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
   },
   Mutation: {
     ...setup.Mutation,
+    ...team.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);
@@ -474,12 +485,14 @@ const accountResolvers: Record<string, Record<string, Resolver>> = {
       const { login, session } = accountOf(context);
       return accountNode(login, session);
     },
+    ...team.Account.Query,
     slugAvailable: (_parent, args, context) => {
       sessionOf(context, "account");
       return slugFree(String(args.slug));
     },
   },
   Mutation: {
+    ...team.Account.Mutation,
     accountSave: (_parent, args, context) => accountPayload(context, (login) => saveName(login, String(args.fullName))),
     passwordChange: (_parent, args, context) =>
       accountPayload(context, (login, session) => changePassword(login, session.sessionId ?? "", (args.current as string | null) ?? null, String(args.new))),
@@ -530,6 +543,10 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
   return (parent, args, context) => {
     const record = parent as Record<string, unknown>;
     const store = context.session ? storeOf(context.session.tenantId) : null;
+    // The team mock gives the events of a membership itself, as MVP-B4 lists them.
+    if (field.name === "allowedEvents" && record.__typename === "Membership" && Array.isArray(record.allowedEvents) && record.allowedEvents.length > 0) {
+      return record.allowedEvents;
+    }
     if (field.name === "allowedEvents" && typeof record.__typename === "string" && typeof record.status === "string") {
       return allowedEvents(catalog, record as MockRecord, context.session);
     }

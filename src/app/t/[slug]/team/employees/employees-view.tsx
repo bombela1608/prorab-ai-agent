@@ -18,11 +18,9 @@ import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { AddEmployeeButton, EMPLOYEE_PARAM } from "./add-employee-button";
 import { EmployeeDrawer, type EmployeeRow } from "./employee-drawer";
+import { inviteHref } from "../members/member-paths";
 
 const FILTERS = [searchFilter("search", t("employees.searchLabel"), t("employees.searchPlaceholder"))];
-
-/** URL parameter of the members page that opens the invitation of MVP-F4 for an employee. */
-const INVITE_PARAM = "invite";
 
 const columns = (inviteHref: ((row: EmployeeRow) => string) | null): Column<EmployeeRow>[] => [
   { key: "name", header: t("employees.columnName"), cell: (row) => row.fullName, primary: true },
@@ -57,9 +55,9 @@ export function EmployeesView({ initial, search }: { initial: EmployeesQuery["em
   const toast = useToast();
   const canManage = useCan("employee.manage");
   const shell = useShell();
-  // "Invite" opens the invitation of the members page, once that page exists and the person may invite.
+  // "Invite" opens the invitation of the members page, if the person may invite.
   const canInvite = hasPage(shell.slug, "/team/members", (permission) => shell.permissions.includes(permission)) && shell.permissions.includes("member.manage");
-  const inviteHref = canInvite ? (row: EmployeeRow) => `/t/${encodeURIComponent(shell.slug)}/team/members?${INVITE_PARAM}=${row.id}` : null;
+  const inviteLink = canInvite ? (row: EmployeeRow) => inviteHref(shell.slug, row.id) : null;
   const filters = useUrlFilters(FILTERS);
   const variables = useMemo(() => ({ search }), [search]);
   const pick = useCallback((result: EmployeesQuery) => result.employees, []);
@@ -90,7 +88,7 @@ export function EmployeesView({ initial, search }: { initial: EmployeesQuery["em
       <FilterBar state={filters} />
       <DataTable
         caption={t("employees.title")}
-        columns={columns(inviteHref)}
+        columns={columns(inviteLink)}
         rows={nodes}
         hasNextPage={hasNextPage}
         onLoadMore={loadMore}

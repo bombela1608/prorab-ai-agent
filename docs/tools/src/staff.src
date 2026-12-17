@@ -16,7 +16,7 @@ type Transition { id: ID!, from: String, event: String!, to: String!, actor: Act
 %q history(subject: SubjectInput!): *Transition | history.read
 %unit 1.4
 %status Membership membership
-%t Membership { name: String!, email: String!, role: Role!, locations: [Location!]!, status: MembershipStatus!, allowedEvents: [String!]!, employee: Employee, lastSeenAt: DateTime }
+%t Membership { name: String!, email: String!, role: Role!, locations: [Location!]!, status: MembershipStatus!, allowedEvents: [String!]!, employee: Employee, lastSeenAt: DateTime, invitationExpiresAt: DateTime }
 %t Role { key: String!, name: String!, isSystem: Boolean!, permissions: [RolePermission!]! }
 enum PermissionScope { ALL, LOCATION, OWN }
 type RolePermission { permission: String!, scope: PermissionScope! }
