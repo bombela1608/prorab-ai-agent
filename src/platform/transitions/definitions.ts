@@ -1,5 +1,7 @@
 import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
+// Effects send events to other records; index.ts loads this file first, and the call happens later.
+import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
 // that table (scripts/check-transitions.ts) and fails on a difference.
@@ -143,17 +145,48 @@ export const LEAD: Workflow = {
   ],
 };
 
-/**
- * Confirming needs a held visit. Visits come with MVP-B7, so until then no order can be confirmed (MVP-B6).
- * MVP-B7 replaces this guard with the check of the held visit.
- */
-const visitHeld: Guard = async () => ({ code: "GUARD_FAILED", reason: "visit_missing", message: "The order has no held visit." });
+/** The event of the timer of a held time. */
+export const HOLD_EXPIRED = "hold_expired";
+
+/** Held visits of an order whose time is still kept. */
+async function validHolds(scope: CommandScope, orderId: string) {
+  return scope.tx.appointment.findMany({ where: { orderId, status: "held", holdExpiresAt: { gt: scope.now } }, select: { id: true } });
+}
+
+/** Confirming an order needs a held visit whose time is still kept (MVP-B7). */
+const visitHeld: Guard = async ({ scope, record }) =>
+  (await validHolds(scope, record.id)).length > 0 ? null : { code: "GUARD_FAILED", reason: "visit_missing", message: "The order has no held visit." };
+
+/** Confirming an order also confirms its held visits, in the same transaction. */
+const confirmHeldVisits: Effect = async ({ scope, record }) => {
+  for (const visit of await validHolds(scope, record.id)) await mustTransition(scope, { workflow: APPOINTMENT, id: visit.id }, "confirmed");
+};
+
+const expiresAt = (record: RecordRow) => (record.hold_expires_at ? new Date(record.hold_expires_at as string | Date) : null);
+
+/** A hold is confirmed only while its time is kept. */
+const holdKept: Guard = async ({ scope, record }) =>
+  (expiresAt(record)?.getTime() ?? 0) > scope.now.getTime() ? null : { code: "GUARD_FAILED", reason: "hold_expired", message: "The held time is no longer kept." };
+
+/** The timer of a hold ends it only once its time is over: a renewed hold has a later end, and an older timer does nothing. */
+const holdOver: Guard = async ({ scope, record }) =>
+  (expiresAt(record)?.getTime() ?? 0) <= scope.now.getTime() ? null : { code: "GUARD_FAILED", reason: "hold_kept", message: "The hold was renewed." };
+
+/** A confirmed visit keeps its time without an end of the hold. */
+const holdEnds: Effect = async ({ scope, record }) => {
+  await scope.tx.appointment.update({ where: { id: record.id }, data: { holdExpiresAt: null } });
+};
+
+/** A visit that is over or cancelled no longer takes the time of its employees. */
+const freeTime: Effect = async ({ scope, record }) => {
+  await scope.tx.appointmentAssignment.updateMany({ where: { appointmentId: record.id, isBlocking: true }, data: { isBlocking: false, updatedAt: scope.now } });
+};
 
 export const SALES_ORDER: Workflow = {
   machine: "sales_order",
   initial: "requested",
   rows: [
-    { ...row("requested", "confirmed", "confirmed"), guard: visitHeld },
+    { ...row("requested", "confirmed", "confirmed"), guard: visitHeld, effects: [confirmHeldVisits] },
     { ...row("requested", "declined", "cancelled"), guard: reasonGiven },
     row("requested", "request_expired", "cancelled"),
     row("requested", "customer_cancelled", "cancelled"),
@@ -170,9 +203,9 @@ export const APPOINTMENT: Workflow = {
   machine: "appointment",
   initial: "held",
   rows: [
-    row("held", "confirmed", "scheduled"),
-    row("held", "hold_expired", "cancelled"),
-    row("held", "cancelled", "cancelled"),
+    { ...row("held", "confirmed", "scheduled"), guard: holdKept, effects: [holdEnds] },
+    { ...row("held", HOLD_EXPIRED, "cancelled"), guard: holdOver, effects: [freeTime] },
+    { ...row("held", "cancelled", "cancelled"), effects: [freeTime] },
     row("scheduled", "rescheduled", "scheduled"),
     row("scheduled", "reassigned", "scheduled"),
     row("scheduled", "departed", "en_route"),

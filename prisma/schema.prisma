@@ -78,6 +78,9 @@ model Tenant {
   salesOrders         SalesOrder[]
   orderLines          OrderLine[]
   documentSequences   DocumentSequence[]
+  appointments        Appointment[]
+  assignments         AppointmentAssignment[]
+  timeOff             TimeOff[]
 
   @@map("tenant")
 }
@@ -115,6 +118,7 @@ model Location {
   members       MembershipLocation[]
   priceLists    PriceList[]
   orders        SalesOrder[]
+  appointments  Appointment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -360,26 +364,27 @@ model RolePermission {
 
 /// A login's place in one company. See docs/data-model/02-identity-and-access.md#membership.
 model Membership {
-  id             String               @id @db.Uuid
-  tenantId       String               @map("tenant_id") @db.Uuid
-  userId         String?              @map("user_id") @db.Uuid
-  email          String
-  roleId         String               @map("role_id") @db.Uuid
-  status         String               @default("invited")
-  isOwner        Boolean              @default(false) @map("is_owner")
-  allLocations   Boolean              @default(true) @map("all_locations")
-  lastSeenAt     DateTime?            @map("last_seen_at") @db.Timestamptz
-  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime             @default(now()) @map("updated_at") @db.Timestamptz
-  version        Int                  @default(1)
-  tenant         Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user           AppUser?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role           Role                 @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  employees      Employee[]
-  locations      MembershipLocation[]
-  ownedCustomers Customer[]
-  ownedLeads     Lead[]
-  notes          Note[]
+  id              String               @id @db.Uuid
+  tenantId        String               @map("tenant_id") @db.Uuid
+  userId          String?              @map("user_id") @db.Uuid
+  email           String
+  roleId          String               @map("role_id") @db.Uuid
+  status          String               @default("invited")
+  isOwner         Boolean              @default(false) @map("is_owner")
+  allLocations    Boolean              @default(true) @map("all_locations")
+  lastSeenAt      DateTime?            @map("last_seen_at") @db.Timestamptz
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int                  @default(1)
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user            AppUser?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role            Role                 @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  employees       Employee[]
+  locations       MembershipLocation[]
+  ownedCustomers  Customer[]
+  ownedLeads      Lead[]
+  notes           Note[]
+  approvedTimeOff TimeOff[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -389,19 +394,21 @@ model Membership {
 
 /// Anyone who does work, with or without a login. See docs/data-model/03-organisation-and-hr.md#employee.
 model Employee {
-  id           String      @id @db.Uuid
-  tenantId     String      @map("tenant_id") @db.Uuid
-  membershipId String?     @map("membership_id") @db.Uuid
-  fullName     String      @map("full_name")
+  id           String                  @id @db.Uuid
+  tenantId     String                  @map("tenant_id") @db.Uuid
+  membershipId String?                 @map("membership_id") @db.Uuid
+  fullName     String                  @map("full_name")
   position     String?
   phone        String?
-  hiredOn      DateTime?   @map("hired_on") @db.Date
-  leftOn       DateTime?   @map("left_on") @db.Date
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt    DateTime    @default(now()) @map("updated_at") @db.Timestamptz
-  version      Int         @default(1)
-  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  membership   Membership? @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  hiredOn      DateTime?               @map("hired_on") @db.Date
+  leftOn       DateTime?               @map("left_on") @db.Date
+  createdAt    DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime                @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int                     @default(1)
+  tenant       Tenant                  @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  membership   Membership?             @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  assignments  AppointmentAssignment[]
+  timeOff      TimeOff[]
 
   @@unique([tenantId, id])
   @@map("employee")
@@ -590,20 +597,21 @@ model CustomerContact {
 
 /// Saved addresses of a customer. See docs/data-model/04-crm.md#customer_address.
 model CustomerAddress {
-  id          String                @id @db.Uuid
-  tenantId    String                @map("tenant_id") @db.Uuid
-  customerId  String                @map("customer_id") @db.Uuid
-  label       String?
-  address     Json
-  geo         Unsupported("point")?
-  accessNotes String?               @map("access_notes")
-  archivedAt  DateTime?             @map("archived_at") @db.Timestamptz
-  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime              @default(now()) @map("updated_at") @db.Timestamptz
-  version     Int                   @default(1)
-  tenant      Tenant                @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  customer    Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  orders      SalesOrder[]
+  id           String                @id @db.Uuid
+  tenantId     String                @map("tenant_id") @db.Uuid
+  customerId   String                @map("customer_id") @db.Uuid
+  label        String?
+  address      Json
+  geo          Unsupported("point")?
+  accessNotes  String?               @map("access_notes")
+  archivedAt   DateTime?             @map("archived_at") @db.Timestamptz
+  createdAt    DateTime              @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime              @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int                   @default(1)
+  tenant       Tenant                @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer     Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  orders       SalesOrder[]
+  appointments Appointment[]
 
   @@unique([tenantId, id])
   @@index([tenantId, customerId])
@@ -760,6 +768,7 @@ model SalesOrder {
   source        LeadSource?      @relation(fields: [tenantId, sourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   address       CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   lines         OrderLine[]
+  appointments  Appointment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -811,4 +820,83 @@ model DocumentSequence {
   @@unique([tenantId, id])
   @@unique([tenantId, kind])
   @@map("document_sequence")
+}
+
+/// A visit at a set time. See docs/data-model/06-orders-and-scheduling.md#appointment.
+model Appointment {
+  id            String                  @id @db.Uuid
+  tenantId      String                  @map("tenant_id") @db.Uuid
+  orderId       String?                 @map("order_id") @db.Uuid
+  kind          String
+  status        String                  @default("held")
+  startsAt      DateTime                @map("starts_at") @db.Timestamptz
+  endsAt        DateTime                @map("ends_at") @db.Timestamptz
+  holdExpiresAt DateTime?               @map("hold_expires_at") @db.Timestamptz
+  addressId     String?                 @map("address_id") @db.Uuid
+  locationId    String                  @map("location_id") @db.Uuid
+  followUpOfId  String?                 @map("follow_up_of_id") @db.Uuid
+  cancelReason  String?                 @map("cancel_reason")
+  departedAt    DateTime?               @map("departed_at") @db.Timestamptz
+  arrivedAt     DateTime?               @map("arrived_at") @db.Timestamptz
+  startedAt     DateTime?               @map("started_at") @db.Timestamptz
+  finishedAt    DateTime?               @map("finished_at") @db.Timestamptz
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime                @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int                     @default(1)
+  tenant        Tenant                  @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order         SalesOrder?             @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  address       CustomerAddress?        @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location      Location                @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  followUpOf    Appointment?            @relation("FollowUp", fields: [tenantId, followUpOfId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  followUps     Appointment[]           @relation("FollowUp")
+  assignments   AppointmentAssignment[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, startsAt])
+  @@index([tenantId, orderId])
+  @@map("appointment")
+}
+
+/// Who does a visit. The exclusion constraint of the migration keeps one employee from two visits at once.
+/// See docs/data-model/06-orders-and-scheduling.md#appointment_assignment.
+model AppointmentAssignment {
+  id            String                   @id @db.Uuid
+  tenantId      String                   @map("tenant_id") @db.Uuid
+  appointmentId String                   @map("appointment_id") @db.Uuid
+  employeeId    String                   @map("employee_id") @db.Uuid
+  isLead        Boolean                  @default(false) @map("is_lead")
+  period        Unsupported("tstzrange")
+  isBlocking    Boolean                  @default(true) @map("is_blocking")
+  createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime                 @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int                      @default(1)
+  tenant        Tenant                   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  appointment   Appointment              @relation(fields: [tenantId, appointmentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  employee      Employee                 @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, appointmentId, employeeId])
+  @@map("appointment_assignment")
+}
+
+/// Absence that blocks scheduling. See docs/data-model/03-organisation-and-hr.md#time_off.
+model TimeOff {
+  id         String      @id @db.Uuid
+  tenantId   String      @map("tenant_id") @db.Uuid
+  employeeId String      @map("employee_id") @db.Uuid
+  kind       String
+  startsAt   DateTime    @map("starts_at") @db.Timestamptz
+  endsAt     DateTime    @map("ends_at") @db.Timestamptz
+  decision   String?
+  approvedBy String?     @map("approved_by") @db.Uuid
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version    Int         @default(1)
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee   Employee    @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  approver   Membership? @relation(fields: [tenantId, approvedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, startsAt])
+  @@map("time_off")
 }

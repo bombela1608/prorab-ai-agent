@@ -190,6 +190,14 @@ export async function readEmployee(tx: Transaction, context: RequestContext, id:
   return row && employeeWithMembership(row, context);
 }
 
+/** Employees by id in the shape of the schema, such as the employees of visits. Cost: one query. */
+export async function employeesByIds(tx: Transaction, context: RequestContext, ids: readonly string[]): Promise<Map<string, ReturnType<typeof employeeWithMembership>>> {
+  const wanted = [...new Set(ids)];
+  if (wanted.length === 0) return new Map();
+  const rows = await tx.employee.findMany({ where: { id: { in: wanted } }, include: EMPLOYEE_INCLUDE });
+  return new Map(rows.map((row) => [row.id, employeeWithMembership(row, context)]));
+}
+
 /** Memberships by id in the shape of the schema, such as the owners of leads and customers. Cost: one query. */
 export async function membershipsByIds(tx: Transaction, context: RequestContext, ids: readonly (string | null)[]): Promise<Map<string, ReturnType<typeof membershipOf>>> {
   const wanted = [...new Set(ids.filter((id): id is string => id !== null))];

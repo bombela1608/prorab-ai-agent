@@ -95,3 +95,17 @@ export const CLOSED_EVERY_DAY: BusinessHours = {
   weekly: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] },
   exceptions: [],
 };
+
+/** Weekdays by the number of Date.getUTCDay, from Sunday. */
+const BY_DAY_NUMBER = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
+
+/**
+ * The opening hours of a local date, in minutes since midnight: the exception of the date, else those of its weekday.
+ * The free times (MVP-B7) and the calendar (MVP-F7) use this one rule.
+ */
+export function openIntervalsOn(hours: Pick<BusinessHours, "weekly"> & { exceptions?: BusinessHours["exceptions"] }, date: string): { from: number; to: number }[] {
+  const exception = hours.exceptions?.find((entry) => entry.date === date);
+  const weekday = BY_DAY_NUMBER[new Date(`${date}T00:00:00Z`).getUTCDay()];
+  const intervals = exception ? exception.hours : (hours.weekly[weekday] ?? []);
+  return intervals.map((entry) => ({ from: minutes(entry.from), to: minutes(entry.to) })).sort((a, b) => a.from - b.from);
+}
