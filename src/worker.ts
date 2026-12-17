@@ -6,6 +6,7 @@ import type { PostgresEventBus } from "@/platform/events/postgres";
 import { log } from "@/platform/log";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
+import { registerScheduleHandlers } from "@/modules/schedule";
 import { registerTeamHandlers } from "@/modules/team";
 
 /** Pause between two rounds when there was nothing to do. */
@@ -74,6 +75,7 @@ async function main() {
   process.on("SIGINT", () => stop("SIGINT"));
 
   registerTeamHandlers(eventBus());
+  registerScheduleHandlers(eventBus());
   log.info("Worker started");
   while (!stopping) {
     let busy = false;

@@ -336,7 +336,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 
 As a developer, I can promise a time, and nobody else gets it.
 
-**Status:** In progress. Free times, holds, time off, moving and the steps of a visit built 2026-12-17; live changes are open · **Needs:** B6
+**Status:** Done 2026-12-17 · **Needs:** B6
 
 **Read first:** [appointment workflow](../../state-machines.md#appointment)
 
