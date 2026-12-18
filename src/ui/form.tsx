@@ -185,7 +185,9 @@ export function Form<Values extends FieldValues>({
   return (
     <FormContext.Provider value={{ pending, readOnly, registerLabel }}>
       <FormProvider {...methods}>
-        <form id={id} noValidate onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={pending || undefined}>
+        {/* POST: a form sent before React has started is sent by the browser itself, and must not put its values,
+            such as a password, into the address (issue #16). */}
+        <form id={id} method="post" noValidate onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={pending || undefined}>
           {readOnly && <Callout tone="warning">{t("errors.readOnly")}</Callout>}
           {failure?.kind === "fields" && (
             <Callout tone="danger" live>

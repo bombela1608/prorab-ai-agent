@@ -27,7 +27,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { clearOffline, waitingCount } from "./data/offline-store";
 import { useOptionalShell } from "./data/shell";
 import { cn } from "./cn";
-import type { MenuGroup } from "./menu";
+import { currentHref, type MenuGroup } from "./menu";
 import { t } from "./messages";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -53,15 +53,11 @@ export interface AppShellProps {
   children: ReactNode;
 }
 
-function isCurrent(pathname: string, href: string) {
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
 function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () => void }) {
-  const pathname = usePathname() ?? "";
+  const currentLink = currentHref(menu, usePathname() ?? "");
   const link = (href: string, text: string, icon?: LucideIcon, nested = false) => {
     const Icon = icon;
-    const current = isCurrent(pathname, href);
+    const current = href === currentLink;
     return (
       <Link
         href={href}

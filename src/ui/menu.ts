@@ -94,3 +94,13 @@ export function hasPage(slug: string, path: string, can: (permission: string) =>
   const href = `/t/${encodeURIComponent(slug)}${path}`;
   return staffMenu(slug, can).some((group) => group.href === href || group.children?.some((child) => child.href === href));
 }
+
+/**
+ * The link of the menu that the address belongs to: the longest one that is the address or a part of it before a "/".
+ * The dashboard, `/t/{slug}`, is a part of every address of the company, so it is current only on its own page (#26).
+ */
+export function currentHref(menu: MenuGroup[], pathname: string): string | null {
+  const hrefs = menu.flatMap((group) => (group.children ? group.children.map((child) => child.href) : [group.href]));
+  const matching = hrefs.filter((href) => pathname === href || pathname.startsWith(`${href}/`));
+  return matching.sort((a, b) => b.length - a.length)[0] ?? null;
+}
