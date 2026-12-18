@@ -20,6 +20,8 @@ export interface ScheduleDeps {
   connection: (typename: string, records: MockRecord[], args: Args) => unknown;
   /** The next status of a record for an event of its workflow, or null if the event is not allowed. */
   transitionTo: (record: MockRecord, event: string) => string | null;
+  /** The employee of a person whose range of the permission is "own", or undefined for every employee. */
+  ownEmployeeId?: (context: GraphQLContext, permission: string) => string | null | undefined;
 }
 
 const MINUTE_MS = 60_000;
@@ -110,7 +112,10 @@ export function scheduleResolvers(deps: ScheduleDeps) {
     const session = allowed(context, permission);
     const store = deps.storeOf(session.tenantId);
     const visit = store.get("Appointment", String(args.id));
-    if (!visit) return { refused: { appointment: null, errors: [error("NOT_FOUND", null, "No visit has this id.", ["id"])] } };
+    // A specialist reaches only visits of their own employee: one given to someone else is unknown to them.
+    const own = deps.ownEmployeeId?.(context, permission);
+    const reachable = visit && (own === undefined || (visit.assignees as { id: string }[]).some((entry) => entry.id === own));
+    if (!visit || !reachable) return { refused: { appointment: null, errors: [error("NOT_FOUND", null, "No visit has this id.", ["id"])] } };
     if (typeof args.version === "number" && args.version !== visit.version) {
       return { refused: { appointment: visit, errors: [error("CONFLICT", "version_old", "The visit was changed in the meantime.")] } };
     }

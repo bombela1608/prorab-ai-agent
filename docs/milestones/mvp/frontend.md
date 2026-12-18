@@ -298,7 +298,7 @@ Operations: `appointments`, `timeOff`, `timeOffSave`, `timeOffDelete`, `employee
 
 As a specialist, I see my visits on my phone and report each step with one tap.
 
-**Status:** In progress. The visits, their steps, notes, photos and payments built 2026-12-17; work without a connection is open · **Needs:** F1
+**Status:** Done 2026-12-17 · **Needs:** F1
 
 **Read first:** [states of a visit](../../state-machines.md#appointment); wireframes [today](../../wireframes/specialist-today.svg), [visit](../../wireframes/specialist-job.svg), [no connection](../../wireframes/work-waiting.svg)
 

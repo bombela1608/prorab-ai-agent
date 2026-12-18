@@ -5,6 +5,8 @@ import { createContext, useContext, type ReactNode } from "react";
 /** What the shell loads once: the person, the company and the permissions. See "Showing what is allowed" in docs/ui/README.md. */
 export interface ShellValue {
   slug: string;
+  /** The membership of the person in this company: one login in one company. Data kept on the device is kept per membership. */
+  memberId: string;
   tenantStatus: string;
   permissions: readonly string[];
 }

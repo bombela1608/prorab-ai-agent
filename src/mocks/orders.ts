@@ -321,13 +321,17 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
     payments.push(record);
     (owner.payments as unknown[]).push(ref("Payment", record.id));
   }
-  // For the page of a specialist (MVP-F8): visits of Dina Roy that only its tests report, give away or add to. The one that
-  // the office gives away is on the next weekday, inside the opening hours on any day the tests run.
+  // For the page of a specialist (MVP-F8): visits of Dina Roy that only its tests report, give away or add to. The one
+  // with an absent customer starts just after midnight, so it has begun whenever the tests run; the one that the office
+  // gives away is on the next weekday, inside the opening hours on any day.
   for (const [customer, line, day, time] of [
     [jane, drain, 0, "15:00"],
-    [rachel, camera, 0, "16:30"],
+    [rachel, camera, 0, "00:05"],
     [kim, ac, weekday, "16:00"],
     [kim, camera, 0, "17:00"],
+    [jane, ac, 0, "09:30"],
+    [rachel, drain, weekday, "17:00"],
+    [kim, drain, 0, "00:10"],
   ] as const) {
     visit(order({ customer, status: "CONFIRMED", lines: [line], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(day, time), minutes: 60, employee: dina });
   }

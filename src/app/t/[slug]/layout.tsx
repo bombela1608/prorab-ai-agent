@@ -26,7 +26,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
     .map((membership) => ({ slug: membership.tenantSlug, name: membership.tenantName }));
 
   return (
-    <ShellProvider value={{ slug, tenantStatus: shell.tenant.status, permissions }}>
+    <ShellProvider value={{ slug, memberId: shell.me.id, tenantStatus: shell.tenant.status, permissions }}>
       <GraphQLProvider slug={slug}>
         <ToastProvider>
           <AppShell

@@ -77,6 +77,47 @@ export function isMine(visit: WorkVisit, employeeId: string | null): boolean {
   return employeeId !== null && visit.assignees.some((employee) => employee.id === employeeId);
 }
 
+/** The status after each step, as in the appointment workflow. */
+export const STATUS_AFTER: Record<Step, string> = {
+  departed: "EN_ROUTE",
+  arrived: "ARRIVED",
+  started: "IN_PROGRESS",
+  finished: "COMPLETED",
+  return_needed: "INCOMPLETE",
+  customer_absent: "NO_SHOW",
+};
+
+/** The steps allowed in each status, as in the appointment workflow. A test compares both with the workflow. */
+export const STEPS_IN: Record<string, readonly Step[]> = {
+  SCHEDULED: ["departed", "started", "customer_absent"],
+  EN_ROUTE: ["arrived", "started", "customer_absent"],
+  ARRIVED: ["started", "customer_absent"],
+  IN_PROGRESS: ["finished", "return_needed"],
+};
+
+/** A step that waits on the phone. Its time is when the button was pressed; the note or reason goes with it. */
+export interface WaitingStep {
+  visitId: string;
+  step: Step;
+  occurredAt: string;
+  text: string | null;
+}
+
+/**
+ * The visit as it will be once its waiting steps are sent: the page shows it at once, also without a connection.
+ * A step that the status does not allow leaves the visit as it is; the server then refuses it with the reason.
+ */
+export function withWaiting(visit: WorkVisit, waiting: readonly WaitingStep[]): WorkVisit {
+  let status = visit.status;
+  let allowed = visit.allowedEvents;
+  for (const entry of waiting.filter((item) => item.visitId === visit.id)) {
+    if (!allowed.includes(entry.step)) continue;
+    status = STATUS_AFTER[entry.step] as WorkVisit["status"];
+    allowed = [...(STEPS_IN[status] ?? [])];
+  }
+  return status === visit.status ? visit : { ...visit, status, allowedEvents: allowed };
+}
+
 /** Visits that have started: photos, notes and payments belong to the work. */
 const STARTED = new Set(["IN_PROGRESS", "COMPLETED", "INCOMPLETE"]);
 

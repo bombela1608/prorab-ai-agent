@@ -3,6 +3,7 @@
 
 fragment WorkVisit on Appointment {
   id
+  updatedAt
   status
   kind
   allowedEvents

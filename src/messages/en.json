@@ -1227,7 +1227,18 @@
     "recordPayment": "Record payment",
     "paymentSaved": "{amount} was recorded.",
     "needsConnection": "Photos, notes and payments need a connection.",
-    "extrasLater": "Photos, notes and payments can be added from the start of the visit until the end of its day."
+    "extrasLater": "Photos, notes and payments can be added from the start of the visit until the end of its day.",
+    "offline": "No connection. Data from {time}.",
+    "waitingOne": "1 step will be sent later.",
+    "waitingMany": "{count} steps will be sent later.",
+    "signInToSend": "Your session has ended. Sign in again to send the steps that wait.",
+    "signIn": "Sign in",
+    "stoppedTitle": "Steps were not sent",
+    "removeStopped": "Remove these steps",
+    "waitingMark": "Waiting",
+    "signOutTitle": "Delete the steps that wait?",
+    "signOutConsequence": "Steps of your visits that were not sent yet: {count}. Signing out deletes them from this phone.",
+    "signOutConfirm": "Delete and sign out"
   },
   "files": {
     "wrongType": "This type of file is not allowed.",

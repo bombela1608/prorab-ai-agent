@@ -13,7 +13,8 @@ export async function myVisits(context: StaffContext) {
   const setting = await runOperation(context, WorkSettingDocument, {});
   const zone = setting.tenant.timeZone;
   const employeeId = setting.me.employee?.id ?? null;
-  if (!employeeId) return { zone, employeeId, visits: [] as WorkVisit[] };
+  const memberId = setting.me.id;
+  if (!employeeId) return { zone, employeeId, memberId, visits: [] as WorkVisit[] };
   const today = dayInZone(new Date(), zone);
   // The start of the day after the last one; noon keeps clock changes from moving it to another day.
   const end = dayInZone(new Date(today.from.getTime() + DAYS_AHEAD * DAY_MS + DAY_MS / 2), zone).to;
@@ -28,5 +29,5 @@ export async function myVisits(context: StaffContext) {
     visits.push(...page.appointments.nodes);
     after = page.appointments.pageInfo.hasNextPage ? page.appointments.pageInfo.endCursor : null;
   } while (after);
-  return { zone, employeeId, visits };
+  return { zone, employeeId, memberId, visits };
 }
