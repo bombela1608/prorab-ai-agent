@@ -6,7 +6,11 @@ import { newId } from "@/platform/ids";
 import { inRange, scopeFilter } from "@/platform/permissions";
 import { created, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, startTimer, transition } from "@/platform/transitions";
 import { emailProblem, normalEmail } from "@/modules/identity/rules";
+import { handOverVisits } from "@/modules/schedule/commands";
 import { INVITATION_DAYS, OWNER_ROLE_KEY } from "./rules";
+
+/** Leads that are still being worked on; finished ones keep their owner. */
+const OPEN_LEAD_STATUSES = ["new", "contacted", "qualified"];
 
 // Commands of members and employees: MVP-B4 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
 // resolver reads the record after the change, so a repeated request shows the current state.
@@ -217,8 +221,8 @@ export const suspendMember = statusCommand("member.suspend", "access_suspended",
 export const restoreMember = statusCommand("member.restore", "access_restored", "member.restored");
 
 /**
- * Removes a member. The employee stays with their past work. `reassignToId` must be another active member; open
- * leads move in MVP-B6 and open visits in MVP-B7, when their tables exist.
+ * Removes a member. The employee stays with their past work. `reassignToId` must be another active member, who takes
+ * over the open leads, and the open visits at times when they are free; the other visits stay.
  */
 export const removeMember = defineCommand({
   name: "member.remove",
@@ -235,7 +239,21 @@ export const removeMember = defineCommand({
     }
     const refusal = fromTransition(await transition(scope, { workflow: MEMBERSHIP, id: membership.id }, "member_removed", { version: input.version }));
     if (refusal) return refusal;
-    await audit(scope, { action: "member.removed", entityType: "membership", entityId: membership.id, before: { status: membership.status }, after: { reassignToId: input.reassignToId ?? null } });
+    let handedOver: { moved: string[]; stayed: string[] } = { moved: [], stayed: [] };
+    if (input.reassignToId) {
+      // Open leads go to the one who takes over; open visits too, where that person is free then (MVP-B6, B7, I3).
+      await scope.tx.lead.updateMany({ where: { ownerMembershipId: membership.id, status: { in: OPEN_LEAD_STATUSES } }, data: { ownerMembershipId: input.reassignToId, updatedAt: scope.now } });
+      const from = await scope.tx.employee.findFirst({ where: { membershipId: membership.id }, select: { id: true } });
+      const to = await scope.tx.employee.findFirst({ where: { membershipId: input.reassignToId }, select: { id: true } });
+      if (from && to) handedOver = await handOverVisits(scope, from.id, to.id);
+    }
+    await audit(scope, {
+      action: "member.removed",
+      entityType: "membership",
+      entityId: membership.id,
+      before: { status: membership.status },
+      after: { reassignToId: input.reassignToId ?? null, visitsMoved: handedOver.moved, visitsStayed: handedOver.stayed },
+    });
     return ok({ id: membership.id });
   },
 });
