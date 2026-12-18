@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { fileStore, FileNotFoundError } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
@@ -82,10 +82,30 @@ describe("attachments", () => {
   });
 
   it("refuse a file whose size is not the declared one, and one that is not uploaded", async () => {
-    const bigger = await upload("Photo.png", "image/png", PNG, PNG.length + 1);
+    // The upload link carries the declared size, so the file store refuses a larger body.
+    const answer = await run(UPLOAD, { name: "Photo.png", mimeType: "image/png", size: String(PNG.length - 1) });
+    const ticket = answer.data!.uploadCreate.uploadTicket;
+    expect((await store().fetch(ticket.uploadUrl, { method: "PUT", body: PNG, headers: ticket.headers })).status).toBe(403);
+    expect(strip((await attach(ticket.fileId)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_not_ready" }]);
+    // A file that has another size in the store anyway is refused from its size alone, without reading it.
+    const bigger = await upload("Photo.png", "image/png", PNG);
+    const row = await owner.fileObject.update({ where: { id: bigger }, data: { sizeBytes: PNG.length + 1 } });
+    const read = vi.spyOn(store(), "read");
     expect(strip((await attach(bigger)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+    expect(row.scanState).toBe("pending");
     const missing = await upload("Later.pdf", "application/pdf", null, PDF.length);
     expect(strip((await attach(missing)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_not_ready" }]);
+  });
+
+  // C-09 of the security review: the type check reads only the first bytes of a file.
+  it("check a file from its size and first bytes, without reading all of it", async () => {
+    const read = vi.spyOn(store(), "read");
+    const fileId = await upload("Scan.pdf", "application/pdf", PDF);
+    expect((await attach(fileId)).data!.attachmentAdd.errors).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
   });
 
   it("are INTERNAL only, and reach only records in the person's range", async () => {

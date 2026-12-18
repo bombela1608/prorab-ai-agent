@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import { defineCommand, ok, refused, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { FileNotFoundError, fileStore } from "@/platform/files";
 import { isUuid, newId } from "@/platform/ids";
-import { contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FILE_TYPES, isFileType, UNATTACHED_HOURS } from "./rules";
+import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FILE_TYPES, isFileType, UNATTACHED_HOURS } from "./rules";
 import { isAttachmentSubject, subjectLabel } from "./subjects";
 
 // Commands of files and attachments: MVP-B8. The browser sends a file straight to the file store with an upload link;
@@ -53,7 +52,7 @@ export const createUpload = defineCommand({
         updatedAt: now,
       },
     });
-    const link = await fileStore().uploadLink({ key: storageKey, contentType: input.mimeType, now });
+    const link = await fileStore().uploadLink({ key: storageKey, contentType: input.mimeType, size: Number(input.size), now });
     return ok({ id: fileId, uploadUrl: link.url, headers: link.headers, expiresAt: link.expiresAt });
   },
 });
@@ -62,7 +61,8 @@ export const createUpload = defineCommand({
  * Attaches a file to a record that the person may change: their own upload, or a file on a record they may read. The
  * first time, the server reads the file: its size must be the declared one, and its first bytes must match its type.
  * Then it is checked and can be opened. Only INTERNAL attachments exist in the MVP, because customers have no access.
- * Cost: reads the whole file from the file store, up to 25 MB, while the transaction is open.
+ * Cost: the first time, two requests to the file store while the transaction is open: the size, then the first
+ * CONTENT_CHECK_BYTES bytes.
  */
 export const addAttachment = defineCommand({
   name: "attachment.add",
@@ -78,19 +78,20 @@ export const addAttachment = defineCommand({
     const file = await tx.fileObject.findFirst({ where: { id: fileId, deletedAt: null } });
     if (!file || file.scanState === "rejected" || !(await mayUseFile(scope, file))) return refused({ code: "NOT_FOUND", message: "No file has this id.", field: ["fileId"] });
     if (file.scanState === "pending") {
-      let content: Uint8Array;
+      const notMatching = refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
+      let start: Uint8Array;
       try {
-        content = await fileStore().read(file.storageKey);
+        // The size comes first, so a large file is refused before any of it is read.
+        const size = await fileStore().size(file.storageKey);
+        if (BigInt(size) !== file.sizeBytes || size > FILE_MAX_BYTES || !isFileType(file.mimeType)) return notMatching;
+        start = await fileStore().readStart(file.storageKey, CONTENT_CHECK_BYTES);
       } catch (error) {
         if (error instanceof FileNotFoundError) return refused({ code: "GUARD_FAILED", reason: "file_not_ready", message: "The file is not uploaded.", field: ["fileId"] });
         throw error;
       }
-      if (BigInt(content.length) !== file.sizeBytes || content.length > FILE_MAX_BYTES || !isFileType(file.mimeType) || !contentMatches(file.mimeType, content)) {
-        return refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
-      }
+      if (!contentMatches(file.mimeType, start)) return notMatching;
       // The malware scan comes with v1.0; until then a file whose content matches its type is clean.
-      const checksum = createHash("sha256").update(content).digest("hex");
-      await tx.fileObject.update({ where: { id: fileId }, data: { scanState: "clean", checksum, updatedAt: now, version: { increment: 1 } } });
+      await tx.fileObject.update({ where: { id: fileId }, data: { scanState: "clean", updatedAt: now, version: { increment: 1 } } });
     }
     const type = subject.type.toLowerCase();
     if ((await tx.attachment.count({ where: { subjectType: type, subjectId: subject.id, fileId } })) > 0) {

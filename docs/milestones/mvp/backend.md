@@ -433,7 +433,8 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 | `invoice` | Invoice issued | Invoice {number} from {company} |
 
 **Decided**
-- The file is checked when it is attached: the server reads its size and first bytes. A file that is not attached within 24 hours is deleted.
+- The upload link signs the type and the declared size, so the file store refuses a file of another type or size.
+- The file is checked when it is attached. The server first asks the file store for its size and refuses a size other than the declared one. Then it reads only the first bytes for the type, never the whole file. A file that is not attached within 24 hours is deleted.
 - Attachments are `INTERNAL` in the MVP, because customers have no access.
 - A file that is not checked yet is attached only by the person who uploaded it. A checked file is attached again only by a person who may read a record that has it. Knowing the id of a file gives nothing.
 - A payment shows only the invoices that the person may read, and an invoice only such payments.
