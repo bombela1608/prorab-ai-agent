@@ -25,6 +25,8 @@ const schema = z
     APP_URL: z.url({ protocol: /^https?$/ }).transform((value) => value.replace(/\/+$/, "")),
 
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    /** The login of the purge job (docs/multi-tenancy.md). Only the release task has it, so the application and the worker never do. */
+    PURGE_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
 
     FILES_ADAPTER: z.enum(["s3", "fake"]),
     FILES_BUCKET: z.string().min(1).optional(),

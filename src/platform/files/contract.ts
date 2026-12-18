@@ -93,5 +93,22 @@ export function fileStoreContract(name: string, harness: () => FileStoreHarness)
       await store.delete(key);
       await expect(store.read(key)).rejects.toBeInstanceOf(FileNotFoundError);
     });
+
+    it("deletes every file of a folder, and keeps the files of a folder with a longer name", async () => {
+      const { store } = harness();
+      const folder = newId();
+      const inside = [`${folder}/files/${newId()}`, `${folder}/invoices/${newId()}.pdf`];
+      const outside = `${folder}-2/files/${newId()}`;
+      for (const key of [...inside, outside]) await store.write({ key, content, contentType: "application/pdf" });
+
+      expect(await store.deleteFolder(folder)).toBe(2);
+      for (const key of inside) await expect(store.read(key)).rejects.toBeInstanceOf(FileNotFoundError);
+      expect(await store.read(outside)).toEqual(content);
+      expect(await store.deleteFolder(folder)).toBe(0);
+    });
+
+    it("refuses to delete a folder without a name, which would be every file", async () => {
+      await expect(harness().store.deleteFolder("")).rejects.toThrow();
+    });
   });
 }
