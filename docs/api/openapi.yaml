@@ -2820,6 +2820,9 @@ components:
         ai_answers:
           type: boolean
           description: False if people answer now.
+        only_person:
+          type: boolean
+          description: True above the hourly limits of the company. The chat then offers only the button for a person.
     WidgetPerson:
       type: object
       required:
@@ -2952,6 +2955,20 @@ components:
           enum:
             - en
             - es
+        proof:
+          type: object
+          description: >-
+            Needed above 10 new sessions of one IP, or above half the hourly sessions of the company, in an hour. Without
+            it the answer is 429 with the reason proof_needed and a challenge. The nonce makes sha256(challenge + nonce)
+            start with `bits` zero bits.
+          required:
+            - challenge
+            - nonce
+          properties:
+            challenge:
+              type: string
+            nonce:
+              type: string
     WidgetMessage:
       type: object
       required:

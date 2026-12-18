@@ -91,6 +91,8 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `same_email` | The new email is the current one |
 | `VALIDATION` | `after_midnight`, `ends_at_start`, `overlap` | An interval of opening hours goes past midnight, ends at its start, or overlaps another of the same day |
 | `VALIDATION` | `date_taken` | A date of opening hours has two special days |
+| `RATE_LIMITED` | `proof_needed` | A new chat session needs a proof of work. The problem has `challenge` with `challenge` and `bits` |
+| `RATE_LIMITED` | `person_only` | The chat of the company is above its hourly messages. It offers only the button for a person |
 | `RATE_LIMITED` | `too_many_attempts` | Too many wrong sign-ins or current passwords, or too many email changes or attempts to create a company. The page shows the minutes to wait |
 | `VALIDATION` | `time_future`, `time_too_old` | `occurredAt` is outside the allowed time, or `receivedOn` of a payment is after today |
 | `CONFLICT` | `version_old` | The record was changed in the meantime. The payload has the current one |
@@ -169,7 +171,9 @@ Breaking changes create `/v2`. `/v1` then stays for at least 12 months.
 
 The [widget paths](openapi.yaml) are used only by our own chat. They follow the REST conventions with one difference: `client_id` in the body takes the place of `Idempotency-Key`.
 
-`GET /widget/stream` sends server-sent events. Each names one message. The browser then loads it with `GET /widget/messages`.
+The paths answer only on the hostname `widget.<platform>`. `GET /widget/messages` with `cursor` returns the messages after that one, oldest first, so the browser loads what it missed after a lost connection.
+
+`GET /widget/stream` sends server-sent events. Each names one message. The browser then loads it with `GET /widget/messages`. A comment line every 15 seconds keeps the stream open.
 
 ```text
 event: message

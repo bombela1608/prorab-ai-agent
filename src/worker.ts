@@ -9,6 +9,7 @@ import { errorFields, log } from "@/platform/log";
 import { liveUpdates } from "@/platform/live";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { registerConversationHandlers } from "@/modules/conversations";
+import { deleteOldConversations } from "@/modules/conversations/retention";
 import { deleteUnkeptFiles } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
@@ -42,7 +43,7 @@ async function otherWork(now: Date): Promise<boolean> {
   }
   if (now.getTime() - lastCleaning >= CLEANING_MS) {
     lastCleaning = now.getTime();
-    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now) });
+    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now), conversations: await deleteOldConversations(now) });
   }
   return fired + mailed > 0;
 }
