@@ -118,6 +118,9 @@ Which wireframe belongs to which MVP page, and which parts of it come later, is 
 - [Operator console: log](operator-log.svg)
 - [Checklist templates](checklist-templates.svg)
 - [Recipe: oak table](recipe.svg)
+- [Try the demo](demo-start.svg)
+- [Dashboard in the demo](demo.svg)
+- [Tour, step 5 of 12](tour.svg)
 
 ## Phone
 
@@ -156,3 +159,4 @@ Which wireframe belongs to which MVP page, and which parts of it come later, is 
 - [Your profile](portal-profile.svg)
 - [Stop reminders](portal-unsubscribe.svg)
 - [Code and moving a visit](chat-move.svg)
+- [Tour on a phone](tour-phone.svg)

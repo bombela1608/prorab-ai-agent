@@ -1099,3 +1099,8 @@ extend type Query {
   search(text: String!): [SearchResult!]! @auth(permission: "self.read")
   ownerDashboard(period: DateRange!, locationId: ID): OwnerDashboard! @auth(permission: "report.read")
 }
+
+extend type Tenant {
+  "The read-only demo company. Every change answers READ_ONLY with the reason demo."
+  isDemo: Boolean!
+}

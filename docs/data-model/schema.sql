@@ -9,6 +9,8 @@ do $$ begin create role app_system nologin; exception when duplicate_object then
 -- app_support reads the listed tables and columns of one company while its approved support grant has not ended (see the end of this file). app_purge deletes a company in purging.
 do $$ begin create role app_support nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role app_purge nologin; exception when duplicate_object then null; end $$;
+-- app_demo reads the demo company for a demo session, and can change nothing.
+do $$ begin create role app_demo nologin; exception when duplicate_object then null; end $$;
 
 create function app_tenant_id() returns uuid language sql stable as
 $$ select nullif(current_setting('app.tenant_id', true), '')::uuid $$;
@@ -23,6 +25,17 @@ end $$;
 create function purge_is_open() returns boolean language plpgsql stable as $$
 begin
   return exists (select 1 from tenant where id = app_tenant_id() and status = 'purging');
+end $$;
+
+create function demo_is_open() returns boolean language plpgsql stable as $$
+begin
+  return exists (select 1 from tenant where id = app_tenant_id() and is_demo);
+end $$;
+
+-- An old copy of the demo company, after the switch to a new one.
+create function old_demo_is_open() returns boolean language plpgsql stable as $$
+begin
+  return exists (select 1 from tenant where id = app_tenant_id() and is_demo and slug like 'demo-old-%');
 end $$;
 
 create function apply_tenant_policy(t regclass, changeable boolean default true) returns void language plpgsql as $$
@@ -44,6 +57,11 @@ begin
   execute format('create policy purge on %s to app_purge
     using (tenant_id = app_tenant_id() and (select purge_is_open())) with check (false)', t);
   execute format('grant select, delete on %s to app_purge', t);
+  execute format('create policy old_demo on %s to app_purge
+    using (tenant_id = app_tenant_id() and (select old_demo_is_open())) with check (false)', t);
+  execute format('create policy demo_view on %s for select to app_demo
+    using (tenant_id = app_tenant_id() and (select demo_is_open()))', t);
+  execute format('grant select on %s to app_demo', t);
 end $$;
 
 create table tenant (
@@ -58,6 +76,7 @@ create table tenant (
   time_zone text not null,
   currency char(3) not null,
   locale text not null default 'en-US',
+  is_demo boolean not null default false,
   closing_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -75,6 +94,8 @@ create policy own_tenant_purge on tenant for select to app_purge using (id = app
 grant select on tenant to app_purge;
 create policy own_tenant_support on tenant for select to app_support using (id = app_tenant_id() and (select support_is_open()));
 grant select on tenant to app_support;
+create policy own_tenant_demo on tenant for select to app_demo using (id = app_tenant_id() and is_demo);
+grant select on tenant to app_demo;
 
 create table tenant_domain (
   id uuid primary key,
@@ -92,6 +113,7 @@ create table tenant_domain (
 create index on tenant_domain (tenant_id);
 grant select, insert, update, delete on tenant_domain to app_system;
 grant select on tenant_domain to app_runtime;
+grant select on tenant_domain to app_demo;
 
 create table tenant_setting (
   id uuid primary key,
@@ -269,6 +291,7 @@ create table app_user (
   email_verified_at timestamptz,
   mfa_enrolled_at timestamptz,
   disabled_at timestamptz,
+  is_demo boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
@@ -458,6 +481,9 @@ create policy system_access on app_user to app_system using (true) with check (t
 create policy colleagues on app_user for select to app_runtime
   using (exists (select 1 from membership m where m.user_id = app_user.id));
 grant select on app_user to app_runtime;
+create policy demo_colleagues on app_user for select to app_demo
+  using (exists (select 1 from membership m where m.user_id = app_user.id));
+grant select on app_user to app_demo;
 
 create table notification (
   id uuid primary key,
@@ -1749,6 +1775,7 @@ create table integration_provider (
 );
 grant select, insert, update, delete on integration_provider to app_system;
 grant select on integration_provider to app_runtime;
+grant select on integration_provider to app_demo;
 
 create table integration_connection (
   id uuid primary key,
@@ -2134,6 +2161,7 @@ create table plan (
 );
 grant select, insert, update, delete on plan to app_system;
 grant select on plan to app_runtime;
+grant select on plan to app_demo;
 
 create table plan_entitlement (
   id uuid primary key,
@@ -2148,6 +2176,7 @@ create table plan_entitlement (
 );
 grant select, insert, update, delete on plan_entitlement to app_system;
 grant select on plan_entitlement to app_runtime;
+grant select on plan_entitlement to app_demo;
 
 create table subscription (
   id uuid primary key,
@@ -2595,6 +2624,7 @@ create table metric_definition (
 );
 grant select, insert, update, delete on metric_definition to app_system;
 grant select on metric_definition to app_runtime;
+grant select on metric_definition to app_demo;
 
 create table metric_value (
   id uuid primary key,

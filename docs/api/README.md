@@ -101,6 +101,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `CONFLICT` | `already_member` | The email is already invited or a member |
 | `CONFLICT` | `taken_by_other` | Another member has this conversation. The payload has it |
 | `CONFLICT` | `import_running` | Another import of the company has not finished |
+| `CONFLICT` | `signed_in` | The browser has a session of a real login. The demo does not replace it |
 | `INVALID_TRANSITION` | — | The event is not allowed in the current status. The payload has the current record |
 | `GUARD_FAILED` | `last_owner`, `last_location` | The last one must stay |
 | `GUARD_FAILED` | `need_missing`, `contact_missing` | The lead has no need, or no phone and email |
@@ -142,6 +143,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `FORBIDDEN` | `support_view` | Support can look but not change |
 | `LIMIT_REACHED` | `staff_users`, `integrations`, `lead_sources`, `workflow_editor` | The plan does not allow more of this feature |
 | `READ_ONLY` | `read_only`, `suspended`, `closing` | Status of the company |
+| `READ_ONLY` | `demo` | The demo company cannot be changed |
 | `GUARD_FAILED` | `file_refused` | The content does not match the allowed types, or the file is too large |
 
 ## REST conventions
