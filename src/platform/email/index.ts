@@ -27,10 +27,13 @@ export interface EmailSender {
   send(email: Email): Promise<{ messageId: string }>;
 }
 
-/** Thrown when the email service refuses the email or cannot be reached. The cause is the error of the service. */
+/**
+ * Thrown when the email service refuses the email or cannot be reached. The cause is the error of the service. The
+ * message never names the address, because it goes to logs, error reports and `last_error`.
+ */
 export class EmailNotSentError extends Error {
-  constructor(to: string, options?: { cause?: unknown }) {
-    super(`The email to ${to} was not sent.`, options);
+  constructor(options?: { cause?: unknown }) {
+    super("The email was not sent.", options);
     this.name = "EmailNotSentError";
   }
 }

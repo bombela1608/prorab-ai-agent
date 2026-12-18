@@ -20,7 +20,7 @@ export function createFakeEmailSender(): FakeEmailSender {
     async send(email) {
       if (failures > 0) {
         failures -= 1;
-        throw new EmailNotSentError(email.to);
+        throw new EmailNotSentError();
       }
       const messageId = `<${newId()}@fake.invalid>`;
       sent.push({ ...email, messageId });
