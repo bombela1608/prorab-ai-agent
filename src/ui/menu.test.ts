@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { systemRoles } from "@/platform/permissions/roles";
-import { firstPage, firstPagePath, hasPage, staffMenu } from "./menu";
+import { currentHref, firstPage, firstPagePath, hasPage, staffMenu } from "./menu";
 
 const allowing = (...permissions: string[]) => (permission: string) => permissions.includes(permission);
 
@@ -95,5 +95,22 @@ describe("hasPage", () => {
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.read"))).toBe(false);
     // Quotes come with the pilot: no page exists yet.
     expect(hasPage("alpha", "/quotes", () => true)).toBe(false);
+  });
+});
+
+// Issue #26: the dashboard is a part of every address of the company, but is current only on its own page.
+describe("currentHref", () => {
+  const menu = staffMenu("alpha", () => true);
+
+  it("is the longest link that the address belongs to", () => {
+    expect(currentHref(menu, "/t/alpha")).toBe("/t/alpha");
+    expect(currentHref(menu, "/t/alpha/calendar")).toBe("/t/alpha/calendar");
+    expect(currentHref(menu, "/t/alpha/orders/0198")).toBe("/t/alpha/orders");
+    expect(currentHref(menu, "/t/alpha/team/time-off")).toBe("/t/alpha/team/time-off");
+  });
+
+  it("is nothing for an address outside the menu, and not a link that only shares letters", () => {
+    expect(currentHref(menu, "/account/me")).toBeNull();
+    expect(currentHref(menu, "/t/alphabet")).toBeNull();
   });
 });
