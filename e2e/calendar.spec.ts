@@ -393,7 +393,8 @@ test("a move in another browser appears at once, also after a lost connection", 
     await visit.getByRole("button", { name: "Move" }).click();
     await visit.getByLabel("Start").fill(start);
     await visit.getByRole("button", { name: "Move" }).click();
-    await expect(office.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+    // Two moves follow each other; the toast of the first may still show under load.
+    await expect(office.getByRole("status").getByText("The visit was moved.").last()).toBeVisible();
     await visit.getByRole("button", { name: "Close" }).click();
   };
 
