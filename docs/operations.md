@@ -22,7 +22,7 @@ How the MVP runs online, and what an operator does. The setup is in `infra/` ([M
 
 Do this once on the computer that releases.
 
-1. Install the AWS CLI, Docker with `buildx`, and Node.js.
+1. Install the AWS CLI, Docker and Node.js. Docker must build for `linux/arm64`: an ARM Mac does it directly.
 2. Sign in to AWS with single sign-on (start URL and SSO region from the owner):
 
    ```bash

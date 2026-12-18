@@ -71,7 +71,9 @@ function pushImage(repository: string, tag: string) {
   }
   const registry = repository.split("/")[0];
   run("docker", ["login", "--username", "AWS", "--password-stdin", registry], { input: output("aws", ["ecr", "get-login-password", "--region", REGION]) });
-  run("docker", ["buildx", "build", "--platform", IMAGE_PLATFORM, "--build-arg", `APP_VERSION=${tag}`, "--tag", `${repository}:${tag}`, "--push", "."]);
+  // docker build, without the buildx plugin: --platform needs an ARM machine or emulation in Docker.
+  run("docker", ["build", "--platform", IMAGE_PLATFORM, "--build-arg", `APP_VERSION=${tag}`, "--tag", `${repository}:${tag}`, "."]);
+  run("docker", ["push", `${repository}:${tag}`]);
 }
 
 /** A revision of the release task with the given image, so the migrations run with the new version before it starts. */
