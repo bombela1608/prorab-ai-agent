@@ -115,7 +115,8 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
       actions={
         <>
           <Button onClick={onClose}>{t("payments.cancel")}</Button>
-          <Button tone="primary" pending={saving} onClick={() => void submit()}>
+          {/* Until the open invoices are loaded, the payment cannot be given to them. */}
+          <Button tone="primary" pending={saving || fetching} onClick={() => void submit()}>
             {t("payments.recordAmount", { amount: amount !== null ? formatMoney(amount, currency) : "" })}
           </Button>
         </>

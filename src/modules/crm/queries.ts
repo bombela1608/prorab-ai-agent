@@ -47,7 +47,10 @@ const money = (amount: bigint, currency: string) => ({ amount, currency });
 export function customersInRange(filter: ScopeFilter): Prisma.CustomerWhereInput {
   if (filter.scope !== "OWN") return {};
   const me = filter.membershipId ?? NO_ONE;
-  return { OR: [{ ownerMembershipId: me }, { orders: { some: { createdById: me } } }] };
+  // "Own" for a specialist (docs/milestones/mvp/backend.md, MVP-B7): the customers that they own, and the customers of
+  // the orders that they created or whose visits are assigned to them, as ordersInRange of the orders module.
+  const assigned = { appointments: { some: { assignments: { some: { employeeId: filter.employeeId ?? NO_ONE } } } } };
+  return { OR: [{ ownerMembershipId: me }, { orders: { some: { OR: [{ createdById: me }, assigned] } } }] };
 }
 
 /**

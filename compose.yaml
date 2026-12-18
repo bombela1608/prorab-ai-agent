@@ -32,6 +32,9 @@ services:
 
   mail:
     image: axllent/mailpit:v1.35.1
+    # Chaos lets MVP-I4 make the email service refuse mail for a moment, to test a failed email that is sent again.
+    environment:
+      MP_ENABLE_CHAOS: "true"
     ports:
       - "1025:1025"
       - "8025:8025"

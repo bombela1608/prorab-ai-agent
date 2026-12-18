@@ -4,7 +4,7 @@ import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { executeCommand, type Command } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
-import { contextOf, createLogin, createStaffCompany, staff, type Answer, type TestLogin } from "../../../test/staff";
+import { addMember, contextOf, createLogin, createStaffCompany, staff, type Answer, type TestLogin } from "../../../test/staff";
 import { recordOfflinePayment, returnPayment } from "./commands";
 
 // MVP-B8, invoices and recorded payments, through the staff GraphQL endpoint as the pages use it.
@@ -232,6 +232,21 @@ describe("payments", () => {
     const shown = await order(orderId);
     expect(shown).toMatchObject({ status: "CLOSED", balance: { amount: "0" } });
     expect(shown.payments).toHaveLength(2);
+  });
+
+  // MVP-B8 with "own" of MVP-B7: the specialist of the visit takes cash for an order that the office created.
+  it("are recorded by the specialist of the visit for the customer of the order", async () => {
+    const login = await createLogin(owner, "Sid Specialist");
+    const { employeeId } = await addMember(owner, company.id, login, "specialist");
+    const created = await run(ORDER_CREATE, { input: { customerId, locationId, lines: [{ catalogItemId: serviceId, quantity: "1", fulfilment: "APPOINTMENT" }] } });
+    const orderId = created.data!.orderCreate.salesOrder.id as string;
+    const startsAt = new Date(Date.now() + MINUTE_MS);
+    const held = await run(HOLD, { input: { kind: "ON_PREMISES", startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 60 * MINUTE_MS).toISOString(), locationId, employeeIds: [employeeId], orderId } });
+    expect(held.data!.appointmentHold.errors).toEqual([]);
+    await run(ORDER_CONFIRM, { id: orderId });
+    const recorded = await staff(company.slug, login.cookie, RECORD, { input: { customerId, method: "CASH", amount: usd(2_000), allocations: [], orderId } });
+    expect(recorded.data!.paymentRecordOffline.errors).toEqual([]);
+    expect(recorded.data!.paymentRecordOffline.payment).toMatchObject({ status: "SUCCEEDED", order: { id: orderId } });
   });
 
   it("cannot give an invoice more than its balance, and must add up to their invoices", async () => {

@@ -6,7 +6,7 @@ import { buildASTSchema, parse, Source, validate, type GraphQLError } from "grap
 const DOCS = "docs/api/graphql";
 
 /** The schema files and the operation files of each surface, as in codegen.ts. */
-const SURFACES = [
+export const SURFACES = [
   {
     name: "staff",
     schema: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`],
