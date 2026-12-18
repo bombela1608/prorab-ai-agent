@@ -8,8 +8,8 @@ Start with the [milestones page](../README.md): order, decisions for all stories
 
 | Item | Needed for | Note |
 |---|---|---|
-| Access to Claude Haiku 5.5 in Amazon Bedrock, region `us-east-1` | B3 | Asked for once in the AWS account |
-| OpenRouter account with credit | B3 | For the comparison and the fallback |
+| OpenRouter account with credit, and a key with a monthly spend limit | B3 | For the model of the chat. The account settings are in the [tech stack](../../tech-stack.md#ai-through-openrouter) |
+| Access to Claude Haiku 5.5 in Amazon Bedrock, region `us-east-1` | B3 | For the fallback. Asked for once in the AWS account |
 | Stripe platform account with Connect | B5 | Stripe checks our company. Start at step 1 |
 | Twilio account, with our company registered | B8 | Start at step 1. The carriers decide, and the time is not certain |
 | Texts for customers: terms, privacy, the sentence about SMS | B7, B8 | Text with legal meaning |
