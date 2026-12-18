@@ -39,6 +39,17 @@ export interface FileStore {
   readStart(key: string, length: number): Promise<Uint8Array>;
   /** Deletes the file. Deleting a missing file is not an error. */
   delete(key: string): Promise<void>;
+  /**
+   * Deletes every file whose key starts with `<folder>/`, such as all files of a company, and returns how many.
+   * A key that only starts with the same letters, such as `<folder>-2/a`, stays. Throws on an empty folder: a defect.
+   */
+  deleteFolder(folder: string): Promise<number>;
+}
+
+/** The start of every key in the folder. Refuses an empty name, which would mean every file. */
+export function folderPrefix(folder: string): string {
+  if (!folder || folder.includes("/")) throw new Error(`A folder is one non-empty part of a key, not "${folder}".`);
+  return `${folder}/`;
 }
 
 export class FileNotFoundError extends Error {

@@ -41,18 +41,16 @@ const columns: Column<Service>[] = [
 ];
 
 /** List and search of services. A service opens on its own page. */
-export function ServicesView({ initial, search }: { initial: ServicesQuery["catalogItems"]; search: string | null }) {
+export function ServicesView({ initial, search, showArchived }: { initial: ServicesQuery["catalogItems"]; search: string | null; showArchived: boolean }) {
   const { slug } = useParams<{ slug: string }>();
   const pathname = usePathname();
   const params = useSearchParams();
   const router = useRouter();
   const canManage = useCan("catalog.manage");
   const filters = useUrlFilters(FILTERS);
-  const variables = useMemo(() => ({ search }), [search]);
+  const variables = useMemo(() => ({ search, archived: showArchived ? null : false }), [search, showArchived]);
   const pick = useCallback((result: ServicesQuery) => result.catalogItems, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(ServicesDocument, initial, variables, pick);
-  const showArchived = params.get(ARCHIVED_PARAM) === "1";
-  const rows = showArchived ? nodes : nodes.filter((service) => !service.archivedAt);
 
   // The way back to the start page goes along to the service and back.
   const from = params.get(FROM_PARAM);
@@ -85,7 +83,7 @@ export function ServicesView({ initial, search }: { initial: ServicesQuery["cata
       <DataTable
         caption={t("services.title")}
         columns={columns}
-        rows={rows}
+        rows={nodes}
         hasNextPage={hasNextPage}
         onLoadMore={loadMore}
         loadingMore={loadingMore}

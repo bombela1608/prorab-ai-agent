@@ -145,6 +145,88 @@ aws ecs run-task --region us-east-1 --cluster <ClusterName> --launch-type FARGAT
 
 The values in angle brackets are outputs of the stack `Prorab`.
 
+## Changing a company
+
+A company cannot change its name, country or currency itself ([MVP-B2](milestones/mvp/backend.md)). Support does it when the owner asks.
+
+1. Check that the request comes from the owner of the company, from the email address of their login.
+2. Run the release task with the change command. Give only the values that change:
+
+   ```bash
+   aws ecs run-task --region us-east-1 --cluster <ClusterName> --launch-type FARGATE \
+     --task-definition <ReleaseTaskDefinition> \
+     --network-configuration 'awsvpcConfiguration={subnets=[<ReleaseSubnets>],securityGroups=[<ReleaseSecurityGroup>],assignPublicIp=ENABLED}' \
+     --overrides '{"containerOverrides":[{"name":"release","command":["npm","run","company:change","--","<slug>","--name","<name>","--country","<code>","--currency","<code>","--reason","<request>"]}]}'
+   ```
+
+3. Read the result in the CloudWatch log group of the release task. A change shows each value before and after:
+
+   ```text
+   currency: USD -> CAD
+   <slug> is changed. The audit log has the entry tenant.details_changed.
+   ```
+
+4. Answer the owner.
+
+`<slug>` is the address of the company in `app.prorabagent.com/t/<slug>`. `--reason` is required and goes into the audit log, for example the date and sender of the request. A country is an ISO 3166-1 code such as `CA`. A currency is one of `CURRENCIES` in `src/modules/company/lists.ts`.
+
+What changes with each value:
+
+| Value | Also changes |
+|---|---|
+| Name | Nothing else. The PDF of an invoice is made when it is sent or opened, so it shows the new name, also for an invoice issued before |
+| Country | The tax rates of the company move to the new country. Ask the owner to check the tax rate afterwards |
+| Currency | The price list "Standard" and the leads without a value |
+
+The currency changes only while the company has no prices, no leads with a value, no orders, no invoices and no payments. Otherwise the command refuses with `GUARD_FAILED (currency_in_use)` and the counts. Amounts are never converted, so the owner then creates a new company.
+
+## Deleting a company
+
+Until v1.0 a company cannot delete itself. Support deletes it when the owner asks ([multi-tenancy](multi-tenancy.md#life-of-a-company)). The company is `closing` for 30 days, so the request can still be cancelled. Then the purge deletes it.
+
+Run each command in the release task, as in [changing a company](#changing-a-company): put the command into `"command":[...]` of the overrides.
+
+1. Check that the request comes from the owner of the company, from the email address of their login.
+2. Ask the owner to download what they need, such as invoices. Nothing can be restored after the purge.
+3. Start the closing:
+
+   ```text
+   npm run company:close -- <slug> --reason <request>
+   ```
+
+   The log names the time from which the purge may run:
+
+   ```text
+   <slug> is closing. Run company:purge from 2027-01-17T10:00:00.000Z on. Until then --cancel undoes it.
+   ```
+
+4. Answer the owner with that date. Until then the company works as before.
+5. After that date, run the purge:
+
+   ```text
+   npm run company:purge -- <slug> --reason <request>
+   ```
+
+6. Check the log. It ends with `<slug> is deleted. Its address stays taken.`
+
+`--reason` goes into the audit log, which stays after the purge. Write the date and the channel of the request, not the name or address of a person.
+
+To cancel within the 30 days, run `npm run company:close -- <slug> --cancel --reason <request>`. The company is `active` again, and nothing is deleted.
+
+What the purge deletes:
+
+| Store | What happens |
+|---|---|
+| Tables of the company | Every row, with the database login `prorab_purge` of the role `app_purge`. It can delete rows only of a company in `purging` |
+| Files | Every file under the folder of the company. Older versions stay for 7 days, like every deleted file |
+| Invitation links | Deleted |
+| Row of the company | Stays with its id, address and dates, without name. The address is never given to another company |
+| History of the closing | Stays: the status changes and audit entries of the closing and the purge |
+| Logins of the people | Stay. They may belong to other companies. V1-B6 deletes logins that belong to no company |
+| Backups | Keep the company for 7 days |
+
+If the purge stops, run it again. It continues where it stopped. If rows are left, the purge ends with `GUARD_FAILED (purge_incomplete)` and the count of each table.
+
 ## Restoring a backup
 
 RDS keeps a daily backup and the changes in between for 7 days. A restore creates a new database and does not touch the running one.

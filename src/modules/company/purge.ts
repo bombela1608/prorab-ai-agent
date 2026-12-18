@@ -1,0 +1,129 @@
+import { createDatabase, type Database, type Transaction } from "@/platform/db";
+import { config } from "@/platform/config";
+import { fileStore } from "@/platform/files";
+import { asPurge, asSystem } from "@/platform/tenancy";
+
+// Deleting a company on request (MVP-I5), after its 30 days in `closing`: every row of its tables, its files and its
+// one-time links. The row of the company and the history of its closing stay, as docs/state-machines.md#tenant says.
+// V1-B6 adds the other stores of v1.0 and deletion in groups.
+
+/** Days between the request to delete a company and its deletion, in which support can still cancel it. */
+export const CLOSING_WINDOW_DAYS = 30;
+
+/** The audit actions of the closing and the deletion. Their entries stay with the row of the company. */
+export const CLOSING_ACTIONS = {
+  closureRequested: "tenant.closure_requested",
+  closureCancelled: "tenant.closure_cancelled",
+  purgeStarted: "tenant.purge_started",
+  purgeCompleted: "tenant.purge_completed",
+} as const;
+
+/**
+ * Rows that stay in a purged table: the history of the company itself, which names no person. The column and its
+ * values come from this map only, never from a request.
+ */
+const KEPT: Record<string, { column: string; values: string[] }> = {
+  state_transition: { column: "entity_type", values: ["tenant"] },
+  audit_log: { column: "action", values: Object.values(CLOSING_ACTIONS) },
+};
+
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+/**
+ * The company tables, children before the tables they reference, so each delete leaves no reference behind. A company
+ * table has `tenant_id not null`; the list comes from the catalog, so a new table needs no change here.
+ */
+export async function companyTablesInDeletionOrder(tx: Transaction): Promise<string[]> {
+  const tables = (
+    await tx.$queryRaw<{ name: string }[]>`
+      select c.table_name as name from information_schema.columns c
+      join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+      where c.table_schema = 'public' and c.column_name = 'tenant_id' and c.is_nullable = 'NO' and t.table_type = 'BASE TABLE'
+      order by c.table_name`
+  ).map((row) => row.name);
+  const references = await tx.$queryRaw<{ source: string; target: string }[]>`
+    select distinct src.relname as source, tgt.relname as target from pg_constraint con
+    join pg_class src on src.oid = con.conrelid join pg_class tgt on tgt.oid = con.confrelid
+    join pg_namespace n on n.oid = src.relnamespace
+    where con.contype = 'f' and n.nspname = 'public' and con.conrelid <> con.confrelid`;
+
+  // A table can go once no remaining table references it.
+  const order: string[] = [];
+  let left = new Set(tables);
+  while (left.size > 0) {
+    const free = [...left].filter((table) => !references.some((ref) => ref.target === table && ref.source !== table && left.has(ref.source)));
+    if (free.length === 0) throw new Error(`The company tables reference each other in a circle: ${[...left].join(", ")}.`);
+    order.push(...free);
+    left = new Set([...left].filter((table) => !free.includes(table)));
+  }
+  return order;
+}
+
+function keptCondition(table: string): { sql: string; values: string[] } {
+  const kept = KEPT[table];
+  return kept ? { sql: ` and ${quoted(kept.column)} <> all($2::text[])`, values: kept.values } : { sql: "", values: [] };
+}
+
+/** The rows of the company that a purge still has to delete, by table. Runs in a transaction of the company. */
+export async function rowsLeftToPurge(tx: Transaction, tenantId: string): Promise<Record<string, number>> {
+  const left: Record<string, number> = {};
+  for (const table of await companyTablesInDeletionOrder(tx)) {
+    const kept = keptCondition(table);
+    const params: unknown[] = [tenantId, ...(kept.sql ? [kept.values] : [])];
+    const [{ count }] = await tx.$queryRawUnsafe<{ count: bigint }[]>(`select count(*) as count from ${quoted(table)} where tenant_id = $1::uuid${kept.sql}`, ...params);
+    if (count > BigInt(0)) left[table] = Number(count);
+  }
+  return left;
+}
+
+export interface PurgeReport {
+  /** Deleted rows by table. */
+  rows: Record<string, number>;
+  files: number;
+  links: number;
+}
+
+/** Thrown when the purge is started for a company that is not in `purging`. A defect of the caller. */
+export class NotPurgingError extends Error {
+  constructor(tenantId: string, status: string | null) {
+    super(`The company ${tenantId} is ${status ?? "not visible to the purge"}, not purging.`);
+    this.name = "NotPurgingError";
+  }
+}
+
+/**
+ * Deletes the files, the one-time links and the rows of a company in `purging`. Each table is its own transaction, so a
+ * stop in the middle leaves a company that a second run finishes. The rows are deleted with the purge login, which
+ * row-level security lets delete only rows of a company in `purging`.
+ * `purgeDatabase` and `database` are for tests: the purge login and the login of the application.
+ * Cost: one transaction per company table, one list and one delete per 1,000 files.
+ */
+export async function purgeCompany(tenantId: string, options: { purgeDatabase?: Database; database?: Database } = {}): Promise<PurgeReport> {
+  const url = config().PURGE_DATABASE_URL;
+  if (!options.purgeDatabase && !url) throw new Error("PURGE_DATABASE_URL is not set. Only the release task has the login of the purge.");
+  const database = options.purgeDatabase ?? createDatabase(url!);
+  try {
+    const status = await asPurge(tenantId, database, async (tx) => {
+      const rows = await tx.$queryRaw<{ status: string }[]>`select status from tenant where id = ${tenantId}::uuid`;
+      return rows[0]?.status ?? null;
+    });
+    if (status !== "purging") throw new NotPurgingError(tenantId, status);
+
+    // Keys of files start with the id of the company (src/modules/files, src/modules/finance/sending.ts).
+    const files = await fileStore().deleteFolder(tenantId);
+    // Invitation links name the company. They are global rows, which app_system may delete.
+    const links = await asSystem((tx) => tx.authToken.deleteMany({ where: { tenantId } }), { database: options.database });
+
+    const rows: Record<string, number> = {};
+    const tables = await asPurge(tenantId, database, (tx) => companyTablesInDeletionOrder(tx));
+    for (const table of tables) {
+      const kept = keptCondition(table);
+      const params: unknown[] = [tenantId, ...(kept.sql ? [kept.values] : [])];
+      const deleted = await asPurge(tenantId, database, (tx) => tx.$executeRawUnsafe(`delete from ${quoted(table)} where tenant_id = $1::uuid${kept.sql}`, ...params));
+      if (deleted > 0) rows[table] = deleted;
+    }
+    return { rows, files, links: links.count };
+  } finally {
+    if (!options.purgeDatabase) await database.$disconnect();
+  }
+}

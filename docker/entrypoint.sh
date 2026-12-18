@@ -20,6 +20,11 @@ if [ -z "${DATABASE_URL:-}" ] && [ -n "${DATABASE_HOST:-}" ]; then
     MIGRATION_DATABASE_URL="$(database_url "$DATABASE_OWNER_USER" "$DATABASE_OWNER_PASSWORD")"
     export MIGRATION_DATABASE_URL
   fi
+  # Only the release task has the password of the purge job (npm run company:purge).
+  if [ -n "${DATABASE_PURGE_PASSWORD:-}" ]; then
+    PURGE_DATABASE_URL="$(database_url "$DATABASE_PURGE_USER" "$DATABASE_PURGE_PASSWORD")"
+    export PURGE_DATABASE_URL
+  fi
 fi
 
 exec "$@"
