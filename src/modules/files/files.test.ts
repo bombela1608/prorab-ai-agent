@@ -96,12 +96,24 @@ describe("attachments", () => {
     expect((await run(LIST, { subject: subject() }, specialist)).data!.attachments.totalCount).toBe(0);
   });
 
+  // S-01 of the security review: a file on a record needs the manage permission of the record.
+  it("are added only by people who may change the record", async () => {
+    const finance = await createLogin(owner, "Fred Finance");
+    await addMember(owner, company.id, finance, "finance");
+    const fileId = await upload("Statement.pdf", "application/pdf", PDF);
+    // Finance reads customers, but does not change them.
+    expect(strip((await attach(fileId, finance)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    const attachmentId = (await attach(fileId)).data!.attachmentAdd.attachment.id;
+    expect((await run(LIST, { subject: subject() }, finance)).data!.attachments.totalCount).toBeGreaterThan(0);
+    expect(strip((await run(REMOVE, { id: attachmentId }, finance)).data!.attachmentRemove.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+  });
+
   it("can be taken off, and a file attached nowhere is deleted by the next cleaning", async () => {
     const fileId = await upload("Old.pdf", "application/pdf", PDF);
     const attachmentId = (await attach(fileId)).data!.attachmentAdd.attachment.id;
     expect((await run(REMOVE, { id: attachmentId })).data!.attachmentRemove).toEqual({ deletedId: attachmentId, errors: [] });
     const key = (await owner.fileObject.findUniqueOrThrow({ where: { id: fileId } })).storageKey;
-    await deleteUnkeptFiles(new Date(Date.now() + 1_000));
+    await deleteUnkeptFiles(new Date(Date.now() + 1_000), { tenantId: company.id });
     await expect(store().read(key)).rejects.toBeInstanceOf(FileNotFoundError);
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: fileId } })).deletedAt).not.toBeNull();
   });
@@ -122,9 +134,9 @@ describe("uploads", () => {
     const lonely = await upload("Forgotten.png", "image/png", PNG);
     const kept = await upload("Kept.pdf", "application/pdf", PDF);
     expect((await attach(kept)).data!.attachmentAdd.errors).toEqual([]);
-    await deleteUnkeptFiles(new Date(Date.now() + 23 * HOUR_MS));
+    await deleteUnkeptFiles(new Date(Date.now() + 23 * HOUR_MS), { tenantId: company.id });
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: lonely } })).deletedAt).toBeNull();
-    await deleteUnkeptFiles(new Date(Date.now() + 25 * HOUR_MS));
+    await deleteUnkeptFiles(new Date(Date.now() + 25 * HOUR_MS), { tenantId: company.id });
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: lonely } })).deletedAt).not.toBeNull();
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: kept } })).deletedAt).toBeNull();
     // A deleted upload can no longer be attached.

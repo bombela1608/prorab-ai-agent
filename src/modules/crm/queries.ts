@@ -250,14 +250,24 @@ export async function readPipelines(context: RequestContext) {
   });
 }
 
-/** Subjects that have notes in the MVP, with the read permission that decides who sees them. */
-/** Records that have notes, with the permission whose range decides who reaches them. Orders keep the notes of visits (MVP-B7, F8). */
-const NOTE_SUBJECTS = { LEAD: "lead.read", CUSTOMER: "customer.read", SALES_ORDER: "order.read" } as const;
+/**
+ * Records that have notes, with the permissions whose range decides who reaches them: `read` to see the notes, `manage`
+ * to add one. See "Subjects" in docs/api/README.md#graphql-conventions. Orders keep the notes of visits (MVP-B7, F8).
+ */
+export const NOTE_SUBJECTS = {
+  LEAD: { read: "lead.read", manage: "lead.manage" },
+  CUSTOMER: { read: "customer.read", manage: "customer.manage" },
+  SALES_ORDER: { read: "order.read", manage: "order.manage" },
+} as const;
 export type NoteSubjectType = keyof typeof NOTE_SUBJECTS;
 export const isNoteSubject = (type: string): type is NoteSubjectType => type in NOTE_SUBJECTS;
 
-/** The label of a subject that the person may see, or null if it is unknown or outside their range. */
+/**
+ * The label of a subject that the person reaches with the permission, or null if it is unknown, outside their range,
+ * or the person lacks the permission.
+ */
 export async function subjectLabel(tx: Transaction, context: RequestContext, type: NoteSubjectType, id: string, permission: string): Promise<string | null> {
+  if (!context.can(permission)) return null;
   const filter = scopeFilter(context, permission);
   if (type === "LEAD") {
     const lead = await tx.lead.findFirst({ where: { AND: [{ id }, leadsInRange(filter)] }, select: { contactName: true, contactPhone: true, contactEmail: true } });
@@ -291,7 +301,7 @@ export async function readNotes(context: RequestContext, args: { subject: { type
   const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 };
   if (!isNoteSubject(type) || !isUuid(id)) return empty;
   return withTenant(context.tenantId, async (tx) => {
-    const label = await subjectLabel(tx, context, type, id, NOTE_SUBJECTS[type]);
+    const label = await subjectLabel(tx, context, type, id, NOTE_SUBJECTS[type].read);
     if (label === null) return empty;
     const where = { subjectType: type.toLowerCase(), subjectId: id };
     const rows = await tx.note.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });

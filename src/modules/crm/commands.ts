@@ -5,7 +5,7 @@ import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { created, LEAD, transition, type TransitionData } from "@/platform/transitions";
-import { customersInRange, isNoteSubject, leadsInRange, subjectLabel } from "./queries";
+import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
 
 // Commands of customers, leads and notes: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
@@ -419,7 +419,7 @@ export const reopenLead = leadEventCommand("lead.reopen", "reopened");
 // ---------------------------------------------------------------------------------------------------------------------
 // Notes
 
-/** Adds a note to a lead or customer in the person's range. Notes cannot be changed or deleted. */
+/** Adds a note to a lead, customer or order that the person may change. Notes cannot be changed or deleted. */
 export const addNote = defineCommand({
   name: "note.add",
   permission: "note.manage",
@@ -430,7 +430,7 @@ export const addNote = defineCommand({
     if (text.length > CRM_TEXT_MAX) return refused(invalid(["body"], "The note is too long.", "too_long"));
     const author = memberOf(scope);
     if (!author) return refused({ code: "FORBIDDEN", message: "Only a member can write a note." });
-    const label = isNoteSubject(subject.type) ? await subjectLabel(scope.tx, scope, subject.type, subject.id, "note.manage") : null;
+    const label = isNoteSubject(subject.type) ? await subjectLabel(scope.tx, scope, subject.type, subject.id, NOTE_SUBJECTS[subject.type].manage) : null;
     if (label === null) return refused({ code: "NOT_FOUND", message: "No record has this id.", field: ["subject", "id"] });
     const noteId = newId();
     await scope.tx.note.create({

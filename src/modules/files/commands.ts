@@ -59,7 +59,7 @@ export const createUpload = defineCommand({
 });
 
 /**
- * Attaches an uploaded file to a record in the person's range. The first time, the server reads the file: its size
+ * Attaches an uploaded file to a record that the person may change. The first time, the server reads the file: its size
  * must be the declared one, and its first bytes must match its type. Then it is checked and can be opened. Only
  * INTERNAL attachments exist in the MVP, because customers have no access.
  * Cost: reads the whole file from the file store, up to 25 MB, while the transaction is open.
@@ -71,7 +71,7 @@ export const addAttachment = defineCommand({
   async run(scope, { subject, fileId, visibility }) {
     const { tx, tenantId, now } = scope;
     if (visibility !== "INTERNAL") return refused(invalid(["visibility"], "Customers cannot see files yet."));
-    const label = isAttachmentSubject(subject.type) ? await subjectLabel(tx, scope, subject.type, subject.id) : null;
+    const label = isAttachmentSubject(subject.type) ? await subjectLabel(tx, scope, subject.type, subject.id, "manage") : null;
     if (label === null) return refused({ code: "NOT_FOUND", message: "No record has this id.", field: ["subject", "id"] });
 
     await tx.$executeRaw`select 1 from file_object where id = ${fileId}::uuid for update`;
@@ -117,7 +117,7 @@ export const addAttachment = defineCommand({
   },
 });
 
-/** Takes a file off a record. A file that is then attached nowhere is deleted by the next cleaning. */
+/** Takes a file off a record that the person may change. A file that is then attached nowhere is deleted by the next cleaning. */
 export const removeAttachment = defineCommand({
   name: "attachment.remove",
   permission: "file.manage",
@@ -126,7 +126,7 @@ export const removeAttachment = defineCommand({
     const { tx, now } = scope;
     const attachment = await tx.attachment.findUnique({ where: { id: attachmentId } });
     const type = attachment?.subjectType.toUpperCase() ?? "";
-    const label = attachment && isAttachmentSubject(type) ? await subjectLabel(tx, scope, type, attachment.subjectId) : null;
+    const label = attachment && isAttachmentSubject(type) ? await subjectLabel(tx, scope, type, attachment.subjectId, "manage") : null;
     if (!attachment || label === null) return refused({ code: "NOT_FOUND", message: "No attachment has this id.", field: ["id"] });
     await tx.attachment.delete({ where: { id: attachmentId } });
     const elsewhere = await tx.attachment.count({ where: { fileId: attachment.fileId } });

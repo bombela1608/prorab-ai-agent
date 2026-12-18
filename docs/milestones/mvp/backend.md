@@ -219,6 +219,7 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 1. A test calls each operation of MVP-B2 to B4 with each role and compares the result with the permissions table. It takes the operations from the schema, so each later story only adds its own.
 2. A login with roles in `alpha` and `beta` has in each only the rights of that role.
 3. An invitation for one email cannot be accepted by a login with another.
+4. A test calls each operation that takes a `subject` with each `SubjectType` and each role. It reaches the record only when the role has the permissions of the type, as in [subjects](../../api/README.md#graphql-conventions), and the record is in the role's range.
 
 ## MVP-B5 Status changes
 

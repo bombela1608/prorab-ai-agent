@@ -229,4 +229,20 @@ describe("notes and the timeline", () => {
       "lead.created:Lead created",
     ]);
   });
+
+  // S-01 of the security review: a note on a record needs the manage permission of the record.
+  it("are added only by people who may change the record", async () => {
+    const lead = await newLead({ contactName: "Noel Note", contactPhone: phone(), need: "Roof" });
+    const customer = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Nora Note" } })).data!.customerSave.customer;
+    const hr = await createLogin(owner, "Hugo HR");
+    await addMember(owner, company.id, hr, "hr");
+    const finance = await createLogin(owner, "Fay Finance");
+    await addMember(owner, company.id, finance, "finance");
+    const notFound = [{ code: "NOT_FOUND", reason: null }];
+    expect((await run(NOTE_ADD, { subject: { type: "LEAD", id: lead.id }, body: "From HR" }, hr)).data!.noteAdd.errors).toEqual(notFound);
+    expect((await run(NOTE_ADD, { subject: { type: "CUSTOMER", id: customer.id }, body: "From HR" }, hr)).data!.noteAdd.errors).toEqual(notFound);
+    expect((await run(NOTE_ADD, { subject: { type: "CUSTOMER", id: customer.id }, body: "From finance" }, finance)).data!.noteAdd.errors).toEqual(notFound);
+    expect((await run(NOTES, { subject: { type: "LEAD", id: lead.id } }, hr)).data!.notes.totalCount).toBe(0);
+    expect((await run(NOTES, { subject: { type: "CUSTOMER", id: customer.id } })).data!.notes.totalCount).toBe(0);
+  });
 });
