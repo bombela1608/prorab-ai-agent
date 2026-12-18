@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
-import { eventBus } from "@/platform/events";
+import type { DomainEvent, EventBus, EventHandler } from "@/platform/events";
 import { newId } from "@/platform/ids";
 import { windowStart } from "@/platform/rate-limit";
 import { createLogin, createStaffCompany, staff, type Answer, type TestLogin } from "../../../test/staff";
@@ -261,14 +261,30 @@ describe("limits of sessions", () => {
   });
 });
 
+/**
+ * Runs the conversation handlers of the worker for the new events of a company, from their rows in outbox_event. Every
+ * test file shares the queue, and draining it here would take the events of other files, and theirs ours. So the test
+ * calls the handlers itself and leaves the queue alone.
+ */
+async function announce(tenantId: string, skip: Set<string>) {
+  const handlers = new Map<string, EventHandler[]>();
+  const bus = { on: (type: string, handler: EventHandler) => void handlers.set(type, [...(handlers.get(type) ?? []), handler]) } as unknown as EventBus;
+  registerConversationHandlers(bus);
+  const rows = await owner.outboxEvent.findMany({ where: { tenantId }, orderBy: { createdAt: "asc" } });
+  for (const row of rows.filter((outboxRow) => !skip.has(outboxRow.id))) {
+    const payload = row.payload as { occurredAt: string; data: Record<string, unknown> };
+    const event: DomainEvent = { id: row.id, type: row.eventType, tenantId: row.tenantId, occurredAt: new Date(payload.occurredAt), entity: { type: row.entityType, id: row.entityId }, data: payload.data };
+    for (const handler of handlers.get(row.eventType) ?? []) await handler(event);
+  }
+}
+
 describe("the stream", () => {
   it("names each new message of the visitor's conversation, and no internal note", async () => {
-    registerConversationHandlers(eventBus());
     const token = await tokenOf(alpha);
     const first = await say(token, "Is the stream on?");
     const conversationId = (await owner.message.findUniqueOrThrow({ where: { id: first.body.id } })).conversationId;
-    // Events from before the stream opens are delivered first, so the stream shows only what comes after.
-    while ((await eventBus().deliver(new Date())) > 0);
+    // Events from before the stream opens stay unannounced, so the stream shows only what comes after.
+    const before = new Set((await owner.outboxEvent.findMany({ where: { tenantId: alpha.id }, select: { id: true } })).map((row) => row.id));
     const controller = new AbortController();
     const answer = await streamWidget(new Request(`${WIDGET}/widget/stream`, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal }));
     expect(answer.headers.get("content-type")).toBe("text/event-stream");
@@ -282,7 +298,7 @@ describe("the stream", () => {
     await staff(alpha.slug, alpha.login.cookie, NOTE, { id: conversationId, body: "Not for the visitor" });
     const reply = (await staff(alpha.slug, alpha.login.cookie, SEND, { id: conversationId, body: "It is." })).data!.messageSend;
     expect(reply.errors).toEqual([]);
-    while ((await eventBus().deliver(new Date())) > 0);
+    await announce(alpha.id, before);
 
     const replyId = (await owner.message.findFirstOrThrow({ where: { conversationId, body: "It is." } })).id;
     const noteId = (await owner.message.findFirstOrThrow({ where: { conversationId, body: "Not for the visitor" } })).id;
