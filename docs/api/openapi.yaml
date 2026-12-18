@@ -338,6 +338,28 @@ paths:
           $ref: '#/components/responses/Problem'
       security:
         - session: []
+  /auth/demo:
+    post:
+      operationId: startDemo
+      summary: Sign in to the read-only demo company as one of its demo logins
+      tags:
+        - Sign-in
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoStart'
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DemoSession'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
   /auth/sign-out:
     post:
       operationId: signOut
@@ -2967,6 +2989,28 @@ components:
           type: string
         password:
           type: string
+    DemoStart:
+      type: object
+      required:
+        - role
+      properties:
+        role:
+          type: string
+          enum:
+            - owner
+            - specialist
+    DemoSession:
+      type: object
+      required:
+        - url
+        - expires_at
+      properties:
+        url:
+          type: string
+          description: First page of the role in the demo company.
+        expires_at:
+          type: string
+          format: date-time
     SignIn:
       type: object
       required:

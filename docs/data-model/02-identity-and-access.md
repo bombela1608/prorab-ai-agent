@@ -17,6 +17,12 @@ A staff member's login, shared by all their companies. Global.
 
 Rules: unique across the platform (`email`).
 
+**Added in PILOT-B11.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `is_demo` | boolean | no | `false` | A login of the demo. It has no password and is a member only of the demo company |
+
 ## auth_identity
 
 A way to sign in. Global.

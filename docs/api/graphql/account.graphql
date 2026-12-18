@@ -53,6 +53,8 @@ type Account implements Node {
   linkedProviders: [String!]!
   memberships: [AccountMembership!]!
   sessions: [Session!]!
+  "A login of the demo. Every change answers READ_ONLY with the reason demo."
+  isDemo: Boolean!
 }
 
 enum MembershipStatus {

@@ -44,10 +44,11 @@ commit;
 | `app_system` | Find the company of a request, sign people in, create companies, read waiting events and timers |
 | `app_operator` | From v1.0: read the tables of the operator console. No company data |
 | `app_support` | From v1.0: read one company while its approved support access has not ended |
-| `app_purge` | From v1.0: delete rows of one company while it is in `purging` |
+| `app_purge` | Delete rows of one company while it is in `purging` (v1.0), or of an old copy of the demo company (pilot) |
+| `app_demo` | From the pilot: read the demo company for a demo session. No right to change |
 | Owner of the schema | Change the structure, only during a release |
 
-The application connects with one database user. This user belongs to all these roles except the owner, but inherits no rights from them. `withTenant` starts with `set local role app_runtime`, and `asSystem` with `set local role app_system`. A query outside both fails. Migrations use a second connection, as the owner.
+The application connects with one database user. This user belongs to all these roles except the owner, but inherits no rights from them. `withTenant` starts with `set local role app_runtime`, or `app_demo` for a demo session, and `asSystem` with `set local role app_system`. A query outside both fails. Migrations use a second connection, as the owner.
 
 ## Finding the company
 
@@ -151,6 +152,7 @@ On every build:
 5. From the pilot on: AI attack conversations fail to reach another company, another customer or staff documents.
 6. From v1.0 on: `app_support` reads nothing without an approved access, and `app_purge` deletes nothing of a company that is not in `purging`.
 7. From v1.0 on: every mutation is called in `read_only`, and only the listed ones work.
+8. From the pilot on: every mutation is called with a demo session and answers `READ_ONLY`, as in [PILOT-B11](milestones/pilot/backend.md#pilot-b11-public-demo).
 
 ## Later
 

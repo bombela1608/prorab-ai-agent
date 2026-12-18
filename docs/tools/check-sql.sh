@@ -40,4 +40,12 @@ expect "app_runtime sees only its company" 1 "set role app_runtime; set app.tena
 expect "app_operator sees the companies" 2 "set role app_operator; select count(*) from tenant"
 refuse "app_operator reads employees" 42501 "set role app_operator; select count(*) from employee"
 refuse "app_system reads employees" 42501 "set role app_system; select count(*) from employee"
+D=00000000-0000-0000-0000-00000000000d
+"${P[@]}" -c "insert into tenant(id,slug,legal_name,industry,country,time_zone,currency,is_demo) values ('$D','demo','Demo','other','US','UTC','USD',true); insert into employee(id,tenant_id,full_name) values ('$D','$D','Anna')"
+expect "app_demo reads the demo company" 1 "set role app_demo; set app.tenant_id='$D'; select count(*) from employee"
+expect "app_demo reads nothing of a real company" 0 "set role app_demo; set app.tenant_id='$A'; select count(*) from employee"
+refuse "app_demo changes the demo company" 42501 "set role app_demo; set app.tenant_id='$D'; update employee set full_name='x'"
+expect "app_purge deletes nothing of the current demo copy" 0 "set role app_purge; set app.tenant_id='$D'; with d as (delete from employee returning 1) select count(*) from d"
+"${P[@]}" -c "update tenant set slug='demo-old-20261218' where id='$D'"
+expect "app_purge deletes an old demo copy" 1 "set role app_purge; set app.tenant_id='$D'; with d as (delete from employee returning 1) select count(*) from d"
 exit $bad

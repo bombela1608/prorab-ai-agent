@@ -53,6 +53,7 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 - It offers only what we use. A special ability of one product is not added.
 - Every interface has a `fake` adapter for tests, which keeps everything in memory.
 - One set of contract tests per interface runs against each adapter, the fake included. An adapter that fails them cannot be selected.
+- A company with `is_demo` always uses the fakes of the interfaces that reach people or paid services. The list is in [PILOT-B11](milestones/pilot/backend.md#pilot-b11-public-demo).
 - We write an adapter when we need it. Until then the interface and the contract tests are enough to keep the way open.
 
 **Events.** Writing an event is always part of the database transaction, in `outbox_event`. The adapter only decides how it gets from there to its handlers: `postgres` lets the worker read the table; `nats` or `sqs` would send it on. So an event cannot be lost when the adapter changes, and handlers stay the same. Handlers must accept an event twice and in another order.

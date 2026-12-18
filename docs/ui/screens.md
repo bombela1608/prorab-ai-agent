@@ -132,6 +132,16 @@ Address: `https://app.<platform>/account`.
 | [New terms](../wireframes/terms.svg) | `/terms` | [`AuthShell`](components.md#authshell), [`Callout`](components.md#callout), [`Button`](components.md#button) | `account`, `termsAccept` | Shows what changed. An owner also accepts for the company. |
 | [My account](../wireframes/account-security.svg) | `/security` | [`Form`](components.md#form), [`DataTable`](components.md#datatable), [`IdentityConfirm`](components.md#identityconfirm), [`Dialog`](components.md#dialog) | `account`, `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddStart`, `passkeyAddFinish`, `factorRemove`, `recoveryCodesRenew`, `passwordChange`, `emailChange`, `sessionEnd` | Recovery codes are shown once, with copy and download. The last required factor cannot be removed. |
 
+## Demo
+
+Address: `https://app.<platform>`.
+
+| Screen | Route | Components | Data | Behaviour |
+|---|---|---|---|---|
+| [Try the demo](../wireframes/demo-start.svg) | `/demo` | [`AuthShell`](components.md#authshell), [`Button`](components.md#button), [`Callout`](components.md#callout) | `POST /auth/demo`, `POST /auth/sign-out` | Two roles to choose. A real session is never replaced without a question. |
+| [Dashboard in the demo](../wireframes/demo.svg) | `/t/demo/...` | [`AppShell`](components.md#appshell), [`DemoBanner`](components.md#demobanner) | `tenant` | The banner is on every page. Every changing button is disabled with the same reason. |
+| [Tour](../wireframes/tour.svg), [on a phone](../wireframes/tour-phone.svg) | `(all pages of the tour)` | [`Tour`](components.md#tour) | — | Continues after a reload. Escape ends it. |
+
 ## Customer portal
 
 Address: `https://{tenant host}`.
