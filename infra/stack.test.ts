@@ -145,6 +145,13 @@ describe("the zone, before the name servers move to it", () => {
     records.hasResourceProperties("AWS::Route53::RecordSet", { Name: "www.example.com.", Type: "CNAME", ResourceRecords: [VERCEL_WWW_TARGET] });
   });
 
+  it("lets the website project of Vercel prove that it may use the domain, only with the values Vercel gave", () => {
+    const values = ["vc-domain-verify=example.com,abc", "vc-domain-verify=www.example.com,def"];
+    const proved = Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com", websiteVerification: values }));
+    proved.hasResourceProperties("AWS::Route53::RecordSet", { Name: "_vercel.example.com.", Type: "TXT", ResourceRecords: values.map((value) => `"${value}"`) });
+    expect(Object.keys(zone().findResources("AWS::Route53::RecordSet", { Properties: { Name: "_vercel.example.com." } }))).toEqual([]);
+  });
+
   it("lets Amazon issue the certificate of app.<domain>, and Vercel the certificates of the website", () => {
     const caa = zone().findResources("AWS::Route53::RecordSet", { Properties: { Type: "CAA" } }) as Record<string, Resource>;
     const values = Object.values(caa).flatMap((record) => record.Properties.ResourceRecords as string[]);
