@@ -372,46 +372,62 @@ Two smaller contradictions: `permissions.md` gives Specialist (own) `customerMer
 
 Each item is one pull request or less. The order is by risk.
 
-- [ ] **C-01** Upgrade `next` and `eslint-config-next` to `16.5.3`, in their own commit. Run the complete check and the end-to-end tests.
-- [ ] **C-01** Until the upgrade ships, set `images: { unoptimized: true }` in `next.config.ts`.
-- [ ] **C-02** In `src/platform/pages/return-to.ts`, refuse a result that starts with `//`. Add the three values to `return-to.test.ts`.
-- [ ] **C-03** In `signIn`, count the attempt before the password check, and check the limit on the new count.
-- [ ] **C-08** In `checkedLocations`, refuse an empty list and foreign locations when the caller has a location limit.
-- [ ] **C-04** In `history.ts`, map each subject type to its read permission and range, as `files/subjects.ts` does. Refuse unknown types.
-- [ ] **C-06** In `customerForLead` and `Lead.customer`, use the caller's `customer.read` range.
-- [ ] **C-07** Filter allocation neighbours with `invoicesInRange` and `paymentsInRange`. In `addAttachment`, accept only the caller's pending file or a file already attached in range.
-- [ ] **C-09** Sign `content-length` in `s3.ts` `uploadLink`. Compare the size with `HeadObject` before reading. Read only the first bytes for the type check.
-- [ ] **C-10** Count `already-registered` in the per-address limit of `queueMessage`. Limit `emailChange` per login.
-- [ ] **C-11** Remove the address from `EmailNotSentError`. Keep only `name` and `code` of causes in `toReport`.
-- [ ] **C-13** Add `poweredByHeader: false` and security headers for `/:path*` in `next.config.ts`.
-- [ ] **C-14** Upgrade `zod` to 4.6.6 or later and `prisma` to its fixed release, each in its own commit.
-- [ ] **C-14** Write exact versions in `package.json`. Add `save-exact=true` to `.npmrc`. Put a full version in `.nvmrc`.
-- [ ] **C-15** Check the range of each id in `appointmentHold`, `invoiceSave`, `timeOffSave` and `timeOffDelete`.
-- [ ] **C-18, C-19, C-20** Add `countAttempt` to `passwordChange`, `workspaceCreate`, `forgotPassword` and `resendVerification`. Compare `SIGN_UP_CODE` with `timingSafeEqual`.
-- [ ] **C-22** Refuse fake adapters and an `http` `APP_URL` in production.
-- [ ] **C-24** Bind the ports in `compose.yaml` to `127.0.0.1`.
-- [ ] **C-25** Add `permissions: { contents: read }` to the CI workflow. Pin actions by commit SHA.
-- [ ] **C-26** Log `name` and `code` in the worker, not the raw message.
+- [x] **C-01** Upgrade `next` and `eslint-config-next` to `16.5.3`, in their own commit. Run the complete check and the end-to-end tests.
+- [x] **C-01** Until the upgrade ships, set `images: { unoptimized: true }` in `next.config.ts`.
+- [x] **C-02** In `src/platform/pages/return-to.ts`, refuse a result that starts with `//`. Add the three values to `return-to.test.ts`.
+- [x] **C-03** In `signIn`, count the attempt before the password check, and check the limit on the new count.
+- [x] **C-08** In `checkedLocations`, refuse an empty list and foreign locations when the caller has a location limit.
+- [x] **C-04** In `history.ts`, map each subject type to its read permission and range, as `files/subjects.ts` does. Refuse unknown types.
+- [x] **C-06** In `customerForLead` and `Lead.customer`, use the caller's `customer.read` range.
+- [x] **C-07** Filter allocation neighbours with `invoicesInRange` and `paymentsInRange`. In `addAttachment`, accept only the caller's pending file or a file already attached in range.
+- [x] **C-09** Sign `content-length` in `s3.ts` `uploadLink`. Compare the size with `HeadObject` before reading. Read only the first bytes for the type check.
+- [x] **C-10** Count `already-registered` in the per-address limit of `queueMessage`. Limit `emailChange` per login.
+- [x] **C-11** Remove the address from `EmailNotSentError`. Keep only `name` and `code` of causes in `toReport`.
+- [x] **C-13** Add `poweredByHeader: false` and security headers for `/:path*` in `next.config.ts`.
+- [x] **C-14** Upgrade `zod` to 4.6.6 or later and `prisma` to its fixed release, each in its own commit.
+- [x] **C-14** Write exact versions in `package.json`. Add `save-exact=true` to `.npmrc`. Put a full version in `.nvmrc`.
+- [x] **C-15** Check the range of each id in `appointmentHold`, `invoiceSave`, `timeOffSave` and `timeOffDelete`.
+- [x] **C-18, C-19, C-20** Add `countAttempt` to `passwordChange`, `workspaceCreate`, `forgotPassword` and `resendVerification`. Compare `SIGN_UP_CODE` with `timingSafeEqual`.
+- [x] **C-22** Refuse fake adapters and an `http` `APP_URL` in production.
+- [x] **C-24** Bind the ports in `compose.yaml` to `127.0.0.1`.
+- [x] **C-25** Add `permissions: { contents: read }` to the CI workflow. Pin actions by commit SHA.
+- [x] **C-26** Log `name` and `code` in the worker, not the raw message.
 
 ### Code fixes that need a decision first
 
 These change a decided rule or the API documents. Ask the owner before the change.
 
-- [ ] **C-05** Bind the password to the confirmation link. This changes how a pending sign-up is stored.
-- [ ] **C-12** Trusted proxies for the client IP. This needs the decision of S-21.
-- [ ] **C-17** Require the password for `emailChange`. This changes `account.graphql` (S-18).
-- [ ] **C-21** Rename the cookie to `__Host-session`. This changes MVP-B3.
-- [ ] **S-36** Count wrong passwords per email and IP. This changes the limit of MVP-B3.
+- [x] **C-05** Bind the password to the confirmation link. This changes how a pending sign-up is stored.
+- [x] **C-12** Trusted proxies for the client IP. This needs the decision of S-21.
+- [x] **C-17** Require the password for `emailChange`. This changes `account.graphql` (S-18).
+- [x] **C-21** Rename the cookie to `__Host-session`. This changes MVP-B3.
+- [x] **S-36** Count wrong passwords per email and IP. This changes the limit of MVP-B3.
 
 ### Specification changes
 
-- [ ] **S-01** Add the subject rule to `api/README.md` and a test to MVP-B4.
-- [ ] **S-02** Define the link token with expiry, `link_version` and `key_id` in PILOT-B4.
-- [ ] **S-03** Unverified contacts never write to an existing customer. Consent only for proven numbers.
-- [ ] **S-04** Write the SSO identity, domain and role rules into `08-enterprise.graphql` and the data model.
-- [ ] **S-05** Separate database logins per process in `multi-tenancy.md`.
-- [ ] **S-06** Price limits for orders and invoices.
-- [ ] **S-07** Range, current rights and expiry of API keys. Extend the forbidden list.
-- [ ] **S-08, S-09, S-10** Secrets out of idempotency answers, a table list for `app_support`, a correct check on support access.
-- [ ] **S-11 to S-22** One change per finding, as written above.
-- [ ] **S-23 to S-46** Low findings, as written in the table.
+- [x] **S-01** Add the subject rule to `api/README.md` and a test to MVP-B4.
+- [x] **S-02** Define the link token with expiry, `link_version` and `key_id` in PILOT-B4.
+- [x] **S-03** Unverified contacts never write to an existing customer. Consent only for proven numbers.
+- [x] **S-04** Write the SSO identity, domain and role rules into `08-enterprise.graphql` and the data model.
+- [x] **S-05** Separate database logins per process in `multi-tenancy.md`.
+- [x] **S-06** Price limits for orders and invoices.
+- [x] **S-07** Range, current rights and expiry of API keys. Extend the forbidden list.
+- [x] **S-08, S-09, S-10** Secrets out of idempotency answers, a table list for `app_support`, a correct check on support access.
+- [x] **S-11 to S-22** One change per finding, as written above.
+- [x] **S-23 to S-46** Low findings, as written in the table.
+
+### Still open
+
+Branch `fix/security-review` does the items above. These parts remain:
+
+- [ ] **C-09** A checked file can be replaced by a file of the same size while its upload link works, for up to 15 minutes. Copy the checked file to a final key on attach.
+- [ ] **C-08** An Admin limited to some locations can still change members of other locations. Only the location list is checked.
+- [ ] **C-13** `script-src` keeps `'unsafe-inline'`. Add a nonce from `src/proxy.ts`.
+- [ ] **C-13** The headers allow framing nowhere. The chat widget of the pilot needs its own `frame-ancestors` rule.
+- [ ] **C-13** `next build` writes the file store address into the CSP. A build without the `FILES_*` settings blocks uploads.
+- [ ] **C-14** `package.json` overrides `effect` for `@prisma/config`, because no stable Prisma has the fixed version. Remove the override when Prisma ships it.
+- [ ] **C-14** Development packages still have 13 advisories: `brace-expansion`, `browserslist`, `js-yaml`, `minimatch`, `semver`.
+- [ ] **S-17** The new checks on lines and totals fail on a database that already holds lines that break them. Check existing data before the migration runs online.
+- [ ] `attachmentAdd` answers `NOT_FOUND` for a file outside the range. The range rule in `api/README.md` asks for `VALIDATION invalid`.
+- [ ] `docs/tools/src` is further behind the published documents. Repair the generators before the next full run.
+- [ ] `next dev` and `next build` of version 16.5 rewrite the Next.js block of `AGENTS.md`. Decide whether to commit the new block or turn it off with `experimental.agentUpgrade: false`.

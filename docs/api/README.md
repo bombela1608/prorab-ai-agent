@@ -26,7 +26,7 @@ Staff and customers have separate schemas, so a staff field cannot reach a custo
 
 ## GraphQL conventions
 
-- **Directives.** `@auth` names the permission. `@transition` names the event that the mutation sends to a [workflow](../state-machines.md). Events without a mutation come from timers, providers or other workflows.
+- **Directives.** `@auth` names the permission. `@transition` names the event that the mutation sends to a [workflow](../state-machines.md). Events without a mutation come from timers, providers or other workflows. `@confirm` marks an operation that needs a confirmation of identity, from v1.0 on; the list is in [V1-B5](../milestones/v1.0/backend.md#v1-b5-second-factor-and-access-log).
 - **Status values** are the automaton states in upper case.
 - **Lists** return a connection with `first`, `after` and at most 100 nodes. `totalCount` is null when counting would be slow.
 - **Expected failures** of a mutation are returned in `errors` of the payload with a stable `code` and, where one code has several causes, a `reason`. See [reasons](#reasons).
