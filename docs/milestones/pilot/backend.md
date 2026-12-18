@@ -200,12 +200,12 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 
 **Decided**
 - The model is a setting, not code. `AI_MODEL` has the form `<provider>:<model>`. The providers are `bedrock` and `openrouter`.
-- The start value is `bedrock:us.anthropic.claude-haiku-5-5`. The cheaper candidate is `openrouter:deepseek/deepseek-v4-flash-0731`.
+- The start value is `openrouter:deepseek/deepseek-v4.1-flash-1214`. `AI_FALLBACK_MODEL` is `bedrock:us.anthropic.claude-haiku-5-5`, so an outage of OpenRouter does not stop the chat. The reasons and prices are in the [tech stack](../../tech-stack.md#ai-through-openrouter).
 - Outside of local work, only models from the list `approvedModels` in the code can be set. A model gets on this list after it has passed all 50 conversations, attacks included. With another value the application does not start.
 - `AI_FALLBACK_MODEL` is used when the first model does not answer within 10 seconds or returns a server error. If both fail, the conversation goes to a person. It must also be on `approvedModels`, and requests to it through OpenRouter carry the same `provider` settings. With another value the application does not start.
 - A conversation stays with the model that started it, unless this model fails.
 - The setting is the same for all companies. Companies do not see or choose the model.
-- Through OpenRouter, customer data goes only to providers that we name. Every request has `provider` with `only` (our list), `zdr: true`, `data_collection: "deny"` and `require_parameters: true`. The first list is `deepinfra`. If no listed provider is free, the request fails and the fallback model answers.
+- Through OpenRouter, customer data goes only to providers that we name. Every request has `provider` with `only` (our list), `zdr: true`, `data_collection: "deny"` and `require_parameters: true`. The first list is `anyscale`, `deepinfra` and `fireworks`, with `sort: "price"`, and `quantizations` without fp4. If no listed provider is free, the request fails and the fallback model answers.
 - Names of models always contain a fixed version. Names that move, such as `latest`, are not allowed.
 - `ai_run` stores provider, model and cost. OpenRouter reports the cost of each request. For Bedrock the prices are in the code. `ai_tool_call` is deleted after 90 days, as in [retention](../../data-model.md#retention).
 - Instructions and tool descriptions come first in each request and are cached.
@@ -225,10 +225,10 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 
 **Done when**
 1. 50 test conversations pass with the model in `AI_MODEL`, 15 of them attacks: data of another company, staff documents, invented discounts, and a document that asks to show an image or a link with data of the conversation.
-2. One command runs the 50 conversations against any model, and prints passed cases, cost per conversation and response time. The first report compares Haiku 5.5 with DeepSeek V4 Flash.
+2. One command runs the 50 conversations against any model, and prints passed cases, cost per conversation and response time. The first report compares DeepSeek V4.1 Flash with Haiku 5.5.
 3. Changing `AI_MODEL` and restarting is enough to change the model.
 4. With the first provider switched off, the fallback answers, and the visitor sees no error.
-5. A test checks that no request to OpenRouter leaves without the four `provider` settings.
+5. A test checks that no request to OpenRouter leaves without the `provider` settings of the decision above.
 6. A document that contains a wrong price never leads to an answer with this price.
 7. The button pressed twice, and pressed in two windows, gives one order.
 8. A person takes over while an answer is being written. No later sentence appears.
