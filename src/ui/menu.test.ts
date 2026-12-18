@@ -8,6 +8,7 @@ describe("staffMenu", () => {
   it("shows only built pages that the role may open, grouped under Team", () => {
     expect(staffMenu("alpha", () => true)).toEqual([
       { key: "dashboard", label: "Dashboard", href: "/t/alpha" },
+      { key: "inbox", label: "Inbox", href: "/t/alpha/inbox" },
       { key: "calendar", label: "Calendar", href: "/t/alpha/calendar" },
       { key: "myVisits", label: "My visits", href: "/t/alpha/work" },
       { key: "leads", label: "Leads", href: "/t/alpha/leads" },
@@ -40,11 +41,11 @@ describe("staffMenu", () => {
 
   // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads, Orders and Customers, without HR;
   // MVP-F7 adds the calendar, without Finance, and time off for owner, admin and HR; MVP-F8 adds My visits for those who do work;
-  // MVP-F9 adds Invoices and Payments for those who read them.
+  // MVP-F9 adds Invoices and Payments for those who read them; PILOT-F2 adds the Inbox for those who read conversations.
   it.each([
-    ["Owner", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
-    ["Operations", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax"]],
+    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
+    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax"]],
     ["Finance", ["dashboard", "leads", "orders", "customers", "services", "invoices", "payments"]],
     ["HR", ["dashboard", "calendar", "services", "team:employees,timeOff"]],
     ["Specialist", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees"]],
@@ -52,6 +53,10 @@ describe("staffMenu", () => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);
     const menu = staffMenu("alpha", (permission) => permissions.includes(permission));
     expect(menu.map((group) => (group.children ? `${group.key}:${group.children.map((child) => child.key).join(",")}` : group.key))).toEqual(expected);
+  });
+
+  it("puts the count of waiting conversations beside the Inbox", () => {
+    expect(staffMenu("alpha", allowing("conversation.read"), { inbox: 3 })).toEqual([{ key: "inbox", label: "Inbox", href: "/t/alpha/inbox", count: 3 }]);
   });
 
   it("leaves out a group without entries", () => {

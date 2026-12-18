@@ -10,11 +10,32 @@ import { t } from "@/ui/messages";
 import { LeadFields, leadSchema, leadValues, leadValuesInput, type LeadValues, type SourceChoice } from "./lead-form";
 import type { LeadCard } from "./lead-shared";
 
+/** Values that fill a new lead, such as the contact and summary of a conversation. The source is chosen by its kind. */
+export interface LeadFill {
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  need?: string | null;
+  sourceKind?: string | null;
+}
+
 /** A new lead: a name, a phone or an email, and the source, suggested as Phone. It starts in the first stage. */
-export function NewLeadDrawer({ sources, currency, onClose, onSaved }: { sources: SourceChoice[]; currency: string; onClose: () => void; onSaved: (lead: LeadCard) => void }) {
+export function NewLeadDrawer({ sources, currency, fill, onClose, onSaved }: { sources: SourceChoice[]; currency: string; fill?: LeadFill; onClose: () => void; onSaved: (lead: LeadCard) => void }) {
   const run = useRunChange();
   const [dirty, setDirty] = useState(false);
-  const defaults = useMemo(() => leadValues(null, sources), [sources]);
+  const defaults = useMemo(() => {
+    const empty = leadValues(null, sources);
+    if (!fill) return empty;
+    const source = sources.find((choice) => choice.active && choice.kind === fill.sourceKind);
+    return {
+      ...empty,
+      contactName: fill.contactName ?? "",
+      contactPhone: fill.contactPhone ?? "",
+      contactEmail: fill.contactEmail ?? "",
+      need: fill.need ?? "",
+      sourceId: source?.id ?? empty.sourceId,
+    };
+  }, [sources, fill]);
   const submit = useCallback(
     (values: LeadValues, attempt: Attempt) => run(LeadSaveDocument, { id: null, version: null, input: leadValuesInput(values, currency) }, "leadSave", attempt.key),
     [run, currency],
