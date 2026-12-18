@@ -37,10 +37,11 @@ It is read in the same way. The items [needed from the owner](pilot/integration.
 | Step | Backend | Frontend | Integration | Status |
 |---|---|---|---|---|
 | 1 | [B1 Conversations](pilot/backend.md#pilot-b1-conversations), [B2 Knowledge](pilot/backend.md#pilot-b2-knowledge), [B10 Tasks, notifications](pilot/backend.md#pilot-b10-tasks-notifications-and-search) | [F1 Chat](pilot/frontend.md#pilot-f1-chat-widget), [F2 Inbox](pilot/frontend.md#pilot-f2-inbox), [F3 AI settings](pilot/frontend.md#pilot-f3-ai-settings-and-knowledge), [F9 Tasks, search](pilot/frontend.md#pilot-f9-tasks-notifications-and-search) | [I4 Safe changes](pilot/integration.md#pilot-i4-safe-changes) | B1 in progress |
-| 2 | [B3 AI](pilot/backend.md#pilot-b3-ai-assistant), [B4 Quotes](pilot/backend.md#pilot-b4-quotes), [B9 Import](pilot/backend.md#pilot-b9-import-and-clean-records) | [F4 Quotes](pilot/frontend.md#pilot-f4-quotes), [F7 Dashboard, import](pilot/frontend.md#pilot-f7-dashboard-import-and-messages) | | Not started |
+| 2 | [B3 AI](pilot/backend.md#pilot-b3-ai-assistant), [B4 Quotes](pilot/backend.md#pilot-b4-quotes), [B9 Import](pilot/backend.md#pilot-b9-import-and-clean-records) | [F4 Quotes](pilot/frontend.md#pilot-f4-quotes), [F7 Dashboard, import](pilot/frontend.md#pilot-f7-dashboard-import-and-messages), [F10 Demo](pilot/frontend.md#pilot-f10-demo) | | Not started |
 | 3 | [B5 Card payments](pilot/backend.md#pilot-b5-card-payments), [B6 Scheduling](pilot/backend.md#pilot-b6-scheduling-in-real-life) | [F5 Payments](pilot/frontend.md#pilot-f5-online-payments), [F8 Planning](pilot/frontend.md#pilot-f8-planning-in-the-office) | [I1 Chat booking](pilot/integration.md#pilot-i1-a-visit-through-the-chat) | Not started |
 | 4 | [B7 Customer access](pilot/backend.md#pilot-b7-customer-access), then [B8 SMS and email](pilot/backend.md#pilot-b8-sms-and-email) | [F6 Portal](pilot/frontend.md#pilot-f6-customer-portal) | [I2 Quote to payment](pilot/integration.md#pilot-i2-from-quote-to-card-payment) | Not started |
-| 5 | | | [I3 Customer side](pilot/integration.md#pilot-i3-customer-side), then [I5 First companies](pilot/integration.md#pilot-i5-first-companies) | Not started |
+| 5 | [B11 Demo](pilot/backend.md#pilot-b11-public-demo) | [F11 Tour](pilot/frontend.md#pilot-f11-guided-tour) | [I3 Customer side](pilot/integration.md#pilot-i3-customer-side), then [I5 First companies](pilot/integration.md#pilot-i5-first-companies) | Not started |
+| 6 | | | [I6 Demo online](pilot/integration.md#pilot-i6-demo-online) | Not started |
 
 ## Order of v1.0
 
@@ -147,6 +148,8 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Reminder of an invoice | 3 days before the due date, on it, and 3, 7 and 14 days after |
 | Stored messages of providers | 30 days |
 | Notifications | 90 days |
+| Demo session | 4 hours; 20 per IP in an hour; 120 requests a minute |
+| New copy of the demo | Every night at 03:00 in the time zone of the demo company. Old copies are deleted at 04:00 |
 
 | Value of v1.0 | Setting |
 |---|---|
@@ -203,6 +206,8 @@ Added in the pilot:
 | `npm run release -- staging` or `production` | Releases one version | PILOT-I4 |
 | `npm run pilot:report -- <slug>` | Numbers of one company | PILOT-I5 |
 | `npm run pilot:sample -- <slug>` | 50 random answers of AI for the check by hand | PILOT-I5 |
+| `npm run demo:build` | Builds a new copy of the demo company and switches to it | PILOT-B11 |
+| `npm run demo:purge` | Deletes the old copies of the demo company, with the database login of the purge job | PILOT-B11 |
 
 Added in v1.0:
 
@@ -260,6 +265,8 @@ From V1-B8 on, `npm run ai:check` runs 300 conversations and stores its result.
 | Operator | One of us, in the console | `OPERATORS` |
 | Support access | Looking into a company, with the approval of its owner or admin | `support_access_grant` |
 | Own field | A field that a company defines | `custom_field_definition` |
+| Demo company | A company with invented data that anyone can look at and nobody can change | `tenant` with `is_demo` |
+| Tour | Steps that lead a visitor of the demo through its pages | `Tour` |
 
 ## When to ask the owner
 

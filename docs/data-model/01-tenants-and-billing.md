@@ -22,6 +22,12 @@ A company using the platform. Global.
 
 Rules: unique across the platform (`slug`).
 
+**Added in PILOT-B11.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `is_demo` | boolean | no | `false` | A copy of the read-only demo company |
+
 **Added in V1-B7.**
 
 | Column | Type | Null | Default | Description |
