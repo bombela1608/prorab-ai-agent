@@ -706,7 +706,8 @@ type TaxRatePayload {
 }
 
 extend type Query {
-  catalogItems(search: String, kind: CatalogKind, categoryId: ID, first: Int = 50, after: String): CatalogItemConnection! @auth(permission: "catalog.read")
+  "Without `archived` both; `false` only items in use, `true` only archived ones."
+  catalogItems(search: String, kind: CatalogKind, categoryId: ID, archived: Boolean, first: Int = 50, after: String): CatalogItemConnection! @auth(permission: "catalog.read")
   catalogItem(id: ID!): CatalogItem @auth(permission: "catalog.read")
   priceLists(first: Int = 50, after: String): PriceListConnection! @auth(permission: "catalog.read")
   taxRates: [TaxRate!]! @auth(permission: "catalog.read")
