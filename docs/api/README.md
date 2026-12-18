@@ -133,6 +133,9 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `last_factor`, `last_sign_in` | The last second factor of an owner or admin, or the last way to sign in, must stay |
 | `GUARD_FAILED` | `too_many` | The fixed number of records of this kind is reached |
 | `GUARD_FAILED` | `workflow_invalid` | The draft has problems. The payload has them |
+| `GUARD_FAILED` | `ai_off` | AI does not answer for this company now, so the conversation stays with a person |
+| `GUARD_FAILED` | `window_open` | The waiting time is not over yet, such as the 72 hours in which a resolved conversation can be continued |
+| `FORBIDDEN` | `spam` | The conversation of this visitor was marked as spam. The widget answers `403` |
 | `GUARD_FAILED` | `not_verified` | The chat needs a new code before it shows or changes own visits |
 | `GUARD_FAILED` | `subscription_running` | A contract cannot start while the company pays for a plan |
 | `FORBIDDEN` | `confirm_identity` | The person must confirm who they are, then the same request works |

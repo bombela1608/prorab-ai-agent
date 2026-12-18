@@ -8,6 +8,7 @@ import { listenForEvents } from "@/platform/events/wake";
 import { errorFields, log } from "@/platform/log";
 import { liveUpdates } from "@/platform/live";
 import { fireDueTimers } from "@/platform/transitions/timers";
+import { registerConversationHandlers } from "@/modules/conversations";
 import { deleteUnkeptFiles } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
@@ -65,6 +66,7 @@ async function main() {
   registerTeamHandlers(eventBus());
   registerScheduleHandlers(eventBus());
   registerFinanceHandlers(eventBus());
+  registerConversationHandlers(eventBus());
   const rounds = startRounds(eventBus(), otherWork);
   log.info("Worker started");
 
