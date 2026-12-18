@@ -496,7 +496,9 @@ type VerificationPayload {
 }
 
 extend type Mutation {
+  "Later phase. Follows the rules of the code in the chat of PILOT-B8: a code only to a stored contact, the same answer for known and unknown contacts, and the same limits."
   verificationSend(contact: String!): VerificationPayload! @auth(permission: "public")
+  "Later phase. 5 attempts, as the code in the chat."
   verificationConfirm(contact: String!, code: String!): VerificationPayload! @auth(permission: "public")
 }
 

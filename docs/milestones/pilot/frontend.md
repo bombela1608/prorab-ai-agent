@@ -247,7 +247,7 @@ As a customer, I handle everything about my visits myself.
 **Read first:** [PILOT-B7](backend.md#pilot-b7-customer-access), [portal schema](../../api/graphql/portal.graphql); wireframes [sign in](../../wireframes/customer-sign-in.svg), [code](../../wireframes/portal-code.svg), [home](../../wireframes/portal-home.svg), [booking](../../wireframes/portal-booking.svg), [visit](../../wireframes/portal-visit.svg), [link from the email](../../wireframes/portal-sign-in-link.svg), [orders](../../wireframes/portal-orders.svg), [chat](../../wireframes/portal-chat.svg), [profile](../../wireframes/portal-profile.svg)
 
 **Build:** portal `/sign-in`, `/sign-in/[token]`, `/`, `/book`, `/orders`, `/orders/[id]`, `/v/[token]`, `/chat`, `/profile`; components Steps, CodeField, AddressField
-Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`
+Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`, `/widget/verification`, `/widget/verification/confirm`
 
 **Behaviour**
 - It carries the company's name, logo and color.
@@ -269,6 +269,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 - The start page without sign-in shows the company, "Book a service" and "Sign in".
 - If the company has no service with a price, the booking is not offered, and the chat or the phone number is shown instead.
 - Pages are not listed by search engines.
+- In the chat, the card of a booking offers "Send me a code" next to the phone or email, as in [PILOT-B8](backend.md#pilot-b8-sms-and-email). The booking works without it.
 
 **Not here:** Own domain of the company, mobile app (later), photos, passwords.
 

@@ -42,7 +42,7 @@ One thread with a customer or staff member. Tenant-owned.
 | `visitor_token_hash` | text | yes | — | Hash of the visitor id in the signed token |
 | `visitor_phone` | text | yes | — | E.164. Left by the visitor, or sender of an SMS |
 | `visitor_email` | text | yes | — | Lower case. Left by the visitor, or sender of an email |
-| `customer_verified_at` | timestamptz | yes | — | Last use after the code in the chat was confirmed. Used from V1-B8 on |
+| `customer_verified_at` | timestamptz | yes | — | Last use after the code in the chat was confirmed. Used from PILOT-B8 on |
 | `status` | text | no | `'received'` | State of the [workflow](../state-machines.md#conversation): `received`, `ai_active`, `human_queued`, `waiting_customer`, `resolved`, `human_active`, `closed` |
 | `handled_by` | text | yes | — | One of `ai`, `human` |
 | `assignee_membership_id` | uuid | yes | — | → [`membership`](02-identity-and-access.md#membership) |

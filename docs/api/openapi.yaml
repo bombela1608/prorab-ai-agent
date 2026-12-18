@@ -724,8 +724,8 @@ paths:
   /widget/verification:
     post:
       operationId: startWidgetVerification
-      summary: Send a code to a known phone or email, from v1.0 on
-      description: The answer is the same for a known and an unknown contact.
+      summary: Send a code to a known phone or email
+      description: The answer is the same for a known and an unknown contact. Limits are in PILOT-B8.
       tags:
         - Chat widget
       requestBody:
@@ -748,7 +748,7 @@ paths:
   /widget/verification/confirm:
     post:
       operationId: confirmWidgetVerification
-      summary: Confirm the code, so the chat may show own visits
+      summary: Confirm the code, so a booking goes to the known customer and, from v1.0 on, the chat may show own visits
       tags:
         - Chat widget
       requestBody:

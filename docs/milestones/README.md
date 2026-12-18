@@ -125,6 +125,8 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Answer of AI | 6 steps, 30 seconds, 10 seconds for the first model |
 | Cost of AI | 1 US dollar a day per company |
 | Times held by visitors | 1 per conversation, 5 per company |
+| Code in the chat | 15 minutes, 5 attempts; 3 an hour per conversation and per contact, 10 per IP, 100 per company |
+| Known customer in the chat | 30 minutes without use |
 | Online booking | 2 hours to 60 days ahead |
 | Document for AI | 25 MB, 1,000 passages; 20,000 passages per company |
 | Import | 5 MB, 10,000 rows |
@@ -160,8 +162,6 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Keys and webhook addresses | 20 and 10 per company |
 | Webhook | 6 attempts, switched off after 3 days without success |
 | Events for catching up | 30 days |
-| Code in the chat | 15 minutes, 5 attempts, 3 an hour |
-| Known customer in the chat | 30 minutes without use |
 | Waiting conversation | Reported after 15 minutes of opening hours |
 | Silent assignee | 30 minutes of opening hours |
 | Own lists | 20 fields per kind, 12 stages, 100 tags, 10 price lists, 50 categories |

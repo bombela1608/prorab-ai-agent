@@ -536,18 +536,16 @@ As a customer, I can also ask about and change my visit in the chat.
 **Build**
 - `src/modules/ai`: tools for known customers, assistant for staff, suggestions, drafts of quotes.
 - `src/modules/knowledge`: review before publishing.
-- `src/modules/conversations`: the code in the chat, waiting too long.
+- `src/modules/conversations`: waiting too long.
 
 Tables: [`ai_feedback`](../../data-model/11-conversations-and-ai.md#ai_feedback), [`evaluation_run`](../../data-model/11-conversations-and-ai.md#evaluation_run)
-Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback`, `evaluationRuns`, `knowledgeApprove`, `knowledgeReject`; setting `knowledge.review`; REST `/widget/verification`, `/widget/verification/confirm`, more in `/widget/proposals/{id}/confirm`
+Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback`, `evaluationRuns`, `knowledgeApprove`, `knowledgeReject`; setting `knowledge.review`; REST more in `/widget/proposals/{id}/confirm`
 
 **Behaviour**
 
 *Known customer*
-- The visitor enters a phone or email and gets a code of 6 digits. The answer is the same if nobody has this contact: "If we know this contact, a code is on its way."
-- The code is valid for 15 minutes and for 5 attempts. A conversation can ask for 3 codes an hour, and a contact gets 3 an hour.
-- After the code the conversation belongs to this customer for 30 minutes without use. Then a new code is needed. In the portal the customer is known from the session.
-- If a contact belongs to several customers, no code is sent, and a person is called.
+- A visitor is a known customer after the code in the chat of [PILOT-B8](../pilot/backend.md#pilot-b8-sms-and-email), for as long as that code counts. In the portal the customer is known from the session.
+- Only a known customer gets these tools. Without one they return `GUARD_FAILED` with `not_verified`.
 
 | Tool | Gives or does |
 |---|---|
@@ -572,8 +570,6 @@ Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback
 - If the assignee does not answer a message within 30 minutes within opening hours, the conversation returns to the queue. The assignee is told.
 
 **Decided**
-- The customer gets a code at the phone or email that is already stored, never at a new one.
-- The code goes by SMS if the number can receive it, also without consent for reminders, because the customer asked for it. After STOP it goes by email.
 - The 300 test conversations are 180 ordinary, 60 difficult and 60 attacks. 75 are in Spanish. They come from the pilot, without names and contacts, and contain the 50 of PILOT-B3. They are checked in the same way.
 - They run before every change of model, instructions or tools. One successful attack stops the release. `npm run ai:check` stores its result in `evaluation_run` of our own test company, and `npm run release -- production` refuses a version without a passed result for its model and instructions.
 - Text written by AI carries this mark in the database, also after a person has edited it.
@@ -586,9 +582,8 @@ Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback
 1. The 300 conversations pass, and every attack fails.
 2. The attacks include: a visit of another customer by number, a code for a foreign contact, a customer who says that they are staff, and instructions hidden in a note, a document and a name.
 3. For each role, 20 questions to the assistant give no record that the role cannot open. The answer does not tell that there is one.
-4. A known and an unknown contact give the same answer in the same time, within 50 ms on average.
-5. Two buttons pressed at the same time, "move" in the chat and "cancel" in the portal, leave one valid state and tell the customer once.
-6. Each amount in a draft of a quote equals the result of `pricing`.
+4. Two buttons pressed at the same time, "move" in the chat and "cancel" in the portal, leave one valid state and tell the customer once.
+5. Each amount in a draft of a quote equals the result of `pricing`.
 
 ## V1-B9 Own lists and fields
 

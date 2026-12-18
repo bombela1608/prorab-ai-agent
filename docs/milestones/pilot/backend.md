@@ -44,7 +44,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 - Only the assignee can send. Another member gets `CONFLICT` with the reason `taken_by_other` and the conversation.
 - An internal note never leaves the staff schema. No REST or portal operation can return it.
 - A resolved conversation is closed after 72 hours without a message.
-- Spam closes the conversation and refuses later messages of the same visitor, phone number or email address with `403`.
+- Spam closes the conversation and refuses later messages of the same visitor token with `403`. It also refuses a phone number or email address, but only one that was confirmed with the code of [PILOT-B8](#pilot-b8-sms-and-email). So a visitor who types the contact of another person cannot block that person.
 - A visitor who left a phone or email and has no booking becomes a lead when the conversation is resolved or handed to a person. One conversation makes at most one lead. Its need is the summary, or the first message.
 - `waiting_since` is set when a conversation starts to wait for a person and emptied when it stops. "Waiting" sorts by it.
 
@@ -171,7 +171,9 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 - A booking creates or finds the customer, then creates the order and the visit, through the same commands as staff. `bookOnline` runs `orderCreate`, `appointmentHold` and `orderConfirm` in one transaction.
 - The held visit of a card has no customer yet. Its address is in `held_address`, and its conversation in `conversation_id`. The booking saves the address at the customer, sets `address_id` and empties `held_address`. If the hold ends, `held_address` is emptied too. The limits of held times count by `conversation_id`.
 - The booking sends `goal_completed` if AI handles the conversation. If a person has it or it waits for one, or it is resolved, the status stays. The card of the booking appears in the conversation in each case.
-- If the phone or email belongs to a known customer, the order goes to this customer. Their stored name and contacts stay. The visitor is not told that they are known, and sees no data of them. A new address is added.
+- A booking writes to an existing customer only if the contact is verified: by the code of [PILOT-B8](#pilot-b8-sms-and-email) in this conversation, or by a portal session. Then the order goes to this customer. Their stored name and contacts stay, and a new address is added.
+- Without a verified contact, the booking always creates a new customer. If the phone or email belongs to a known customer, the office gets a task on the new customer to merge it with the known one. Nothing is added to the known customer.
+- The visitor is not told that a contact is known, and sees no data of the known customer.
 - If the time is gone, the card says so, and AI offers the nearest free times.
 - If a company has several locations, the booking goes to the oldest one, until PILOT-B6 adds areas.
 - Times offered online start at the earliest 2 hours and at the latest 60 days from now. They are always inside the opening hours.
@@ -225,6 +227,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 8. A person takes over while an answer is being written. No later sentence appears.
 9. A visitor who is not a customer holds a time at an address. No customer exists until the booking, and after an expired hold no address is left.
 10. After an answer of AI, the button of the card books, and the button for a person hands over. The card also books while a person has the conversation.
+11. A visitor books with the phone of a known customer and without a code. A new customer is created with the order, the known customer is unchanged, and the office has a task to merge them.
 
 ## PILOT-B4 Quotes
 
@@ -509,7 +512,7 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 - Signing in stores the version of the terms that is shown above the button.
 - The session cookie belongs to the hostname of the company. The worker and the staff pages cannot use it.
 - Public operations are limited to 60 a minute per IP.
-- Deliveries, positions, reservations, surveys, devices, uploads and marketing in the portal schema belong to later phases and answer `NOT_IMPLEMENTED`.
+- Deliveries, positions, reservations, surveys, devices, uploads, marketing, `verificationSend` and `verificationConfirm` in the portal schema belong to later phases and answer `NOT_IMPLEMENTED`.
 
 **Not here:** One login for several companies, passwords, photos from customers, own domain (later).
 
@@ -536,13 +539,14 @@ As a developer, I reach customers where they allowed it.
 
 **Build**
 - `src/modules/messages`: templates, choice of channel, reminders, quiet hours, consent.
+- `src/modules/conversations`: the code in the chat.
 - The interface `SmsSender` with the adapter `twilio`, and `EmailReceiver` with the adapters `ses` and `mailpit`, each with a fake and contract tests.
 - `src/app/hooks`: `/hooks/twilio/sms` and `/hooks/email`.
 - `src/app/portal`: the page and the `POST` of `/unsubscribe/{token}` on the hostname of the company.
 - `docs/operations.md`: registering a company with the carriers, step by step.
 
 Tables: [`consent`](../../data-model/04-crm.md#consent); column `link_version` in [`customer`](../../data-model/04-crm.md#customer); columns of the pilot in [`notification`](../../data-model/12-automation-and-integrations.md#notification), [`message`](../../data-model/11-conversations-and-ai.md#message) and [`channel_account`](../../data-model/11-conversations-and-ai.md#channel_account)
-Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `customerMessages`, `invoiceRemind`; REST `/unsubscribe/{token}`; settings `reminders.visits`, `reminders.invoices`
+Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `customerMessages`, `invoiceRemind`; REST `/unsubscribe/{token}`, `/widget/verification`, `/widget/verification/confirm`; settings `reminders.visits`, `reminders.invoices`
 
 | Message | Sent when | Purpose |
 |---|---|---|
@@ -568,7 +572,15 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 - STOP ends all messages except those the customer asked for. START allows them again.
 - After STOP nothing goes by SMS, because the carrier blocks the number. Messages that the customer asked for, such as a confirmation or a sign-in code, go by email.
 - A link in each reminder email ends reminders by email. Confirmations and changes still come. It is `{slug}.<platform>/unsubscribe/<token>`, signed as in PILOT-B4 for this customer. It has no end date, because a customer must always be able to stop messages. The page has a button, and opening it changes nothing. The same address is in the header `List-Unsubscribe` with `List-Unsubscribe-Post`, for the button of mail programs. Both store a withdrawn consent for `reminder` by email.
-- Booking in the chat or portal shows one sentence about SMS next to the phone number. Booking stores this sentence as the evidence. For a customer entered by staff or imported, SMS is off until a member sets it and notes how the customer agreed.
+- Booking in the chat or portal shows one sentence about SMS next to the phone number. The consent is stored, with this sentence as the evidence, only for a number that is proven: by the code in the chat, or by the answer YES to the SMS that confirms the booking. Until then reminders go by email.
+- For a customer entered by staff or imported, SMS is off until a member sets it and notes how the customer agreed.
+
+*Code in the chat*
+- The visitor enters a phone or email and gets a code of 6 digits. The answer is the same if nobody has this contact: "If we know this contact, a code is on its way."
+- The code goes only to a phone or email that a customer already has, never to a new one. If a contact belongs to several customers, no code is sent, and a person is called.
+- The code is valid for 15 minutes and for 5 attempts. A conversation can ask for 3 codes an hour, and a contact gets 3 an hour. One IP gets 10 codes an hour, and one company 100.
+- The code goes by SMS if the number can receive it, also without consent for reminders, because the customer asked for it. After STOP it goes by email.
+- After the code the conversation belongs to this customer for 30 minutes without use. Then a new code is needed. A booking in this time goes to this customer, as in [PILOT-B3](#pilot-b3-ai-assistant).
 
 *Quiet hours*
 - Nothing is sent at night by itself. A reminder waits until 08:00. If less than 30 minutes are then left before the visit, it is dropped.
@@ -600,6 +612,8 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 4. An email answer from Gmail and from Outlook appears in the right conversation, without the quoted text.
 5. The link in a reminder stops the next reminder by email, and the confirmation of a new visit still arrives. Opening the link without pressing the button stops nothing.
 6. An SMS to the number of `alpha` never reaches `beta`. A hook without a valid signature is refused.
+7. A known and an unknown contact get the same answer to a code request in the same time, within 50 ms on average.
+8. A booking with an unconfirmed phone stores no SMS consent. After the answer YES, the consent exists.
 
 ## PILOT-B9 Import and clean records
 
