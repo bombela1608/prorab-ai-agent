@@ -3,12 +3,15 @@ import { config } from "@/platform/config";
 // What the sign-in code reads from a request. Kept apart from routes.ts, which loads the mock.
 
 /**
- * The address of the person. The load balancer adds it as the last entry of X-Forwarded-For; earlier entries come
- * from the browser and are not trusted. Without a load balancer, as on a developer's machine, there is none.
+ * The address of the person, or null. Each trusted proxy appends the address it received the request from to
+ * X-Forwarded-For, so the entry of the outermost one is TRUSTED_PROXIES from the end. Earlier entries come from the
+ * browser. Without a trusted proxy there is no address that the browser cannot set.
  */
-export function clientIp(request: Request): string | null {
+export function clientIp(request: Request, trustedProxies: number = config().TRUSTED_PROXIES): string | null {
+  if (trustedProxies < 1) return null;
   const entries = (request.headers.get("x-forwarded-for") ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
-  return entries.at(-1) ?? null;
+  // Fewer entries than proxies: the request came in through an inner proxy, which added the real address first.
+  return entries[Math.max(0, entries.length - trustedProxies)] ?? null;
 }
 
 /** True if a POST comes from our own pages, or from a client that sends no Origin. Another Origin is refused. */

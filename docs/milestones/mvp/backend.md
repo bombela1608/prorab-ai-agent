@@ -132,7 +132,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 - `POST /auth/password/forgot` always answers `202`.
 - Sign-in allows 5 wrong attempts per email in 15 minutes and 50 per IP. Then it answers `429` with `Retry-After`. A correct sign-in sets the count of the email to zero.
 - Emails with links are limited to 3 per address in an hour. Above that the answer stays the same, and nothing is sent. Sign-up is limited to 20 per IP in an hour.
-- The IP comes from the load balancer, not from a header that the browser can set.
+- The IP is the entry of `X-Forwarded-For` that the outermost trusted proxy added. The setting `TRUSTED_PROXIES` counts these proxies, 1 for the load balancer. Entries before it come from the browser and are not trusted. All requests without an IP share one key in every limit per IP, so a missing IP skips no limit.
 - A `POST` with an `Origin` that is not ours is refused with `403`.
 - The session is a random token in a cookie that is `HttpOnly`, `Secure`, `SameSite=Lax` and valid for one hostname. The database keeps only its hash. The time of last use is saved at most every 5 minutes.
 - Changing the password ends all other sessions. Resetting it ends all sessions.

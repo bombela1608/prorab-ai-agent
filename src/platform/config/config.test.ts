@@ -43,4 +43,11 @@ describe("loadConfig", () => {
     const error = errorOf({ ...example, FILES_BUCKET: undefined, SMTP_HOST: undefined });
     expect(error.settings.sort()).toEqual(["FILES_BUCKET", "SMTP_HOST"]);
   });
+
+  it("trusts one proxy unless told otherwise, and refuses a number that is not whole", () => {
+    expect(loadConfig({ ...example, TRUSTED_PROXIES: undefined }).TRUSTED_PROXIES).toBe(1);
+    expect(loadConfig({ ...example, TRUSTED_PROXIES: "2" }).TRUSTED_PROXIES).toBe(2);
+    expect(errorOf({ ...example, TRUSTED_PROXIES: "-1" }).settings).toEqual(["TRUSTED_PROXIES"]);
+    expect(errorOf({ ...example, TRUSTED_PROXIES: "many" }).settings).toEqual(["TRUSTED_PROXIES"]);
+  });
 });

@@ -37,11 +37,16 @@ afterAll(async () => {
 
 const uniqueEmail = (name: string) => `${name}-${newId()}@test.example`;
 
-function post(handler: (request: Request) => Promise<Response>, path: string, body: unknown, options: { cookie?: string | null; origin?: string; ip?: string } = {}) {
+/** An address in a range for examples. Each request gets its own, unless a test names one, so limits per IP do not add up. */
+const randomIp = () => `10.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 254) + 1}`;
+
+/** A POST as the load balancer passes it on. `ip: null` sends no address, as a request that passed no proxy. */
+function post(handler: (request: Request) => Promise<Response>, path: string, body: unknown, options: { cookie?: string | null; origin?: string; ip?: string | null } = {}) {
   const headers: Record<string, string> = { "content-type": "application/json", "user-agent": "Mozilla/5.0 (Macintosh; Mac OS X) Chrome/140" };
   if (options.cookie) headers.cookie = `${SESSION_COOKIE}=${options.cookie}`;
   if (options.origin) headers.origin = options.origin;
-  if (options.ip) headers["x-forwarded-for"] = `198.51.100.1, ${options.ip}`;
+  const ip = options.ip === undefined ? randomIp() : options.ip;
+  if (ip) headers["x-forwarded-for"] = `198.51.100.1, ${ip}`;
   return handler(new Request(`${APP}${path}`, { method: "POST", headers, body: JSON.stringify(body) }));
 }
 
@@ -309,6 +314,12 @@ describe("limits per IP", () => {
     const body = (n: number) => ({ email: uniqueEmail(`up${n}`), password: PASSWORD, full_name: "Many", terms_version: TERMS_VERSION });
     for (let n = 1; n <= 20; n += 1) expect((await post(signUp, "/auth/sign-up", body(n), { ip: signUpIp })).status).toBe(201);
     expect((await post(signUp, "/auth/sign-up", body(21), { ip: signUpIp })).status).toBe(429);
+  });
+
+  it("count requests without an address under one shared key, so a missing address skips no limit", async () => {
+    const body = (n: number) => ({ email: uniqueEmail(`noip${n}`), password: PASSWORD, full_name: "Nobody Known", terms_version: TERMS_VERSION });
+    for (let n = 1; n <= 20; n += 1) expect((await post(signUp, "/auth/sign-up", body(n), { ip: null })).status).toBe(201);
+    expect((await post(signUp, "/auth/sign-up", body(21), { ip: null })).status).toBe(429);
   });
 });
 

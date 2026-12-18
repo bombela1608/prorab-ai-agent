@@ -4,6 +4,15 @@ import { newId } from "@/platform/ids";
 // Attempts per key in fixed time windows, in the table rate_limit. See docs/data-model/15-shared-infrastructure.md#rate_limit.
 // Keys name the action and the subject, such as `sign-in:email:anna@example.com`. The worker deletes old windows.
 
+/**
+ * The subject of a limit per IP for a request without an address. All such requests share it, so a missing address
+ * never skips a limit.
+ */
+export const UNKNOWN_IP = "unknown";
+
+/** The address of a request as the subject of a limit per IP. */
+export const ipSubject = (ip: string | null): string => ip ?? UNKNOWN_IP;
+
 /** Start of the window of an instant: windows begin at multiples of their length since 1970. */
 export function windowStart(now: Date, windowMs: number): Date {
   return new Date(Math.floor(now.getTime() / windowMs) * windowMs);

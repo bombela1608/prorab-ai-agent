@@ -36,6 +36,11 @@ const schema = z
     ERRORS_ADAPTER: z.enum(["log", "fake"]),
 
     SIGN_UP_CODE: z.string().min(1).optional(),
+    /**
+     * Proxies in front of the application that add the client address to X-Forwarded-For: 1 for the load balancer.
+     * Entries before theirs come from the browser and are not trusted.
+     */
+    TRUSTED_PROXIES: z.coerce.number().int().min(0).default(1),
   })
   .superRefine((config, issues) => {
     const require = (name: keyof typeof config, when: string) => {

@@ -1,7 +1,7 @@
 import { TERMS_VERSION } from "@/app/terms/version";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { attemptsOf, countAttempt, resetAttempts, secondsLeft } from "@/platform/rate-limit";
+import { attemptsOf, countAttempt, ipSubject, resetAttempts, secondsLeft } from "@/platform/rate-limit";
 import { asSystem } from "@/platform/tenancy";
 import { accepted, invalid, type AuthAnswer, type AuthRequest, type FieldError } from "./answers";
 import { invitedEmail } from "@/modules/team/invitations";
@@ -90,10 +90,8 @@ export async function signUp(body: Record<string, unknown>, request: AuthRequest
   if (body.terms_version !== TERMS_VERSION) errors.push(fieldProblem("terms_version", "terms_old"));
   if (errors.length > 0) return invalid("The sign-up has errors.", errors);
 
-  if (request.ip) {
-    const count = await asSystem((tx) => countAttempt(tx, `sign-up:ip:${request.ip}`, SIGN_UP_WINDOW_MS, now));
-    if (count > SIGN_UPS_PER_IP_HOUR) return tooMany(secondsLeft(now, SIGN_UP_WINDOW_MS));
-  }
+  const count = await asSystem((tx) => countAttempt(tx, `sign-up:ip:${ipSubject(request.ip)}`, SIGN_UP_WINDOW_MS, now));
+  if (count > SIGN_UPS_PER_IP_HOUR) return tooMany(secondsLeft(now, SIGN_UP_WINDOW_MS));
 
   // Argon2id takes time and memory, so it runs before the transaction.
   const secretHash = await hashPassword(body.password as string);
@@ -139,11 +137,11 @@ export async function signIn(body: Record<string, unknown>, request: AuthRequest
   const email = normalEmail(body.email);
   const password = typeof body.password === "string" ? body.password : "";
   const emailKey = `sign-in:email:${email}`;
-  const ipKey = request.ip ? `sign-in:ip:${request.ip}` : null;
+  const ipKey = `sign-in:ip:${ipSubject(request.ip)}`;
 
   const found = await asSystem(async (tx) => {
     if ((await attemptsOf(tx, emailKey, SIGN_IN_WINDOW_MS, now)) >= SIGN_IN_ATTEMPTS) return "limited" as const;
-    if (ipKey && (await attemptsOf(tx, ipKey, SIGN_IN_WINDOW_MS, now)) >= SIGN_IN_IP_ATTEMPTS) return "limited" as const;
+    if ((await attemptsOf(tx, ipKey, SIGN_IN_WINDOW_MS, now)) >= SIGN_IN_IP_ATTEMPTS) return "limited" as const;
     const user = email ? await tx.appUser.findUnique({ where: { email } }) : null;
     const identity = user ? await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: user.id } } }) : null;
     return { user, secretHash: identity?.secretHash ?? null };
@@ -158,7 +156,7 @@ export async function signIn(body: Record<string, unknown>, request: AuthRequest
   return asSystem(async (tx) => {
     if (!correct || !user) {
       await countAttempt(tx, emailKey, SIGN_IN_WINDOW_MS, now);
-      if (ipKey) await countAttempt(tx, ipKey, SIGN_IN_WINDOW_MS, now);
+      await countAttempt(tx, ipKey, SIGN_IN_WINDOW_MS, now);
       return invalid("The email or the password is wrong.", [], "wrong_sign_in");
     }
     await resetAttempts(tx, emailKey, SIGN_IN_WINDOW_MS, now);
