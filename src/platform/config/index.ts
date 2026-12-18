@@ -117,3 +117,29 @@ export function config(): Config {
 export function signUpCode(env: Record<string, string | undefined> = process.env): string | undefined {
   return env.SIGN_UP_CODE || undefined;
 }
+
+const fileStoreSchema = z.object({
+  FILES_BUCKET: z.string().min(1),
+  FILES_REGION: z.string().min(1),
+  FILES_ENDPOINT: z.url().optional(),
+  FILES_FORCE_PATH_STYLE: boolean.default(false),
+});
+
+/**
+ * Origin of the file store, or undefined when FILES_ADAPTER is not s3. Browsers upload to it and load pictures from it
+ * with the signed links of src/platform/files/s3.ts, so the Content-Security-Policy must allow it.
+ * Read on its own, because next.config.ts writes it into the headers at build time, without the other settings.
+ * The address follows the AWS SDK: the bucket is in the path with FILES_FORCE_PATH_STYLE, otherwise in the host.
+ * Throws ConfigError when FILES_BUCKET, FILES_REGION or FILES_ENDPOINT is missing or wrong.
+ */
+export function fileStoreOrigin(env: Record<string, string | undefined> = process.env): string | undefined {
+  if (env.FILES_ADAPTER !== "s3") return undefined;
+  const settings = fileStoreSchema.safeParse(Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "")));
+  if (!settings.success) {
+    throw new ConfigError(settings.error.issues.map((issue) => ({ setting: String(issue.path[0]), problem: issue.message })));
+  }
+  const { FILES_BUCKET: bucket, FILES_REGION: region, FILES_ENDPOINT: endpoint, FILES_FORCE_PATH_STYLE: pathStyle } = settings.data;
+  const service = new URL(endpoint ?? `https://s3.${region}.amazonaws.com`);
+  if (!pathStyle) service.hostname = `${bucket}.${service.hostname}`;
+  return service.origin;
+}

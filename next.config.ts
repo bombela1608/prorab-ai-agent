@@ -1,13 +1,26 @@
 import type { NextConfig } from "next";
+import { fileStoreOrigin } from "./src/platform/config";
+import { securityHeaders } from "./src/platform/pages/security-headers";
+
+/** Every path of the app, for the headers that all answers carry. */
+const ALL_PATHS = "/:path*";
 
 const nextConfig: NextConfig = {
   // Argon2id is a native module: Node loads it at run time, the bundler leaves it alone.
   serverExternalPackages: ["@node-rs/argon2"],
   // No page uses next/image: pictures come from file store links. Without the optimizer, /_next/image takes no outside URL.
   images: { unoptimized: true },
-  // The service worker of the specialist's pages lives at the root but keeps only /t/{slug}/work (MVP-F8).
+  poweredByHeader: false,
   async headers() {
-    return [{ source: "/work-sw.js", headers: [{ key: "Service-Worker-Allowed", value: "/t/" }, { key: "Cache-Control", value: "no-cache" }] }];
+    return [
+      // The build writes these headers into its output, so the FILES_* settings of the build decide the file store origin.
+      {
+        source: ALL_PATHS,
+        headers: securityHeaders({ fileStoreOrigin: fileStoreOrigin(), development: process.env.NODE_ENV === "development" }),
+      },
+      // The service worker of the specialist's pages lives at the root but keeps only /t/{slug}/work (MVP-F8).
+      { source: "/work-sw.js", headers: [{ key: "Service-Worker-Allowed", value: "/t/" }, { key: "Cache-Control", value: "no-cache" }] },
+    ];
   },
 };
 

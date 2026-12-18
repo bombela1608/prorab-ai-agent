@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ConfigError, loadConfig } from "./index";
+import { ConfigError, fileStoreOrigin, loadConfig } from "./index";
 
 const example = Object.fromEntries(
   readFileSync(".env.example", "utf8")
@@ -72,5 +72,24 @@ describe("loadConfig", () => {
     it("accepts fake adapters and http outside production", () => {
       expect(loadConfig({ ...example, NODE_ENV: "test", APP_URL: "http://app.example.com", EMAIL_ADAPTER: "fake" })).toMatchObject({ EMAIL_ADAPTER: "fake" });
     });
+  });
+});
+
+describe("fileStoreOrigin", () => {
+  it("is the endpoint when the bucket is in the path, as with RustFS", () => {
+    expect(fileStoreOrigin(example)).toBe("http://localhost:9000");
+  });
+
+  it("is the host of the bucket on Amazon S3", () => {
+    const aws = { ...example, FILES_ENDPOINT: undefined, FILES_FORCE_PATH_STYLE: "false", FILES_REGION: "eu-central-1" };
+    expect(fileStoreOrigin(aws)).toBe("https://prorab-files.s3.eu-central-1.amazonaws.com");
+  });
+
+  it("is undefined without an S3 file store", () => {
+    expect(fileStoreOrigin({ ...example, FILES_ADAPTER: "fake" })).toBeUndefined();
+  });
+
+  it("names a missing bucket", () => {
+    expect(() => fileStoreOrigin({ ...example, FILES_BUCKET: "" })).toThrow(ConfigError);
   });
 });
