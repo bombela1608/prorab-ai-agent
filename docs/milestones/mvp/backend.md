@@ -299,7 +299,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - Phones are stored as E.164, emails in lower case. Saving a customer with a known phone or email returns `CONFLICT` with the existing customer. If this customer is outside the person's range, only the reason is returned.
 - A customer with open orders or unpaid invoices cannot be archived. Archived customers are not in lists, search or choices. Their page and documents stay.
 - A lead needs a name, a phone or an email. Without a stage it starts in the first one.
-- Qualifying a lead needs a text in `need` and a phone or email. It links the customer with this phone or email, or creates one.
+- Qualifying a lead needs a text in `need` and a phone or email. It links the customer with this phone or email, or creates one. Only a customer in the person's range of `customer.read` is linked. A lead shows its customer only to people who may read this customer.
 - Moving a lead to a stage sends the event that leads to the status of that stage. If no single event leads there, the move is refused.
 - If the status changes in another way, the lead moves to the first stage with this status. A disqualified lead keeps its stage but is not on the board.
 - `orderCreate` with a `leadId` wins the lead in the same transaction. It also links the customer of the order to the lead. If the order is cancelled later, the lead stays won.

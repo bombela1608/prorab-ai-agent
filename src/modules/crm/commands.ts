@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
 import { addressSchema } from "@/modules/company/location-input";
 import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResult, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
@@ -94,11 +95,12 @@ function contactsOf(input: z.infer<typeof contactInput>[], country: string): Con
  * The other customer that has one of these phones or emails, or null. In the range of the person, the refusal carries
  * that customer; outside it, only the reason.
  */
-async function knownCustomer(scope: CommandScope, contacts: readonly { kind: string; valueNormalized: string }[], exceptId: string | null) {
+async function knownCustomer(scope: CommandScope, contacts: readonly { kind: string; valueNormalized: string }[], exceptId: string | null, range: Prisma.CustomerWhereInput = {}) {
   const reachable = contacts.filter((contact) => contact.kind === "phone" || contact.kind === "email");
   if (reachable.length === 0) return null;
   return scope.tx.customer.findFirst({
     where: {
+      AND: [range],
       archivedAt: null,
       mergedIntoId: null,
       ...(exceptId ? { id: { not: exceptId } } : {}),
@@ -204,14 +206,15 @@ async function customerInUse(scope: CommandScope, customerId: string): Promise<b
 
 /**
  * The customer with the phone or email of a lead, or a new one made from the lead, as qualifying links it.
- * Archived and merged customers are not matched.
+ * Archived and merged customers are not matched, and neither are customers outside the person's range of
+ * customer.read: the lead would show them.
  */
 export async function customerForLead(scope: CommandScope, lead: { contactName: string | null; contactPhone: string | null; contactEmail: string | null; ownerMembershipId: string | null }): Promise<string> {
   const contacts = [
     ...(lead.contactPhone ? [{ kind: "phone", value: lead.contactPhone, valueNormalized: lead.contactPhone }] : []),
     ...(lead.contactEmail ? [{ kind: "email", value: lead.contactEmail, valueNormalized: lead.contactEmail }] : []),
   ];
-  const known = await knownCustomer(scope, contacts, null);
+  const known = scope.can("customer.read") ? await knownCustomer(scope, contacts, null, customersInRange(scopeFilter(scope, "customer.read"))) : null;
   if (known) return known.id;
   const customerId = newId();
   const { tx, tenantId, now } = scope;

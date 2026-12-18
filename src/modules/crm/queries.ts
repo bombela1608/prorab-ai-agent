@@ -158,10 +158,24 @@ function stageShape(stage: LeadRow["stage"], counts: Map<string, number>) {
   return { ...stage, leadStatus: stage.leadStatus.toUpperCase(), leadCount: counts.get(stage.id) ?? 0 };
 }
 
-/** Leads in the shape of the schema. MVP-B6 orders fill `order`. */
-export async function leadsOf(tx: Transaction, context: RequestContext, rows: LeadRow[], options: { orders?: Map<string, unknown> } = {}) {
-  if (rows.length === 0) return [];
+/**
+ * The ids among these customers that the person may read. Customers have no location, so only the range "own" limits
+ * them. Cost: one read for the range "own", none otherwise.
+ */
+async function readableCustomers(tx: Transaction, context: RequestContext, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0 || !context.can("customer.read")) return new Set();
+  const filter = scopeFilter(context, "customer.read");
+  if (filter.scope !== "OWN") return new Set(ids);
+  const rows = await tx.customer.findMany({ where: { AND: [{ id: { in: ids } }, customersInRange(filter)] }, select: { id: true } });
+  return new Set(rows.map((row) => row.id));
+}
+
+/** Leads in the shape of the schema. MVP-B6 orders fill `order`. A customer that the person may not read is null. */
+export async function leadsOf(tx: Transaction, context: RequestContext, all: LeadRow[], options: { orders?: Map<string, unknown> } = {}) {
+  if (all.length === 0) return [];
   const filter = scopeFilter(context, "lead.read");
+  const readable = await readableCustomers(tx, context, all.flatMap((row) => (row.customer ? [row.customer.id] : [])));
+  const rows = all.map((row) => (row.customer && !readable.has(row.customer.id) ? { ...row, customer: null } : row));
   const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
   const counts = await stageCounts(tx, filter);
   const owners = await membershipsByIds(tx, context, [...rows.map((row) => row.ownerMembershipId), ...rows.map((row) => row.customer?.ownerMembershipId ?? null)]);
