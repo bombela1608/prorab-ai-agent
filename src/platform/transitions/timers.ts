@@ -1,6 +1,7 @@
 import type { CommandScope } from "@/platform/commands";
 import type { Actor } from "@/platform/context";
-import { log } from "@/platform/log";
+import { errorReporter } from "@/platform/error-reporter";
+import { errorFields, log } from "@/platform/log";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { transition, workflowOf } from "./index";
 
@@ -65,7 +66,8 @@ export async function fireDueTimers(now: Date, only: { tenantId?: string } = {})
       handled += 1;
     } catch (error) {
       // The hold ends after TIMER_RETRY_MS, and the next round takes the timer again.
-      log.warn("Timer failed, tried again later", { timerId: timer.id, error: error instanceof Error ? error.message : String(error) });
+      log.warn("Timer failed, tried again later", { timerId: timer.id, ...errorFields(error) });
+      errorReporter().report(error, { tenantId: timer.tenant_id });
     }
   }
   return handled;

@@ -5,10 +5,21 @@ import { z } from "zod";
  * `.env.example` lists each one with its meaning and its local value.
  */
 
+/** The adapters that have a fake in memory. A fake loses files, emails and events, so production refuses it. */
+const ADAPTER_SETTINGS = ["FILES_ADAPTER", "EMAIL_ADAPTER", "EVENTS_ADAPTER", "LIVE_ADAPTER", "ERRORS_ADAPTER"] as const;
+const FAKE_ADAPTER = "fake";
+const PRODUCTION = "production";
+/**
+ * Hosts on which production accepts an http APP_URL. Such an address never leaves this computer;
+ * the end-to-end tests run the production build on it.
+ */
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
 const boolean = z.enum(["true", "false"]).transform((value) => value === "true");
 
 const schema = z
   .object({
+    NODE_ENV: z.string().optional(),
     APP_VERSION: z.string().min(1).default("local"),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
     APP_URL: z.url({ protocol: /^https?$/ }).transform((value) => value.replace(/\/+$/, "")),
@@ -56,6 +67,15 @@ const schema = z
       require("SMTP_HOST", "EMAIL_ADAPTER is smtp");
       require("SMTP_PORT", "EMAIL_ADAPTER is smtp");
     }
+    if (config.NODE_ENV === PRODUCTION) {
+      for (const name of ADAPTER_SETTINGS) {
+        if (config[name] === FAKE_ADAPTER) issues.addIssue({ code: "custom", path: [name], message: `must not be ${FAKE_ADAPTER} in production` });
+      }
+      const appUrl = new URL(config.APP_URL);
+      if (appUrl.protocol !== "https:" && !LOOPBACK_HOSTS.includes(appUrl.hostname)) {
+        issues.addIssue({ code: "custom", path: ["APP_URL"], message: "must use https in production" });
+      }
+    }
   });
 
 export type Config = z.infer<typeof schema>;
@@ -101,4 +121,30 @@ export function config(): Config {
  */
 export function signUpCode(env: Record<string, string | undefined> = process.env): string | undefined {
   return env.SIGN_UP_CODE || undefined;
+}
+
+const fileStoreSchema = z.object({
+  FILES_BUCKET: z.string().min(1),
+  FILES_REGION: z.string().min(1),
+  FILES_ENDPOINT: z.url().optional(),
+  FILES_FORCE_PATH_STYLE: boolean.default(false),
+});
+
+/**
+ * Origin of the file store, or undefined when FILES_ADAPTER is not s3. Browsers upload to it and load pictures from it
+ * with the signed links of src/platform/files/s3.ts, so the Content-Security-Policy must allow it.
+ * Read on its own, because next.config.ts writes it into the headers at build time, without the other settings.
+ * The address follows the AWS SDK: the bucket is in the path with FILES_FORCE_PATH_STYLE, otherwise in the host.
+ * Throws ConfigError when FILES_BUCKET, FILES_REGION or FILES_ENDPOINT is missing or wrong.
+ */
+export function fileStoreOrigin(env: Record<string, string | undefined> = process.env): string | undefined {
+  if (env.FILES_ADAPTER !== "s3") return undefined;
+  const settings = fileStoreSchema.safeParse(Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "")));
+  if (!settings.success) {
+    throw new ConfigError(settings.error.issues.map((issue) => ({ setting: String(issue.path[0]), problem: issue.message })));
+  }
+  const { FILES_BUCKET: bucket, FILES_REGION: region, FILES_ENDPOINT: endpoint, FILES_FORCE_PATH_STYLE: pathStyle } = settings.data;
+  const service = new URL(endpoint ?? `https://s3.${region}.amazonaws.com`);
+  if (!pathStyle) service.hostname = `${bucket}.${service.hostname}`;
+  return service.origin;
 }

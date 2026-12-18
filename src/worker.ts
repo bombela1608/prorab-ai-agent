@@ -3,7 +3,8 @@ import { clean } from "@/platform/cleaning";
 import { loadConfig, ConfigError } from "@/platform/config";
 import { eventBus } from "@/platform/events";
 import type { PostgresEventBus } from "@/platform/events/postgres";
-import { log } from "@/platform/log";
+import { errorReporter } from "@/platform/error-reporter";
+import { errorFields, log } from "@/platform/log";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { deleteUnkeptFiles } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
@@ -86,7 +87,8 @@ async function main() {
       busy = await round();
     } catch (error) {
       // A failed round, such as a lost database connection, is tried again after the pause.
-      log.error("Worker round failed", { error: error instanceof Error ? error.message : String(error) });
+      log.error("Worker round failed", errorFields(error));
+      errorReporter().report(error);
     }
     if (stopping) break;
     // With work done, the next round starts at once; otherwise the worker waits a second.
