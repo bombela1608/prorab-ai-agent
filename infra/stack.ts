@@ -1,5 +1,6 @@
 // The MVP online (MVP-I5, docs/architecture.md#online): one container each for the application and the worker on ECS
-// Fargate, one small PostgreSQL on RDS with daily backups, S3, SES, secrets and DNS, and the alarms. Region us-east-1.
+// Fargate, one small PostgreSQL on RDS with daily backups, S3, sending with SES, secrets and DNS, and the alarms.
+// Region us-east-1. The zone and the email domain are in infra/base.ts.
 import * as cdk from "aws-cdk-lib";
 import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
@@ -15,7 +16,6 @@ import * as rds from "aws-cdk-lib/aws-rds";
 import * as route53 from "aws-cdk-lib/aws-route53";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secrets from "aws-cdk-lib/aws-secretsmanager";
-import * as ses from "aws-cdk-lib/aws-ses";
 import * as sns from "aws-cdk-lib/aws-sns";
 import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as cr from "aws-cdk-lib/custom-resources";
@@ -132,13 +132,10 @@ export class ProrabStack extends cdk.Stack {
       cors: [{ allowedOrigins: [appUrl], allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET], allowedHeaders: ["content-type"], maxAge: CORS_MAX_AGE_SECONDS }],
     });
 
-    // Email: the domain with DKIM, MAIL FROM mail.<domain> with SPF, and DMARC. Sending goes over SMTP (docs/tech-stack.md).
-    const mailFrom = `mail.${domain}`;
-    new ses.EmailIdentity(this, "EmailDomain", { identity: ses.Identity.publicHostedZone(zone), mailFromDomain: mailFrom });
-    new route53.TxtRecord(this, "Dmarc", { zone, recordName: `_dmarc.${domain}`, values: ["v=DMARC1; p=quarantine; adkim=s; aspf=r"] });
+    // Email: the domain, its DKIM, SPF and DMARC are in infra/base.ts. Sending goes over SMTP (docs/tech-stack.md).
     const smtp = this.smtpLogin(domain);
 
-    // The image that `npm run release` built and pushed (infra/images.ts).
+    // The image that `npm run release` built and pushed (scripts/release.ts).
     const image = ecs.ContainerImage.fromEcrRepository(ecr.Repository.fromRepositoryName(this, "Images", REPOSITORY_NAME), imageTag);
     const tasks = props.running ? 1 : 0;
     const cluster = new ecs.Cluster(this, "Cluster", { vpc });

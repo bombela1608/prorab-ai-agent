@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
-import { BaseStack, REPOSITORY_NAME } from "./base";
+import { BaseStack, DMARC, REPOSITORY_NAME, VERCEL_ROOT_ADDRESS, VERCEL_WWW_TARGET } from "./base";
 import { EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
 
 // MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
@@ -117,15 +117,35 @@ describe("traffic", () => {
   });
 });
 
+describe("the zone, before the name servers move to it", () => {
+  const zone = () => Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" }));
+
+  it("keeps the website at the root and www on Vercel", () => {
+    const records = zone();
+    records.hasResourceProperties("AWS::Route53::RecordSet", { Name: "example.com.", Type: "A", ResourceRecords: [VERCEL_ROOT_ADDRESS] });
+    records.hasResourceProperties("AWS::Route53::RecordSet", { Name: "www.example.com.", Type: "CNAME", ResourceRecords: [VERCEL_WWW_TARGET] });
+  });
+
+  it("lets Amazon issue the certificate of app.<domain>, and Vercel the certificates of the website", () => {
+    const caa = zone().findResources("AWS::Route53::RecordSet", { Properties: { Type: "CAA" } }) as Record<string, Resource>;
+    const values = Object.values(caa).flatMap((record) => record.Properties.ResourceRecords as string[]);
+    for (const authority of ["amazon.com", "letsencrypt.org", "pki.goog", "sectigo.com"]) expect(values).toContain(`0 issue "${authority}"`);
+  });
+});
+
 describe("email", () => {
   it("is sent for the domain with DKIM, SPF on mail.<domain> and DMARC, over SMTP with TLS", () => {
-    template.hasResourceProperties("AWS::SES::EmailIdentity", { EmailIdentity: "example.com", MailFromAttributes: { MailFromDomain: "mail.example.com" } });
-    // DKIM is on unless switched off; its three keys are published in the zone.
+    const base = Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" }));
+    base.hasResourceProperties("AWS::SES::EmailIdentity", { EmailIdentity: "example.com", MailFromAttributes: { MailFromDomain: "mail.example.com" } });
+    // DKIM is on unless switched off; its three keys are published in the zone, and shown to copy while DNS is elsewhere.
     for (const index of [1, 2, 3]) {
-      template.hasResourceProperties("AWS::Route53::RecordSet", { Type: "CNAME", Name: { "Fn::GetAtt": [Match.anyValue(), `DkimDNSTokenName${index}`] } });
+      base.hasResourceProperties("AWS::Route53::RecordSet", { Type: "CNAME", Name: { "Fn::GetAtt": [Match.anyValue(), `DkimDNSTokenName${index}`] } });
+      base.hasOutput(`DkimRecord${index}`, {});
     }
-    template.hasResourceProperties("AWS::Route53::RecordSet", { Name: "mail.example.com.", Type: "TXT", ResourceRecords: ['"v=spf1 include:amazonses.com ~all"'] });
-    template.hasResourceProperties("AWS::Route53::RecordSet", { Name: "_dmarc.example.com.", Type: "TXT", ResourceRecords: [Match.stringLikeRegexp("v=DMARC1; p=quarantine")] });
+    base.hasResourceProperties("AWS::Route53::RecordSet", { Name: "mail.example.com.", Type: "TXT", ResourceRecords: ['"v=spf1 include:amazonses.com ~all"'] });
+    base.hasResourceProperties("AWS::Route53::RecordSet", { Name: "_dmarc.example.com.", Type: "TXT", ResourceRecords: [`"${DMARC}"`] });
+    // Only once: the main stack does not create the email domain again.
+    template.resourceCountIs("AWS::SES::EmailIdentity", 0);
     for (const container of containers()) {
       expect(container.Environment).toContainEqual({ Name: "SMTP_PORT", Value: "465" });
       expect(container.Environment).toContainEqual({ Name: "SMTP_SECURE", Value: "true" });

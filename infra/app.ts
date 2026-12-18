@@ -1,13 +1,8 @@
 // The CDK app of the MVP online (MVP-I5). `npm run release` deploys it; docs/operations.md explains the values.
 import * as cdk from "aws-cdk-lib";
 import { BaseStack } from "./base";
+import { BASE_STACK, MAIN_STACK, REGION } from "./names";
 import { ProrabStack } from "./stack";
-
-/** One environment in the MVP, in this region (MVP-I5, decided). */
-export const REGION = "us-east-1";
-/** Names of the stacks, which `npm run release` reads. */
-export const BASE_STACK = "ProrabBase";
-export const MAIN_STACK = "Prorab";
 
 const app = new cdk.App();
 const env = { account: process.env.CDK_DEFAULT_ACCOUNT, region: REGION };
