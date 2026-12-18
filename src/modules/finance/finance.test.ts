@@ -4,6 +4,7 @@ import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { executeCommand, type Command } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
+import { middayZone } from "../../../test/midday-zone";
 import { addMember, contextOf, createLogin, createStaffCompany, staff, type Answer, type TestLogin } from "../../../test/staff";
 import { recordOfflinePayment, returnPayment } from "./commands";
 
@@ -37,6 +38,8 @@ let company: { id: string; slug: string };
 let locationId: string;
 let serviceId: string;
 let customerId: string;
+/** The time zone of the company. */
+let zone: string;
 const run = (query: string, variables: Record<string, unknown> = {}) => staff(company.slug, founder.cookie, query, variables);
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
 const strip = (errors: { code: string; reason?: string | null }[]) => errors.map(({ code, reason }) => ({ code, reason: reason ?? null }));
@@ -50,7 +53,10 @@ beforeAll(async () => {
   company = await createStaffCompany(owner, founder);
   locationId = (await owner.location.findFirstOrThrow({ where: { tenantId: company.id } })).id;
   const weekly = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, ALL_DAY]));
-  await owner.location.update({ where: { id: locationId }, data: { address: ADDRESS, businessHours: { weekly, exceptions: [] } } });
+  // Visits start a minute from now and last an hour; at midday they stay within the opening hours of one day.
+  zone = middayZone();
+  await owner.tenant.update({ where: { id: company.id }, data: { timeZone: zone } });
+  await owner.location.update({ where: { id: locationId }, data: { timeZone: zone, address: ADDRESS, businessHours: { weekly, exceptions: [] } } });
   const service = await run("mutation($input: CatalogItemInput!) { catalogItemSave(input: $input) { catalogItem { id } } }", {
     input: { kind: "SERVICE", name: "Boiler service", unit: "visit", durationMinutes: 60, price: usd(PRICE) },
   });
@@ -128,11 +134,11 @@ describe("invoices of an order", () => {
     const issued = await issue(invoiceId);
     expect(issued.status).toBe("OPEN");
     expect(issued.number).toMatch(/^INV-\d+$/);
-    // Due on the 14th day after the issue, at 23:59:59.999 in Chicago.
+    // Due on the 14th day after the issue, at 23:59:59.999 in the zone of the company.
     const due = new Date(issued.dueAt);
     const daysLater = Math.round((due.getTime() - Date.parse(issued.issuedAt)) / 86_400_000);
     expect([14, 15]).toContain(daysLater);
-    expect(new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(due)).toBe("23:59:59");
+    expect(new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(due)).toBe("23:59:59");
 
     // MVP-B8, done when 3: an issued invoice cannot be changed through any operation.
     const save = await run(SAVE, { id: invoiceId, input: { customerId, orderId, kind: "FINAL", lines: [{ description: "Other", quantity: "1", unitPrice: usd(1) }] } });
