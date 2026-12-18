@@ -17,6 +17,12 @@ A staff member's login, shared by all their companies. Global.
 
 Rules: unique across the platform (`email`).
 
+**Added in V1-B7.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `is_operator` | boolean | no | `false` | Set from the setting `OPERATORS`. The database refuses a membership for an operator, and an operator flag for a member |
+
 ## auth_identity
 
 A way to sign in. Global.
@@ -298,17 +304,17 @@ Time-limited access for platform support. Tenant-owned.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
-| `requested_by` | text | no | — | Operator |
+| `requested_by` | uuid | no | — | → [`app_user`](02-identity-and-access.md#app_user). Operator |
 | `granted_by` | uuid | yes | — | → [`membership`](02-identity-and-access.md#membership) |
 | `is_emergency` | boolean | no | `false` | — |
-| `approved_by_operator` | text | yes | — | Second operator, emergency only |
+| `approved_by_operator` | uuid | yes | — | → [`app_user`](02-identity-and-access.md#app_user). Second operator, emergency only |
 | `reason` | text | no | — | — |
 | `level` | text | no | `'view'` | One of `view`, `edit` |
 | `approved_at` | timestamptz | yes | — | — |
 | `expires_at` | timestamptz | yes | — | — |
 | `revoked_at` | timestamptz | yes | — | — |
 
-Rules: check `not is_emergency or approved_by_operator is null or approved_by_operator <> requested_by`.
+Rules: check `not is_emergency or approved_at is null or (approved_by_operator is not null and approved_by_operator <> requested_by)`; check `approved_at is null or expires_at is not null`; check that `expires_at` is at most 2 hours after `approved_at` in an emergency, and at most 7 days otherwise.
 
 ## audit_log
 
@@ -349,7 +355,7 @@ Actions by platform operators. Global, append-only.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
-| `operator_id` | text | no | — | — |
+| `operator_id` | uuid | no | — | → [`app_user`](02-identity-and-access.md#app_user) |
 | `action` | text | no | — | — |
 | `tenant_id` | uuid | yes | — | No foreign key, so entries outlive the tenant |
 | `reason` | text | yes | — | — |

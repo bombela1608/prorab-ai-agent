@@ -6,7 +6,7 @@ create extension if not exists vector;
 -- app_runtime works inside one company. app_system finds companies, signs people in and reads the queues.
 do $$ begin create role app_runtime nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role app_system nologin; exception when duplicate_object then null; end $$;
--- app_support reads one company while its approved support grant has not ended. app_purge deletes a company in purging.
+-- app_support reads the listed tables and columns of one company while its approved support grant has not ended (see the end of this file). app_purge deletes a company in purging.
 do $$ begin create role app_support nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role app_purge nologin; exception when duplicate_object then null; end $$;
 
@@ -41,7 +41,6 @@ begin
     execute format('create policy support_view on %s for select to app_support
       using (tenant_id = app_tenant_id() and (select support_is_open()))', t);
   end if;
-  execute format('grant select on %s to app_support', t);
   execute format('create policy purge on %s to app_purge
     using (tenant_id = app_tenant_id() and (select purge_is_open())) with check (false)', t);
   execute format('grant select, delete on %s to app_purge', t);
@@ -2302,10 +2301,10 @@ grant select, insert, update, delete on contract to app_system;
 create table support_access_grant (
   id uuid primary key,
   tenant_id uuid not null references tenant (id),
-  requested_by text not null,
+  requested_by uuid not null references app_user (id),
   granted_by uuid,
   is_emergency boolean not null default false,
-  approved_by_operator text,
+  approved_by_operator uuid references app_user (id),
   reason text not null,
   level text not null default 'view' check (level in ('view', 'edit')),
   approved_at timestamptz,
@@ -2315,14 +2314,16 @@ create table support_access_grant (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (not is_emergency or approved_by_operator is null or approved_by_operator <> requested_by)
+  check (not is_emergency or approved_at is null or (approved_by_operator is not null and approved_by_operator <> requested_by)),
+  check (approved_at is null or expires_at is not null),
+  check (expires_at is null or approved_at is null or expires_at <= approved_at + case when is_emergency then interval '2 hours' else interval '7 days' end)
 );
 select apply_tenant_policy('support_access_grant');
 create policy own_grant on support_access_grant for select to app_support using (tenant_id = app_tenant_id());
 
 create table platform_audit_log (
   id uuid primary key,
-  operator_id text not null,
+  operator_id uuid not null references app_user (id),
   action text not null,
   tenant_id uuid,
   reason text,
@@ -2331,6 +2332,32 @@ create table platform_audit_log (
 );
 create index on platform_audit_log (tenant_id, created_at);
 grant select, insert on platform_audit_log to app_system;
+
+-- An operator is never a member of a company. The triggers run after the change, so row-level security already shows the new row.
+alter table app_user add is_operator boolean not null default false;
+create function refuse_operator_membership() returns trigger language plpgsql as $$
+begin
+  if tg_table_name = 'membership' then
+    if exists (select 1 from app_user where id = new.user_id and is_operator) then
+      raise exception 'an operator cannot be a member' using errcode = 'check_violation';
+    end if;
+  elsif new.is_operator then
+    if exists (select 1 from membership where user_id = new.id) then
+      raise exception 'a member cannot be an operator' using errcode = 'check_violation';
+    end if;
+  end if;
+  return null;
+end $$;
+create trigger refuse_operator after insert or update of user_id on membership
+  for each row execute function refuse_operator_membership();
+create trigger refuse_member after insert or update of is_operator on app_user
+  for each row execute function refuse_operator_membership();
+
+-- Deleting a suspended company needs two operators with the right close.
+alter table tenant
+  add close_requested_by uuid references app_user (id),
+  add close_requested_at timestamptz,
+  add check ((close_requested_by is null) = (close_requested_at is null));
 
 alter table subscription
   add contract_id uuid;
@@ -3883,3 +3910,23 @@ alter table contract
   add account_manager text;
 
 alter table entitlement_override add foreign key (contract_id) references contract (id);
+
+-- app_support reads only what an admin sees on the pages (V1-B7). Closed tables and columns hold keys, hashes, secrets,
+-- stored answers, exports and the log of the company. A test fails if a company table is in neither list.
+do $$
+declare
+  t record;
+  closed_tables text[] := array['api_key', 'idempotency_record', 'audit_log', 'log_stream', 'data_export', 'sso_connection',
+    'integration_connection', 'webhook_endpoint', 'bi_credential', 'custom_tool', 'workflow', 'customer_account', 'device'];
+  closed_columns text[] := array['visitor_token_hash', 'token_hash', 'confirm_token_hash', 'public_token', 'secret_ref',
+    'credential_ref', 'request_hash'];
+begin
+  for t in select c.oid::regclass as rel, c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity and c.relname <> all(closed_tables)
+      and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id')
+  loop
+    execute format('grant select (%s) on %s to app_support',
+      (select string_agg(quote_ident(a.attname), ', ') from pg_attribute a
+        where a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped and a.attname <> all(closed_columns)), t.rel);
+  end loop;
+end $$;

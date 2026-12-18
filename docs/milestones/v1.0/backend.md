@@ -416,7 +416,7 @@ As an owner, I get all my data, and it is gone when I leave.
 **Build**
 - `src/modules/company`: export, closing, deletion, anonymising.
 - `src/platform/stores`: the list of all places that hold data of a company. Each has `export` and `purge`.
-- The database role `app_purge`, which can delete only rows of a company in `purging`.
+- The database role `app_purge`, which can delete only rows of a company in `purging`. Only the purge job has a login for it.
 
 Tables: [`data_export`](../../data-model/15-shared-infrastructure.md#data_export), [`tenant_job_step`](../../data-model/01-tenants-and-billing.md#tenant_job_step)
 Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`, `tenantClose`, `tenantCloseCancel`
@@ -451,7 +451,7 @@ Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`
 
 - Each store reports when it is done. A failed one is repeated and, after the last attempt, reported to us. The status becomes `deleted` only when all are done.
 - The row of the company stays with its id, its address on the platform and the dates, without name and settings. The address is never given to another company, because old links lead there.
-- `legal_hold` stops the deletion. Only we can set it.
+- `legal_hold` stops the deletion. Only an operator with the right `close` sets or lifts it, as in [V1-B7](#v1-b7-operating-the-service).
 
 *One customer*
 - `customerAnonymise` removes name, contacts, addresses, notes, the text of conversations, own fields, logins and consents. The name becomes "Deleted customer" and a number.
@@ -490,7 +490,7 @@ As an operator, I help a company without looking around in its data.
 - The database roles `app_operator` and `app_support`.
 
 Tables: [`support_access_grant`](../../data-model/02-identity-and-access.md#support_access_grant), [`platform_audit_log`](../../data-model/02-identity-and-access.md#platform_audit_log)
-Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; operator `operator`, `tenants`, `tenant`, `platformAudit`, `tenantSuspend`, `tenantReinstate`, `tenantCloseByOperator`, `contractActivate`, `entitlementOverrideSet`, `supportGrantRequest`, `supportSessionOpen`, `emergencyAccessRequest`, `emergencyAccessApprove`
+Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; operator `operator`, `tenants`, `tenant`, `platformAudit`, `tenantSuspend`, `tenantReinstate`, `tenantCloseByOperator`, `tenantCloseApprove`, `legalHoldSet`, `contractActivate`, `entitlementOverrideSet`, `supportGrantRequest`, `supportSessionOpen`, `emergencyAccessRequest`, `emergencyAccessApprove`
 
 **Behaviour**
 
@@ -513,9 +513,12 @@ Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; operat
 
 **Decided**
 - The console is at its own address with its own schema and database role.
-- Operators are named in the setting `OPERATORS` with their rights: `suspend`, `contract`, `emergency`. They sign in only with a passkey that belongs to `ops.<platform>`. Their session lasts 8 hours.
-- The login of an operator cannot be a member of a company. Both directions are refused.
+- Operators are named in the setting `OPERATORS` with their rights: `suspend`, `contract`, `emergency`, `close`. They sign in only with a passkey that belongs to `ops.<platform>`. Their session lasts 8 hours.
+- The login of an operator cannot be a member of a company. Both directions are refused, also by the database through `app_user.is_operator`. Every table names an operator by the id of the `app_user`.
+- Deleting a suspended company needs two operators with `close`: one asks with `tenantCloseByOperator`, another approves with `tenantCloseApprove`. `legalHoldSet` needs `close` too.
 - `app_operator` can read only the tables of the console. `app_support` can read company tables only while an approved grant of this company has not ended. The database checks this with each query, not only the code.
+- `app_support` reads only an explicit list of tables and columns. Closed are keys and their hashes, stored idempotency answers, exports, the log of the company, single sign-on, secrets of integrations, webhooks and log streams, workflows with their hook keys, logins of customers and devices. The migration grants the rest. A test fails if a company table is in neither list.
+- The console runs as its own deployment, with the only database login for `app_operator` and `app_support`. See [isolation](../../multi-tenancy.md#isolation).
 - The level `EDIT` returns `VALIDATION`.
 - The sign-up is opened and closed with `npm run sign-up -- open` and `npm run sign-up -- closed`. They set or remove `SIGN_UP_CODE` of MVP-B3 and restart the application.
 - `placementMoves`, `placementMoveStart`, `placementMoveSwitch`, `placementMoveRollback`, `healthDataAllow`, `contracts` and `contractSave` belong to later phases and answer `NOT_IMPLEMENTED`.
@@ -523,9 +526,9 @@ Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; operat
 **Not here:** Changing a company's data on its behalf, numbers about all companies, tickets.
 
 **Done when**
-1. An operator without approval gets nothing, at the API and in the database. A test runs a query on each company table as `app_operator` and `app_support`.
+1. An operator without approval gets nothing, at the API and in the database. A test runs a query on each company table as `app_operator` and `app_support`. With an approved grant, every closed table and column is still refused to `app_support`.
 2. Access ends at the minute that was agreed, also while a page is open.
-3. The person who asks for emergency access cannot approve it, also with a second login.
+3. The person who asks for emergency access cannot approve it, also with a second login. The same counts for deleting a suspended company. The database refuses an approved emergency grant without a second operator.
 4. Each action of the console is in both logs, if it concerns a company, and an owner can read who looked at which page.
 
 ## V1-B8 AI, second step

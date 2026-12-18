@@ -43,11 +43,25 @@ commit;
 | `app_runtime` | Work inside one company. Cannot bypass RLS |
 | `app_system` | Find the company of a request, sign people in, create companies, read waiting events and timers |
 | `app_operator` | From v1.0: read the tables of the operator console. No company data |
-| `app_support` | From v1.0: read one company while its approved support access has not ended |
+| `app_support` | From v1.0: read the listed tables and columns of one company while its approved support access has not ended |
 | `app_purge` | From v1.0: delete rows of one company while it is in `purging` |
 | Owner of the schema | Change the structure, only during a release |
 
-The application connects with one database user. This user belongs to all these roles except the owner, but inherits no rights from them. `withTenant` starts with `set local role app_runtime`, and `asSystem` with `set local role app_system`. A query outside both fails. Migrations use a second connection, as the owner.
+Each process connects with its own database login. A login belongs only to the roles that its process needs, and inherits no rights from them. So one injected query cannot switch to a role of another process.
+
+| Process | Database login belongs to |
+|---|---|
+| Web application and worker | `app_runtime`, `app_system` |
+| Purge job | `app_purge` |
+| Operator console | `app_operator`, `app_support` |
+| Reading uploaded files | No login. It gets the file and returns text |
+| Migrations | Owner of the schema, only during a release |
+
+`withTenant` starts with `set local role app_runtime`, and `asSystem` with `set local role app_system`. A query outside both fails.
+
+Uploaded PDF, DOCX and CSV files are read in a process without database credentials, from the pilot on. A parser that runs foreign code then reaches no data.
+
+`$queryRawUnsafe` and `$executeRawUnsafe` are allowed only in a fixed list of files, which take names from fixed maps. A lint rule fails the build in every other file.
 
 ## Finding the company
 
@@ -149,7 +163,7 @@ On every build:
 3. Without a company every company table returns nothing.
 4. Two companies that share a database connection never see each other's rows.
 5. From the pilot on: AI attack conversations fail to reach another company, another customer or staff documents.
-6. From v1.0 on: `app_support` reads nothing without an approved access, and `app_purge` deletes nothing of a company that is not in `purging`.
+6. From v1.0 on: `app_support` reads nothing without an approved access, and reads no closed table or column with one. `app_purge` deletes nothing of a company that is not in `purging`.
 7. From v1.0 on: every mutation is called in `read_only`, and only the listed ones work.
 
 ## Later

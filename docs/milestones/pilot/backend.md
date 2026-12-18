@@ -118,6 +118,7 @@ Operations: `knowledgeDocuments`, `knowledgeUpload`, `knowledgeWithdraw`, `knowl
 - Each search reads all passages of one company and one audience, without the vector index. A company has at most 20,000 passages. The index over all companies could return too few passages after the filter for one company.
 - Prices are never read from documents. Only the list of services counts. The test for the AI is in PILOT-B3.
 - Every version is published without review.
+- Files are read in a process without database credentials, as in [isolation](../../multi-tenancy.md#isolation). The worker passes the file and stores the returned text.
 
 **Not here:** Web pages as a source, scanned documents, review before publishing (v1.0).
 
@@ -654,6 +655,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 - The file is CSV in UTF-8 or Windows-1252, up to 5 MB and 10,000 rows. The separator is found by itself.
 - Cells in the report that start with `=`, `+`, `-` or `@` get an apostrophe in front, because spreadsheets would run them as formulas. Phone numbers are excepted.
 - Imported customers get no message, and SMS is off for them.
+- The file is read in the process without database credentials of [PILOT-B2](#pilot-b2-knowledge).
 - Merging finds its tables through a list in code. A test fails if a table with `customer_id` is missing in it.
 
 **Not here:** Import of orders, invoices and services, finding duplicates by name.

@@ -22,6 +22,15 @@ A company using the platform. Global.
 
 Rules: unique across the platform (`slug`).
 
+**Added in V1-B7.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `close_requested_by` | uuid | yes | — | → [`app_user`](02-identity-and-access.md#app_user). Operator who asked to delete a suspended company. A second operator approves |
+| `close_requested_at` | timestamptz | yes | — | — |
+
+Rules: check `(close_requested_by is null) = (close_requested_at is null)`.
+
 ## tenant_placement
 
 Where the tenant's data lives. Global.

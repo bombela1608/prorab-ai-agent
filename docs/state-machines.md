@@ -195,7 +195,7 @@ Initial state: `provisioning`. Accepting states: `deleted`.
 | `read_only` | `retention_elapsed` | 90 days in `read_only`, owner warned | `closing` | Start the 30-day window |
 | `suspended` | `reinstated` | Subscription grants access | `active` | Clear platform hold |
 | `suspended` | `reinstated` | Subscription does not grant access | `read_only` | Clear platform hold |
-| `suspended` | `closure_requested` | Platform operator | `closing` | Keep platform hold; start the 30-day window |
+| `suspended` | `closure_requested` | Asked by one operator with `close`, approved by another | `closing` | Keep platform hold; start the 30-day window |
 | `closing` | `closure_cancelled` | No platform hold, subscription grants access | `active` | — |
 | `closing` | `closure_cancelled` | No platform hold, no access granted | `read_only` | — |
 | `closing` | `closure_cancelled` | Platform hold set | `suspended` | — |
