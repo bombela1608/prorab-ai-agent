@@ -402,6 +402,21 @@ describe("passwords", () => {
   });
 });
 
+describe("wrong current passwords", () => {
+  it("are limited to 5 per login in 15 minutes when the password is changed", async () => {
+    const { cookie } = await verifiedLogin("guess-change");
+    const CHANGE = `mutation($current: String, $new: String!) { passwordChange(current: $current, new: $new) { errors { code reason field details } } }`;
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      expect((await account(cookie, CHANGE, { current: "not the password", new: "a changed long password" })).data?.passwordChange.errors).toEqual([
+        { code: "VALIDATION", reason: "invalid", field: ["current"], details: null },
+      ]);
+    }
+    const [limited] = (await account(cookie, CHANGE, { current: PASSWORD, new: "a changed long password" })).data?.passwordChange.errors;
+    expect(limited).toMatchObject({ code: "RATE_LIMITED", reason: "too_many_attempts", field: null });
+    expect(limited.details.minutes).toBeGreaterThan(0);
+  });
+});
+
 describe("a new email", () => {
   it("becomes active after the button behind its link, and the old address is told", async () => {
     const { email, cookie } = await verifiedLogin("move");

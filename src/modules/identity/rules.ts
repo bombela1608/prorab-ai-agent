@@ -26,6 +26,11 @@ export const SIGN_IN_WINDOW_MINUTES = 15;
  * so the owner is locked out only by an attack from at least ten addresses.
  */
 export const SIGN_IN_EMAIL_ATTEMPTS = 50;
+/**
+ * Wrong current passwords per login within SIGN_IN_WINDOW_MINUTES, for changes that ask for it. A stolen session could
+ * otherwise guess the password without the limits of sign-in.
+ */
+export const PASSWORD_CHECKS_PER_LOGIN = 5;
 /** Wrong sign-ins per IP within SIGN_IN_WINDOW_MINUTES. Higher than per email, because an office shares one address. */
 export const SIGN_IN_IP_ATTEMPTS = 50;
 /** Emails with a link to one address within an hour. Above that the answer stays the same, and nothing is sent. */

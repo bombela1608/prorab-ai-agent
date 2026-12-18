@@ -1,5 +1,7 @@
+import { countAttempt, resetAttempts, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { queueMessage } from "./messages";
+import { PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW_MINUTES } from "./rules";
 import { emailProblem, fullNameProblem, normalEmail, passwordProblem } from "./sign-in";
 import { hashPassword, passwordMatches } from "./secrets";
 import { endSessions, sessionsOf } from "./sessions";
@@ -7,14 +9,36 @@ import { endSessions, sessionsOf } from "./sessions";
 // The operations of the account schema on the own login: docs/api/graphql/account.graphql and MVP-B3.
 
 export interface AccountError {
-  code: "VALIDATION";
+  code: "VALIDATION" | "RATE_LIMITED";
   reason: string;
   message: string;
-  field: string[];
-  details: null;
+  field: string[] | null;
+  details: { minutes: number } | null;
 }
 
 const fieldError = (field: string, reason: string, message: string): AccountError[] => [{ code: "VALIDATION", reason, message, field: [field], details: null }];
+
+const SECONDS_PER_MINUTE = 60;
+const PASSWORD_CHECK_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * SECONDS_PER_MINUTE * 1000;
+
+/**
+ * Checks the current password of a login before a change. Every check is counted first, so requests at the same time
+ * cannot pass the limit together; a correct one sets the count to zero. Returns the errors, or none if it is right.
+ */
+async function checkCurrentPassword(userId: string, current: string | null, now: Date): Promise<AccountError[]> {
+  const key = `password-check:user:${userId}`;
+  const { count, stored } = await asSystem(async (tx) => ({
+    count: await countAttempt(tx, key, PASSWORD_CHECK_WINDOW_MS, now),
+    stored: await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { secretHash: true } }),
+  }));
+  if (count > PASSWORD_CHECKS_PER_LOGIN) {
+    const minutes = Math.ceil(secondsLeft(now, PASSWORD_CHECK_WINDOW_MS) / SECONDS_PER_MINUTE);
+    return [{ code: "RATE_LIMITED", reason: "too_many_attempts", message: "Too many wrong passwords.", field: null, details: { minutes } }];
+  }
+  if (!stored?.secretHash || !(await passwordMatches(stored.secretHash, current ?? ""))) return fieldError("current", "invalid", "The current password is wrong.");
+  await asSystem((tx) => resetAttempts(tx, key, PASSWORD_CHECK_WINDOW_MS, now));
+  return [];
+}
 
 /**
  * The login with its sessions and companies. Memberships and company names are read with asSystem; the role name of
@@ -75,10 +99,10 @@ export async function saveAccountName(userId: string, fullName: string, now: Dat
   return [];
 }
 
-/** passwordChange: needs the current password, ends all other sessions and tells the address. */
+/** passwordChange: needs the current password, within its limit. Ends all other sessions and tells the address. */
 export async function changeAccountPassword(userId: string, sessionId: string | null, current: string | null, next: string, now: Date = new Date()): Promise<AccountError[]> {
-  const stored = await asSystem((tx) => tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { secretHash: true } }));
-  if (!stored?.secretHash || !(await passwordMatches(stored.secretHash, current ?? ""))) return fieldError("current", "invalid", "The current password is wrong.");
+  const wrong = await checkCurrentPassword(userId, current, now);
+  if (wrong.length > 0) return wrong;
   const problem = passwordProblem(next);
   if (problem) return fieldError("new", problem, "The new password is not allowed.");
   const secretHash = await hashPassword(next);
