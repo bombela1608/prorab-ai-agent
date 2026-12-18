@@ -260,12 +260,13 @@ Machine access. Tenant-owned.
 | `prefix` | text | no | — | Shown in lists |
 | `key_hash` | text | no | — | — |
 | `permissions` | text[] | no | — | — |
-| `created_by` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership) |
-| `expires_at` | timestamptz | yes | — | — |
+| `created_by` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership). The key acts with the range and the current permissions of this member |
+| `expires_at` | timestamptz | no | — | At most 1 year after creation |
 | `last_used_at` | timestamptz | yes | — | — |
 | `revoked_at` | timestamptz | yes | — | — |
+| `revoke_reason` | text | yes | — | One of `revoked`, `creator_left`, `creator_lost_permission` |
 
-Rules: unique across the platform (`key_hash`).
+Rules: unique across the platform (`key_hash`); check `expires_at <= created_at + interval '1 year'`; check `(revoked_at is null) = (revoke_reason is null)`.
 
 ## customer_account
 

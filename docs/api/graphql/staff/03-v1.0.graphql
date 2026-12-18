@@ -128,9 +128,10 @@ type WorkflowCatalog {
   steps: [WorkflowStepType!]!
 }
 
-"The address is returned only once."
+"The key is returned only once. Callers send it in the header Authorization: Bearer <key>, never in the address."
 type WorkflowHook {
   url: URL!
+  key: String!
 }
 
 type WorkflowSecret {
@@ -292,10 +293,14 @@ type ApiKey implements Node {
   name: String!
   prefix: String!
   permissions: [String!]!
+  "The key has the range of this member, and only the permissions that this member still has."
   createdBy: Membership!
-  expiresAt: DateTime
+  "At most 1 year after creation."
+  expiresAt: DateTime!
   lastUsedAt: DateTime
   revokedAt: DateTime
+  "revoked, creator_left or creator_lost_permission"
+  revokeReason: String
 }
 
 "The secret is returned only once."

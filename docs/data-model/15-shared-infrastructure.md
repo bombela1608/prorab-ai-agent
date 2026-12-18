@@ -132,10 +132,12 @@ Stored answer for a repeated request. Tenant-owned.
 | `key` | uuid | no | — | — |
 | `actor_id` | text | no | — | — |
 | `request_hash` | text | no | — | — |
-| `response` | jsonb | yes | — | — |
+| `response` | jsonb | yes | — | The first answer. A secret that is shown once is stored as `null`, and a repeat answers `CONFLICT` with `secret_shown` |
 | `expires_at` | timestamptz | no | — | — |
 
 Rules: unique (`tenant_id`, `actor_id`, `key`); index (`tenant_id`, `expires_at`).
+
+Commands that return a secret once, such as `apiKeyCreate`, `webhookSecretRenew`, `workflowHookRenew`, `biCredentialCreate` and `scimTokenCreate`, never store the secret here. Tokens, keys and passwords are stored only as hashes, as in [identity and access](../data-model.md#2-identity-and-access).
 
 ## import_job
 

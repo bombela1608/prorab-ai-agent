@@ -2046,14 +2046,17 @@ create table api_key (
   key_hash text not null,
   permissions text[] not null,
   created_by uuid not null,
-  expires_at timestamptz,
+  expires_at timestamptz not null,
   last_used_at timestamptz,
   revoked_at timestamptz,
+  revoke_reason text check (revoke_reason in ('revoked', 'creator_left', 'creator_lost_permission')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (key_hash)
+  unique (key_hash),
+  check (expires_at <= created_at + interval '1 year'),
+  check ((revoked_at is null) = (revoke_reason is null))
 );
 select apply_tenant_policy('api_key');
 create policy system_access on api_key to app_system using (true) with check (true);
@@ -2748,13 +2751,16 @@ create table bi_credential (
   username text not null,
   secret_ref text not null,
   created_by_membership_id uuid not null,
+  expires_at timestamptz not null,
+  allowed_ips cidr[],
   revoked_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
   unique (tenant_id, name),
-  unique (username)
+  unique (username),
+  check (expires_at <= created_at + interval '90 days')
 );
 select apply_tenant_policy('bi_credential');
 

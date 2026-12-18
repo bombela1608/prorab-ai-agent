@@ -232,10 +232,14 @@ type BiCredential implements Node {
   version: Int!
   name: String!
   username: String!
+  "At most 90 days after creation."
+  expiresAt: DateTime!
+  "If set, only these addresses can connect."
+  allowedIps: [String!]
   revokedAt: DateTime
 }
 
-"The password is returned only once."
+"The password is returned only once. The database holds one schema of views per company, without contacts and free text. Its role sees only rows of this company, through row-level security. Creating, using and revoking are written to the log of the company."
 type NewBiCredential {
   credential: BiCredential!
   host: String!
@@ -258,7 +262,7 @@ extend type Query {
 }
 
 extend type Mutation {
-  biCredentialCreate(name: String!): NewBiCredentialPayload! @auth(permission: "analytics.export") @confirm
+  biCredentialCreate(name: String!, expiresAt: DateTime!, allowedIps: [String!]): NewBiCredentialPayload! @auth(permission: "analytics.export") @confirm
   biCredentialRevoke(id: ID!, version: Int): BiCredentialPayload! @auth(permission: "analytics.export")
 }
 

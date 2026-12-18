@@ -76,6 +76,7 @@ The company comes from a trusted source, never from the content of a request.
 | SMS, email | Number or mailbox that received it | Signature of the provider | Pilot |
 | Stripe | Account in the signed message | Signature of Stripe | Pilot |
 | Other systems | Connection id in the address | Signature of the provider | v1.0 |
+| Workflow hook | Hash of the key in `Authorization` | The workflow is enabled | v1.0 |
 | Public API | Hash of the key | Permissions of the key | v1.0 |
 
 If no company is found, the request ends. There is no default company. "Unknown" and "forbidden" get the same answer.

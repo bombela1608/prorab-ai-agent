@@ -57,7 +57,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 - Live updates use the mechanism of MVP-I3. They carry ids and status only.
 - A company has one widget in the pilot. The first `widgetSave` creates it, its key, and the lead source "Website chat" of the kind `chat`.
 - An allowed website is an origin with `https`, such as `https://www.example.com`. `http://localhost` is accepted only outside production.
-- The key `WIDGET_TOKEN_KEY` signs the visitor tokens. Changing it ends all visitor sessions.
+- `WIDGET_TOKEN_KEYS` sign the visitor tokens. Each token names the id of its key, so a key change ends no session, as in [PILOT-I4](integration.md#pilot-i4-safe-changes).
 - A conversation that started on the website stays one conversation, also when the customer answers by email or SMS. Each message stores its own `channel`.
 - The effects "request rating" and "escalate to a manager" are left out, as in MVP-B5.
 
@@ -279,7 +279,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 - Each quote, invoice and visit stores `link_version`. It is raised when a member sends the record again, when a visit is moved, and when a quote is revised. Anonymising and merging a customer raise it on all their records. The new email carries the new link.
 - A link opens one record and gives no session. A wrong signature, another company, an unknown record, an older `link_version` and an ended link all answer "not found". The page then offers the sign-in of the portal.
 - The link of a replaced quote is the exception: it only leads to the newest sent revision.
-- `LINK_SIGNING_KEYS` holds the keys with their ids. New links use the newest key. During a key change the old key is still accepted, so links that were sent keep working.
+- `LINK_SIGNING_KEYS` holds the keys with their ids. New links use the newest key. During a key change the old key is still accepted, so links that were sent keep working. The change is in [PILOT-I4](integration.md#pilot-i4-safe-changes).
 - Link pages send `Referrer-Policy: no-referrer`. Access logs of the load balancer and the application write the path of a link without the token.
 - The company of a portal request comes only from the hostname.
 - The migration adds the stage "Quoted" before "Won" to each pipeline that has no stage for `quoted`.

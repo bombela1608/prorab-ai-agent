@@ -113,7 +113,7 @@ As a developer, I run steps defined by the company safely.
 - A group of jobs `workflows` in the worker, 5 at the same time.
 
 Tables: [`workflow`](../../data-model/12-automation-and-integrations.md#workflow), [`workflow_version`](../../data-model/12-automation-and-integrations.md#workflow_version), [`workflow_run`](../../data-model/12-automation-and-integrations.md#workflow_run), [`workflow_step_run`](../../data-model/12-automation-and-integrations.md#workflow_step_run)
-Operations: `workflows`, `workflow`, `workflowCatalog`, `workflowTemplates`, `workflowFromTemplate`, `workflowSave`, `workflowTest`, `workflowPublish`, `workflowEnable`, `workflowHookRenew`, `workflowSecrets`, `workflowSecretSave`, `workflowTrigger`, `workflowRuns`, `workflowRun`, `workflowRunCancel`, `workflowRunRetry`, `approvalDecide`; REST `/hooks/workflow/{workflowKey}`
+Operations: `workflows`, `workflow`, `workflowCatalog`, `workflowTemplates`, `workflowFromTemplate`, `workflowSave`, `workflowTest`, `workflowPublish`, `workflowEnable`, `workflowHookRenew`, `workflowSecrets`, `workflowSecretSave`, `workflowTrigger`, `workflowRuns`, `workflowRun`, `workflowRunCancel`, `workflowRunRetry`, `approvalDecide`; REST `/hooks/workflow`
 
 **Behaviour**
 
@@ -136,7 +136,7 @@ Operations: `workflows`, `workflow`, `workflowCatalog`, `workflowTemplates`, `wo
 |---|---|
 | `event` | With an event of [our workflows](../../state-machines.md), `created` included |
 | `schedule` | At an hour on chosen weekdays or on a day of the month, in the time zone of the company |
-| `hook` | With a call to `/hooks/workflow/{key}`. Its body, up to 64 KB, is the input |
+| `hook` | With a call to `/hooks/workflow` with the key in `Authorization`. Its body, up to 64 KB, is the input |
 | `manual` | With `workflowTrigger` |
 
 | Step | Does | Permission of the author |
@@ -188,7 +188,7 @@ Operations: `workflows`, `workflow`, `workflowCatalog`, `workflowTemplates`, `wo
 - `ai` uses the model of PILOT-B3, has no tools, and returns only values of the described form. It never sees documents. Text written by AI goes to a customer only after an `approval` step. `workflowPublish` checks this.
 - `src/platform/outbound` allows only `https` on port 443. It resolves the name once, refuses private, local and cloud addresses, and connects to exactly the checked address. It follows no redirect, waits 10 seconds and reads at most 1 MB.
 - The keys in headers of `http_request` are saved with `workflowSecretSave` in the `SecretStore`. The definition, the history and the test show only their name.
-- The key in the address of a hook is the proof. It is shown once, and `workflowHookRenew` makes a new one. A hook accepts 60 calls a minute.
+- The key of a hook is the proof. It has 256 random bits and goes in the header `Authorization: Bearer <key>`, never in the address, because addresses are written to access logs. It is shown once, and `workflowHookRenew` makes a new one. A hook accepts 60 calls a minute.
 - Steps in the list are kept in `graph`, the trigger in `trigger`.
 
 **Not here:** Code written by companies, loops, steps at the same time, sending marketing, money and bookings as steps.
@@ -295,9 +295,11 @@ Operations: `apiKeys`, `apiKeyCreate`, `apiKeyRevoke`, `webhookEndpoints`, `webh
 **Behaviour**
 
 *Keys*
-- A key has a name, chosen permissions and, if wanted, a last day. It is shown once. Our database keeps its hash and the first 8 characters.
-- Nobody can give a key a permission that they do not have themselves. The range of a key is always "all".
-- Some permissions cannot be given to a key: `billing.*`, `tenant.close`, `tenant.export`, `member.manage`, `api.manage`, `support.manage` and `customer.privacy`. `GET /v1/events` needs `events.read`, which only keys have.
+- A key has a name, chosen permissions and a last day. The last day is at most 1 year ahead, and 1 year if none is chosen. The key is shown once. Our database keeps its hash and the first 8 characters.
+- Nobody can give a key a permission that they do not have themselves. The range of a key is the range of the member who made it.
+- On each request a key has only the permissions that it was given and that its maker still has now. This costs no extra query, because the membership is read with the key.
+- When the maker leaves or loses `api.manage`, the key is revoked with the reason `creator_left` or `creator_lost_permission`, and the owners are told.
+- Some permissions cannot be given to a key: `billing.*`, `tenant.close`, `tenant.export`, `member.manage`, `api.manage`, `support.manage`, `customer.privacy`, `sso.manage`, `analytics.export`, `integration.manage` and `audit.manage`. `GET /v1/events` needs `events.read`, which only keys have.
 - Revoking works with the next request. `last_used_at` is saved at most once a minute.
 - A wrong, old or revoked key gets `401`, with the same text.
 
@@ -318,8 +320,8 @@ Operations: `apiKeys`, `apiKeyCreate`, `apiKeyRevoke`, `webhookEndpoints`, `webh
 - Keys look like `prk_live_` and 32 random characters. Scanners of public code can find this form.
 - Deliveries are signed as in the open specification Standard Webhooks, so receivers can use its libraries. The secret is in the `SecretStore` and is shown once. After `webhookSecretRenew` both secrets sign for 24 hours.
 - Webhooks go through `src/platform/outbound`.
-- A key belongs to the company. It stays when the person who made it leaves, and the page shows who made it.
-- The limit costs one statement on `rate_limit` per request, the key one query.
+- A key belongs to the company and acts for the member who made it. The page shows who made it.
+- The limit costs one statement on `rate_limit` per request, the key with the membership of its maker one query.
 - GraphQL queries with a key are limited as in the [conventions](../../api/README.md#graphql-conventions). Introspection is open on `api.<platform>` and closed everywhere else.
 - Deliveries are kept for 30 days. A company has at most 10 addresses and 20 keys.
 - The description of REST is public at `api.<platform>/openapi.json`. It contains only `/v1` and the parts that work.
@@ -332,6 +334,7 @@ Operations: `apiKeys`, `apiKeyCreate`, `apiKeyRevoke`, `webhookEndpoints`, `webh
 3. A revoked key is refused with the next request on every running copy of the application.
 4. A receiver that is switched off for 8 hours gets each event once after `GET /v1/events`, and can tell repeated ones by the id.
 5. A delivery is accepted by the official library of Standard Webhooks, and refused after one character was changed.
+6. A key made by an admin limited to one location reads no record of another location. After the admin loses `api.manage`, the key is refused, and the owners are told.
 
 ## V1-B5 Second factor and access log
 
@@ -397,7 +400,7 @@ Operations: `auditLog`; account `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddS
 **Not here:** Single sign-on, directories (version 2.0), second factor for customers.
 
 **Done when**
-1. A copy of the database does not help to sign in. A test takes all rows and tries password, code, recovery code, session and link.
+1. A copy of the database does not help to sign in. A test takes all rows and tries password, code, recovery code, session and link. It also finds no secret that was shown once, also not in `idempotency_record`.
 2. An owner without a second factor reaches nothing but its setup, on the pages and with a direct call of each operation.
 3. The same code of the app sent twice at the same time signs in once.
 4. A Google account with the email of an existing login does not get in without the sign-in of this login.

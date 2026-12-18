@@ -454,19 +454,13 @@ paths:
           $ref: '#/components/responses/Problem'
       security:
         - providerSignature: []
-  /hooks/workflow/{workflowKey}:
+  /hooks/workflow:
     post:
       operationId: workflowHook
       summary: Start a workflow from another system
-      description: The key in the address is the proof. No signature is needed.
+      description: The key of the hook in `Authorization` is the proof and names the workflow. It has 256 random bits. A key in the address is never accepted, because addresses are written to access logs.
       tags:
         - Provider webhooks
-      parameters:
-        - name: workflowKey
-          in: path
-          required: true
-          schema:
-            type: string
       requestBody:
         required: true
         content:
@@ -482,7 +476,8 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         4XX:
           $ref: '#/components/responses/Problem'
-      security: []
+      security:
+        - workflowHookKey: []
   /hooks/billing:
     post:
       operationId: billingHook
@@ -1993,6 +1988,10 @@ components:
     scimToken:
       type: http
       scheme: bearer
+    workflowHookKey:
+      type: http
+      scheme: bearer
+      description: Key of one workflow hook, shown once by workflowHookRenew.
     providerSignature:
       type: apiKey
       in: header
