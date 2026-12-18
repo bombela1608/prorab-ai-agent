@@ -2,6 +2,10 @@
   "app": "npx tsx app.ts",
   "context": {
     "domain": "prorabagent.com",
+    "websiteVerification": [
+      "vc-domain-verify=prorabagent.com,9e5bf069af65445cfacd",
+      "vc-domain-verify=www.prorabagent.com,a27436f0f7b5e80ab621"
+    ],
     "@aws-cdk/core:checkSecretUsage": true,
     "@aws-cdk/aws-signer:signingProfileNamePassedToCfn": true,
     "@aws-cdk/core:newStyleStackSynthesis": true,
