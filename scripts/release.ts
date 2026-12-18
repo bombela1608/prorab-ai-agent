@@ -1,4 +1,4 @@
-// `npm run release`: puts the current commit online (MVP-I5). A person starts it; nothing releases after a merge.
+// `npm run release`: puts the current commit online (MVP-I5). A person approves every release (.github/workflows/release.yml).
 //   1. the base stack: zone, DNS records, email domain, image repository
 //   2. the image of the commit, built for ARM and pushed to the repository
 //   3. the migrations, with the new image, before the new version starts (a migration works with the old and the new one)

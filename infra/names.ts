@@ -6,3 +6,5 @@ export const REGION = "us-east-1";
 export const BASE_STACK = "ProrabBase";
 /** The stack of the application, the worker, the database, the files and the alarms. */
 export const MAIN_STACK = "Prorab";
+/** The access of the release workflow of GitHub to AWS; deployed by hand, never by a release (infra/github.ts). */
+export const GITHUB_STACK = "ProrabGitHub";
