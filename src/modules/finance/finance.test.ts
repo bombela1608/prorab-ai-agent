@@ -357,6 +357,18 @@ describe("a specialist reading the payments of an own invoice", () => {
   });
 });
 
+// C-15 of the security review: an invoice by hand names only an order in the person's range.
+describe("an invoice by hand from a member limited to another location", () => {
+  it("cannot name an order of this location", async () => {
+    const { orderId } = await completedOrder();
+    const east = await owner.location.create({ data: { id: newId(), tenantId: company.id, name: "East", timeZone: "America/Chicago", businessHours: {} } });
+    const login = await createLogin(owner, "Flo East");
+    await addMember(owner, company.id, login, "finance", { locationIds: [east.id] });
+    const answer = await staff(company.slug, login.cookie, SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ description: "Extra", quantity: "1", unitPrice: usd(1_000) }] } });
+    expect(answer.data!.invoiceSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "orderId"] }]);
+  });
+});
+
 describe("void invoices", () => {
   it("need no payments and a reason, and keep their number", async () => {
     const { invoiceId } = await completedOrder();
