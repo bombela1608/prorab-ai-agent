@@ -27,7 +27,7 @@ As a developer, I notice a broken contract before anyone uses it.
 
 **Decided**
 - The mock contains no business rules. What needs them, such as equal balances on all pages, is tested in the integration stories.
-- An integration story moves its operations into the list. When the list contains all MVP operations, the mock stays only for Storybook and tests.
+- An integration story tests its operations with the real server: the project `integration` of `playwright.config.ts` runs its specs against a production build on port 3001, with the database, the worker and Mailpit, while the other specs keep using the mock. With `MOCK_API=1` sign-in and pages use the mock, so a real operation in the list would run without a real session. Changed with the owner on 2026-12-17, in MVP-I2. The list stays for a later move of single operations, and the mock for Storybook and the page tests.
 - `MOCK_API` has no effect in a production build.
 - Code generation also writes a list of all operations of our pages with their hash. In production the GraphQL endpoints accept only these.
 - The fixtures contain one record in every status, so each page can be seen in each state.
@@ -41,7 +41,7 @@ As a developer, I notice a broken contract before anyone uses it.
 
 As an owner, I create the company, and my team starts working in it.
 
-**Status:** Not started · **Needs:** F2, F3, F4, B3, B4; for services also B6
+**Status:** In progress. Part 1, the real server for the integration specs and the onboarding path (check 1), built 2026-12-17; roles, removals, invitations and the separation of companies are open · **Needs:** F2, F3, F4, B3, B4; for services also B6
 
 **Build:** real operations of these stories; `e2e/onboarding.spec.ts`, `e2e/roles.spec.ts`
 
