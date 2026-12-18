@@ -267,9 +267,11 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 - An expired or replaced quote cannot be accepted, even from an open page. It returns `GUARD_FAILED` with the reason `quote_expired` or `quote_replaced`. The old link leads to the new revision as soon as that one is sent.
 - `quoteAccept` in the staff schema records an agreement by phone. It needs a note, and stores the member instead of the name of the customer.
 - The order from a quote is `requested`, with the lines, prices and tax of the quote. It does not expire after 48 hours. The office gets a notification and plans the visit.
+- The lines and prices of an order from a quote stay as accepted. Only a person with `quote.approve` can change them. Others get `FORBIDDEN`.
 
 **Decided**
 - Limits per role: operations up to 10% discount and 10,000 US dollars; owner and admin without a limit. Every quote of a specialist needs an approval.
+- The same limits count for the lines of `orderCreate`, `orderUpdate` and `invoiceSave`. Above the limit of the person, the change is refused with `APPROVAL_REQUIRED`, and a person whose limit covers it makes the change. A specialist can use only the prices of the price list, without a discount.
 - The discount is compared with the price list: a lower unit price counts as a discount too. A free line has no list price and counts without discount.
 - The amount of 10,000 is read in the currency of the company.
 - A quote is valid for 30 days unless changed, until the end of the last day in the time zone of the location.
@@ -304,6 +306,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 8. A visit link stops after the visit is moved and after its end. A quote link stops after `valid_until`. An invoice link stops 90 days after payment. Each answers "not found".
 9. A link signed with the old key works during a key change. After the old key is removed, it answers "not found".
 10. `quoteAccept` and `quoteDecline` with the id of a quote and without a session answer "not signed in".
+11. A specialist who lowers a unit price on an order or an invoice gets `APPROVAL_REQUIRED`. A specialist who changes a line of an order from a quote gets `FORBIDDEN`.
 
 ## PILOT-B5 Card payments
 
@@ -373,7 +376,8 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - There is one address for the messages of all accounts, `/hooks/stripe`. The company comes from the account in the signed message.
 - A message from Stripe is stored first and handled by the worker. Without a valid signature it is refused and not stored.
 - `inbound_event` is kept for 30 days after it was handled. The cleaning of [MVP-B5](../mvp/backend.md#mvp-b5-status-changes) deletes it.
-- Our payment id is the idempotency key of each request to Stripe, and is stored at the payment there. If the answer of Stripe is lost, the same request is sent again.
+- Our payment id is the idempotency key of each request to Stripe for a charge, and is stored at the payment there. A refund uses its own id, `refund.idempotency_key`. If the answer of Stripe is lost, the same request is sent again with the same key.
+- `paymentRefund` locks the row of the payment and checks the sum of its refunds in the same transaction. So two refunds at the same time never give back more than `captured_amount`.
 - Cards only, with the wallets that Stripe shows on its page. No payment is only authorized: the statuses and events for it stay unused.
 - Payments above the balance stay as credit of the customer.
 - The tax part of a credit note is calculated in the same share as on the invoice, and is shown on it. Numbers are `CN-1`, `CN-2`, and so on.
@@ -396,6 +400,8 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 5. A difference made on purpose in Stripe's test mode is reported the next night.
 6. An order of $1,000 with a paid deposit of $300 gives a final invoice with the balance $700 plus tax.
 7. The specialist takes $200 in cash for this order before the final invoice. Its balance is then $500 plus tax.
+8. The worker is stopped after Stripe answered a refund and before the save. After the restart there is one refund at Stripe and one row. Two partial refunds of one payment both reach Stripe.
+9. Two refunds of the same payment at the same time never give back more than was paid.
 
 ## PILOT-B6 Scheduling in real life
 

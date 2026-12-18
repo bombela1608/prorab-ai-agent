@@ -26,7 +26,7 @@ Request for payment. Tenant-owned.
 | `send_failed_at` | timestamptz | yes | — | — |
 | `void_reason` | text | yes | — | — |
 
-Rules: unique (`tenant_id`, `number`) where `number is not null`; index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `due_at`); check `status in ('draft','void') or number is not null`.
+Rules: unique (`tenant_id`, `number`) where `number is not null`; index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `due_at`); check `status in ('draft','void') or number is not null`; check `total >= 0`.
 
 **Added in PILOT-B4.**
 
@@ -52,7 +52,7 @@ Line of an invoice. Tenant-owned.
 | `tax_rate` | numeric(7,6) | no | `0` | — |
 | `total` | money | no | — | Minor units |
 
-Rules: unique (`tenant_id`, `invoice_id`, `position`).
+Rules: unique (`tenant_id`, `invoice_id`, `position`); check `deposit_invoice_id is not null or (quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price)`, named `line_amounts`. The line that subtracts a deposit is the only negative line.
 
 ## credit_note
 
@@ -140,11 +140,13 @@ Money returned. Tenant-owned.
 | `amount` | money | no | — | Minor units |
 | `currency` | char(3) | no | — | — |
 | `reason` | text | no | — | — |
+| `provider` | text | yes | — | `stripe` for a card refund. Null for cash, check and bank transfer |
 | `provider_ref` | text | yes | — | — |
+| `idempotency_key` | uuid | no | — | The id of the refund. Sent with every request to the provider for this refund |
 | `settled_at` | timestamptz | yes | — | — |
 | `failed_at` | timestamptz | yes | — | — |
 
-Rules: index (`tenant_id`, `payment_id`); check `amount > 0`.
+Rules: index (`tenant_id`, `payment_id`); unique (`tenant_id`, `idempotency_key`); unique (`tenant_id`, `provider`, `provider_ref`) where `provider_ref is not null`; check `amount > 0`; check `(provider is null) = (provider_ref is null)`.
 
 ## receipt
 

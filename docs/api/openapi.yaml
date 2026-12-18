@@ -2040,6 +2040,21 @@ components:
           type: string
           minLength: 3
           maxLength: 3
+    MoneyInput:
+      type: object
+      required:
+        - amount
+        - currency
+      description: Amount in minor units, such as cents. Never negative.
+      properties:
+        amount:
+          type: string
+          pattern: ^\d{1,15}$
+          maxLength: 15
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
     Address:
       type: object
       required:
@@ -2135,11 +2150,13 @@ components:
           type: string
         quantity:
           type: string
-          pattern: ^-?\d+(\.\d+)?$
+          description: Above zero, with at most 4 decimals.
+          pattern: ^(?!0+(\.0+)?$)\d{1,10}(\.\d{1,4})?$
+          maxLength: 15
         unit_price:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/MoneyInput'
         discount:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/MoneyInput'
     Contact:
       type: object
       required:
@@ -2258,7 +2275,7 @@ components:
         need:
           type: string
         estimated_value:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/MoneyInput'
     CatalogItem:
       type: object
       required:
@@ -2566,22 +2583,50 @@ components:
           format: date-time
     OfflinePayment:
       type: object
+      description: The same as paymentRecordOffline in GraphQL. Every invoice in allocations and the order belong to customer_id.
       required:
         - customer_id
-        - invoice_id
         - method
         - amount
+        - allocations
       properties:
         customer_id:
           type: string
           format: uuid
-        invoice_id:
-          type: string
-          format: uuid
         method:
           type: string
+          enum:
+            - cash
+            - check
+            - bank
         amount:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/MoneyInput'
+        allocations:
+          type: array
+          description: Invoices that get the money. Empty only with an order_id.
+          maxItems: 50
+          items:
+            type: object
+            required:
+              - invoice_id
+              - amount
+            properties:
+              invoice_id:
+                type: string
+                format: uuid
+              amount:
+                $ref: '#/components/schemas/MoneyInput'
+        order_id:
+          type: string
+          format: uuid
+          description: Order for which the money is taken before its final invoice is issued.
+        received_on:
+          type: string
+          format: date
+          description: Today in the time zone of the location, if left out. Never in the future.
+        note:
+          type: string
+          maxLength: 2000
     StockLevel:
       type: object
       required:

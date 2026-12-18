@@ -382,7 +382,7 @@ Operations: `auditLog`; account `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddS
 | Group | Logged |
 |---|---|
 | Access | Sign-in and failed second step, for each company of the login. Members, roles, factors, keys, support |
-| Money | Refunds, credit notes, void, write-off, payments taken back, prices, tax, plan |
+| Money | Refunds, credit notes, void, write-off, payments taken back, prices, prices and discounts on lines of orders and invoices, tax, plan |
 | Settings | Settings, booking rules, brand, channels, AI, workflows published, integrations, own fields |
 | Data | Export, anonymising, merging, import, closing |
 

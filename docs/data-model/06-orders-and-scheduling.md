@@ -36,7 +36,7 @@ A priced offer, one row per revision. Tenant-owned.
 | `created_by_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
 | `created_by_id` | uuid | yes | — | — |
 
-Rules: unique (`tenant_id`, `number`, `revision`); index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `valid_until`).
+Rules: unique (`tenant_id`, `number`, `revision`); index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `valid_until`); check `total >= 0`.
 
 **Added in V1-B8.**
 
@@ -60,7 +60,7 @@ Line of an offer. Tenant-owned.
 | `tax_rate` | numeric(7,6) | no | `0` | — |
 | `total` | money | no | — | Minor units |
 
-Rules: unique (`tenant_id`, `quote_id`, `position`).
+Rules: unique (`tenant_id`, `quote_id`, `position`); check `quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price`, named `line_amounts`.
 
 ## sales_order
 
@@ -123,7 +123,7 @@ What was ordered. Tenant-owned.
 | `fulfilled_quantity` | numeric(14,4) | no | `0` | — |
 | `removed_at` | timestamptz | yes | — | — |
 
-Rules: unique (`tenant_id`, `order_id`, `position`); check `fulfilled_quantity >= 0 and fulfilled_quantity <= quantity`.
+Rules: unique (`tenant_id`, `order_id`, `position`); check `fulfilled_quantity >= 0 and fulfilled_quantity <= quantity`; check `quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price`, named `line_amounts`.
 
 **Added when needed.** Fulfilment `pickup` is enabled.
 

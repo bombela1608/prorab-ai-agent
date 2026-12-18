@@ -119,6 +119,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `too_late` | The customer can no longer move or cancel this visit |
 | `GUARD_FAILED` | `quote_expired`, `quote_replaced` | The quote can no longer be accepted |
 | `GUARD_FAILED` | `own_quote`, `above_limit` | The person wrote the quote, or their own limit does not cover it |
+| `APPROVAL_REQUIRED` | `above_limit` | A price or discount on an order or invoice is above the limit of the person. Someone whose limit covers it makes the change |
 | `GUARD_FAILED` | `deposit_unpaid` | The order has an open deposit invoice |
 | `GUARD_FAILED` | `card_payment` | A card payment is given back with a refund, not taken back |
 | `GUARD_FAILED` | `not_connected` | Stripe does not accept payments for this company |

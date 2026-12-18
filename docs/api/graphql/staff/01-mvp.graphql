@@ -1087,16 +1087,22 @@ input PaymentAllocationInput {
   amount: MoneyInput!
 }
 
+enum OfflinePaymentMethod {
+  CASH
+  CHECK
+  BANK
+}
+
 input OfflinePaymentInput {
+  "Every invoice in allocations and the order belong to this customer."
   customerId: ID!
-  "CASH, CHECK or BANK."
-  method: PaymentMethod!
+  method: OfflinePaymentMethod!
   amount: MoneyInput!
   "Invoices that get the money. Empty only with an orderId."
   allocations: [PaymentAllocationInput!]!
   "Order for which the money is taken before its final invoice is issued."
   orderId: ID
-  "Today in the time zone of the location, if left out."
+  "Today in the time zone of the location, if left out. Never in the future."
   receivedOn: Date
   note: String
 }

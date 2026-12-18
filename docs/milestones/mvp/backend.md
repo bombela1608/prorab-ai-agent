@@ -303,7 +303,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - `orderCreate` with a `leadId` wins the lead in the same transaction. It also links the customer of the order to the lead. If the order is cancelled later, the lead stays won.
 - The customer of an order cannot be changed. A new address also applies to its open visits. New lines do not change the length of a visit.
 - Price of a line = quantity × unit price − discount, then tax on the result. Each step is rounded half up to a cent, per line. Totals are sums of lines.
-- The unit price is the one of the service, unless a person enters another. Quantity is above zero. A discount is an amount, at most quantity × unit price.
+- The unit price is the one of the service, unless a person enters another. Quantity is above zero, and the unit price is zero or more. A discount is an amount, at most quantity × unit price. The database checks the same. From PILOT-B4 on, the price limits of quotes also count here.
 - The tax rate is the one valid today in the time zone of the location. A new rate is a new row with its first day. Existing lines keep their rate.
 - A line copies name, price and tax rate of the service. `orderUpdate` can change lines until the order is `completed`.
 - Order numbers are `SO-1`, `SO-2`, and so on per company.
@@ -418,7 +418,8 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 - Due date = issue date + 14 days, in the location's time zone. "Overdue" is calculated, not stored as a status.
 - Balance = total − payments that are not returned. It is calculated again on every change.
 - The location of an invoice is the one of its order, otherwise the oldest one. The location of a payment is the one of its order, otherwise of the first invoice that it pays, otherwise the oldest one.
-- A recorded payment is `succeeded` at once. It is cash, a check or a bank transfer. It names its invoices and amounts. Their sum equals the payment, and no invoice can get more than its balance.
+- A recorded payment is `succeeded` at once. It is cash, a check or a bank transfer, never a card or wallet: `OfflinePaymentMethod` has no other values. It names its invoices and amounts. Their sum equals the payment, and no invoice can get more than its balance.
+- Every invoice of a recorded payment and its order belong to `customerId`. Otherwise the answer is `VALIDATION` with `invalid`. `receivedOn` cannot be in the future in the time zone of the location.
 - If the final invoice of the order is not issued yet, the payment names the order instead. It cannot be more than the balance of the order. Issuing the invoice of this order puts the money on it in the same transaction, the oldest payment first.
 - Balance of an order = balance of its issued invoices. Before the first one = total − money taken for the order. A cancelled order has the balance zero.
 - If an order with money is cancelled, the money stays visible as not used. The office gives it back and records this with `paymentReturned`.

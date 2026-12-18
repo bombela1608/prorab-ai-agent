@@ -815,7 +815,8 @@ create table order_line (
   version integer not null default 1,
   unique (tenant_id, id),
   unique (tenant_id, order_id, position),
-  check (fulfilled_quantity >= 0 and fulfilled_quantity <= quantity)
+  check (fulfilled_quantity >= 0 and fulfilled_quantity <= quantity),
+  constraint line_amounts check (quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price)
 );
 select apply_tenant_policy('order_line');
 
@@ -938,7 +939,8 @@ create table invoice (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (status in ('draft','void') or number is not null)
+  check (status in ('draft','void') or number is not null),
+  check (total >= 0)
 );
 create unique index on invoice (tenant_id, number) where number is not null;
 create index on invoice (tenant_id, customer_id);
@@ -963,7 +965,9 @@ create table invoice_line (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id, invoice_id, position)
+  unique (tenant_id, invoice_id, position),
+  -- The line that subtracts a deposit is the only negative line.
+  constraint line_amounts check (deposit_invoice_id is not null or (quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price))
 );
 select apply_tenant_policy('invoice_line');
 
@@ -1521,7 +1525,8 @@ create table quote (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id, number, revision)
+  unique (tenant_id, number, revision),
+  check (total >= 0)
 );
 create index on quote (tenant_id, customer_id);
 create index on quote (tenant_id, status, valid_until);
@@ -1543,7 +1548,8 @@ create table quote_line (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id, quote_id, position)
+  unique (tenant_id, quote_id, position),
+  constraint line_amounts check (quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price)
 );
 select apply_tenant_policy('quote_line');
 
@@ -1689,16 +1695,21 @@ create table refund (
   amount bigint not null,
   currency char(3) not null,
   reason text not null,
+  provider text,
   provider_ref text,
+  idempotency_key uuid not null,
   settled_at timestamptz,
   failed_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (amount > 0)
+  unique (tenant_id, idempotency_key),
+  check (amount > 0),
+  check ((provider is null) = (provider_ref is null))
 );
 create index on refund (tenant_id, payment_id);
+create unique index on refund (tenant_id, provider, provider_ref) where provider_ref is not null;
 select apply_tenant_policy('refund');
 
 create table receipt (
