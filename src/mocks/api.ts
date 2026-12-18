@@ -399,7 +399,16 @@ const customers = customerResolvers({
   countryOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)?.country ?? "US",
 });
 
-const schedule = scheduleResolvers({ storeOf, connection, transitionTo: (record, event) => transitionTo(catalog, record, event) });
+const schedule = scheduleResolvers({
+  storeOf,
+  connection,
+  transitionTo: (record, event) => transitionTo(catalog, record, event),
+  ownEmployeeId: (context, permission) => {
+    const session = context.session as MockSession;
+    if (roleByName(session.role).permissions.find((entry) => entry.permission === permission)?.scope !== "OWN") return undefined;
+    return ownEmployee(session, storeOf(session.tenantId).all("Employee"))?.id ?? null;
+  },
+});
 
 const files = fileResolvers({
   storeOf,

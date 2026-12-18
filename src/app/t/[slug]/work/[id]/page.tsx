@@ -18,5 +18,5 @@ export default async function WorkVisitPage({ params }: { params: Promise<{ slug
   const visit = loaded.appointment && isMine(loaded.appointment, setting.me.employee?.id ?? null) ? loaded.appointment : null;
   const zone = setting.tenant.timeZone;
   const extras = visit?.order && extrasOpen(visit, zone, new Date()) ? await runOperation(context, WorkOrderExtrasDocument, { orderId: visit.order.id }) : null;
-  return <WorkVisitView slug={slug} zone={zone} visit={visit} extras={extras} />;
+  return <WorkVisitView slug={slug} zone={zone} visit={visit} extras={extras} memberId={setting.me.id} loadedAt={new Date().toISOString()} />;
 }

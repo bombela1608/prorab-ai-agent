@@ -23,6 +23,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 import { Callout } from "./callout";
+import { ConfirmDialog } from "./confirm-dialog";
+import { clearOffline, waitingCount } from "./data/offline-store";
+import { useOptionalShell } from "./data/shell";
 import { cn } from "./cn";
 import type { MenuGroup } from "./menu";
 import { t } from "./messages";
@@ -106,8 +109,7 @@ function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () =
 }
 
 const MENU_CONTENT = "z-50 min-w-56 rounded-control border border-border bg-surface p-1 shadow-overlay";
-const MENU_ITEM =
-  "flex cursor-pointer items-center rounded-control px-3 py-2 text-base text-text outline-none data-[highlighted]:bg-surface-muted";
+const MENU_ITEM = "flex cursor-pointer items-center rounded-control px-3 py-2 text-base text-text outline-none data-[highlighted]:bg-surface-muted";
 
 /**
  * Staff frame: menu, top bar and content. Below 1024 px the menu becomes a drawer.
@@ -116,6 +118,18 @@ const MENU_ITEM =
 export function AppShell({ menu, tenant, member, companies, children }: AppShellProps) {
   const [open, setOpen] = useState(false);
   const signOut = useRef<HTMLFormElement>(null);
+  const memberId = useOptionalShell()?.memberId ?? null;
+  const [unsent, setUnsent] = useState(0);
+  // Steps that wait on this device are deleted at sign-out, after asking (MVP-F8); so are the pages kept for them.
+  const leave = async () => {
+    if (memberId) await clearOffline(memberId);
+    signOut.current?.requestSubmit();
+  };
+  const askToLeave = async () => {
+    const count = memberId ? await waitingCount(memberId) : 0;
+    if (count > 0) setUnsent(count);
+    else await leave();
+  };
   const others = companies.filter((company) => company.slug !== tenant.slug);
 
   return (
@@ -131,7 +145,10 @@ export function AppShell({ menu, tenant, member, companies, children }: AppShell
           </Radix.Trigger>
           <Radix.Portal>
             <Radix.Overlay className="fixed inset-0 z-40 bg-text/40 lg:hidden" />
-            <Radix.Content aria-describedby={undefined} className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-surface p-4 shadow-overlay lg:hidden">
+            <Radix.Content
+              aria-describedby={undefined}
+              className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-surface p-4 shadow-overlay lg:hidden"
+            >
               <div className="flex items-center justify-between">
                 <Radix.Title className="font-brand text-xl font-bold text-brand">{t("common.appName")}</Radix.Title>
                 <Radix.Close className="rounded-control p-2 hover:bg-surface-muted" aria-label={t("shell.closeMenu")}>
@@ -189,13 +206,22 @@ export function AppShell({ menu, tenant, member, companies, children }: AppShell
                 <Menu.Item asChild className={MENU_ITEM}>
                   <Link href="/account/me">{t("shell.myAccount")}</Link>
                 </Menu.Item>
-                <Menu.Item className={MENU_ITEM} onSelect={() => signOut.current?.requestSubmit()}>
+                <Menu.Item className={MENU_ITEM} onSelect={() => void askToLeave()}>
                   {t("shell.signOut")}
                 </Menu.Item>
               </Menu.Content>
             </Menu.Portal>
           </Menu.Root>
           <form ref={signOut} method="post" action="/auth/sign-out" className="hidden" />
+          <ConfirmDialog
+            open={unsent > 0}
+            onOpenChange={(open) => !open && setUnsent(0)}
+            title={t("work.signOutTitle")}
+            consequence={t("work.signOutConsequence", { count: unsent })}
+            confirmLabel={t("work.signOutConfirm")}
+            destructive
+            onConfirm={() => void leave()}
+          />
         </div>
       </header>
 

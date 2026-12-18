@@ -8,7 +8,9 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useScheduleRefresh } from "./live-refresh";
-import { addressText, customerOf, groupVisits, placeOf, servicesOf, type WorkVisit } from "./work-model";
+import { SyncStatus, useKeptPages } from "./sync-status";
+import { useSteps } from "./use-steps";
+import { addressText, customerOf, groupVisits, placeOf, servicesOf, withWaiting, type WorkVisit } from "./work-model";
 import { workVisitHref } from "./work-paths";
 
 function VisitCard({ slug, visit, zone }: { slug: string; visit: WorkVisit; zone: string }) {
@@ -37,8 +39,30 @@ function VisitCard({ slug, visit, zone }: { slug: string; visit: WorkVisit; zone
 }
 
 /** The visits of a specialist, by day, and the finished ones below. Changes of the office appear without a reload. */
-export function WorkList({ slug, zone, linked, visits }: { slug: string; zone: string; linked: boolean; visits: WorkVisit[] }) {
+export function WorkList({
+  slug,
+  zone,
+  linked,
+  visits: loaded,
+  memberId,
+  loadedAt,
+}: {
+  slug: string;
+  zone: string;
+  linked: boolean;
+  visits: WorkVisit[];
+  memberId: string;
+  loadedAt: string;
+}) {
   useScheduleRefresh();
+  useKeptPages(slug);
+  const steps = useSteps(memberId);
+  // Steps that wait on the phone show at once.
+  const visits = loaded.map((visit) => withWaiting(steps.latest(visit), steps.waiting));
+  const labelOf = (visitId: string) => {
+    const visit = visits.find((entry) => entry.id === visitId);
+    return visit ? servicesOf(visit) || customerOf(visit) : null;
+  };
   const { days, over } = groupVisits(visits, zone);
   const today = dateInZone(new Date(), zone);
   const dayTitle = (date: string) =>
@@ -55,6 +79,9 @@ export function WorkList({ slug, zone, linked, visits }: { slug: string; zone: s
   return (
     <>
       <PageHeader title={t("work.title")} />
+      <div className="mb-4">
+        <SyncStatus steps={steps} loadedAt={loadedAt} zone={zone} labelOf={labelOf} />
+      </div>
       {days.length === 0 && <EmptyState icon={<CalendarDays size={32} />} title={t("work.noVisits")} description={t("work.noVisitsHint")} />}
       {days.map((day) => (
         <section key={day.date} aria-labelledby={`day-${day.date}`} className="mb-6">

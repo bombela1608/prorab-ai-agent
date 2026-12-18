@@ -10,7 +10,7 @@ type Values = z.infer<typeof schema>;
 
 function Demo({ answer, readOnly = false }: { answer: Outcome<unknown>; readOnly?: boolean }) {
   return (
-    <ShellProvider value={{ slug: "alpha", tenantStatus: readOnly ? "READ_ONLY" : "ACTIVE", permissions: [] }}>
+    <ShellProvider value={{ slug: "alpha", memberId: "member-1", tenantStatus: readOnly ? "READ_ONLY" : "ACTIVE", permissions: [] }}>
       <div className="max-w-md">
         <Form<Values>
           id="demo"
