@@ -261,8 +261,9 @@ test("signing out with waiting steps asks first and then deletes them", async ({
   await page.getByRole("dialog", { name: "Customer absent" }).getByLabel("Reason").fill("Not there.");
   await page.getByRole("dialog", { name: "Customer absent" }).getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("1 step will be sent later.")).toBeVisible();
-  await page.context().setOffline(false);
+  // The server stays out of reach before the browser is online again, or the page sends the step at once.
   await page.route("**/t/alpha/graphql", (route) => route.abort("internetdisconnected"));
+  await page.context().setOffline(false);
 
   await page.getByRole("button", { name: /^Menu of / }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();

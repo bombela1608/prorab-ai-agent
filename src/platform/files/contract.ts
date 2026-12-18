@@ -15,7 +15,7 @@ export function fileStoreContract(name: string, harness: () => FileStoreHarness)
 
     async function upload(key: string) {
       const { store, send } = harness();
-      const link = await store.uploadLink({ key, contentType: "application/pdf", now: new Date() });
+      const link = await store.uploadLink({ key, contentType: "application/pdf", size: content.length, now: new Date() });
       const answer = await send(link.url, { method: "PUT", body: content, headers: link.headers });
       expect(answer.ok).toBe(true);
     }
@@ -45,9 +45,28 @@ export function fileStoreContract(name: string, harness: () => FileStoreHarness)
     it("refuses an upload with another content type", async () => {
       const { store, send } = harness();
       const key = `tenant-a/${newId()}`;
-      const link = await store.uploadLink({ key, contentType: "application/pdf", now: new Date() });
+      const link = await store.uploadLink({ key, contentType: "application/pdf", size: content.length, now: new Date() });
       const answer = await send(link.url, { method: "PUT", body: content, headers: { "Content-Type": "text/html" } });
       expect(answer.ok).toBe(false);
+    });
+
+    it("refuses an upload of another size than the link names", async () => {
+      const { store, send } = harness();
+      const key = `tenant-a/${newId()}`;
+      const link = await store.uploadLink({ key, contentType: "application/pdf", size: content.length, now: new Date() });
+      const larger = new Uint8Array(content.length + 1);
+      larger.set(content);
+      expect((await send(link.url, { method: "PUT", body: larger, headers: link.headers })).ok).toBe(false);
+      await expect(store.size(key)).rejects.toBeInstanceOf(FileNotFoundError);
+    });
+
+    it("tells the size of a file and gives its first bytes, without the rest", async () => {
+      const key = `tenant-a/${newId()}`;
+      await upload(key);
+      const { store } = harness();
+      expect(await store.size(key)).toBe(content.length);
+      expect(await store.readStart(key, 7)).toEqual(content.slice(0, 7));
+      expect(await store.readStart(key, content.length + 100)).toEqual(content);
     });
 
     it("keeps a file that the server writes, and gives it through a download link", async () => {
@@ -60,7 +79,10 @@ export function fileStoreContract(name: string, harness: () => FileStoreHarness)
     });
 
     it("reports a missing file with FileNotFoundError", async () => {
-      await expect(harness().store.read(`tenant-a/${newId()}`)).rejects.toBeInstanceOf(FileNotFoundError);
+      const key = `tenant-a/${newId()}`;
+      await expect(harness().store.read(key)).rejects.toBeInstanceOf(FileNotFoundError);
+      await expect(harness().store.size(key)).rejects.toBeInstanceOf(FileNotFoundError);
+      await expect(harness().store.readStart(key, 7)).rejects.toBeInstanceOf(FileNotFoundError);
     });
 
     it("deletes a file, and deleting it again is no error", async () => {
@@ -70,6 +92,23 @@ export function fileStoreContract(name: string, harness: () => FileStoreHarness)
       await store.delete(key);
       await store.delete(key);
       await expect(store.read(key)).rejects.toBeInstanceOf(FileNotFoundError);
+    });
+
+    it("deletes every file of a folder, and keeps the files of a folder with a longer name", async () => {
+      const { store } = harness();
+      const folder = newId();
+      const inside = [`${folder}/files/${newId()}`, `${folder}/invoices/${newId()}.pdf`];
+      const outside = `${folder}-2/files/${newId()}`;
+      for (const key of [...inside, outside]) await store.write({ key, content, contentType: "application/pdf" });
+
+      expect(await store.deleteFolder(folder)).toBe(2);
+      for (const key of inside) await expect(store.read(key)).rejects.toBeInstanceOf(FileNotFoundError);
+      expect(await store.read(outside)).toEqual(content);
+      expect(await store.deleteFolder(folder)).toBe(0);
+    });
+
+    it("refuses to delete a folder without a name, which would be every file", async () => {
+      await expect(harness().store.deleteFolder("")).rejects.toThrow();
     });
   });
 }

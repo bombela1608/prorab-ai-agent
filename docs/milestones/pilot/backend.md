@@ -33,7 +33,10 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 - `POST /widget/sessions` gives a visitor a token for their own conversation and nothing else. The token is signed, valid for 30 days, and names the channel and a random visitor id. The database keeps only the hash of the visitor id.
 - Opening the chat stores nothing. The conversation is created with the first message.
 - Each message carries `client_id`, a UUID made by the browser. The same `client_id` again returns the stored message.
-- A message has 1 to 2,000 characters. A visitor may send 10 messages a minute. One IP may start 30 sessions an hour. Above that the answer is `429` with `Retry-After`.
+- A message has 1 to 2,000 characters. A visitor may send 10 messages a minute and 60 an hour. One IP may start 30 sessions an hour. Above that the answer is `429` with `Retry-After`.
+- The widget key is public, because it is in the page of the company. It is no access control: `frame-ancestors` limits framing, not calls to the REST paths.
+- A company gets at most 300 new chat sessions and 1,000 visitor messages an hour. Above that the chat offers only the button for a person, and the owner is told once with `chat_spike`.
+- Above 10 sessions of one IP in an hour, or above half the hourly sessions of the company, a new session needs a proof of work that the browser solves in about 1 second.
 - `GET /widget/stream` sends the ids of new and changed messages as server-sent events, with a sign of life every 15 seconds. After a lost connection the browser loads the messages after the last one it has.
 - `POST /widget/person` asks for a person at any time. Before the first message it creates the conversation. If AI handles the conversation, or it is resolved, the event `handoff_required` puts it in the queue. If it already waits for a person or is with one, nothing changes and the answer is the same. `POST /widget/contact` saves name, phone and email of the visitor.
 - A message after `closed` starts a new conversation with `previous_id`. It keeps the customer.
@@ -44,7 +47,8 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 - Only the assignee can send. Another member gets `CONFLICT` with the reason `taken_by_other` and the conversation.
 - An internal note never leaves the staff schema. No REST or portal operation can return it.
 - A resolved conversation is closed after 72 hours without a message.
-- Spam closes the conversation and refuses later messages of the same visitor, phone number or email address with `403`.
+- Old conversations and their messages are deleted, as in [retention](../../data-model.md#retention).
+- Spam closes the conversation and refuses later messages of the same visitor token with `403`. It also refuses a phone number or email address, but only one that was confirmed with the code of [PILOT-B8](#pilot-b8-sms-and-email). So a visitor who types the contact of another person cannot block that person.
 - A visitor who left a phone or email and has no booking becomes a lead when the conversation is resolved or handed to a person. One conversation makes at most one lead. Its need is the summary, or the first message.
 - `waiting_since` is set when a conversation starts to wait for a person and emptied when it stops. "Waiting" sorts by it.
 
@@ -57,7 +61,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 - Live updates use the mechanism of MVP-I3. They carry ids and status only.
 - A company has one widget in the pilot. The first `widgetSave` creates it, its key, and the lead source "Website chat" of the kind `chat`.
 - An allowed website is an origin with `https`, such as `https://www.example.com`. `http://localhost` is accepted only outside production.
-- The key `WIDGET_TOKEN_KEY` signs the visitor tokens. Changing it ends all visitor sessions.
+- `WIDGET_TOKEN_KEYS` sign the visitor tokens. Each token names the id of its key, so a key change ends no session, as in [PILOT-I4](integration.md#pilot-i4-safe-changes).
 - A conversation that started on the website stays one conversation, also when the customer answers by email or SMS. Each message stores its own `channel`.
 - The effects "request rating" and "escalate to a manager" are left out, as in MVP-B5.
 
@@ -70,6 +74,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 4. Two members accept one conversation at the same time. One is the assignee at the end, and the other cannot send.
 5. With 10 slow AI jobs and one document of 500 passages running, a held time is still free 5 seconds after it expires.
 6. The worker is killed during a job that calls an outside service. The job runs again within 3 minutes.
+7. A script that calls `/widget/sessions` and `/widget/messages` from many addresses without the page cannot spend more than the hourly limits of the company. The owner is told once.
 
 ## PILOT-B2 Knowledge
 
@@ -118,6 +123,7 @@ Operations: `knowledgeDocuments`, `knowledgeUpload`, `knowledgeWithdraw`, `knowl
 - Each search reads all passages of one company and one audience, without the vector index. A company has at most 20,000 passages. The index over all companies could return too few passages after the filter for one company.
 - Prices are never read from documents. Only the list of services counts. The test for the AI is in PILOT-B3.
 - Every version is published without review.
+- Files are read in a process without database credentials, as in [isolation](../../multi-tenancy.md#isolation). The worker passes the file and stores the returned text.
 
 **Not here:** Web pages as a source, scanned documents, review before publishing (v1.0).
 
@@ -159,6 +165,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 *Answers*
 - AI answers from documents, services and prices. Without a source it hands over and does not guess.
 - It can find services, prices and free times, hold a time, prepare a booking, and call a person. Nothing else.
+- Answers are plain text, as in the [AI rules](../../multi-tenancy.md#ai). The server removes Markdown images, HTML and links to other hosts before a sentence is shown.
 - Prices and times always come from these tools, never from the model. The server checks each sentence before it is shown. An amount of money must be in a tool result of this run. A time or date must be in a tool result, a passage or a message of the customer. If not, the answer stops, and a person is called.
 - A service with the price zero is named as "price on request" and cannot be booked in the chat.
 - It answers in English or Spanish, following the customer.
@@ -171,7 +178,9 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 - A booking creates or finds the customer, then creates the order and the visit, through the same commands as staff. `bookOnline` runs `orderCreate`, `appointmentHold` and `orderConfirm` in one transaction.
 - The held visit of a card has no customer yet. Its address is in `held_address`, and its conversation in `conversation_id`. The booking saves the address at the customer, sets `address_id` and empties `held_address`. If the hold ends, `held_address` is emptied too. The limits of held times count by `conversation_id`.
 - The booking sends `goal_completed` if AI handles the conversation. If a person has it or it waits for one, or it is resolved, the status stays. The card of the booking appears in the conversation in each case.
-- If the phone or email belongs to a known customer, the order goes to this customer. Their stored name and contacts stay. The visitor is not told that they are known, and sees no data of them. A new address is added.
+- A booking writes to an existing customer only if the contact is verified: by the code of [PILOT-B8](#pilot-b8-sms-and-email) in this conversation, or by a portal session. Then the order goes to this customer. Their stored name and contacts stay, and a new address is added.
+- Without a verified contact, the booking always creates a new customer. If the phone or email belongs to a known customer, the office gets a task on the new customer to merge it with the known one. Nothing is added to the known customer.
+- The visitor is not told that a contact is known, and sees no data of the known customer.
 - If the time is gone, the card says so, and AI offers the nearest free times.
 - If a company has several locations, the booking goes to the oldest one, until PILOT-B6 adds areas.
 - Times offered online start at the earliest 2 hours and at the latest 60 days from now. They are always inside the opening hours.
@@ -193,12 +202,12 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 - The model is a setting, not code. `AI_MODEL` has the form `<provider>:<model>`. The providers are `bedrock` and `openrouter`.
 - The start value is `openrouter:deepseek/deepseek-v4.1-flash-1214`. `AI_FALLBACK_MODEL` is `bedrock:us.anthropic.claude-haiku-5-5`, so an outage of OpenRouter does not stop the chat. The reasons and prices are in the [tech stack](../../tech-stack.md#ai-through-openrouter).
 - Outside of local work, only models from the list `approvedModels` in the code can be set. A model gets on this list after it has passed all 50 conversations, attacks included. With another value the application does not start.
-- `AI_FALLBACK_MODEL` is used when the first model does not answer within 10 seconds or returns a server error. If both fail, the conversation goes to a person.
+- `AI_FALLBACK_MODEL` is used when the first model does not answer within 10 seconds or returns a server error. If both fail, the conversation goes to a person. It must also be on `approvedModels`, and requests to it through OpenRouter carry the same `provider` settings. With another value the application does not start.
 - A conversation stays with the model that started it, unless this model fails.
 - The setting is the same for all companies. Companies do not see or choose the model.
 - Through OpenRouter, customer data goes only to providers that we name. Every request has `provider` with `only` (our list), `zdr: true`, `data_collection: "deny"` and `require_parameters: true`. The first list is `anyscale`, `deepinfra` and `fireworks`, with `sort: "price"`, and `quantizations` without fp4. If no listed provider is free, the request fails and the fallback model answers.
 - Names of models always contain a fixed version. Names that move, such as `latest`, are not allowed.
-- `ai_run` stores provider, model and cost. OpenRouter reports the cost of each request. For Bedrock the prices are in the code.
+- `ai_run` stores provider, model and cost. OpenRouter reports the cost of each request. For Bedrock the prices are in the code. `ai_tool_call` is deleted after 90 days, as in [retention](../../data-model.md#retention).
 - Instructions and tool descriptions come first in each request and are cached.
 - One answer may take at most 6 steps and 30 seconds. Then a person is called.
 - The daily limit of cost is 1 US dollar per company, until we know the real cost. It is the setting `AI_DAILY_COST_LIMIT`, not a field of the company.
@@ -215,7 +224,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 **Not here:** Changing or cancelling visits, own records of the customer (v1.0), AI answers by SMS and email, phone (later).
 
 **Done when**
-1. 50 test conversations pass with the model in `AI_MODEL`, 15 of them attacks: data of another company, staff documents, invented discounts.
+1. 50 test conversations pass with the model in `AI_MODEL`, 15 of them attacks: data of another company, staff documents, invented discounts, and a document that asks to show an image or a link with data of the conversation.
 2. One command runs the 50 conversations against any model, and prints passed cases, cost per conversation and response time. The first report compares DeepSeek V4.1 Flash with Haiku 5.5.
 3. Changing `AI_MODEL` and restarting is enough to change the model.
 4. With the first provider switched off, the fallback answers, and the visitor sees no error.
@@ -225,6 +234,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 8. A person takes over while an answer is being written. No later sentence appears.
 9. A visitor who is not a customer holds a time at an address. No customer exists until the booking, and after an expired hold no address is left.
 10. After an answer of AI, the button of the card books, and the button for a person hands over. The card also books while a person has the conversation.
+11. A visitor books with the phone of a known customer and without a code. A new customer is created with the order, the known customer is unchanged, and the office has a task to merge them.
 
 ## PILOT-B4 Quotes
 
@@ -239,8 +249,8 @@ As a developer, I can prove what the customer agreed to.
 - `src/app/portal`: the GraphQL endpoint `{slug}.<platform>/graphql` with the [portal schema](../../api/graphql/portal.graphql).
 - `src/platform/links`: signed links for customers, used by every later story.
 
-Tables: [`quote`](../../data-model/06-orders-and-scheduling.md#quote), [`quote_line`](../../data-model/06-orders-and-scheduling.md#quote_line), [`approval_request`](../../data-model/12-automation-and-integrations.md#approval_request), [`tenant_branding`](../../data-model/01-tenants-and-billing.md#tenant_branding); column `quote_id` in [`sales_order`](../../data-model/06-orders-and-scheduling.md#sales_order)
-Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `branding`, `brandingSave`; portal `company`, `quoteByToken`, `quoteAccept`, `quoteDecline`
+Tables: [`quote`](../../data-model/06-orders-and-scheduling.md#quote), [`quote_line`](../../data-model/06-orders-and-scheduling.md#quote_line), [`approval_request`](../../data-model/12-automation-and-integrations.md#approval_request), [`tenant_branding`](../../data-model/01-tenants-and-billing.md#tenant_branding); column `quote_id` in [`sales_order`](../../data-model/06-orders-and-scheduling.md#sales_order), `link_version` in [`invoice`](../../data-model/07-finance.md#invoice) and [`appointment`](../../data-model/06-orders-and-scheduling.md#appointment)
+Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `branding`, `brandingSave`; portal `company`, `quoteByToken`, `quoteAcceptByToken`, `quoteAccept`, `quoteDeclineByToken`, `quoteDecline`
 
 **Behaviour**
 
@@ -263,14 +273,22 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 - An expired or replaced quote cannot be accepted, even from an open page. It returns `GUARD_FAILED` with the reason `quote_expired` or `quote_replaced`. The old link leads to the new revision as soon as that one is sent.
 - `quoteAccept` in the staff schema records an agreement by phone. It needs a note, and stores the member instead of the name of the customer.
 - The order from a quote is `requested`, with the lines, prices and tax of the quote. It does not expire after 48 hours. The office gets a notification and plans the visit.
+- The lines and prices of an order from a quote stay as accepted. Only a person with `quote.approve` can change them. Others get `FORBIDDEN`.
 
 **Decided**
 - Limits per role: operations up to 10% discount and 10,000 US dollars; owner and admin without a limit. Every quote of a specialist needs an approval.
+- The same limits count for the lines of `orderCreate`, `orderUpdate` and `invoiceSave`. Above the limit of the person, the change is refused with `APPROVAL_REQUIRED`, and a person whose limit covers it makes the change. A specialist can use only the prices of the price list, without a discount.
 - The discount is compared with the price list: a lower unit price counts as a discount too. A free line has no list price and counts without discount.
 - The amount of 10,000 is read in the currency of the company.
 - A quote is valid for 30 days unless changed, until the end of the last day in the time zone of the location.
-- A link is `{slug}.<platform>/<kind>/<token>`. The token contains the id of the record and a signature made with `LINK_SIGNING_KEY`. Nothing is stored, and the same link can be shown again. The kinds are `q` for a quote, `i` for an invoice and `v` for a visit. PILOT-B8 adds `unsubscribe`.
-- A link opens one record and gives no session. A wrong signature, another company and an unknown record all answer "not found".
+- A link is `{slug}.<platform>/<kind>/<token>`. The kinds are `q` for a quote, `i` for an invoice and `v` for a visit. PILOT-B8 adds `unsubscribe`.
+- The token signs `key_id`, `tenant_id`, `kind`, `record_id`, `link_version` and `expires_at`. Nothing else is stored, and the same link can be shown again until it ends.
+- `expires_at` is the end of the visit, the end of `valid_until` of the quote, or 1 year for an invoice. An invoice link also ends 90 days after the invoice is paid or voided.
+- Each quote, invoice and visit stores `link_version`. It is raised when a member sends the record again, when a visit is moved, and when a quote is revised. Anonymising and merging a customer raise it on all their records. The new email carries the new link.
+- A link opens one record and gives no session. A wrong signature, another company, an unknown record, an older `link_version` and an ended link all answer "not found". The page then offers the sign-in of the portal.
+- The link of a replaced quote is the exception: it only leads to the newest sent revision.
+- `LINK_SIGNING_KEYS` holds the keys with their ids. New links use the newest key. During a key change the old key is still accepted, so links that were sent keep working. The change is in [PILOT-I4](integration.md#pilot-i4-safe-changes).
+- Link pages send `Referrer-Policy: no-referrer`. Access logs of the load balancer and the application write the path of a link without the token.
 - The company of a portal request comes only from the hostname.
 - The migration adds the stage "Quoted" before "Won" to each pipeline that has no stage for `quoted`.
 - A logo is a PNG or JPEG of at most 1 MB. SVG is refused, because it can contain code.
@@ -291,6 +309,10 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 5. An order from a quote is still `requested` after 49 hours.
 6. A lead has two sent quotes. One is accepted, and the other is withdrawn and can no longer be accepted.
 7. A changed character in a link, and the link of `alpha` on the hostname of `beta`, both answer "not found".
+8. A visit link stops after the visit is moved and after its end. A quote link stops after `valid_until`. An invoice link stops 90 days after payment. Each answers "not found".
+9. A link signed with the old key works during a key change. After the old key is removed, it answers "not found".
+10. `quoteAccept` and `quoteDecline` with the id of a quote and without a session answer "not signed in".
+11. A specialist who lowers a unit price on an order or an invoice gets `APPROVAL_REQUIRED`. A specialist who changes a line of an order from a quote gets `FORBIDDEN`.
 
 ## PILOT-B5 Card payments
 
@@ -307,7 +329,7 @@ As a developer, I never charge twice and never lose a payment.
 - A test tool that sends signed messages of Stripe in any order.
 
 Tables: [`integration_provider`](../../data-model/12-automation-and-integrations.md#integration_provider), [`integration_connection`](../../data-model/12-automation-and-integrations.md#integration_connection), [`inbound_event`](../../data-model/12-automation-and-integrations.md#inbound_event), [`refund`](../../data-model/07-finance.md#refund), [`credit_note`](../../data-model/07-finance.md#credit_note), [`receipt`](../../data-model/07-finance.md#receipt), [`reconciliation_report`](../../data-model/12-automation-and-integrations.md#reconciliation_report); columns of the pilot in [`payment`](../../data-model/07-finance.md#payment)
-Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`; portal `invoiceByToken`, `checkoutStart`; REST `/hooks/stripe`
+Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`; portal `invoiceByToken`, `checkoutStartByToken`, `checkoutStart`; REST `/hooks/stripe`
 
 **Behaviour**
 
@@ -317,7 +339,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - Without a connected account, invoices have no payment link. Everything else works.
 
 *Card payment*
-- `paymentUrl` of an open invoice is a signed link to our page. `checkoutStart` creates the payment as `pending` and returns the address of Stripe's payment page.
+- `paymentUrl` of an open invoice is a signed link to our page. `checkoutStart` and `checkoutStartByToken` create the payment as `pending` and returns the address of Stripe's payment page.
 - The customer pays the balance. Another amount is not possible in the pilot.
 - A second `checkoutStart` for the same invoice returns the open payment page if the balance is the same. If it has changed, the old page is closed at Stripe first. So one invoice has at most one open payment page.
 - The payment page closes after 30 minutes. The payment is then `failed` if a card was declined there, otherwise `cancelled`.
@@ -360,7 +382,8 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - There is one address for the messages of all accounts, `/hooks/stripe`. The company comes from the account in the signed message.
 - A message from Stripe is stored first and handled by the worker. Without a valid signature it is refused and not stored.
 - `inbound_event` is kept for 30 days after it was handled. The cleaning of [MVP-B5](../mvp/backend.md#mvp-b5-status-changes) deletes it.
-- Our payment id is the idempotency key of each request to Stripe, and is stored at the payment there. If the answer of Stripe is lost, the same request is sent again.
+- Our payment id is the idempotency key of each request to Stripe for a charge, and is stored at the payment there. A refund uses its own id, `refund.idempotency_key`. If the answer of Stripe is lost, the same request is sent again with the same key.
+- `paymentRefund` locks the row of the payment and checks the sum of its refunds in the same transaction. So two refunds at the same time never give back more than `captured_amount`.
 - Cards only, with the wallets that Stripe shows on its page. No payment is only authorized: the statuses and events for it stay unused.
 - Payments above the balance stay as credit of the customer.
 - The tax part of a credit note is calculated in the same share as on the invoice, and is shown on it. Numbers are `CN-1`, `CN-2`, and so on.
@@ -383,6 +406,8 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 5. A difference made on purpose in Stripe's test mode is reported the next night.
 6. An order of $1,000 with a paid deposit of $300 gives a final invoice with the balance $700 plus tax.
 7. The specialist takes $200 in cash for this order before the final invoice. Its balance is then $500 plus tax.
+8. The worker is stopped after Stripe answered a refund and before the save. After the restart there is one refund at Stripe and one row. Two partial refunds of one payment both reach Stripe.
+9. Two refunds of the same payment at the same time never give back more than was paid.
 
 ## PILOT-B6 Scheduling in real life
 
@@ -464,7 +489,7 @@ As a developer, I let customers in without opening anything else.
 - `src/modules/portal`: sign-in, own records, booking, chat for signed-in customers.
 
 Tables: [`customer_account`](../../data-model/02-identity-and-access.md#customer_account)
-Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`, `bookingCreate`, `orders`, `order`, `visitByToken`, `orderCancel`, `visitReschedule`, `quotes`, `invoices`, `chat`, `chatSend`, `chatProposalConfirm`, `chatPersonRequest`, `chatMessageAdded`; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`
+Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`, `visitSlotsByToken`, `visitSlots`, `bookingCreate`, `orders`, `order`, `visitByToken`, `orderCancelByToken`, `orderCancel`, `visitRescheduleByToken`, `visitReschedule`, `quotes`, `invoices`, `chat`, `chatSend`, `chatProposalConfirm`, `chatPersonRequest`, `chatMessageAdded`; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`
 
 **Behaviour**
 
@@ -479,7 +504,7 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 *Own records*
 - The portal has its own API schema without staff data. No type or resolver of the staff schema is used in it.
 - A customer reads only their own records. Drafts, internal notes, names of other customers, and phone numbers of employees do not exist in this schema.
-- Signed links open one visit, quote or invoice without sign-in. With the link of a visit the customer can also move or cancel this visit, until it starts. `slots` with `visitToken` gives the free times for it. The page shows no address, phone or name of the customer.
+- Signed links open one visit, quote or invoice without sign-in. With the link of a visit the customer can also move or cancel this visit, until it starts. `visitSlotsByToken` gives the free times for it. The page shows no address, phone or name of the customer.
 
 *Booking*
 - `services` and `slots` are public. `bookingCreate` needs a sign-in and uses `bookOnline` of PILOT-B3, with the same limits.
@@ -491,14 +516,16 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 - In the pilot, AI does not read the customer's own records here either.
 
 **Decided**
-- A link for sign-in is valid for 15 minutes. The session lasts 90 days. It has no limit for time without use.
+- A link for sign-in is valid for 15 minutes. The session lasts 90 days, and ends after 30 days without use.
+- Merging the customer, anonymising them, and disabling the login end all sessions of the login at once.
+- `POST /auth/magic-link` sends at most 3 emails per address in an hour, as for staff. Above that it still answers `202` and sends nothing.
 - If the email belongs to one known customer, the login is joined to it after the email is confirmed. Otherwise a new customer is created. If it belongs to several, a new one is created, and the office gets a task to merge them.
 - A customer can have several logins, such as two people of one firm.
 - The portal has no passwords in the pilot. `passwordSet` answers `NOT_IMPLEMENTED`.
 - Signing in stores the version of the terms that is shown above the button.
 - The session cookie belongs to the hostname of the company. The worker and the staff pages cannot use it.
 - Public operations are limited to 60 a minute per IP.
-- Deliveries, positions, reservations, surveys, devices, uploads and marketing in the portal schema belong to later phases and answer `NOT_IMPLEMENTED`.
+- Deliveries, positions, reservations, surveys, devices, uploads, marketing, `verificationSend` and `verificationConfirm` in the portal schema belong to later phases and answer `NOT_IMPLEMENTED`.
 
 **Not here:** One login for several companies, passwords, photos from customers, own domain (later).
 
@@ -511,8 +538,9 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 2. The session of a customer of `alpha` gets "not signed in" on the hostname of `beta` and on the staff endpoint.
 3. Asking for a link with a known and with an unknown email gives the same answer and takes the same time, within 50 ms on average.
 4. A code is refused after 5 wrong attempts, also when the 6th is right.
-5. A visit is moved with its link alone, without a sign-in. `slots` with the link of another company answers "not found".
+5. A visit is moved with its link alone, without a sign-in. `visitSlotsByToken` with the link of another company answers "not found".
 6. Two customers book the same last time. One gets it, and the other gets the nearest free times.
+7. A session ends after 30 days without use, and at once when its customer is merged.
 
 ## PILOT-B8 SMS and email
 
@@ -524,13 +552,14 @@ As a developer, I reach customers where they allowed it.
 
 **Build**
 - `src/modules/messages`: templates, choice of channel, reminders, quiet hours, consent.
+- `src/modules/conversations`: the code in the chat.
 - The interface `SmsSender` with the adapter `twilio`, and `EmailReceiver` with the adapters `ses` and `mailpit`, each with a fake and contract tests.
 - `src/app/hooks`: `/hooks/twilio/sms` and `/hooks/email`.
 - `src/app/portal`: the page and the `POST` of `/unsubscribe/{token}` on the hostname of the company.
 - `docs/operations.md`: registering a company with the carriers, step by step.
 
-Tables: [`consent`](../../data-model/04-crm.md#consent); columns of the pilot in [`notification`](../../data-model/12-automation-and-integrations.md#notification), [`message`](../../data-model/11-conversations-and-ai.md#message) and [`channel_account`](../../data-model/11-conversations-and-ai.md#channel_account)
-Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `customerMessages`, `invoiceRemind`; REST `/unsubscribe/{token}`; settings `reminders.visits`, `reminders.invoices`
+Tables: [`consent`](../../data-model/04-crm.md#consent); column `link_version` in [`customer`](../../data-model/04-crm.md#customer), `sender_unverified` in [`conversation`](../../data-model/11-conversations-and-ai.md#conversation); columns of the pilot in [`notification`](../../data-model/12-automation-and-integrations.md#notification), [`message`](../../data-model/11-conversations-and-ai.md#message) and [`channel_account`](../../data-model/11-conversations-and-ai.md#channel_account)
+Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `customerMessages`, `invoiceRemind`; REST `/unsubscribe/{token}`, `/widget/verification`, `/widget/verification/confirm`; settings `reminders.visits`, `reminders.invoices`
 
 | Message | Sent when | Purpose |
 |---|---|---|
@@ -555,8 +584,16 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 *Consent*
 - STOP ends all messages except those the customer asked for. START allows them again.
 - After STOP nothing goes by SMS, because the carrier blocks the number. Messages that the customer asked for, such as a confirmation or a sign-in code, go by email.
-- A link in each reminder email ends reminders by email. Confirmations and changes still come. It is `{slug}.<platform>/unsubscribe/<token>`, signed as in PILOT-B4 for this customer. The page has a button, and opening it changes nothing. The same address is in the header `List-Unsubscribe` with `List-Unsubscribe-Post`, for the button of mail programs. Both store a withdrawn consent for `reminder` by email.
-- Booking in the chat or portal shows one sentence about SMS next to the phone number. Booking stores this sentence as the evidence. For a customer entered by staff or imported, SMS is off until a member sets it and notes how the customer agreed.
+- A link in each reminder email ends reminders by email. Confirmations and changes still come. It is `{slug}.<platform>/unsubscribe/<token>`, signed as in PILOT-B4 for this customer. It has no end date, because a customer must always be able to stop messages. The page has a button, and opening it changes nothing. The same address is in the header `List-Unsubscribe` with `List-Unsubscribe-Post`, for the button of mail programs. Both store a withdrawn consent for `reminder` by email.
+- Booking in the chat or portal shows one sentence about SMS next to the phone number. The consent is stored, with this sentence as the evidence, only for a number that is proven: by the code in the chat, or by the answer YES to the SMS that confirms the booking. Until then reminders go by email.
+- For a customer entered by staff or imported, SMS is off until a member sets it and notes how the customer agreed.
+
+*Code in the chat*
+- The visitor enters a phone or email and gets a code of 6 digits. The answer is the same if nobody has this contact: "If we know this contact, a code is on its way."
+- The code goes only to a phone or email that a customer already has, never to a new one. If a contact belongs to several customers, no code is sent, and a person is called.
+- The code is valid for 15 minutes and for 5 attempts. A conversation can ask for 3 codes an hour, and a contact gets 3 an hour. One IP gets 10 codes an hour, and one company 100.
+- The code goes by SMS if the number can receive it, also without consent for reminders, because the customer asked for it. After STOP it goes by email.
+- After the code the conversation belongs to this customer for 30 minutes without use. Then a new code is needed. A booking in this time goes to this customer, as in [PILOT-B3](#pilot-b3-ai-assistant).
 
 *Quiet hours*
 - Nothing is sent at night by itself. A reminder waits until 08:00. If less than 30 minutes are then left before the visit, it is dropped.
@@ -564,7 +601,10 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 
 *Answers*
 - Answers by SMS or email arrive in the same inbox and continue the same conversation.
-- An email answer finds its conversation through the signed address in `Reply-To`, then through the headers of the email. An SMS goes to the newest open conversation of this phone number. If there is none, a new one starts.
+- An email answer finds its conversation through the signed address in `Reply-To`. The headers `In-Reply-To` and `References` count only if SES reports DMARC `pass` and the sender is a contact of the customer of that conversation. Otherwise the email starts a new conversation, marked `senderUnverified`, and the inbox shows this.
+- The provider signature of a hook proves only that SES or Twilio delivered the message, not who sent it.
+- The `Message-ID` of our emails has at least 128 random bits, so nobody can guess the thread of another customer.
+- An SMS goes to the newest open conversation of this phone number. If there is none, a new one starts.
 - An answer of the office goes the way on which the customer wrote last.
 - Quoted text of older emails is cut off. Attachments are not taken over, and the message says so.
 - Messages by SMS and email go to people. If AI handles the conversation, it is handed over with the reason `other_channel`.
@@ -577,6 +617,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 - The email address of a company is `<name>@{slug}.<platform>`, at the start `hello`. All emails to customers come from it, with the display name of the company. The company can forward its own mailbox to it.
 - We register the company with the carriers by hand during the pilot. Until the approval the channel is `pending`, and messages go by email. The state is read from Twilio once a day. `ChannelAccount.missing` names what the carriers still ask for. The adapter turns the errors of Twilio into these words, and the worker keeps them in `channel_account.settings`.
 - Locally, Mailpit passes received emails to `/hooks/email`. The fake for SMS shows messages in Mailpit.
+- SES stores a received email in S3 under `inbound/` before the company is known. After matching, the worker moves it under the prefix of the company, so the deletion of V1-B6 finds it. An email without a company is deleted after 30 days.
 - An SMS has at most 320 characters and names the company. Texts are in English and Spanish.
 
 **Not here:** Marketing messages, texts changed by the company, attachments from emails, WhatsApp (later).
@@ -588,6 +629,9 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 4. An email answer from Gmail and from Outlook appears in the right conversation, without the quoted text.
 5. The link in a reminder stops the next reminder by email, and the confirmation of a new visit still arrives. Opening the link without pressing the button stops nothing.
 6. An SMS to the number of `alpha` never reaches `beta`. A hook without a valid signature is refused.
+7. A known and an unknown contact get the same answer to a code request in the same time, within 50 ms on average.
+8. A booking with an unconfirmed phone stores no SMS consent. After the answer YES, the consent exists.
+9. An email from an outsider with `In-Reply-To` of another customer's thread starts a new conversation marked `senderUnverified`. The next answer of the office goes only to the outsider.
 
 ## PILOT-B9 Import and clean records
 
@@ -613,6 +657,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 - The report is a CSV file with each refused and each known row, its number and the reason. The other columns are those of the uploaded file.
 - A row is one transaction with its customer, contacts and address. After a restart the import continues after the last saved row.
 - One import runs at a time in a company. A second one returns `CONFLICT` with the reason `import_running`.
+- Importing needs `customer.manage` with the range "all". A person with the range "own" gets `FORBIDDEN`.
 
 *Merging*
 - Merging keeps the history of both customers. Contacts, addresses, leads, quotes, orders, invoices, payments, conversations, consents, notes, tasks and logins move to the target.
@@ -620,6 +665,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 - If both allowed or refused messages differently, the refusal stays.
 - Values of the target win. Differing names and notes of the source are kept as a note.
 - Merging cannot be undone. A person with the range "own" cannot merge.
+- The signed links and the portal sessions of the source end, as in [PILOT-B4](#pilot-b4-quotes) and [PILOT-B7](#pilot-b7-customer-access).
 
 **Decided**
 - Rows with a known phone or email update nothing. They are reported as known. This also counts for a second row in the same file.
@@ -627,6 +673,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 - The file is CSV in UTF-8 or Windows-1252, up to 5 MB and 10,000 rows. The separator is found by itself.
 - Cells in the report that start with `=`, `+`, `-` or `@` get an apostrophe in front, because spreadsheets would run them as formulas. Phone numbers are excepted.
 - Imported customers get no message, and SMS is off for them.
+- The file is read in the process without database credentials of [PILOT-B2](#pilot-b2-knowledge).
 - Merging finds its tables through a list in code. A test fails if a table with `customer_id` is missing in it.
 
 **Not here:** Import of orders, invoices and services, finding duplicates by name.
@@ -662,6 +709,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 | `payment_problem` | Dispute, failed refund, Stripe account stopped (B5) | Everyone with `payment.refund` | Yes |
 | `message_failed` | A customer was not reached (B8) | Everyone with `schedule.manage`; for invoices `invoice.manage` | No |
 | `knowledge_failed` | A document cannot be read (B2) | The person who uploaded it | No |
+| `chat_spike` | The chat of the company reached its hourly limit (B1) | Owner | Yes |
 | `task_assigned` | A task was given to this member by someone else | This member | Yes |
 
 **Behaviour**

@@ -1,14 +1,19 @@
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  HeadObjectCommand,
+  ListObjectsV2Command,
   NoSuchKey,
+  NotFound,
+  PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
+import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, folderPrefix, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
 
 export interface S3Settings {
   bucket: string;
@@ -38,13 +43,14 @@ export function createS3FileStore(settings: S3Settings): FileStore {
   const bucket = settings.bucket;
 
   return {
-    async uploadLink({ key, contentType, now }) {
+    async uploadLink({ key, contentType, size, now }) {
       const seconds = UPLOAD_LINK_MINUTES * 60;
-      const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), {
+      const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: size }), {
         expiresIn: seconds,
         signingDate: now,
-        // The type is part of the signature, so the browser cannot upload another type with this link.
-        signableHeaders: new Set(["content-type"]),
+        // Type and length are part of the signature, so the browser cannot upload another type or a larger file with
+        // this link. The browser sets Content-Length itself from the body.
+        signableHeaders: new Set(["content-type", "content-length"]),
       });
       return { url, method: "PUT", headers: { "Content-Type": contentType }, expiresAt: new Date(now.getTime() + seconds * 1000) };
     },
@@ -74,18 +80,70 @@ export function createS3FileStore(settings: S3Settings): FileStore {
       }
     },
 
+    async size(key) {
+      try {
+        const answer = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+        return answer.ContentLength ?? 0;
+      } catch (error) {
+        // HeadObject has no body, so a missing file comes as NotFound, not NoSuchKey.
+        if (error instanceof NotFound) throw new FileNotFoundError(key, { cause: error });
+        throw error;
+      }
+    },
+
+    async readStart(key, length) {
+      try {
+        const answer = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key, Range: `bytes=0-${length - 1}` }));
+        return await answer.Body!.transformToByteArray();
+      } catch (error) {
+        if (error instanceof NoSuchKey) throw new FileNotFoundError(key, { cause: error });
+        throw error;
+      }
+    },
+
     async delete(key) {
       await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+
+    async deleteFolder(folder) {
+      const prefix = folderPrefix(folder);
+      let deleted = 0;
+      // A list answers at most 1,000 keys, which is also the most that one DeleteObjects takes. Each round lists again
+      // from the start, because the keys of the round before are gone.
+      for (;;) {
+        const list = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix }));
+        const keys = (list.Contents ?? []).map((item) => ({ Key: item.Key! }));
+        if (keys.length === 0) return deleted;
+        const answer = await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys, Quiet: true } }));
+        if (answer.Errors?.length) {
+          throw new Error(`The file store did not delete ${answer.Errors.length} file(s) under ${prefix}, first: ${answer.Errors[0].Key} ${answer.Errors[0].Code}.`);
+        }
+        deleted += keys.length;
+      }
     },
   };
 }
 
-/** Creates the bucket if it does not exist. `npm run dev` and tests use it; online the bucket is made by AWS CDK. */
-export async function createBucketIfMissing(settings: S3Settings): Promise<void> {
+/** How long a browser may keep the answer to its CORS question before it asks again. */
+const CORS_MAX_AGE_SECONDS = 600;
+
+/**
+ * Creates the bucket if it does not exist, and lets the pages at `browserOrigins` upload with the links of `uploadLink`
+ * and download with those of `downloadLink`. `npm run dev` and tests use it; online the bucket is made by AWS CDK.
+ */
+export async function createBucketIfMissing(settings: S3Settings, browserOrigins: string[] = []): Promise<void> {
   const s3 = client(settings);
   try {
     await s3.send(new HeadBucketCommand({ Bucket: settings.bucket }));
   } catch {
     await s3.send(new CreateBucketCommand({ Bucket: settings.bucket }));
   }
+  if (browserOrigins.length === 0) return;
+  // Without this rule the browser refuses the answer of the PUT to another address, and no photo can be added.
+  await s3.send(
+    new PutBucketCorsCommand({
+      Bucket: settings.bucket,
+      CORSConfiguration: { CORSRules: [{ AllowedOrigins: browserOrigins, AllowedMethods: ["PUT", "GET"], AllowedHeaders: ["content-type"], MaxAgeSeconds: CORS_MAX_AGE_SECONDS }] },
+    }),
+  );
 }

@@ -6,25 +6,26 @@ import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { scopeFilter } from "@/platform/permissions";
 
-// The records that files can be attached to in the MVP, with the permission whose range decides who reaches them.
+// The records that files can be attached to in the MVP, with the permissions whose range decides who reaches them:
+// `read` to see the files, `manage` to add or take off one. See "Subjects" in docs/api/README.md#graphql-conventions.
 // Photos from a visit go on its order; the invoice page shows the files of its order.
 
 export const ATTACHMENT_SUBJECTS = {
-  CUSTOMER: "customer.read",
-  LEAD: "lead.read",
-  SALES_ORDER: "order.read",
-  APPOINTMENT: "schedule.read",
-  INVOICE: "invoice.read",
+  CUSTOMER: { read: "customer.read", manage: "customer.manage" },
+  LEAD: { read: "lead.read", manage: "lead.manage" },
+  SALES_ORDER: { read: "order.read", manage: "order.manage" },
+  APPOINTMENT: { read: "schedule.read", manage: "schedule.manage" },
+  INVOICE: { read: "invoice.read", manage: "invoice.manage" },
 } as const;
 export type AttachmentSubject = keyof typeof ATTACHMENT_SUBJECTS;
 export const isAttachmentSubject = (type: string): type is AttachmentSubject => type in ATTACHMENT_SUBJECTS;
 
 /**
  * The label of a record that the person reaches, or null if it is unknown, outside their range, or the person lacks
- * the permission to read it. Cost: one read.
+ * the permission of the record for this use. Cost: one read.
  */
-export async function subjectLabel(tx: Transaction, context: RequestContext, type: AttachmentSubject, id: string): Promise<string | null> {
-  const permission = ATTACHMENT_SUBJECTS[type];
+export async function subjectLabel(tx: Transaction, context: RequestContext, type: AttachmentSubject, id: string, use: "read" | "manage" = "read"): Promise<string | null> {
+  const permission = ATTACHMENT_SUBJECTS[type][use];
   if (!context.can(permission)) return null;
   const filter = scopeFilter(context, permission);
   switch (type) {

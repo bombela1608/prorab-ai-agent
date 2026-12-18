@@ -118,10 +118,17 @@ export async function runOperation<Result, Variables extends Record<string, unkn
   const request = new Request(`http://internal/t/${encodeURIComponent(context.slug)}/graphql`, {
     headers: mockEnabled() && incoming.get(MOCK_ERROR_HEADER) ? { [MOCK_ERROR_HEADER]: incoming.get(MOCK_ERROR_HEADER)! } : {},
   });
+  // The account surface acts as the login, not as its membership in the company of the page, as /account/graphql does
+  // (found by MVP-I2: the company layout loads the account of the person).
+  const access = context.session.access;
+  const session: RequestContext =
+    options.surface === "account" && access
+      ? { tenantId: "", actor: { type: "member", id: access.userId }, requestId, now: new Date(), can: () => false, sessionId: context.session.sessionId ?? null }
+      : { ...context.session, requestId };
   const contextValue: GraphQLContext = {
     requestId,
     request,
-    session: { ...context.session, requestId },
+    session,
     companyId: context.session.tenantId,
     idempotencyKey: null,
   };

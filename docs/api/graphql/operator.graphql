@@ -101,7 +101,7 @@ type ConnectionState {
 
 type Operator {
   email: String!
-  "suspend, contract or emergency"
+  "suspend, contract, emergency or close"
   rights: [String!]!
 }
 
@@ -186,7 +186,12 @@ extend type Mutation {
 }
 
 extend type Mutation {
-  tenantCloseByOperator(id: ID!, reason: String!, version: Int): TenantPayload! @auth(permission: "operator.suspend") @transition(machine: "tenant", event: "closure_requested")
+  "Asks to delete a suspended company. Nothing changes until a second operator approves."
+  tenantCloseByOperator(id: ID!, reason: String!, version: Int): TenantPayload! @auth(permission: "operator.close")
+  "Starts the closing that another operator asked for. The operator who asked cannot approve it."
+  tenantCloseApprove(id: ID!, version: Int): TenantPayload! @auth(permission: "operator.close") @transition(machine: "tenant", event: "closure_requested")
+  "Sets or lifts the legal hold, which stops the deletion."
+  legalHoldSet(tenantId: ID!, hold: Boolean!, reason: String!): TenantPayload! @auth(permission: "operator.close")
 }
 
 enum PlacementTier {

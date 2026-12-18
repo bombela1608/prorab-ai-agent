@@ -8,7 +8,7 @@ import { BackToStart } from "../../back-to-start";
 import { allEmployees } from "../../calendar/load";
 import { worksOn } from "../../calendar/calendar-paths";
 import { AddTimeOffButton } from "./add-time-off-button";
-import { EMPLOYEE_PARAM, listPeriod, PAST, WHEN_PARAM } from "./time-off-model";
+import { EMPLOYEE_PARAM, listPeriods, PAST, WHEN_PARAM } from "./time-off-model";
 import { TimeOffView } from "./time-off-view";
 
 export const metadata: Metadata = { title: t("timeOff.title") };
@@ -29,8 +29,11 @@ export default async function TimeOffPage({ params, searchParams }: { params: Pr
   const today = dateInZone(new Date(), zone);
   const employeeId = employees.some((employee) => employee.id === text(query[EMPLOYEE_PARAM])) ? text(query[EMPLOYEE_PARAM]) : null;
   const when = text(query[WHEN_PARAM]) === PAST ? PAST : null;
-  const list = await runOperation(context, TimeOffListDocument, { period: listPeriod(when, today, zone), employeeIds: employeeId ? [employeeId] : null });
-  const rows = [...list.timeOff].sort((a, b) => (when === PAST ? b.startsAt.localeCompare(a.startsAt) : a.startsAt.localeCompare(b.startsAt)) || a.id.localeCompare(b.id));
+  const parts = await Promise.all(
+    listPeriods(when, today, zone).map((period) => runOperation(context, TimeOffListDocument, { period, employeeIds: employeeId ? [employeeId] : null })),
+  );
+  // Time off that crosses the end of a part comes in both parts.
+  const rows = [...new Map(parts.flatMap((part) => part.timeOff).map((entry) => [entry.id, entry])).values()].sort((a, b) => (when === PAST ? b.startsAt.localeCompare(a.startsAt) : a.startsAt.localeCompare(b.startsAt)) || a.id.localeCompare(b.id));
 
   return (
     <>

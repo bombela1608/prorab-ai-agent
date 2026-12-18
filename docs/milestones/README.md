@@ -25,8 +25,8 @@ A story can start when the stories in "Needs" are done. Stories in the same step
 | 3 | [B5 Status changes](mvp/backend.md#mvp-b5-status-changes) | [F2 Sign-up](mvp/frontend.md#mvp-f2-sign-up-and-sign-in), [F3 Setup](mvp/frontend.md#mvp-f3-company-setup) | | B5, F2 done 2026-12-17. F3 in progress: built, hand test open |
 | 4 | [B3 Sign-up](mvp/backend.md#mvp-b3-sign-up-and-sign-in), then [B4 Permissions](mvp/backend.md#mvp-b4-invitations-and-permissions) | [F4 Team](mvp/frontend.md#mvp-f4-team-and-roles), [F5 Leads](mvp/frontend.md#mvp-f5-leads) | | Done 2026-12-17 |
 | 5 | [B6 Leads, customers, orders](mvp/backend.md#mvp-b6-leads-customers-services-orders) | [F6 Customers, orders](mvp/frontend.md#mvp-f6-customers-and-orders), [F7 Calendar](mvp/frontend.md#mvp-f7-calendar) | | B6 done 2026-12-17. F6 built, hand test open. F7 done 2026-12-17 |
-| 6 | [B7 Booking](mvp/backend.md#mvp-b7-free-times-and-booking), then [B8 Invoices](mvp/backend.md#mvp-b8-invoices-and-recorded-payments) | [F8 Specialist](mvp/frontend.md#mvp-f8-specialist-page), [F9 Invoices](mvp/frontend.md#mvp-f9-invoices-and-payments) | [I2 Working team](mvp/integration.md#mvp-i2-from-sign-up-to-a-working-team), then [I3 A visit](mvp/integration.md#mvp-i3-a-visit-office-and-phone) | B7, B8, F8, F9 done 2026-12-17 |
-| 7 | | | [I4 Paid invoice](mvp/integration.md#mvp-i4-from-request-to-paid-invoice), then [I5 Online](mvp/integration.md#mvp-i5-going-online) | Not started |
+| 6 | [B7 Booking](mvp/backend.md#mvp-b7-free-times-and-booking), then [B8 Invoices](mvp/backend.md#mvp-b8-invoices-and-recorded-payments) | [F8 Specialist](mvp/frontend.md#mvp-f8-specialist-page), [F9 Invoices](mvp/frontend.md#mvp-f9-invoices-and-payments) | [I2 Working team](mvp/integration.md#mvp-i2-from-sign-up-to-a-working-team), then [I3 A visit](mvp/integration.md#mvp-i3-a-visit-office-and-phone) | Done 2026-12-17 |
+| 7 | | | [I4 Paid invoice](mvp/integration.md#mvp-i4-from-request-to-paid-invoice), then [I5 Online](mvp/integration.md#mvp-i5-going-online) | I4 done 2026-12-17. I5 in progress: online since 2026-12-18, checks open |
 
 When you finish a story, set its **Status** to `Done` with the date, and change this table.
 
@@ -102,28 +102,37 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Step reported late | Up to 24 hours ago, up to 5 minutes ahead |
 | Start of a new visit | Not more than 15 minutes ago |
 | Free times in one answer | 50 |
-| Wrong sign-ins | 5 per email and 50 per IP in 15 minutes |
-| Emails with links | 3 per address in an hour |
+| Wrong sign-ins | 5 per email and IP, 50 per email, 50 per IP in 15 minutes |
+| Wrong current passwords | 5 per login in 15 minutes |
+| Emails with links and "already registered" | 3 per address in an hour |
+| Email changes | 5 per login in an hour |
+| Attempts to create a company | 10 per login in an hour |
 | Sign-ups | 20 per IP in an hour |
+| Requests for a reset link or a new verification link | 20 per IP in an hour each |
 | Invoice due | 14 days after issue, at the end of the day |
 | File | Up to 25 MB; PDF, JPEG, PNG, HEIC |
 | Upload without attachment | Deleted after 24 hours |
 | Download link | 5 minutes |
 | Texts | Name 200 characters, note and reason 2,000, need 2,000 |
 | Page of a list | 50 rows |
+| Period of a list without pages: free times, time off, shifts, occupancy | At most 62 days, else `VALIDATION` |
 
 | Value of the pilot | Setting |
 |---|---|
 | Session of a visitor | 30 days |
-| Session of a customer | 90 days |
+| Session of a customer | 90 days, or 30 days without use |
 | Link and code for sign-in of a customer | 15 minutes, 5 attempts |
-| Message in the chat | 2,000 characters, 10 a minute |
-| New chat sessions | 30 per IP in an hour |
+| Signed link of a quote, invoice or visit | Quote until `valid_until`; visit until its end; invoice 1 year, and 90 days after it is paid or voided |
+| Message in the chat | 2,000 characters, 10 a minute, 60 an hour |
+| New chat sessions | 30 per IP in an hour; 300 per company in an hour. Proof of work above 10 per IP or half of the company limit |
+| Visitor messages of a company | 1,000 an hour |
 | Public operations of the portal | 60 per IP in a minute |
 | Conversation without an answer | Resolved after 30 minutes, closed after 72 hours |
 | Answer of AI | 6 steps, 30 seconds, 10 seconds for the first model |
 | Cost of AI | 1 US dollar a day per company |
 | Times held by visitors | 1 per conversation, 5 per company |
+| Code in the chat | 15 minutes, 5 attempts; 3 an hour per conversation and per contact, 10 per IP, 100 per company |
+| Known customer in the chat | 30 minutes without use |
 | Online booking | 2 hours to 60 days ahead |
 | Document for AI | 25 MB, 1,000 passages; 20,000 passages per company |
 | Import | 5 MB, 10,000 rows |
@@ -159,8 +168,6 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Keys and webhook addresses | 20 and 10 per company |
 | Webhook | 6 attempts, switched off after 3 days without success |
 | Events for catching up | 30 days |
-| Code in the chat | 15 minutes, 5 attempts, 3 an hour |
-| Known customer in the chat | 30 minutes without use |
 | Waiting conversation | Reported after 15 minutes of opening hours |
 | Silent assignee | 30 minutes of opening hours |
 | Own lists | 20 fields per kind, 12 stages, 100 tags, 10 price lists, 50 categories |
@@ -184,6 +191,9 @@ MVP-B1 creates them. Later stories use them.
 | `npm run storybook` | Shows the components |
 | `npm run test:stories` | Checks every story in the browser with axe |
 | `npm run events:retry -- <id>` | Starts a failed event again |
+| `npm run company:change -- <slug> --reason <text>` | Changes the name, country or currency of a company on request. See [operations](../operations.md#changing-a-company) |
+| `npm run company:close -- <slug> --reason <text>` | Starts the deletion of a company on request, or cancels it with `--cancel`. See [operations](../operations.md#deleting-a-company) |
+| `npm run company:purge -- <slug> --reason <text>` | Deletes a company 30 days after `company:close` |
 
 Added in the pilot:
 

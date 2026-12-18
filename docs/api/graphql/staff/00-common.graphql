@@ -16,6 +16,9 @@ directive @auth(permission: String!) on FIELD_DEFINITION
 "Event sent to a workflow defined in state-machines.md."
 directive @transition(machine: String!, event: String!) on FIELD_DEFINITION
 
+"The operation needs a confirmation of identity within the last 10 minutes, from v1.0 on. Without it, FORBIDDEN with confirm_identity. when names the condition if not every call needs it."
+directive @confirm(when: String) on FIELD_DEFINITION
+
 interface Node {
   id: ID!
 }

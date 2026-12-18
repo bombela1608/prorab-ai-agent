@@ -43,10 +43,12 @@ export function emailSenderContract(name: string, harness: () => EmailSenderHarn
       expect((await received(to))?.attachments).toEqual([{ fileName: "INV-1001.pdf", contentType: "application/pdf", size: content.length }]);
     });
 
-    it("reports a failure with EmailNotSentError", async () => {
-      await expect(harness().broken().send(email(`${newId()}@customer.example`))).rejects.toBeInstanceOf(
-        EmailNotSentError,
-      );
+    it("reports a failure with EmailNotSentError, without the address", async () => {
+      const to = `${newId()}@customer.example`;
+      const failure = await harness().broken().send(email(to)).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(EmailNotSentError);
+      // The message goes to logs, error reports and last_error, which never hold personal data.
+      expect((failure as Error).message).not.toContain(to);
     });
   });
 }

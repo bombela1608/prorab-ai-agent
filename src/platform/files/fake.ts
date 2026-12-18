@@ -1,4 +1,4 @@
-import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
+import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, folderPrefix, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
 
 // Links of the fake start with this address. Only `fetch` of the fake store answers them.
 const FAKE_ADDRESS = "https://files.fake.invalid/";
@@ -11,20 +11,26 @@ export interface FakeFileStore extends FileStore {
 /** File store in memory, for tests. */
 export function createFakeFileStore(): FakeFileStore {
   const files = new Map<string, { content: Uint8Array; contentType: string }>();
-  const links = new Map<string, { key: string; method: "GET" | "PUT"; contentType?: string; expiresAt: Date }>();
+  const links = new Map<string, { key: string; method: "GET" | "PUT"; contentType?: string; size?: number; expiresAt: Date }>();
   let counter = 0;
 
-  const link = (key: string, method: "GET" | "PUT", minutes: number, now: Date, contentType?: string) => {
+  const link = (key: string, method: "GET" | "PUT", minutes: number, now: Date, upload: { contentType?: string; size?: number } = {}) => {
     counter += 1;
     const url = `${FAKE_ADDRESS}${counter}`;
     const expiresAt = new Date(now.getTime() + minutes * 60 * 1000);
-    links.set(url, { key, method, contentType, expiresAt });
+    links.set(url, { key, method, ...upload, expiresAt });
     return { url, expiresAt };
   };
 
+  const stored = (key: string) => {
+    const file = files.get(key);
+    if (!file) throw new FileNotFoundError(key);
+    return file;
+  };
+
   return {
-    async uploadLink({ key, contentType, now }) {
-      const { url, expiresAt } = link(key, "PUT", UPLOAD_LINK_MINUTES, now, contentType);
+    async uploadLink({ key, contentType, size, now }) {
+      const { url, expiresAt } = link(key, "PUT", UPLOAD_LINK_MINUTES, now, { contentType, size });
       return { url, method: "PUT", headers: { "Content-Type": contentType }, expiresAt };
     },
 
@@ -38,13 +44,26 @@ export function createFakeFileStore(): FakeFileStore {
     },
 
     async read(key) {
-      const file = files.get(key);
-      if (!file) throw new FileNotFoundError(key);
-      return file.content;
+      return stored(key).content;
+    },
+
+    async size(key) {
+      return stored(key).content.length;
+    },
+
+    async readStart(key, length) {
+      return stored(key).content.slice(0, length);
     },
 
     async delete(key) {
       files.delete(key);
+    },
+
+    async deleteFolder(folder) {
+      const prefix = folderPrefix(folder);
+      const keys = [...files.keys()].filter((key) => key.startsWith(prefix));
+      for (const key of keys) files.delete(key);
+      return keys.length;
     },
 
     async fetch(url, init = {}) {
@@ -54,7 +73,8 @@ export function createFakeFileStore(): FakeFileStore {
         return new Response(null, { status: 403 });
       }
       if (method === "PUT") {
-        if (init.headers?.["Content-Type"] !== found.contentType) return new Response(null, { status: 403 });
+        // As S3 with a signed type and length: a body of another type or size does not match the signature.
+        if (init.headers?.["Content-Type"] !== found.contentType || (init.body?.length ?? 0) !== found.size) return new Response(null, { status: 403 });
         files.set(found.key, { content: init.body ?? new Uint8Array(), contentType: found.contentType! });
         return new Response(null, { status: 200 });
       }

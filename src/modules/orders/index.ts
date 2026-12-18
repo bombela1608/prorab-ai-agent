@@ -6,11 +6,14 @@ export { ordersInRange } from "./queries";
 import { linkOrders } from "@/modules/crm";
 import { linkInvoiceOrders } from "@/modules/finance";
 import { linkVisitOrders } from "@/modules/schedule";
+import { addHistorySubject } from "@/platform/transitions/history";
 import { ordersByIds, ordersInRange, ordersWinning } from "./queries";
 
 // Customers and leads show their orders: the order that won a lead, and orders on the timeline of a customer.
 linkOrders({ ordersInRange, wonBy: ordersWinning });
-// Visits show their order.
-linkVisitOrders(ordersByIds);
+// Visits show their order, and take only orders in the range of the person.
+linkVisitOrders(ordersByIds, ordersInRange);
 // Invoices and payments show their order; own ones are those of own orders.
 linkInvoiceOrders(ordersInRange, ordersByIds);
+// Orders show their status changes to those who may read the order.
+addHistorySubject("SALES_ORDER", { permission: "order.read", reaches: async (tx, filter, id) => (await tx.salesOrder.count({ where: { AND: [{ id }, ordersInRange(filter)] } })) > 0 });

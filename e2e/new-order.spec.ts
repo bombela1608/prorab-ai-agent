@@ -69,8 +69,9 @@ test("if confirming fails after the order was created, trying again creates no s
   await expect(page.getByText(/Held for you/)).toBeVisible();
   let failed = false;
   await page.route("**/t/alpha/graphql", async (route) => {
-    const body = route.request().postData() ?? "";
-    if (!failed && body.includes("orderConfirm")) {
+    // Changes go by the hash of their operation, with its name.
+    const body = route.request().postDataJSON() as { operationName?: string } | null;
+    if (!failed && body?.operationName === "OrderConfirm") {
       failed = true;
       return route.abort("connectionfailed");
     }

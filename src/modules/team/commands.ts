@@ -6,7 +6,11 @@ import { newId } from "@/platform/ids";
 import { inRange, scopeFilter } from "@/platform/permissions";
 import { created, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, startTimer, transition } from "@/platform/transitions";
 import { emailProblem, normalEmail } from "@/modules/identity/rules";
+import { handOverVisits } from "@/modules/schedule/commands";
 import { INVITATION_DAYS, OWNER_ROLE_KEY } from "./rules";
+
+/** Leads that are still being worked on; finished ones keep their owner. */
+const OPEN_LEAD_STATUSES = ["new", "contacted", "qualified"];
 
 // Commands of members and employees: MVP-B4 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
 // resolver reads the record after the change, so a repeated request shows the current state.
@@ -29,13 +33,22 @@ function fromTransition(result: Awaited<ReturnType<typeof transition>>): Command
   return result.ok ? null : refused(...result.errors);
 }
 
-/** The locations a member is limited to: none means every location. Each must be an open location of the company. */
+/**
+ * The locations a member is limited to: none means every location. Each must be an open location of the company. A
+ * person who is limited to locations gives only their own: no list would give every location, and a location of
+ * others is answered as unknown.
+ */
 async function checkedLocations(scope: CommandScope, locationIds: readonly string[] | null | undefined): Promise<string[] | UserError> {
   const ids = [...new Set(locationIds ?? [])];
-  if (ids.length === 0) return [];
+  const own = scope.access?.locationIds ?? null;
+  if (ids.length === 0) {
+    if (own === null) return [];
+    return { code: "VALIDATION", reason: "required", message: "Choose the locations of the member.", field: ["locationIds"] };
+  }
+  const unknown: UserError = { code: "VALIDATION", reason: "invalid", message: "A location does not exist.", field: ["locationIds"] };
+  if (own !== null && ids.some((locationId) => !own.includes(locationId))) return unknown;
   const found = await scope.tx.location.count({ where: { id: { in: ids }, archivedAt: null } });
-  if (found !== ids.length) return { code: "VALIDATION", reason: "invalid", message: "A location does not exist.", field: ["locationIds"] };
-  return ids;
+  return found === ids.length ? ids : unknown;
 }
 
 async function setLocations(scope: CommandScope, membershipId: string, locationIds: string[]): Promise<void> {
@@ -125,16 +138,22 @@ export const inviteMember = defineCommand({
 });
 
 /**
- * Sends the invitation again. An open invitation is withdrawn and made again, so its old link stops working; a removed
- * member is invited again with the same membership.
+ * Sends the invitation again with the role it names. An open invitation is withdrawn and made again, so its old link
+ * stops working; a removed member is invited again with the same membership. The owner flag follows the new role and
+ * does not come back from before, so a removed owner returns as owner only if an owner gives the owner role.
  */
 export const reinviteMember = defineCommand({
   name: "member.reinvite",
   permission: "member.manage",
-  input: z.object({ id, version }),
+  input: z.object({ id, roleId: id, version }),
   async run(scope, input) {
+    const { tx, now } = scope;
     const membership = await memberFor(scope, input.id);
     if (isError(membership)) return refused(membership);
+    const role = await tx.role.findUnique({ where: { id: input.roleId } });
+    if (!role) return refused({ code: "VALIDATION", reason: "invalid", message: "The role does not exist.", field: ["roleId"] });
+    const isOwner = role.key === OWNER_ROLE_KEY;
+    if (isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
     const ref = { workflow: MEMBERSHIP, id: membership.id };
     if (membership.status === "invited") {
       await mustTransition(scope, ref, "invitation_revoked", { version: input.version });
@@ -143,8 +162,15 @@ export const reinviteMember = defineCommand({
       const refusal = fromTransition(await transition(scope, ref, "reinvited", { version: input.version }));
       if (refusal) return refusal;
     }
+    await tx.membership.update({ where: { id: membership.id }, data: { roleId: role.id, isOwner, updatedAt: now } });
     await startInvitationTimer(scope, membership.id);
-    await audit(scope, { action: "member.reinvited", entityType: "membership", entityId: membership.id });
+    await audit(scope, {
+      action: "member.reinvited",
+      entityType: "membership",
+      entityId: membership.id,
+      before: { roleId: membership.roleId, isOwner: membership.isOwner },
+      after: { roleId: role.id, isOwner },
+    });
     return ok({ id: membership.id });
   },
 });
@@ -217,8 +243,8 @@ export const suspendMember = statusCommand("member.suspend", "access_suspended",
 export const restoreMember = statusCommand("member.restore", "access_restored", "member.restored");
 
 /**
- * Removes a member. The employee stays with their past work. `reassignToId` must be another active member; open
- * leads move in MVP-B6 and open visits in MVP-B7, when their tables exist.
+ * Removes a member. The employee stays with their past work. `reassignToId` must be another active member, who takes
+ * over the open leads, and the open visits at times when they are free; the other visits stay.
  */
 export const removeMember = defineCommand({
   name: "member.remove",
@@ -235,7 +261,21 @@ export const removeMember = defineCommand({
     }
     const refusal = fromTransition(await transition(scope, { workflow: MEMBERSHIP, id: membership.id }, "member_removed", { version: input.version }));
     if (refusal) return refusal;
-    await audit(scope, { action: "member.removed", entityType: "membership", entityId: membership.id, before: { status: membership.status }, after: { reassignToId: input.reassignToId ?? null } });
+    let handedOver: { moved: string[]; stayed: string[] } = { moved: [], stayed: [] };
+    if (input.reassignToId) {
+      // Open leads go to the one who takes over; open visits too, where that person is free then (MVP-B6, B7, I3).
+      await scope.tx.lead.updateMany({ where: { ownerMembershipId: membership.id, status: { in: OPEN_LEAD_STATUSES } }, data: { ownerMembershipId: input.reassignToId, updatedAt: scope.now } });
+      const from = await scope.tx.employee.findFirst({ where: { membershipId: membership.id }, select: { id: true } });
+      const to = await scope.tx.employee.findFirst({ where: { membershipId: input.reassignToId }, select: { id: true } });
+      if (from && to) handedOver = await handOverVisits(scope, from.id, to.id);
+    }
+    await audit(scope, {
+      action: "member.removed",
+      entityType: "membership",
+      entityId: membership.id,
+      before: { status: membership.status },
+      after: { reassignToId: input.reassignToId ?? null, visitsMoved: handedOver.moved, visitsStayed: handedOver.stayed },
+    });
     return ok({ id: membership.id });
   },
 });

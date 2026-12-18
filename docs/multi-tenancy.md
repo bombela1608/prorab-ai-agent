@@ -43,11 +43,25 @@ commit;
 | `app_runtime` | Work inside one company. Cannot bypass RLS |
 | `app_system` | Find the company of a request, sign people in, create companies, read waiting events and timers |
 | `app_operator` | From v1.0: read the tables of the operator console. No company data |
-| `app_support` | From v1.0: read one company while its approved support access has not ended |
-| `app_purge` | From v1.0: delete rows of one company while it is in `purging` |
+| `app_support` | From v1.0: read the listed tables and columns of one company while its approved support access has not ended |
+| `app_purge` | Delete rows of one company while it is in `purging`, and read only `tenant_id`. From MVP-I5 |
 | Owner of the schema | Change the structure, only during a release |
 
-The application connects with one database user. This user belongs to all these roles except the owner, but inherits no rights from them. `withTenant` starts with `set local role app_runtime`, and `asSystem` with `set local role app_system`. A query outside both fails. Migrations use a second connection, as the owner.
+Each process connects with its own database login. A login belongs only to the roles that its process needs, and inherits no rights from them. So one injected query cannot switch to a role of another process.
+
+| Process | Database login belongs to |
+|---|---|
+| Web application and worker | `app_runtime`, `app_system` |
+| Purge job (`npm run company:purge` in the release task) | `app_purge` |
+| Operator console | `app_operator`, `app_support` |
+| Reading uploaded files | No login. It gets the file and returns text |
+| Migrations | Owner of the schema, only during a release |
+
+`withTenant` starts with `set local role app_runtime`, and `asSystem` with `set local role app_system`. A query outside both fails.
+
+Uploaded PDF, DOCX and CSV files are read in a process without database credentials, from the pilot on. A parser that runs foreign code then reaches no data.
+
+`$queryRawUnsafe` and `$executeRawUnsafe` are allowed only in a fixed list of files, which take names from fixed maps. A lint rule fails the build in every other file.
 
 ## Finding the company
 
@@ -56,12 +70,14 @@ The company comes from a trusted source, never from the content of a request.
 | Entry | Source | Also checked | Phase |
 |---|---|---|---|
 | Staff application | `app.<platform>/t/{slug}` | Active membership | MVP |
-| Chat widget | Widget key, then the signed token of the visitor | The browser shows the chat only on allowed websites | Pilot |
+| Chat widget | Widget key, then the signed token of the visitor | The browser shows the chat only on allowed websites. The key is public and no access control, so the limits of [PILOT-B1](milestones/pilot/backend.md#pilot-b1-conversations) protect the cost | Pilot |
 | Background work | Company id saved with the event or timer | — | MVP |
 | Customer portal | `{slug}.<platform>` | Login belongs to this company, or the link is signed for a record of it | Pilot |
 | SMS, email | Number or mailbox that received it | Signature of the provider | Pilot |
 | Stripe | Account in the signed message | Signature of Stripe | Pilot |
 | Other systems | Connection id in the address | Signature of the provider | v1.0 |
+| Workflow hook | Hash of the key in `Authorization` | The workflow is enabled | v1.0 |
+| Job application | `{slug}.<platform>` | Public token of an open vacancy of this company | Later |
 | Public API | Hash of the key | Permissions of the key | v1.0 |
 
 If no company is found, the request ends. There is no default company. "Unknown" and "forbidden" get the same answer.
@@ -98,6 +114,7 @@ From the pilot on.
 - Messages and documents are data. They cannot give rights or change rules.
 - The model has no tool that books. A booking needs the button that the customer presses, and the server books what the card showed.
 - With a customer, AI can use only public documents, services, prices and free times. The customer's own records follow after verification, from v1.0.
+- AI text is shown as plain text. It never loads a remote image. A link can point only to our hosts and to the hostname of the company, because a link or image could send data of the conversation to another address.
 - Prompts, memory and results are never shared between companies. Company data is not used to train models. It goes only to providers on our list, which must not store it.
 
 ## Outside the database
@@ -106,7 +123,7 @@ From the pilot on.
 |---|---|
 | Files | Path starts with the company id. Links live for 5 minutes |
 | Events and jobs | Carry the company id and run inside `withTenant` |
-| Live updates | Access is checked when subscribing |
+| Live updates | Access is checked when subscribing. A stream closes on sign-out, on a change of the membership, at the end of support access and on a change of the company status. Otherwise access is checked again every 60 seconds |
 | Logs | Carry the company id. No message text, personal data or secrets |
 
 ## Plans and limits
@@ -138,7 +155,7 @@ At a limit: adding a user or integration is refused; customers are always served
 | `closing` | Owner can export or undo | "Not available" | v1.0 |
 | `purging`, `deleted` | "Not found" | "Not found" | v1.0 |
 
-Transitions are in the [tenant workflow](state-machines.md#tenant). Until v1.0 a company is deleted by us on request.
+Transitions are in the [tenant workflow](state-machines.md#tenant). Until v1.0 a company is deleted by us on request: `closing` for 30 days, then `purging` and `deleted`, as in [operations](operations.md#deleting-a-company).
 
 ## Tests
 
@@ -149,7 +166,7 @@ On every build:
 3. Without a company every company table returns nothing.
 4. Two companies that share a database connection never see each other's rows.
 5. From the pilot on: AI attack conversations fail to reach another company, another customer or staff documents.
-6. From v1.0 on: `app_support` reads nothing without an approved access, and `app_purge` deletes nothing of a company that is not in `purging`.
+6. `app_purge` deletes nothing of a company that is not in `purging`, and reads no column but `tenant_id` (MVP-I5). From v1.0 on: `app_support` reads nothing without an approved access, and reads no closed table or column with one.
 7. From v1.0 on: every mutation is called in `read_only`, and only the listed ones work.
 
 ## Later

@@ -1,0 +1,279 @@
+import { createRequire } from "node:module";
+import * as cdk from "aws-cdk-lib";
+import { Match, Template } from "aws-cdk-lib/assertions";
+import { beforeAll, describe, expect, it } from "vitest";
+import { BaseStack, DMARC, REPOSITORY_NAME, VERCEL_ROOT_ADDRESS, VERCEL_WWW_TARGET } from "./base";
+import { GITHUB_ENVIRONMENT, GITHUB_REPOSITORY, GitHubReleaseStack, RELEASE_ROLE_NAME } from "./github";
+import { EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
+
+// MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
+
+const { smtpPassword } = createRequire(import.meta.url)("./smtp-password/index.js") as { smtpPassword: (key: string, region: string) => string };
+let template: Template;
+
+beforeAll(() => {
+  template = Template.fromStack(stackWith(true));
+});
+
+const env = { region: "us-east-1" };
+function stackWith(running: boolean) {
+  const app = new cdk.App();
+  const base = new BaseStack(app, "Base", { env, domain: "example.com" });
+  return new ProrabStack(app, "Test", { env, domain: "example.com", zone: base.zone, alarmEmail: "alarms@example.com", imageTag: "abc123", running });
+}
+
+type Resource = { Properties: Record<string, unknown> };
+const containers = () =>
+  Object.values(template.findResources("AWS::ECS::TaskDefinition") as Record<string, Resource>).map(
+    (task) => (task.Properties.ContainerDefinitions as { Name: string; Environment: { Name: string }[]; Secrets: { Name: string }[] }[])[0],
+  );
+const names = (container: { Environment: { Name: string }[]; Secrets: { Name: string }[] }) => [...container.Environment, ...container.Secrets].map((entry) => entry.Name);
+
+describe("the database", () => {
+  it("is PostgreSQL inside the network, saved every day and kept for 7 days, and cannot be deleted by mistake", () => {
+    template.hasResourceProperties("AWS::RDS::DBInstance", {
+      Engine: "postgres",
+      BackupRetentionPeriod: KEEP_DAYS,
+      DeletionProtection: true,
+      PubliclyAccessible: false,
+      StorageEncrypted: true,
+    });
+  });
+
+  it("has passwords that can stand in a database address without escaping", () => {
+    for (const character of "%#?&/@:") expect(NOT_IN_ADDRESS).toContain(character);
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab"}', ExcludeCharacters: NOT_IN_ADDRESS }),
+    });
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab_app"}', ExcludePunctuation: true }),
+    });
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab_purge"}', ExcludePunctuation: true }),
+    });
+  });
+
+  it("gives the passwords of the owner and of the purge only to the release task", () => {
+    const byName = Object.fromEntries(containers().map((container) => [container.Name, names(container)]));
+    expect(byName.release).toContain("DATABASE_OWNER_PASSWORD");
+    expect(byName.release).toContain("DATABASE_PURGE_PASSWORD");
+    for (const name of ["web", "worker"]) {
+      expect(byName[name]).toContain("DATABASE_APP_PASSWORD");
+      expect(byName[name]).not.toContain("DATABASE_OWNER_PASSWORD");
+      expect(byName[name]).not.toContain("DATABASE_PURGE_PASSWORD");
+    }
+  });
+});
+
+describe("files", () => {
+  it("keep deleted and replaced files for 7 days, are private, and accept uploads only from the pages", () => {
+    template.hasResourceProperties("AWS::S3::Bucket", {
+      VersioningConfiguration: { Status: "Enabled" },
+      LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike({ NoncurrentVersionExpiration: { NoncurrentDays: KEEP_DAYS }, Status: "Enabled" })]) },
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true },
+      CorsConfiguration: { CorsRules: [Match.objectLike({ AllowedOrigins: ["https://app.example.com"], AllowedMethods: ["PUT", "GET"] })] },
+    });
+  });
+});
+
+describe("a release", () => {
+  it("starts the new application next to the old one, and goes back if it does not answer /health within 2 minutes", () => {
+    template.hasResourceProperties("AWS::ECS::Service", {
+      LoadBalancers: Match.anyValue(),
+      HealthCheckGracePeriodSeconds: START_GRACE.toSeconds(),
+      DeploymentConfiguration: Match.objectLike({ MinimumHealthyPercent: 100, MaximumPercent: 200, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }),
+    });
+    template.hasResourceProperties("AWS::ElasticLoadBalancingV2::TargetGroup", { HealthCheckPath: "/health", Matcher: { HttpCode: "200" } });
+  });
+
+  it("runs the image of its commit, which is also the version in error reports", () => {
+    for (const container of containers()) {
+      expect(JSON.stringify(container)).toContain(":abc123");
+      expect(container.Environment).toContainEqual({ Name: "APP_VERSION", Value: "abc123" });
+    }
+  });
+});
+
+describe("the first release", () => {
+  it("creates the services without tasks, so nothing starts before the database is ready", () => {
+    const first = Template.fromStack(stackWith(false));
+    const counts = Object.values(first.findResources("AWS::ECS::Service") as Record<string, Resource>).map((service) => service.Properties.DesiredCount);
+    expect(counts).toEqual([0, 0]);
+    const later = Object.values(template.findResources("AWS::ECS::Service") as Record<string, Resource>).map((service) => service.Properties.DesiredCount);
+    expect(later).toEqual([1, 1]);
+  });
+
+  it("has the name servers and can push its image before the main stack exists, and an older image stays to go back to", () => {
+    const images = Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" }));
+    images.hasResourceProperties("AWS::Route53::HostedZone", { Name: "example.com." });
+    images.hasOutput("NameServers", {});
+    images.hasResourceProperties("AWS::ECR::Repository", { RepositoryName: REPOSITORY_NAME, ImageScanningConfiguration: { ScanOnPush: true } });
+    images.hasResource("AWS::ECR::Repository", { DeletionPolicy: "Retain" });
+  });
+});
+
+describe("a later release", () => {
+  it("keeps the export of the zone when it deploys the base stack alone, as the main stack still uses it", () => {
+    // The release deploys the base stack without the values of the main stack, so the app has no main stack then.
+    // CloudFormation refuses to drop an export that another stack uses, and the release stops (run 50351378607).
+    type Outputs = Record<string, { Export?: { Name: string } }>;
+    const alone = Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" })).toJSON().Outputs as Outputs;
+    const used = Template.fromStack(stackWith(true).node.scope!.node.findChild("Base") as cdk.Stack).toJSON().Outputs as Outputs;
+    const exports = (outputs: Outputs) => Object.values(outputs).flatMap((output) => (output.Export ? [output.Export.Name] : []));
+    expect(exports(used).length).toBeGreaterThan(0);
+    expect(exports(alone)).toEqual(exports(used));
+  });
+});
+
+describe("traffic", () => {
+  it("uses HTTPS, and plain HTTP only leads to it", () => {
+    template.hasResourceProperties("AWS::ElasticLoadBalancingV2::Listener", { Port: 443, Protocol: "HTTPS" });
+    template.hasResourceProperties("AWS::ElasticLoadBalancingV2::Listener", {
+      Port: 80,
+      DefaultActions: [Match.objectLike({ Type: "redirect", RedirectConfig: Match.objectLike({ Protocol: "HTTPS", Port: "443" }) })],
+    });
+    for (const container of containers()) expect(container.Environment).toContainEqual({ Name: "APP_URL", Value: "https://app.example.com" });
+  });
+});
+
+describe("the zone, before the name servers move to it", () => {
+  const zone = () => Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" }));
+
+  it("keeps the website at the root and www on Vercel", () => {
+    const records = zone();
+    records.hasResourceProperties("AWS::Route53::RecordSet", { Name: "example.com.", Type: "A", ResourceRecords: [VERCEL_ROOT_ADDRESS] });
+    records.hasResourceProperties("AWS::Route53::RecordSet", { Name: "www.example.com.", Type: "CNAME", ResourceRecords: [VERCEL_WWW_TARGET] });
+  });
+
+  it("lets Amazon issue the certificate of app.<domain>, and Vercel the certificates of the website", () => {
+    const caa = zone().findResources("AWS::Route53::RecordSet", { Properties: { Type: "CAA" } }) as Record<string, Resource>;
+    const values = Object.values(caa).flatMap((record) => record.Properties.ResourceRecords as string[]);
+    for (const authority of ["amazon.com", "letsencrypt.org", "pki.goog", "sectigo.com"]) expect(values).toContain(`0 issue "${authority}"`);
+  });
+});
+
+describe("email", () => {
+  it("is sent for the domain with DKIM, SPF on mail.<domain> and DMARC, over SMTP with TLS", () => {
+    const base = Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" }));
+    base.hasResourceProperties("AWS::SES::EmailIdentity", { EmailIdentity: "example.com", MailFromAttributes: { MailFromDomain: "mail.example.com" } });
+    // DKIM is on unless switched off; its three keys are published in the zone, and shown to copy while DNS is elsewhere.
+    for (const index of [1, 2, 3]) {
+      base.hasResourceProperties("AWS::Route53::RecordSet", { Type: "CNAME", Name: { "Fn::GetAtt": [Match.anyValue(), `DkimDNSTokenName${index}`] } });
+      base.hasOutput(`DkimRecord${index}`, {});
+    }
+    base.hasResourceProperties("AWS::Route53::RecordSet", { Name: "mail.example.com.", Type: "TXT", ResourceRecords: ['"v=spf1 include:amazonses.com ~all"'] });
+    base.hasResourceProperties("AWS::Route53::RecordSet", { Name: "_dmarc.example.com.", Type: "TXT", ResourceRecords: [`"${DMARC}"`] });
+    // Only once: the main stack does not create the email domain again.
+    template.resourceCountIs("AWS::SES::EmailIdentity", 0);
+    for (const container of containers()) {
+      expect(container.Environment).toContainEqual({ Name: "SMTP_PORT", Value: "465" });
+      expect(container.Environment).toContainEqual({ Name: "SMTP_SECURE", Value: "true" });
+    }
+  });
+
+  it("logs in with the SMTP password that SES derives from the secret key", () => {
+    // Computed separately with the Python script of docs.aws.amazon.com/ses/latest/dg/smtp-credentials.html.
+    expect(smtpPassword("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "us-east-1")).toBe("BLBM/9hSUELfq8Gw+rU1YcBjkOxGbhT2XG763xVLGWL9");
+  });
+});
+
+describe("alarms", () => {
+  const alarm = (description: RegExp) => {
+    const found = Object.values(template.findResources("AWS::CloudWatch::Alarm") as Record<string, Resource>).filter((resource) =>
+      description.test(String(resource.Properties.AlarmDescription)),
+    );
+    expect(found, `one alarm for ${description}`).toHaveLength(1);
+    const properties = found[0].Properties;
+    expect(properties.AlarmActions, "the alarm is sent").toHaveLength(1);
+    return properties;
+  };
+
+  it("are sent to the alarm address", () => {
+    template.hasResourceProperties("AWS::SNS::Subscription", { Protocol: "email", Endpoint: "alarms@example.com" });
+  });
+
+  it("come when the site has not answered for 3 minutes", () => {
+    expect(alarm(/site has not answered/)).toMatchObject({ MetricName: "HealthyHostCount", EvaluationPeriods: SITE_DOWN_MINUTES, Threshold: 1, TreatMissingData: "breaching" });
+  });
+
+  it("come when an event waits longer than 5 minutes, or when the worker reports nothing for as long", () => {
+    expect(alarm(/event has waited/)).toMatchObject({ MetricName: "OldestEventWaitingMs", Threshold: EVENT_WAIT_MS, ComparisonOperator: "GreaterThanThreshold" });
+    expect(alarm(/worker has reported nothing/)).toMatchObject({
+      MetricName: "OldestEventWaitingMs",
+      Statistic: "SampleCount",
+      EvaluationPeriods: 5,
+      TreatMissingData: "breaching",
+    });
+    template.hasResourceProperties("AWS::Logs::MetricFilter", {
+      FilterPattern: '{ $.message = "Event queue" }',
+      MetricTransformations: [Match.objectLike({ MetricValue: "$.oldestWaitingMs" })],
+    });
+  });
+
+  it("come when an event has finally failed", () => {
+    expect(alarm(/finally failed/)).toMatchObject({ MetricName: "EventsFailedForGood", Threshold: 1 });
+    template.hasResourceProperties("AWS::Logs::MetricFilter", { FilterPattern: '{ $.message = "Event failed for good" }' });
+  });
+});
+
+describe("the release from GitHub", () => {
+  const github = () => Template.fromStack(new GitHubReleaseStack(new cdk.App(), "GitHub", { env: { account: "111111111111", region: "us-east-1" } }));
+  type Statement = { Action: string | string[]; Resource: unknown; Condition?: unknown };
+  const statements = (template: Template) =>
+    Object.values(template.findResources("AWS::IAM::Policy") as Record<string, Resource>).flatMap(
+      (policy) => (policy.Properties.PolicyDocument as { Statement: Statement[] }).Statement,
+    );
+
+  it("lets only the environment production of this repository take the role, with a token of GitHub and no keys", () => {
+    const template = github();
+    template.hasResourceProperties("AWS::IAM::OIDCProvider", { Url: "https://token.actions.githubusercontent.com", ClientIdList: ["sts.amazonaws.com"] });
+    template.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: RELEASE_ROLE_NAME,
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Action: "sts:AssumeRoleWithWebIdentity",
+            Condition: {
+              StringEquals: {
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                "token.actions.githubusercontent.com:sub": `repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}`,
+              },
+            },
+          }),
+        ],
+      },
+    });
+    template.resourceCountIs("AWS::IAM::AccessKey", 0);
+    template.resourceCountIs("AWS::IAM::User", 0);
+  });
+
+  it("allows only what npm run release calls, and passes only the roles of the release task to ECS", () => {
+    const all = statements(github());
+    const actions = all.flatMap((statement) => [statement.Action].flat()).sort();
+    expect(actions).toEqual(
+      [
+        "cloudformation:DescribeStacks",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:CompleteLayerUpload",
+        "ecr:DescribeImages",
+        "ecr:GetAuthorizationToken",
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart",
+        "ecs:DescribeTaskDefinition",
+        "ecs:DescribeTasks",
+        "ecs:RegisterTaskDefinition",
+        "ecs:RunTask",
+        "iam:PassRole",
+        "sts:AssumeRole",
+      ].sort(),
+    );
+    expect(actions.some((action) => action.endsWith("*"))).toBe(false);
+    const passRole = all.find((statement) => statement.Action === "iam:PassRole")!;
+    expect(JSON.stringify(passRole.Resource)).toContain(":role/Prorab-ReleaseTask*");
+    expect(passRole.Condition).toEqual({ StringEquals: { "iam:PassedToService": "ecs-tasks.amazonaws.com" } });
+    const assume = all.find((statement) => statement.Action === "sts:AssumeRole")!;
+    expect(JSON.stringify(assume.Resource)).not.toContain("cfn-exec-role");
+  });
+});

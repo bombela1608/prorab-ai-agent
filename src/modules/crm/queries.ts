@@ -47,7 +47,10 @@ const money = (amount: bigint, currency: string) => ({ amount, currency });
 export function customersInRange(filter: ScopeFilter): Prisma.CustomerWhereInput {
   if (filter.scope !== "OWN") return {};
   const me = filter.membershipId ?? NO_ONE;
-  return { OR: [{ ownerMembershipId: me }, { orders: { some: { createdById: me } } }] };
+  // "Own" for a specialist (docs/milestones/mvp/backend.md, MVP-B7): the customers that they own, and the customers of
+  // the orders that they created or whose visits are assigned to them, as ordersInRange of the orders module.
+  const assigned = { appointments: { some: { assignments: { some: { employeeId: filter.employeeId ?? NO_ONE } } } } };
+  return { OR: [{ ownerMembershipId: me }, { orders: { some: { OR: [{ createdById: me }, assigned] } } }] };
 }
 
 /**
@@ -155,10 +158,24 @@ function stageShape(stage: LeadRow["stage"], counts: Map<string, number>) {
   return { ...stage, leadStatus: stage.leadStatus.toUpperCase(), leadCount: counts.get(stage.id) ?? 0 };
 }
 
-/** Leads in the shape of the schema. MVP-B6 orders fill `order`. */
-export async function leadsOf(tx: Transaction, context: RequestContext, rows: LeadRow[], options: { orders?: Map<string, unknown> } = {}) {
-  if (rows.length === 0) return [];
+/**
+ * The ids among these customers that the person may read. Customers have no location, so only the range "own" limits
+ * them. Cost: one read for the range "own", none otherwise.
+ */
+async function readableCustomers(tx: Transaction, context: RequestContext, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0 || !context.can("customer.read")) return new Set();
+  const filter = scopeFilter(context, "customer.read");
+  if (filter.scope !== "OWN") return new Set(ids);
+  const rows = await tx.customer.findMany({ where: { AND: [{ id: { in: ids } }, customersInRange(filter)] }, select: { id: true } });
+  return new Set(rows.map((row) => row.id));
+}
+
+/** Leads in the shape of the schema. MVP-B6 orders fill `order`. A customer that the person may not read is null. */
+export async function leadsOf(tx: Transaction, context: RequestContext, all: LeadRow[], options: { orders?: Map<string, unknown> } = {}) {
+  if (all.length === 0) return [];
   const filter = scopeFilter(context, "lead.read");
+  const readable = await readableCustomers(tx, context, all.flatMap((row) => (row.customer ? [row.customer.id] : [])));
+  const rows = all.map((row) => (row.customer && !readable.has(row.customer.id) ? { ...row, customer: null } : row));
   const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
   const counts = await stageCounts(tx, filter);
   const owners = await membershipsByIds(tx, context, [...rows.map((row) => row.ownerMembershipId), ...rows.map((row) => row.customer?.ownerMembershipId ?? null)]);
@@ -247,14 +264,24 @@ export async function readPipelines(context: RequestContext) {
   });
 }
 
-/** Subjects that have notes in the MVP, with the read permission that decides who sees them. */
-/** Records that have notes, with the permission whose range decides who reaches them. Orders keep the notes of visits (MVP-B7, F8). */
-const NOTE_SUBJECTS = { LEAD: "lead.read", CUSTOMER: "customer.read", SALES_ORDER: "order.read" } as const;
+/**
+ * Records that have notes, with the permissions whose range decides who reaches them: `read` to see the notes, `manage`
+ * to add one. See "Subjects" in docs/api/README.md#graphql-conventions. Orders keep the notes of visits (MVP-B7, F8).
+ */
+export const NOTE_SUBJECTS = {
+  LEAD: { read: "lead.read", manage: "lead.manage" },
+  CUSTOMER: { read: "customer.read", manage: "customer.manage" },
+  SALES_ORDER: { read: "order.read", manage: "order.manage" },
+} as const;
 export type NoteSubjectType = keyof typeof NOTE_SUBJECTS;
 export const isNoteSubject = (type: string): type is NoteSubjectType => type in NOTE_SUBJECTS;
 
-/** The label of a subject that the person may see, or null if it is unknown or outside their range. */
+/**
+ * The label of a subject that the person reaches with the permission, or null if it is unknown, outside their range,
+ * or the person lacks the permission.
+ */
 export async function subjectLabel(tx: Transaction, context: RequestContext, type: NoteSubjectType, id: string, permission: string): Promise<string | null> {
+  if (!context.can(permission)) return null;
   const filter = scopeFilter(context, permission);
   if (type === "LEAD") {
     const lead = await tx.lead.findFirst({ where: { AND: [{ id }, leadsInRange(filter)] }, select: { contactName: true, contactPhone: true, contactEmail: true } });
@@ -288,7 +315,7 @@ export async function readNotes(context: RequestContext, args: { subject: { type
   const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 };
   if (!isNoteSubject(type) || !isUuid(id)) return empty;
   return withTenant(context.tenantId, async (tx) => {
-    const label = await subjectLabel(tx, context, type, id, NOTE_SUBJECTS[type]);
+    const label = await subjectLabel(tx, context, type, id, NOTE_SUBJECTS[type].read);
     if (label === null) return empty;
     const where = { subjectType: type.toLowerCase(), subjectId: id };
     const rows = await tx.note.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });

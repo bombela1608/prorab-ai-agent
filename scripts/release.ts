@@ -1,0 +1,166 @@
+// `npm run release`: puts the current commit online (MVP-I5). A person approves every release (.github/workflows/release.yml).
+//   1. the base stack: zone, DNS records, email domain, image repository
+//   2. the image of the commit, built for ARM and pushed to the repository
+//   3. the migrations, with the new image, before the new version starts (a migration works with the old and the new one)
+//   4. the main stack with the new image; ECS starts it next to the old one and goes back if /health does not answer
+// The first release creates the services without tasks, prepares the database, then starts them.
+// `npm run release -- --back <commit>` starts an older image again, without migrations. docs/operations.md has the rest.
+import { execFileSync, spawnSync } from "node:child_process";
+import { Resolver } from "node:dns/promises";
+import { readFileSync } from "node:fs";
+import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
+
+/** The domain of the platform, in one place: infra/cdk.json. */
+const DOMAIN = (JSON.parse(readFileSync("infra/cdk.json", "utf8")) as { context: { domain: string } }).context.domain;
+
+/**
+ * Public resolvers that ask the name servers of the domain. The computer's own resolver can keep the old name servers
+ * for up to 2 days after they moved, which would stop a release that could run.
+ */
+const PUBLIC_RESOLVERS = ["8.8.8.8", "1.1.1.1"];
+/** The release task's container and its command (infra/stack.ts, scripts/release-database.ts). */
+const RELEASE_CONTAINER = "release";
+const DATABASE_COMMAND = ["npm", "run", "release:database"];
+/** The person who gets the alarms; their address stays out of Git. */
+const ALARM_EMAIL_VARIABLE = "ALARM_EMAIL";
+/** The tasks of ECS run on ARM (infra/stack.ts). */
+const IMAGE_PLATFORM = "linux/arm64";
+/** Fields of a task definition that ECS sets itself and refuses when a new revision is registered. */
+const READ_ONLY_TASK_FIELDS = ["taskDefinitionArn", "revision", "status", "requiresAttributes", "compatibilities", "registeredAt", "registeredBy", "deregisteredAt"];
+
+type Outputs = Record<string, string>;
+
+function run(command: string, args: string[], options: { cwd?: string; input?: string } = {}) {
+  const result = spawnSync(command, args, { stdio: [options.input ? "pipe" : "inherit", "inherit", "inherit"], input: options.input, cwd: options.cwd });
+  if (result.status !== 0) throw new Error(`${command} ${args.slice(0, 3).join(" ")} failed with exit code ${result.status}.`);
+}
+
+function output(command: string, args: string[]): string {
+  return execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+const aws = (args: string[]) => output("aws", [...args, "--region", REGION, "--output", "json"]);
+
+function stackOutputs(stack: string): Outputs | undefined {
+  try {
+    const { Stacks } = JSON.parse(aws(["cloudformation", "describe-stacks", "--stack-name", stack])) as { Stacks: { Outputs?: { OutputKey: string; OutputValue: string }[] }[] };
+    return Object.fromEntries((Stacks[0].Outputs ?? []).map((item) => [item.OutputKey, item.OutputValue]));
+  } catch {
+    return undefined;
+  }
+}
+
+function deploy(stack: string, context: Record<string, string> = {}) {
+  const flags = Object.entries(context).flatMap(([name, value]) => ["-c", `${name}=${value}`]);
+  run("npx", ["cdk", "deploy", stack, "--require-approval", "never", ...flags], { cwd: "infra" });
+}
+
+function imageExists(repository: string, tag: string): boolean {
+  try {
+    aws(["ecr", "describe-images", "--repository-name", repository.split("/").pop()!, "--image-ids", `imageTag=${tag}`]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function pushImage(repository: string, tag: string) {
+  if (imageExists(repository, tag)) {
+    console.log(`The image ${tag} is already in the repository.`);
+    return;
+  }
+  const registry = repository.split("/")[0];
+  run("docker", ["login", "--username", "AWS", "--password-stdin", registry], { input: output("aws", ["ecr", "get-login-password", "--region", REGION]) });
+  // docker build, without the buildx plugin: --platform needs an ARM machine or emulation in Docker.
+  run("docker", ["build", "--platform", IMAGE_PLATFORM, "--build-arg", `APP_VERSION=${tag}`, "--tag", `${repository}:${tag}`, "."]);
+  run("docker", ["push", `${repository}:${tag}`]);
+}
+
+/** A revision of the release task with the given image, so the migrations run with the new version before it starts. */
+function releaseTaskWith(main: Outputs, image: string, tag: string): string {
+  const { taskDefinition } = JSON.parse(aws(["ecs", "describe-task-definition", "--task-definition", main.ReleaseTaskDefinition])) as { taskDefinition: Record<string, unknown> };
+  for (const field of READ_ONLY_TASK_FIELDS) delete taskDefinition[field];
+  const containers = taskDefinition.containerDefinitions as { name: string; image: string; environment: { name: string; value: string }[] }[];
+  for (const container of containers) {
+    container.image = image;
+    container.environment = container.environment.map((entry) => (entry.name === "APP_VERSION" ? { ...entry, value: tag } : entry));
+  }
+  const registered = JSON.parse(aws(["ecs", "register-task-definition", "--cli-input-json", JSON.stringify(taskDefinition)])) as { taskDefinition: { taskDefinitionArn: string } };
+  return registered.taskDefinition.taskDefinitionArn;
+}
+
+/** Runs the database part of a release in the network of the database and waits for its end. */
+function prepareDatabase(main: Outputs, taskDefinition: string) {
+  const network = { awsvpcConfiguration: { subnets: main.ReleaseSubnets.split(","), securityGroups: [main.ReleaseSecurityGroup], assignPublicIp: "ENABLED" } };
+  const overrides = { containerOverrides: [{ name: RELEASE_CONTAINER, command: DATABASE_COMMAND }] };
+  const started = JSON.parse(
+    aws(["ecs", "run-task", "--cluster", main.ClusterName, "--launch-type", "FARGATE", "--task-definition", taskDefinition, "--network-configuration", JSON.stringify(network), "--overrides", JSON.stringify(overrides)]),
+  ) as { tasks: { taskArn: string }[] };
+  const task = started.tasks[0]?.taskArn;
+  if (!task) throw new Error("The release task did not start.");
+  console.log("Migrations are running…");
+  aws(["ecs", "wait", "tasks-stopped", "--cluster", main.ClusterName, "--tasks", task]);
+  const { tasks } = JSON.parse(aws(["ecs", "describe-tasks", "--cluster", main.ClusterName, "--tasks", task])) as { tasks: { containers: { exitCode?: number }[]; stoppedReason?: string }[] };
+  const exitCode = tasks[0].containers[0]?.exitCode;
+  if (exitCode !== 0) throw new Error(`The migrations failed (exit code ${exitCode ?? "none"}: ${tasks[0].stoppedReason ?? ""}). See the Release log group in CloudWatch. The old version keeps running.`);
+}
+
+/**
+ * The certificate of app.<domain> is checked through the zone, so the registrar must already use its name servers.
+ * Otherwise the main stack would wait up to 72 hours for the certificate and then fail.
+ */
+async function nameServersMoved(base: Outputs): Promise<boolean> {
+  const wanted = base.NameServers.split(" ").map((server) => server.replace(/\.$/, "").toLowerCase()).sort();
+  const resolver = new Resolver();
+  resolver.setServers(PUBLIC_RESOLVERS);
+  const actual = (await resolver.resolveNs(DOMAIN).catch(() => [] as string[])).map((server) => server.replace(/\.$/, "").toLowerCase()).sort();
+  return wanted.length > 0 && wanted.join() === actual.join();
+}
+
+function commit(): string {
+  if (output("git", ["status", "--porcelain"])) throw new Error("Commit or stash your changes first: the image is named after the commit.");
+  return output("git", ["rev-parse", "--short=12", "HEAD"]);
+}
+
+async function main() {
+  const back = process.argv.indexOf("--back");
+  const alarmEmail = process.env[ALARM_EMAIL_VARIABLE];
+  if (!alarmEmail) throw new Error(`Set ${ALARM_EMAIL_VARIABLE} to the address that gets the alarms.`);
+  console.log(`Account ${JSON.parse(aws(["sts", "get-caller-identity"])).Account}, region ${REGION}.`);
+
+  if (back !== -1) {
+    const tag = process.argv[back + 1];
+    const base = stackOutputs(BASE_STACK);
+    if (!tag || !base || !imageExists(base.Repository, tag)) throw new Error("Give a commit whose image is in the repository: npm run release -- --back <commit>.");
+    deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
+    console.log(`Version ${tag} runs again.`);
+    return;
+  }
+
+  const tag = commit();
+  deploy(BASE_STACK);
+  const base = stackOutputs(BASE_STACK)!;
+  if (!(await nameServersMoved(base))) {
+    console.log(`The base stack is ready. Set these name servers for ${DOMAIN} at the registrar, then run npm run release again:\n${base.NameServers.split(" ").join("\n")}`);
+    console.log("While the domain is elsewhere, copy the DkimRecord outputs of the base stack to its DNS (docs/operations.md).");
+    return;
+  }
+  pushImage(base.Repository, tag);
+
+  let main = stackOutputs(MAIN_STACK);
+  if (!main) {
+    // First release: the services exist without tasks until the database has its tables and the login of the application.
+    deploy(MAIN_STACK, { alarmEmail, imageTag: tag, running: "false" });
+    main = stackOutputs(MAIN_STACK)!;
+    prepareDatabase(main, main.ReleaseTaskDefinition);
+  } else {
+    prepareDatabase(main, releaseTaskWith(main, `${base.Repository}:${tag}`, tag));
+  }
+  deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
+  console.log(`Version ${tag} is online. The sign-up code is in the secret ${main.SignUpCodeSecret}.`);
+}
+
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+});

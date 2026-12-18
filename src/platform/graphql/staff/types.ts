@@ -285,6 +285,11 @@ export const PaymentMethodRef = builder.enumType("PaymentMethod", { values: {
     CHECK: { value: "CHECK", },
     BANK: { value: "BANK", },
   } as const });
+export const OfflinePaymentMethodRef = builder.enumType("OfflinePaymentMethod", { values: {
+    CASH: { value: "CASH", },
+    CHECK: { value: "CHECK", },
+    BANK: { value: "BANK", },
+  } as const });
 export const PaymentRef = builder.objectRef<Record<string, unknown>>("Payment");
 export const PaymentAllocationRef = builder.objectRef<Record<string, unknown>>("PaymentAllocation");
 export const PaymentAllocationInputRef = builder.inputRef<Record<string, unknown>>("PaymentAllocationInput");
@@ -324,6 +329,23 @@ DeletePayloadRef.implement({ fields: (t) => ({
     errors: t.field({ type: [UserErrorRef], nullable: { list: false, items: false }, resolve: get("errors") }),
   }) });
 
+// From 02-pilot.graphql: the pilot adds fields to inputs of the MVP, and Pothos cannot add fields to an input later.
+export const BundleComponentInputRef = builder.inputRef<Record<string, unknown>>("BundleComponentInput");
+export const ServiceRequirementInputRef = builder.inputRef<Record<string, unknown>>("ServiceRequirementInput");
+export const ServicePlaceRef = builder.enumType("ServicePlace", { description: "Where a service is done. CUSTOMER needs an address.", values: {
+    CUSTOMER: { value: "CUSTOMER", },
+    LOCATION: { value: "LOCATION", },
+  } as const });
+BundleComponentInputRef.implement({ fields: (t) => ({
+    itemId: t.field({ type: "ID", required: true, }),
+    quantity: t.field({ type: "Decimal", required: true, }),
+  }) });
+ServiceRequirementInputRef.implement({ fields: (t) => ({
+    skillId: t.field({ type: "ID", required: false, }),
+    resourceKind: t.field({ type: "String", required: false, }),
+    quantity: t.field({ type: "Int", required: true, }),
+  }) });
+
 builder.queryType({ fields: (t) => ({
     tenant: t.field({ type: TenantRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: companyResolvers.tenant }),
     settings: t.field({ type: [TenantSettingRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: companyResolvers.settings }),
@@ -344,7 +366,7 @@ builder.queryType({ fields: (t) => ({
     leadSources: t.field({ type: [LeadSourceRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "lead.read" } } }, resolve: crmResolvers.leadSources }),
     pipelines: t.field({ type: [PipelineRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "lead.read" } } }, resolve: crmResolvers.pipelines }),
     notes: t.field({ type: NoteConnectionRef, nullable: false, args: { subject: t.arg({ type: SubjectInputRef, required: true, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "note.read" } } }, resolve: crmResolvers.notes }),
-    catalogItems: t.field({ type: CatalogItemConnectionRef, nullable: false, args: { search: t.arg({ type: "String", required: false, }), kind: t.arg({ type: CatalogKindRef, required: false, }), categoryId: t.arg({ type: "ID", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: catalogResolvers.catalogItems }),
+    catalogItems: t.field({ type: CatalogItemConnectionRef, nullable: false, description: "Without `archived` both; `false` only items in use, `true` only archived ones.", args: { search: t.arg({ type: "String", required: false, }), kind: t.arg({ type: CatalogKindRef, required: false, }), categoryId: t.arg({ type: "ID", required: false, }), archived: t.arg({ type: "Boolean", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: catalogResolvers.catalogItems }),
     catalogItem: t.field({ type: CatalogItemRef, nullable: true, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: catalogResolvers.catalogItem }),
     priceLists: t.field({ type: PriceListConnectionRef, nullable: false, args: { first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: catalogResolvers.priceLists }),
     taxRates: t.field({ type: [TaxRateRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: catalogResolvers.taxRates }),
@@ -353,8 +375,8 @@ builder.queryType({ fields: (t) => ({
     order: t.field({ type: SalesOrderRef, nullable: true, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "order.read" } } }, resolve: orderResolvers.order }),
     appointments: t.field({ type: AppointmentConnectionRef, nullable: false, args: { period: t.arg({ type: DateTimeRangeRef, required: true, }), employeeIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }), locationId: t.arg({ type: "ID", required: false, }), status: t.arg({ type: [AppointmentStatusRef], required: { list: false, items: true }, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, resolve: scheduleResolvers.appointments }),
     appointment: t.field({ type: AppointmentRef, nullable: true, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, resolve: scheduleResolvers.appointment }),
-    slots: t.field({ type: [SlotRef], nullable: { list: false, items: false }, args: { search: t.arg({ type: SlotSearchRef, required: true, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, resolve: scheduleResolvers.slots }),
-    timeOff: t.field({ type: [TimeOffRef], nullable: { list: false, items: false }, args: { period: t.arg({ type: DateTimeRangeRef, required: true, }), employeeIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, resolve: scheduleResolvers.timeOff }),
+    slots: t.field({ type: [SlotRef], nullable: { list: false, items: false }, description: "At most 62 days in period, else VALIDATION, because the list has no pages.", args: { search: t.arg({ type: SlotSearchRef, required: true, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, resolve: scheduleResolvers.slots }),
+    timeOff: t.field({ type: [TimeOffRef], nullable: { list: false, items: false }, description: "At most 62 days in period, else VALIDATION, because the list has no pages.", args: { period: t.arg({ type: DateTimeRangeRef, required: true, }), employeeIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, resolve: scheduleResolvers.timeOff }),
     invoices: t.field({ type: InvoiceConnectionRef, nullable: false, args: { status: t.arg({ type: [InvoiceStatusRef], required: { list: false, items: true }, }), overdue: t.arg({ type: "Boolean", required: false, }), customerId: t.arg({ type: "ID", required: false, }), locationId: t.arg({ type: "ID", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.read" } } }, resolve: financeResolvers.invoices }),
     invoice: t.field({ type: InvoiceRef, nullable: true, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "invoice.read" } } }, resolve: financeResolvers.invoice }),
     payments: t.field({ type: PaymentConnectionRef, nullable: false, args: { status: t.arg({ type: [PaymentStatusRef], required: { list: false, items: true }, }), customerId: t.arg({ type: "ID", required: false, }), collectedById: t.arg({ type: "ID", required: false, }), locationId: t.arg({ type: "ID", required: false, }), period: t.arg({ type: DateTimeRangeRef, required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "payment.read" } } }, resolve: financeResolvers.payments }),
@@ -365,10 +387,10 @@ builder.mutationType({ fields: (t) => ({
     tenantSettingSet: t.field({ type: TenantSettingPayloadRef, nullable: false, args: { key: t.arg({ type: "String", required: true, }), value: t.arg({ type: "JSON", required: true, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: companyResolvers.tenantSettingSet }),
     locationSave: t.field({ type: LocationPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: LocationInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "location.manage" } } }, resolve: companyResolvers.locationSave }),
     locationArchive: t.field({ type: LocationPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "location.manage" } } }, resolve: companyResolvers.locationArchive }),
-    memberInvite: t.field({ type: MembershipPayloadRef, nullable: false, args: { email: t.arg({ type: "String", required: true, }), roleId: t.arg({ type: "ID", required: true, }), locationIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }), employeeId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" } } }, resolve: teamResolvers.memberInvite }),
-    memberReinvite: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, transition: { machine: "membership", event: "reinvited" } } }, resolve: teamResolvers.memberReinvite }),
+    memberInvite: t.field({ type: MembershipPayloadRef, nullable: false, args: { email: t.arg({ type: "String", required: true, }), roleId: t.arg({ type: "ID", required: true, }), locationIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }), employeeId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, confirm: { when: "roleId is Owner or Admin" } } }, resolve: teamResolvers.memberInvite }),
+    memberReinvite: t.field({ type: MembershipPayloadRef, nullable: false, description: "Clears is_owner. Only an owner can give the owner role here.", args: { id: t.arg({ type: "ID", required: true, }), roleId: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, transition: { machine: "membership", event: "reinvited" } } }, resolve: teamResolvers.memberReinvite }),
     memberInvitationRevoke: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, transition: { machine: "membership", event: "invitation_revoked" } } }, resolve: teamResolvers.memberInvitationRevoke }),
-    memberRoleSet: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), roleId: t.arg({ type: "ID", required: true, }), locationIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" } } }, resolve: teamResolvers.memberRoleSet }),
+    memberRoleSet: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), roleId: t.arg({ type: "ID", required: true, }), locationIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, confirm: { when: "roleId is Owner or Admin" } } }, resolve: teamResolvers.memberRoleSet }),
     memberSuspend: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), reason: t.arg({ type: "String", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, transition: { machine: "membership", event: "access_suspended" } } }, resolve: teamResolvers.memberSuspend }),
     memberRestore: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, transition: { machine: "membership", event: "access_restored" } } }, resolve: teamResolvers.memberRestore }),
     memberRemove: t.field({ type: MembershipPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), reassignToId: t.arg({ type: "ID", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "member.manage" }, transition: { machine: "membership", event: "member_removed" } } }, resolve: teamResolvers.memberRemove }),
@@ -409,7 +431,7 @@ builder.mutationType({ fields: (t) => ({
     timeOffDelete: t.field({ type: DeletePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "shift.manage" } } }, resolve: scheduleResolvers.timeOffDelete }),
     invoiceSave: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: InvoiceInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.manage" } } }, resolve: financeResolvers.invoiceSave }),
     invoiceIssue: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.issue" }, transition: { machine: "invoice", event: "issued" } } }, resolve: financeResolvers.invoiceIssue }),
-    invoiceSend: t.field({ type: InvoicePayloadRef, nullable: false, description: "Sends the same PDF again. Without an email address it goes to the main email of the customer.", args: { id: t.arg({ type: "ID", required: true, }), email: t.arg({ type: "String", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.issue" } } }, resolve: financeResolvers.invoiceSend }),
+    invoiceSend: t.field({ type: InvoicePayloadRef, nullable: false, description: "Sends the same PDF again. Without an email address it goes to the main email of the customer.", args: { id: t.arg({ type: "ID", required: true, }), email: t.arg({ type: "String", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.issue" }, confirm: { when: "email is not an address of the customer" } } }, resolve: financeResolvers.invoiceSend }),
     invoiceDiscard: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.manage" }, transition: { machine: "invoice", event: "discarded" } } }, resolve: financeResolvers.invoiceDiscard }),
     invoiceVoid: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), reason: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, transition: { machine: "invoice", event: "voided" } } }, resolve: financeResolvers.invoiceVoid }),
     paymentRecordOffline: t.field({ type: PaymentPayloadRef, nullable: false, args: { input: t.arg({ type: OfflinePaymentInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "payment.collect" }, transition: { machine: "payment", event: "recorded_offline" } } }, resolve: financeResolvers.paymentRecordOffline }),
@@ -736,12 +758,14 @@ CustomerInputRef.implement({ fields: (t) => ({
     ownerId: t.field({ type: "ID", required: false, }),
     locale: t.field({ type: "String", required: false, }),
     custom: t.field({ type: "JSON", required: false, }),
+    tagIds: t.field({ type: ["ID"], required: { list: false, items: true }, }),
   }) });
 
 CustomerFilterRef.implement({ fields: (t) => ({
     search: t.field({ type: "String", required: false, }),
     ownerId: t.field({ type: "ID", required: false, }),
     kind: t.field({ type: CustomerKindRef, required: false, }),
+    tagIds: t.field({ type: ["ID"], required: { list: false, items: true }, }),
   }) });
 
 LeadRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -784,6 +808,7 @@ LeadFilterRef.implement({ fields: (t) => ({
     ownerId: t.field({ type: "ID", required: false, }),
     sourceId: t.field({ type: "ID", required: false, }),
     search: t.field({ type: "String", required: false, }),
+    period: t.field({ type: DateTimeRangeRef, required: false, description: "Leads created in this period.", }),
   }) });
 
 LeadSourceRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -893,6 +918,10 @@ CatalogItemInputRef.implement({ fields: (t) => ({
     durationMinutes: t.field({ type: "Int", required: false, }),
     trackStock: t.field({ type: "Boolean", required: false, }),
     taxCategory: t.field({ type: "String", required: false, }),
+    place: t.field({ type: ServicePlaceRef, required: false, }),
+    categoryId: t.field({ type: "ID", required: false, }),
+    components: t.field({ type: [BundleComponentInputRef], required: { list: false, items: true }, }),
+    requirements: t.field({ type: [ServiceRequirementInputRef], required: { list: false, items: true }, }),
   }) });
 
 PriceListRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -1115,7 +1144,7 @@ TimeOffRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     updatedAt: t.field({ type: "DateTime", nullable: false, resolve: get("updatedAt") }),
     version: t.field({ type: "Int", nullable: false, resolve: get("version") }),
     employee: t.field({ type: EmployeeRef, nullable: false, resolve: get("employee") }),
-    kind: t.field({ type: "String", nullable: false, resolve: get("kind") }),
+    kind: t.field({ type: "String", nullable: false, description: "vacation, sick, unpaid or other with shift.manage. Everyone else gets absent, because sick leave is health data.", resolve: get("kind") }),
     startsAt: t.field({ type: "DateTime", nullable: false, resolve: get("startsAt") }),
     endsAt: t.field({ type: "DateTime", nullable: false, resolve: get("endsAt") }),
     approvedBy: t.field({ type: MembershipRef, nullable: true, resolve: get("approvedBy") }),
@@ -1238,12 +1267,12 @@ PaymentAllocationInputRef.implement({ fields: (t) => ({
   }) });
 
 OfflinePaymentInputRef.implement({ fields: (t) => ({
-    customerId: t.field({ type: "ID", required: true, }),
-    method: t.field({ type: PaymentMethodRef, required: true, description: "CASH, CHECK or BANK.", }),
+    customerId: t.field({ type: "ID", required: true, description: "Every invoice in allocations and the order belong to this customer.", }),
+    method: t.field({ type: OfflinePaymentMethodRef, required: true, }),
     amount: t.field({ type: MoneyInputRef, required: true, }),
     allocations: t.field({ type: [PaymentAllocationInputRef], required: { list: true, items: true }, description: "Invoices that get the money. Empty only with an orderId.", }),
     orderId: t.field({ type: "ID", required: false, description: "Order for which the money is taken before its final invoice is issued.", }),
-    receivedOn: t.field({ type: "Date", required: false, description: "Today in the time zone of the location, if left out.", }),
+    receivedOn: t.field({ type: "Date", required: false, description: "Today in the time zone of the location, if left out. Never in the future.", }),
     note: t.field({ type: "String", required: false, }),
   }) });
 

@@ -376,7 +376,7 @@ Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; all op
 *Console*
 - The list can be filtered by status, plan and "needs attention": failed payment, over a limit for 2 months, failed jobs, stopped connection.
 - The page of a company shows plan, use, contract, state of its connections, and its accesses. It shows no customer, amount or message.
-- Each action asks for a reason and repeats what happens for the company.
+- Each action asks for a reason and repeats what happens for the company. A request that needs a second operator, such as emergency access or deleting a company, waits on the page until another operator approves it.
 - During support access, the pages of the company have a bar in another color, with the time left. Buttons that change data are hidden.
 
 **Decided**

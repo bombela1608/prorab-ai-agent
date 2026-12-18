@@ -19,4 +19,16 @@ export const transitionDirective = new GraphQLDirective({
   },
 });
 
-export const directives = [authDirective, transitionDirective];
+/**
+ * `@confirm`: the operation needs a confirmation of identity within the last 10 minutes. It is declared now so the
+ * schema matches docs/api/graphql; the check comes with v1.0 (docs/milestones/v1.0/backend.md).
+ */
+export const confirmDirective = new GraphQLDirective({
+  name: "confirm",
+  description:
+    "The operation needs a confirmation of identity within the last 10 minutes, from v1.0 on. Without it, FORBIDDEN with confirm_identity. when names the condition if not every call needs it.",
+  locations: [DirectiveLocation.FIELD_DEFINITION],
+  args: { when: { type: GraphQLString } },
+});
+
+export const directives = [authDirective, transitionDirective, confirmDirective];

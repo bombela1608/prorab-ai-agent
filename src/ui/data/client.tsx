@@ -31,7 +31,8 @@ function UrqlProvider({ url, children }: { url: string; children: ReactNode }) {
         // in development an unknown hash is answered by sending the text once.
         exchanges: [
           cacheExchange,
-          persistedExchange({ enforcePersistedQueries: process.env.NODE_ENV === "production", preferGetForPersistedQueries: false, enableForSubscriptions: true }),
+          // Mutations too: without enableForMutation urql sends their text, which production refuses (found by MVP-I2).
+          persistedExchange({ enforcePersistedQueries: process.env.NODE_ENV === "production", preferGetForPersistedQueries: false, enableForMutation: true, enableForSubscriptions: true }),
           fetchExchange,
         ],
         // Live updates are subscriptions over server-sent events, sent by fetch like the rest. See docs/api/README.md.

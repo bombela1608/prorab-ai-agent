@@ -1,7 +1,10 @@
 import { config } from "@/platform/config";
 import type { Transaction } from "@/platform/db";
 import { createFakeEventBus } from "./fake";
+import type { JobGroup } from "./groups";
 import { createPostgresEventBus } from "./postgres";
+
+export { JOB_GROUP_LIMITS, type JobGroup } from "./groups";
 
 /** An event as in docs/api/README.md#events. It carries ids and status, not personal data. */
 export interface DomainEvent {
@@ -16,6 +19,16 @@ export interface DomainEvent {
 
 export type EventHandler = (event: DomainEvent) => Promise<void>;
 
+export interface HandlerOptions {
+  /** The group whose places the handler uses. All handlers of one event type are in one group. Default: `default`. */
+  group?: JobGroup;
+}
+
+export interface StartOptions {
+  /** Called after each event whose handlers have ended, so the caller can take the next event at once. */
+  onFinished?: () => void;
+}
+
 /**
  * Takes events from commands to their handlers.
  * Delivery is at least once and may be out of order, so handlers accept an event twice.
@@ -23,9 +36,16 @@ export type EventHandler = (event: DomainEvent) => Promise<void>;
 export interface EventBus {
   /** Records the event in the transaction of the change. It is delivered only if the transaction commits. */
   publish(tx: Transaction, event: DomainEvent): Promise<void>;
-  /** Adds a handler for one event type. */
-  on(type: string, handler: EventHandler): void;
-  /** Gives waiting events to their handlers. An event whose handler fails is given again later. Returns the number delivered. */
+  /** Adds a handler for one event type. Throws if another handler put this type in another group, which is a defect. */
+  on(type: string, handler: EventHandler, options?: HandlerOptions): void;
+  /**
+   * Takes waiting events into the free places of their groups and starts their handlers. It does not wait for them.
+   * An event whose handler fails is given again later. Returns the number of events started.
+   */
+  start(now: Date, options?: StartOptions): Promise<number>;
+  /** Resolves when every started handler has ended. */
+  idle(): Promise<void>;
+  /** Starts waiting events and waits for them. Returns the number whose handlers all succeeded. */
   deliver(now: Date): Promise<number>;
 }
 

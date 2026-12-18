@@ -1,22 +1,52 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const PORT = 3000;
+const MOCK_PORT = 3000;
+/** The real server for the integration stories: a production build, so the mock is off, with database and Mailpit. */
+const REAL_PORT = 3001;
+const REAL_URL = `http://localhost:${REAL_PORT}`;
+/** The specs of the integration stories (MVP-I2 onwards). They use only the real server. */
+const INTEGRATION = /(onboarding|roles|visit|request-to-payment)\.spec\.ts$/;
+/** What the real server and its worker need besides .env.local: no mock, and links that lead to the real server. */
+const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL };
 
 export default defineConfig({
   testDir: "e2e",
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
-  use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
+  use: { trace: "retain-on-failure" },
   // The first request to each page of a dev server compiles it.
   expect: { timeout: 10_000 },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  // The pages need the mock API (MOCK_API=1 in .env.example), which a production build never serves, so CI also runs a dev server.
-  // Locally a running `npm run dev` is used.
-  webServer: {
-    command: process.env.CI ? "npx next dev --port 3000" : "npm run dev",
-    url: `http://localhost:${PORT}/health`,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-  },
+  projects: [
+    // The pages with the mock API (MOCK_API=1 in .env.example), which a production build never serves.
+    { name: "chromium", testIgnore: INTEGRATION, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${MOCK_PORT}` } },
+    // MVP-I2 and later: the whole path with the real server, the real database and emails from Mailpit.
+    // One test at a time: they share Mailpit, whose chaos (MVP-I4) refuses every email while it is on.
+    { name: "integration", testMatch: INTEGRATION, workers: 1, use: { ...devices["Desktop Chrome"], baseURL: REAL_URL } },
+  ],
+  // Locally a running `npm run dev` is used for the mock; the real server is built once, as in CI.
+  webServer: [
+    {
+      command: process.env.CI ? `npx next dev --port ${MOCK_PORT}` : "npm run dev",
+      url: `http://localhost:${MOCK_PORT}/health`,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+    },
+    {
+      // CI builds before the tests; locally the build runs here.
+      command: process.env.CI ? `npx next start --port ${REAL_PORT}` : `npm run build && npx next start --port ${REAL_PORT}`,
+      url: `${REAL_URL}/health`,
+      env: REAL_ENV,
+      reuseExistingServer: !process.env.CI,
+      timeout: 600_000,
+    },
+    {
+      // Sends the emails and fires the timers of the real server.
+      command: "npm run worker",
+      wait: { stdout: /Worker started/ },
+      env: REAL_ENV,
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
+  ],
 });

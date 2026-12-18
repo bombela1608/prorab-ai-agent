@@ -575,7 +575,7 @@ const accountResolvers: Record<string, Record<string, Resolver>> = {
     accountSave: (_parent, args, context) => accountPayload(context, (login) => saveName(login, String(args.fullName))),
     passwordChange: (_parent, args, context) =>
       accountPayload(context, (login, session) => changePassword(login, session.sessionId ?? "", (args.current as string | null) ?? null, String(args.new))),
-    emailChange: (_parent, args, context) => accountPayload(context, (login) => changeEmail(login, String(args.newEmail))),
+    emailChange: (_parent, args, context) => accountPayload(context, (login) => changeEmail(login, String(args.newEmail), (args.current as string | null) ?? null)),
     sessionEnd: (_parent, args, context) => accountPayload(context, (login) => endSession(login, String(args.id))),
     sessionsEndOthers: (_parent, _args, context) => accountPayload(context, (login, session) => endOtherSessions(login, session.sessionId ?? "")),
     workspaceCreate: (_parent, args, context) => {
@@ -630,7 +630,9 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
       return allowedEvents(catalog, record as MockRecord, context.session);
     }
     const value = record[field.name];
-    if (value === undefined && field.args.length === 0) return null;
+    // A field that the stored record lacks, such as one a later phase adds to a type, gets a generated value if it is
+    // required, so the mock still answers every operation.
+    if (value === undefined && field.args.length === 0) return store && isNonNullType(field.type) ? store.generator.value(field.type, field.name, type.name, 0, 1) : null;
     if (value === undefined && store) {
       // A field with arguments, such as a nested list, is computed when read: every record of its type.
       const named = getNamedType(field.type);

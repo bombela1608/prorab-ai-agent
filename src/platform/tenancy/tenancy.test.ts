@@ -63,6 +63,21 @@ describe("company tables", () => {
     expect(missing, "tables without forced row-level security or without a policy").toEqual([]);
   });
 
+  it("all let app_purge delete rows only of a company in purging, and read only tenant_id", async () => {
+    const tables = await companyTables();
+    const rows = await owner.$queryRaw<{ name: string; qual: string | null }[]>`
+      select c.relname as name, (select p.qual from pg_policies p where p.tablename = c.relname and 'app_purge' = any(p.roles)) as qual
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relname = any(${tables})`;
+    const missing = rows.filter((r) => r.qual !== "(tenant_id = app_purging_tenant_id())").map((r) => r.name);
+    expect(missing, "company tables without the policy of the purge").toEqual([]);
+    const readable = await owner.$queryRaw<{ name: string; column: string }[]>`
+      select table_name as name, column_name as column from information_schema.column_privileges
+      where grantee = 'app_purge' and privilege_type = 'SELECT' and table_name = any(${tables})
+        and column_name not in ('tenant_id', 'entity_type', 'action')`;
+    expect(readable, "columns of company tables that app_purge may read").toEqual([]);
+  });
+
   it("reference other company tables only together with tenant_id", async () => {
     const tables = await companyTables();
     const references = await owner.$queryRaw<{ name: string; source: string; target: string; columns: string[] }[]>`

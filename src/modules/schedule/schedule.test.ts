@@ -3,7 +3,7 @@ import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { fireDueTimers } from "@/platform/transitions/timers";
-import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { HOLD_MINUTES } from "./rules";
 
 // MVP-B7, part free times and holds, through the staff endpoint with a session.
@@ -199,6 +199,37 @@ describe("a hold with its order", () => {
   });
 });
 
+// C-15 of the security review: the ids that a change names are in the person's range too.
+describe("a member limited to one location", () => {
+  it("cannot hold a visit for an order or after a visit of another location, nor change time off there", async () => {
+    const weekly = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, ALL_DAY]));
+    const south = await owner.location.create({ data: { id: newId(), tenantId: company.id, name: "South", timeZone: ZONE, businessHours: { weekly, exceptions: [] } } });
+    const otto = await createLogin(owner, "Otto South");
+    await addMember(owner, company.id, otto, "operations", { locationIds: [south.id] });
+    const hana = await createLogin(owner, "Hana Main");
+    await addMember(owner, company.id, hana, "hr", { locationIds: [locationId] });
+    const sid = await createLogin(owner, "Sid South");
+    const southWorker = (await addMember(owner, company.id, sid, "specialist", { locationIds: [south.id] })).employeeId;
+    const asOtto = (query: string, variables: Record<string, unknown>) => staff(company.slug, otto.cookie, query, variables);
+    const asHana = (query: string, variables: Record<string, unknown>) => staff(company.slug, hana.cookie, query, variables);
+    const fields = (answer: { data?: Record<string, { errors: { code: string; reason: string | null; field: string[] | null }[] }> | null }, name: string) => answer.data![name].errors;
+
+    const mainOrder = (await run(ORDER_CREATE, { input: { customerId, locationId, lines: [{ catalogItemId: serviceId, quantity: "1", fulfilment: "APPOINTMENT" }] } })).data!.orderCreate.salesOrder.id;
+    const mainVisit = (await hold([await employee("Mia Main")], at(11, "10:00"), 60)).appointment!.id;
+    const atSouth = (extra: Record<string, unknown>) => ({ ...input([southWorker], at(10, "10:00"), 60, extra), locationId: south.id });
+    expect(fields(await asOtto(HOLD, { input: atSouth({ orderId: mainOrder }) }), "appointmentHold")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "orderId"] }]);
+    expect(fields(await asOtto(HOLD, { input: atSouth({ followUpOfId: mainVisit }) }), "appointmentHold")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "followUpOfId"] }]);
+
+    const off = { kind: "vacation", startsAt: at(40, "00:00"), endsAt: at(41, "00:00") };
+    expect(fields(await asHana(TIME_OFF_SAVE, { employeeId: southWorker, ...off }), "timeOffSave")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["employeeId"] }]);
+    const southOff = (await run(TIME_OFF_SAVE, { employeeId: southWorker, ...off })).data!.timeOffSave.timeOff.id;
+    expect((await asHana(TIME_OFF_DELETE, { id: southOff })).data!.timeOffDelete.errors).toEqual([{ code: "NOT_FOUND" }]);
+    expect(await owner.timeOff.count({ where: { id: southOff } })).toBe(1);
+    // An employee without a member works everywhere, so HR at Main reaches them.
+    expect(fields(await asHana(TIME_OFF_SAVE, { employeeId: await employee("Free Fred"), ...off }), "timeOffSave")).toEqual([]);
+  });
+});
+
 describe("visits and time off", () => {
   it("lists the visits of a period and employees, and time off, which can be deleted", async () => {
     const vera = await employee("Vera Visits");
@@ -244,6 +275,31 @@ async function scheduled(employeeIds: string[], starts: string[]) {
   }
   return { orderId, visits };
 }
+
+// S-42 and S-45 of the security review.
+describe("time off and free times of a long period", () => {
+  it("show the kind of time off only with shift.manage; the others see absent", async () => {
+    const sam = await employee("Sam Sick");
+    await run(TIME_OFF_SAVE, { employeeId: sam, kind: "sick", startsAt: at(20, "00:00"), endsAt: at(21, "00:00") });
+    const period = { from: at(20, "00:00"), to: at(21, "00:00") };
+    const olga = await createLogin(owner, "Olga Operations");
+    await addMember(owner, company.id, olga, "operations");
+    const hugo = await createLogin(owner, "Hugo Hr");
+    await addMember(owner, company.id, hugo, "hr");
+    const kinds = async (login: TestLogin) => ((await staff(company.slug, login.cookie, TIME_OFF, { period })).data!.timeOff as { kind: string }[]).map((entry) => entry.kind);
+    expect(await kinds(olga)).toEqual(["absent"]);
+    expect(await kinds(hugo)).toEqual(["sick"]);
+  });
+
+  it("refuse a period of more than 62 days, because the lists have no pages", async () => {
+    const longest = { from: at(1, "00:00"), to: new Date(Date.parse(at(1, "00:00")) + 62 * DAY_MS).toISOString() };
+    const longer = { from: longest.from, to: plus(longest.to, 1) };
+    expect((await run(TIME_OFF, { period: longest })).errors).toBeUndefined();
+    expect((await run(TIME_OFF, { period: longer })).errors?.[0].extensions?.code).toBe("VALIDATION");
+    expect((await run(SLOTS, { search: { catalogItemIds: [serviceId], period: longest } })).errors).toBeUndefined();
+    expect((await run(SLOTS, { search: { catalogItemIds: [serviceId], period: longer } })).errors?.[0].extensions?.code).toBe("VALIDATION");
+  });
+});
 
 describe("changing a visit", () => {
   // MVP-B7, done when 4.
@@ -334,5 +390,34 @@ describe("the steps of a visit", () => {
     const cancelled = await run(ORDER_CANCEL, { id: orderId, reason: "The customer moved." });
     expect(cancelled.data!.orderCancel.salesOrder).toEqual({ status: "CANCELLED", appointments: [{ status: "CANCELLED" }] });
     expect((await hold([uma], at(20, "09:00"))).errors).toEqual([]);
+  });
+});
+
+// MVP-I3: removing a member gives their open visits to the one who takes over, where that person is free then; the
+// others stay. Open leads move too.
+describe("removing a member", () => {
+  const REMOVE = "mutation($id: ID!, $reassignToId: ID) { memberRemove(id: $id, reassignToId: $reassignToId) { errors { code reason } } }";
+
+  it("hands over the visits that the other person is free for, and leaves the others", async () => {
+    const leaver = await addMember(owner, company.id, await createLogin(owner, "Lea Leaves"), "specialist");
+    const taker = await addMember(owner, company.id, await createLogin(owner, "Tom Takes"), "specialist");
+    const free = await scheduled([leaver.employeeId], [at(20, "10:00")]);
+    const clash = await scheduled([leaver.employeeId], [at(20, "13:00")]);
+    // The one who takes over is busy at 13:00.
+    await scheduled([taker.employeeId], [at(20, "13:30")]);
+    // A lead made through the command, so it has its history; then it belongs to the one who leaves.
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
+    const saved = await run("mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } errors { code } } }", { input: { sourceId: source.id, contactName: "Open Lead" } });
+    const leadId = saved.data!.leadSave.lead.id as string;
+    await owner.lead.update({ where: { id: leadId }, data: { ownerMembershipId: leaver.membershipId } });
+
+    const removed = await run(REMOVE, { id: leaver.membershipId, reassignToId: taker.membershipId });
+    expect(removed.data!.memberRemove.errors).toEqual([]);
+    const assignees = async (visitId: string) => (await owner.appointmentAssignment.findMany({ where: { appointmentId: visitId } })).map((row) => row.employeeId);
+    expect(await assignees(free.visits[0])).toEqual([taker.employeeId]);
+    expect(await assignees(clash.visits[0])).toEqual([leaver.employeeId]);
+    expect((await owner.lead.findUniqueOrThrow({ where: { id: leadId } })).ownerMembershipId).toBe(taker.membershipId);
+    const history = await owner.stateTransition.findMany({ where: { entityId: free.visits[0], event: "reassigned" } });
+    expect(history).toHaveLength(1);
   });
 });

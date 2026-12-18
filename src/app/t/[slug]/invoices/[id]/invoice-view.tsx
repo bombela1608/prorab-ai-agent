@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import { InvoiceDiscardDocument, InvoiceIssueDocument, InvoiceSendDocument, InvoiceVoidDocument, type InvoicePageQuery } from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
@@ -138,8 +138,13 @@ function IssueDialog({
 function SendDialog({ invoice, onClose, onSent }: { invoice: Invoice; onClose: () => void; onSent: (email: string) => void }) {
   const run = useRunChange();
   const schema = useMemo(() => z.object({ email: z.string().trim().email(t("errors.invalid")) }), []);
+  // The worker sends the email and only then stores `sentTo`, so the message names the address that was typed in.
+  const typed = useRef("");
   const submit = useCallback(
-    (values: { email: string }, attempt: Attempt) => run(InvoiceSendDocument, { id: invoice.id, email: values.email.trim() }, "invoiceSend", attempt.key),
+    (values: { email: string }, attempt: Attempt) => {
+      typed.current = values.email.trim();
+      return run(InvoiceSendDocument, { id: invoice.id, email: typed.current }, "invoiceSend", attempt.key);
+    },
     [run, invoice.id],
   );
   return (
@@ -149,7 +154,7 @@ function SendDialog({ invoice, onClose, onSent }: { invoice: Invoice; onClose: (
         schema={schema}
         defaultValues={{ email: invoice.sentTo ?? mainEmail(invoice.customer) ?? "" }}
         submit={submit}
-        onSaved={(saved) => onSent((saved as Invoice).sentTo ?? "")}
+        onSaved={() => onSent(typed.current)}
         submitLabel={t("invoices.sendAgain")}
         secondaryActions={<Button onClick={onClose}>{t("invoices.cancel")}</Button>}
       >
@@ -193,7 +198,9 @@ function VoidDialog({ invoice, onClose, onVoided }: { invoice: Invoice; onClose:
 }
 
 /** One invoice with its document, money and sending, and the steps its status allows for this person. */
-export function InvoiceView({ slug, data, can, now }: { slug: string; data: InvoicePageQuery; can: Can; now: number }) {
+type OrderFile = { id: string; file: { id: string; name: string; mimeType: string; downloadUrl?: string | null } };
+
+export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string; data: InvoicePageQuery; can: Can; now: number; files?: OrderFile[] }) {
   const invoice = data.invoice!;
   const router = useRouter();
   const run = useRunChange();
@@ -367,6 +374,30 @@ export function InvoiceView({ slug, data, can, now }: { slug: string; data: Invo
               ))}
             </tbody>
           </table>
+        </section>
+      )}
+
+      {files.length > 0 && (
+        <section aria-labelledby="invoice-photos">
+          <h2 id="invoice-photos" className="mb-2 text-lg font-semibold">
+            {t("invoices.photos")}
+          </h2>
+          <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {files.map(({ id, file }) => (
+              <li key={id}>
+                {file.downloadUrl && ["image/jpeg", "image/png"].includes(file.mimeType) ? (
+                  <a href={file.downloadUrl} target="_blank" rel="noreferrer">
+                    {/* eslint-disable-next-line @next/next/no-img-element -- download links of the file store are not known to next/image */}
+                    <img src={file.downloadUrl} alt={file.name} className="aspect-square w-full rounded-control object-cover" />
+                  </a>
+                ) : (
+                  <a href={file.downloadUrl ?? undefined} className="text-sm break-all text-brand underline">
+                    {file.name}
+                  </a>
+                )}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
