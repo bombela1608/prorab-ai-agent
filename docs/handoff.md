@@ -23,8 +23,8 @@ Not yet in the running version: everything merged to `main` after this branch wa
 | 4 | Emails reach the inbox in Gmail and Outlook. First ask for SES production access in the SES console | Yes, and the owner |
 | 5 | Stop the site, then the worker, and check that each alarm comes | Yes |
 | 6 | The owner confirms the alarm subscription in the email from AWS Notifications | No, the owner's inbox |
-| 7 | Add to [operations](operations.md): changing the name, country or currency of a company on request, and deleting a company on request | No |
-| 8 | Close #53 (infra): #67 holds all its commits. Merge #67, release, then set the story to Done after the checks | No |
+| 7 | Deleting a company on request: decide how, then add it to [operations](operations.md). Changing the name, country or currency is done: `npm run company:change`, see [changing a company](operations.md#changing-a-company) | No, only to run it |
+| 8 | Close #53 (infra). Checked on 2026-12-18: its last commit `02eaa35` is in #67. Merge #67, release, then set the story to Done after the checks | No |
 
 The image now installs OpenSSL, so Prisma no longer warns during the build. This reaches the site with the next release.
 
@@ -35,6 +35,7 @@ AWS access means the SSO profile `prorab` on the owner's Mac (`aws sso login --p
 Only from that Mac:
 
 - `npm run release` and `npm run release -- --back <commit>`.
+- Changing a company with `npm run company:change` in the release task.
 - Reading the sign-up code from Secrets Manager (stack output `SignUpCodeSecret` of `Prorab`).
 - Alarm tests: setting the desired count of the services `App` and `Worker` to 0 and back.
 - Restoring a backup in RDS.

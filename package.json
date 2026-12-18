@@ -17,6 +17,7 @@
     "build-storybook": "storybook build",
     "test:stories": "vitest run --project storybook",
     "events:retry": "tsx scripts/events-retry.ts",
+    "company:change": "tsx scripts/company-change.ts",
     "release": "tsx scripts/release.ts",
     "release:database": "tsx scripts/release-database.ts"
   },

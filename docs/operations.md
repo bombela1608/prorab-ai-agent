@@ -125,6 +125,41 @@ aws ecs run-task --region us-east-1 --cluster <ClusterName> --launch-type FARGAT
 
 The values in angle brackets are outputs of the stack `Prorab`.
 
+## Changing a company
+
+A company cannot change its name, country or currency itself ([MVP-B2](milestones/mvp/backend.md)). Support does it when the owner asks.
+
+1. Check that the request comes from the owner of the company, from the email address of their login.
+2. Run the release task with the change command. Give only the values that change:
+
+   ```bash
+   aws ecs run-task --region us-east-1 --cluster <ClusterName> --launch-type FARGATE \
+     --task-definition <ReleaseTaskDefinition> \
+     --network-configuration 'awsvpcConfiguration={subnets=[<ReleaseSubnets>],securityGroups=[<ReleaseSecurityGroup>],assignPublicIp=ENABLED}' \
+     --overrides '{"containerOverrides":[{"name":"release","command":["npm","run","company:change","--","<slug>","--name","<name>","--country","<code>","--currency","<code>","--reason","<request>"]}]}'
+   ```
+
+3. Read the result in the CloudWatch log group of the release task. A change shows each value before and after:
+
+   ```text
+   currency: USD -> CAD
+   <slug> is changed. The audit log has the entry tenant.details_changed.
+   ```
+
+4. Answer the owner.
+
+`<slug>` is the address of the company in `app.prorabagent.com/t/<slug>`. `--reason` is required and goes into the audit log, for example the date and sender of the request. A country is an ISO 3166-1 code such as `CA`. A currency is one of `CURRENCIES` in `src/modules/company/lists.ts`.
+
+What changes with each value:
+
+| Value | Also changes |
+|---|---|
+| Name | Nothing else. The PDF of an invoice is made when it is sent or opened, so it shows the new name, also for an invoice issued before |
+| Country | The tax rates of the company move to the new country. Ask the owner to check the tax rate afterwards |
+| Currency | The price list "Standard" and the leads without a value |
+
+The currency changes only while the company has no prices, no leads with a value, no orders, no invoices and no payments. Otherwise the command refuses with `GUARD_FAILED (currency_in_use)` and the counts. Amounts are never converted, so the owner then creates a new company.
+
 ## Restoring a backup
 
 RDS keeps a daily backup and the changes in between for 7 days. A restore creates a new database and does not touch the running one.
