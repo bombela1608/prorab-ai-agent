@@ -13,6 +13,9 @@ import { t } from "@/ui/messages";
 /** Longest note. See "Texts" in docs/milestones/README.md#values. */
 const NOTE_MAX = 2000;
 
+/** The permission that adds a note to each kind of record, as the server checks it. See docs/api/README.md, "Subjects". */
+const MANAGE: Partial<Record<SubjectType, string>> = { LEAD: "lead.manage", CUSTOMER: "customer.manage", SALES_ORDER: "order.manage" };
+
 const schema = z.object({ body: z.string().trim().min(1, t("errors.required")).max(NOTE_MAX, t("errors.too_long")) });
 
 export interface NoteRow {
@@ -29,8 +32,9 @@ export interface NoteRow {
 export function NotesPanel({ subject, notes, timeZone, onAdded }: { subject: { type: SubjectType; id: string }; notes: NoteRow[]; timeZone: string; onAdded: () => void }) {
   const run = useRunChange();
   const can = useCan("note.manage");
+  const canChange = useCan(MANAGE[subject.type] ?? "");
   const readOnly = useReadOnly();
-  const canAdd = can && !readOnly;
+  const canAdd = can && canChange && !readOnly;
   const add = useCallback(
     (values: z.infer<typeof schema>, attempt: Attempt) => run(NoteAddDocument, { subject, body: values.body.trim() }, "noteAdd", attempt.key),
     [run, subject],

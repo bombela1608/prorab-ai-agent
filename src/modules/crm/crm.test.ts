@@ -210,6 +210,27 @@ describe("a specialist", () => {
   });
 });
 
+// C-06 of the security review: a lead shows and links only customers that the person may read.
+describe("a specialist qualifying a lead", () => {
+  it("never reaches a customer of others through the lead", async () => {
+    const specialist = await createLogin(owner, "Sven Seller");
+    const { membershipId } = await addMember(owner, company.id, specialist, "specialist");
+    const number = phone();
+    const other = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Xena Other", contacts: [{ kind: "PHONE", value: number }] } })).data!.customerSave.customer;
+
+    // A lead with the phone of the customer of others gets a new customer of its own.
+    const lead = await newLead({ contactName: "Xena", contactPhone: number, need: "Gutter" }, specialist);
+    const qualified = (await run(LEAD_QUALIFY, { id: lead.id }, specialist)).data!.leadQualify.lead;
+    expect(qualified.customer.id).not.toBe(other.id);
+    expect((await run(`query($id: ID!) { customer(id: $id) { owner { id } } }`, { id: qualified.customer.id }, specialist)).data!.customer.owner).toEqual({ id: membershipId });
+
+    // A lead of the specialist that the office linked to the customer does not show this customer to them.
+    const linked = await newLead({ contactName: "Linked", customerId: other.id, ownerId: membershipId, need: "Roof" });
+    expect((await run(ONE_LEAD, { id: linked.id }, specialist)).data!.lead).toMatchObject({ id: linked.id, customer: null });
+    expect((await run(ONE_LEAD, { id: linked.id })).data!.lead.customer).toMatchObject({ id: other.id });
+  });
+});
+
 describe("notes and the timeline", () => {
   it("add notes that cannot be empty, and join leads and notes on the timeline of the customer", async () => {
     const number = phone();
@@ -228,5 +249,21 @@ describe("notes and the timeline", () => {
       "note:Prefers mornings",
       "lead.created:Lead created",
     ]);
+  });
+
+  // S-01 of the security review: a note on a record needs the manage permission of the record.
+  it("are added only by people who may change the record", async () => {
+    const lead = await newLead({ contactName: "Noel Note", contactPhone: phone(), need: "Roof" });
+    const customer = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Nora Note" } })).data!.customerSave.customer;
+    const hr = await createLogin(owner, "Hugo HR");
+    await addMember(owner, company.id, hr, "hr");
+    const finance = await createLogin(owner, "Fay Finance");
+    await addMember(owner, company.id, finance, "finance");
+    const notFound = [{ code: "NOT_FOUND", reason: null }];
+    expect((await run(NOTE_ADD, { subject: { type: "LEAD", id: lead.id }, body: "From HR" }, hr)).data!.noteAdd.errors).toEqual(notFound);
+    expect((await run(NOTE_ADD, { subject: { type: "CUSTOMER", id: customer.id }, body: "From HR" }, hr)).data!.noteAdd.errors).toEqual(notFound);
+    expect((await run(NOTE_ADD, { subject: { type: "CUSTOMER", id: customer.id }, body: "From finance" }, finance)).data!.noteAdd.errors).toEqual(notFound);
+    expect((await run(NOTES, { subject: { type: "LEAD", id: lead.id } }, hr)).data!.notes.totalCount).toBe(0);
+    expect((await run(NOTES, { subject: { type: "CUSTOMER", id: customer.id } })).data!.notes.totalCount).toBe(0);
   });
 });

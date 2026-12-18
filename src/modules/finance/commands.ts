@@ -177,7 +177,9 @@ export const saveInvoice = defineCommand({
     if (kind === "final" && !input.orderId) errors.push(invalid(["input", "orderId"], "A final invoice needs its order.", "required"));
     if (kind === "standalone" && input.orderId) errors.push(invalid(["input", "orderId"], "An invoice for a customer alone has no order."));
     if (input.orderId) {
-      const order = await tx.salesOrder.findUnique({ where: { id: input.orderId } });
+      // An order outside the person's range is answered as unknown.
+      const orders = scope.can("order.read") ? ordersInRange(scopeFilter(scope, "order.read")) : { id: { in: [] as string[] } };
+      const order = await tx.salesOrder.findFirst({ where: { AND: [{ id: input.orderId }, orders] } });
       if (!order || order.customerId !== input.customerId || order.status === "cancelled") errors.push(invalid(["input", "orderId"], "The order is not one of this customer."));
     }
     if (input.dueAt && input.dueAt <= now) errors.push(invalid(["input", "dueAt"], "The due date must be in the future."));

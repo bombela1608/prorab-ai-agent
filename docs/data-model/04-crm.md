@@ -179,7 +179,7 @@ Free text on a record. Tenant-owned.
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
 | `subject_type` | text | no | — | Table name of the record |
-| `subject_id` | uuid | no | — | Checked by the command, no foreign key |
+| `subject_id` | uuid | no | — | No foreign key. The command checks the record and the permissions of its type, as in [subjects](../api/README.md#graphql-conventions) |
 | `author_membership_id` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership) |
 | `body` | text | no | — | — |
 

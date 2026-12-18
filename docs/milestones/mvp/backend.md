@@ -195,6 +195,7 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 - "Own" for a specialist: visits assigned to their employee; orders of these visits or created by them; invoices and payments of these orders; customers of these orders; customers and leads that they own.
 - Who creates a lead or customer with the range "own" becomes its owner. So the record stays visible to them.
 - If a member is limited to locations, this applies on top of the range of the role. It limits orders, visits, invoices and employees. Customers, leads and services have no location.
+- A member limited to locations gives members only some of their own locations, also when they change their own role. An empty list, which means every location, returns `VALIDATION` with `required`. A location of others returns `invalid`.
 - An employee can work at every location, unless their member is limited to some.
 - An email that is already invited or a member returns `CONFLICT`. Inviting a removed member again uses the same member. `memberReinvite` needs a role and clears `is_owner`, so a removed owner never comes back as owner by itself. Only an owner can reinvite with the owner role.
 - An invitation is for one email. Accepting needs a login with the same, verified email. Signing up from the link verifies the email and signs the person in. Accepting is a second call.
@@ -222,6 +223,7 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 1. A test calls each operation of MVP-B2 to B4 with each role and compares the result with the permissions table. It takes the operations from the schema, so each later story only adds its own.
 2. A login with roles in `alpha` and `beta` has in each only the rights of that role.
 3. An invitation for one email cannot be accepted by a login with another.
+4. A test calls each operation that takes a `subject` with each `SubjectType` and each role. It reaches the record only when the role has the permissions of the type, as in [subjects](../../api/README.md#graphql-conventions), and the record is in the role's range.
 
 ## MVP-B5 Status changes
 
@@ -301,7 +303,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - Phones are stored as E.164, emails in lower case. Saving a customer with a known phone or email returns `CONFLICT` with the existing customer. If this customer is outside the person's range, only the reason is returned.
 - A customer with open orders or unpaid invoices cannot be archived. Archived customers are not in lists, search or choices. Their page and documents stay.
 - A lead needs a name, a phone or an email. Without a stage it starts in the first one.
-- Qualifying a lead needs a text in `need` and a phone or email. It links the customer with this phone or email, or creates one.
+- Qualifying a lead needs a text in `need` and a phone or email. It links the customer with this phone or email, or creates one. Only a customer in the person's range of `customer.read` is linked. A lead shows its customer only to people who may read this customer.
 - Moving a lead to a stage sends the event that leads to the status of that stage. If no single event leads there, the move is refused.
 - If the status changes in another way, the lead moves to the first stage with this status. A disqualified lead keeps its stage but is not on the board.
 - `orderCreate` with a `leadId` wins the lead in the same transaction. It also links the customer of the order to the lead. If the order is cancelled later, the lead stays won.
@@ -437,8 +439,11 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 | `invoice` | Invoice issued | Invoice {number} from {company} |
 
 **Decided**
-- The file is checked when it is attached: the server reads its size and first bytes. A file that is not attached within 24 hours is deleted.
+- The upload link signs the type and the declared size, so the file store refuses a file of another type or size.
+- The file is checked when it is attached. The server first asks the file store for its size and refuses a size other than the declared one. Then it reads only the first bytes for the type, never the whole file. A file that is not attached within 24 hours is deleted.
 - Attachments are `INTERNAL` in the MVP, because customers have no access.
+- A file that is not checked yet is attached only by the person who uploaded it. A checked file is attached again only by a person who may read a record that has it. Knowing the id of a file gives nothing.
+- A payment shows only the invoices that the person may read, and an invoice only such payments.
 - The address on the invoice is the one of the order, otherwise the first one of the customer.
 - The number is taken in the same transaction that issues the invoice. If issuing fails, the number is free again.
 - The PDF has: name and address of the company, number, dates, customer, lines, tax, total, balance. A logo comes in the pilot.

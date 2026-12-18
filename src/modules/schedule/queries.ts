@@ -60,10 +60,18 @@ export function visitsInRange(filter: ScopeFilter): Prisma.AppointmentWhereInput
  */
 export type OrdersByIds = (tx: Transaction, context: RequestContext, ids: readonly string[]) => Promise<Map<string, unknown>>;
 let ordersByIds: OrdersByIds | null = null;
+let orderRange: ((filter: ScopeFilter) => Prisma.SalesOrderWhereInput) | null = null;
 
-/** Called once by src/modules/orders. */
-export function linkVisitOrders(read: OrdersByIds): void {
+/** Called once by src/modules/orders: orders by id, and the range of orders. */
+export function linkVisitOrders(read: OrdersByIds, inRange: (filter: ScopeFilter) => Prisma.SalesOrderWhereInput): void {
   ordersByIds = read;
+  orderRange = inRange;
+}
+
+/** Orders in the range of a filter, as src/modules/orders defines it. */
+export function ordersInRange(filter: ScopeFilter): Prisma.SalesOrderWhereInput {
+  if (!orderRange) throw new Error("src/modules/orders is not loaded, so visits cannot check their order.");
+  return orderRange(filter);
 }
 
 /** The events this person may send to a visit in its status. */

@@ -60,14 +60,14 @@ beforeAll(async () => {
 });
 
 /** An order with lines of the service at these prices, with a confirmed visit that has started now. */
-async function startedOrder(prices: number[] = [PRICE]) {
+async function startedOrder(prices: number[] = [PRICE], worker?: string) {
   const created = await run(ORDER_CREATE, {
     input: { customerId, locationId, lines: prices.map((price) => ({ catalogItemId: serviceId, quantity: "1", unitPrice: usd(price), fulfilment: "APPOINTMENT" })) },
   });
   expect(created.data!.orderCreate.errors).toEqual([]);
   const orderId = created.data!.orderCreate.salesOrder.id as string;
-  const employeeId = newId();
-  await owner.employee.create({ data: { id: employeeId, tenantId: company.id, fullName: `Worker ${employeeId.slice(-4)}` } });
+  const employeeId = worker ?? newId();
+  if (!worker) await owner.employee.create({ data: { id: employeeId, tenantId: company.id, fullName: `Worker ${employeeId.slice(-4)}` } });
   const startsAt = new Date(Date.now() + MINUTE_MS);
   const held = await run(HOLD, { input: { kind: "ON_PREMISES", startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 60 * MINUTE_MS).toISOString(), locationId, employeeIds: [employeeId], orderId } });
   expect(held.data!.appointmentHold.errors).toEqual([]);
@@ -86,8 +86,8 @@ async function order(orderId: string) {
 }
 
 /** A completed order and its draft invoice. */
-async function completedOrder(prices: number[] = [PRICE]) {
-  const started = await startedOrder(prices);
+async function completedOrder(prices: number[] = [PRICE], worker?: string) {
+  const started = await startedOrder(prices, worker);
   await finish(started.visitId);
   const shown = await order(started.orderId);
   return { ...started, invoiceId: shown.invoices[0]?.id as string, shown };
@@ -303,6 +303,69 @@ describe("payments", () => {
     await issue(invoiceId);
     const paid = await pay(1_000, [{ invoiceId, amount: 1_000 }]);
     expect(strip((await run(RETURNED, { id: paid.payment!.id, reason: " " })).data!.paymentReturned.errors)).toEqual([{ code: "GUARD_FAILED", reason: "reason_missing" }]);
+  });
+});
+
+// C-04 of the security review: history follows the read permission of the record and its range.
+describe("the history of invoices and payments", () => {
+  const HISTORY = "query($subject: SubjectInput!) { history(subject: $subject) { nodes { event } } }";
+
+  it("is read only by people who may read the record", async () => {
+    const { invoiceId, orderId } = await completedOrder();
+    await issue(invoiceId);
+    const paymentId = (await pay(PRICE, [{ invoiceId, amount: PRICE }])).payment!.id as string;
+    const hr = await createLogin(owner, "Hana HR");
+    await addMember(owner, company.id, hr, "hr");
+    const south = await owner.location.create({ data: { id: newId(), tenantId: company.id, name: "South", timeZone: "America/Chicago", businessHours: {} } });
+    const operations = await createLogin(owner, "Otto South");
+    await addMember(owner, company.id, operations, "operations", { locationIds: [south.id] });
+    const events = async (login: TestLogin, type: string, id: string) =>
+      (await staff(company.slug, login.cookie, HISTORY, { subject: { type, id } })).data!.history.nodes.map((node: { event: string }) => node.event);
+
+    expect(await events(founder, "INVOICE", invoiceId)).toContain("issued");
+    expect(await events(founder, "PAYMENT", paymentId)).not.toEqual([]);
+    // HR may read history, but not invoices, payments or orders.
+    for (const [type, id] of [["INVOICE", invoiceId], ["PAYMENT", paymentId], ["SALES_ORDER", orderId]]) expect(await events(hr, type, id)).toEqual([]);
+    // Operations at South does not reach records of the main location.
+    for (const [type, id] of [["INVOICE", invoiceId], ["PAYMENT", paymentId], ["SALES_ORDER", orderId]]) expect(await events(operations, type, id)).toEqual([]);
+    // Types without history, such as employees, answer nothing, also to the owner.
+    expect(await events(founder, "EMPLOYEE", newId())).toEqual([]);
+  });
+});
+
+// C-07 of the security review: money that names invoices of others does not show them.
+describe("a specialist reading the payments of an own invoice", () => {
+  it("does not see the invoices of others that the same payment paid", async () => {
+    const login = await createLogin(owner, "Sara Seen");
+    const { employeeId } = await addMember(owner, company.id, login, "specialist");
+    const own = await completedOrder([PRICE], employeeId);
+    const other = await completedOrder();
+    await issue(own.invoiceId);
+    await issue(other.invoiceId);
+    const paid = await pay(2 * PRICE, [
+      { invoiceId: own.invoiceId, amount: PRICE },
+      { invoiceId: other.invoiceId, amount: PRICE },
+    ]);
+    expect(paid.errors).toEqual([]);
+    const query = "query($id: ID!) { invoice(id: $id) { id payments { id allocations { invoice { id } } } } }";
+    const shown = (await staff(company.slug, login.cookie, query, { id: own.invoiceId })).data!.invoice;
+    expect(shown.payments.flatMap((payment: { allocations: { invoice: { id: string } }[] }) => payment.allocations.map((allocation) => allocation.invoice.id))).toEqual([own.invoiceId]);
+    expect((await staff(company.slug, login.cookie, query, { id: other.invoiceId })).data!.invoice).toBeNull();
+    // The office sees both.
+    const office = (await run(query, { id: own.invoiceId })).data!.invoice;
+    expect(office.payments[0].allocations.map((allocation: { invoice: { id: string } }) => allocation.invoice.id).sort()).toEqual([own.invoiceId, other.invoiceId].sort());
+  });
+});
+
+// C-15 of the security review: an invoice by hand names only an order in the person's range.
+describe("an invoice by hand from a member limited to another location", () => {
+  it("cannot name an order of this location", async () => {
+    const { orderId } = await completedOrder();
+    const east = await owner.location.create({ data: { id: newId(), tenantId: company.id, name: "East", timeZone: "America/Chicago", businessHours: {} } });
+    const login = await createLogin(owner, "Flo East");
+    await addMember(owner, company.id, login, "finance", { locationIds: [east.id] });
+    const answer = await staff(company.slug, login.cookie, SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ description: "Extra", quantity: "1", unitPrice: usd(1_000) }] } });
+    expect(answer.data!.invoiceSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "orderId"] }]);
   });
 });
 

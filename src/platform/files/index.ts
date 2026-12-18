@@ -22,14 +22,21 @@ export interface FileLink {
  * Keys are made by the caller and contain the company, so one company never reaches the files of another.
  */
 export interface FileStore {
-  /** A link for one upload of exactly this type. */
-  uploadLink(input: { key: string; contentType: string; now: Date }): Promise<FileLink>;
+  /**
+   * A link for one upload of exactly this type and size in bytes. Both are part of the signature, so the file store
+   * refuses other content. A browser sends the size by itself, as the length of the body.
+   */
+  uploadLink(input: { key: string; contentType: string; size: number; now: Date }): Promise<FileLink>;
   /** A link for one download. `fileName` is the name that the browser saves. */
   downloadLink(input: { key: string; fileName: string; now: Date }): Promise<FileLink>;
   /** Keeps a file that the server made, such as the PDF of an invoice. A file with the same key is replaced. */
   write(input: { key: string; content: Uint8Array; contentType: string }): Promise<void>;
   /** The content of a file. Throws FileNotFoundError if there is none. */
   read(key: string): Promise<Uint8Array>;
+  /** The size of a file in bytes, without reading it. Throws FileNotFoundError if there is none. */
+  size(key: string): Promise<number>;
+  /** The first `length` bytes of a file, or all of a shorter one. Throws FileNotFoundError if there is none. */
+  readStart(key: string, length: number): Promise<Uint8Array>;
   /** Deletes the file. Deleting a missing file is not an error. */
   delete(key: string): Promise<void>;
 }
