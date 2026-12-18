@@ -1,12 +1,17 @@
 import { spawn } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createCompany } from "../../../test/companies";
+import { createLogin, createStaffCompany, staff } from "../../../test/staff";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
+import { createPostgresLiveUpdates } from "@/platform/live/postgres";
 import { asSystem, withTenant } from "@/platform/tenancy";
+import { fireDueTimers } from "@/platform/transitions/timers";
 import { eventBusContract } from "./contract";
-import type { DomainEvent } from "./index";
+import { JOB_GROUP_LIMITS, type DomainEvent } from "./index";
 import { CLAIM_LEASE_MS, createPostgresEventBus, retryFailedEvent, RETRY_DELAYS_MS } from "./postgres";
+import { IDLE_PAUSE_MS, startRounds } from "./rounds";
+import { WAKE_TENANT_ID, WAKE_TOPIC } from "./wake";
 
 // MVP-B5: the postgres adapter of EventBus. All tests that deliver events are in this file, because a delivery takes
 // waiting events of every test, and test files run at the same time.
@@ -37,7 +42,7 @@ const eventOf = (type: string, tenantId = company.id): DomainEvent => ({
 
 eventBusContract("postgres", () => {
   const inner = createPostgresEventBus();
-  // Other test files leave events in the same database, and one round takes DELIVERY_BATCH of them. Here a delivery
+  // Other test files leave events in the same database, and one round takes a few of them per group. Here a delivery
   // goes on until nothing is left, so the event of the contract is surely among them.
   const bus: typeof inner = {
     ...inner,
@@ -148,5 +153,147 @@ describe("postgres event bus", () => {
     expect(await results()).toBe(100);
     const waiting = await withTenant(company.id, (tx) => tx.outboxEvent.count({ where: { eventType: type, publishedAt: null } }));
     expect(waiting).toBe(0);
+  }, 60_000);
+
+  it("renews the hold of a running job, so no other worker takes it", async () => {
+    const renewEveryMs = 50;
+    const bus = createPostgresEventBus({ renewEveryMs });
+    const event = eventOf(`test.${newId()}`);
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    bus.on(event.type, () => opened, { group: "ai" });
+    await withTenant(company.id, (tx) => bus.publish(tx, event));
+    const now = new Date();
+    await bus.start(now);
+    const first = (await outbox(event.id)).nextAttemptAt!.getTime();
+    expect(first).toBe(now.getTime() + CLAIM_LEASE_MS);
+    await new Promise((resolve) => setTimeout(resolve, renewEveryMs * 4));
+    expect((await outbox(event.id)).nextAttemptAt!.getTime()).toBeGreaterThan(first);
+
+    const other = createPostgresEventBus();
+    let taken = 0;
+    other.on(event.type, async () => void (taken += 1), { group: "ai" });
+    await other.deliver(new Date(first));
+    expect(taken).toBe(0);
+    open();
+    await bus.idle();
+    expect((await outbox(event.id)).publishedAt).not.toBeNull();
+  });
+
+  // PILOT-B1, done when 6.
+  it("runs a job that calls an outside service again within 3 minutes after its worker was killed", async () => {
+    const type = `test.outside.${newId()}`;
+    const event = eventOf(type);
+    const bus = createPostgresEventBus();
+    await withTenant(company.id, (tx) => bus.publish(tx, event));
+    const started = async () =>
+      Number((await owner.$queryRawUnsafe<{ count: bigint }[]>("select count(*) as count from test_event_result where event_id = $1::uuid", event.id))[0].count);
+
+    const worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/event-worker.ts", type, "outside"], {
+      env: { ...process.env, DATABASE_URL: inject("databaseUrl") },
+      stdio: "ignore",
+    });
+    while ((await started()) === 0) await new Promise((resolve) => setTimeout(resolve, 20));
+    worker.kill("SIGKILL");
+    await new Promise((resolve) => worker.once("exit", resolve));
+    const killedAt = Date.now();
+
+    let runs = 0;
+    bus.on(type, async () => void (runs += 1), { group: "ai" });
+    await drain(bus, new Date(killedAt));
+    expect(runs).toBe(0);
+    // The next round after the hold ends takes it: at most one pause later.
+    const again = killedAt + CLAIM_LEASE_MS + IDLE_PAUSE_MS;
+    expect(again - killedAt).toBeLessThanOrEqual(3 * 60_000);
+    await drain(bus, new Date(again));
+    expect(runs).toBe(1);
+    expect((await outbox(event.id)).publishedAt).not.toBeNull();
+  }, 60_000);
+
+  it("wakes a listener of LiveUpdates when the transaction of an event commits, not before", async () => {
+    const live = createPostgresLiveUpdates(inject("databaseUrl"));
+    const event = eventOf(`test.${newId()}`);
+    // Other test files publish events at the same time, so only the message of this event counts.
+    let wakes = 0;
+    const stop = await live.listen(WAKE_TENANT_ID, WAKE_TOPIC, (message) => void (message.id === event.id && (wakes += 1)));
+    const bus = createPostgresEventBus();
+    await withTenant(company.id, async (tx) => {
+      await bus.publish(tx, event);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(wakes).toBe(0);
+    });
+    const started = Date.now();
+    while (wakes === 0 && Date.now() - started < 2_000) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(wakes).toBe(1);
+    await stop();
+    await live.close();
+  });
+});
+
+// PILOT-B1, done when 5.
+describe("the worker with slow jobs", () => {
+  const MINUTE_MS = 60_000;
+  /** The longest time from the end of a hold until its timer has freed it. */
+  const FREED_WITHIN_MS = 5_000;
+
+  it("frees a held time within 5 seconds of its end while 10 AI answers and one document of 500 passages run", async () => {
+    const founder = await createLogin(owner, "Wanda Worker");
+    const shop = await createStaffCompany(owner, founder);
+    const location = await owner.location.findFirstOrThrow({ where: { tenantId: shop.id } });
+    const allDay = [{ from: "00:00", to: "24:00" }];
+    const weekly = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, allDay]));
+    await owner.location.update({ where: { id: location.id }, data: { businessHours: { weekly, exceptions: [] } } });
+    const employeeId = newId();
+    await owner.employee.create({ data: { id: employeeId, tenantId: shop.id, fullName: "Hugo Held" } });
+    const startsAt = new Date(Date.now() + 2 * 24 * 60 * MINUTE_MS);
+    const answer = await staff(
+      shop.slug,
+      founder.cookie,
+      "mutation($input: AppointmentInput!) { appointmentHold(input: $input) { appointment { id } errors { code } } }",
+      { input: { kind: "ON_PREMISES", startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 60 * MINUTE_MS).toISOString(), locationId: location.id, employeeIds: [employeeId] } },
+    );
+    expect(answer.data!.appointmentHold.errors).toEqual([]);
+    const holdId = answer.data!.appointmentHold.appointment.id as string;
+
+    const bus = createPostgresEventBus();
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    let answering = 0;
+    let reading = 0;
+    const answerType = `test.ai.${newId()}`;
+    const documentType = `test.knowledge.${newId()}`;
+    bus.on(answerType, async () => {
+      answering += 1;
+      await opened;
+    }, { group: "ai" });
+    // Stands for reading and splitting a document of 500 passages: it ends only when the test opens the gate.
+    bus.on(documentType, async () => {
+      reading += 1;
+      await opened;
+    }, { group: "knowledge" });
+    await withTenant(shop.id, async (tx) => {
+      for (let i = 0; i < JOB_GROUP_LIMITS.ai; i += 1) await bus.publish(tx, eventOf(answerType, shop.id));
+      await bus.publish(tx, eventOf(documentType, shop.id));
+    });
+
+    const rounds = startRounds(bus, async (now) => (await fireDueTimers(now, { tenantId: shop.id })) > 0);
+    try {
+      const started = Date.now();
+      while ((answering < JOB_GROUP_LIMITS.ai || reading < 1) && Date.now() - started < FREED_WITHIN_MS) await new Promise((resolve) => setTimeout(resolve, 20));
+      expect([answering, reading]).toEqual([JOB_GROUP_LIMITS.ai, 1]);
+
+      // The hold ends now; its timer is due at the same time.
+      const end = new Date();
+      await owner.appointment.update({ where: { id: holdId }, data: { holdExpiresAt: end } });
+      await owner.timer.updateMany({ where: { entityId: holdId }, data: { fireAt: end } });
+      const status = async () => (await owner.appointment.findUniqueOrThrow({ where: { id: holdId } })).status;
+      while ((await status()) === "held" && Date.now() - end.getTime() <= FREED_WITHIN_MS) await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(await status()).toBe("cancelled");
+      expect(Date.now() - end.getTime()).toBeLessThanOrEqual(FREED_WITHIN_MS);
+      expect([answering, reading]).toEqual([JOB_GROUP_LIMITS.ai, 1]);
+    } finally {
+      open();
+      await rounds.stop();
+    }
   }, 60_000);
 });
