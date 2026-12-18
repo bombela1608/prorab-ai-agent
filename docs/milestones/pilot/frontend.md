@@ -101,7 +101,7 @@ Operations: REST `/widget/sessions`, `/widget/messages`, `/widget/stream`, `/wid
 
 As an owner, I read conversations and take over when needed.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: `/inbox` with Waiting, Mine, With AI and All, and the count in the menu; `/inbox/[id]` with live messages, the reply, the internal note, taking over, resolve, spam, linking or making a customer, "New order" and "New lead" filled from the conversation, drafts on the device, and the keys J, T and R. Open: the sources and steps behind the AI badge come with PILOT-B3 (`aiRuns`); the next visit is read from the orders of the customer, and leads of a customer only as the lead of the conversation, because the API filters neither by customer · **Needs:** MVP-I5
 
 **Read first:** [conversation workflow](../../state-machines.md#conversation), [PILOT-B1](backend.md#pilot-b1-conversations); wireframe [inbox](../../wireframes/inbox.svg)
 
