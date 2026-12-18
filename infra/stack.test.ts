@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
+import { BaseStack, REPOSITORY_NAME } from "./base";
 import { EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
 
 // MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
@@ -10,10 +11,15 @@ const { smtpPassword } = createRequire(import.meta.url)("./smtp-password/index.j
 let template: Template;
 
 beforeAll(() => {
-  const app = new cdk.App();
-  const stack = new ProrabStack(app, "Test", { env: { region: "us-east-1" }, domain: "example.com", alarmEmail: "alarms@example.com", imageTag: "abc123" });
-  template = Template.fromStack(stack);
+  template = Template.fromStack(stackWith(true));
 });
+
+const env = { region: "us-east-1" };
+function stackWith(running: boolean) {
+  const app = new cdk.App();
+  const base = new BaseStack(app, "Base", { env, domain: "example.com" });
+  return new ProrabStack(app, "Test", { env, domain: "example.com", zone: base.zone, alarmEmail: "alarms@example.com", imageTag: "abc123", running });
+}
 
 type Resource = { Properties: Record<string, unknown> };
 const containers = () =>
@@ -35,8 +41,12 @@ describe("the database", () => {
 
   it("has passwords that can stand in a database address without escaping", () => {
     for (const character of "%#?&/@:") expect(NOT_IN_ADDRESS).toContain(character);
-    template.hasResourceProperties("AWS::SecretsManager::Secret", { GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab"}', ExcludeCharacters: NOT_IN_ADDRESS }) });
-    template.hasResourceProperties("AWS::SecretsManager::Secret", { GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab_app"}', ExcludePunctuation: true }) });
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab"}', ExcludeCharacters: NOT_IN_ADDRESS }),
+    });
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab_app"}', ExcludePunctuation: true }),
+    });
   });
 
   it("gives the owner's password only to the release task", () => {
@@ -75,6 +85,24 @@ describe("a release", () => {
       expect(JSON.stringify(container)).toContain(":abc123");
       expect(container.Environment).toContainEqual({ Name: "APP_VERSION", Value: "abc123" });
     }
+  });
+});
+
+describe("the first release", () => {
+  it("creates the services without tasks, so nothing starts before the database is ready", () => {
+    const first = Template.fromStack(stackWith(false));
+    const counts = Object.values(first.findResources("AWS::ECS::Service") as Record<string, Resource>).map((service) => service.Properties.DesiredCount);
+    expect(counts).toEqual([0, 0]);
+    const later = Object.values(template.findResources("AWS::ECS::Service") as Record<string, Resource>).map((service) => service.Properties.DesiredCount);
+    expect(later).toEqual([1, 1]);
+  });
+
+  it("has the name servers and can push its image before the main stack exists, and an older image stays to go back to", () => {
+    const images = Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" }));
+    images.hasResourceProperties("AWS::Route53::HostedZone", { Name: "example.com." });
+    images.hasOutput("NameServers", {});
+    images.hasResourceProperties("AWS::ECR::Repository", { RepositoryName: REPOSITORY_NAME, ImageScanningConfiguration: { ScanOnPush: true } });
+    images.hasResource("AWS::ECR::Repository", { DeletionPolicy: "Retain" });
   });
 });
 

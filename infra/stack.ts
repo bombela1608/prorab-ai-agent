@@ -21,14 +21,22 @@ import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
 import * as cr from "aws-cdk-lib/custom-resources";
 import type { Construct } from "constructs";
 import { fileURLToPath } from "node:url";
+import { REPOSITORY_NAME } from "./base";
 
 export interface ProrabProps extends cdk.StackProps {
   /** The domain of the platform, `<platform>` in the documents. The application is at app.<domain>. */
   domain: string;
+  /** The DNS zone of the domain, from infra/base.ts. */
+  zone: route53.IHostedZone;
   /** Email of the person who reacts to an alarm. */
   alarmEmail: string;
   /** Tag of the image in the repository: the Git commit that `npm run release` built. */
   imageTag: string;
+  /**
+   * False only for the first release: the services exist but start no task, as the database has no tables and no
+   * login of the application yet. The release task makes them, then the release starts the services.
+   */
+  running: boolean;
 }
 
 /** Daily backups are kept for 7 days (MVP-I5). Deleted and replaced files are kept as long. */
@@ -53,8 +61,6 @@ const TASK_MEMORY_MB = 1024;
 const APP_PORT = 3000;
 /** How long the browser may keep the answer to its CORS question, as in src/platform/files/s3.ts. */
 const CORS_MAX_AGE_SECONDS = 600;
-/** Images kept in the repository, so an older release can be started again. */
-const KEPT_IMAGES = 30;
 /** SES over SMTP with TLS from the first byte. */
 const SMTP_PORT = 465;
 /** Name of the login of the application in PostgreSQL, as in docker/postgres/init.sql. */
@@ -76,8 +82,7 @@ export class ProrabStack extends cdk.Stack {
     const appHost = `app.${domain}`;
     const appUrl = `https://${appHost}`;
 
-    // DNS: the owner points the domain at these name servers (output NameServers).
-    const zone = new route53.PublicHostedZone(this, "Zone", { zoneName: domain });
+    const { zone } = props;
 
     // Network: two zones, as a load balancer and a database subnet group need them. No NAT gateway: the tasks have
     // public addresses and accept traffic only from the load balancer; the database has no way out at all.
@@ -133,13 +138,9 @@ export class ProrabStack extends cdk.Stack {
     new route53.TxtRecord(this, "Dmarc", { zone, recordName: `_dmarc.${domain}`, values: ["v=DMARC1; p=quarantine; adkim=s; aspf=r"] });
     const smtp = this.smtpLogin(domain);
 
-    // The image of `npm run release`.
-    const repository = new ecr.Repository(this, "Images", {
-      imageScanOnPush: true,
-      removalPolicy: cdk.RemovalPolicy.RETAIN,
-      lifecycleRules: [{ maxImageCount: KEPT_IMAGES }],
-    });
-    const image = ecs.ContainerImage.fromEcrRepository(repository, imageTag);
+    // The image that `npm run release` built and pushed (infra/images.ts).
+    const image = ecs.ContainerImage.fromEcrRepository(ecr.Repository.fromRepositoryName(this, "Images", REPOSITORY_NAME), imageTag);
+    const tasks = props.running ? 1 : 0;
     const cluster = new ecs.Cluster(this, "Cluster", { vpc });
 
     const environment: Record<string, string> = {
@@ -196,6 +197,8 @@ export class ProrabStack extends cdk.Stack {
       circuitBreaker: { rollback: true },
     });
     app.targetGroup.configureHealthCheck({ path: "/health", healthyHttpCodes: "200" });
+    // The pattern refuses 0 tasks, which only the first release needs.
+    (app.service.node.defaultChild as ecs.CfnService).desiredCount = tasks;
 
     // Worker: no traffic comes in. Two may run for a moment during a release; they never take the same event.
     const workerTask = new ecs.FargateTaskDefinition(this, "WorkerTask", { cpu: TASK_CPU, memoryLimitMiB: TASK_MEMORY_MB, runtimePlatform: runtime });
@@ -209,7 +212,7 @@ export class ProrabStack extends cdk.Stack {
     const worker = new ecs.FargateService(this, "Worker", {
       cluster,
       taskDefinition: workerTask,
-      desiredCount: 1,
+      desiredCount: tasks,
       assignPublicIp: true,
       vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       minHealthyPercent: 100,
@@ -238,8 +241,6 @@ export class ProrabStack extends cdk.Stack {
 
     this.alarms({ alarmEmail, app, workerLogs });
 
-    new cdk.CfnOutput(this, "NameServers", { value: cdk.Fn.join(" ", zone.hostedZoneNameServers!), description: "Set these at the registrar of the domain." });
-    new cdk.CfnOutput(this, "Repository", { value: repository.repositoryUri });
     new cdk.CfnOutput(this, "ClusterName", { value: cluster.clusterName });
     new cdk.CfnOutput(this, "AppService", { value: app.service.serviceName });
     new cdk.CfnOutput(this, "WorkerService", { value: worker.serviceName });

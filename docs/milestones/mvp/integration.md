@@ -112,7 +112,7 @@ As a developer, I put the tested MVP online and can take a release back.
 
 | Item | Note |
 |---|---|
-| Domain | `<platform>` in all documents |
+| Domain | `<platform>` in all documents. Given on 2026-12-17: `prorabagent.com`, registered at Vercel; set in `infra/cdk.json` |
 | AWS account | One account |
 | Amazon SES approval to send to any address | Ask for it when step 5 starts. The answer is not certain |
 | Terms and privacy policy | With a version name |
