@@ -1,11 +1,12 @@
-// Compares the workflow definitions in code with docs/state-machines.md#mvp-transitions and fails on a difference:
+// Compares the workflow definitions in code with docs/state-machines.md#mvp-transitions, or #pilot-transitions for the
+// workflows in PILOT_WORKFLOWS, and fails on a difference:
 // status, event and next status of each row, and the number of rows for each status and event.
 import { readFileSync } from "node:fs";
-import { WORKFLOWS } from "@/platform/transitions/definitions";
+import { PILOT_WORKFLOWS, WORKFLOWS } from "@/platform/transitions/definitions";
 import { parseMachines } from "@/platform/transitions/table";
 
 export function compareWorkflows(markdown: string): string[] {
-  const documented = parseMachines(markdown);
+  const documented = parseMachines(markdown, PILOT_WORKFLOWS);
   const problems: string[] = [];
   const key = (row: { from: string; event: string; to: string }) => `${row.from} --${row.event}--> ${row.to}`;
   for (const machine of new Set([...documented.keys(), ...WORKFLOWS.keys()])) {
@@ -36,7 +37,7 @@ if (process.argv[1]?.endsWith("check-transitions.ts")) {
   const problems = compareWorkflows(readFileSync("docs/state-machines.md", "utf8"));
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem);
-    console.error("The workflows in code differ from docs/state-machines.md#mvp-transitions.");
+    console.error("The workflows in code differ from docs/state-machines.md#mvp-transitions and #pilot-transitions.");
     process.exit(1);
   }
   console.log(`Workflows: ${WORKFLOWS.size} agree with docs/state-machines.md.`);

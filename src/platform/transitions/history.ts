@@ -12,7 +12,7 @@ import { withTenant } from "@/platform/tenancy";
 export const HISTORY_MAX_PAGE = 100;
 
 /** Name of an actor that is not a member, or of a member whose membership is gone. */
-const ACTOR_NAMES: Record<string, string> = {
+export const ACTOR_NAMES: Record<string, string> = {
   member: "Member",
   customer: "Customer",
   visitor: "Visitor",

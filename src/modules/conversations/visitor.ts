@@ -1,0 +1,157 @@
+import { z } from "zod";
+import { normalContactEmail, normalPhone } from "@/modules/crm/rules";
+import { defineCommand, ok, refused, type CommandResult, type CommandScope } from "@/platform/commands";
+import type { RequestContext } from "@/platform/context";
+import type { UserError } from "@/platform/errors";
+import { newId } from "@/platform/ids";
+import { CONVERSATION, created, mustTransition, transition } from "@/platform/transitions";
+import { addMessage } from "./commands";
+import { MESSAGE_MAX, WEB } from "./rules";
+
+// What a visitor does in the chat of a widget (PILOT-B1): writes, asks for a person, leaves a contact. The widget
+// endpoints run these commands after they checked the token; the visitor is known only by the hash of their id.
+
+/** The access value of the widget: no sign-in, as `public` in docs/api/permissions.md. The token names the conversation. */
+export const VISITOR_ACCESS = "public";
+
+/** Who acts in the chat: a visitor, never named in history. */
+export function visitorContext(tenantId: string, requestId: string, now: Date = new Date()): RequestContext {
+  return { tenantId, actor: { type: "visitor", id: null }, requestId, now, can: (permission) => permission === VISITOR_ACCESS };
+}
+
+const visitor = { channelId: z.uuid(), visitorHash: z.string().min(1) };
+
+/** Refused when the visitor was marked as spam: the widget answers 403. */
+export const SPAM_REFUSAL: UserError = { code: "FORBIDDEN", reason: "spam", message: "The chat does not accept messages from this visitor." };
+
+/** The widget is not one of this company, or it is switched off: the widget answers 404. */
+export const NO_WIDGET: UserError = { code: "NOT_FOUND", message: "No widget has this key." };
+
+/** Why the visitor cannot write in this channel now, or null if they can. */
+async function refusal(scope: CommandScope, channelId: string, visitorHash: string): Promise<UserError | null> {
+  if ((await scope.tx.channelAccount.count({ where: { id: channelId, kind: WEB, active: true } })) === 0) return NO_WIDGET;
+  return (await isSpam(scope, visitorHash)) ? SPAM_REFUSAL : null;
+}
+
+async function isSpam(scope: CommandScope, visitorHash: string): Promise<boolean> {
+  return (await scope.tx.conversation.count({ where: { visitorTokenHash: visitorHash, isSpam: true } })) > 0;
+}
+
+/** The latest conversation of the visitor in this channel, open or closed. */
+async function latestConversation(scope: CommandScope, channelId: string, visitorHash: string) {
+  return scope.tx.conversation.findFirst({ where: { channelAccountId: channelId, visitorTokenHash: visitorHash }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
+}
+
+/**
+ * The open conversation of the visitor. Without one, a new conversation is made and routed. A message after `closed`
+ * starts a new conversation with previous_id, and it keeps the customer.
+ */
+async function openConversation(scope: CommandScope, channelId: string, visitorHash: string): Promise<{ id: string; status: string; isNew: boolean }> {
+  const latest = await latestConversation(scope, channelId, visitorHash);
+  if (latest && latest.status !== "closed") return { id: latest.id, status: latest.status, isNew: false };
+  const id = newId();
+  await scope.tx.conversation.create({
+    data: {
+      id,
+      tenantId: scope.tenantId,
+      channelAccountId: channelId,
+      audience: "customer",
+      visitorTokenHash: visitorHash,
+      customerId: latest?.customerId ?? null,
+      visitorName: latest?.visitorName ?? null,
+      visitorPhone: latest?.visitorPhone ?? null,
+      visitorEmail: latest?.visitorEmail ?? null,
+      previousId: latest?.id ?? null,
+      lastMessageAt: scope.now,
+      createdAt: scope.now,
+      updatedAt: scope.now,
+    },
+  });
+  await created(scope, { workflow: CONVERSATION, id });
+  return { id, status: CONVERSATION.initial, isNew: true };
+}
+
+async function routeIfNew(scope: CommandScope, conversation: { id: string; isNew: boolean }) {
+  if (conversation.isNew) await mustTransition(scope, { workflow: CONVERSATION, id: conversation.id }, "routed");
+}
+
+/**
+ * A message of the visitor. Opening the chat stores nothing: the first message creates the conversation. The same
+ * client_id again returns the stored message.
+ */
+export const receiveVisitorMessage = defineCommand({
+  name: "conversation.visitor.message",
+  permission: VISITOR_ACCESS,
+  input: z.object({ ...visitor, clientId: z.uuid(), body: z.string() }),
+  async run(scope, input): Promise<CommandResult<{ conversationId: string; messageId: string; repeated: boolean }>> {
+    const text = input.body.trim();
+    if (!text) return refused({ code: "VALIDATION", reason: "required", message: "Write the message.", field: ["body"] });
+    if (text.length > MESSAGE_MAX) return refused({ code: "VALIDATION", reason: "too_long", message: "The message is too long.", field: ["body"] });
+    const problem = await refusal(scope, input.channelId, input.visitorHash);
+    if (problem) return refused(problem);
+    const earlier = await scope.tx.message.findFirst({
+      where: { clientId: input.clientId, conversation: { channelAccountId: input.channelId, visitorTokenHash: input.visitorHash } },
+      select: { id: true, conversationId: true },
+    });
+    if (earlier) return ok({ conversationId: earlier.conversationId, messageId: earlier.id, repeated: true });
+
+    const conversation = await openConversation(scope, input.channelId, input.visitorHash);
+    // A message of the website chat has reached us when it is saved.
+    const messageId = await addMessage(scope, { conversationId: conversation.id, authorType: "customer", authorId: null, channel: WEB, body: text, clientId: input.clientId, deliveryState: "delivered" });
+    if (conversation.isNew) await routeIfNew(scope, conversation);
+    else await mustTransition(scope, { workflow: CONVERSATION, id: conversation.id }, "customer_message");
+    return ok({ conversationId: conversation.id, messageId, repeated: false });
+  },
+});
+
+/** States in which the visitor already waits for a person or has one: asking again changes nothing. */
+const WITH_PERSON = new Set(["human_queued", "human_active"]);
+
+/**
+ * The visitor asks for a person, at any time. Before the first message it creates the conversation. With AI, or when
+ * resolved, `handoff_required` puts it in the queue. Waiting for a person or with one, nothing changes.
+ */
+export const requestPerson = defineCommand({
+  name: "conversation.visitor.person",
+  permission: VISITOR_ACCESS,
+  input: z.object(visitor),
+  async run(scope, input): Promise<CommandResult<{ conversationId: string }>> {
+    const problem = await refusal(scope, input.channelId, input.visitorHash);
+    if (problem) return refused(problem);
+    const conversation = await openConversation(scope, input.channelId, input.visitorHash);
+    await routeIfNew(scope, conversation);
+    const current = await scope.tx.conversation.findUniqueOrThrow({ where: { id: conversation.id }, select: { status: true } });
+    if (!WITH_PERSON.has(current.status)) {
+      const result = await transition(scope, { workflow: CONVERSATION, id: conversation.id }, "handoff_required", { values: { handoffReason: "requested" } });
+      if (!result.ok) return refused(...result.errors);
+    }
+    return ok({ conversationId: conversation.id });
+  },
+});
+
+/** The visitor leaves a name, phone or email. The phone is read as a number of the company's country. */
+export const saveVisitorContact = defineCommand({
+  name: "conversation.visitor.contact",
+  permission: VISITOR_ACCESS,
+  input: z.object({ ...visitor, name: z.string().nullish(), phone: z.string().nullish(), email: z.string().nullish() }),
+  async run(scope, input): Promise<CommandResult<{ conversationId: string }>> {
+    const problem = await refusal(scope, input.channelId, input.visitorHash);
+    if (problem) return refused(problem);
+    const { country } = await scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { country: true } });
+    const errors: UserError[] = [];
+    const name = input.name?.trim() || null;
+    if (name && name.length > MESSAGE_MAX) errors.push({ code: "VALIDATION", reason: "too_long", message: "The name is too long.", field: ["name"] });
+    const phone = input.phone?.trim() ? normalPhone(input.phone, country) : null;
+    if (input.phone?.trim() && !phone) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not a phone number.", field: ["phone"] });
+    const email = input.email?.trim() ? normalContactEmail(input.email) : null;
+    if (input.email?.trim() && !email) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not an email address.", field: ["email"] });
+    if (errors.length > 0) return refused(...errors);
+    const conversation = await openConversation(scope, input.channelId, input.visitorHash);
+    await scope.tx.conversation.update({
+      where: { id: conversation.id },
+      data: { ...(name ? { visitorName: name } : {}), ...(phone ? { visitorPhone: phone } : {}), ...(email ? { visitorEmail: email } : {}), version: { increment: 1 }, updatedAt: scope.now },
+    });
+    await routeIfNew(scope, conversation);
+    return ok({ conversationId: conversation.id });
+  },
+});
