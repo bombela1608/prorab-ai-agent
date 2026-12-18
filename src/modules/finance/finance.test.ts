@@ -403,3 +403,21 @@ describe("balance", () => {
     }
   });
 });
+
+// MVP-F9, done when 2: the customer shows what they owe, after each change.
+describe("the balance of a customer", () => {
+  it("is the balance of their issued invoices that wait for money", async () => {
+    const other = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Owen Owes" } })).data!
+      .customerSave.customer.id as string;
+    const balance = async () => (await run("query($id: ID!) { customer(id: $id) { balance { amount } } }", { id: other })).data!.customer.balance.amount;
+    const draft = await run(SAVE, { input: { customerId: other, kind: "STANDALONE", lines: [{ description: "Repair", quantity: "1", unitPrice: usd(10_000) }] } });
+    const invoiceId = draft.data!.invoiceSave.invoice.id;
+    expect(await balance()).toBe("0");
+    await issue(invoiceId);
+    expect(await balance()).toBe("10000");
+    const paid = await run(RECORD, { input: { customerId: other, method: "CASH", amount: usd(4_000), allocations: [{ invoiceId, amount: usd(4_000) }] } });
+    expect(await balance()).toBe("6000");
+    await run(RETURNED, { id: paid.data!.paymentRecordOffline.payment.id, reason: "Bounced" });
+    expect(await balance()).toBe("10000");
+  });
+});

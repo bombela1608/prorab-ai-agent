@@ -26,14 +26,15 @@ test("the menu shows only pages that exist and that the role may open", async ({
   await signIn(page, "Owner");
   const menu = page.getByRole("navigation", { name: "Main menu" });
   await expect(menu.getByRole("link", { name: "Employees" })).toHaveAttribute("aria-current", "page");
-  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Calendar", "My visits", "Leads", "Orders", "Customers", "Services", "Employees", "Members", "Time off", "Locations", "Tax"]);
+  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Calendar", "My visits", "Leads", "Orders", "Customers", "Services", "Invoices", "Payments", "Employees", "Members", "Time off", "Locations", "Tax"]);
   await expect(menu.getByText("Team")).toBeVisible();
   await expect(menu.getByText("Settings")).toBeVisible();
 
   await page.context().clearCookies();
   await signIn(page, "Finance", "/t/alpha");
-  // Finance may not read employees or change settings, and its own first page, Invoices, is not built yet.
-  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Leads", "Orders", "Customers", "Services"]);
+  // Finance may not read employees or change settings; it starts on its own first page, Invoices (MVP-F9).
+  await expect(page).toHaveURL(/\/t\/alpha\/invoices/);
+  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Leads", "Orders", "Customers", "Services", "Invoices", "Payments"]);
   await page.goto("/t/alpha/team/employees");
   await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
 });

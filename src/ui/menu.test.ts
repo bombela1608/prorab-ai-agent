@@ -14,6 +14,8 @@ describe("staffMenu", () => {
       { key: "orders", label: "Orders", href: "/t/alpha/orders" },
       { key: "customers", label: "Customers", href: "/t/alpha/customers" },
       { key: "services", label: "Services", href: "/t/alpha/services" },
+      { key: "invoices", label: "Invoices", href: "/t/alpha/invoices" },
+      { key: "payments", label: "Payments", href: "/t/alpha/payments" },
       {
         key: "team",
         label: "Team",
@@ -37,14 +39,15 @@ describe("staffMenu", () => {
   });
 
   // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads, Orders and Customers, without HR;
-  // MVP-F7 adds the calendar, without Finance, and time off for owner, admin and HR; MVP-F8 adds My visits for those who do work.
+  // MVP-F7 adds the calendar, without Finance, and time off for owner, admin and HR; MVP-F8 adds My visits for those who do work;
+  // MVP-F9 adds Invoices and Payments for those who read them.
   it.each([
-    ["Owner", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "team:employees,members,timeOff", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "team:employees,members,timeOff", "settings:locations,tax"]],
-    ["Operations", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "team:employees", "settings:tax"]],
-    ["Finance", ["dashboard", "leads", "orders", "customers", "services"]],
+    ["Owner", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
+    ["Operations", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax"]],
+    ["Finance", ["dashboard", "leads", "orders", "customers", "services", "invoices", "payments"]],
     ["HR", ["dashboard", "calendar", "services", "team:employees,timeOff"]],
-    ["Specialist", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "team:employees"]],
+    ["Specialist", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees"]],
   ] as const)("for %s has %j", (role, expected) => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);
     const menu = staffMenu("alpha", (permission) => permissions.includes(permission));
@@ -52,7 +55,7 @@ describe("staffMenu", () => {
   });
 
   it("leaves out a group without entries", () => {
-    expect(staffMenu("alpha", allowing("invoice.read", "location.read"))).toEqual([]);
+    expect(staffMenu("alpha", allowing("location.read"))).toEqual([]);
   });
 });
 
@@ -69,7 +72,11 @@ describe("firstPage", () => {
 
   it("falls back to the first page of the menu while the wanted page is not built", () => {
     expect(firstPage("alpha", "hr", allowing("employee.read"))).toBe("/t/alpha/team/employees");
-    expect(firstPage("alpha", "finance", allowing("invoice.read"))).toBeNull();
+    expect(firstPage("alpha", "finance", allowing("tenant.read"))).toBe("/t/alpha");
+  });
+
+  it("is Invoices for finance", () => {
+    expect(firstPage("alpha", "finance", allowing("tenant.read", "invoice.read"))).toBe("/t/alpha/invoices");
   });
 
   it("is the calendar for HR once it is built", () => {
@@ -86,6 +93,7 @@ describe("hasPage", () => {
   it("is true only for a built page that the role may open", () => {
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.manage"))).toBe(true);
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.read"))).toBe(false);
-    expect(hasPage("alpha", "/invoices", () => true)).toBe(false);
+    // Quotes come with the pilot: no page exists yet.
+    expect(hasPage("alpha", "/quotes", () => true)).toBe(false);
   });
 });

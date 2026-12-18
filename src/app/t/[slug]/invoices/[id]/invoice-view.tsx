@@ -1,0 +1,409 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useMemo, useState } from "react";
+import { z } from "zod";
+import { InvoiceDiscardDocument, InvoiceIssueDocument, InvoiceSendDocument, InvoiceVoidDocument, type InvoicePageQuery } from "@/generated/graphql/staff";
+import { ActionButton } from "@/ui/action-button";
+import { Button } from "@/ui/button";
+import { Callout } from "@/ui/callout";
+import { useRunChange } from "@/ui/data/client";
+import { Dialog } from "@/ui/dialog";
+import { TextField } from "@/ui/fields";
+import { Form, type Attempt } from "@/ui/form";
+import { formatAddress, formatMoney } from "@/ui/format";
+import { t } from "@/ui/messages";
+import { PageHeader } from "@/ui/page-header";
+import { StatusBadge } from "@/ui/status-badge";
+import { useToast } from "@/ui/toast";
+import { DUE_DAYS, dueOnIssue, dueText, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
+import { newInvoiceHref } from "../invoice-paths";
+import { RecordPayment, TakeBack } from "../../payments/record-payment";
+import { DraftEditor } from "./draft-editor";
+
+/** Longest reason. See "Texts" in docs/milestones/README.md#values. */
+const TEXT_MAX = 2000;
+
+type Can = { manage: boolean; issue: boolean; void: boolean; order: boolean; customer: boolean; locations: boolean; collect: boolean; refund: boolean };
+type Location = { id: string; name: string; address?: { line1: string; line2?: string | null; city: string; region?: string | null; postalCode?: string | null } | null } | null;
+
+/** "Issue and send": the final document drawn by the page, the money taken before, the address and the due date. */
+function IssueDialog({
+  slug,
+  data,
+  invoice,
+  now,
+  onClose,
+  onIssued,
+}: {
+  slug: string;
+  data: InvoicePageQuery;
+  invoice: Invoice;
+  now: number;
+  onClose: () => void;
+  onIssued: () => void;
+}) {
+  const run = useRunChange();
+  const preview = issuePreview(invoice);
+  const email = mainEmail(invoice.customer);
+  const location = locationOf(invoice, data.locations.nodes[0] ?? null) as Location;
+  const money = (cents: bigint) => formatMoney(cents, data.tenant.currency);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t("invoices.issueTitle", { customer: invoice.customer.displayName })}
+      actions={
+        <>
+          <Button onClick={onClose}>{t("invoices.cancel")}</Button>
+          {location?.address && (
+            <ActionButton tone="primary" run={(key) => run(InvoiceIssueDocument, { id: invoice.id, version: invoice.version }, "invoiceIssue", key)} onDone={onIssued}>
+              {email ? t("invoices.issueAndSend") : t("invoices.issue")}
+            </ActionButton>
+          )}
+        </>
+      }
+    >
+      {!location?.address ? (
+        <Callout tone="warning" action={<Link href={`/t/${encodeURIComponent(slug)}/settings/locations`}>{t("invoices.addAddress")}</Link>}>
+          {t("invoices.addressMissing", { location: location?.name ?? "" })}
+        </Callout>
+      ) : (
+        <div className="flex flex-col gap-3 text-sm">
+          <div>
+            <p className="font-semibold">{data.tenant.legalName}</p>
+            <p className="text-text-muted">{formatAddress(location.address)}</p>
+          </div>
+          <table className="w-full text-left">
+            <thead>
+              <tr className="text-text-muted">
+                <th scope="col">{t("invoices.item")}</th>
+                <th scope="col" className="text-right">
+                  {t("invoices.quantity")}
+                </th>
+                <th scope="col" className="text-right">
+                  {t("invoices.price")}
+                </th>
+                <th scope="col" className="text-right">
+                  {t("invoices.tax")}
+                </th>
+                <th scope="col" className="text-right">
+                  {t("invoices.lineTotal")}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {preview.lines.map((line) => (
+                <tr key={line.id}>
+                  <td>{line.description}</td>
+                  <td className="text-right">{line.quantity}</td>
+                  <td className="text-right">{money(BigInt(line.unitPrice.amount))}</td>
+                  <td className="text-right">{money(line.tax)}</td>
+                  <td className="text-right">{money(line.gross)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <dl className="ml-auto grid grid-cols-[auto_auto] gap-x-6 gap-y-1">
+            <dt>{t("invoices.total")}</dt>
+            <dd className="text-right font-semibold">{money(preview.total)}</dd>
+            {preview.paid > BigInt(0) && (
+              <>
+                <dt>{t("invoices.alreadyPaid")}</dt>
+                <dd className="text-right">{money(preview.paid)}</dd>
+                <dt>{t("invoices.balance")}</dt>
+                <dd className="text-right font-semibold">{money(preview.balance)}</dd>
+              </>
+            )}
+          </dl>
+          {email ? (
+            <p>
+              {t("invoices.sendTo")}: <span className="font-semibold">{email}</span>
+            </p>
+          ) : (
+            <p>{t("invoices.noEmail")}</p>
+          )}
+          <p>
+            {t("invoices.dueIn", { days: DUE_DAYS })}: <span className="font-semibold">{dueOnIssue(data.tenant.timeZone, now)}</span>
+          </p>
+          <Callout tone="warning">{t("invoices.cannotUndo")}</Callout>
+        </div>
+      )}
+    </Dialog>
+  );
+}
+
+/** "Send again" asks for the address; the customer's main email is suggested. */
+function SendDialog({ invoice, onClose, onSent }: { invoice: Invoice; onClose: () => void; onSent: (email: string) => void }) {
+  const run = useRunChange();
+  const schema = useMemo(() => z.object({ email: z.string().trim().email(t("errors.invalid")) }), []);
+  const submit = useCallback(
+    (values: { email: string }, attempt: Attempt) => run(InvoiceSendDocument, { id: invoice.id, email: values.email.trim() }, "invoiceSend", attempt.key),
+    [run, invoice.id],
+  );
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()} title={t("invoices.sendTitle")}>
+      <Form
+        id={`send-${invoice.id}`}
+        schema={schema}
+        defaultValues={{ email: invoice.sentTo ?? mainEmail(invoice.customer) ?? "" }}
+        submit={submit}
+        onSaved={(saved) => onSent((saved as Invoice).sentTo ?? "")}
+        submitLabel={t("invoices.sendAgain")}
+        secondaryActions={<Button onClick={onClose}>{t("invoices.cancel")}</Button>}
+      >
+        <TextField name="email" label={t("invoices.email")} type="email" required />
+      </Form>
+    </Dialog>
+  );
+}
+
+/** Voiding asks for the reason. */
+function VoidDialog({ invoice, onClose, onVoided }: { invoice: Invoice; onClose: () => void; onVoided: () => void }) {
+  const run = useRunChange();
+  const schema = useMemo(() => z.object({ reason: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.too_long")) }), []);
+  const submit = useCallback(
+    (values: { reason: string }, attempt: Attempt) =>
+      run(InvoiceVoidDocument, { id: invoice.id, reason: values.reason.trim(), version: attempt.version }, "invoiceVoid", attempt.key),
+    [run, invoice.id],
+  );
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={t("invoices.voidTitle", { number: invoice.number ?? "" })}
+      description={t("invoices.voidConsequence")}
+      destructive
+    >
+      <Form
+        id={`void-${invoice.id}`}
+        schema={schema}
+        defaultValues={{ reason: "" }}
+        version={invoice.version}
+        submit={submit}
+        onSaved={onVoided}
+        submitLabel={t("invoices.void")}
+        secondaryActions={<Button onClick={onClose}>{t("invoices.cancel")}</Button>}
+      >
+        <TextField name="reason" label={t("invoices.voidReason")} multiline required />
+      </Form>
+    </Dialog>
+  );
+}
+
+/** One invoice with its document, money and sending, and the steps its status allows for this person. */
+export function InvoiceView({ slug, data, can, now }: { slug: string; data: InvoicePageQuery; can: Can; now: number }) {
+  const invoice = data.invoice!;
+  const router = useRouter();
+  const run = useRunChange();
+  const toast = useToast();
+  const [dialog, setDialog] = useState<"issue" | "send" | "void" | "pay" | null>(null);
+  const [editing, setEditing] = useState(false);
+  const reload = () => router.refresh();
+  const done = (message: string) => () => {
+    setDialog(null);
+    toast({ tone: "success", message });
+    reload();
+  };
+  const zone = data.tenant.timeZone;
+  const money = (amount: string | bigint) => formatMoney(amount, invoice.total.currency);
+  const day = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "long", day: "numeric", year: "numeric" }).format(new Date(value));
+  const base = `/t/${encodeURIComponent(slug)}`;
+  const isDraft = invoice.status === "DRAFT";
+  const issued = !isDraft && invoice.status !== "VOID";
+  const allows = (event: string) => invoice.allowedEvents.includes(event);
+  const hasPayments = paidOn(invoice) > BigInt(0);
+  const email = mainEmail(invoice.customer);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={invoice.number ? t("invoices.titleOf", { number: invoice.number }) : t("invoices.draftTitle")}
+        status={<StatusBadge machine="invoice" state={invoice.status} />}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {isDraft && can.manage && !editing && <Button onClick={() => setEditing(true)}>{t("invoices.edit")}</Button>}
+            {isDraft && can.manage && allows("discarded") && (
+              <ActionButton
+                run={(key) => run(InvoiceDiscardDocument, { id: invoice.id, version: invoice.version }, "invoiceDiscard", key)}
+                confirm={{ title: t("invoices.discardTitle"), consequence: t("invoices.discardConsequence"), confirmLabel: t("invoices.discard"), destructive: true }}
+                onDone={done(t("invoices.discarded"))}
+                onReload={reload}
+              >
+                {t("invoices.discard")}
+              </ActionButton>
+            )}
+            {isDraft && can.issue && allows("issued") && (
+              <Button tone="primary" onClick={() => setDialog("issue")}>
+                {email ? t("invoices.issueAndSend") : t("invoices.issue")}
+              </Button>
+            )}
+            {["OPEN", "PARTIALLY_PAID"].includes(invoice.status) && can.collect && (
+              <Button tone="primary" onClick={() => setDialog("pay")}>
+                {t("payments.record")}
+              </Button>
+            )}
+            {issued && can.issue && <Button onClick={() => setDialog("send")}>{t("invoices.sendAgain")}</Button>}
+            {invoice.status === "OPEN" && can.void && allows("voided") && !hasPayments && (
+              <Button tone="danger" onClick={() => setDialog("void")}>
+                {t("invoices.void")}
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <div>
+          <dt className="text-sm text-text-muted">{t("invoices.customer")}</dt>
+          <dd className="font-medium">
+            {can.customer ? (
+              <Link href={`${base}/customers/${encodeURIComponent(invoice.customer.id)}`} className="text-brand underline">
+                {invoice.customer.displayName}
+              </Link>
+            ) : (
+              invoice.customer.displayName
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-sm text-text-muted">{t("invoices.total")}</dt>
+          <dd className="text-lg font-semibold">{money(invoice.total.amount)}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-text-muted">{t("invoices.paid")}</dt>
+          <dd className="text-lg font-semibold">{money(paidOn(invoice))}</dd>
+        </div>
+        <div>
+          <dt className="text-sm text-text-muted">{t("invoices.balance")}</dt>
+          <dd className="text-lg font-semibold">{money(invoice.balance.amount)}</dd>
+        </div>
+        {invoice.dueAt && (
+          <div>
+            <dt className="text-sm text-text-muted">{t("invoices.due")}</dt>
+            <dd>{dueText(invoice, zone, now)}</dd>
+          </div>
+        )}
+        {invoice.order && (
+          <div>
+            <dt className="text-sm text-text-muted">{t("invoices.order", { number: invoice.order.number })}</dt>
+            <dd>
+              {can.order && (
+                <Link href={`${base}/orders/${encodeURIComponent(invoice.order.id)}`} className="text-brand underline">
+                  {t("invoices.openOrder", { number: invoice.order.number })}
+                </Link>
+              )}
+            </dd>
+          </div>
+        )}
+      </dl>
+
+      {issued && (
+        <section aria-label={t("invoices.pdf")} className="flex flex-col gap-1">
+          {invoice.pdf?.downloadUrl ? (
+            <a href={invoice.pdf.downloadUrl} className="self-start text-brand underline">
+              {t("invoices.pdf")}
+            </a>
+          ) : (
+            <p className="text-text-muted">{t("invoices.pdfMaking")}</p>
+          )}
+          {invoice.sendFailedAt ? (
+            <Callout tone="warning">{t("invoices.sendFailed", { email: invoice.sentTo ?? email ?? "", date: day(invoice.sendFailedAt) })}</Callout>
+          ) : invoice.sentAt ? (
+            <p>{t("invoices.sentAt", { email: invoice.sentTo ?? "", date: day(invoice.sentAt) })}</p>
+          ) : (
+            !email && <p className="text-text-muted">{t("invoices.notSent")}</p>
+          )}
+        </section>
+      )}
+
+      {invoice.status === "VOID" && invoice.order && can.manage && (
+        <Link href={newInvoiceHref(slug, { order: invoice.order.id })} className="self-start text-brand underline">
+          {t("invoices.newDraft", { number: invoice.order.number })}
+        </Link>
+      )}
+
+      {editing ? (
+        <DraftEditor
+          invoice={invoice}
+          services={data.catalogItems.nodes.filter((item) => !item.archivedAt)}
+          currency={data.tenant.currency}
+          onCancel={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            toast({ tone: "success", message: t("invoices.saved") });
+            reload();
+          }}
+        />
+      ) : (
+        <section aria-labelledby="invoice-lines">
+          <h2 id="invoice-lines" className="mb-2 text-lg font-semibold">
+            {t("invoices.lines")}
+          </h2>
+          <table className="w-full text-left">
+            <thead>
+              <tr className="text-sm text-text-muted">
+                <th scope="col">{t("invoices.item")}</th>
+                <th scope="col" className="text-right">
+                  {t("invoices.quantity")}
+                </th>
+                <th scope="col" className="text-right">
+                  {t("invoices.price")}
+                </th>
+                <th scope="col" className="text-right">
+                  {t("invoices.lineTotal")}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoice.lines.map((line) => (
+                <tr key={line.id} className="border-t border-border">
+                  <td className="py-2">{line.description}</td>
+                  <td className="py-2 text-right">{line.quantity}</td>
+                  <td className="py-2 text-right">{money(line.unitPrice.amount)}</td>
+                  <td className="py-2 text-right">{money(line.total.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      <section aria-labelledby="invoice-payments">
+        <h2 id="invoice-payments" className="mb-2 text-lg font-semibold">
+          {t("invoices.payments")}
+        </h2>
+        {invoice.payments.length === 0 ? (
+          <p className="text-text-muted">{t("invoices.noPayments")}</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {invoice.payments.map((payment) => (
+              <li key={payment.id} className="flex flex-wrap items-center gap-2">
+                <span>{money(payment.allocations.find((part) => part.invoice.id === invoice.id)?.amount.amount ?? payment.amount.amount)}</span>
+                <span className="text-text-muted">{t(`invoices.method.${payment.method}`)}</span>
+                <StatusBadge machine="payment" state={payment.status} />
+                <span className="text-text-muted">{payment.receivedOn}</span>
+                {can.refund && payment.allowedEvents.includes("payment_returned") && <TakeBack payment={payment} onDone={done(t("payments.takenBack"))} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {dialog === "issue" && <IssueDialog slug={slug} data={data} invoice={invoice} now={now} onClose={() => setDialog(null)} onIssued={done(t("invoices.issuedToast"))} />}
+      {dialog === "send" && <SendDialog invoice={invoice} onClose={() => setDialog(null)} onSent={(to) => done(t("invoices.sent", { email: to }))()} />}
+      {dialog === "pay" && (
+        <RecordPayment
+          customer={{ id: invoice.customer.id, name: invoice.customer.displayName }}
+          currency={invoice.total.currency}
+          zone={zone}
+          invoiceId={invoice.id}
+          onClose={() => setDialog(null)}
+          onRecorded={done(t("payments.recordedToast"))}
+        />
+      )}
+      {dialog === "void" && <VoidDialog invoice={invoice} onClose={() => setDialog(null)} onVoided={done(t("invoices.voided"))} />}
+    </div>
+  );
+}

@@ -1,0 +1,85 @@
+import type { InvoiceFieldsFragment, InvoiceStatus } from "@/generated/graphql/staff";
+import { calculatePrice } from "@/modules/catalog/pricing";
+import { dateInZone } from "@/platform/time/zones";
+import { t } from "@/ui/messages";
+
+// What the invoice pages show and offer (MVP-F9). The rules are those of MVP-B8; the server decides, these only show.
+
+export type Invoice = InvoiceFieldsFragment;
+
+/** The views of the list, each with its filter. */
+export const INVOICE_VIEWS = {
+  overdue: { overdue: true },
+  open: { status: ["OPEN", "PARTIALLY_PAID"] },
+  drafts: { status: ["DRAFT"] },
+  paid: { status: ["PAID"] },
+  all: {},
+} satisfies Record<string, { status?: InvoiceStatus[]; overdue?: boolean }>;
+export type InvoiceView = keyof typeof INVOICE_VIEWS;
+export const VIEW_PARAM = "view";
+export const isInvoiceView = (value: unknown): value is InvoiceView => typeof value === "string" && value in INVOICE_VIEWS;
+
+/** The list opens with Overdue if there are any, otherwise with Open. */
+export function firstView(overdue: number): InvoiceView {
+  return overdue > 0 ? "overdue" : "open";
+}
+
+/** An invoice is due 14 days after it is issued. See "Invoice due" in docs/milestones/README.md#values. */
+export const DUE_DAYS = 14;
+const DAY_MS = 86_400_000;
+
+const dayText = (date: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }).format(new Date(`${date}T12:00:00Z`));
+
+/** The due date, and how many days it is late: "June 20, 2026 · 5 days late". */
+export function dueText(invoice: { dueAt?: string | null; isOverdue: boolean }, zone: string, now: number): string {
+  if (!invoice.dueAt) return "";
+  const due = dateInZone(new Date(invoice.dueAt), zone);
+  if (!invoice.isOverdue) return dayText(due);
+  const late = Math.round((Date.parse(`${dateInZone(new Date(now), zone)}T12:00:00Z`) - Date.parse(`${due}T12:00:00Z`)) / DAY_MS);
+  return t("invoices.late", { date: dayText(due), days: late });
+}
+
+/** The day an invoice issued now is due, in the time zone of the company. */
+export function dueOnIssue(zone: string, now: number): string {
+  const today = dateInZone(new Date(now), zone);
+  return dayText(new Date(Date.parse(`${today}T12:00:00Z`) + DUE_DAYS * DAY_MS).toISOString().slice(0, 10));
+}
+
+/**
+ * The final document as it will be issued: each line with its tax, the totals, the money taken for the order before,
+ * which goes on the invoice, and the balance that is left. The PDF is made only after the issue, so the page draws it.
+ */
+export function issuePreview(invoice: Invoice) {
+  const priced = calculatePrice(
+    invoice.lines.map((line) => ({ quantity: line.quantity, unitPrice: BigInt(line.unitPrice.amount), discount: BigInt(line.discount?.amount ?? 0), taxRate: line.taxRate })),
+  );
+  const taken = (invoice.order?.payments ?? []).filter((payment) => payment.status === "SUCCEEDED").reduce((sum, payment) => sum + BigInt(payment.unallocated.amount), BigInt(0));
+  const paid = taken < priced.total ? taken : priced.total;
+  return {
+    lines: invoice.lines.map((line, index) => ({ ...line, tax: priced.lines[index].tax, gross: priced.lines[index].total + priced.lines[index].tax })),
+    subtotal: priced.subtotal,
+    tax: priced.tax,
+    total: priced.total,
+    paid,
+    balance: priced.total - paid,
+  };
+}
+
+/** The main email of the customer, where an issued invoice goes, or null. */
+export function mainEmail(customer: Invoice["customer"]): string | null {
+  const emails = customer.contacts.filter((contact) => contact.kind === "EMAIL");
+  return (emails.find((contact) => contact.isPrimary) ?? emails[0])?.value ?? null;
+}
+
+/** The location of an invoice: the one of its order, otherwise the first one of the company. */
+export function locationOf(invoice: Invoice, first: { id: string; name: string; address?: unknown | null } | null) {
+  return invoice.order?.location ?? first;
+}
+
+/** The sum of the payments on an invoice that were not taken back. */
+export function paidOn(invoice: Invoice): bigint {
+  return invoice.payments
+    .filter((payment) => payment.status === "SUCCEEDED")
+    .flatMap((payment) => payment.allocations.filter((part) => part.invoice.id === invoice.id))
+    .reduce((sum, part) => sum + BigInt(part.amount.amount), BigInt(0));
+}

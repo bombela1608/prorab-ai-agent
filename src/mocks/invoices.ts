@@ -1,0 +1,439 @@
+import type { GraphQLFieldResolver } from "graphql";
+import { calculatePrice } from "@/modules/catalog/pricing";
+import type { GraphQLContext } from "@/platform/graphql/context";
+import { allowed } from "@/platform/graphql/session";
+import { newId } from "@/platform/ids";
+import type { MockRecord, Store } from "./store";
+
+// Invoices and payments of the mock (MVP-F9), with the rules of MVP-B8: numbers on issue, due after 14 days, money
+// taken for an order put on its invoice, payments on invoices or kept for an order, and taking them back. After every
+// change the balances of invoices, orders and customers are calculated again, as the server does.
+
+type Args = Record<string, unknown>;
+type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
+type Money = { amount: string; currency: string };
+
+interface InvoiceDeps {
+  storeOf: (tenantId: string) => Store;
+  connection: (typename: string, records: MockRecord[], args: Args) => unknown;
+  actorName: (context: GraphQLContext) => string;
+}
+
+const DAY_MS = 86_400_000;
+const DUE_DAYS = 14;
+/** The rate of alpha for free text, as its tax rate of now. */
+const COMPANY_RATE = "0.08875";
+const ZERO = BigInt(0);
+const UNPAID = ["OPEN", "PARTIALLY_PAID"];
+const ISSUED = ["OPEN", "PARTIALLY_PAID", "PAID", "UNCOLLECTIBLE"];
+const COUNTING = ["SUCCEEDED", "PARTIALLY_REFUNDED", "DISPUTED"];
+/** A tiny PDF for the download link of an issued invoice: the mock has no worker that makes one. */
+const PDF_URL = "data:application/pdf;base64,JVBERi0xLjcKJSVFT0YK";
+
+const money = (amount: bigint): Money => ({ __typename: "Money", amount: String(amount), currency: "USD" }) as Money;
+const cents = (value: unknown) => BigInt((value as Money | null)?.amount ?? 0);
+const ref = (type: string, id: string) => ({ __ref: type, id });
+const idOf = (value: unknown) => (value as { id?: string } | null)?.id ?? null;
+const nowIso = () => new Date().toISOString();
+const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
+const bump = (record: MockRecord, fields: Record<string, unknown>) => Object.assign(record, fields, { version: Number(record.version) + 1, updatedAt: nowIso() });
+
+/** Active parts of payments on invoices: record of payment, invoice id and amount. */
+function parts(store: Store) {
+  return store
+    .all("Payment")
+    .flatMap((payment) =>
+      COUNTING.includes(String(payment.status))
+        ? ((payment.allocations ?? []) as { invoice: { id: string }; amount: Money }[]).map((part) => ({ payment, invoiceId: part.invoice.id, amount: cents(part.amount) }))
+        : [],
+    );
+}
+
+/** Balance and status of each invoice, then of orders and customers, from the payments. */
+export function settleBalances(store: Store): void {
+  const paidOn = new Map<string, bigint>();
+  for (const part of parts(store)) paidOn.set(part.invoiceId, (paidOn.get(part.invoiceId) ?? ZERO) + part.amount);
+  for (const invoice of store.all("Invoice")) {
+    if (!ISSUED.includes(String(invoice.status)) && invoice.status !== "DRAFT") continue;
+    // Invoices of the fixtures may have money without payment records: their balance stays as it was given.
+    if (!paidOn.has(invoice.id) && !invoice.mockSettled) continue;
+    const balance = cents(invoice.total) - (paidOn.get(invoice.id) ?? ZERO);
+    invoice.balance = money(balance);
+    if (ISSUED.includes(String(invoice.status)) && invoice.status !== "UNCOLLECTIBLE") {
+      invoice.status = balance === ZERO ? "PAID" : balance < cents(invoice.total) ? "PARTIALLY_PAID" : "OPEN";
+    }
+  }
+  const invoices = store.all("Invoice");
+  for (const order of store.all("SalesOrder")) {
+    const own = invoices.filter((invoice) => idOf(invoice.order) === order.id);
+    const issued = own.filter((invoice) => ISSUED.includes(String(invoice.status)));
+    const billed = new Set(
+      own.filter((invoice) => invoice.status !== "VOID").flatMap((invoice) => ((invoice.lines ?? []) as { orderLineId?: string | null }[]).map((line) => line.orderLineId)),
+    );
+    for (const line of (order.lines ?? []) as MockRecord[]) line.isBilled = billed.has(line.id);
+    if (order.status === "CANCELLED") order.balance = money(ZERO);
+    else if (issued.length > 0) order.balance = money(issued.reduce((sum, invoice) => sum + cents(invoice.balance), ZERO));
+    else if (order.mockSettled) {
+      const taken = store
+        .all("Payment")
+        .filter((payment) => idOf(payment.order) === order.id && COUNTING.includes(String(payment.status)))
+        .reduce((sum, payment) => sum + cents(payment.unallocated), ZERO);
+      order.balance = money(cents(order.total) - taken);
+    }
+    // Closing: a paid invoice, none to issue or to pay, and every line billed.
+    const lines = (order.lines ?? []) as MockRecord[];
+    if (
+      order.status === "COMPLETED" &&
+      own.some((invoice) => invoice.status === "PAID") &&
+      !own.some((invoice) => ["DRAFT", ...UNPAID].includes(String(invoice.status))) &&
+      lines.every((line) => line.isBilled)
+    ) {
+      bump(order, { status: "CLOSED" });
+    }
+  }
+  for (const customer of store.all("Customer")) {
+    const owed = invoices
+      .filter((invoice) => idOf(invoice.customer) === customer.id && UNPAID.includes(String(invoice.status)))
+      .reduce((sum, invoice) => sum + cents(invoice.balance), ZERO);
+    customer.balance = money(owed);
+  }
+}
+
+/** The main email of a customer, or null. */
+function mainEmail(customer: MockRecord | null): string | null {
+  const emails = ((customer?.contacts ?? []) as { kind: string; value: string; isPrimary?: boolean }[]).filter((contact) => contact.kind === "EMAIL");
+  return (emails.find((contact) => contact.isPrimary) ?? emails[0])?.value ?? null;
+}
+
+export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Resolver>; Mutation: Record<string, Resolver> } {
+  const can = (context: GraphQLContext, permission: string) => context.session?.can(permission) ?? false;
+
+  /** An invoice as the schema shows it to this person, with the events they may send now. */
+  const invoiceView = (context: GraphQLContext, invoice: MockRecord): MockRecord => {
+    const status = String(invoice.status);
+    const events = [
+      ...(status === "DRAFT" && can(context, "invoice.issue") ? ["issued"] : []),
+      ...(status === "DRAFT" && can(context, "invoice.manage") ? ["discarded"] : []),
+      ...(status === "OPEN" && can(context, "invoice.void") ? ["voided"] : []),
+    ];
+    const isOverdue = UNPAID.includes(status) && typeof invoice.dueAt === "string" && Date.parse(invoice.dueAt) < Date.now();
+    return { ...invoice, allowedEvents: events, isOverdue };
+  };
+  const paymentView = (context: GraphQLContext, payment: MockRecord): MockRecord => ({
+    ...payment,
+    allowedEvents: payment.status === "SUCCEEDED" && payment.method !== "CARD" && can(context, "payment.refund") ? ["payment_returned"] : [],
+  });
+
+  /** The lines of a draft from the input: order lines whole, services at their price, free text with its price. */
+  function linesOf(store: Store, invoice: { id: string | null; orderId: string | null }, input: Args[]) {
+    const order = invoice.orderId ? store.get("SalesOrder", invoice.orderId) : null;
+    const errors: ReturnType<typeof error>[] = [];
+    if (input.length === 0) errors.push(error("VALIDATION", "required", "Add at least one line.", ["input", "lines"]));
+    const taken = new Set(
+      store
+        .all("Invoice")
+        .filter((other) => other.status !== "VOID" && other.id !== invoice.id)
+        .flatMap((other) => ((other.lines ?? []) as { orderLineId?: string | null }[]).map((line) => line.orderLineId)),
+    );
+    const drafts = input.map((line, index) => {
+      const at = (field: string) => ["input", "lines", String(index), field];
+      const orderLine = line.orderLineId ? ((order?.lines ?? []) as MockRecord[]).find((entry) => entry.id === line.orderLineId) : null;
+      if (line.orderLineId && !orderLine) errors.push(error("VALIDATION", "invalid", "The line is not one of the order of this invoice.", at("orderLineId")));
+      if (orderLine && taken.has(orderLine.id)) errors.push(error("VALIDATION", "taken", "The line is already on another invoice.", at("orderLineId")));
+      const item = line.catalogItemId ? store.get("CatalogItem", String(line.catalogItemId)) : null;
+      const unitPrice = line.unitPrice
+        ? BigInt(String((line.unitPrice as { amount: unknown }).amount))
+        : orderLine
+          ? cents(orderLine.unitPrice)
+          : item
+            ? cents(item.basePrice)
+            : null;
+      const description = String(line.description ?? "").trim() || String(orderLine?.description ?? item?.name ?? "");
+      if (unitPrice === null) errors.push(error("VALIDATION", "required", "Enter a price.", at("unitPrice")));
+      if (!description) errors.push(error("VALIDATION", "required", "Enter what the line is for.", at("description")));
+      return {
+        orderLineId: orderLine?.id ?? null,
+        catalogItem: orderLine?.catalogItem ?? (item ? ref("CatalogItem", item.id) : null),
+        description,
+        quantity: String(line.quantity),
+        unitPrice: unitPrice ?? ZERO,
+        discount: line.discount ? BigInt(String((line.discount as { amount: unknown }).amount)) : orderLine ? cents(orderLine.discount) : ZERO,
+        taxRate: String(orderLine?.taxRate ?? COMPANY_RATE),
+      };
+    });
+    if (errors.length > 0) return { errors };
+    const priced = calculatePrice(drafts);
+    return {
+      lines: drafts.map((line, index) => ({
+        __typename: "DocumentLine",
+        id: newId(),
+        ...line,
+        unitPrice: money(line.unitPrice),
+        discount: line.discount > ZERO ? money(line.discount) : null,
+        total: money(priced.lines[index].total),
+      })),
+      total: priced.total,
+    };
+  }
+
+  const load = (context: GraphQLContext, args: Args, permission: string) => {
+    const session = allowed(context, permission);
+    const store = deps.storeOf(session.tenantId);
+    const invoice = store.get("Invoice", String(args.id));
+    if (!invoice) return { refusal: { invoice: null, errors: [error("NOT_FOUND", null, "No invoice has this id.", ["id"])] } };
+    if (typeof args.version === "number" && args.version !== invoice.version) {
+      return { refusal: { invoice: invoiceView(context, invoice), errors: [error("CONFLICT", "version_old", "The invoice was changed in the meantime.")] } };
+    }
+    return { store, invoice };
+  };
+  const answer = (context: GraphQLContext, store: Store, invoice: MockRecord) => {
+    settleBalances(store);
+    return { invoice: invoiceView(context, invoice), errors: [] };
+  };
+
+  const Query: Record<string, Resolver> = {
+    invoices: (_parent, args, context) => {
+      const session = allowed(context, "invoice.read");
+      const store = deps.storeOf(session.tenantId);
+      const statuses = (args.status as string[] | null | undefined) ?? null;
+      const rows = store
+        .all("Invoice")
+        .map((invoice) => invoiceView(context, invoice))
+        .filter(
+          (invoice) =>
+            (!statuses || statuses.includes(String(invoice.status))) &&
+            (args.overdue == null || invoice.isOverdue === args.overdue) &&
+            (!args.customerId || idOf(invoice.customer) === args.customerId),
+        )
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
+      return deps.connection("InvoiceConnection", rows, args);
+    },
+    invoice: (_parent, args, context) => {
+      const session = allowed(context, "invoice.read");
+      const invoice = deps.storeOf(session.tenantId).get("Invoice", String(args.id));
+      return invoice ? invoiceView(context, invoice) : null;
+    },
+    payments: (_parent, args, context) => {
+      const session = allowed(context, "payment.read");
+      const statuses = (args.status as string[] | null | undefined) ?? null;
+      const rows = deps
+        .storeOf(session.tenantId)
+        .all("Payment")
+        .filter((payment) => (!statuses || statuses.includes(String(payment.status))) && (!args.customerId || idOf(payment.customer) === args.customerId))
+        .map((payment) => paymentView(context, payment))
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
+      return deps.connection("PaymentConnection", rows, args);
+    },
+    payment: (_parent, args, context) => {
+      const session = allowed(context, "payment.read");
+      const payment = deps.storeOf(session.tenantId).get("Payment", String(args.id));
+      return payment ? paymentView(context, payment) : null;
+    },
+  };
+
+  const Mutation: Record<string, Resolver> = {
+    invoiceSave: (_parent, args, context) => {
+      const session = allowed(context, "invoice.manage");
+      const store = deps.storeOf(session.tenantId);
+      const input = args.input as { customerId: string; orderId?: string | null; kind: string; lines: Args[]; dueAt?: string | null };
+      const existing = args.id ? store.get("Invoice", String(args.id)) : null;
+      if (args.id && !existing) return { invoice: null, errors: [error("NOT_FOUND", null, "No invoice has this id.", ["id"])] };
+      if (existing && existing.status !== "DRAFT")
+        return { invoice: invoiceView(context, existing), errors: [error("INVALID_TRANSITION", null, "Only a draft invoice can change.")] };
+      const customer = store.get("Customer", input.customerId);
+      if (!customer) return { invoice: null, errors: [error("VALIDATION", "invalid", "The customer does not exist.", ["input", "customerId"])] };
+      const priced = linesOf(store, { id: existing?.id ?? null, orderId: input.orderId ?? null }, input.lines);
+      if (priced.errors) return { invoice: existing ? invoiceView(context, existing) : null, errors: priced.errors };
+      const fields = { lines: priced.lines, total: money(priced.total!), balance: money(priced.total!), dueAt: input.dueAt ?? null, mockSettled: true };
+      if (existing) return answer(context, store, bump(existing, fields));
+      const now = nowIso();
+      const invoice = store.put({
+        __typename: "Invoice",
+        id: newId(),
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+        number: null,
+        kind: input.kind,
+        status: "DRAFT",
+        customer: ref("Customer", customer.id),
+        order: input.orderId ? ref("SalesOrder", input.orderId) : null,
+        payments: [],
+        issuedAt: null,
+        pdf: null,
+        sentTo: null,
+        sentAt: null,
+        sendFailedAt: null,
+        paymentUrl: null,
+        ...fields,
+      });
+      return answer(context, store, invoice);
+    },
+    invoiceIssue: (_parent, args, context) => {
+      const loaded = load(context, args, "invoice.issue");
+      if (loaded.refusal) return loaded.refusal;
+      const { store, invoice } = loaded;
+      if (invoice.status !== "DRAFT") return { invoice: invoiceView(context, invoice), errors: [error("INVALID_TRANSITION", null, "Only a draft invoice can be issued.")] };
+      if (cents(invoice.total) <= ZERO)
+        return { invoice: invoiceView(context, invoice), errors: [error("GUARD_FAILED", "total_not_positive", "The invoice has no lines or its total is zero.")] };
+      const order = store.get("SalesOrder", idOf(invoice.order) ?? "");
+      const location = store.get("Location", idOf(order?.location) ?? "") ?? store.all("Location")[0];
+      if (!location?.address)
+        return { invoice: invoiceView(context, invoice), errors: [error("GUARD_FAILED", "address_missing", "The location has no address, so no invoice can be issued.")] };
+      const numbers = store.all("Invoice").flatMap((other) => (typeof other.number === "string" ? [Number(other.number.replace("INV-", ""))] : []));
+      const issuedAt = nowIso();
+      const number = `INV-${Math.max(0, ...numbers) + 1}`;
+      const to = mainEmail(store.get("Customer", idOf(invoice.customer) ?? ""));
+      bump(invoice, {
+        number,
+        status: "OPEN",
+        issuedAt,
+        dueAt: invoice.dueAt ?? new Date(Date.now() + DUE_DAYS * DAY_MS).toISOString(),
+        mockSettled: true,
+        pdf: {
+          __typename: "File",
+          id: newId(),
+          createdAt: issuedAt,
+          updatedAt: issuedAt,
+          version: 1,
+          name: `${number}.pdf`,
+          mimeType: "application/pdf",
+          size: "1024",
+          scanState: "CLEAN",
+          downloadUrl: PDF_URL,
+        },
+        sentTo: to,
+        sentAt: to ? issuedAt : null,
+      });
+      // Money taken for the order goes on its invoice, the oldest payment first.
+      let left = cents(invoice.total);
+      for (const payment of store
+        .all("Payment")
+        .filter((entry) => order && idOf(entry.order) === order.id && COUNTING.includes(String(entry.status)) && cents(entry.unallocated) > ZERO)
+        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))) {
+        if (left <= ZERO) break;
+        const amount = cents(payment.unallocated) < left ? cents(payment.unallocated) : left;
+        payment.allocations = [...((payment.allocations ?? []) as unknown[]), { __typename: "PaymentAllocation", invoice: ref("Invoice", invoice.id), amount: money(amount) }];
+        payment.unallocated = money(cents(payment.unallocated) - amount);
+        invoice.payments = [...((invoice.payments ?? []) as unknown[]), ref("Payment", payment.id)];
+        left -= amount;
+      }
+      return answer(context, store, invoice);
+    },
+    invoiceSend: (_parent, args, context) => {
+      const loaded = load(context, args, "invoice.issue");
+      if (loaded.refusal) return loaded.refusal;
+      const { store, invoice } = loaded;
+      if (!ISSUED.includes(String(invoice.status)))
+        return { invoice: invoiceView(context, invoice), errors: [error("INVALID_TRANSITION", null, "Only an issued invoice can be sent.")] };
+      const to = (typeof args.email === "string" && args.email.trim()) || mainEmail(store.get("Customer", idOf(invoice.customer) ?? ""));
+      if (!to) return { invoice: invoiceView(context, invoice), errors: [error("GUARD_FAILED", "email_missing", "No address is given and the customer has none.", ["email"])] };
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return { invoice: invoiceView(context, invoice), errors: [error("VALIDATION", "invalid", "The email is not valid.", ["email"])] };
+      return answer(context, store, bump(invoice, { sentTo: to.toLowerCase(), sentAt: nowIso(), sendFailedAt: null }));
+    },
+    invoiceDiscard: (_parent, args, context) => {
+      const loaded = load(context, args, "invoice.manage");
+      if (loaded.refusal) return loaded.refusal;
+      const { store, invoice } = loaded;
+      if (invoice.status !== "DRAFT") return { invoice: invoiceView(context, invoice), errors: [error("INVALID_TRANSITION", null, "Only a draft can be discarded.")] };
+      return answer(context, store, bump(invoice, { status: "VOID" }));
+    },
+    invoiceVoid: (_parent, args, context) => {
+      const loaded = load(context, args, "invoice.void");
+      if (loaded.refusal) return loaded.refusal;
+      const { store, invoice } = loaded;
+      if (invoice.status !== "OPEN") return { invoice: invoiceView(context, invoice), errors: [error("INVALID_TRANSITION", null, "Only an open invoice can be voided.")] };
+      if (!String(args.reason ?? "").trim()) return { invoice: invoiceView(context, invoice), errors: [error("GUARD_FAILED", "reason_missing", "A reason is needed.")] };
+      if (parts(store).some((part) => part.invoiceId === invoice.id))
+        return { invoice: invoiceView(context, invoice), errors: [error("GUARD_FAILED", "has_payments", "The invoice has payments and cannot be voided.")] };
+      return answer(context, store, bump(invoice, { status: "VOID", voidReason: String(args.reason).trim() }));
+    },
+    paymentRecordOffline: (_parent, args, context) => {
+      const session = allowed(context, "payment.collect");
+      const store = deps.storeOf(session.tenantId);
+      const input = args.input as {
+        customerId: string;
+        method: string;
+        amount: { amount: unknown };
+        allocations: { invoiceId: string; amount: { amount: unknown } }[];
+        orderId?: string | null;
+        receivedOn?: string | null;
+        note?: string | null;
+      };
+      const amount = BigInt(String(input.amount.amount));
+      const refuse = (code: string, reason: string | null, message: string, field: string[]) => ({ payment: null, errors: [error(code, reason, message, field)] });
+      if (!["CASH", "CHECK", "BANK"].includes(input.method))
+        return refuse("VALIDATION", "invalid", "Only cash, check and bank transfer are recorded by hand.", ["input", "method"]);
+      if (amount <= ZERO) return refuse("VALIDATION", "invalid", "The amount must be above zero.", ["input", "amount"]);
+      const order = input.orderId ? store.get("SalesOrder", input.orderId) : null;
+      if (input.allocations.length === 0 && !order) return refuse("VALIDATION", "required", "Choose the invoices that get the money.", ["input", "allocations"]);
+      const sum = input.allocations.reduce((all, entry) => all + BigInt(String(entry.amount.amount)), ZERO);
+      if (input.allocations.length > 0 && sum !== amount)
+        return refuse("VALIDATION", "invalid", "The amounts on the invoices must add up to the payment.", ["input", "allocations"]);
+      for (const [index, entry] of input.allocations.entries()) {
+        const invoice = store.get("Invoice", entry.invoiceId);
+        if (!invoice || !UNPAID.includes(String(invoice.status)))
+          return refuse("VALIDATION", "invalid", "The invoice does not wait for money.", ["input", "allocations", String(index), "invoiceId"]);
+        if (BigInt(String(entry.amount.amount)) > cents(invoice.balance))
+          return refuse("GUARD_FAILED", "amount_too_high", "More than the balance of the invoice.", ["input", "allocations", String(index), "invoiceId"]);
+      }
+      if (order && amount > cents(order.balance)) return refuse("GUARD_FAILED", "amount_too_high", "More than the balance of the order.", ["input", "amount"]);
+      const now = nowIso();
+      const payment = store.put({
+        __typename: "Payment",
+        id: newId(),
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+        customer: ref("Customer", input.customerId),
+        method: input.method,
+        status: "SUCCEEDED",
+        amount: money(amount),
+        refunded: money(ZERO),
+        allocations: input.allocations.map((entry) => ({
+          __typename: "PaymentAllocation",
+          invoice: ref("Invoice", entry.invoiceId),
+          amount: money(BigInt(String(entry.amount.amount))),
+        })),
+        order: order ? ref("SalesOrder", order.id) : null,
+        unallocated: money(order ? amount : ZERO),
+        receivedOn: input.receivedOn ?? now.slice(0, 10),
+        collectedBy: { __typename: "Employee", id: newId(), fullName: deps.actorName(context) },
+        receipt: null,
+        failureReason: null,
+        note: input.note ?? null,
+      });
+      for (const entry of input.allocations) {
+        const invoice = store.get("Invoice", entry.invoiceId)!;
+        invoice.payments = [...((invoice.payments ?? []) as unknown[]), ref("Payment", payment.id)];
+        invoice.mockSettled = true;
+      }
+      if (order) {
+        order.mockSettled = true;
+        order.payments = [...((order.payments ?? []) as unknown[]), ref("Payment", payment.id)];
+      }
+      settleBalances(store);
+      return { payment: paymentView(context, payment), errors: [] };
+    },
+    paymentReturned: (_parent, args, context) => {
+      const session = allowed(context, "payment.refund");
+      const store = deps.storeOf(session.tenantId);
+      const payment = store.get("Payment", String(args.id));
+      if (!payment) return { payment: null, errors: [error("NOT_FOUND", null, "No payment has this id.", ["id"])] };
+      if (payment.status !== "SUCCEEDED")
+        return { payment: paymentView(context, payment), errors: [error("INVALID_TRANSITION", null, "Only a received payment can be taken back.")] };
+      if (!String(args.reason ?? "").trim()) return { payment: paymentView(context, payment), errors: [error("GUARD_FAILED", "reason_missing", "A reason is needed.")] };
+      for (const part of (payment.allocations ?? []) as { invoice: { id: string } }[]) {
+        const invoice = store.get("Invoice", part.invoice.id);
+        if (invoice) invoice.mockSettled = true;
+      }
+      const order = store.get("SalesOrder", idOf(payment.order) ?? "");
+      if (order) order.mockSettled = true;
+      bump(payment, { status: "FAILED", failureReason: String(args.reason).trim(), allocations: [] });
+      settleBalances(store);
+      return { payment: paymentView(context, payment), errors: [] };
+    },
+  };
+
+  return { Query, Mutation };
+}

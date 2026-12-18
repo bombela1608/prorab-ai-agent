@@ -268,11 +268,11 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
     version: 1,
     number: "INV-1",
     kind: "FINAL",
-    status: "OPEN",
+    status: "PARTIALLY_PAID",
     isOverdue: false,
     customer: done.customer,
     order: ref("SalesOrder", done.id),
-    lines: [],
+    lines: invoiceLinesOf(done),
     total: done.total,
     balance: money(BigInt((done.total as { amount: string }).amount) - BigInt(5000)),
     payments: [],
@@ -285,6 +285,9 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   invoices.push(invoice);
   (done.invoices as unknown[]).push(ref("Invoice", invoice.id));
   done.balance = invoice.balance;
+  // The deposit went on the invoice when it was issued.
+  Object.assign(deposit, { allocations: [{ __typename: "PaymentAllocation", invoice: ref("Invoice", invoice.id), amount: money(5000) }], unallocated: money(0) });
+  invoice.payments = [ref("Payment", deposit.id)];
   // The mock has no file store: the links carry small files themselves, a picture and some bytes of a HEIC.
   for (const [name, mimeType, url] of [
     ["kitchen-sink.jpg", "image/jpeg", PHOTO_URL],
@@ -304,15 +307,34 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
     } as MockRecord);
   }
   // An invoice and a payment in each of their other states, on the closed and the cancelled order.
-  const extraInvoice = (owner: MockRecord, status: string, numbered: boolean, balance: bigint) => {
-    const record = { ...invoice, id: newId(), number: numbered ? `INV-${invoices.length + 1}` : null, status, order: ref("SalesOrder", owner.id), customer: owner.customer, total: owner.total, balance: money(balance), issuedAt: numbered ? owner.createdAt : null } as MockRecord;
+  const extraInvoice = (owner: MockRecord, status: string, numbered: boolean, balance: bigint, dueInDays = 10) => {
+    const record = {
+      ...invoice,
+      id: newId(),
+      number: numbered ? `INV-${invoices.length + 1}` : null,
+      status,
+      order: ref("SalesOrder", owner.id),
+      customer: owner.customer,
+      lines: invoiceLinesOf(owner),
+      total: owner.total,
+      balance: money(balance),
+      payments: [],
+      issuedAt: numbered ? owner.createdAt : null,
+      dueAt: numbered ? new Date(now + dueInDays * 24 * HOUR_MS).toISOString() : null,
+    } as MockRecord;
     invoices.push(record);
     (owner.invoices as unknown[]).push(ref("Invoice", record.id));
+    return record;
   };
   extraInvoice(closed, "PAID", true, BigInt(0));
   extraInvoice(closed, "VOID", true, BigInt(0));
   extraInvoice(running, "DRAFT", false, BigInt((running.total as { amount: string }).amount));
-  extraInvoice(returning, "PARTIALLY_PAID", true, BigInt((returning.total as { amount: string }).amount) / BigInt(2));
+  const half = BigInt((returning.total as { amount: string }).amount) / BigInt(2);
+  const partly = extraInvoice(returning, "PARTIALLY_PAID", true, BigInt((returning.total as { amount: string }).amount) - half);
+  // Cash on the partly paid invoice, which the office can take back.
+  const cash = { ...deposit, id: newId(), method: "CASH", customer: returning.customer, order: null, amount: money(half), unallocated: money(0), allocations: [{ __typename: "PaymentAllocation", invoice: ref("Invoice", partly.id), amount: money(half) }] } as MockRecord;
+  payments.push(cash);
+  partly.payments = [ref("Payment", cash.id)];
   for (const [owner, status] of [
     [returning, "PENDING"],
     [cancelled, "FAILED"],
@@ -335,7 +357,36 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   ] as const) {
     visit(order({ customer, status: "CONFIRMED", lines: [line], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(day, time), minutes: 60, employee: dina });
   }
+  // For the invoice pages (MVP-F9): an open invoice past its due date, and a finished order with nothing billed yet.
+  const late = order({ customer: kim, status: "COMPLETED", lines: [ac], hoursAgo: 500 });
+  late.balance = late.total;
+  extraInvoice(late, "OPEN", true, BigInt((late.total as { amount: string }).amount), -5);
+  // Another open invoice of Kim Moss, so a payment of hers can be spread over more than one.
+  const second = order({ customer: kim, status: "COMPLETED", lines: [camera], hoursAgo: 300 });
+  second.balance = second.total;
+  extraInvoice(second, "OPEN", true, BigInt((second.total as { amount: string }).amount), 20);
+  const unbilled = order({ customer: rachel, status: "COMPLETED", lines: [camera], hoursAgo: 30 });
+  unbilled.balance = unbilled.total;
+  // Lines on an invoice that is not void are billed.
+  const billed = new Set(invoices.filter((entry) => entry.status !== "VOID").flatMap((entry) => (entry.lines as { orderLineId: string }[]).map((line) => line.orderLineId)));
+  for (const owner of orders) for (const line of owner.lines as MockRecord[]) line.isBilled = billed.has(line.id);
   return { SalesOrder: orders, Appointment: visits, Invoice: invoices, Payment: payments, Attachment: attachments };
+}
+
+/** The lines of an order as the lines of its invoice, each naming its order line. */
+function invoiceLinesOf(owner: MockRecord) {
+  return (owner.lines as MockRecord[]).map((line) => ({
+    __typename: "DocumentLine",
+    id: newId(),
+    orderLineId: line.id,
+    catalogItem: line.catalogItem,
+    description: line.description,
+    quantity: line.quantity,
+    unitPrice: line.unitPrice,
+    discount: line.discount,
+    taxRate: line.taxRate,
+    total: line.total,
+  }));
 }
 
 export function orderResolvers(deps: OrderDeps) {
@@ -409,7 +460,7 @@ export function orderResolvers(deps: OrderDeps) {
       const session = allowed(context, "order.read");
       const store = deps.storeOf(session.tenantId);
       expireHolds(store);
-      const filter = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; needsVisit?: boolean | null; search?: string | null };
+      const filter = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; needsVisit?: boolean | null; unbilled?: boolean | null; search?: string | null };
       const search = (filter.search ?? "").trim().toLowerCase();
       const own = deps.ownOnly(context, "order.read") ? deps.actorOf(context).id : null;
       const rows = store
@@ -418,6 +469,8 @@ export function orderResolvers(deps: OrderDeps) {
         .filter((order) => !filter.status?.length || filter.status.includes(String(order.status)))
         .filter((order) => !filter.customerId || idOf(order.customer) === filter.customerId)
         .filter((order) => !filter.locationId || idOf(order.location) === filter.locationId)
+        // Completed orders with a line on no invoice (MVP-B8).
+        .filter((order) => !filter.unbilled || (order.status === "COMPLETED" && ((order.lines ?? []) as { isBilled?: boolean }[]).some((line) => !line.isBilled)))
         .filter((order) => !filter.needsVisit || (["CONFIRMED", "IN_PROGRESS"].includes(String(order.status)) && !visitsOf(store, order).some((visit) => OPEN_VISITS.includes(String(visit.status)))))
         .filter((order) => {
           if (!search) return true;
@@ -510,43 +563,6 @@ export function orderResolvers(deps: OrderDeps) {
   }
 
   const Mutation: Record<string, Resolver> = {
-    // Cash or a check taken at a visit, kept for its order until the invoice exists (MVP-B8, F8). Money on invoices
-    // comes with the invoice pages of MVP-F9.
-    paymentRecordOffline: (_parent, args, context) => {
-      const session = allowed(context, "payment.collect");
-      const store = deps.storeOf(session.tenantId);
-      const input = args.input as { customerId: string; method: string; amount: { amount: bigint | string; currency: string }; orderId?: string | null; receivedOn?: string | null };
-      const order = input.orderId ? store.get("SalesOrder", input.orderId) : null;
-      if (!order) return { payment: null, errors: [error("VALIDATION", "invalid", "The order is not open for this customer.", ["input", "orderId"])] };
-      const amount = BigInt(input.amount.amount);
-      const balance = BigInt((order.balance as { amount: string }).amount);
-      if (amount <= BigInt(0)) return { payment: null, errors: [error("VALIDATION", "invalid", "The amount must be above zero.", ["input", "amount"])] };
-      if (amount > balance) return { payment: null, errors: [error("GUARD_FAILED", "amount_too_high", "More than the balance of the order.", ["input", "amount"])] };
-      const now = nowIso();
-      const payment = store.put({
-        __typename: "Payment",
-        id: newId(),
-        createdAt: now,
-        updatedAt: now,
-        version: 1,
-        customer: order.customer,
-        method: input.method,
-        status: "SUCCEEDED",
-        allowedEvents: ["payment_returned"],
-        amount: money(amount),
-        refunded: money(0),
-        allocations: [],
-        order: ref("SalesOrder", order.id),
-        unallocated: money(amount),
-        receivedOn: input.receivedOn ?? now.slice(0, 10),
-        collectedBy: null,
-        receipt: null,
-        failureReason: null,
-      });
-      (order.payments as unknown[]).push(ref("Payment", payment.id));
-      order.balance = money(balance - amount);
-      return { payment, errors: [] };
-    },
     orderCreate: (_parent, args, context) => {
       const session = allowed(context, "order.manage");
       const store = deps.storeOf(session.tenantId);

@@ -1,0 +1,104 @@
+# Payments: the list, the shared dialog that records one, and taking one back (MVP-F9).
+
+fragment PaymentRow on Payment {
+  id
+  status
+  allowedEvents
+  method
+  receivedOn
+  createdAt
+  customer {
+    id
+    displayName
+  }
+  amount {
+    amount
+    currency
+  }
+  unallocated {
+    amount
+    currency
+  }
+  order {
+    id
+    number
+  }
+  collectedBy {
+    id
+    fullName
+  }
+  allocations {
+    invoice {
+      id
+      number
+    }
+    amount {
+      amount
+      currency
+    }
+  }
+}
+
+query Payments($after: String) {
+  tenant {
+    timeZone
+  }
+  payments(first: 50, after: $after) {
+    nodes {
+      ...PaymentRow
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    totalCount
+  }
+}
+
+# The open invoices of a customer, which a payment can go on.
+query PaymentInvoices($customerId: ID!) {
+  invoices(customerId: $customerId, status: [OPEN, PARTIALLY_PAID], first: 50) {
+    nodes {
+      id
+      number
+      dueAt
+      order {
+        id
+      }
+      balance {
+        amount
+        currency
+      }
+    }
+  }
+}
+
+mutation PaymentRecord($input: OfflinePaymentInput!) {
+  paymentRecordOffline(input: $input) {
+    payment {
+      ...PaymentRow
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation PaymentTakeBack($id: ID!, $reason: String!) {
+  paymentReturned(id: $id, reason: $reason) {
+    payment {
+      ...PaymentRow
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
