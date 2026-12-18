@@ -1,4 +1,5 @@
-import type { DomainEvent, EventBus, EventHandler } from "./index";
+import { createJobGroups } from "./groups";
+import type { DomainEvent, EventBus } from "./index";
 
 // Time before a failed event is given again. Short, because the fake serves tests.
 const FAKE_RETRY_MS = 1;
@@ -11,31 +12,45 @@ export interface FakeEventBus extends EventBus {
 /** Event bus in memory, for tests. It ignores the transaction. */
 export function createFakeEventBus(): FakeEventBus {
   const published: DomainEvent[] = [];
-  const waiting: { event: DomainEvent; handler: EventHandler; notBefore: number }[] = [];
-  const handlers = new Map<string, EventHandler[]>();
+  const waiting: { event: DomainEvent; notBefore: number }[] = [];
+  const groups = createJobGroups();
+
+  async function handle(item: { event: DomainEvent }, now: Date): Promise<boolean> {
+    try {
+      for (const handler of groups.handlersOf(item.event.type)) await handler(item.event);
+      return true;
+    } catch {
+      waiting.push({ event: item.event, notBefore: now.getTime() + FAKE_RETRY_MS });
+      return false;
+    }
+  }
+
+  function start(now: Date, onFinished?: () => void): Promise<boolean>[] {
+    const started: Promise<boolean>[] = [];
+    for (const group of groups.groups) {
+      const due = waiting.filter((item) => item.notBefore <= now.getTime() && groups.groupOf(item.event.type) === group).slice(0, groups.free(group));
+      for (const item of due) {
+        waiting.splice(waiting.indexOf(item), 1);
+        started.push(groups.run(group, () => handle(item, now), onFinished));
+      }
+    }
+    return started;
+  }
 
   return {
     published,
     async publish(_tx, event) {
       published.push(event);
-      for (const handler of handlers.get(event.type) ?? []) waiting.push({ event, handler, notBefore: 0 });
+      waiting.push({ event, notBefore: 0 });
     },
-    on(type, handler) {
-      handlers.set(type, [...(handlers.get(type) ?? []), handler]);
+    on: groups.on,
+    async start(now, options = {}) {
+      return start(now, options.onFinished).length;
     },
+    idle: groups.idle,
     async deliver(now) {
-      let delivered = 0;
-      const due = waiting.filter((item) => item.notBefore <= now.getTime());
-      for (const item of due) {
-        waiting.splice(waiting.indexOf(item), 1);
-        try {
-          await item.handler(item.event);
-          delivered += 1;
-        } catch {
-          waiting.push({ ...item, notBefore: now.getTime() + FAKE_RETRY_MS });
-        }
-      }
-      return delivered;
+      const results = await Promise.all(start(now));
+      return results.filter(Boolean).length;
     },
   };
 }
