@@ -5,6 +5,7 @@ import { newId } from "@/platform/ids";
 import { withTenant } from "@/platform/tenancy";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { deleteOldConversations } from "./retention";
 import { REOPEN_WINDOW_HOURS } from "./rules";
 import { receiveVisitorMessage, requestPerson, saveVisitorContact, visitorContext } from "./visitor";
 
@@ -257,5 +258,35 @@ describe("another company", () => {
     expect((await staff(other.slug, stranger.cookie, ACCEPT, { id: conversationId })).data!.conversationAccept.errors).toEqual([{ code: "NOT_FOUND", reason: null }]);
     const foreign = await visitorDoes(receiveVisitorMessage, { channelId: widgetId, visitorHash: newVisitor(), clientId: newId(), body: "Hi" }, new Date(), other.id);
     expect(foreign.ok).toBe(false);
+  });
+});
+
+describe("retention", () => {
+  it("deletes a conversation 3 years after its last message, and a closed one of a visitor without a customer after 1 year", async () => {
+    const day = 24 * 3_600_000;
+    const kept = await write(newVisitor(), "Keep me");
+    const customerId = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Kept Customer" } })).data!.customerSave.customer.id;
+    await run(LINK, { id: kept.conversationId, customerId });
+    await run(SPAM, { id: kept.conversationId });
+
+    const visitor = newVisitor();
+    const closed = await write(visitor, "Spam of a visitor");
+    await visitorDoes(saveVisitorContact, { channelId: widgetId, visitorHash: visitor, phone: "(415) 555-0177" });
+    await run(RESOLVE, { id: closed.conversationId });
+    const closedAt = Date.now() + (REOPEN_WINDOW_HOURS + 1) * 3_600_000;
+    await fireDueTimers(new Date(closedAt), { tenantId: company.id });
+    expect((await run(ONE, { id: closed.conversationId })).data!.conversation.status).toBe("CLOSED");
+    const leadId = (await owner.lead.findFirstOrThrow({ where: { conversationId: closed.conversationId } })).id;
+
+    await deleteOldConversations(new Date(closedAt + 364 * day), { tenantId: company.id });
+    expect(await owner.conversation.count({ where: { id: closed.conversationId } })).toBe(1);
+    await deleteOldConversations(new Date(closedAt + 366 * day), { tenantId: company.id });
+    expect(await owner.conversation.count({ where: { id: closed.conversationId } })).toBe(0);
+    expect(await owner.message.count({ where: { conversationId: closed.conversationId } })).toBe(0);
+    expect(await owner.lead.findUniqueOrThrow({ where: { id: leadId } })).toMatchObject({ conversationId: null, contactPhone: "+14155550177" });
+    expect(await owner.conversation.count({ where: { id: kept.conversationId } })).toBe(1);
+
+    await deleteOldConversations(new Date(Date.now() + (3 * 365 + 1) * day), { tenantId: company.id });
+    expect(await owner.conversation.count({ where: { id: kept.conversationId } })).toBe(0);
   });
 });

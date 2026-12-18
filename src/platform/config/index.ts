@@ -52,6 +52,14 @@ const schema = z
      * Entries before theirs come from the browser and are not trusted.
      */
     TRUSTED_PROXIES: z.coerce.number().int().min(0).default(1),
+    /**
+     * Keys that sign the tokens of chat visitors (PILOT-B1), as `id:secret` separated by commas. The first one signs;
+     * each one checks, so a key change ends no session (PILOT-I4). Without it the widget endpoints answer 404.
+     */
+    WIDGET_TOKEN_KEYS: z
+      .string()
+      .regex(/^[a-z0-9-]+:[A-Za-z0-9_-]{43,}(,[a-z0-9-]+:[A-Za-z0-9_-]{43,})*$/, "must be id:secret pairs, each secret 32 bytes or more in base64url")
+      .optional(),
   })
   .superRefine((config, issues) => {
     const require = (name: keyof typeof config, when: string) => {

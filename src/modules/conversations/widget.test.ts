@@ -1,0 +1,306 @@
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "@/platform/db";
+import { eventBus } from "@/platform/events";
+import { newId } from "@/platform/ids";
+import { windowStart } from "@/platform/rate-limit";
+import { createLogin, createStaffCompany, staff, type Answer, type TestLogin } from "../../../test/staff";
+import { registerConversationHandlers } from "./live";
+import { proofSolved, solveProof, VISITOR_SESSION_DAYS } from "./tokens";
+import {
+  askForPerson,
+  chatFrameHeader,
+  CHAT_SPIKE_EVENT,
+  listWidgetMessages,
+  MESSAGES_PER_VISITOR_MINUTE,
+  PROOF_ABOVE_COMPANY_HOUR,
+  PROOF_ABOVE_IP_HOUR,
+  saveWidgetContact,
+  sendWidgetMessage,
+  SESSIONS_PER_COMPANY_HOUR,
+  SESSIONS_PER_IP_HOUR,
+  startWidgetSession,
+  streamWidget,
+  VISITOR_MESSAGES_PER_COMPANY_HOUR,
+} from "./widget";
+
+// PILOT-B1, part widget: the REST paths of the chat on widget.<platform>, their tokens and limits, and the stream.
+
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+const HOUR_MS = 3_600_000;
+const WIDGET = "http://widget.localhost:3000";
+
+afterAll(async () => {
+  await owner.$disconnect();
+});
+
+const WIDGET_SAVE = "mutation($input: WidgetInput!) { widgetSave(input: $input) { channelAccount { id publicKey } errors { code } } }";
+const ACCEPT = "mutation($id: ID!) { conversationAccept(id: $id) { errors { code } } }";
+const SEND = "mutation($id: ID!, $body: String!) { messageSend(conversationId: $id, body: $body) { message { body } errors { code } } }";
+const NOTE = "mutation($id: ID!, $body: String!) { messageAddInternal(conversationId: $id, body: $body) { errors { code } } }";
+
+interface Company {
+  slug: string;
+  id: string;
+  login: TestLogin;
+  key: string;
+  widgetId: string;
+}
+
+let alpha: Company;
+let beta: Company;
+
+async function companyWithWidget(name: string): Promise<Company> {
+  const login = await createLogin(owner, name);
+  const company = await createStaffCompany(owner, login);
+  const saved = (await staff(company.slug, login.cookie, WIDGET_SAVE, { input: { name: "Website", allowedOrigins: ["https://www.example.com"] } })).data!.widgetSave.channelAccount;
+  return { ...company, login, key: saved.publicKey, widgetId: saved.id };
+}
+
+/** The JSON body of an answer, as tests read it. */
+type Body = NonNullable<Answer["data"]>;
+
+/** A different documentation address for each test, so limits per IP never meet. */
+let nextIp = 1;
+const anIp = () => `198.51.${Math.floor(nextIp / 250)}.${(nextIp++ % 250) + 1}`;
+
+function request(path: string, init: { method?: string; token?: string; body?: unknown; ip?: string; host?: string; origin?: string } = {}) {
+  const headers: Record<string, string> = { "content-type": "application/json", "x-forwarded-for": init.ip ?? anIp() };
+  if (init.token) headers.authorization = `Bearer ${init.token}`;
+  if (init.origin) headers.origin = init.origin;
+  return new Request(`${init.host ?? WIDGET}${path}`, { method: init.method ?? (init.body === undefined ? "GET" : "POST"), headers, body: init.body === undefined ? undefined : JSON.stringify(init.body) });
+}
+
+async function session(company: Company, extra: Record<string, unknown> = {}, ip = anIp(), now = new Date()) {
+  const answer = await startWidgetSession(request("/widget/sessions", { body: { public_key: company.key, ...extra }, ip }), now);
+  return { status: answer.status, body: (await answer.json()) as Body, retryAfter: answer.headers.get("retry-after") };
+}
+
+async function tokenOf(company: Company) {
+  const started = await session(company);
+  expect(started.status).toBe(201);
+  return started.body.session_token as string;
+}
+
+async function say(token: string, body: string, clientId = newId(), now = new Date()) {
+  const answer = await sendWidgetMessage(request("/widget/messages", { token, body: { client_id: clientId, body } }), now);
+  return { status: answer.status, body: (await answer.json()) as Body };
+}
+
+async function messagesOf(token: string, cursor?: string) {
+  const answer = await listWidgetMessages(request(`/widget/messages${cursor ? `?cursor=${cursor}` : ""}`, { token }));
+  return { status: answer.status, body: (await answer.json()) as { data: { id: string; body: string; author: string; author_name?: string }[]; has_more: boolean } };
+}
+
+/** Sets the attempts of a limit in the current window, as many requests before this one would. */
+async function alreadyCounted(key: string, attempts: number, now = new Date()) {
+  const start = windowStart(now, HOUR_MS);
+  await owner.rateLimit.upsert({ where: { key_windowStart: { key, windowStart: start } }, create: { id: newId(), key, windowStart: start, attempts }, update: { attempts } });
+}
+
+beforeAll(async () => {
+  alpha = await companyWithWidget("Wanda Widget");
+  beta = await companyWithWidget("Bert Beta");
+});
+
+describe("a widget session", () => {
+  it("is answered only on widget.<platform>, and only for a known key of a switched-on widget", async () => {
+    expect((await startWidgetSession(request("/widget/sessions", { body: { public_key: alpha.key }, host: "http://localhost:3000" }))).status).toBe(404);
+    expect((await session(alpha, { public_key: "wk_unknown" })).status).toBe(404);
+    const off = await companyWithWidget("Otto Off");
+    await owner.channelAccount.update({ where: { id: off.widgetId }, data: { active: false } });
+    expect((await session(off)).status).toBe(404);
+  });
+
+  it("gives a token with the name, greeting and color of the company, and stores nothing yet", async () => {
+    const before = await owner.conversation.count({ where: { tenantId: alpha.id } });
+    const started = await session(alpha, {}, anIp());
+    expect(started.status).toBe(201);
+    expect(started.body).toMatchObject({ company_name: expect.stringContaining("Company"), ai_answers: false, only_person: false });
+    expect(started.body.conversation_id).toBeUndefined();
+    expect(await owner.conversation.count({ where: { tenantId: alpha.id } })).toBe(before);
+  });
+
+  it("marks the widget as seen when its chat opens on an allowed website", async () => {
+    await startWidgetSession(request("/widget/sessions", { body: { public_key: alpha.key }, origin: "https://evil.example" }));
+    expect((await owner.channelAccount.findUniqueOrThrow({ where: { id: alpha.widgetId } })).lastSeenAt).toBeNull();
+    await startWidgetSession(request("/widget/sessions", { body: { public_key: alpha.key }, origin: "https://www.example.com" }));
+    expect((await owner.channelAccount.findUniqueOrThrow({ where: { id: alpha.widgetId } })).lastSeenAt).not.toBeNull();
+  });
+
+  it("resumes with an earlier token: the same visitor and conversation", async () => {
+    const token = await tokenOf(alpha);
+    const { body } = await say(token, "Hello again");
+    const resumed = await session(alpha, { resume_token: token });
+    expect(resumed.body.conversation_id).toBe(body.id && (await owner.message.findUniqueOrThrow({ where: { id: body.id } })).conversationId);
+    expect((await messagesOf(resumed.body.session_token)).body.data.map((message) => message.body)).toEqual(["Hello again"]);
+  });
+
+  it("ends after 30 days", async () => {
+    const token = await tokenOf(alpha);
+    const later = new Date(Date.now() + (VISITOR_SESSION_DAYS + 1) * 24 * HOUR_MS);
+    expect((await listWidgetMessages(request("/widget/messages", { token }), later)).status).toBe(401);
+  });
+});
+
+describe("messages", () => {
+  it("creates the conversation with the first message, and the same client_id again is stored once", async () => {
+    const token = await tokenOf(alpha);
+    const clientId = newId();
+    const first = await say(token, "Do you work on Sundays?", clientId);
+    expect(first).toMatchObject({ status: 201, body: { client_id: clientId, author: "visitor", body: "Do you work on Sundays?", state: "done" } });
+    const again = await say(token, "Do you work on Sundays?", clientId);
+    expect(again.body.id).toBe(first.body.id);
+    expect((await messagesOf(token)).body.data).toHaveLength(1);
+  });
+
+  it("refuses an empty or too long message", async () => {
+    const token = await tokenOf(alpha);
+    expect((await say(token, "   ")).status).toBe(400);
+    expect((await say(token, "x".repeat(2001))).body).toMatchObject({ status: 400, code: "VALIDATION", reason: "too_long" });
+  });
+
+  it("shows the answer of a person with their first name, never an internal note, and loads what came after a message", async () => {
+    const token = await tokenOf(alpha);
+    const first = await say(token, "Can someone help?");
+    const conversationId = (await owner.message.findUniqueOrThrow({ where: { id: first.body.id } })).conversationId;
+    await staff(alpha.slug, alpha.login.cookie, ACCEPT, { id: conversationId });
+    await staff(alpha.slug, alpha.login.cookie, NOTE, { id: conversationId, body: "Internal: call the plumber" });
+    await staff(alpha.slug, alpha.login.cookie, SEND, { id: conversationId, body: "Yes, I can." });
+    const all = (await messagesOf(token)).body.data;
+    expect(all.map((message) => [message.author, message.author_name ?? null, message.body])).toEqual([
+      ["visitor", null, "Can someone help?"],
+      ["person", "Wanda", "Yes, I can."],
+    ]);
+    expect((await messagesOf(token, first.body.id)).body.data.map((message) => message.body)).toEqual(["Yes, I can."]);
+  });
+
+  it("allows 10 messages a minute per visitor, then answers 429 with Retry-After", async () => {
+    const token = await tokenOf(alpha);
+    for (let index = 0; index < MESSAGES_PER_VISITOR_MINUTE; index++) expect((await say(token, `Message ${index}`)).status).toBe(201);
+    const answer = await sendWidgetMessage(request("/widget/messages", { token, body: { client_id: newId(), body: "One more" } }));
+    expect(answer.status).toBe(429);
+    expect(Number(answer.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+});
+
+describe("another company and another visitor", () => {
+  it("never reach a conversation of this one through any widget path", async () => {
+    const mine = await tokenOf(alpha);
+    const sent = await say(mine, "Only for Alpha");
+    const theirs = await tokenOf(beta);
+    const other = await tokenOf(alpha);
+
+    for (const token of [theirs, other]) {
+      expect((await messagesOf(token)).body.data).toEqual([]);
+      expect((await messagesOf(token, sent.body.id)).body.data).toEqual([]);
+      await say(token, "Hello");
+      const person = await askForPerson(request("/widget/person", { token, method: "POST" }));
+      expect(person.status).toBe(200);
+      expect((await saveWidgetContact(request("/widget/contact", { token, body: { name: "Mallory" } }))).status).toBe(200);
+    }
+    const alphaConversation = (await owner.message.findUniqueOrThrow({ where: { id: sent.body.id } })).conversationId;
+    expect(await owner.message.count({ where: { conversationId: alphaConversation } })).toBe(1);
+    expect((await owner.conversation.findUniqueOrThrow({ where: { id: alphaConversation } })).visitorName).toBeNull();
+    expect(await owner.message.count({ where: { tenantId: beta.id, body: "Only for Alpha" } })).toBe(0);
+  });
+
+  it("cannot use a token whose content was changed", async () => {
+    const token = await tokenOf(alpha);
+    const [payload, signature] = token.split(".");
+    const changed = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(payload, "base64url").toString()), ch: beta.widgetId })).toString("base64url");
+    expect((await listWidgetMessages(request("/widget/messages", { token: `${changed}.${signature}` }))).status).toBe(401);
+    expect((await listWidgetMessages(request("/widget/messages"))).status).toBe(401);
+  });
+});
+
+describe("limits of sessions", () => {
+  it("needs a proof of work above 10 sessions of one IP, and refuses above 30", async () => {
+    const ip = anIp();
+    for (let index = 0; index < PROOF_ABOVE_IP_HOUR; index++) expect((await session(alpha, {}, ip)).status).toBe(201);
+    const asked = await session(alpha, {}, ip);
+    expect(asked.body).toMatchObject({ status: 429, reason: "proof_needed", challenge: { bits: expect.any(Number) } });
+    const { challenge, bits } = asked.body.challenge as { challenge: string; bits: number };
+    const nonce = solveProof(challenge, bits);
+    // A nonce that does not solve it: nearly every one, so the first such of a few tries.
+    const wrong = ["a", "b", "c", "d"].find((candidate) => !proofSolved(challenge, candidate, new Date()))!;
+    expect((await session(alpha, { proof: { challenge, nonce: wrong } }, ip)).body.reason).toBe("proof_needed");
+    expect((await session(alpha, { proof: { challenge, nonce } }, ip)).status).toBe(201);
+    expect((await session(alpha, { proof: { challenge, nonce } }, ip)).body.reason).toBe("proof_needed");
+
+    await alreadyCounted(`widget-session:ip:${ip}`, SESSIONS_PER_IP_HOUR);
+    const refused = await session(alpha, {}, ip);
+    expect(refused.status).toBe(429);
+    expect(refused.body.reason).toBeUndefined();
+    expect(Number(refused.retryAfter)).toBeGreaterThan(0);
+  });
+
+  it("asks every address for a proof above half the hourly sessions of the company", async () => {
+    const company = await companyWithWidget("Petra Proof");
+    await alreadyCounted(`widget-session:company:${company.id}`, PROOF_ABOVE_COMPANY_HOUR);
+    expect((await session(company, {}, anIp())).body.reason).toBe("proof_needed");
+  });
+
+  it("offers only the person button above the hourly sessions of a company, from many addresses, and tells the owner once", async () => {
+    const company = await companyWithWidget("Sam Spike");
+    await alreadyCounted(`widget-session:company:${company.id}`, SESSIONS_PER_COMPANY_HOUR);
+    for (let index = 0; index < 2; index++) {
+      const asked = await session(company, {}, anIp());
+      const { challenge, bits } = asked.body.challenge as { challenge: string; bits: number };
+      const started = await session(company, { proof: { challenge, nonce: solveProof(challenge, bits) } }, anIp());
+      expect(started.body.only_person).toBe(true);
+    }
+    expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
+  });
+
+  it("refuses visitor messages above the hourly limit of the company with person_only", async () => {
+    const company = await companyWithWidget("Mia Many");
+    const token = await tokenOf(company);
+    await alreadyCounted(`widget-message:company:${company.id}`, VISITOR_MESSAGES_PER_COMPANY_HOUR);
+    expect((await say(token, "Hello")).body).toMatchObject({ status: 429, reason: "person_only" });
+    expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
+  });
+});
+
+describe("the stream", () => {
+  it("names each new message of the visitor's conversation, and no internal note", async () => {
+    registerConversationHandlers(eventBus());
+    const token = await tokenOf(alpha);
+    const first = await say(token, "Is the stream on?");
+    const conversationId = (await owner.message.findUniqueOrThrow({ where: { id: first.body.id } })).conversationId;
+    // Events from before the stream opens are delivered first, so the stream shows only what comes after.
+    while ((await eventBus().deliver(new Date())) > 0);
+    const controller = new AbortController();
+    const answer = await streamWidget(new Request(`${WIDGET}/widget/stream`, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal }));
+    expect(answer.headers.get("content-type")).toBe("text/event-stream");
+    const reader = answer.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = decoder.decode((await reader.read()).value);
+
+    const otherToken = await tokenOf(alpha);
+    await say(otherToken, "Another visitor");
+    await staff(alpha.slug, alpha.login.cookie, ACCEPT, { id: conversationId });
+    await staff(alpha.slug, alpha.login.cookie, NOTE, { id: conversationId, body: "Not for the visitor" });
+    const reply = (await staff(alpha.slug, alpha.login.cookie, SEND, { id: conversationId, body: "It is." })).data!.messageSend;
+    expect(reply.errors).toEqual([]);
+    while ((await eventBus().deliver(new Date())) > 0);
+
+    const replyId = (await owner.message.findFirstOrThrow({ where: { conversationId, body: "It is." } })).id;
+    const noteId = (await owner.message.findFirstOrThrow({ where: { conversationId, body: "Not for the visitor" } })).id;
+    const deadline = Date.now() + 5_000;
+    while (!text.includes(replyId) && Date.now() < deadline) {
+      const part = await Promise.race([reader.read(), new Promise<null>((resolve) => setTimeout(() => resolve(null), 500))]);
+      if (part && part.value) text += decoder.decode(part.value);
+    }
+    controller.abort();
+    expect(text).toContain(`event: message\ndata: {"id":"${replyId}"}`);
+    expect(text).not.toContain(noteId);
+    expect(text.match(/event: message/g)).toHaveLength(1);
+  });
+});
+
+describe("the chat page", () => {
+  it("may be shown in a frame only by the allowed websites of its widget", async () => {
+    expect(await chatFrameHeader(alpha.key)).toBe("frame-ancestors https://www.example.com");
+    expect(await chatFrameHeader("wk_unknown")).toBeNull();
+  });
+});

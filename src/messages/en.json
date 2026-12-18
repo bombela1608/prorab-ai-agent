@@ -141,6 +141,8 @@
     "ai_off": "AI does not answer for this company now, so the conversation stays with a person.",
     "window_open": "This can happen only when the waiting time is over.",
     "spam": "This chat does not accept messages from this visitor.",
+    "proof_needed": "One moment, the chat is getting ready.",
+    "person_only": "Many people are writing right now. Ask for a person, and we will answer as soon as we can.",
     "subscription_running": "This cannot start while the company pays for a plan.",
     "confirm_identity": "Confirm it is you, then try again.",
     "support_view": "Support can look, but not change anything.",
