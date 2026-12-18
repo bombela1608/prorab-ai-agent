@@ -6,13 +6,18 @@
 // The first release creates the services without tasks, prepares the database, then starts them.
 // `npm run release -- --back <commit>` starts an older image again, without migrations. docs/operations.md has the rest.
 import { execFileSync, spawnSync } from "node:child_process";
-import { resolveNs } from "node:dns/promises";
+import { Resolver } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
 const DOMAIN = (JSON.parse(readFileSync("infra/cdk.json", "utf8")) as { context: { domain: string } }).context.domain;
 
+/**
+ * Public resolvers that ask the name servers of the domain. The computer's own resolver can keep the old name servers
+ * for up to 2 days after they moved, which would stop a release that could run.
+ */
+const PUBLIC_RESOLVERS = ["8.8.8.8", "1.1.1.1"];
 /** The release task's container and its command (infra/stack.ts, scripts/release-database.ts). */
 const RELEASE_CONTAINER = "release";
 const DATABASE_COMMAND = ["npm", "run", "release:database"];
@@ -104,7 +109,9 @@ function prepareDatabase(main: Outputs, taskDefinition: string) {
  */
 async function nameServersMoved(base: Outputs): Promise<boolean> {
   const wanted = base.NameServers.split(" ").map((server) => server.replace(/\.$/, "").toLowerCase()).sort();
-  const actual = (await resolveNs(DOMAIN).catch(() => [] as string[])).map((server) => server.replace(/\.$/, "").toLowerCase()).sort();
+  const resolver = new Resolver();
+  resolver.setServers(PUBLIC_RESOLVERS);
+  const actual = (await resolver.resolveNs(DOMAIN).catch(() => [] as string[])).map((server) => server.replace(/\.$/, "").toLowerCase()).sort();
   return wanted.length > 0 && wanted.join() === actual.join();
 }
 
