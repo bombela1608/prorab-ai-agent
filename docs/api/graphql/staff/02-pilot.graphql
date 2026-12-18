@@ -93,6 +93,8 @@ type Conversation implements Node {
   visitorPhone: String
   "Left by the visitor, or sender of an email."
   visitorEmail: String
+  "Started by an email whose sender could not be proven. Answers go only to that sender."
+  senderUnverified: Boolean!
   "Since when it waits for a person. Null in every other status."
   waitingSince: DateTime
   assignee: Membership
@@ -801,6 +803,7 @@ extend type Appointment {
 }
 
 extend type Query {
+  "At most 62 days in period, else VALIDATION, because the list has no pages."
   shifts(period: DateTimeRange!, employeeIds: [ID!]): [Shift!]! @auth(permission: "schedule.read")
 }
 

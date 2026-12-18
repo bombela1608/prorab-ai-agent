@@ -1834,6 +1834,7 @@ create table consent (
 create index on consent (tenant_id, customer_id, purpose, channel);
 select apply_tenant_policy('consent');
 alter table customer add link_version integer not null default 1;
+alter table conversation add sender_unverified boolean not null default false;
 
 create table notification_preference (
   id uuid primary key,

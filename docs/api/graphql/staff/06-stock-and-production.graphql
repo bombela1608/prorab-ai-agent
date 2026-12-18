@@ -494,7 +494,9 @@ input ReservationInput {
 }
 
 extend type Query {
+  "At most 62 days in period, else VALIDATION, because the list has no pages."
   occupancy(locationId: ID!, period: DateTimeRange!): [ResourceOccupancy!]! @auth(permission: "schedule.read")
+  "At most 62 days in period, else VALIDATION, because the list has no pages."
   resourceSlots(locationId: ID!, kind: String!, partySize: Int!, period: DateTimeRange!): [ResourceSlot!]! @auth(permission: "schedule.read")
 }
 

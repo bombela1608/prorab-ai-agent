@@ -552,7 +552,7 @@ As a developer, I reach customers where they allowed it.
 - `src/app/portal`: the page and the `POST` of `/unsubscribe/{token}` on the hostname of the company.
 - `docs/operations.md`: registering a company with the carriers, step by step.
 
-Tables: [`consent`](../../data-model/04-crm.md#consent); column `link_version` in [`customer`](../../data-model/04-crm.md#customer); columns of the pilot in [`notification`](../../data-model/12-automation-and-integrations.md#notification), [`message`](../../data-model/11-conversations-and-ai.md#message) and [`channel_account`](../../data-model/11-conversations-and-ai.md#channel_account)
+Tables: [`consent`](../../data-model/04-crm.md#consent); column `link_version` in [`customer`](../../data-model/04-crm.md#customer), `sender_unverified` in [`conversation`](../../data-model/11-conversations-and-ai.md#conversation); columns of the pilot in [`notification`](../../data-model/12-automation-and-integrations.md#notification), [`message`](../../data-model/11-conversations-and-ai.md#message) and [`channel_account`](../../data-model/11-conversations-and-ai.md#channel_account)
 Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `customerMessages`, `invoiceRemind`; REST `/unsubscribe/{token}`, `/widget/verification`, `/widget/verification/confirm`; settings `reminders.visits`, `reminders.invoices`
 
 | Message | Sent when | Purpose |
@@ -595,7 +595,10 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 
 *Answers*
 - Answers by SMS or email arrive in the same inbox and continue the same conversation.
-- An email answer finds its conversation through the signed address in `Reply-To`, then through the headers of the email. An SMS goes to the newest open conversation of this phone number. If there is none, a new one starts.
+- An email answer finds its conversation through the signed address in `Reply-To`. The headers `In-Reply-To` and `References` count only if SES reports DMARC `pass` and the sender is a contact of the customer of that conversation. Otherwise the email starts a new conversation, marked `senderUnverified`, and the inbox shows this.
+- The provider signature of a hook proves only that SES or Twilio delivered the message, not who sent it.
+- The `Message-ID` of our emails has at least 128 random bits, so nobody can guess the thread of another customer.
+- An SMS goes to the newest open conversation of this phone number. If there is none, a new one starts.
 - An answer of the office goes the way on which the customer wrote last.
 - Quoted text of older emails is cut off. Attachments are not taken over, and the message says so.
 - Messages by SMS and email go to people. If AI handles the conversation, it is handed over with the reason `other_channel`.
@@ -621,6 +624,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 6. An SMS to the number of `alpha` never reaches `beta`. A hook without a valid signature is refused.
 7. A known and an unknown contact get the same answer to a code request in the same time, within 50 ms on average.
 8. A booking with an unconfirmed phone stores no SMS consent. After the answer YES, the consent exists.
+9. An email from an outsider with `In-Reply-To` of another customer's thread starts a new conversation marked `senderUnverified`. The next answer of the office goes only to the outsider.
 
 ## PILOT-B9 Import and clean records
 

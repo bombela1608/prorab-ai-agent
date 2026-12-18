@@ -57,6 +57,12 @@ One thread with a customer or staff member. Tenant-owned.
 
 Rules: index (`tenant_id`, `status`, `last_message_at`); index (`tenant_id`, `customer_id`); index (`tenant_id`, `visitor_token_hash`); index (`tenant_id`, `visitor_phone`); index (`tenant_id`, `visitor_email`).
 
+**Added in PILOT-B8.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `sender_unverified` | boolean | no | `false` | Started by an email whose headers named another thread, without DMARC `pass` or from an unknown sender |
+
 **Added when needed.** Channel kind `phone` is enabled.
 
 | Column | Type | Null | Default | Description |

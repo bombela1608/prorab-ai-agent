@@ -1781,18 +1781,20 @@ paths:
           $ref: '#/components/responses/Problem'
       security:
         - apiKey: []
-  /apply/{vacancyId}:
+  /apply/{publicToken}:
     post:
       operationId: applyForVacancy
       summary: Send a job application
+      description: Answered only on the hostname of the company. The company comes from the hostname, the vacancy from its public token. A closed vacancy, a token of another company and an unknown token answer 404. One IP can send 10 applications an hour.
       tags:
         - Hiring
       parameters:
-        - name: vacancyId
+        - name: publicToken
           in: path
           required: true
           schema:
             type: string
+            maxLength: 64
       requestBody:
         required: true
         content:
@@ -1806,6 +1808,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /apply/{publicToken}/upload:
+    post:
+      operationId: createApplicationUpload
+      summary: Get an address to upload a CV for one vacancy
+      description: The upload belongs to this vacancy and token, and works only with an application to it. PDF or DOCX, at most 25 MB. The file is scanned for malware before staff can open it. An upload without an application is deleted after 24 hours. Counts in the limit of 10 an hour per IP.
+      tags:
+        - Hiring
+      parameters:
+        - name: publicToken
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - mime_type
+                - size
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                mime_type:
+                  type: string
+                  enum:
+                    - application/pdf
+                    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                size:
+                  type: integer
+                  minimum: 1
+                  maximum: 26214400
+      responses:
+        '201':
+          description: Upload address
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - upload_id
+                  - upload_url
+                  - expires_at
+                properties:
+                  upload_id:
+                    type: string
+                    format: uuid
+                  upload_url:
+                    type: string
+                    format: uri
+                  expires_at:
+                    type: string
+                    format: date-time
         4XX:
           $ref: '#/components/responses/Problem'
       security: []
@@ -3034,16 +3097,23 @@ components:
       properties:
         full_name:
           type: string
+          maxLength: 200
         email:
           type: string
+          maxLength: 254
         phone:
           type: string
+          maxLength: 32
         resume_upload_id:
           type: string
           format: uuid
+          description: From POST /apply/{publicToken}/upload for the same vacancy.
         answers:
           type: object
-          additionalProperties: true
+          maxProperties: 20
+          additionalProperties:
+            type: string
+            maxLength: 2000
     ScimUser:
       type: object
       required:

@@ -111,6 +111,7 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Download link | 5 minutes |
 | Texts | Name 200 characters, note and reason 2,000, need 2,000 |
 | Page of a list | 50 rows |
+| Period of a list without pages: free times, time off, shifts, occupancy | At most 62 days, else `VALIDATION` |
 
 | Value of the pilot | Setting |
 |---|---|
