@@ -21,6 +21,13 @@ interface Setup {
 
 let setup: Setup;
 
+/**
+ * The websites of the test are answered by the spec, so Chrome counts them as public, and refuses their calls to
+ * widget.localhost without this permission. Online both are public addresses, and the check does not apply.
+ */
+const LOCAL_NETWORK = ["local-network-access"];
+test.use({ permissions: LOCAL_NETWORK });
+
 test.beforeAll(() => {
   const output = execFileSync("npx", ["tsx", "e2e/setup/widget-company.ts"], { encoding: "utf8" });
   setup = JSON.parse(output.trim().split("\n").at(-1)!) as Setup;
@@ -117,7 +124,7 @@ test.describe("the chat on the website of a company", () => {
   });
 
   test("on a phone the chat fills the screen, and the back button closes it", async ({ browser }) => {
-    const context = await browser.newContext({ viewport: PHONE, baseURL: REAL });
+    const context = await browser.newContext({ viewport: PHONE, baseURL: REAL, permissions: LOCAL_NETWORK });
     const page = await context.newPage();
     await website(page, ALLOWED);
     await page.goto(`${ALLOWED}/`);

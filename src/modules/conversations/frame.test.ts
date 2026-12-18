@@ -60,6 +60,12 @@ describe("the chat page", () => {
     expect((await chatFrame(new Request(`${APP}/frame?key=${key}`))).status).toBe(404);
   });
 
+  it("is found by the Host header, because Next.js names its own host in the URL of a request", async () => {
+    const asNextGivesIt = (host: string) => new Request(`${APP}/frame?key=${key}`, { headers: { host } });
+    expect((await chatFrame(asNextGivesIt("widget.localhost:3000"))).status).toBe(200);
+    expect((await chatFrame(asNextGivesIt("localhost:3000"))).status).toBe(404);
+  });
+
   it("answers 404 for the mock key when MOCK_API is off", async () => {
     expect((await chatFrame(new Request(`${WIDGET}/frame?key=${MOCK_WIDGET_KEY}`))).status).toBe(404);
   });

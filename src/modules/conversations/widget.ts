@@ -98,9 +98,17 @@ async function widgetBy(where: { publicKey: string } | { id: string }): Promise<
   return { id: row.id, tenantId: row.tenantId, allowedOrigins: row.allowedOrigins, settings: (row.settings ?? {}) as Widget["settings"], companyName: row.tenant.legalName };
 }
 
+/**
+ * The host that the browser asked for. Next.js builds `request.url` from the host the server listens on, not from the
+ * request, so the Host header decides; the load balancer passes it on unchanged.
+ */
+export function requestHost(request: Request): string {
+  return request.headers.get("host") ?? new URL(request.url).host;
+}
+
 /** The checks of every widget path: the hostname and the keys. Null when the request may go on. */
 export function hostRefusal(request: Request): Response | null {
-  if (new URL(request.url).host !== widgetHost()) return notFound();
+  if (requestHost(request) !== widgetHost()) return notFound();
   if (widgetKeys().length === 0) return notFound();
   return null;
 }

@@ -16,7 +16,7 @@ export const WIDGET_SCRIPT_MAX_AGE_SECONDS = 300;
 
 const LOADER = path.join(process.cwd(), "widget/dist/loader.js");
 const MANIFEST = path.join(process.cwd(), "public/chat/.vite/manifest.json");
-/** Where Next.js serves public/chat, as `base` in widget/vite.config.ts. */
+/** Where Next.js serves public/chat, as `base` in widget/vite.config.mts. */
 const CHAT_ASSETS = "/chat/";
 const FRAME_ENTRY = "widget/frame/main.tsx";
 

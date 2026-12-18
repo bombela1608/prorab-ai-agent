@@ -11,14 +11,14 @@ export const WIDGET_SCRIPT = "widget/dist/loader.js";
 const watch = process.argv.includes("--watch");
 
 function vite(part: "loader" | "frame") {
-  const args = ["vite", "build", "-c", "widget/vite.config.ts", "--logLevel", "warn", ...(watch ? ["--watch"] : [])];
+  const args = ["vite", "build", "-c", "widget/vite.config.mts", "--logLevel", "warn", ...(watch ? ["--watch"] : [])];
   execFileSync("npx", args, { stdio: "inherit", env: { ...process.env, WIDGET_PART: part } });
 }
 
 if (watch) {
   // `npm run dev` keeps both parts up to date; the size is checked by the build.
   for (const part of ["loader", "frame"] as const) {
-    spawn("npx", ["vite", "build", "-c", "widget/vite.config.ts", "--logLevel", "warn", "--watch"], { stdio: "inherit", env: { ...process.env, WIDGET_PART: part } });
+    spawn("npx", ["vite", "build", "-c", "widget/vite.config.mts", "--logLevel", "warn", "--watch"], { stdio: "inherit", env: { ...process.env, WIDGET_PART: part } });
   }
 } else {
   vite("loader");
