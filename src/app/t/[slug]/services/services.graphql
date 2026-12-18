@@ -8,8 +8,8 @@ fragment ServiceFields on CatalogItem {
   basePrice { amount currency }
 }
 
-query Services($search: String, $after: String) {
-  catalogItems(search: $search, kind: SERVICE, first: 50, after: $after) {
+query Services($search: String, $archived: Boolean, $after: String) {
+  catalogItems(search: $search, kind: SERVICE, archived: $archived, first: 50, after: $after) {
     nodes { ...ServiceFields }
     pageInfo { hasNextPage endCursor }
   }
