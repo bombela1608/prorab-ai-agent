@@ -332,6 +332,22 @@ describe("payments", () => {
   });
 });
 
+// S-17 of the security review: the database keeps the signs of lines and totals, also when a command has a defect.
+describe("the database", () => {
+  it("refuses a line with no quantity, a negative price or a discount above its price, and a total below zero", async () => {
+    const { invoiceId, lineIds } = await completedOrder();
+    const [line] = await owner.invoiceLine.findMany({ where: { invoiceId } });
+    for (const data of [{ quantity: "0" }, { unitPrice: BigInt(-1) }, { discount: BigInt(-1) }, { discount: BigInt(PRICE + 1) }]) {
+      await expect(owner.invoiceLine.update({ where: { id: line.id }, data })).rejects.toThrow(/line_amounts/);
+      await expect(owner.orderLine.update({ where: { id: lineIds[0] }, data })).rejects.toThrow(/line_amounts/);
+    }
+    await expect(owner.invoice.update({ where: { id: invoiceId }, data: { total: BigInt(-1) } })).rejects.toThrow(/invoice_total_check/);
+    // The line that subtracts a deposit is the only negative line.
+    const deposit = await owner.invoiceLine.update({ where: { id: line.id }, data: { depositInvoiceId: invoiceId, unitPrice: BigInt(-PRICE) } });
+    expect(deposit.unitPrice).toBe(BigInt(-PRICE));
+  });
+});
+
 // C-04 of the security review: history follows the read permission of the record and its range.
 describe("the history of invoices and payments", () => {
   const HISTORY = "query($subject: SubjectInput!) { history(subject: $subject) { nodes { event } } }";
