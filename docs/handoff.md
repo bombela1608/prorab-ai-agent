@@ -24,7 +24,7 @@ Not yet in the running version: everything merged to `main` after this branch wa
 | 5 | Stop the site, then the worker, and check that each alarm comes | Yes |
 | 6 | The owner confirms the alarm subscription in the email from AWS Notifications | No, the owner's inbox |
 | 7 | Add to [operations](operations.md): changing the name, country or currency of a company on request, and deleting a company on request | No |
-| 8 | Merge #53 (infra) and this branch, then set the story to Done | No |
+| 8 | Close #53 (infra): #67 holds all its commits. Merge #67, release, then set the story to Done after the checks | No |
 
 The image now installs OpenSSL, so Prisma no longer warns during the build. This reaches the site with the next release.
 
