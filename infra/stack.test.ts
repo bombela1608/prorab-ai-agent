@@ -107,6 +107,19 @@ describe("the first release", () => {
   });
 });
 
+describe("a later release", () => {
+  it("keeps the export of the zone when it deploys the base stack alone, as the main stack still uses it", () => {
+    // The release deploys the base stack without the values of the main stack, so the app has no main stack then.
+    // CloudFormation refuses to drop an export that another stack uses, and the release stops (run 50351378607).
+    type Outputs = Record<string, { Export?: { Name: string } }>;
+    const alone = Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" })).toJSON().Outputs as Outputs;
+    const used = Template.fromStack(stackWith(true).node.scope!.node.findChild("Base") as cdk.Stack).toJSON().Outputs as Outputs;
+    const exports = (outputs: Outputs) => Object.values(outputs).flatMap((output) => (output.Export ? [output.Export.Name] : []));
+    expect(exports(used).length).toBeGreaterThan(0);
+    expect(exports(alone)).toEqual(exports(used));
+  });
+});
+
 describe("traffic", () => {
   it("uses HTTPS, and plain HTTP only leads to it", () => {
     template.hasResourceProperties("AWS::ElasticLoadBalancingV2::Listener", { Port: 443, Protocol: "HTTPS" });
