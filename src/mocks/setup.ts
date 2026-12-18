@@ -94,6 +94,7 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
         const items = storeOf(session.tenantId)
           .all("CatalogItem")
           .filter((item) => (!args.kind || item.kind === args.kind) && (!search || String(item.name).toLowerCase().includes(search)))
+          .filter((item) => typeof args.archived !== "boolean" || Boolean(item.archivedAt) === args.archived)
           .sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.id.localeCompare(b.id));
         return connection("CatalogItemConnection", items, args);
       },

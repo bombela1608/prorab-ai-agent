@@ -88,6 +88,18 @@ describe("services", () => {
     expect(again.data!.catalogItemArchive.catalogItem.version).toBe(archived.data!.catalogItemArchive.catalogItem.version);
   });
 
+  // Issue #10: archived items are left out by the server, so a page of items in use is full.
+  it("are listed in use, archived, or both", async () => {
+    const LIST = "query($archived: Boolean) { catalogItems(search: \"Pager\", archived: $archived, first: 2) { nodes { name } pageInfo { hasNextPage } totalCount } }";
+    const ids: string[] = [];
+    for (const name of ["Pager A", "Pager B", "Pager C"]) ids.push((await run(SAVE, { input: service(name, 1000) })).data!.catalogItemSave.catalogItem.id);
+    await run(ARCHIVE, { id: ids[0] });
+    const inUse = (await run(LIST, { archived: false })).data!.catalogItems;
+    expect(inUse).toEqual({ nodes: [{ name: "Pager B" }, { name: "Pager C" }], pageInfo: { hasNextPage: false }, totalCount: 2 });
+    expect((await run(LIST, { archived: true })).data!.catalogItems).toMatchObject({ nodes: [{ name: "Pager A" }], totalCount: 1 });
+    expect((await run(LIST, {})).data!.catalogItems).toMatchObject({ nodes: [{ name: "Pager A" }, { name: "Pager B" }], pageInfo: { hasNextPage: true }, totalCount: 3 });
+  });
+
   it("can be read by every role but changed only with catalog.manage", async () => {
     const specialist = await createLogin(owner, "Sam Specialist");
     await addMember(owner, company.id, specialist, "specialist");

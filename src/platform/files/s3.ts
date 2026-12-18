@@ -1,9 +1,11 @@
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
+  DeleteObjectsCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   NoSuchKey,
   NotFound,
   PutBucketCorsCommand,
@@ -11,7 +13,7 @@ import {
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
+import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, folderPrefix, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
 
 export interface S3Settings {
   bucket: string;
@@ -101,6 +103,23 @@ export function createS3FileStore(settings: S3Settings): FileStore {
 
     async delete(key) {
       await s3.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    },
+
+    async deleteFolder(folder) {
+      const prefix = folderPrefix(folder);
+      let deleted = 0;
+      // A list answers at most 1,000 keys, which is also the most that one DeleteObjects takes. Each round lists again
+      // from the start, because the keys of the round before are gone.
+      for (;;) {
+        const list = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix }));
+        const keys = (list.Contents ?? []).map((item) => ({ Key: item.Key! }));
+        if (keys.length === 0) return deleted;
+        const answer = await s3.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys, Quiet: true } }));
+        if (answer.Errors?.length) {
+          throw new Error(`The file store did not delete ${answer.Errors.length} file(s) under ${prefix}, first: ${answer.Errors[0].Key} ${answer.Errors[0].Code}.`);
+        }
+        deleted += keys.length;
+      }
     },
   };
 }
