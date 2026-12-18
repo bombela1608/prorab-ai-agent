@@ -3,12 +3,19 @@ import { log } from "@/platform/log";
 import type { LiveMessage, LiveUpdates } from "./index";
 
 // One PostgreSQL channel for all companies. Names of channels are limited to 63 bytes, so company and topic go into the message.
-const CHANNEL = "live_updates";
+export const LIVE_CHANNEL = "live_updates";
+const CHANNEL = LIVE_CHANNEL;
 
 interface Envelope {
   tenantId: string;
   topic: string;
   message: LiveMessage;
+}
+
+/** The text of a message on LIVE_CHANNEL. The event bus sends one inside a transaction, so it leaves only on commit. */
+export function liveEnvelope(tenantId: string, topic: string, message: LiveMessage): string {
+  const envelope: Envelope = { tenantId, topic, message };
+  return JSON.stringify(envelope);
 }
 
 /**
@@ -43,8 +50,7 @@ export function createPostgresLiveUpdates(databaseUrl: string): LiveUpdates {
 
   return {
     async notify(tenantId, topic, message) {
-      const envelope: Envelope = { tenantId, topic, message };
-      await pool.query("select pg_notify($1, $2)", [CHANNEL, JSON.stringify(envelope)]);
+      await pool.query("select pg_notify($1, $2)", [CHANNEL, liveEnvelope(tenantId, topic, message)]);
     },
 
     async listen(tenantId, topic, onMessage) {
