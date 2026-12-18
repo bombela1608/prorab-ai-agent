@@ -1,4 +1,5 @@
 import type { TimeOffRowFragment } from "@/generated/graphql/staff";
+import { LIST_PERIOD_MAX_DAYS } from "@/modules/schedule/rules";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { addDays, minutesInDay, timeOfMinutes } from "@/ui/calendar-layout";
 import { formatDay, formatMoment } from "@/ui/format";
@@ -13,6 +14,8 @@ export const WHEN_PARAM = "when";
 export const PAST = "past";
 /** How far the list looks ahead from today, and back for the past, in days. */
 export const LIST_DAYS = 366;
+/** Days of one request of the list. One day less than the limit of `timeOff`, so a change of clock never passes it. */
+const REQUEST_DAYS = LIST_PERIOD_MAX_DAYS - 1;
 /** The hours a new entry of some hours suggests. */
 const DEFAULT_HOURS = { from: "09:00", to: "13:00" };
 const MIDNIGHT = "00:00";
@@ -70,8 +73,18 @@ export function shownSpan(entry: { startsAt: string; endsAt: string }, zone: str
   return { from: formatMoment(entry.startsAt, zone), to: formatMoment(entry.endsAt, zone) };
 }
 
-/** The period the list shows: from today on, or the past year. */
-export function listPeriod(when: string | null, today: string, zone: string): { from: string; to: string } {
+/**
+ * The periods the list shows, one per request: from today on, or the past year. `timeOff` takes a limited period, so
+ * the year is split into parts that follow each other.
+ */
+export function listPeriods(when: string | null, today: string, zone: string): { from: string; to: string }[] {
   const start = (date: string) => zonedToUtc(date, MIDNIGHT, zone).toISOString();
-  return when === PAST ? { from: start(addDays(today, -LIST_DAYS)), to: start(today) } : { from: start(today), to: start(addDays(today, LIST_DAYS)) };
+  const first = when === PAST ? addDays(today, -LIST_DAYS) : today;
+  const last = when === PAST ? today : addDays(today, LIST_DAYS);
+  const periods = [];
+  for (let day = first; day < last; day = addDays(day, REQUEST_DAYS)) {
+    const end = addDays(day, REQUEST_DAYS) < last ? addDays(day, REQUEST_DAYS) : last;
+    periods.push({ from: start(day), to: start(end) });
+  }
+  return periods;
 }

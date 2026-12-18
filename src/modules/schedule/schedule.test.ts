@@ -276,6 +276,31 @@ async function scheduled(employeeIds: string[], starts: string[]) {
   return { orderId, visits };
 }
 
+// S-42 and S-45 of the security review.
+describe("time off and free times of a long period", () => {
+  it("show the kind of time off only with shift.manage; the others see absent", async () => {
+    const sam = await employee("Sam Sick");
+    await run(TIME_OFF_SAVE, { employeeId: sam, kind: "sick", startsAt: at(20, "00:00"), endsAt: at(21, "00:00") });
+    const period = { from: at(20, "00:00"), to: at(21, "00:00") };
+    const olga = await createLogin(owner, "Olga Operations");
+    await addMember(owner, company.id, olga, "operations");
+    const hugo = await createLogin(owner, "Hugo Hr");
+    await addMember(owner, company.id, hugo, "hr");
+    const kinds = async (login: TestLogin) => ((await staff(company.slug, login.cookie, TIME_OFF, { period })).data!.timeOff as { kind: string }[]).map((entry) => entry.kind);
+    expect(await kinds(olga)).toEqual(["absent"]);
+    expect(await kinds(hugo)).toEqual(["sick"]);
+  });
+
+  it("refuse a period of more than 62 days, because the lists have no pages", async () => {
+    const longest = { from: at(1, "00:00"), to: new Date(Date.parse(at(1, "00:00")) + 62 * DAY_MS).toISOString() };
+    const longer = { from: longest.from, to: plus(longest.to, 1) };
+    expect((await run(TIME_OFF, { period: longest })).errors).toBeUndefined();
+    expect((await run(TIME_OFF, { period: longer })).errors?.[0].extensions?.code).toBe("VALIDATION");
+    expect((await run(SLOTS, { search: { catalogItemIds: [serviceId], period: longest } })).errors).toBeUndefined();
+    expect((await run(SLOTS, { search: { catalogItemIds: [serviceId], period: longer } })).errors?.[0].extensions?.code).toBe("VALIDATION");
+  });
+});
+
 describe("changing a visit", () => {
   // MVP-B7, done when 4.
   it("refuses a move into time off, and the visit stays where it was", async () => {
