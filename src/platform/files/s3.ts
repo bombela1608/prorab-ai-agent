@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   NoSuchKey,
+  PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
@@ -80,12 +81,26 @@ export function createS3FileStore(settings: S3Settings): FileStore {
   };
 }
 
-/** Creates the bucket if it does not exist. `npm run dev` and tests use it; online the bucket is made by AWS CDK. */
-export async function createBucketIfMissing(settings: S3Settings): Promise<void> {
+/** How long a browser may keep the answer to its CORS question before it asks again. */
+const CORS_MAX_AGE_SECONDS = 600;
+
+/**
+ * Creates the bucket if it does not exist, and lets the pages at `browserOrigins` upload with the links of `uploadLink`
+ * and download with those of `downloadLink`. `npm run dev` and tests use it; online the bucket is made by AWS CDK.
+ */
+export async function createBucketIfMissing(settings: S3Settings, browserOrigins: string[] = []): Promise<void> {
   const s3 = client(settings);
   try {
     await s3.send(new HeadBucketCommand({ Bucket: settings.bucket }));
   } catch {
     await s3.send(new CreateBucketCommand({ Bucket: settings.bucket }));
   }
+  if (browserOrigins.length === 0) return;
+  // Without this rule the browser refuses the answer of the PUT to another address, and no photo can be added.
+  await s3.send(
+    new PutBucketCorsCommand({
+      Bucket: settings.bucket,
+      CORSConfiguration: { CORSRules: [{ AllowedOrigins: browserOrigins, AllowedMethods: ["PUT", "GET"], AllowedHeaders: ["content-type"], MaxAgeSeconds: CORS_MAX_AGE_SECONDS }] },
+    }),
+  );
 }
