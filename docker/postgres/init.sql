@@ -3,4 +3,7 @@
 -- so a query outside withTenant and asSystem fails. Migrations connect as the owner, prorab.
 CREATE ROLE app_runtime NOLOGIN;
 CREATE ROLE app_system NOLOGIN;
+CREATE ROLE app_purge NOLOGIN;
 CREATE ROLE prorab_app LOGIN PASSWORD 'prorab_app' NOINHERIT IN ROLE app_runtime, app_system;
+-- The purge job connects as prorab_purge: it may only delete rows of a company in `purging` (docs/multi-tenancy.md).
+CREATE ROLE prorab_purge LOGIN PASSWORD 'prorab_purge' NOINHERIT IN ROLE app_purge;

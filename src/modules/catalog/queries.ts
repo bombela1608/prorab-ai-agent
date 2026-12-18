@@ -42,7 +42,7 @@ export function itemOf(row: ItemRow, currency: string) {
   return { ...row, kind: row.kind.toUpperCase(), basePrice: base ? moneyOf(base.amount, currency) : null };
 }
 
-/** `catalogItems`: by name, archived ones too, so the page can show and restore them. */
+/** `catalogItems`: by name. Without `archived` archived ones too; `false` only items in use, `true` only archived ones (#10). */
 export async function readCatalogItems(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "catalog.read");
   const first = pageSize(args.first);
@@ -50,6 +50,7 @@ export async function readCatalogItems(context: RequestContext, args: Record<str
   const search = typeof args.search === "string" ? args.search.trim() : "";
   const where: Prisma.CatalogItemWhereInput = {
     ...(typeof args.kind === "string" ? { kind: args.kind.toLowerCase() } : {}),
+    ...(typeof args.archived === "boolean" ? { archivedAt: args.archived ? { not: null } : null } : {}),
     ...(search ? { OR: [{ name: { contains: search, mode: "insensitive" } }, { sku: { contains: search, mode: "insensitive" } }] } : {}),
   };
   return withTenant(context.tenantId, async (tx) => {

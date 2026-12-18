@@ -1,7 +1,9 @@
 import { errorReporter } from "@/platform/error-reporter";
-import { log } from "@/platform/log";
+import { errorFields, log } from "@/platform/log";
 import { asSystem } from "@/platform/tenancy";
-import type { DomainEvent, EventBus, EventHandler } from "./index";
+import { createJobGroups, type JobGroup } from "./groups";
+import type { DomainEvent, EventBus } from "./index";
+import { LIVE_CHANNEL, wakePayload } from "./wake";
 
 // The postgres adapter of EventBus: events are rows of outbox_event, written in the transaction of the change and
 // delivered by the worker. See MVP-B5 in docs/milestones/mvp/backend.md.
@@ -9,14 +11,15 @@ import type { DomainEvent, EventBus, EventHandler } from "./index";
 /** Waits before the 2nd, 3rd, ... attempt of a failed event. After the last one the event is marked as failed. */
 export const RETRY_DELAYS_MS = [10_000, 60_000, 10 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
 
-/** Events taken in one round. Small enough that one round ends quickly. */
-export const DELIVERY_BATCH = 50;
-
 /**
- * How long a worker holds the events it took. If it dies in the middle, another worker takes them after this time and
- * runs their handlers again, which every handler allows. Longer than one round of handlers.
+ * How long a worker holds an event it took. While the handler runs, the worker renews the hold. If the worker dies,
+ * another worker takes the event after this time and runs its handlers again, which every handler allows.
+ * PILOT-B1: a killed job runs again within 3 minutes.
  */
-export const CLAIM_LEASE_MS = 60_000;
+export const CLAIM_LEASE_MS = 2 * 60_000;
+
+/** How often a running job renews its hold. A quarter of the hold, so 3 lost renewals in a row still leave it held. */
+export const CLAIM_RENEW_MS = CLAIM_LEASE_MS / 4;
 
 interface OutboxRow {
   id: string;
@@ -42,8 +45,14 @@ export interface PostgresEventBus extends EventBus {
   oldestWaitingMs(now: Date): Promise<number | null>;
 }
 
-export function createPostgresEventBus(): PostgresEventBus {
-  const handlers = new Map<string, EventHandler[]>();
+export interface PostgresEventBusOptions {
+  /** How often a running job renews its hold. Tests make it short. Default: CLAIM_RENEW_MS. */
+  renewEveryMs?: number;
+}
+
+export function createPostgresEventBus(options: PostgresEventBusOptions = {}): PostgresEventBus {
+  const groups = createJobGroups();
+  const renewEveryMs = options.renewEveryMs ?? CLAIM_RENEW_MS;
 
   async function settle(row: OutboxRow, now: Date, error: unknown | null) {
     if (error === null) {
@@ -68,7 +77,70 @@ export function createPostgresEventBus(): PostgresEventBus {
     log.warn("Event handler failed, tried again later", { eventId: row.id, type: row.event_type, attempts, next: next.toISOString() });
   }
 
+  /**
+   * Takes waiting events of one group with FOR UPDATE SKIP LOCKED, so several workers never take the same one, and
+   * holds each for CLAIM_LEASE_MS. The default group takes every type that no other group names.
+   */
+  async function claim(group: JobGroup, limit: number, now: Date): Promise<OutboxRow[]> {
+    const types = groups.typesOf(group);
+    if ("only" in types && types.only.length === 0) return [];
+    const only = "only" in types ? types.only : null;
+    const except = "except" in types ? types.except : [];
+    const lease = new Date(now.getTime() + CLAIM_LEASE_MS);
+    return asSystem(
+      (tx) => tx.$queryRaw<OutboxRow[]>`
+        update outbox_event set next_attempt_at = ${lease}
+        where id in (
+          select id from outbox_event
+          where published_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
+            and (${only}::text[] is null or event_type = any(${only}::text[]))
+            and not (event_type = any(${except}::text[]))
+          order by created_at
+          limit ${limit}
+          for update skip locked
+        )
+        returning id, tenant_id, event_type, entity_type, entity_id, payload, attempts`,
+    );
+  }
+
+  /**
+   * Runs all handlers of one event, outside any transaction. While they run, the hold is renewed every renewEveryMs.
+   * The new end is counted from `now`, so tests that move the clock stay consistent. Returns true if all succeeded.
+   */
+  async function handle(row: OutboxRow, now: Date): Promise<boolean> {
+    const event = toEvent(row);
+    const started = Date.now();
+    const renew = setInterval(() => {
+      const until = new Date(now.getTime() + (Date.now() - started) + CLAIM_LEASE_MS);
+      asSystem(
+        (tx) => tx.$executeRaw`update outbox_event set next_attempt_at = ${until} where id = ${row.id}::uuid and published_at is null and failed_at is null`,
+      ).catch((error: unknown) => log.warn("The hold of an event was not renewed", { eventId: row.id, ...errorFields(error) }));
+    }, renewEveryMs);
+    let failure: { error: unknown } | null = null;
+    try {
+      for (const handler of groups.handlersOf(row.event_type)) await handler(event);
+    } catch (error) {
+      failure = { error };
+    } finally {
+      clearInterval(renew);
+    }
+    await settle(row, now, failure ? failure.error : null);
+    return failure === null;
+  }
+
+  /** Claims events for the free places of every group and starts their jobs. */
+  async function start(now: Date, onFinished?: () => void): Promise<Promise<boolean>[]> {
+    const jobs: Promise<boolean>[] = [];
+    for (const group of groups.groups) {
+      const free = groups.free(group);
+      if (free <= 0) continue;
+      for (const row of await claim(group, free, now)) jobs.push(groups.run(group, () => handle(row, now), onFinished));
+    }
+    return jobs;
+  }
+
   return {
+    /** Also wakes the worker through LiveUpdates. NOTIFY in the transaction is sent only if it commits. Cost: one statement. */
     async publish(tx, event) {
       await tx.outboxEvent.create({
         data: {
@@ -80,43 +152,24 @@ export function createPostgresEventBus(): PostgresEventBus {
           payload: { occurredAt: event.occurredAt.toISOString(), data: event.data } as object,
         },
       });
+      await tx.$executeRaw`select pg_notify(${LIVE_CHANNEL}, ${wakePayload(event)})`;
     },
 
-    on(type, handler) {
-      handlers.set(type, [...(handlers.get(type) ?? []), handler]);
-    },
+    on: groups.on,
 
     /**
-     * Takes waiting events with FOR UPDATE SKIP LOCKED, so several workers never take the same one, and holds them for
-     * CLAIM_LEASE_MS. Then runs their handlers outside that transaction. Cost: one claiming update per round, one update
-     * per event.
+     * Cost: one claiming update per group with free places and known types (at most 4), and per event one update for
+     * its result and one per renewal.
      */
+    async start(now, startOptions = {}) {
+      return (await start(now, startOptions.onFinished)).length;
+    },
+
+    idle: groups.idle,
+
     async deliver(now) {
-      const lease = new Date(now.getTime() + CLAIM_LEASE_MS);
-      const rows = await asSystem(
-        (tx) => tx.$queryRaw<OutboxRow[]>`
-          update outbox_event set next_attempt_at = ${lease}
-          where id in (
-            select id from outbox_event
-            where published_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
-            order by created_at
-            limit ${DELIVERY_BATCH}
-            for update skip locked
-          )
-          returning id, tenant_id, event_type, entity_type, entity_id, payload, attempts`,
-      );
-      let delivered = 0;
-      for (const row of rows) {
-        const event = toEvent(row);
-        try {
-          for (const handler of handlers.get(row.event_type) ?? []) await handler(event);
-          await settle(row, now, null);
-          delivered += 1;
-        } catch (error) {
-          await settle(row, now, error);
-        }
-      }
-      return delivered;
+      const results = await Promise.all(await start(now));
+      return results.filter(Boolean).length;
     },
 
     async oldestWaitingMs(now) {

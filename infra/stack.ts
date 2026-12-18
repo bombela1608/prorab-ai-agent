@@ -65,6 +65,8 @@ const CORS_MAX_AGE_SECONDS = 600;
 const SMTP_PORT = 465;
 /** Name of the login of the application in PostgreSQL, as in docker/postgres/init.sql. */
 const APP_LOGIN = "prorab_app";
+/** The login of the purge job, which deletes a company on request (docs/multi-tenancy.md). Only the release task has it. */
+const PURGE_LOGIN = "prorab_purge";
 const DATABASE_NAME = "prorab";
 /** The owner of the schema, who runs the migrations, as in compose.yaml. */
 const DATABASE_OWNER = "prorab";
@@ -115,6 +117,10 @@ export class ProrabStack extends cdk.Stack {
     const appLogin = new secrets.Secret(this, "AppLogin", {
       description: `Password of the ${APP_LOGIN} login; the release task sets it in PostgreSQL.`,
       generateSecretString: { secretStringTemplate: JSON.stringify({ username: APP_LOGIN }), generateStringKey: "password", excludePunctuation: true },
+    });
+    const purgeLogin = new secrets.Secret(this, "PurgeLogin", {
+      description: `Password of the ${PURGE_LOGIN} login; the release task sets it in PostgreSQL and the purge uses it.`,
+      generateSecretString: { secretStringTemplate: JSON.stringify({ username: PURGE_LOGIN }), generateStringKey: "password", excludePunctuation: true },
     });
     const signUpCode = new secrets.Secret(this, "SignUpCode", {
       description: "SIGN_UP_CODE: sign-up online needs it (MVP-I5).",
@@ -217,12 +223,17 @@ export class ProrabStack extends cdk.Stack {
       circuitBreaker: { rollback: true },
     });
 
-    // Release: `npm run release` runs it with a command, such as the migrations. Only it has the owner's password.
+    // Release: `npm run release` runs it with a command, such as the migrations. Only it has the passwords of the owner
+    // and of the purge job.
     const releaseTask = new ecs.FargateTaskDefinition(this, "ReleaseTask", { cpu: TASK_CPU, memoryLimitMiB: TASK_MEMORY_MB, runtimePlatform: runtime });
     releaseTask.addContainer("release", {
       image,
-      environment: { ...environment, DATABASE_OWNER_USER: DATABASE_OWNER },
-      secrets: { ...appSecrets, DATABASE_OWNER_PASSWORD: ecs.Secret.fromSecretsManager(database.secret!, "password") },
+      environment: { ...environment, DATABASE_OWNER_USER: DATABASE_OWNER, DATABASE_PURGE_USER: PURGE_LOGIN },
+      secrets: {
+        ...appSecrets,
+        DATABASE_OWNER_PASSWORD: ecs.Secret.fromSecretsManager(database.secret!, "password"),
+        DATABASE_PURGE_PASSWORD: ecs.Secret.fromSecretsManager(purgeLogin, "password"),
+      },
       logging: ecs.LogDrivers.awsLogs({ streamPrefix: "release", logGroup: releaseLogs }),
     });
     const releaseGroup = new ec2.SecurityGroup(this, "ReleaseGroup", { vpc, description: "One-off tasks of a release" });

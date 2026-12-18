@@ -191,6 +191,9 @@ MVP-B1 creates them. Later stories use them.
 | `npm run storybook` | Shows the components |
 | `npm run test:stories` | Checks every story in the browser with axe |
 | `npm run events:retry -- <id>` | Starts a failed event again |
+| `npm run company:change -- <slug> --reason <text>` | Changes the name, country or currency of a company on request. See [operations](../operations.md#changing-a-company) |
+| `npm run company:close -- <slug> --reason <text>` | Starts the deletion of a company on request, or cancels it with `--cancel`. See [operations](../operations.md#deleting-a-company) |
+| `npm run company:purge -- <slug> --reason <text>` | Deletes a company 30 days after `company:close` |
 
 Added in the pilot:
 
