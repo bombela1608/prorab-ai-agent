@@ -423,7 +423,8 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
         role: roleNode(session.role),
         locations: [],
         allowedEvents: [],
-        employee: null,
+        // The employee of the example login is the active one with the same role, as for employees of "own" range.
+        employee: ownEmployee(session, storeOf(session.tenantId).all("Employee")) ?? null,
         lastSeenAt: MOCK_NOW,
       };
     },

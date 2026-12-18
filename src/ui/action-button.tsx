@@ -24,13 +24,15 @@ export interface ActionButtonProps {
   /** Allowed, but not in this state: disabled with the reason. */
   disabledReason?: string;
   icon?: ReactNode;
+  /** At least 48 px high, for pages used on a phone. */
+  touch?: boolean;
 }
 
 /**
  * Runs a change, such as a workflow event, and handles every answer of the API.
  * Pages do not handle error codes again. See docs/ui/components.md#actionbutton.
  */
-export function ActionButton({ children, run, confirm, successMessage, onDone, onReload, tone = "secondary", disabledReason, icon }: ActionButtonProps) {
+export function ActionButton({ children, run, confirm, successMessage, onDone, onReload, tone = "secondary", disabledReason, icon, touch = false }: ActionButtonProps) {
   const toast = useToast();
   const readOnly = useReadOnly();
   const [pending, setPending] = useState(false);
@@ -73,6 +75,7 @@ export function ActionButton({ children, run, confirm, successMessage, onDone, o
       <Button
         tone={tone}
         icon={icon}
+        touch={touch}
         pending={pending && !asking}
         disabledReason={readOnly ? t("errors.readOnly") : disabledReason}
         onClick={() => (confirm ? setAsking(true) : void go())}

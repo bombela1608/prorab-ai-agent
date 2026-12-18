@@ -1,0 +1,85 @@
+"use client";
+
+import { CalendarDays, ChevronRight } from "lucide-react";
+import Link from "next/link";
+import { dateInZone } from "@/platform/time/zones";
+import { EmptyState } from "@/ui/empty-state";
+import { t } from "@/ui/messages";
+import { PageHeader } from "@/ui/page-header";
+import { StatusBadge } from "@/ui/status-badge";
+import { useScheduleRefresh } from "./live-refresh";
+import { addressText, customerOf, groupVisits, placeOf, servicesOf, type WorkVisit } from "./work-model";
+import { workVisitHref } from "./work-paths";
+
+function VisitCard({ slug, visit, zone }: { slug: string; visit: WorkVisit; zone: string }) {
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  const place = placeOf(visit);
+  return (
+    <li>
+      <Link
+        href={workVisitHref(slug, visit.id)}
+        className="flex min-h-control items-center gap-3 rounded-card border border-border bg-surface p-4 text-text hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-focus"
+      >
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="font-semibold">
+            {time.format(new Date(visit.startsAt))} · {servicesOf(visit) || customerOf(visit)}
+          </span>
+          <span className="text-text-muted">
+            {customerOf(visit)}
+            {place ? ` · ${addressText(place)}` : ""}
+          </span>
+          <StatusBadge machine="appointment" state={visit.status} className="self-start" />
+        </span>
+        <ChevronRight aria-hidden size={20} className="shrink-0 text-text-muted" />
+      </Link>
+    </li>
+  );
+}
+
+/** The visits of a specialist, by day, and the finished ones below. Changes of the office appear without a reload. */
+export function WorkList({ slug, zone, linked, visits }: { slug: string; zone: string; linked: boolean; visits: WorkVisit[] }) {
+  useScheduleRefresh();
+  const { days, over } = groupVisits(visits, zone);
+  const today = dateInZone(new Date(), zone);
+  const dayTitle = (date: string) =>
+    date === today ? t("work.today") : new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" }).format(new Date(`${date}T12:00:00Z`));
+
+  if (!linked) {
+    return (
+      <>
+        <PageHeader title={t("work.title")} />
+        <EmptyState icon={<CalendarDays size={32} />} title={t("work.title")} description={t("work.noEmployee")} />
+      </>
+    );
+  }
+  return (
+    <>
+      <PageHeader title={t("work.title")} />
+      {days.length === 0 && <EmptyState icon={<CalendarDays size={32} />} title={t("work.noVisits")} description={t("work.noVisitsHint")} />}
+      {days.map((day) => (
+        <section key={day.date} aria-labelledby={`day-${day.date}`} className="mb-6">
+          <h2 id={`day-${day.date}`} className="mb-2 text-lg font-semibold">
+            {dayTitle(day.date)} · {t("work.count", { count: day.visits.length })}
+          </h2>
+          <ul className="flex flex-col gap-2">
+            {day.visits.map((visit) => (
+              <VisitCard key={visit.id} slug={slug} visit={visit} zone={zone} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      {over.length > 0 && (
+        <section aria-labelledby="over" className="mb-6">
+          <h2 id="over" className="mb-2 text-lg font-semibold">
+            {t("work.over")}
+          </h2>
+          <ul className="flex flex-col gap-2">
+            {over.map((visit) => (
+              <VisitCard key={visit.id} slug={slug} visit={visit} zone={zone} />
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}

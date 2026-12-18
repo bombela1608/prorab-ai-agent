@@ -1175,5 +1175,40 @@
     "total": "Total",
     "paid": "Paid",
     "balance": "Balance due"
+  },
+  "work": {
+    "title": "My visits",
+    "today": "Today",
+    "count": "{count} visits",
+    "over": "Done",
+    "noVisits": "No visits in the next 7 days.",
+    "noVisitsHint": "New visits appear here as soon as the office plans them.",
+    "noEmployee": "Your login is not linked to an employee yet, so no visit can be yours. Ask the office to link it.",
+    "step": {
+      "departed": "On my way",
+      "arrived": "Arrived",
+      "started": "Start",
+      "finished": "Finish",
+      "return_needed": "Must come again",
+      "customer_absent": "Customer absent"
+    },
+    "more": "More steps",
+    "nothingLeft": "Nothing is left to do on this visit.",
+    "openMaps": "Open in maps",
+    "call": "Call the customer",
+    "accessNotes": "Access: {notes}",
+    "atLocation": "At {location}",
+    "finishTitle": "Finish the visit",
+    "finishNote": "Note for the office",
+    "finishNoteHint": "Optional. The office sees it on the order.",
+    "balance": "Balance of the order: {amount}",
+    "reason": "Reason",
+    "returnHint": "What is left to do, so the office can plan the next visit.",
+    "absentHint": "What happened at the door.",
+    "reported": "{step}: saved.",
+    "gone": "This visit is no longer yours",
+    "goneHint": "The office gave it to someone else or removed it.",
+    "back": "Back to my visits",
+    "send": "Save"
   }
 }
