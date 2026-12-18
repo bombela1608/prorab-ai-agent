@@ -349,10 +349,11 @@ describe("removing a member", () => {
     const clash = await scheduled([leaver.employeeId], [at(20, "13:00")]);
     // The one who takes over is busy at 13:00.
     await scheduled([taker.employeeId], [at(20, "13:30")]);
+    // A lead made through the command, so it has its history; then it belongs to the one who leaves.
     const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
-    const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId: company.id } });
-    const leadId = newId();
-    await owner.lead.create({ data: { id: leadId, tenantId: company.id, sourceId: source.id, stageId: stage.id, currency: "USD", contactName: "Open Lead", ownerMembershipId: leaver.membershipId } });
+    const saved = await run("mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } errors { code } } }", { input: { sourceId: source.id, contactName: "Open Lead" } });
+    const leadId = saved.data!.leadSave.lead.id as string;
+    await owner.lead.update({ where: { id: leadId }, data: { ownerMembershipId: leaver.membershipId } });
 
     const removed = await run(REMOVE, { id: leaver.membershipId, reassignToId: taker.membershipId });
     expect(removed.data!.memberRemove.errors).toEqual([]);
