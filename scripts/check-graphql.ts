@@ -10,7 +10,7 @@ import { SURFACES } from "./check-operations";
 const DOCS = "docs/api/graphql";
 
 const surfaces: { name: string; files: string[]; code: GraphQLSchema }[] = [
-  { name: "staff", files: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`], code: staffSchema },
+  { name: "staff", files: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`, `${DOCS}/staff/02-pilot.graphql`], code: staffSchema },
   { name: "account", files: [`${DOCS}/account.graphql`], code: accountSchema },
 ];
 

@@ -8,8 +8,8 @@ Start with the [milestones page](../README.md): order, decisions for all stories
 
 | Item | Needed for | Note |
 |---|---|---|
-| Access to Claude Haiku 5.5 in Amazon Bedrock, region `us-east-1` | B3 | Asked for once in the AWS account |
-| OpenRouter account with credit | B3 | For the comparison and the fallback |
+| OpenRouter account with credit, and a key with a monthly spend limit | B3 | For the model of the chat. The account settings are in the [tech stack](../../tech-stack.md#ai-through-openrouter) |
+| Access to Claude Haiku 5.5 in Amazon Bedrock, region `us-east-1` | B3 | For the fallback. Asked for once in the AWS account |
 | Stripe platform account with Connect | B5 | Stripe checks our company. Start at step 1 |
 | Twilio account, with our company registered | B8 | Start at step 1. The carriers decide, and the time is not certain |
 | Texts for customers: terms, privacy, the sentence about SMS | B7, B8 | Text with legal meaning |
@@ -106,6 +106,7 @@ As a developer, I change the system while companies work on it.
 | Slow answers | 95% take longer than 1 second, for 10 minutes |
 | A conversation without an answer of AI or a handover | 2 minutes |
 | A message of Stripe or Twilio not handled | 10 minutes |
+| The nightly build of the demo, or the deletion of its old copies, failed | Any |
 | Cost of AI | 80% of the daily limit of one company |
 | Difference in the nightly comparison with Stripe | Any |
 
@@ -159,3 +160,29 @@ As a pilot company, I move my work over and get help quickly.
 2. The report shows for each company: orders, visits, conversations, share solved alone, bookings by AI, cost of AI per conversation, messages not reached, and problems with their time to an answer.
 3. The measured cost of AI leads to a decision about the daily limit and the [plans of v1.0](../../OPEN_QUESTIONS.md#prices-of-the-plans).
 4. The companies have agreed in writing which conversations can become test conversations. At least 250 are ready for [V1-B8](../v1.0/backend.md#v1-b8-ai-second-step).
+
+## PILOT-I6 Demo online
+
+As a visitor of our website, I take the tour of the demo on the real service.
+
+**Status:** Not started · **Needs:** B11, F10, F11, I4
+
+**Read first:** [PILOT-B11](backend.md#pilot-b11-public-demo), [PILOT-F10](frontend.md#pilot-f10-demo), [PILOT-F11](frontend.md#pilot-f11-guided-tour), [PILOT-I4](#pilot-i4-safe-changes)
+
+**Build:** real operations of these stories; `e2e/demo.spec.ts`; the build of the demo in each release on staging and production; the nightly task of `npm run demo:purge`, with the database login of the purge job; `docs/operations.md`: building the demo by hand, and switching it off
+
+**Behaviour**
+- From the marketing page to the end of both tours on the real server, in one path.
+- The nightly copy replaces the old one while visitors use the demo. An open page notices only that its data is loaded again.
+- If the nightly build fails, the alarm of PILOT-I4 is sent, and the old copy stays online.
+- Visitors of the demo do not slow down real companies.
+
+**Decided**
+- The demo goes online when this story is done. It does not wait for the first companies of PILOT-I5.
+- `DEMO_ENABLED` switches the demo off without a release, for example during an attack.
+
+**Done when**
+1. `e2e/demo.spec.ts` covers: the start as owner and as specialist, both tours, a refused change on each page of the tours, a start with a real session in the browser, the end of a session, and the nightly switch with an open page.
+2. The test of all mutations of PILOT-B11 runs again against staging, through HTTP.
+3. With 100 visitors who use the demo at the same time, the answers for a real company on staging stay inside the limits of PILOT-I4.
+4. The demo is online for 7 days, with a new copy every night and no failed build.

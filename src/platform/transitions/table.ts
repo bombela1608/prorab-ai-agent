@@ -22,24 +22,36 @@ export interface Machine {
 
 const codes = (cell: string) => [...cell.matchAll(/`([a-z_]+)`/g)].map((match) => match[1]);
 
-/** Reads the workflows of the MVP from the text of docs/state-machines.md. */
-export function parseMachines(markdown: string): Map<string, Machine> {
-  const mvp = new Map<string, { statuses: string[]; events: string[]; except: TransitionRow[] }>();
-  const mvpTable = markdown.split("### MVP transitions")[1]?.split("\n### ")[0] ?? "";
-  for (const line of mvpTable.split("\n")) {
+type Phase = { statuses: string[]; events: string[]; except: TransitionRow[] };
+
+/** The rows of a phase table, such as "MVP transitions": statuses, events and the rows left out, by workflow title. */
+function phaseTable(markdown: string, heading: string): Map<string, Phase> {
+  const phase = new Map<string, Phase>();
+  const table = markdown.split(`### ${heading}`)[1]?.split("\n### ")[0] ?? "";
+  for (const line of table.split("\n")) {
     const cells = line.split("|").map((cell) => cell.trim());
     if (cells.length < 6 || !cells[2].includes("`")) continue;
     const except = codes(cells[4]);
     const triples: TransitionRow[] = [];
     for (let index = 0; index + 2 < except.length; index += 3) triples.push({ from: except[index], event: except[index + 1], to: except[index + 2] });
-    mvp.set(cells[1].toLowerCase(), { statuses: codes(cells[2]), events: codes(cells[3]), except: triples });
+    phase.set(cells[1].toLowerCase(), { statuses: codes(cells[2]), events: codes(cells[3]), except: triples });
   }
+  return phase;
+}
+
+/**
+ * Reads the workflows from the text of docs/state-machines.md: those of the MVP from "MVP transitions", and the
+ * workflows named in `pilot` (by machine, such as `conversation`) from "Pilot transitions", which takes their place.
+ */
+export function parseMachines(markdown: string, pilot: ReadonlySet<string> = new Set()): Map<string, Machine> {
+  const mvp = phaseTable(markdown, "MVP transitions");
+  const pilotTable = phaseTable(markdown, "Pilot transitions");
 
   const machines = new Map<string, Machine>();
   for (const section of markdown.split("\n## ").slice(1)) {
     const title = section.split("\n")[0].trim().toLowerCase();
-    const part = mvp.get(title);
     const column = /Column: `([a-z_]+)\.status`/.exec(section)?.[1];
+    const part = column && pilot.has(column) ? pilotTable.get(title) : mvp.get(title);
     if (!part || !column) continue;
     const initial = /Initial state: `([a-z_]+)`/.exec(section)?.[1] ?? part.statuses[0];
     const rows: TransitionRow[] = [];

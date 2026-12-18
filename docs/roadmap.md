@@ -7,7 +7,7 @@ Start of the work: [milestones](milestones/README.md). References: [state machin
 | Phase | Question it answers | Result | Who uses it |
 |---|---|---|---|
 | **MVP** | Can a team run a job on it? | Companies sign up, invite their team and take a request to a paid invoice | We and a few invited companies |
-| **Pilot** | Does AI bring in and book work? | AI answers and books on the website. Quotes, card payments, reminders, customer portal, real planning of people | 3 to 5 real companies |
+| **Pilot** | Does AI bring in and book work? | AI answers and books on the website. Quotes, card payments, reminders, customer portal, real planning of people. A public demo with a guided tour | 3 to 5 real companies |
 | **v1.0** | Can we sell it without our help? | Plans, billing, automation, QuickBooks and Slack, public API, reports, security, data export | Anyone who signs up |
 
 Each phase adds only what its question needs.

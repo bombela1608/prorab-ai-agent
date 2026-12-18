@@ -13,6 +13,13 @@ Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer.
 - Props: `nav`, `tenant`, `member`
 - States: trial and read-only banner
 
+### DemoBanner
+
+Says on every page of the demo that the data is invented and changes are switched off.
+
+- Props: `onTour`, `onSignUp`, `onLeave`
+- States: tour running, session ending
+
 ### PortalShell
 
 Customer frame with the company's name, logo and color. Bottom tabs on phones.
@@ -333,6 +340,13 @@ Asks for password, passkey or code before a sensitive action.
 
 - Props: `onConfirmed`
 - States: wrong
+
+### Tour
+
+Leads through steps on several pages. Each step points at an element with `data-tour`.
+
+- Props: `steps`, `onEnd`
+- States: step, waiting for the element, element missing, small, phone sheet
 
 ### Toast
 

@@ -2,6 +2,20 @@ import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
 import { applyOrderMoney, billCompletedOrder, locationOfInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
+import {
+  aiOn,
+  assignMember,
+  createHandoff,
+  keepWaitingSince,
+  lastWithAi,
+  makeLead,
+  markSpam,
+  nextAiTurn,
+  reopenWindowOver,
+  startReopenWindow,
+  unassign,
+} from "@/modules/conversations/workflow";
+import { CLOSING_WINDOW_DAYS, rowsLeftToPurge } from "@/modules/company/purge";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -58,10 +72,51 @@ export interface Workflow {
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A company with a platform hold stays held: in the MVP nothing sets it, v1.0 sends it to `suspended`. */
+const noPlatformHold: Guard = async ({ record }) =>
+  record.platform_hold === true ? { code: "GUARD_FAILED", reason: "platform_hold", message: "The company is held by the platform." } : null;
+
+/** The 30 days in `closing` are over, and no legal hold stops the deletion. */
+const windowOver: Guard = async ({ scope, record }) => {
+  if (record.legal_hold === true) return { code: "GUARD_FAILED", reason: "legal_hold", message: "A legal hold stops the deletion." };
+  const closingAt = record.closing_at instanceof Date ? record.closing_at : null;
+  const purgeFrom = closingAt ? new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS) : null;
+  if (!purgeFrom || scope.now < purgeFrom) {
+    return { code: "GUARD_FAILED", reason: "window_open", message: "The company can still cancel its deletion.", details: { purgeFrom: purgeFrom?.toISOString() ?? null } };
+  }
+  return null;
+};
+
+/** Every store of the company is empty: no row is left in its tables but the history of the company itself. */
+const everyStoreEmpty: Guard = async ({ scope }) => {
+  const left = await rowsLeftToPurge(scope.tx, scope.tenantId);
+  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows of the company are left.", details: left };
+};
+
+const setClosingAt =
+  (at: "now" | null): Effect =>
+  async ({ scope, record }) => {
+    await scope.tx.tenant.update({ where: { id: record.id }, data: { closingAt: at === "now" ? scope.now : null } });
+  };
+
+/** The row of a deleted company keeps its id, its address on the platform and its dates, without its name. */
+const keepTombstone: Effect = async ({ scope, record }) => {
+  await scope.tx.tenant.update({ where: { id: record.id }, data: { legalName: "" } });
+};
+
 export const TENANT: Workflow = {
   machine: "tenant",
   initial: "provisioning",
-  rows: [row("provisioning", "provisioned", "active")],
+  rows: [
+    row("provisioning", "provisioned", "active"),
+    // MVP-I5: support deletes a company on request through these rows. V1-B6 adds the owner's own request.
+    { ...row("active", "closure_requested", "closing"), effects: [setClosingAt("now")] },
+    { ...row("closing", "closure_cancelled", "active"), guard: noPlatformHold, effects: [setClosingAt(null)] },
+    { ...row("closing", "window_elapsed", "purging"), guard: windowOver },
+    { ...row("purging", "purge_completed", "deleted"), guard: everyStoreEmpty, effects: [keepTombstone] },
+  ],
 };
 
 /** Refuses to take the last active owner out of the company. See MVP-B4. */
@@ -342,7 +397,69 @@ export const PAYMENT: Workflow = {
   rows: [row("pending", "recorded_offline", "succeeded"), { ...row("succeeded", "payment_returned", "failed"), guard: returnable, effects: [takeMoneyBack] }],
 };
 
-/** Every workflow of the MVP by machine. A story adds guards and effects to its rows, not new rows. */
+/** Only the assignee sends: another member gets CONFLICT with taken_by_other (PILOT-B1). */
+const byAssignee: Guard = async ({ scope, record }) =>
+  scope.actor.type === "member" && record.assignee_membership_id === scope.actor.id
+    ? null
+    : { code: "CONFLICT", reason: "taken_by_other", message: "Another member has this conversation." };
+
+/** A conversation row: every row keeps waiting_since right, after its own effects. */
+const talk = (from: string, event: string, to: string, extra: { guard?: Guard; effects?: Effect[] } = {}): TransitionRow => ({
+  ...row(from, event, to),
+  ...(extra.guard ? { guard: extra.guard } : {}),
+  effects: [...(extra.effects ?? []), keepWaitingSince],
+});
+
+const resolving = [startReopenWindow, makeLead];
+const handingOver = [createHandoff, makeLead];
+
+/**
+ * The conversation of a customer (PILOT-B1). Its rows come from the pilot table of docs/state-machines.md. Until
+ * PILOT-B3 no AI exists, so the rows to AI are refused by their guard and the rows that AI sends are not used.
+ */
+export const CONVERSATION: Workflow = {
+  machine: "conversation",
+  initial: "received",
+  rows: [
+    talk("received", "routed", "ai_active", { guard: aiOn }),
+    talk("received", "routed", "human_queued", { effects: [makeLead] }),
+    talk("received", "marked_spam", "closed", { effects: [markSpam] }),
+    talk("ai_active", "ai_replied", "waiting_customer"),
+    talk("ai_active", "handoff_required", "human_queued", { effects: handingOver }),
+    talk("ai_active", "goal_completed", "resolved", { effects: resolving }),
+    talk("ai_active", "customer_message", "ai_active", { effects: [nextAiTurn] }),
+    talk("ai_active", "staff_accepted", "human_active", { effects: [assignMember] }),
+    talk("ai_active", "marked_spam", "closed", { effects: [markSpam] }),
+    talk("human_queued", "staff_accepted", "human_active", { effects: [assignMember] }),
+    talk("human_queued", "customer_message", "human_queued", { effects: [nextAiTurn] }),
+    talk("human_queued", "staff_resolved", "resolved", { effects: resolving }),
+    talk("human_queued", "marked_spam", "closed", { effects: [markSpam] }),
+    talk("waiting_customer", "customer_message", "ai_active", { effects: [nextAiTurn] }),
+    talk("waiting_customer", "idle_elapsed", "resolved", { effects: resolving }),
+    talk("waiting_customer", "handoff_required", "human_queued", { effects: handingOver }),
+    talk("waiting_customer", "goal_completed", "resolved", { effects: resolving }),
+    talk("waiting_customer", "staff_accepted", "human_active", { effects: [assignMember] }),
+    talk("waiting_customer", "marked_spam", "closed", { effects: [markSpam] }),
+    talk("resolved", "customer_message", "ai_active", { guard: lastWithAi, effects: [nextAiTurn] }),
+    talk("resolved", "customer_message", "human_queued", { effects: [nextAiTurn] }),
+    talk("resolved", "handoff_required", "human_queued", { effects: handingOver }),
+    talk("resolved", "reopen_window_elapsed", "closed", { guard: reopenWindowOver }),
+    talk("human_active", "customer_message", "human_active", { effects: [nextAiTurn] }),
+    talk("human_active", "staff_replied", "human_active", { guard: byAssignee }),
+    talk("human_active", "staff_accepted", "human_active", { effects: [assignMember] }),
+    talk("human_active", "returned_to_ai", "waiting_customer", { guard: aiOn, effects: [unassign] }),
+    talk("human_active", "staff_resolved", "resolved", { effects: resolving }),
+    talk("human_active", "marked_spam", "closed", { effects: [markSpam] }),
+  ],
+};
+
+/**
+ * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
+ * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
+ */
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([CONVERSATION.machine]);
+
+/** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
-  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT].map((workflow) => [workflow.machine, workflow]),
+  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT, CONVERSATION].map((workflow) => [workflow.machine, workflow]),
 );

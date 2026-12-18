@@ -13,7 +13,7 @@ const PRODUCTION = "production";
  * Hosts on which production accepts an http APP_URL. Such an address never leaves this computer;
  * the end-to-end tests run the production build on it.
  */
-const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+export const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 const boolean = z.enum(["true", "false"]).transform((value) => value === "true");
 
@@ -25,6 +25,8 @@ const schema = z
     APP_URL: z.url({ protocol: /^https?$/ }).transform((value) => value.replace(/\/+$/, "")),
 
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    /** The login of the purge job (docs/multi-tenancy.md). Only the release task has it, so the application and the worker never do. */
+    PURGE_DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }).optional(),
 
     FILES_ADAPTER: z.enum(["s3", "fake"]),
     FILES_BUCKET: z.string().min(1).optional(),
@@ -52,6 +54,14 @@ const schema = z
      * Entries before theirs come from the browser and are not trusted.
      */
     TRUSTED_PROXIES: z.coerce.number().int().min(0).default(1),
+    /**
+     * Keys that sign the tokens of chat visitors (PILOT-B1), as `id:secret` separated by commas. The first one signs;
+     * each one checks, so a key change ends no session (PILOT-I4). Without it the widget endpoints answer 404.
+     */
+    WIDGET_TOKEN_KEYS: z
+      .string()
+      .regex(/^[a-z0-9-]+:[A-Za-z0-9_-]{43,}(,[a-z0-9-]+:[A-Za-z0-9_-]{43,})*$/, "must be id:secret pairs, each secret 32 bytes or more in base64url")
+      .optional(),
   })
   .superRefine((config, issues) => {
     const require = (name: keyof typeof config, when: string) => {

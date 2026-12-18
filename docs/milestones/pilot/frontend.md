@@ -49,9 +49,12 @@ Staff routes follow `/t/{slug}`. Portal routes follow `{slug}.<platform>`. The l
 | `/settings/booking` | [booking rules](../../wireframes/booking-rules.svg) | F8 | — |
 | `/tasks` | [tasks](../../wireframes/tasks.svg) | F9 | — |
 | `/me/notifications` | [notifications](../../wireframes/notification-settings.svg) | F9 | SMS, push |
+| `/demo` | [demo start](../../wireframes/demo-start.svg) | F10 | — |
+| All staff pages in the demo | [demo](../../wireframes/demo.svg) | F10 | — |
+| Pages of the tour | [tour](../../wireframes/tour.svg), [tour on a phone](../../wireframes/tour-phone.svg) | F11 | — |
 | Top bar of all pages | [bell](../../wireframes/notification-list.svg), [search](../../wireframes/search.svg) | F9 | — |
 
-The menu gets Inbox, Quotes and Tasks. Settings gets Booking rules, Assistant, Knowledge, Channels, Payments and Brand. Team gets Shifts.
+The marketing page and the sign-in page get "Try the demo". The menu gets Inbox, Quotes and Tasks. Settings gets Booking rules, Assistant, Knowledge, Channels, Payments and Brand. Team gets Shifts.
 
 ## PILOT-F1 Chat widget
 
@@ -396,3 +399,99 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 **Done when**
 1. From any page, a customer is found by the last 4 digits of the phone number and opened with the keyboard alone.
 2. A notification for a record that the person may no longer see opens the page "not found", without naming the record.
+
+## PILOT-F10 Demo
+
+As a visitor of our website, I open the demo with one click and see what the product does.
+
+**Status:** Not started · **Needs:** MVP-I5
+
+**Read first:** [PILOT-B11](backend.md#pilot-b11-public-demo), [showing what is allowed](../../ui/README.md#showing-what-is-allowed); wireframes [demo start](../../wireframes/demo-start.svg), [demo](../../wireframes/demo.svg)
+
+**Build:** `/demo` on `app.<platform>`; the banner of the demo in the shell; the read-only state of all staff pages; the link "Try the demo" on the marketing page; component DemoBanner. The mock gets a demo session and the answer `READ_ONLY` with `demo`
+Operations: REST `/auth/demo`, `/auth/sign-out`; `tenant`, `account`
+
+**Behaviour**
+- The marketing page and the sign-in page have the link "Try the demo".
+- `/demo` says in two sentences that the company and its data are invented, and that nothing can be changed. It offers "Look as the owner" and "Look as the specialist", each with one sentence. The check box "Show me around" is on at the start.
+- The button starts the session and opens the first page of the role: the dashboard for the owner, `/work` for the specialist. With "Show me around", the tour of PILOT-F11 starts there.
+- A banner on every page of the demo says that the data is invented and changes are switched off. It has "Show me around", "Create your company" and "Leave the demo".
+- "Create your company" and "Leave the demo" end the demo session. The first opens `/account/sign-up`, the second the marketing page.
+- Every button and form that changes data stays visible and is disabled, with the reason "Changes are switched off in the demo." Forms open and can be filled in, so the visitor sees them. Their button to save is disabled.
+- Dragging on the board and in the calendar moves nothing. A message says that moving is switched off in the demo.
+- If the browser has a session of a real login, `/demo` says so and offers to sign out first. The choice of the role stays.
+- When the 4 hours are over, the page says that the demo has ended and offers to start it again.
+- If the demo is switched off, `/demo` says that it is not available now and links to the sign-up.
+
+**Decided**
+- The demo uses the rule "Tenant is read-only" of the [UI guide](../../ui/README.md#showing-what-is-allowed), with the reason of the demo. `Tenant.isDemo` decides it. V1-F1 uses the same mechanism for companies in read-only.
+- Buttons are disabled, not hidden, because the demo shows what the product can do.
+- The pages are the real staff pages. `/demo` is the only page of its own.
+- The demo sets no cookie except the session, and no tracking.
+
+**Not here:** Changes in the demo, the portal of the demo company, other roles.
+
+**Done when**
+1. A test opens every staff page with a demo session against the mock, and finds no enabled button or form that changes data. A page of a later story is tested without a change of the test.
+2. The demo opens from the marketing page in at most two clicks, on a phone and on a desktop.
+3. With a real session in the browser, starting the demo never signs the person out without a question.
+
+## PILOT-F11 Guided tour
+
+As a visitor of the demo, I follow a short tour and understand what the product does for my company.
+
+**Status:** Not started · **Needs:** F10, F2, F4, F5, F7, F8, F9
+
+**Read first:** [PILOT-F10](#pilot-f10-demo), `DEMO_RECORDS` in [PILOT-B11](backend.md#pilot-b11-public-demo); wireframes [tour](../../wireframes/tour.svg), [tour on a phone](../../wireframes/tour-phone.svg)
+
+**Build:** component Tour in `src/ui`; the steps of both tours in `src/app/demo/tours.ts`; the attribute `data-tour` on the elements of the steps
+Operations: none of its own. The pages of the steps load their data.
+
+**Behaviour**
+- There are two tours. The office tour is for the owner, the phone tour for the specialist.
+
+| Office tour | Page | Shows |
+|---|---|---|
+| 1 | `/` | Numbers of the month and "Needs attention" |
+| 2 | `/inbox/[id]`, a conversation of `DEMO_RECORDS` | An answer of AI with its sources, and a handover to a person |
+| 3 | `/leads` | The stages, and a lead that came from the chat |
+| 4 | `/quotes/[id]`, Q-208 | Lines, a discount that waits for approval, and the link for the customer |
+| 5 | `/orders/[id]`, SO-512 | The next step as the main button, the visits and the money |
+| 6 | `/calendar` | Visits for each employee, time off and time to travel |
+| 7 | `/team/shifts` | Shifts and skills decide the free times |
+| 8 | `/invoices/[id]`, INV-104 | The issued invoice, its payment link and a card payment |
+| 9 | `/payments` | Cash, card, refund and dispute |
+| 10 | `/customers/[id]`, Maria Perez | One history of leads, orders, messages and payments |
+| 11 | `/settings/assistant` | Tone and hours of AI, and the test chat |
+| 12 | The page where the tour ends | What was shown, "Create your company" and "Take the phone tour" |
+
+| Phone tour | Page | Shows |
+|---|---|---|
+| 1 | `/work` | The visits of today |
+| 2 | `/work/[id]` | One large button for the next step |
+| 3 | `/work/[id]` | Steps wait without a connection and are sent later |
+| 4 | `/work/[id]` | Photos and cash during the visit |
+| 5 | The page where the tour ends | "Create your company" and "Take the office tour" |
+
+- A step shows a box next to its element, with a title, 1 to 3 sentences, its number, such as "4 of 12", and "Back", "Next" and "End tour". The rest of the page is darker, and the element stays visible.
+- "Next" opens the page of the step and waits up to 5 seconds for its element. Without the element the box appears in the middle of the page, and the tour goes on.
+- The visitor can use the page during the tour. On another page the box becomes small and offers "Continue the tour".
+- After a reload the tour continues at the same step. "Show me around" in the banner starts it again at step 1.
+- "Take the phone tour" and "Take the office tour" start a demo session of the other role through `/auth/demo`, and start its tour.
+- On a phone the box is a sheet at the bottom of the screen, and the page scrolls to the element.
+- The texts are in the message files, under `tour`.
+
+**Decided**
+- Own component on Radix Popover, no library for tours.
+- Steps open records only through the ids in `DEMO_RECORDS`.
+- A step finds its element by `data-tour`, never by class or text, so a change of the look does not break the tour.
+- The current step is kept in the session storage of the browser.
+- Focus moves into the box when it opens. Escape ends the tour. Screen readers announce each step. With reduced motion there is no animation.
+- In the pilot the tour runs only in the demo. The component does not know about the demo, so V1-F6 can use it for help in real companies.
+
+**Not here:** Tours in real companies, video, measuring the tour.
+
+**Done when**
+1. A test walks both tours with the demo data of the mock and finds the element of every step. A missing `data-tour` fails the test with the number of the step.
+2. Both tours work with the keyboard alone, at 320 and 1280 px, and axe finds no errors.
+3. Five people who have never seen the product take the office tour without help, and then say what the product does. Tested by hand.

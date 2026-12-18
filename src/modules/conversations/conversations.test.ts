@@ -1,0 +1,292 @@
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { executeCommand } from "@/platform/commands";
+import { createDatabase } from "@/platform/db";
+import { newId } from "@/platform/ids";
+import { withTenant } from "@/platform/tenancy";
+import { fireDueTimers } from "@/platform/transitions/timers";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { deleteOldConversations } from "./retention";
+import { REOPEN_WINDOW_HOURS } from "./rules";
+import { receiveVisitorMessage, requestPerson, saveVisitorContact, visitorContext } from "./visitor";
+
+// PILOT-B1, part conversations: the widget of a company, what a visitor writes, and the inbox of the staff through the
+// staff endpoint with a session. The widget endpoints of part 3 run the same visitor commands.
+
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+
+afterAll(async () => {
+  await owner.$disconnect();
+});
+
+const WIDGET = "channelAccount { id kind name publicKey allowedOrigins greeting color version }";
+const WIDGET_SAVE = `mutation($id: ID, $input: WidgetInput!, $version: Int) { widgetSave(id: $id, input: $input, version: $version) { ${WIDGET} errors { code reason field details } } }`;
+const CONVERSATION = "id status version allowedEvents waitingSince visitorName visitorPhone assignee { id } handoff { reason summary acceptedBy { id } } previous { id } customer { id } lead { id need contactPhone source { name } } channel { kind }";
+const ONE = `query($id: ID!) { conversation(id: $id) { ${CONVERSATION} } }`;
+const LIST = `query($filter: ConversationFilter, $sort: ListSort) { conversations(filter: $filter, sort: $sort) { nodes { id status waitingSince } totalCount } }`;
+const MESSAGES = "query($id: ID!) { messages(conversationId: $id) { nodes { body isInternal author { type name } channel delivery } totalCount } }";
+const ACCEPT = `mutation($id: ID!) { conversationAccept(id: $id) { conversation { ${CONVERSATION} } errors { code reason } } }`;
+const SEND = "mutation($id: ID!, $body: String!) { messageSend(conversationId: $id, body: $body) { message { body author { type } delivery } errors { code reason } } }";
+const NOTE = "mutation($id: ID!, $body: String!) { messageAddInternal(conversationId: $id, body: $body) { message { body isInternal } errors { code reason } } }";
+const RESOLVE = `mutation($id: ID!) { conversationResolve(id: $id) { conversation { ${CONVERSATION} } errors { code reason } } }`;
+const TO_AI = `mutation($id: ID!) { conversationReturnToAi(id: $id) { conversation { status } errors { code reason } } }`;
+const SPAM = `mutation($id: ID!) { conversationSpam(id: $id) { conversation { status } errors { code reason } } }`;
+const LINK = `mutation($id: ID!, $customerId: ID!) { conversationLinkCustomer(id: $id, customerId: $customerId) { conversation { customer { id } } errors { code reason field } } }`;
+const CUSTOMER_SAVE = "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } errors { code } } }";
+
+let founder: TestLogin;
+let colleague: TestLogin;
+let company: { id: string; slug: string };
+let widgetId: string;
+const run = (query: string, variables: Record<string, unknown> = {}, login: TestLogin = founder) => staff(company.slug, login.cookie, query, variables);
+
+/** A visitor of the widget, known by the hash of their id. */
+const newVisitor = () => `visitor-${newId()}`;
+
+async function visitorDoes<Input>(command: Parameters<typeof executeCommand>[0], input: Input, now = new Date(), tenantId = company.id) {
+  return executeCommand(command, visitorContext(tenantId, newId(), now), input, { idempotencyKey: newId() });
+}
+
+async function write(visitorHash: string, body: string, clientId = newId(), now = new Date()) {
+  const result = await visitorDoes(receiveVisitorMessage, { channelId: widgetId, visitorHash, clientId, body }, now);
+  if (!result.ok) throw new Error(JSON.stringify(result.errors));
+  return result.value as { conversationId: string; messageId: string; repeated: boolean };
+}
+
+beforeAll(async () => {
+  founder = await createLogin(owner, "Ines Inbox");
+  colleague = await createLogin(owner, "Oskar Ops");
+  company = await createStaffCompany(owner, founder);
+  await addMember(owner, company.id, colleague, "operations");
+  const answer = await run(WIDGET_SAVE, { input: { name: "Website", allowedOrigins: ["https://www.example.com"], greeting: "Hi!", color: "#1a73e8" } });
+  expect(answer.data!.widgetSave.errors).toEqual([]);
+  widgetId = answer.data!.widgetSave.channelAccount.id;
+});
+
+describe("the widget", () => {
+  it("gets a key and the lead source Website chat; a second widget is refused", async () => {
+    const [widget] = (await run("{ channels { id kind publicKey allowedOrigins greeting color } }")).data!.channels;
+    expect(widget).toMatchObject({ id: widgetId, kind: "WEB", allowedOrigins: ["https://www.example.com"], greeting: "Hi!", color: "#1a73e8" });
+    expect(widget.publicKey).toMatch(/^wk_[A-Za-z0-9_-]{24}$/);
+    const sources = (await run("{ leadSources { name kind } }")).data!.leadSources;
+    expect(sources).toContainEqual({ name: "Website chat", kind: "chat" });
+    const second = await run(WIDGET_SAVE, { input: { name: "Another", allowedOrigins: [] } });
+    expect(second.data!.widgetSave.errors).toEqual([{ code: "GUARD_FAILED", reason: "too_many", field: null, details: { limit: 1 } }]);
+  });
+
+  it("accepts only https websites without a path", async () => {
+    const answer = await run(WIDGET_SAVE, { id: widgetId, input: { name: "Website", allowedOrigins: ["http://www.example.com", "https://www.example.com/page", "https://shop.example.com/"] } });
+    expect(answer.data!.widgetSave.errors.map((error: { field: string[] }) => error.field.join("."))).toEqual(["input.allowedOrigins.0", "input.allowedOrigins.1"]);
+    const saved = await run(WIDGET_SAVE, { id: widgetId, input: { name: "Website", allowedOrigins: ["https://www.example.com", "https://shop.example.com/"], greeting: "Hi!", color: "#1a73e8" } });
+    expect(saved.data!.widgetSave.channelAccount.allowedOrigins).toEqual(["https://www.example.com", "https://shop.example.com"]);
+  });
+});
+
+describe("a visitor", () => {
+  it("starts a conversation with the first message, which waits for a person because no AI answers yet", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = await write(visitor, "Do you clean windows on Saturdays?");
+    const conversation = (await run(ONE, { id: conversationId })).data!.conversation;
+    expect(conversation).toMatchObject({ status: "HUMAN_QUEUED", channel: { kind: "WEB" }, assignee: null });
+    expect(conversation.waitingSince).not.toBeNull();
+    expect(conversation.allowedEvents).toEqual(["staff_accepted", "staff_resolved", "marked_spam"]);
+    const messages = (await run(MESSAGES, { id: conversationId })).data!.messages;
+    expect(messages.nodes).toEqual([{ body: "Do you clean windows on Saturdays?", isInternal: false, author: { type: "VISITOR", name: "Visitor" }, channel: "WEB", delivery: "DELIVERED" }]);
+  });
+
+  it("sends the same message twice with one client_id, and it is stored once", async () => {
+    const visitor = newVisitor();
+    const clientId = newId();
+    const first = await write(visitor, "Hello", clientId);
+    const again = await write(visitor, "Hello", clientId);
+    expect(again).toEqual({ ...first, repeated: true });
+    expect((await run(MESSAGES, { id: first.conversationId })).data!.messages.totalCount).toBe(1);
+  });
+
+  it("keeps no visitor id in the history of the conversation", async () => {
+    const { conversationId } = await write(newVisitor(), "Hi");
+    const history = await withTenant(company.id, (tx) => tx.stateTransition.findMany({ where: { entityId: conversationId } }), { database: owner });
+    expect(history.map((row) => [row.event, row.actorType, row.actorId])).toEqual([
+      ["created", "visitor", null],
+      ["routed", "visitor", null],
+    ]);
+  });
+});
+
+describe("the inbox", () => {
+  it("sorts the waiting conversations by their wait with OLDEST_FIRST", async () => {
+    const early = await write(newVisitor(), "First", newId(), new Date(Date.now() - 60_000));
+    const late = await write(newVisitor(), "Second");
+    const ids = (await run(LIST, { filter: { status: ["HUMAN_QUEUED"] }, sort: "OLDEST_FIRST" })).data!.conversations.nodes.map((node: { id: string }) => node.id);
+    expect(ids.indexOf(early.conversationId)).toBeLessThan(ids.indexOf(late.conversationId));
+  });
+
+  it("lets only the assignee answer; another member takes the conversation over", async () => {
+    const { conversationId } = await write(newVisitor(), "Is anyone there?");
+    const accepted = (await run(ACCEPT, { id: conversationId })).data!.conversationAccept;
+    expect(accepted.conversation).toMatchObject({ status: "HUMAN_ACTIVE", waitingSince: null });
+    expect((await run(SEND, { id: conversationId, body: "Yes, Ines here." })).data!.messageSend).toEqual({ message: { body: "Yes, Ines here.", author: { type: "MEMBER" }, delivery: "SENT" }, errors: [] });
+
+    const other = (await run(SEND, { id: conversationId, body: "Me too" }, colleague)).data!.messageSend;
+    expect(other).toEqual({ message: null, errors: [{ code: "CONFLICT", reason: "taken_by_other" }] });
+
+    const takeover = (await run(ACCEPT, { id: conversationId }, colleague)).data!.conversationAccept;
+    expect(takeover.conversation.assignee.id).not.toBe(accepted.conversation.assignee.id);
+    expect((await run(SEND, { id: conversationId, body: "Back to me" })).data!.messageSend.errors).toEqual([{ code: "CONFLICT", reason: "taken_by_other" }]);
+    expect((await run(SEND, { id: conversationId, body: "Oskar here." }, colleague)).data!.messageSend.errors).toEqual([]);
+  });
+
+  it("leaves one assignee when two members accept at the same time, and the other cannot send", async () => {
+    const { conversationId } = await write(newVisitor(), "Quick question");
+    await Promise.all([run(ACCEPT, { id: conversationId }), run(ACCEPT, { id: conversationId }, colleague)]);
+    const sent = await Promise.all([run(SEND, { id: conversationId, body: "A" }), run(SEND, { id: conversationId, body: "B" }, colleague)]);
+    const outcomes = sent.map((answer) => answer.data!.messageSend.errors.length).sort();
+    expect(outcomes).toEqual([0, 1]);
+    expect((await run(ONE, { id: conversationId })).data!.conversation.assignee).not.toBeNull();
+  });
+
+  it("keeps internal notes in the staff schema, without moving the last message", async () => {
+    const { conversationId } = await write(newVisitor(), "Price?");
+    const before = await owner.conversation.findUniqueOrThrow({ where: { id: conversationId } });
+    expect((await run(NOTE, { id: conversationId, body: "Regular customer" })).data!.messageAddInternal).toEqual({ message: { body: "Regular customer", isInternal: true }, errors: [] });
+    const after = await owner.conversation.findUniqueOrThrow({ where: { id: conversationId } });
+    expect(after.lastMessageAt).toEqual(before.lastMessageAt);
+    expect((await run(MESSAGES, { id: conversationId })).data!.messages.nodes[0]).toMatchObject({ body: "Regular customer", isInternal: true });
+  });
+
+  it("cannot return a conversation to AI before AI exists", async () => {
+    const { conversationId } = await write(newVisitor(), "Hi");
+    await run(ACCEPT, { id: conversationId });
+    expect((await run(TO_AI, { id: conversationId })).data!.conversationReturnToAi.errors).toEqual([{ code: "GUARD_FAILED", reason: "ai_off" }]);
+  });
+
+  it("links a conversation to a customer of the company", async () => {
+    const { conversationId } = await write(newVisitor(), "Hi");
+    const customerId = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Chat Customer" } })).data!.customerSave.customer.id;
+    expect((await run(LINK, { id: conversationId, customerId })).data!.conversationLinkCustomer).toEqual({ conversation: { customer: { id: customerId } }, errors: [] });
+    expect((await run(LINK, { id: conversationId, customerId: newId() })).data!.conversationLinkCustomer.errors).toEqual([{ code: "NOT_FOUND", reason: null, field: ["customerId"] }]);
+  });
+});
+
+describe("resolving", () => {
+  it("makes one lead of a visitor who left a phone, with the first message as the need", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = await write(visitor, "My sink leaks.");
+    const contact = await visitorDoes(saveVisitorContact, { channelId: widgetId, visitorHash: visitor, name: "Pat", phone: "(415) 555-0134" });
+    expect(contact.ok).toBe(true);
+    const resolved = (await run(RESOLVE, { id: conversationId })).data!.conversationResolve.conversation;
+    expect(resolved).toMatchObject({ status: "RESOLVED", visitorName: "Pat", visitorPhone: "+14155550134", lead: { need: "My sink leaks.", contactPhone: "+14155550134", source: { name: "Website chat" } } });
+
+    await write(visitor, "And the tap too.");
+    expect((await run(ONE, { id: conversationId })).data!.conversation.status).toBe("HUMAN_QUEUED");
+    expect((await run(RESOLVE, { id: conversationId })).data!.conversationResolve.errors).toEqual([]);
+    expect(await owner.lead.count({ where: { conversationId } })).toBe(1);
+  });
+
+  it("makes no lead without a phone or email", async () => {
+    const { conversationId } = await write(newVisitor(), "Just looking");
+    expect((await run(RESOLVE, { id: conversationId })).data!.conversationResolve.conversation.lead).toBeNull();
+  });
+
+  it("closes a resolved conversation after 72 hours; the next message starts a new one with the customer", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = await write(visitor, "Hello");
+    const customerId = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Returning Customer" } })).data!.customerSave.customer.id;
+    await run(LINK, { id: conversationId, customerId });
+    await run(RESOLVE, { id: conversationId });
+
+    await fireDueTimers(new Date(Date.now() + (REOPEN_WINDOW_HOURS - 1) * 3_600_000), { tenantId: company.id });
+    expect((await run(ONE, { id: conversationId })).data!.conversation.status).toBe("RESOLVED");
+    const later = new Date(Date.now() + (REOPEN_WINDOW_HOURS + 1) * 3_600_000);
+    await fireDueTimers(later, { tenantId: company.id });
+    expect((await run(ONE, { id: conversationId })).data!.conversation.status).toBe("CLOSED");
+
+    const next = await write(visitor, "Me again", newId(), later);
+    expect(next.conversationId).not.toBe(conversationId);
+    expect((await run(ONE, { id: next.conversationId })).data!.conversation).toMatchObject({ previous: { id: conversationId }, customer: { id: customerId } });
+  });
+
+  it("does not close a conversation by the timer of an earlier resolve, after a newer message", async () => {
+    const visitor = newVisitor();
+    const start = Date.now();
+    const { conversationId } = await write(visitor, "Hello", newId(), new Date(start));
+    await run(RESOLVE, { id: conversationId });
+    await write(visitor, "One more thing", newId(), new Date(start + 48 * 3_600_000));
+    await run(RESOLVE, { id: conversationId });
+    await fireDueTimers(new Date(start + (REOPEN_WINDOW_HOURS + 1) * 3_600_000), { tenantId: company.id });
+    expect((await run(ONE, { id: conversationId })).data!.conversation.status).toBe("RESOLVED");
+  });
+});
+
+describe("spam", () => {
+  it("closes the conversation and refuses later messages of the same visitor", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = await write(visitor, "Buy cheap watches");
+    expect((await run(SPAM, { id: conversationId })).data!.conversationSpam).toEqual({ conversation: { status: "CLOSED" }, errors: [] });
+    const again = await visitorDoes(receiveVisitorMessage, { channelId: widgetId, visitorHash: visitor, clientId: newId(), body: "Hello?" });
+    expect(again).toEqual({ ok: false, errors: [{ code: "FORBIDDEN", reason: "spam", message: expect.any(String) }] });
+  });
+});
+
+describe("asking for a person", () => {
+  it("creates the conversation before the first message, and after a resolve puts it in the queue with a handoff", async () => {
+    const visitor = newVisitor();
+    const asked = await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: visitor });
+    expect(asked.ok).toBe(true);
+    const conversationId = (asked as { value: { conversationId: string } }).value.conversationId;
+    expect((await run(ONE, { id: conversationId })).data!.conversation.status).toBe("HUMAN_QUEUED");
+    const repeated = await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: visitor });
+    expect(repeated).toEqual({ ok: true, value: { conversationId } });
+
+    await write(visitor, "Please call me back");
+    await run(RESOLVE, { id: conversationId });
+    await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: visitor });
+    const conversation = (await run(ONE, { id: conversationId })).data!.conversation;
+    expect(conversation).toMatchObject({ status: "HUMAN_QUEUED", handoff: { reason: "requested", summary: "Please call me back", acceptedBy: null } });
+    const accepted = (await run(ACCEPT, { id: conversationId })).data!.conversationAccept.conversation;
+    expect(accepted.handoff.acceptedBy.id).toBe(accepted.assignee.id);
+  });
+});
+
+describe("another company", () => {
+  it("never sees the conversations of this one", async () => {
+    const { conversationId } = await write(newVisitor(), "Private");
+    const stranger = await createLogin(owner, "Stella Stranger");
+    const other = await createStaffCompany(owner, stranger);
+    const read = await staff(other.slug, stranger.cookie, ONE, { id: conversationId });
+    expect(read.data!.conversation).toBeNull();
+    expect((await staff(other.slug, stranger.cookie, MESSAGES, { id: conversationId })).data!.messages.totalCount).toBe(0);
+    expect((await staff(other.slug, stranger.cookie, ACCEPT, { id: conversationId })).data!.conversationAccept.errors).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    const foreign = await visitorDoes(receiveVisitorMessage, { channelId: widgetId, visitorHash: newVisitor(), clientId: newId(), body: "Hi" }, new Date(), other.id);
+    expect(foreign.ok).toBe(false);
+  });
+});
+
+describe("retention", () => {
+  it("deletes a conversation 3 years after its last message, and a closed one of a visitor without a customer after 1 year", async () => {
+    const day = 24 * 3_600_000;
+    const kept = await write(newVisitor(), "Keep me");
+    const customerId = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Kept Customer" } })).data!.customerSave.customer.id;
+    await run(LINK, { id: kept.conversationId, customerId });
+    await run(SPAM, { id: kept.conversationId });
+
+    const visitor = newVisitor();
+    const closed = await write(visitor, "Spam of a visitor");
+    await visitorDoes(saveVisitorContact, { channelId: widgetId, visitorHash: visitor, phone: "(415) 555-0177" });
+    await run(RESOLVE, { id: closed.conversationId });
+    const closedAt = Date.now() + (REOPEN_WINDOW_HOURS + 1) * 3_600_000;
+    await fireDueTimers(new Date(closedAt), { tenantId: company.id });
+    expect((await run(ONE, { id: closed.conversationId })).data!.conversation.status).toBe("CLOSED");
+    const leadId = (await owner.lead.findFirstOrThrow({ where: { conversationId: closed.conversationId } })).id;
+
+    await deleteOldConversations(new Date(closedAt + 364 * day), { tenantId: company.id });
+    expect(await owner.conversation.count({ where: { id: closed.conversationId } })).toBe(1);
+    await deleteOldConversations(new Date(closedAt + 366 * day), { tenantId: company.id });
+    expect(await owner.conversation.count({ where: { id: closed.conversationId } })).toBe(0);
+    expect(await owner.message.count({ where: { conversationId: closed.conversationId } })).toBe(0);
+    expect(await owner.lead.findUniqueOrThrow({ where: { id: leadId } })).toMatchObject({ conversationId: null, contactPhone: "+14155550177" });
+    expect(await owner.conversation.count({ where: { id: kept.conversationId } })).toBe(1);
+
+    await deleteOldConversations(new Date(Date.now() + (3 * 365 + 1) * day), { tenantId: company.id });
+    expect(await owner.conversation.count({ where: { id: kept.conversationId } })).toBe(0);
+  });
+});

@@ -1,4 +1,4 @@
-import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
+import { DOWNLOAD_LINK_MINUTES, FileNotFoundError, folderPrefix, UPLOAD_LINK_MINUTES, type FileStore } from "./index";
 
 // Links of the fake start with this address. Only `fetch` of the fake store answers them.
 const FAKE_ADDRESS = "https://files.fake.invalid/";
@@ -57,6 +57,13 @@ export function createFakeFileStore(): FakeFileStore {
 
     async delete(key) {
       files.delete(key);
+    },
+
+    async deleteFolder(folder) {
+      const prefix = folderPrefix(folder);
+      const keys = [...files.keys()].filter((key) => key.startsWith(prefix));
+      for (const key of keys) files.delete(key);
+      return keys.length;
     },
 
     async fetch(url, init = {}) {

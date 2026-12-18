@@ -73,6 +73,10 @@ model Tenant {
   leadSources         LeadSource[]
   pipelines           Pipeline[]
   pipelineStages      PipelineStage[]
+  channelAccounts     ChannelAccount[]
+  conversations       Conversation[]
+  messages            Message[]
+  handoffs            Handoff[]
   leads               Lead[]
   notes               Note[]
   salesOrders         SalesOrder[]
@@ -370,27 +374,29 @@ model RolePermission {
 
 /// A login's place in one company. See docs/data-model/02-identity-and-access.md#membership.
 model Membership {
-  id              String               @id @db.Uuid
-  tenantId        String               @map("tenant_id") @db.Uuid
-  userId          String?              @map("user_id") @db.Uuid
-  email           String
-  roleId          String               @map("role_id") @db.Uuid
-  status          String               @default("invited")
-  isOwner         Boolean              @default(false) @map("is_owner")
-  allLocations    Boolean              @default(true) @map("all_locations")
-  lastSeenAt      DateTime?            @map("last_seen_at") @db.Timestamptz
-  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime             @default(now()) @map("updated_at") @db.Timestamptz
-  version         Int                  @default(1)
-  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user            AppUser?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role            Role                 @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  employees       Employee[]
-  locations       MembershipLocation[]
-  ownedCustomers  Customer[]
-  ownedLeads      Lead[]
-  notes           Note[]
-  approvedTimeOff TimeOff[]
+  id                    String               @id @db.Uuid
+  tenantId              String               @map("tenant_id") @db.Uuid
+  userId                String?              @map("user_id") @db.Uuid
+  email                 String
+  roleId                String               @map("role_id") @db.Uuid
+  status                String               @default("invited")
+  isOwner               Boolean              @default(false) @map("is_owner")
+  allLocations          Boolean              @default(true) @map("all_locations")
+  lastSeenAt            DateTime?            @map("last_seen_at") @db.Timestamptz
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  version               Int                  @default(1)
+  tenant                Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user                  AppUser?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role                  Role                 @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  employees             Employee[]
+  locations             MembershipLocation[]
+  ownedCustomers        Customer[]
+  ownedLeads            Lead[]
+  notes                 Note[]
+  approvedTimeOff       TimeOff[]
+  assignedConversations Conversation[]
+  acceptedHandoffs      Handoff[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -576,6 +582,7 @@ model Customer {
   orders            SalesOrder[]
   invoices          Invoice[]
   payments          Payment[]
+  conversations     Conversation[]
 
   @@unique([tenantId, id])
   @@index([tenantId, displayName])
@@ -705,6 +712,7 @@ model Lead {
   firstResponseDueAt DateTime?     @map("first_response_due_at") @db.Timestamptz
   lostReason         String?       @map("lost_reason")
   duplicateOfId      String?       @map("duplicate_of_id") @db.Uuid
+  conversationId     String?       @map("conversation_id") @db.Uuid
   custom             Json          @default("{}")
   createdAt          DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime      @default(now()) @map("updated_at") @db.Timestamptz
@@ -716,6 +724,7 @@ model Lead {
   owner              Membership?   @relation(fields: [tenantId, ownerMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   duplicateOf        Lead?         @relation("LeadDuplicate", fields: [tenantId, duplicateOfId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   duplicates         Lead[]        @relation("LeadDuplicate")
+  conversation       Conversation? @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   orders             SalesOrder[]
 
   @@unique([tenantId, id])
@@ -1081,4 +1090,122 @@ model Attachment {
   @@unique([tenantId, id])
   @@unique([tenantId, subjectType, subjectId, fileId])
   @@map("attachment")
+}
+
+/// A number, mailbox, widget or page of a company. See docs/data-model/11-conversations-and-ai.md#channel_account.
+model ChannelAccount {
+  id             String         @id @db.Uuid
+  tenantId       String         @map("tenant_id") @db.Uuid
+  kind           String
+  name           String
+  address        String?
+  publicKey      String?        @unique @map("public_key")
+  allowedOrigins String[]       @default([]) @map("allowed_origins")
+  registration   String         @default("none")
+  providerRef    String?        @map("provider_ref")
+  settings       Json           @default("{}")
+  lastSeenAt     DateTime?      @map("last_seen_at") @db.Timestamptz
+  active         Boolean        @default(true)
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime       @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int            @default(1)
+  tenant         Tenant         @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  conversations  Conversation[]
+
+  @@unique([tenantId, id])
+  @@unique([kind, address])
+  @@map("channel_account")
+}
+
+/// One thread with a customer. See docs/data-model/11-conversations-and-ai.md#conversation.
+model Conversation {
+  id                   String          @id @db.Uuid
+  tenantId             String          @map("tenant_id") @db.Uuid
+  channelAccountId     String?         @map("channel_account_id") @db.Uuid
+  audience             String
+  customerId           String?         @map("customer_id") @db.Uuid
+  visitorName          String?         @map("visitor_name")
+  visitorTokenHash     String?         @map("visitor_token_hash")
+  visitorPhone         String?         @map("visitor_phone")
+  visitorEmail         String?         @map("visitor_email")
+  customerVerifiedAt   DateTime?       @map("customer_verified_at") @db.Timestamptz
+  status               String          @default("received")
+  handledBy            String?         @map("handled_by")
+  assigneeMembershipId String?         @map("assignee_membership_id") @db.Uuid
+  intent               String?
+  summary              String?
+  locale               String?
+  previousId           String?         @map("previous_id") @db.Uuid
+  aiTurn               Int             @default(0) @map("ai_turn")
+  isSpam               Boolean         @default(false) @map("is_spam")
+  waitingSince         DateTime?       @map("waiting_since") @db.Timestamptz
+  lastMessageAt        DateTime        @map("last_message_at") @db.Timestamptz
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime        @default(now()) @map("updated_at") @db.Timestamptz
+  version              Int             @default(1)
+  tenant               Tenant          @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  channel              ChannelAccount? @relation(fields: [tenantId, channelAccountId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  customer             Customer?       @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  assignee             Membership?     @relation(fields: [tenantId, assigneeMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  previous             Conversation?   @relation("ConversationPrevious", fields: [tenantId, previousId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  next                 Conversation[]  @relation("ConversationPrevious")
+  messages             Message[]
+  handoffs             Handoff[]
+  leads                Lead[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, lastMessageAt])
+  @@index([tenantId, customerId])
+  @@index([tenantId, visitorTokenHash])
+  @@index([tenantId, visitorPhone])
+  @@index([tenantId, visitorEmail])
+  @@map("conversation")
+}
+
+/// One message of a conversation. See docs/data-model/11-conversations-and-ai.md#message.
+model Message {
+  id             String       @id @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  conversationId String       @map("conversation_id") @db.Uuid
+  authorType     String       @map("author_type")
+  authorId       String?      @map("author_id") @db.Uuid
+  channel        String
+  kind           String       @default("text")
+  body           String
+  data           Json?
+  clientId       String?      @map("client_id") @db.Uuid
+  isInternal     Boolean      @default(false) @map("is_internal")
+  providerRef    String?      @map("provider_ref")
+  deliveryState  String       @default("pending") @map("delivery_state")
+  deliveryError  String?      @map("delivery_error")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int          @default(1)
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  conversation   Conversation @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, conversationId, createdAt])
+  @@map("message")
+}
+
+/// A transfer of a conversation to a person. See docs/data-model/11-conversations-and-ai.md#handoff.
+model Handoff {
+  id             String       @id @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  conversationId String       @map("conversation_id") @db.Uuid
+  reason         String
+  summary        String
+  requestedAt    DateTime     @map("requested_at") @db.Timestamptz
+  acceptedBy     String?      @map("accepted_by") @db.Uuid
+  acceptedAt     DateTime?    @map("accepted_at") @db.Timestamptz
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int          @default(1)
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  conversation   Conversation @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  acceptedMember Membership?  @relation(fields: [tenantId, acceptedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@map("handoff")
 }

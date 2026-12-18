@@ -1,0 +1,391 @@
+import { z } from "zod";
+import { clientIp } from "@/platform/auth/request";
+import { defineCommand, executeCommand, ok, type Command, type CommandResult } from "@/platform/commands";
+import { config } from "@/platform/config";
+import type { UserError } from "@/platform/errors";
+import { eventBus } from "@/platform/events";
+import { isUuid, newId } from "@/platform/ids";
+import { liveUpdates } from "@/platform/live";
+import { log } from "@/platform/log";
+import { countAttempt, forgetAttempt, ipSubject, secondsLeft } from "@/platform/rate-limit";
+import { asSystem, withTenant } from "@/platform/tenancy";
+import { CONVERSATION_TOPIC } from "./live";
+import { WEB } from "./rules";
+import { proofChallenge, proofSolved, readVisitorToken, visitorHash, visitorToken, widgetKeys } from "./tokens";
+import { receiveVisitorMessage, requestPerson, saveVisitorContact, visitorContext, VISITOR_ACCESS } from "./visitor";
+
+// The REST paths of the chat widget (PILOT-B1, docs/api/openapi.yaml "Chat widget"). They answer only on the hostname
+// widget.<platform>. The widget key is public and no access control; the visitor token names one visitor of one widget.
+
+// Limits of the chat: the values of the pilot in docs/milestones/README.md.
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+/** New chat sessions per IP in an hour. */
+export const SESSIONS_PER_IP_HOUR = 30;
+/** Above this many sessions of one IP in an hour, a new session needs a proof of work. */
+export const PROOF_ABOVE_IP_HOUR = 10;
+/** New chat sessions per company in an hour. Above it the chat offers only the button for a person. */
+export const SESSIONS_PER_COMPANY_HOUR = 300;
+/** Above half the hourly sessions of the company, a new session needs a proof of work. */
+export const PROOF_ABOVE_COMPANY_HOUR = SESSIONS_PER_COMPANY_HOUR / 2;
+/** Messages of one visitor in a minute and in an hour. */
+export const MESSAGES_PER_VISITOR_MINUTE = 10;
+export const MESSAGES_PER_VISITOR_HOUR = 60;
+/** Visitor messages of a company in an hour. Above it the chat offers only the button for a person. */
+export const VISITOR_MESSAGES_PER_COMPANY_HOUR = 1000;
+/** A sign of life on the stream, so the browser and the load balancer keep it open. */
+export const STREAM_HEARTBEAT_MS = 15_000;
+/** Messages in one answer of GET /widget/messages. As every page of a list. */
+const MESSAGES_PAGE = 50;
+
+/** The event of a company above its hourly chat limits. PILOT-B10 tells the owner with the topic chat_spike. */
+export const CHAT_SPIKE_EVENT = "channel_account.chat_spike";
+
+const PROBLEM_TYPE = "application/problem+json";
+const BEARER = /^Bearer (.+)$/;
+
+/** The hostname of the widget: widget.<platform>, where the application is at app.<platform>. */
+export function widgetHost(): string {
+  const app = new URL(config().APP_URL);
+  return `widget.${app.host.replace(/^app\./, "")}`;
+}
+
+function problem(status: number, code: string, title: string, extra: Record<string, unknown> = {}, retryAfter?: number): Response {
+  return new Response(JSON.stringify({ type: "about:blank", title, status, code, ...extra }), {
+    status,
+    headers: { "content-type": PROBLEM_TYPE, ...(retryAfter ? { "retry-after": String(retryAfter) } : {}) },
+  });
+}
+
+const notFound = () => problem(404, "NOT_FOUND", "No widget has this key.");
+const unauthorized = () => problem(401, "UNAUTHENTICATED", "The visitor token is missing, wrong or expired.");
+const tooMany = (now: Date, windowMs: number, reason?: string) =>
+  problem(429, "RATE_LIMITED", "Too many requests. Try again later.", reason ? { reason } : {}, secondsLeft(now, windowMs));
+
+/** HTTP status of the errors of a refused command, as "REST conventions" in docs/api/README.md maps them. */
+function refusal(errors: UserError[]): Response {
+  const [first] = errors;
+  const status = first.code === "VALIDATION" ? 400 : first.code === "FORBIDDEN" ? 403 : first.code === "NOT_FOUND" ? 404 : 409;
+  return problem(status, first.code, first.message, { ...(first.reason ? { reason: first.reason } : {}), errors });
+}
+
+async function bodyOf(request: Request): Promise<Record<string, unknown> | null> {
+  try {
+    const body: unknown = await request.json();
+    return body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A widget that answers: its key is known, it is switched on, and its company works. */
+interface Widget {
+  id: string;
+  tenantId: string;
+  allowedOrigins: string[];
+  settings: { greeting?: string | null; color?: string | null };
+  companyName: string;
+}
+
+/** Companies whose chat answers: those that work, also during the 30 days before a deletion. */
+const WORKING = ["active", "closing"];
+
+async function widgetBy(where: { publicKey: string } | { id: string }): Promise<Widget | null> {
+  const row = await asSystem((tx) =>
+    tx.channelAccount.findFirst({ where: { ...where, kind: WEB, active: true }, select: { id: true, tenantId: true, allowedOrigins: true, settings: true, tenant: { select: { legalName: true, status: true } } } }),
+  );
+  if (!row || !WORKING.includes(row.tenant.status)) return null;
+  return { id: row.id, tenantId: row.tenantId, allowedOrigins: row.allowedOrigins, settings: (row.settings ?? {}) as Widget["settings"], companyName: row.tenant.legalName };
+}
+
+/** The checks of every widget path: the hostname and the keys. Null when the request may go on. */
+function hostRefusal(request: Request): Response | null {
+  if (new URL(request.url).host !== widgetHost()) return notFound();
+  if (widgetKeys().length === 0) return notFound();
+  return null;
+}
+
+/** The widget and visitor of the bearer token, or the answer that refuses the request. */
+async function visitorOf(request: Request, now: Date): Promise<{ widget: Widget; hash: string } | Response> {
+  const refused = hostRefusal(request);
+  if (refused) return refused;
+  const token = BEARER.exec(request.headers.get("authorization") ?? "")?.[1];
+  const visitor = token ? readVisitorToken(token, now) : null;
+  if (!visitor) return unauthorized();
+  const widget = await widgetBy({ id: visitor.channelId });
+  return widget ? { widget, hash: visitorHash(visitor.visitorId) } : notFound();
+}
+
+/** Tells PILOT-B10 once per hour that the chat of a company is above its limits. */
+const reportChatSpike = defineCommand({
+  name: "channel.chatSpike",
+  permission: VISITOR_ACCESS,
+  input: z.object({ channelId: z.uuid() }),
+  async run(scope, { channelId }): Promise<CommandResult<{ id: string }>> {
+    await eventBus().publish(scope.tx, { id: newId(), type: CHAT_SPIKE_EVENT, tenantId: scope.tenantId, occurredAt: scope.now, entity: { type: "channel_account", id: channelId }, data: {} });
+    return ok({ id: channelId });
+  },
+});
+
+/** True when the company is above one of its hourly limits. The first time in an hour, the owner is told. */
+async function aboveCompanyLimit(widget: Widget, count: number, limit: number, now: Date): Promise<boolean> {
+  if (count <= limit) return false;
+  const told = await asSystem((tx) => countAttempt(tx, `widget-spike:company:${widget.tenantId}`, HOUR_MS, now));
+  if (told === 1) {
+    log.warn("A chat is above its hourly limits", { tenantId: widget.tenantId, channelId: widget.id });
+    await executeCommand(reportChatSpike, visitorContext(widget.tenantId, newId(), now), { channelId: widget.id }, { idempotencyKey: newId() });
+  }
+  return true;
+}
+
+const startInput = z.object({
+  public_key: z.string().min(1),
+  resume_token: z.string().nullish(),
+  locale: z.enum(["en", "es"]).nullish(),
+  proof: z.object({ challenge: z.string(), nonce: z.string() }).nullish(),
+});
+
+/**
+ * POST /widget/sessions: a token for the visitor. A valid resume token keeps the visitor and counts no limit. A new
+ * session counts against the limits of the IP and the company; above their thresholds it needs a proof of work.
+ * Opening the chat stores nothing.
+ * Cost: one read of the widget, and for a new session two counting statements, plus one for a proof.
+ */
+export async function startWidgetSession(request: Request, now: Date = new Date()): Promise<Response> {
+  const refused = hostRefusal(request);
+  if (refused) return refused;
+  const parsed = startInput.safeParse(await bodyOf(request));
+  if (!parsed.success) return problem(400, "VALIDATION", "The body needs public_key.");
+  const input = parsed.data;
+  const widget = await widgetBy({ publicKey: input.public_key });
+  if (!widget) return notFound();
+
+  const resumed = input.resume_token ? readVisitorToken(input.resume_token, now) : null;
+  let onlyPerson = false;
+  if (!resumed || resumed.channelId !== widget.id) {
+    const ipKey = `widget-session:ip:${ipSubject(clientIp(request))}`;
+    const companyKey = `widget-session:company:${widget.tenantId}`;
+    const [byIp, byCompany] = await asSystem(async (tx) => [await countAttempt(tx, ipKey, HOUR_MS, now), await countAttempt(tx, companyKey, HOUR_MS, now)]);
+    if (byIp > SESSIONS_PER_IP_HOUR) return tooMany(now, HOUR_MS);
+    if (byIp > PROOF_ABOVE_IP_HOUR || byCompany > PROOF_ABOVE_COMPANY_HOUR) {
+      const proof = input.proof;
+      const solved = proof ? proofSolved(proof.challenge, proof.nonce, now) && (await asSystem((tx) => countAttempt(tx, `widget-proof:${proof.challenge}`, HOUR_MS, now))) === 1 : false;
+      if (!solved) {
+        // The request without a proof is not a session: it is counted again when it comes back with one.
+        await asSystem(async (tx) => {
+          await forgetAttempt(tx, ipKey, HOUR_MS, now);
+          await forgetAttempt(tx, companyKey, HOUR_MS, now);
+        });
+        return problem(429, "RATE_LIMITED", "Solve the challenge and send the request again.", { reason: "proof_needed", challenge: proofChallenge(now) });
+      }
+    }
+    onlyPerson = await aboveCompanyLimit(widget, byCompany, SESSIONS_PER_COMPANY_HOUR, now);
+  }
+  const { token, visitorId } = visitorToken(widget.id, now, resumed && resumed.channelId === widget.id ? resumed.visitorId : undefined);
+  const origin = request.headers.get("origin");
+  if (origin && widget.allowedOrigins.includes(origin)) {
+    await asSystem((tx) => tx.channelAccount.update({ where: { id: widget.id }, data: { lastSeenAt: now } }));
+  }
+  const conversation = resumed
+    ? await withTenant(widget.tenantId, (tx) =>
+        tx.conversation.findFirst({ where: { channelAccountId: widget.id, visitorTokenHash: visitorHash(visitorId) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } }),
+      )
+    : null;
+  return Response.json(
+    {
+      session_token: token,
+      ...(conversation ? { conversation_id: conversation.id } : {}),
+      company_name: widget.companyName,
+      greeting: widget.settings.greeting ?? "",
+      ...(widget.settings.color ? { color: widget.settings.color } : {}),
+      // No AI answers before PILOT-B3.
+      ai_answers: false,
+      only_person: onlyPerson,
+    },
+    { status: 201 },
+  );
+}
+
+/** A message as the chat shows it: no internal notes, the author as a word, and the state of its writing. */
+function widgetMessage(row: { id: string; clientId: string | null; authorType: string; body: string; deliveryState: string; createdAt: Date }, names: Map<string, string>, authorId: string | null) {
+  const author = row.authorType === "customer" ? "visitor" : row.authorType === "staff" ? "person" : row.authorType;
+  const state = row.deliveryState === "writing" ? "writing" : row.deliveryState === "dropped" ? "dropped" : "done";
+  const name = authorId ? names.get(authorId) : undefined;
+  return { id: row.id, ...(row.clientId ? { client_id: row.clientId } : {}), author, ...(name ? { author_name: name } : {}), body: row.body, state, created_at: row.createdAt.toISOString() };
+}
+
+/** The first name of each staff author: the chat shows "Ines", not the full name or the email. */
+async function firstNames(tenantId: string, ids: (string | null)[]): Promise<Map<string, string>> {
+  const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+  if (wanted.length === 0) return new Map();
+  return withTenant(tenantId, async (tx) => {
+    const rows = await tx.membership.findMany({ where: { id: { in: wanted } }, select: { id: true, employees: { select: { fullName: true }, take: 1 }, user: { select: { fullName: true } } } });
+    return new Map(rows.flatMap((row) => {
+      const full = row.employees[0]?.fullName ?? row.user?.fullName;
+      return full ? [[row.id, full.trim().split(/\s+/)[0]] as [string, string]] : [];
+    }));
+  });
+}
+
+const VISIBLE = { isInternal: false } as const;
+
+/**
+ * GET /widget/messages: the messages of the visitor's latest conversation. With `cursor`, those after that message,
+ * so the browser loads what it missed after a lost connection; without it, the latest ones. Oldest first.
+ */
+export async function listWidgetMessages(request: Request, now: Date = new Date()): Promise<Response> {
+  const visitor = await visitorOf(request, now);
+  if (visitor instanceof Response) return visitor;
+  const params = new URL(request.url).searchParams;
+  const cursor = params.get("cursor");
+  if (cursor !== null && !isUuid(cursor)) return problem(400, "VALIDATION", "The cursor is not valid.");
+  const limit = Math.min(Math.max(Number(params.get("limit") ?? MESSAGES_PAGE) || MESSAGES_PAGE, 1), MESSAGES_PAGE);
+  const { widget, hash } = visitor;
+  const page = await withTenant(widget.tenantId, async (tx) => {
+    const conversation = await tx.conversation.findFirst({ where: { channelAccountId: widget.id, visitorTokenHash: hash }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } });
+    if (!conversation) return { rows: [], more: false };
+    const where = { conversationId: conversation.id, ...VISIBLE };
+    if (cursor) {
+      const after = await tx.message.findFirst({ where: { ...where, id: cursor }, select: { createdAt: true, id: true } });
+      if (!after) return { rows: [], more: false };
+      const rows = await tx.message.findMany({
+        where: { ...where, OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: limit + 1,
+      });
+      return { rows: rows.slice(0, limit), more: rows.length > limit };
+    }
+    const rows = await tx.message.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit });
+    return { rows: rows.reverse(), more: false };
+  });
+  const names = await firstNames(widget.tenantId, page.rows.map((row) => (row.authorType === "staff" ? row.authorId : null)));
+  const data = page.rows.map((row) => widgetMessage(row, names, row.authorType === "staff" ? row.authorId : null));
+  return Response.json({ data, ...(page.more ? { next_cursor: data.at(-1)!.id } : {}), has_more: page.more });
+}
+
+/**
+ * POST /widget/messages: a message of the visitor. 10 a minute and 60 an hour per visitor; above 1,000 visitor messages
+ * of the company in an hour, the chat offers only the button for a person.
+ * Cost: three counting statements, then the command.
+ */
+export async function sendWidgetMessage(request: Request, now: Date = new Date()): Promise<Response> {
+  const visitor = await visitorOf(request, now);
+  if (visitor instanceof Response) return visitor;
+  const { widget, hash } = visitor;
+  const body = await bodyOf(request);
+  if (!body || typeof body.client_id !== "string" || !isUuid(body.client_id) || typeof body.body !== "string") {
+    return problem(400, "VALIDATION", "The body needs client_id and body.");
+  }
+  const [minute, hour, company] = await asSystem(async (tx) => [
+    await countAttempt(tx, `widget-message:visitor:${hash}:minute`, MINUTE_MS, now),
+    await countAttempt(tx, `widget-message:visitor:${hash}:hour`, HOUR_MS, now),
+    await countAttempt(tx, `widget-message:company:${widget.tenantId}`, HOUR_MS, now),
+  ]);
+  if (minute > MESSAGES_PER_VISITOR_MINUTE) return tooMany(now, MINUTE_MS);
+  if (hour > MESSAGES_PER_VISITOR_HOUR) return tooMany(now, HOUR_MS);
+  if (await aboveCompanyLimit(widget, company, VISITOR_MESSAGES_PER_COMPANY_HOUR, now)) return tooMany(now, HOUR_MS, "person_only");
+
+  const result = await run(receiveVisitorMessage, widget, now, { channelId: widget.id, visitorHash: hash, clientId: body.client_id, body: body.body });
+  if (!result.ok) return refusal(result.errors);
+  const { messageId } = result.value as { messageId: string };
+  const row = await withTenant(widget.tenantId, (tx) => tx.message.findUniqueOrThrow({ where: { id: messageId } }));
+  return Response.json(widgetMessage(row, new Map(), null), { status: 201 });
+}
+
+function run(command: Command<unknown, unknown>, widget: Widget, now: Date, input: Record<string, unknown>) {
+  return executeCommand(command, visitorContext(widget.tenantId, newId(), now), input, { idempotencyKey: newId() });
+}
+
+/** The answer of /widget/person and /widget/contact: whether people answer now, and whether a contact is needed. */
+async function personAnswer(widget: Widget, conversationId: string): Promise<Response> {
+  const conversation = await withTenant(widget.tenantId, (tx) => tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, select: { visitorPhone: true, visitorEmail: true } }));
+  // Opening hours of the chat come with PILOT-B3; until then a person is always asked for.
+  return Response.json({ is_open: true, contact_needed: !conversation.visitorPhone && !conversation.visitorEmail });
+}
+
+/** POST /widget/person: the visitor asks for a person. */
+export async function askForPerson(request: Request, now: Date = new Date()): Promise<Response> {
+  const visitor = await visitorOf(request, now);
+  if (visitor instanceof Response) return visitor;
+  const result = await run(requestPerson, visitor.widget, now, { channelId: visitor.widget.id, visitorHash: visitor.hash });
+  if (!result.ok) return refusal(result.errors);
+  return personAnswer(visitor.widget, (result.value as { conversationId: string }).conversationId);
+}
+
+/** POST /widget/contact: name, phone and email of the visitor. */
+export async function saveWidgetContact(request: Request, now: Date = new Date()): Promise<Response> {
+  const visitor = await visitorOf(request, now);
+  if (visitor instanceof Response) return visitor;
+  const body = await bodyOf(request);
+  if (!body) return problem(400, "VALIDATION", "The body must be a JSON object.");
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  const result = await run(saveVisitorContact, visitor.widget, now, { channelId: visitor.widget.id, visitorHash: visitor.hash, name: text(body.name), phone: text(body.phone), email: text(body.email) });
+  if (!result.ok) return refusal(result.errors);
+  return personAnswer(visitor.widget, (result.value as { conversationId: string }).conversationId);
+}
+
+/**
+ * GET /widget/stream: the ids of new and changed messages of the visitor as server-sent events, and a sign of life every
+ * 15 seconds. The browser loads each message with GET /widget/messages.
+ * Cost: one held listener per open chat, and one read for each message of the company while it is open.
+ */
+export async function streamWidget(request: Request, now: Date = new Date()): Promise<Response> {
+  const visitor = await visitorOf(request, now);
+  if (visitor instanceof Response) return visitor;
+  const { widget, hash } = visitor;
+  const encoder = new TextEncoder();
+  let stop: (() => Promise<void>) | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  const end = () => {
+    if (heartbeat) clearInterval(heartbeat);
+    void stop?.();
+  };
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (text: string) => {
+        try {
+          controller.enqueue(encoder.encode(text));
+        } catch {
+          end();
+        }
+      };
+      stop = await liveUpdates().listen(widget.tenantId, CONVERSATION_TOPIC, (message) => {
+        if (message.type !== "message") return;
+        void withTenant(widget.tenantId, (tx) =>
+          tx.message.count({ where: { id: message.id, ...VISIBLE, conversation: { channelAccountId: widget.id, visitorTokenHash: hash } } }),
+        )
+          .then((count) => {
+            if (count > 0) send(`event: message\ndata: ${JSON.stringify({ id: message.id })}\n\n`);
+          })
+          .catch(() => undefined);
+      });
+      heartbeat = setInterval(() => send(": alive\n\n"), STREAM_HEARTBEAT_MS);
+      send(": open\n\n");
+      request.signal.addEventListener("abort", () => {
+        end();
+        try {
+          controller.close();
+        } catch {
+          // Already closed.
+        }
+      });
+    },
+    cancel: end,
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive" } });
+}
+
+/** POST of a widget path of a later phase: 501 NOT_IMPLEMENTED. */
+export function laterPhase(request: Request): Response {
+  return hostRefusal(request) ?? problem(501, "NOT_IMPLEMENTED", "This part of the chat comes in a later story.");
+}
+
+/**
+ * The header that lets only the allowed websites of a widget show its chat in a frame (PILOT-B1). Null for an unknown or
+ * switched-off key, which gets 404. The chat page of PILOT-F1 answers with it.
+ */
+export async function chatFrameHeader(publicKey: string): Promise<string | null> {
+  const widget = await widgetBy({ publicKey });
+  if (!widget) return null;
+  return `frame-ancestors ${widget.allowedOrigins.length > 0 ? widget.allowedOrigins.join(" ") : "'none'"}`;
+}

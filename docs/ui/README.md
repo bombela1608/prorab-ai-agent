@@ -100,7 +100,7 @@ Read the guides in `node_modules/next/dist/docs/` before writing routes. The ins
 | No permission for an action | The action is hidden |
 | Allowed, but not in this state | Disabled, with the reason |
 | Not in the plan | Visible with `UpgradePrompt` |
-| Tenant is read-only | Disabled everywhere, with the same reason |
+| Tenant is read-only, or the demo | Disabled everywhere, with the same reason |
 
 Permissions, entitlements and tenant status come once with the shell and are read through `useCan("quote.manage")` and `useFeature("ai_analytics")`.
 

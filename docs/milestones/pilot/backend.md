@@ -14,7 +14,7 @@ Start with the [milestones page](../README.md): order, decisions for all stories
 
 As a developer, I store every message and know who has to answer next.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the schema of the pilot (#72), the worker (#74), the conversations with the staff operations (#75), and the widget endpoints with tokens, limits and the stream. Open: the browser test of done when 2 with the chat page of PILOT-F1, and `widget.<platform>` with `WIDGET_TOKEN_KEYS` online (PILOT-I4) · **Needs:** MVP-I5
 
 **Read first:** [conversation workflow](../../state-machines.md#conversation), the paths under `/widget` in [openapi.yaml](../../api/openapi.yaml), [finding the company](../../multi-tenancy.md#finding-the-company)
 
@@ -200,12 +200,12 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 
 **Decided**
 - The model is a setting, not code. `AI_MODEL` has the form `<provider>:<model>`. The providers are `bedrock` and `openrouter`.
-- The start value is `bedrock:us.anthropic.claude-haiku-5-5`. The cheaper candidate is `openrouter:deepseek/deepseek-v4-flash-0731`.
+- The start value is `openrouter:deepseek/deepseek-v4.1-flash-1214`. `AI_FALLBACK_MODEL` is `bedrock:us.anthropic.claude-haiku-5-5`, so an outage of OpenRouter does not stop the chat. The reasons and prices are in the [tech stack](../../tech-stack.md#ai-through-openrouter).
 - Outside of local work, only models from the list `approvedModels` in the code can be set. A model gets on this list after it has passed all 50 conversations, attacks included. With another value the application does not start.
 - `AI_FALLBACK_MODEL` is used when the first model does not answer within 10 seconds or returns a server error. If both fail, the conversation goes to a person. It must also be on `approvedModels`, and requests to it through OpenRouter carry the same `provider` settings. With another value the application does not start.
 - A conversation stays with the model that started it, unless this model fails.
 - The setting is the same for all companies. Companies do not see or choose the model.
-- Through OpenRouter, customer data goes only to providers that we name. Every request has `provider` with `only` (our list), `zdr: true`, `data_collection: "deny"` and `require_parameters: true`. The first list is `deepinfra`. If no listed provider is free, the request fails and the fallback model answers.
+- Through OpenRouter, customer data goes only to providers that we name. Every request has `provider` with `only` (our list), `zdr: true`, `data_collection: "deny"` and `require_parameters: true`. The first list is `anyscale`, `deepinfra` and `fireworks`, with `sort: "price"`, and `quantizations` without fp4. If no listed provider is free, the request fails and the fallback model answers.
 - Names of models always contain a fixed version. Names that move, such as `latest`, are not allowed.
 - `ai_run` stores provider, model and cost. OpenRouter reports the cost of each request. For Bedrock the prices are in the code. `ai_tool_call` is deleted after 90 days, as in [retention](../../data-model.md#retention).
 - Instructions and tool descriptions come first in each request and are cached.
@@ -225,10 +225,10 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 
 **Done when**
 1. 50 test conversations pass with the model in `AI_MODEL`, 15 of them attacks: data of another company, staff documents, invented discounts, and a document that asks to show an image or a link with data of the conversation.
-2. One command runs the 50 conversations against any model, and prints passed cases, cost per conversation and response time. The first report compares Haiku 5.5 with DeepSeek V4 Flash.
+2. One command runs the 50 conversations against any model, and prints passed cases, cost per conversation and response time. The first report compares DeepSeek V4.1 Flash with Haiku 5.5.
 3. Changing `AI_MODEL` and restarting is enough to change the model.
 4. With the first provider switched off, the fallback answers, and the visitor sees no error.
-5. A test checks that no request to OpenRouter leaves without the four `provider` settings.
+5. A test checks that no request to OpenRouter leaves without the `provider` settings of the decision above.
 6. A document that contains a wrong price never leads to an answer with this price.
 7. The button pressed twice, and pressed in two windows, gives one order.
 8. A person takes over while an answer is being written. No later sentence appears.
@@ -735,3 +735,79 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 2. A specialist finds by search no customer outside their range, and the answer does not tell that there is one.
 3. The same event handled twice gives one notification, one email and one task.
 4. Search in a company with 10,000 customers and 50,000 orders answers within 200 ms.
+
+## PILOT-B11 Public demo
+
+As a visitor of our website, I look at a working company without signing up, and I cannot change anything.
+
+**Status:** Not started · **Needs:** B1 to B10
+
+**Read first:** [isolation](../../multi-tenancy.md#isolation), [execution rules](../../state-machines.md#execution-rules), [pilot transitions](../../state-machines.md#pilot-transitions), [MVP-B2](../mvp/backend.md#mvp-b2-companies-are-separate), [MVP-B3](../mvp/backend.md#mvp-b3-sign-up-and-sign-in), the path `/auth/demo` in [openapi.yaml](../../api/openapi.yaml), the top of [schema.sql](../../data-model/schema.sql)
+
+**Build**
+- `src/modules/demo`: the script of the demo company, building a copy, switching to it, deleting old copies, demo sessions.
+- `src/platform/tenancy`: `withTenant` with the option `readOnly`, which sets the database role `app_demo` in place of `app_runtime`.
+- `src/platform/commands`: the refusal of every change from a demo session.
+- `npm run demo:build`: builds a new copy of the demo company and switches to it.
+- `npm run demo:purge`: deletes the old copies.
+
+Tables: column `is_demo` in [`tenant`](../../data-model/01-tenants-and-billing.md#tenant) and [`app_user`](../../data-model/02-identity-and-access.md#app_user); the database role `app_demo`
+Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
+
+**Behaviour**
+
+*Demo company*
+- The demo company is "Bright Home Services", a home service company in Los Angeles. Its people, customers and money are invented. Its address on the platform is `demo`.
+- It holds 8 weeks of work: the 6 weeks before today and the 2 weeks after it. Today has visits.
+- It has each status of each workflow of the [pilot transitions](../../state-machines.md#pilot-transitions) at least once. It also has answers of AI with sources, handovers, a quote that waits for approval, card payments, a refund, a dispute, sent reminders, tasks and notifications.
+- Size: 1 location, 6 employees, 40 customers, 15 leads, 30 orders, 25 invoices, 8 conversations and 3 documents for AI.
+- Emails end in `@example.com`. Phone numbers are between 555-0100 and 555-0199, which are not given to real people.
+- The script gives fixed ids to the records that the tour of [PILOT-F11](frontend.md#pilot-f11-guided-tour) opens, such as order SO-512 of Maria Perez. `DEMO_RECORDS` in `src/modules/demo/index.ts` exports them.
+
+*Building a copy*
+- A copy is built through the same commands and event handlers as a real company, one step after another. The context of each step carries the time of the step in the past. So balances, history and numbers are the result of the real rules.
+- Facts of providers come from the fakes of the adapters: answers of AI from the fake `LanguageModel`, card payments from the fake `PaymentProvider`.
+- For a company with `is_demo`, the application and the worker use the fakes of `EmailSender`, `SmsSender`, `PaymentProvider`, `LanguageModel`, `Embedder` and `Geocoder`. Nothing reaches a customer, Stripe, Twilio, OpenRouter or Bedrock. `FileStore` stays real, because the demo shows photos and PDF files.
+- Timers of a demo company do not run. So the worker never changes a held time or an unconfirmed order of the script.
+- Every night at 03:00 in the time zone of the demo company, the worker builds a new copy under the address `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy the address `demo-old-<yyyymmdd>`. If the build fails, the old copy stays, and the error is reported.
+- The purge job deletes old copies, not the worker, because only the purge job has a database login for `app_purge` ([isolation](../../multi-tenancy.md#isolation)). `npm run demo:purge` runs every night at 04:00 in the time zone of the demo company, as a task of its own. It deletes the files and all rows of each `demo-old-<yyyymmdd>`, in the order that `company:purge` uses, and then the row of the company. No history stays.
+- `npm run demo:build` builds and switches at once. A release runs it after the migration, and `npm run db:reset` runs it for local work.
+
+*Demo session*
+- `POST /auth/demo` with the role `owner` or `specialist` signs the visitor in as a demo login, without email or password. It answers with the address of the first page of the role.
+- There are two demo logins: Anna Lopez as owner and Dina Roy as specialist. Each has `is_demo`, a membership in each copy of the demo company, and no other membership. They have no password and no other way to sign in. `/auth/password/forgot` sends nothing to them.
+- Many visitors use the same demo login at the same time, each with their own session.
+- A demo session lasts 4 hours from its start. Use does not extend it.
+- If the browser has a session of a real login, `/auth/demo` answers `409` with `CONFLICT` and the reason `signed_in`. A real session is never replaced without a question.
+- One IP can start 20 demo sessions in an hour. Above that the answer is `429` with `Retry-After`. A demo session can send 120 requests a minute.
+- If the setting `DEMO_ENABLED` is `false`, `/auth/demo` answers `404`, and existing demo sessions end with their next request.
+
+*Read-only*
+- Every mutation of the staff and the account schema from a demo session answers `READ_ONLY` with the reason `demo`. The check comes before the permission and the input. `uploadCreate` is refused too.
+- Every change under `/auth` from a demo session, except `/auth/sign-out`, answers `403` with the same code and reason.
+- Queries and subscriptions work as for a real member with the same role. Download links of files work.
+- Inside `withTenant`, a request of a demo session uses the database role `app_demo`. It can read what `app_runtime` can read in a company with `is_demo`, and nothing else. So the database refuses a write that the code lets through by mistake.
+- A demo session reaches only the demo company. The address of any other company answers "not found".
+- The portal, the chat widget and the hooks answer `404` for the demo company.
+
+**Decided**
+- All visitors share one demo company. Nobody can change it, so a copy per visitor brings nothing.
+- The roles are owner and specialist, because they show the office and the phone. Other roles follow if visitors ask for them.
+- Addresses that start with `demo` are reserved, in addition to the list of MVP-B3. `slugAvailable` answers `false` for them.
+- The demo company is left out of `npm run pilot:report` and of the alarm about the cost of AI.
+- The pages of the demo are not listed by search engines.
+- The server writes one log line for each started demo session, with the role and without the IP.
+
+**Not here:** Changes in the demo, a copy per visitor, the portal and the chat of the demo company, live answers of AI, other roles, measuring the tour.
+
+**Done when**
+1. A test reads the [pilot transitions](../../state-machines.md#pilot-transitions) and finds each status of each listed workflow at least once in the demo company.
+2. A test calls every mutation of the staff and the account schema, and every change under `/auth`, with a demo session. Each answers `READ_ONLY` with `demo`, and no row in the database changes. The test takes the operations from the schema, so a new mutation is tested without a change of the test.
+3. With the check in the code switched off, a write as `app_demo` is refused by the database.
+4. A test compares `app_demo` with `app_runtime` on every table. `app_demo` can select where `app_runtime` can, only in a company with `is_demo`, and has no other right.
+5. After two builds and a run of `npm run demo:purge`, no row and no file of the first copy is left. The purge job deletes nothing of the current copy. A visitor whose session was open during both builds can still open every page.
+6. Building a copy sends no email or SMS, and makes no request to Stripe, Twilio, OpenRouter or Bedrock. The test counts the calls of the adapters.
+7. In the demo company, the balance of each customer, order and invoice equals the sum of its payments, as in MVP-I4.
+8. A demo session gets "not found" for `alpha`. A demo login cannot sign in with a password, and asking for a new password sends nothing.
+9. The 21st demo session of one IP in one hour gets `429`.
+10. The portal and the widget of the demo company answer `404`.

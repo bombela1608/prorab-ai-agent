@@ -44,20 +44,21 @@ commit;
 | `app_system` | Find the company of a request, sign people in, create companies, read waiting events and timers |
 | `app_operator` | From v1.0: read the tables of the operator console. No company data |
 | `app_support` | From v1.0: read the listed tables and columns of one company while its approved support access has not ended |
-| `app_purge` | From v1.0: delete rows of one company while it is in `purging` |
+| `app_purge` | Delete rows of one company while it is in `purging`, or of an old copy of the demo company (pilot), and read only `tenant_id`. From MVP-I5 |
+| `app_demo` | From the pilot: read the demo company for a demo session. No right to change |
 | Owner of the schema | Change the structure, only during a release |
 
 Each process connects with its own database login. A login belongs only to the roles that its process needs, and inherits no rights from them. So one injected query cannot switch to a role of another process.
 
 | Process | Database login belongs to |
 |---|---|
-| Web application and worker | `app_runtime`, `app_system` |
-| Purge job | `app_purge` |
+| Web application and worker | `app_runtime`, `app_system`, and from the pilot `app_demo` |
+| Purge job (`npm run company:purge` in the release task, and from the pilot `npm run demo:purge` every night) | `app_purge` |
 | Operator console | `app_operator`, `app_support` |
 | Reading uploaded files | No login. It gets the file and returns text |
 | Migrations | Owner of the schema, only during a release |
 
-`withTenant` starts with `set local role app_runtime`, and `asSystem` with `set local role app_system`. A query outside both fails.
+`withTenant` starts with `set local role app_runtime`, or `app_demo` for a demo session, and `asSystem` with `set local role app_system`. A query outside both fails.
 
 Uploaded PDF, DOCX and CSV files are read in a process without database credentials, from the pilot on. A parser that runs foreign code then reaches no data.
 
@@ -155,7 +156,7 @@ At a limit: adding a user or integration is refused; customers are always served
 | `closing` | Owner can export or undo | "Not available" | v1.0 |
 | `purging`, `deleted` | "Not found" | "Not found" | v1.0 |
 
-Transitions are in the [tenant workflow](state-machines.md#tenant). Until v1.0 a company is deleted by us on request.
+Transitions are in the [tenant workflow](state-machines.md#tenant). Until v1.0 a company is deleted by us on request: `closing` for 30 days, then `purging` and `deleted`, as in [operations](operations.md#deleting-a-company).
 
 ## Tests
 
@@ -166,8 +167,9 @@ On every build:
 3. Without a company every company table returns nothing.
 4. Two companies that share a database connection never see each other's rows.
 5. From the pilot on: AI attack conversations fail to reach another company, another customer or staff documents.
-6. From v1.0 on: `app_support` reads nothing without an approved access, and reads no closed table or column with one. `app_purge` deletes nothing of a company that is not in `purging`.
+6. `app_purge` deletes nothing of a company that is not in `purging` and is not an old copy of the demo company, and reads no column but `tenant_id` (MVP-I5). From v1.0 on: `app_support` reads nothing without an approved access, and reads no closed table or column with one.
 7. From v1.0 on: every mutation is called in `read_only`, and only the listed ones work.
+8. From the pilot on: every mutation is called with a demo session and answers `READ_ONLY`, as in [PILOT-B11](milestones/pilot/backend.md#pilot-b11-public-demo).
 
 ## Later
 

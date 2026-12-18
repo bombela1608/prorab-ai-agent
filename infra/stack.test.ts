@@ -48,14 +48,19 @@ describe("the database", () => {
     template.hasResourceProperties("AWS::SecretsManager::Secret", {
       GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab_app"}', ExcludePunctuation: true }),
     });
+    template.hasResourceProperties("AWS::SecretsManager::Secret", {
+      GenerateSecretString: Match.objectLike({ SecretStringTemplate: '{"username":"prorab_purge"}', ExcludePunctuation: true }),
+    });
   });
 
-  it("gives the owner's password only to the release task", () => {
+  it("gives the passwords of the owner and of the purge only to the release task", () => {
     const byName = Object.fromEntries(containers().map((container) => [container.Name, names(container)]));
     expect(byName.release).toContain("DATABASE_OWNER_PASSWORD");
+    expect(byName.release).toContain("DATABASE_PURGE_PASSWORD");
     for (const name of ["web", "worker"]) {
       expect(byName[name]).toContain("DATABASE_APP_PASSWORD");
       expect(byName[name]).not.toContain("DATABASE_OWNER_PASSWORD");
+      expect(byName[name]).not.toContain("DATABASE_PURGE_PASSWORD");
     }
   });
 });
