@@ -79,5 +79,10 @@
     "unpdf": "2.2.3",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.6"
+    }
   }
 }
