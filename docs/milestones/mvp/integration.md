@@ -104,7 +104,7 @@ As an owner, I take one request all the way to the money.
 
 As a developer, I put the tested MVP online and can take a release back.
 
-**Status:** Not started · **Needs:** I2, I4
+**Status:** In progress · **Needs:** I2, I4
 
 **Read first:** [hosting](../../tech-stack.md#hosting), [architecture](../../architecture.md#online)
 
