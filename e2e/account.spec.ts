@@ -266,3 +266,21 @@ test.describe("with a browser in UTC", () => {
     await expect(page.getByLabel("Time zone")).toHaveValue("UTC");
   });
 });
+
+// Issue #16: a form sent before React has started is sent by the browser itself. It must never put a password into the
+// address, where it would stay in the history and in server logs.
+test.describe("before the page is ready", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the sign-in form does not put the password into the address", async ({ page }) => {
+    await page.goto("/account/sign-in");
+    await page.getByLabel("Email").fill(DANA.email);
+    await page.getByLabel("Password").fill(DANA.password);
+    const sent = page.waitForRequest((request) => request.isNavigationRequest() && request.frame() === page.mainFrame());
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const request = await sent;
+    expect(request.method()).toBe("POST");
+    expect(request.url()).not.toContain("password");
+    expect(request.url()).not.toContain(encodeURIComponent(DANA.email));
+  });
+});
