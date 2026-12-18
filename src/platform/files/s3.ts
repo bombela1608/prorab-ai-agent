@@ -33,6 +33,15 @@ function client(settings: S3Settings): S3Client {
   });
 }
 
+/**
+ * The origin of the links that the browser uses: the address of another S3 service, the bucket's own address on
+ * Amazon S3, or the regional address when the bucket is in the path. The content security policy allows it.
+ */
+export function linkOrigin(settings: Pick<S3Settings, "bucket" | "region" | "endpoint" | "forcePathStyle">): string {
+  if (settings.endpoint) return new URL(settings.endpoint).origin;
+  return settings.forcePathStyle ? `https://s3.${settings.region}.amazonaws.com` : `https://${settings.bucket}.s3.${settings.region}.amazonaws.com`;
+}
+
 /** File store on S3, or on any service with the S3 interface, such as RustFS. */
 export function createS3FileStore(settings: S3Settings): FileStore {
   const s3 = client(settings);
