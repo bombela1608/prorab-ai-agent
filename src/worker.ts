@@ -6,6 +6,7 @@ import type { PostgresEventBus } from "@/platform/events/postgres";
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
 import { fireDueTimers } from "@/platform/transitions/timers";
+import { registerConversationHandlers } from "@/modules/conversations";
 import { deleteUnkeptFiles } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
@@ -81,6 +82,7 @@ async function main() {
   registerTeamHandlers(eventBus());
   registerScheduleHandlers(eventBus());
   registerFinanceHandlers(eventBus());
+  registerConversationHandlers(eventBus());
   log.info("Worker started");
   while (!stopping) {
     let busy = false;

@@ -13,7 +13,7 @@ const PRODUCTION = "production";
  * Hosts on which production accepts an http APP_URL. Such an address never leaves this computer;
  * the end-to-end tests run the production build on it.
  */
-const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+export const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 
 const boolean = z.enum(["true", "false"]).transform((value) => value === "true");
 

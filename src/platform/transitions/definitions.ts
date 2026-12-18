@@ -2,6 +2,19 @@ import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
 import { applyOrderMoney, billCompletedOrder, locationOfInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
+import {
+  aiOn,
+  assignMember,
+  createHandoff,
+  keepWaitingSince,
+  lastWithAi,
+  makeLead,
+  markSpam,
+  nextAiTurn,
+  reopenWindowOver,
+  startReopenWindow,
+  unassign,
+} from "@/modules/conversations/workflow";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -342,7 +355,69 @@ export const PAYMENT: Workflow = {
   rows: [row("pending", "recorded_offline", "succeeded"), { ...row("succeeded", "payment_returned", "failed"), guard: returnable, effects: [takeMoneyBack] }],
 };
 
-/** Every workflow of the MVP by machine. A story adds guards and effects to its rows, not new rows. */
+/** Only the assignee sends: another member gets CONFLICT with taken_by_other (PILOT-B1). */
+const byAssignee: Guard = async ({ scope, record }) =>
+  scope.actor.type === "member" && record.assignee_membership_id === scope.actor.id
+    ? null
+    : { code: "CONFLICT", reason: "taken_by_other", message: "Another member has this conversation." };
+
+/** A conversation row: every row keeps waiting_since right, after its own effects. */
+const talk = (from: string, event: string, to: string, extra: { guard?: Guard; effects?: Effect[] } = {}): TransitionRow => ({
+  ...row(from, event, to),
+  ...(extra.guard ? { guard: extra.guard } : {}),
+  effects: [...(extra.effects ?? []), keepWaitingSince],
+});
+
+const resolving = [startReopenWindow, makeLead];
+const handingOver = [createHandoff, makeLead];
+
+/**
+ * The conversation of a customer (PILOT-B1). Its rows come from the pilot table of docs/state-machines.md. Until
+ * PILOT-B3 no AI exists, so the rows to AI are refused by their guard and the rows that AI sends are not used.
+ */
+export const CONVERSATION: Workflow = {
+  machine: "conversation",
+  initial: "received",
+  rows: [
+    talk("received", "routed", "ai_active", { guard: aiOn }),
+    talk("received", "routed", "human_queued", { effects: [makeLead] }),
+    talk("received", "marked_spam", "closed", { effects: [markSpam] }),
+    talk("ai_active", "ai_replied", "waiting_customer"),
+    talk("ai_active", "handoff_required", "human_queued", { effects: handingOver }),
+    talk("ai_active", "goal_completed", "resolved", { effects: resolving }),
+    talk("ai_active", "customer_message", "ai_active", { effects: [nextAiTurn] }),
+    talk("ai_active", "staff_accepted", "human_active", { effects: [assignMember] }),
+    talk("ai_active", "marked_spam", "closed", { effects: [markSpam] }),
+    talk("human_queued", "staff_accepted", "human_active", { effects: [assignMember] }),
+    talk("human_queued", "customer_message", "human_queued", { effects: [nextAiTurn] }),
+    talk("human_queued", "staff_resolved", "resolved", { effects: resolving }),
+    talk("human_queued", "marked_spam", "closed", { effects: [markSpam] }),
+    talk("waiting_customer", "customer_message", "ai_active", { effects: [nextAiTurn] }),
+    talk("waiting_customer", "idle_elapsed", "resolved", { effects: resolving }),
+    talk("waiting_customer", "handoff_required", "human_queued", { effects: handingOver }),
+    talk("waiting_customer", "goal_completed", "resolved", { effects: resolving }),
+    talk("waiting_customer", "staff_accepted", "human_active", { effects: [assignMember] }),
+    talk("waiting_customer", "marked_spam", "closed", { effects: [markSpam] }),
+    talk("resolved", "customer_message", "ai_active", { guard: lastWithAi, effects: [nextAiTurn] }),
+    talk("resolved", "customer_message", "human_queued", { effects: [nextAiTurn] }),
+    talk("resolved", "handoff_required", "human_queued", { effects: handingOver }),
+    talk("resolved", "reopen_window_elapsed", "closed", { guard: reopenWindowOver }),
+    talk("human_active", "customer_message", "human_active", { effects: [nextAiTurn] }),
+    talk("human_active", "staff_replied", "human_active", { guard: byAssignee }),
+    talk("human_active", "staff_accepted", "human_active", { effects: [assignMember] }),
+    talk("human_active", "returned_to_ai", "waiting_customer", { guard: aiOn, effects: [unassign] }),
+    talk("human_active", "staff_resolved", "resolved", { effects: resolving }),
+    talk("human_active", "marked_spam", "closed", { effects: [markSpam] }),
+  ],
+};
+
+/**
+ * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
+ * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
+ */
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([CONVERSATION.machine]);
+
+/** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
-  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT].map((workflow) => [workflow.machine, workflow]),
+  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT, CONVERSATION].map((workflow) => [workflow.machine, workflow]),
 );
