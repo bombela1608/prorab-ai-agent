@@ -82,7 +82,8 @@ Operations: REST `/widget/sessions`, `/widget/messages`, `/widget/stream`, `/wid
 - The token of the visitor is in the storage of the iframe. If the browser refuses storage, the conversation lasts until the page is left.
 - The stream is read with `fetch`, because `EventSource` cannot send the token.
 - On a phone the open chat fills the screen. The back button closes it.
-- Text of messages is shown as text. Only links with `https` can be clicked. They open in a new window.
+- Text of messages is shown as text. Only links with `https` to our hosts and to the hostname of the company can be clicked, as in the [AI rules](../../multi-tenancy.md#ai). They open in a new window. Images are never loaded from a message.
+- If the chat asks for a proof of work, the widget solves it before the first message, without asking the visitor.
 - If the chat cannot start, the button does not appear, and the page of the company has no error.
 
 **Not here:** Own colors beyond one main color, files from visitors, sound, phone calls.
@@ -175,7 +176,7 @@ As an owner, I send a price offer and see the answer.
 **Read first:** [PILOT-B4](backend.md#pilot-b4-quotes), [quote workflow](../../state-machines.md#quote); wireframes [quotes](../../wireframes/quotes.svg), [quote](../../wireframes/quote-editor.svg), [customer view](../../wireframes/quote-public.svg), [brand](../../wireframes/branding.svg)
 
 **Build:** `/quotes`, `/quotes/[id]`, `/settings/brand`; portal `/q/[token]` and `src/app/portal`; components PortalShell, DocumentPreview. A mock of the portal schema
-Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `pricing`, `branding`, `brandingSave`, `uploadCreate`, `history`; portal `company`, `quoteByToken`, `quoteAccept`, `quoteDecline`
+Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `pricing`, `branding`, `brandingSave`, `uploadCreate`, `history`; portal `company`, `quoteByToken`, `quoteAcceptByToken`, `quoteDeclineByToken`
 
 **Behaviour**
 - The list has the views Open, To approve, Accepted, Ended and All. It shows the days left.
@@ -213,7 +214,7 @@ As an owner, I let customers pay by card and correct mistakes.
 **Read first:** [PILOT-B5](backend.md#pilot-b5-card-payments), [payment workflow](../../state-machines.md#payment); wireframes [Stripe](../../wireframes/stripe-connect.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg), [invoice for the customer](../../wireframes/invoice-public.svg), [payments](../../wireframes/payments.svg)
 
 **Build:** `/settings/payments`, more on `/invoices/[id]`, `/orders/[id]` and `/payments`; portal `/i/[token]`
-Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`, `invoiceSave`, `invoiceIssue`, `invoiceVoid`; portal `invoiceByToken`, `checkoutStart`
+Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`, `invoiceSave`, `invoiceIssue`, `invoiceVoid`; portal `invoiceByToken`, `checkoutStartByToken`
 
 **Behaviour**
 - Connecting Stripe shows what is still missing, in the order in which Stripe asks for it, with a button that continues there.
@@ -247,7 +248,7 @@ As a customer, I handle everything about my visits myself.
 **Read first:** [PILOT-B7](backend.md#pilot-b7-customer-access), [portal schema](../../api/graphql/portal.graphql); wireframes [sign in](../../wireframes/customer-sign-in.svg), [code](../../wireframes/portal-code.svg), [home](../../wireframes/portal-home.svg), [booking](../../wireframes/portal-booking.svg), [visit](../../wireframes/portal-visit.svg), [link from the email](../../wireframes/portal-sign-in-link.svg), [orders](../../wireframes/portal-orders.svg), [chat](../../wireframes/portal-chat.svg), [profile](../../wireframes/portal-profile.svg)
 
 **Build:** portal `/sign-in`, `/sign-in/[token]`, `/`, `/book`, `/orders`, `/orders/[id]`, `/v/[token]`, `/chat`, `/profile`; components Steps, CodeField, AddressField
-Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`
+Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`, `/widget/verification`, `/widget/verification/confirm`
 
 **Behaviour**
 - It carries the company's name, logo and color.
@@ -259,7 +260,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 - For an address outside the served area, the page says so before the choice of a time, and shows the phone number.
 - Before cancelling, it says whether there is a fee, and how much. If the company decides, it says that the visit stays until the company answers.
 - Late moving shows why it is not possible, with the phone number.
-- Moving a visit loads its free times with `slots` and the token of the link, or with the id of the visit after a sign-in.
+- Moving a visit loads its free times with `visitSlotsByToken` and the token of the link, or with `visitSlots` and the id of the visit after a sign-in. Moving with the link replaces the token in the address with the new one from the answer.
 - A link from a message opens the visit at once, without sign-in.
 - The profile has name, phone, language and addresses.
 
@@ -269,6 +270,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 - The start page without sign-in shows the company, "Book a service" and "Sign in".
 - If the company has no service with a price, the booking is not offered, and the chat or the phone number is shown instead.
 - Pages are not listed by search engines.
+- In the chat, the card of a booking offers "Send me a code" next to the phone or email, as in [PILOT-B8](backend.md#pilot-b8-sms-and-email). The booking works without it.
 
 **Not here:** Own domain of the company, mobile app (later), photos, passwords.
 

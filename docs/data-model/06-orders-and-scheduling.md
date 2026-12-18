@@ -32,10 +32,11 @@ A priced offer, one row per revision. Tenant-owned.
 | `decline_reason` | text | yes | — | — |
 | `pdf_file_id` | uuid | yes | — | → [`file_object`](15-shared-infrastructure.md#file_object) |
 | `pdf_checksum` | text | yes | — | — |
+| `link_version` | integer | no | `1` | Raised to end the signed links of this record. See [PILOT-B4](../milestones/pilot/backend.md#pilot-b4-quotes) |
 | `created_by_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
 | `created_by_id` | uuid | yes | — | — |
 
-Rules: unique (`tenant_id`, `number`, `revision`); index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `valid_until`).
+Rules: unique (`tenant_id`, `number`, `revision`); index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `valid_until`); check `total >= 0`.
 
 **Added in V1-B8.**
 
@@ -59,7 +60,7 @@ Line of an offer. Tenant-owned.
 | `tax_rate` | numeric(7,6) | no | `0` | — |
 | `total` | money | no | — | Minor units |
 
-Rules: unique (`tenant_id`, `quote_id`, `position`).
+Rules: unique (`tenant_id`, `quote_id`, `position`); check `quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price`, named `line_amounts`.
 
 ## sales_order
 
@@ -122,7 +123,7 @@ What was ordered. Tenant-owned.
 | `fulfilled_quantity` | numeric(14,4) | no | `0` | — |
 | `removed_at` | timestamptz | yes | — | — |
 
-Rules: unique (`tenant_id`, `order_id`, `position`); check `fulfilled_quantity >= 0 and fulfilled_quantity <= quantity`.
+Rules: unique (`tenant_id`, `order_id`, `position`); check `fulfilled_quantity >= 0 and fulfilled_quantity <= quantity`; check `quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price`, named `line_amounts`.
 
 **Added when needed.** Fulfilment `pickup` is enabled.
 
@@ -165,6 +166,12 @@ Rules: index (`tenant_id`, `starts_at`); index (`tenant_id`, `order_id`); check 
 | `conversation_id` | uuid | yes | — | → [`conversation`](11-conversations-and-ai.md#conversation). Chat that holds or booked this time |
 
 Rules: index (`tenant_id`, `conversation_id`); check `held_address is null or status = 'held'`.
+
+**Added in PILOT-B4.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `link_version` | integer | no | `1` | Raised to end the signed links of this record. See [PILOT-B4](../milestones/pilot/backend.md#pilot-b4-quotes) |
 
 **Added when needed.** Kind `reservation` is enabled.
 

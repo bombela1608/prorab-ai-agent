@@ -90,6 +90,7 @@ extend type Query {
 extend type Mutation {
   routeOptimize(serviceDate: Date!, employeeId: ID!): RoutePayload! @auth(permission: "route.manage")
   routeReorder(id: ID!, stopIds: [ID!]!, version: Int): RoutePayload! @auth(permission: "route.manage")
+  "At most 500 positions in one call, else VALIDATION. A position counts only between departure and finish of a visit of this employee. Others are dropped and not counted in accepted."
   positionsReport(positions: [PositionInput!]!): PositionReceiptPayload! @auth(permission: "work.perform")
 }
 

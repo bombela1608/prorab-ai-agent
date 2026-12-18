@@ -73,3 +73,15 @@ Each question has an assumption that the specs use until there is an answer. Whe
 **Assumption:** They are not sent. A list shows them, and the bookkeeper enters them by hand.
 
 **If the answer is different:** V1-B3 gets rows for them in its table, with a check for each.
+
+## Companies outside the USA
+
+**Question:** Do we serve companies whose data must stay outside the USA, for example in the European Union, and what do the terms and the privacy policy say about it?
+
+**Who answers:** The owner of the product, with a lawyer.
+
+**Needed before:** [V1-I5](milestones/v1.0/integration.md#v1-i5-launch)
+
+**Assumption:** The pilot and the launch serve only companies in the USA. The privacy policy names the providers of [data location](data-location.md) and says that all data is stored and processed in the USA.
+
+**If the answer is different:** A data processing agreement with standard contractual clauses for each provider, a region per company through `tenant_placement.region`, and an AI model that runs in that region.

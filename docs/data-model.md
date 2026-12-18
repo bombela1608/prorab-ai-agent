@@ -406,7 +406,22 @@ Links written as `subject_type` and `subject_id`, or `entity_type` and `entity_i
 | Embeddings | `pgvector` in the same database, so tenant isolation applies to search too.  |
 | Files, recordings, transcripts | S3-compatible object storage |
 | Events and timers | `outbox_event` and `timer`, read by the worker |
-| Reporting | A `reporting` schema in the same database, read from a replica |
+| Reporting | A `reporting` schema in the same database. Reports read the main database until the [sign](tech-stack.md#not-now) for a replica |
+
+## Retention
+
+Rows that hold personal data or free text are deleted after a fixed period. The cleaning of [MVP-B5](milestones/mvp/backend.md#mvp-b5-status-changes) deletes them, from the story that creates the table. Periods of other tables are in their stories.
+
+| Table | Kept | From |
+|---|---|---|
+| `conversation`, `message` | 3 years after the last message. A conversation of a visitor without a customer: 1 year after it is closed | PILOT-B1 |
+| `ai_tool_call` | 90 days after its run. `ai_run` with its cost stays | PILOT-B3 |
+| `audit_log` | 2 years | V1-B5 |
+| `state_transition` | As long as its record. `customerAnonymise` empties `reason` on the records of the customer | MVP-B5, V1-B6 |
+| `position_ping` | 30 days | The story that adds positions |
+| Received emails in S3 without a company | 30 days | PILOT-B8 |
+
+Backups keep deleted rows for their own period, as in [V1-B6](milestones/v1.0/backend.md#v1-b6-export-and-deletion).
 
 ## From the prototype
 

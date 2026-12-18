@@ -92,7 +92,7 @@ As a developer, I change the system while companies work on it.
 **Build**
 - `infra/`: staging, the hostnames `widget.`, `hooks.` and `*.<platform>` with their certificate and mail records, the container for embeddings, dashboards and alarms.
 - `npm run release -- staging` and `npm run release -- production`.
-- `docs/operations.md`: the alarms of the pilot, changing the model, a stopped Stripe account, a stuck job.
+- `docs/operations.md`: the alarms of the pilot, changing the model, a stopped Stripe account, a stuck job, changing each of our keys and passwords.
 
 **Behaviour**
 - A staging copy with invented data gets every version first.
@@ -116,6 +116,8 @@ As a developer, I change the system while companies work on it.
 - Staging uses the test modes of Stripe and Twilio, and sends email only to addresses on a list.
 - Logs, numbers and alarms are in Amazon CloudWatch, in the same AWS account. The second adapter of `ErrorReporter` is `cloudwatch`. No new provider is added.
 - The streams stay open behind the load balancer. Its limit for idle connections is above the 15 seconds of the sign of life.
+- Our keys and passwords are in AWS Secrets Manager: `LINK_SIGNING_KEYS`, `WIDGET_TOKEN_KEYS`, the keys of providers and the database passwords. ECS gives them to the containers. They never pass through CDK context, parameters of the stack, the image or Git.
+- Each signing key has an id, and each token names the id of its key. A key change adds the new key, signs with it, and removes the old key after the longest life of its tokens: 30 days for visitor tokens, 1 year for links.
 
 **Not here:** Second zone, firewall, gradual release (v1.0 and later).
 
@@ -124,6 +126,7 @@ As a developer, I change the system while companies work on it.
 2. A migration that breaks the old version of the code makes the tests fail. The tests of the old version run against the new database.
 3. Each alarm was caused once on purpose, and it came.
 4. A test searches the logs of a complete run on staging and finds no message text, name, phone, email or token.
+5. Each signing key, a key of a provider and the database password are changed on staging, as `docs/operations.md` says. No visitor session ends, and no link stops working.
 
 ## PILOT-I5 First companies
 

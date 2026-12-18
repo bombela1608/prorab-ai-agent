@@ -93,6 +93,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `time_future`, `time_too_old` | `occurredAt` is outside the allowed time |
 | `CONFLICT` | `version_old` | The record was changed in the meantime. The payload has the current one |
 | `CONFLICT` | `key_reused` | The idempotency key was used with another input |
+| `CONFLICT` | `secret_shown` | The first answer held a secret that is shown only once. Create a new one |
 | `CONFLICT` | `time_taken` | An employee is not free at this time |
 | `CONFLICT` | `customer_known` | Phone or email belongs to another customer. The payload has this customer, if the person may see them |
 | `CONFLICT` | `already_member` | The email is already invited or a member |
@@ -118,6 +119,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `too_late` | The customer can no longer move or cancel this visit |
 | `GUARD_FAILED` | `quote_expired`, `quote_replaced` | The quote can no longer be accepted |
 | `GUARD_FAILED` | `own_quote`, `above_limit` | The person wrote the quote, or their own limit does not cover it |
+| `APPROVAL_REQUIRED` | `above_limit` | A price or discount on an order or invoice is above the limit of the person. Someone whose limit covers it makes the change |
 | `GUARD_FAILED` | `deposit_unpaid` | The order has an open deposit invoice |
 | `GUARD_FAILED` | `card_payment` | A card payment is given back with a refund, not taken back |
 | `GUARD_FAILED` | `not_connected` | Stripe does not accept payments for this company |

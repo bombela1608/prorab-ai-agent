@@ -192,7 +192,7 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 - Who creates a lead or customer with the range "own" becomes its owner. So the record stays visible to them.
 - If a member is limited to locations, this applies on top of the range of the role. It limits orders, visits, invoices and employees. Customers, leads and services have no location.
 - An employee can work at every location, unless their member is limited to some.
-- An email that is already invited or a member returns `CONFLICT`. Inviting a removed member again uses the same member.
+- An email that is already invited or a member returns `CONFLICT`. Inviting a removed member again uses the same member. `memberReinvite` needs a role and clears `is_owner`, so a removed owner never comes back as owner by itself. Only an owner can reinvite with the owner role.
 - An invitation is for one email. Accepting needs a login with the same, verified email. Signing up from the link verifies the email and signs the person in. Accepting is a second call.
 - `invitation` returns null for a link that is used, withdrawn or older than 7 days. Sending it again makes the old link invalid.
 - If the invitation names an employee, the login is linked to them. Otherwise a new employee is created with the name of the login.
@@ -303,7 +303,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - `orderCreate` with a `leadId` wins the lead in the same transaction. It also links the customer of the order to the lead. If the order is cancelled later, the lead stays won.
 - The customer of an order cannot be changed. A new address also applies to its open visits. New lines do not change the length of a visit.
 - Price of a line = quantity × unit price − discount, then tax on the result. Each step is rounded half up to a cent, per line. Totals are sums of lines.
-- The unit price is the one of the service, unless a person enters another. Quantity is above zero. A discount is an amount, at most quantity × unit price.
+- The unit price is the one of the service, unless a person enters another. Quantity is above zero, and the unit price is zero or more. A discount is an amount, at most quantity × unit price. The database checks the same. From PILOT-B4 on, the price limits of quotes also count here.
 - The tax rate is the one valid today in the time zone of the location. A new rate is a new row with its first day. Existing lines keep their rate.
 - A line copies name, price and tax rate of the service. `orderUpdate` can change lines until the order is `completed`.
 - Order numbers are `SO-1`, `SO-2`, and so on per company.
@@ -372,6 +372,7 @@ Operations: `slots`, `appointments`, `appointment`, `appointmentHold`, `appointm
 **Decided**
 - Double booking is prevented by the exclusion constraint of the database, not by a check in code alone.
 - Time off is approved when it is saved, because only the office enters it. Kinds: vacation, sick, unpaid, other.
+- `TimeOff.kind` is shown only to people with `shift.manage`. Others get `absent`, because sick leave is health data.
 - `notify` in `appointmentReschedule` has no effect in the MVP. The customer is told by phone.
 - Booking and saving time off lock the employee first, so both cannot pass at the same time.
 - All employees can do all services. Skills, shifts and travel time come in the pilot.
@@ -418,7 +419,8 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 - Due date = issue date + 14 days, in the location's time zone. "Overdue" is calculated, not stored as a status.
 - Balance = total − payments that are not returned. It is calculated again on every change.
 - The location of an invoice is the one of its order, otherwise the oldest one. The location of a payment is the one of its order, otherwise of the first invoice that it pays, otherwise the oldest one.
-- A recorded payment is `succeeded` at once. It is cash, a check or a bank transfer. It names its invoices and amounts. Their sum equals the payment, and no invoice can get more than its balance.
+- A recorded payment is `succeeded` at once. It is cash, a check or a bank transfer, never a card or wallet: `OfflinePaymentMethod` has no other values. It names its invoices and amounts. Their sum equals the payment, and no invoice can get more than its balance.
+- Every invoice of a recorded payment and its order belong to `customerId`. Otherwise the answer is `VALIDATION` with `invalid`. `receivedOn` cannot be in the future in the time zone of the location.
 - If the final invoice of the order is not issued yet, the payment names the order instead. It cannot be more than the balance of the order. Issuing the invoice of this order puts the money on it in the same transaction, the oldest payment first.
 - Balance of an order = balance of its issued invoices. Before the first one = total − money taken for the order. A cancelled order has the balance zero.
 - If an order with money is cancelled, the money stays visible as not used. The office gives it back and records this with `paymentReturned`.

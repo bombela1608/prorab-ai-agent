@@ -190,10 +190,11 @@ extend type Query {
 }
 
 extend type Mutation {
-  memberInvite(email: String!, roleId: ID!, locationIds: [ID!], employeeId: ID): MembershipPayload! @auth(permission: "member.manage")
-  memberReinvite(id: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "reinvited")
+  memberInvite(email: String!, roleId: ID!, locationIds: [ID!], employeeId: ID): MembershipPayload! @auth(permission: "member.manage") @confirm(when: "roleId is Owner or Admin")
+  "Clears is_owner. Only an owner can give the owner role here."
+  memberReinvite(id: ID!, roleId: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "reinvited")
   memberInvitationRevoke(id: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "invitation_revoked")
-  memberRoleSet(id: ID!, roleId: ID!, locationIds: [ID!], version: Int): MembershipPayload! @auth(permission: "member.manage")
+  memberRoleSet(id: ID!, roleId: ID!, locationIds: [ID!], version: Int): MembershipPayload! @auth(permission: "member.manage") @confirm(when: "roleId is Owner or Admin")
   memberSuspend(id: ID!, reason: String, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "access_suspended")
   memberRestore(id: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "access_restored")
   memberRemove(id: ID!, reassignToId: ID, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "member_removed")
@@ -894,6 +895,7 @@ type TimeOff implements Node {
   updatedAt: DateTime!
   version: Int!
   employee: Employee!
+  "vacation, sick, unpaid or other with shift.manage. Everyone else gets absent, because sick leave is health data."
   kind: String!
   startsAt: DateTime!
   endsAt: DateTime!
@@ -950,7 +952,9 @@ type TimeOffPayload {
 extend type Query {
   appointments(period: DateTimeRange!, employeeIds: [ID!], locationId: ID, status: [AppointmentStatus!], first: Int = 50, after: String): AppointmentConnection! @auth(permission: "schedule.read")
   appointment(id: ID!): Appointment @auth(permission: "schedule.read")
+  "At most 62 days in period, else VALIDATION, because the list has no pages."
   slots(search: SlotSearch!): [Slot!]! @auth(permission: "schedule.read")
+  "At most 62 days in period, else VALIDATION, because the list has no pages."
   timeOff(period: DateTimeRange!, employeeIds: [ID!]): [TimeOff!]! @auth(permission: "schedule.read")
 }
 
@@ -1087,16 +1091,22 @@ input PaymentAllocationInput {
   amount: MoneyInput!
 }
 
+enum OfflinePaymentMethod {
+  CASH
+  CHECK
+  BANK
+}
+
 input OfflinePaymentInput {
+  "Every invoice in allocations and the order belong to this customer."
   customerId: ID!
-  "CASH, CHECK or BANK."
-  method: PaymentMethod!
+  method: OfflinePaymentMethod!
   amount: MoneyInput!
   "Invoices that get the money. Empty only with an orderId."
   allocations: [PaymentAllocationInput!]!
   "Order for which the money is taken before its final invoice is issued."
   orderId: ID
-  "Today in the time zone of the location, if left out."
+  "Today in the time zone of the location, if left out. Never in the future."
   receivedOn: Date
   note: String
 }
@@ -1123,7 +1133,7 @@ extend type Mutation {
   invoiceSave(id: ID, input: InvoiceInput!, version: Int): InvoicePayload! @auth(permission: "invoice.manage")
   invoiceIssue(id: ID!, version: Int): InvoicePayload! @auth(permission: "invoice.issue") @transition(machine: "invoice", event: "issued")
   "Sends the same PDF again. Without an email address it goes to the main email of the customer."
-  invoiceSend(id: ID!, email: String, version: Int): InvoicePayload! @auth(permission: "invoice.issue")
+  invoiceSend(id: ID!, email: String, version: Int): InvoicePayload! @auth(permission: "invoice.issue") @confirm(when: "email is not an address of the customer")
   invoiceDiscard(id: ID!, version: Int): InvoicePayload! @auth(permission: "invoice.manage") @transition(machine: "invoice", event: "discarded")
   invoiceVoid(id: ID!, reason: String!, version: Int): InvoicePayload! @auth(permission: "invoice.void") @transition(machine: "invoice", event: "voided")
   paymentRecordOffline(input: OfflinePaymentInput!): PaymentPayload! @auth(permission: "payment.collect") @transition(machine: "payment", event: "recorded_offline")

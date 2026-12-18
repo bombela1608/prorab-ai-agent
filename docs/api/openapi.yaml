@@ -41,7 +41,7 @@ tags:
   - name: Marketing
     description: Unsubscribe links.
   - name: Directory sync
-    description: SCIM 2.0 for corporate directories.
+    description: SCIM 2.0 for corporate directories. SCIM cannot create, change or remove an owner, and gives only roles that the single sign-on of the company may give.
 paths:
   /auth/sign-in:
     post:
@@ -454,19 +454,13 @@ paths:
           $ref: '#/components/responses/Problem'
       security:
         - providerSignature: []
-  /hooks/workflow/{workflowKey}:
+  /hooks/workflow:
     post:
       operationId: workflowHook
       summary: Start a workflow from another system
-      description: The key in the address is the proof. No signature is needed.
+      description: The key of the hook in `Authorization` is the proof and names the workflow. It has 256 random bits. A key in the address is never accepted, because addresses are written to access logs.
       tags:
         - Provider webhooks
-      parameters:
-        - name: workflowKey
-          in: path
-          required: true
-          schema:
-            type: string
       requestBody:
         required: true
         content:
@@ -482,7 +476,8 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         4XX:
           $ref: '#/components/responses/Problem'
-      security: []
+      security:
+        - workflowHookKey: []
   /hooks/billing:
     post:
       operationId: billingHook
@@ -724,8 +719,8 @@ paths:
   /widget/verification:
     post:
       operationId: startWidgetVerification
-      summary: Send a code to a known phone or email, from v1.0 on
-      description: The answer is the same for a known and an unknown contact.
+      summary: Send a code to a known phone or email
+      description: The answer is the same for a known and an unknown contact. Limits are in PILOT-B8.
       tags:
         - Chat widget
       requestBody:
@@ -748,7 +743,7 @@ paths:
   /widget/verification/confirm:
     post:
       operationId: confirmWidgetVerification
-      summary: Confirm the code, so the chat may show own visits
+      summary: Confirm the code, so a booking goes to the known customer and, from v1.0 on, the chat may show own visits
       tags:
         - Chat widget
       requestBody:
@@ -1786,18 +1781,20 @@ paths:
           $ref: '#/components/responses/Problem'
       security:
         - apiKey: []
-  /apply/{vacancyId}:
+  /apply/{publicToken}:
     post:
       operationId: applyForVacancy
       summary: Send a job application
+      description: Answered only on the hostname of the company. The company comes from the hostname, the vacancy from its public token. A closed vacancy, a token of another company and an unknown token answer 404. One IP can send 10 applications an hour.
       tags:
         - Hiring
       parameters:
-        - name: vacancyId
+        - name: publicToken
           in: path
           required: true
           schema:
             type: string
+            maxLength: 64
       requestBody:
         required: true
         content:
@@ -1811,6 +1808,67 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Accepted'
+        4XX:
+          $ref: '#/components/responses/Problem'
+      security: []
+  /apply/{publicToken}/upload:
+    post:
+      operationId: createApplicationUpload
+      summary: Get an address to upload a CV for one vacancy
+      description: The upload belongs to this vacancy and token, and works only with an application to it. PDF or DOCX, at most 25 MB. The file is scanned for malware before staff can open it. An upload without an application is deleted after 24 hours. Counts in the limit of 10 an hour per IP.
+      tags:
+        - Hiring
+      parameters:
+        - name: publicToken
+          in: path
+          required: true
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - mime_type
+                - size
+              properties:
+                name:
+                  type: string
+                  maxLength: 200
+                mime_type:
+                  type: string
+                  enum:
+                    - application/pdf
+                    - application/vnd.openxmlformats-officedocument.wordprocessingml.document
+                size:
+                  type: integer
+                  minimum: 1
+                  maximum: 26214400
+      responses:
+        '201':
+          description: Upload address
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - upload_id
+                  - upload_url
+                  - expires_at
+                properties:
+                  upload_id:
+                    type: string
+                    format: uuid
+                  upload_url:
+                    type: string
+                    format: uri
+                  expires_at:
+                    type: string
+                    format: date-time
         4XX:
           $ref: '#/components/responses/Problem'
       security: []
@@ -1875,6 +1933,8 @@ paths:
       summary: Add a member
       tags:
         - Directory sync
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -1899,6 +1959,7 @@ paths:
       tags:
         - Directory sync
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - name: id
           in: path
           required: true
@@ -1927,6 +1988,7 @@ paths:
       tags:
         - Directory sync
       parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
         - name: id
           in: path
           required: true
@@ -1961,6 +2023,7 @@ paths:
     post:
       operationId: finishSso
       summary: Finish corporate sign-in
+      description: The person is found by company, issuer and subject of the assertion, never by its email. A new identity is joined to an existing login only after that login has signed in in its usual way.
       tags:
         - Sign-in
       parameters:
@@ -1992,6 +2055,10 @@ components:
     scimToken:
       type: http
       scheme: bearer
+    workflowHookKey:
+      type: http
+      scheme: bearer
+      description: Key of one workflow hook, shown once by workflowHookRenew.
     providerSignature:
       type: apiKey
       in: header
@@ -2036,6 +2103,21 @@ components:
         amount:
           type: string
           pattern: ^-?\d+$
+        currency:
+          type: string
+          minLength: 3
+          maxLength: 3
+    MoneyInput:
+      type: object
+      required:
+        - amount
+        - currency
+      description: Amount in minor units, such as cents. Never negative.
+      properties:
+        amount:
+          type: string
+          pattern: ^\d{1,15}$
+          maxLength: 15
         currency:
           type: string
           minLength: 3
@@ -2135,11 +2217,13 @@ components:
           type: string
         quantity:
           type: string
-          pattern: ^-?\d+(\.\d+)?$
+          description: Above zero, with at most 4 decimals.
+          pattern: ^(?!0+(\.0+)?$)\d{1,10}(\.\d{1,4})?$
+          maxLength: 15
         unit_price:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/MoneyInput'
         discount:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/MoneyInput'
     Contact:
       type: object
       required:
@@ -2258,7 +2342,7 @@ components:
         need:
           type: string
         estimated_value:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/MoneyInput'
     CatalogItem:
       type: object
       required:
@@ -2319,13 +2403,19 @@ components:
       type: object
       required:
         - customer_id
+        - location_id
         - lines
-        - valid_until
       properties:
         customer_id:
           type: string
           format: uuid
         lead_id:
+          type: string
+          format: uuid
+        location_id:
+          type: string
+          format: uuid
+        address_id:
           type: string
           format: uuid
         lines:
@@ -2335,6 +2425,10 @@ components:
         valid_until:
           type: string
           format: date
+          description: 30 days from today, if left out.
+        message:
+          type: string
+          maxLength: 2000
     Order:
       type: object
       required:
@@ -2566,22 +2660,50 @@ components:
           format: date-time
     OfflinePayment:
       type: object
+      description: The same as paymentRecordOffline in GraphQL. Every invoice in allocations and the order belong to customer_id.
       required:
         - customer_id
-        - invoice_id
         - method
         - amount
+        - allocations
       properties:
         customer_id:
           type: string
           format: uuid
-        invoice_id:
-          type: string
-          format: uuid
         method:
           type: string
+          enum:
+            - cash
+            - check
+            - bank
         amount:
-          $ref: '#/components/schemas/Money'
+          $ref: '#/components/schemas/MoneyInput'
+        allocations:
+          type: array
+          description: Invoices that get the money. Empty only with an order_id.
+          maxItems: 50
+          items:
+            type: object
+            required:
+              - invoice_id
+              - amount
+            properties:
+              invoice_id:
+                type: string
+                format: uuid
+              amount:
+                $ref: '#/components/schemas/MoneyInput'
+        order_id:
+          type: string
+          format: uuid
+          description: Order for which the money is taken before its final invoice is issued.
+        received_on:
+          type: string
+          format: date
+          description: Today in the time zone of the location, if left out. Never in the future.
+        note:
+          type: string
+          maxLength: 2000
     StockLevel:
       type: object
       required:
@@ -2989,16 +3111,23 @@ components:
       properties:
         full_name:
           type: string
+          maxLength: 200
         email:
           type: string
+          maxLength: 254
         phone:
           type: string
+          maxLength: 32
         resume_upload_id:
           type: string
           format: uuid
+          description: From POST /apply/{publicToken}/upload for the same vacancy.
         answers:
           type: object
-          additionalProperties: true
+          maxProperties: 20
+          additionalProperties:
+            type: string
+            maxLength: 2000
     ScimUser:
       type: object
       required:
