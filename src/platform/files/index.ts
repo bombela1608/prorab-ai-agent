@@ -1,6 +1,6 @@
 import { config } from "@/platform/config";
 import { createFakeFileStore } from "./fake";
-import { createS3FileStore } from "./s3";
+import { createS3FileStore, linkOrigin } from "./s3";
 
 /** How long a download link works. See "Download link" in docs/milestones/README.md#values. */
 export const DOWNLOAD_LINK_MINUTES = 5;
@@ -42,6 +42,13 @@ export class FileNotFoundError extends Error {
 }
 
 let current: FileStore | undefined;
+
+/** The origin of upload and download links that is not our own address, or null if links stay on it. */
+export function fileLinkOrigin(): string | null {
+  const settings = config();
+  if (settings.FILES_ADAPTER !== "s3") return null;
+  return linkOrigin({ bucket: settings.FILES_BUCKET!, region: settings.FILES_REGION!, endpoint: settings.FILES_ENDPOINT, forcePathStyle: settings.FILES_FORCE_PATH_STYLE });
+}
 
 /** Returns the file store that FILES_ADAPTER selects. */
 export function fileStore(): FileStore {
