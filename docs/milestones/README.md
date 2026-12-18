@@ -119,8 +119,9 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Session of a customer | 90 days, or 30 days without use |
 | Link and code for sign-in of a customer | 15 minutes, 5 attempts |
 | Signed link of a quote, invoice or visit | Quote until `valid_until`; visit until its end; invoice 1 year, and 90 days after it is paid or voided |
-| Message in the chat | 2,000 characters, 10 a minute |
-| New chat sessions | 30 per IP in an hour |
+| Message in the chat | 2,000 characters, 10 a minute, 60 an hour |
+| New chat sessions | 30 per IP in an hour; 300 per company in an hour. Proof of work above 10 per IP or half of the company limit |
+| Visitor messages of a company | 1,000 an hour |
 | Public operations of the portal | 60 per IP in a minute |
 | Conversation without an answer | Resolved after 30 minutes, closed after 72 hours |
 | Answer of AI | 6 steps, 30 seconds, 10 seconds for the first model |

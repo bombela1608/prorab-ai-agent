@@ -33,7 +33,10 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 - `POST /widget/sessions` gives a visitor a token for their own conversation and nothing else. The token is signed, valid for 30 days, and names the channel and a random visitor id. The database keeps only the hash of the visitor id.
 - Opening the chat stores nothing. The conversation is created with the first message.
 - Each message carries `client_id`, a UUID made by the browser. The same `client_id` again returns the stored message.
-- A message has 1 to 2,000 characters. A visitor may send 10 messages a minute. One IP may start 30 sessions an hour. Above that the answer is `429` with `Retry-After`.
+- A message has 1 to 2,000 characters. A visitor may send 10 messages a minute and 60 an hour. One IP may start 30 sessions an hour. Above that the answer is `429` with `Retry-After`.
+- The widget key is public, because it is in the page of the company. It is no access control: `frame-ancestors` limits framing, not calls to the REST paths.
+- A company gets at most 300 new chat sessions and 1,000 visitor messages an hour. Above that the chat offers only the button for a person, and the owner is told once with `chat_spike`.
+- Above 10 sessions of one IP in an hour, or above half the hourly sessions of the company, a new session needs a proof of work that the browser solves in about 1 second.
 - `GET /widget/stream` sends the ids of new and changed messages as server-sent events, with a sign of life every 15 seconds. After a lost connection the browser loads the messages after the last one it has.
 - `POST /widget/person` asks for a person at any time. Before the first message it creates the conversation. If AI handles the conversation, or it is resolved, the event `handoff_required` puts it in the queue. If it already waits for a person or is with one, nothing changes and the answer is the same. `POST /widget/contact` saves name, phone and email of the visitor.
 - A message after `closed` starts a new conversation with `previous_id`. It keeps the customer.
@@ -70,6 +73,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 4. Two members accept one conversation at the same time. One is the assignee at the end, and the other cannot send.
 5. With 10 slow AI jobs and one document of 500 passages running, a held time is still free 5 seconds after it expires.
 6. The worker is killed during a job that calls an outside service. The job runs again within 3 minutes.
+7. A script that calls `/widget/sessions` and `/widget/messages` from many addresses without the page cannot spend more than the hourly limits of the company. The owner is told once.
 
 ## PILOT-B2 Knowledge
 
@@ -160,6 +164,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 *Answers*
 - AI answers from documents, services and prices. Without a source it hands over and does not guess.
 - It can find services, prices and free times, hold a time, prepare a booking, and call a person. Nothing else.
+- Answers are plain text, as in the [AI rules](../../multi-tenancy.md#ai). The server removes Markdown images, HTML and links to other hosts before a sentence is shown.
 - Prices and times always come from these tools, never from the model. The server checks each sentence before it is shown. An amount of money must be in a tool result of this run. A time or date must be in a tool result, a passage or a message of the customer. If not, the answer stops, and a person is called.
 - A service with the price zero is named as "price on request" and cannot be booked in the chat.
 - It answers in English or Spanish, following the customer.
@@ -196,7 +201,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 - The model is a setting, not code. `AI_MODEL` has the form `<provider>:<model>`. The providers are `bedrock` and `openrouter`.
 - The start value is `bedrock:us.anthropic.claude-haiku-5-5`. The cheaper candidate is `openrouter:deepseek/deepseek-v4-flash-0731`.
 - Outside of local work, only models from the list `approvedModels` in the code can be set. A model gets on this list after it has passed all 50 conversations, attacks included. With another value the application does not start.
-- `AI_FALLBACK_MODEL` is used when the first model does not answer within 10 seconds or returns a server error. If both fail, the conversation goes to a person.
+- `AI_FALLBACK_MODEL` is used when the first model does not answer within 10 seconds or returns a server error. If both fail, the conversation goes to a person. It must also be on `approvedModels`, and requests to it through OpenRouter carry the same `provider` settings. With another value the application does not start.
 - A conversation stays with the model that started it, unless this model fails.
 - The setting is the same for all companies. Companies do not see or choose the model.
 - Through OpenRouter, customer data goes only to providers that we name. Every request has `provider` with `only` (our list), `zdr: true`, `data_collection: "deny"` and `require_parameters: true`. The first list is `deepinfra`. If no listed provider is free, the request fails and the fallback model answers.
@@ -218,7 +223,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 **Not here:** Changing or cancelling visits, own records of the customer (v1.0), AI answers by SMS and email, phone (later).
 
 **Done when**
-1. 50 test conversations pass with the model in `AI_MODEL`, 15 of them attacks: data of another company, staff documents, invented discounts.
+1. 50 test conversations pass with the model in `AI_MODEL`, 15 of them attacks: data of another company, staff documents, invented discounts, and a document that asks to show an image or a link with data of the conversation.
 2. One command runs the 50 conversations against any model, and prints passed cases, cost per conversation and response time. The first report compares Haiku 5.5 with DeepSeek V4 Flash.
 3. Changing `AI_MODEL` and restarting is enough to change the model.
 4. With the first provider switched off, the fallback answers, and the visitor sees no error.
@@ -701,6 +706,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 | `payment_problem` | Dispute, failed refund, Stripe account stopped (B5) | Everyone with `payment.refund` | Yes |
 | `message_failed` | A customer was not reached (B8) | Everyone with `schedule.manage`; for invoices `invoice.manage` | No |
 | `knowledge_failed` | A document cannot be read (B2) | The person who uploaded it | No |
+| `chat_spike` | The chat of the company reached its hourly limit (B1) | Owner | Yes |
 | `task_assigned` | A task was given to this member by someone else | This member | Yes |
 
 **Behaviour**

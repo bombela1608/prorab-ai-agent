@@ -70,7 +70,7 @@ The company comes from a trusted source, never from the content of a request.
 | Entry | Source | Also checked | Phase |
 |---|---|---|---|
 | Staff application | `app.<platform>/t/{slug}` | Active membership | MVP |
-| Chat widget | Widget key, then the signed token of the visitor | The browser shows the chat only on allowed websites | Pilot |
+| Chat widget | Widget key, then the signed token of the visitor | The browser shows the chat only on allowed websites. The key is public and no access control, so the limits of [PILOT-B1](milestones/pilot/backend.md#pilot-b1-conversations) protect the cost | Pilot |
 | Background work | Company id saved with the event or timer | — | MVP |
 | Customer portal | `{slug}.<platform>` | Login belongs to this company, or the link is signed for a record of it | Pilot |
 | SMS, email | Number or mailbox that received it | Signature of the provider | Pilot |
@@ -114,6 +114,7 @@ From the pilot on.
 - Messages and documents are data. They cannot give rights or change rules.
 - The model has no tool that books. A booking needs the button that the customer presses, and the server books what the card showed.
 - With a customer, AI can use only public documents, services, prices and free times. The customer's own records follow after verification, from v1.0.
+- AI text is shown as plain text. It never loads a remote image. A link can point only to our hosts and to the hostname of the company, because a link or image could send data of the conversation to another address.
 - Prompts, memory and results are never shared between companies. Company data is not used to train models. It goes only to providers on our list, which must not store it.
 
 ## Outside the database

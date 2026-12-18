@@ -82,7 +82,8 @@ Operations: REST `/widget/sessions`, `/widget/messages`, `/widget/stream`, `/wid
 - The token of the visitor is in the storage of the iframe. If the browser refuses storage, the conversation lasts until the page is left.
 - The stream is read with `fetch`, because `EventSource` cannot send the token.
 - On a phone the open chat fills the screen. The back button closes it.
-- Text of messages is shown as text. Only links with `https` can be clicked. They open in a new window.
+- Text of messages is shown as text. Only links with `https` to our hosts and to the hostname of the company can be clicked, as in the [AI rules](../../multi-tenancy.md#ai). They open in a new window. Images are never loaded from a message.
+- If the chat asks for a proof of work, the widget solves it before the first message, without asking the visitor.
 - If the chat cannot start, the button does not appear, and the page of the company has no error.
 
 **Not here:** Own colors beyond one main color, files from visitors, sound, phone calls.
