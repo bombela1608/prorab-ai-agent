@@ -48,9 +48,11 @@ export class Catalog {
     for (const field of Object.values(mutation?.getFields() ?? {})) {
       const { transition, auth } = directivesOf(field);
       if (!transition?.machine || !transition.event) continue;
-      const recordType = payloadRecord(field)?.type.name;
+      const record = payloadRecord(field)?.type;
       const machine = machines.get(transition.machine);
-      if (!recordType || !machine) continue;
+      // A record without a status, such as the credit note of creditNoteIssue, is not the record of the workflow.
+      if (!record || !record.getFields().status || !machine) continue;
+      const recordType = record.name;
       this.machineOfType.set(recordType, machine);
       this.transitions.set(field.name, { field: field.name, machine: machine.name, event: transition.event, permission: auth?.permission ?? "", recordType });
       this.eventPermission.set(`${machine.name}:${transition.event}`, auth?.permission ?? "");
