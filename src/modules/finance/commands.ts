@@ -12,7 +12,7 @@ import { dateInZone } from "@/platform/time/zones";
 import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platform/transitions";
 import { allocate, createInvoice, numberInvoice, hasUnpaidInvoice, locationOfInvoice, orderBalance, refreshBalance, unallocated, writeInvoiceLines, type InvoiceLineData } from "./billing";
 import { invoicesInRange, oldestLocationId, ordersInRange, paymentsInRange } from "./queries";
-import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, ISSUED_STATUSES, REASON_MAX, RECORDED_METHODS, UNPAID_STATUSES } from "./rules";
+import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, ISSUED_STATUSES, REASON_MAX, UNPAID_STATUSES } from "./rules";
 import { INVOICE_SEND_REQUESTED, mainEmail } from "./sending";
 
 // Commands of invoices and payments: MVP-B8 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
@@ -240,9 +240,17 @@ export const sendInvoiceAgain = defineCommand({
   },
 });
 
+/** True for a date of the calendar in the form YYYY-MM-DD: 2026-02-30 is false. */
+function isCalendarDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
+}
+
 const paymentInput = z.object({
   customerId: id,
-  method: z.enum(["CARD", "WALLET", "CASH", "CHECK", "BANK"]),
+  // OfflinePaymentMethod: a card or wallet payment comes only from the payment provider, never by hand.
+  method: z.enum(["CASH", "CHECK", "BANK"]),
   amount: money,
   allocations: z.array(z.object({ invoiceId: id, amount: money })),
   orderId: id.nullish(),
@@ -264,12 +272,11 @@ export const recordOfflinePayment = defineCommand({
     const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
     const errors: UserError[] = [];
     const method = input.method.toLowerCase();
-    if (!RECORDED_METHODS.includes(method)) errors.push(invalid(["input", "method"], "Only cash, check and bank transfer are recorded by hand."));
     if (input.amount.currency !== currency) errors.push(invalid(["input", "amount"], "The amount must be in the currency of the company.", "wrong_currency"));
     if (input.amount.amount <= ZERO) errors.push(invalid(["input", "amount"], "The amount must be above zero."));
     const note = input.note?.trim() || null;
     if (note && note.length > REASON_MAX) errors.push(invalid(["input", "note"], "The note is too long.", "too_long"));
-    if (input.receivedOn && !/^\d{4}-\d{2}-\d{2}$/.test(input.receivedOn)) errors.push(invalid(["input", "receivedOn"], "The date is not valid."));
+    if (input.receivedOn && !isCalendarDate(input.receivedOn)) errors.push(invalid(["input", "receivedOn"], "The date is not valid."));
     const customer = await tx.customer.findFirst({ where: { AND: [{ id: input.customerId }, customersInRange(scopeFilter(scope, "customer.read"))] } });
     if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
     if (input.allocations.length === 0 && !input.orderId) errors.push(invalid(["input", "allocations"], "Choose the invoices that get the money.", "required"));
@@ -319,6 +326,9 @@ export const recordOfflinePayment = defineCommand({
       locationId = (await locationOfInvoice(tx, first.orderId)).id;
     }
     const location = locationId ? await tx.location.findUniqueOrThrow({ where: { id: locationId } }) : await locationOfInvoice(tx, null);
+    const today = dateInZone(now, location.timeZone);
+    // Dates in the form YYYY-MM-DD compare as text in calendar order.
+    if (input.receivedOn && input.receivedOn > today) return refused(invalid(["input", "receivedOn"], "The money cannot be received after today.", "time_future"));
     const paymentId = newId();
     await tx.payment.create({
       data: {
@@ -331,7 +341,7 @@ export const recordOfflinePayment = defineCommand({
         capturedAmount: input.amount.amount,
         currency,
         collectedByEmployeeId: scope.access?.employeeId ?? null,
-        receivedOn: new Date(input.receivedOn ?? dateInZone(now, location.timeZone)),
+        receivedOn: new Date(input.receivedOn ?? today),
         idempotencyKey: newId(),
         note,
         createdAt: now,

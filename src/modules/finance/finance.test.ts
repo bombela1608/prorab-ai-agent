@@ -11,6 +11,7 @@ import { recordOfflinePayment, returnPayment } from "./commands";
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
 const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
 const ALL_DAY = [{ from: "00:00", to: "24:00" }];
 const ADDRESS = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode: "98101", country: "US" };
 /** $140.00 for the service; the test company has no tax rate, so totals have no tax. */
@@ -255,6 +256,31 @@ describe("payments", () => {
     expect(strip((await pay(PRICE + 1, [{ invoiceId, amount: PRICE + 1 }])).errors)).toEqual([{ code: "GUARD_FAILED", reason: "amount_too_high" }]);
     expect(strip((await pay(5_000, [{ invoiceId, amount: 4_000 }])).errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
     expect(strip((await pay(5_000, [])).errors)).toEqual([{ code: "VALIDATION", reason: "required" }]);
+  });
+
+  // S-16 of the security review: a recorded payment cannot claim a card, another customer or a day to come.
+  it("are recorded as cash, check or bank, for the customer of each invoice and order, and never after today", async () => {
+    const { invoiceId } = await completedOrder();
+    await issue(invoiceId);
+    const card = await run(RECORD, { input: { customerId, method: "CARD", amount: usd(1_000), allocations: [{ invoiceId, amount: usd(1_000) }] } });
+    expect(card.errors?.[0].message).toContain("OfflinePaymentMethod");
+
+    const other = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Otto Other" } })).data!
+      .customerSave.customer.id as string;
+    expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { customerId: other })).errors).toEqual([
+      { code: "VALIDATION", reason: "invalid", field: ["input", "allocations", "0", "invoiceId"] },
+    ]);
+    const { orderId } = await startedOrder();
+    expect((await pay(1_000, [], { customerId: other, orderId })).errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "orderId"] }]);
+
+    // Two days ahead is after today in every time zone.
+    const later = new Date(Date.now() + 2 * DAY_MS).toISOString().slice(0, 10);
+    expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: later })).errors).toEqual([{ code: "VALIDATION", reason: "time_future", field: ["input", "receivedOn"] }]);
+    expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: "2026-02-30" })).errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "receivedOn"] }]);
+    const earlier = new Date(Date.now() - 2 * DAY_MS).toISOString().slice(0, 10);
+    const done = await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: earlier, method: "CHECK" });
+    expect(done.errors).toEqual([]);
+    expect(done.payment).toMatchObject({ method: "CHECK" });
   });
 
   // MVP-B8, done when 5.

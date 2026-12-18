@@ -1356,6 +1356,7 @@
     },
     "amount": "Amount",
     "receivedOn": "Received on",
+    "receivedLater": "The date cannot be after today. Enter the day the money came.",
     "note": "Note (optional)",
     "forInvoices": "For these invoices",
     "invoice": "Invoice",

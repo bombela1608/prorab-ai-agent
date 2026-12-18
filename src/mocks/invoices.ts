@@ -33,6 +33,8 @@ const PDF_URL = "data:application/pdf;base64,JVBERi0xLjcKJSVFT0YK";
 const money = (amount: bigint): Money => ({ __typename: "Money", amount: String(amount), currency: "USD" }) as Money;
 const cents = (value: unknown) => BigInt((value as Money | null)?.amount ?? 0);
 const ref = (type: string, id: string) => ({ __ref: type, id });
+/** UTC+14, the time zone that reaches a new day first. */
+const LATEST_ZONE_OFFSET_MS = 14 * 3_600_000;
 const idOf = (value: unknown) => (value as { id?: string } | null)?.id ?? null;
 const nowIso = () => new Date().toISOString();
 const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
@@ -366,13 +368,19 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
         return refuse("VALIDATION", "invalid", "Only cash, check and bank transfer are recorded by hand.", ["input", "method"]);
       if (amount <= ZERO) return refuse("VALIDATION", "invalid", "The amount must be above zero.", ["input", "amount"]);
       const order = input.orderId ? store.get("SalesOrder", input.orderId) : null;
+      if (order && idOf(order.customer) !== input.customerId) return refuse("VALIDATION", "invalid", "The order is not open for this customer.", ["input", "orderId"]);
+      // The mock knows no time zone of the location, so it takes the zone that is furthest ahead.
+      if (input.receivedOn && input.receivedOn > new Date(Date.now() + LATEST_ZONE_OFFSET_MS).toISOString().slice(0, 10))
+        return refuse("VALIDATION", "time_future", "The money cannot be received after today.", ["input", "receivedOn"]);
       if (input.allocations.length === 0 && !order) return refuse("VALIDATION", "required", "Choose the invoices that get the money.", ["input", "allocations"]);
       const sum = input.allocations.reduce((all, entry) => all + BigInt(String(entry.amount.amount)), ZERO);
       if (input.allocations.length > 0 && sum !== amount)
         return refuse("VALIDATION", "invalid", "The amounts on the invoices must add up to the payment.", ["input", "allocations"]);
       for (const [index, entry] of input.allocations.entries()) {
         const invoice = store.get("Invoice", entry.invoiceId);
-        if (!invoice || !UNPAID.includes(String(invoice.status)))
+        if (!invoice || idOf(invoice.customer) !== input.customerId)
+          return refuse("VALIDATION", "invalid", "The invoice is not one of this customer.", ["input", "allocations", String(index), "invoiceId"]);
+        if (!UNPAID.includes(String(invoice.status)))
           return refuse("VALIDATION", "invalid", "The invoice does not wait for money.", ["input", "allocations", String(index), "invoiceId"]);
         if (BigInt(String(entry.amount.amount)) > cents(invoice.balance))
           return refuse("GUARD_FAILED", "amount_too_high", "More than the balance of the invoice.", ["input", "allocations", String(index), "invoiceId"]);

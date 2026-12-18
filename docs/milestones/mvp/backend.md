@@ -426,7 +426,7 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 - Balance = total − payments that are not returned. It is calculated again on every change.
 - The location of an invoice is the one of its order, otherwise the oldest one. The location of a payment is the one of its order, otherwise of the first invoice that it pays, otherwise the oldest one.
 - A recorded payment is `succeeded` at once. It is cash, a check or a bank transfer, never a card or wallet: `OfflinePaymentMethod` has no other values. It names its invoices and amounts. Their sum equals the payment, and no invoice can get more than its balance.
-- Every invoice of a recorded payment and its order belong to `customerId`. Otherwise the answer is `VALIDATION` with `invalid`. `receivedOn` cannot be in the future in the time zone of the location.
+- Every invoice of a recorded payment and its order belong to `customerId`. Otherwise the answer is `VALIDATION` with `invalid`. `receivedOn` cannot be in the future in the time zone of the location. Otherwise the answer is `VALIDATION` with `time_future`.
 - If the final invoice of the order is not issued yet, the payment names the order instead. It cannot be more than the balance of the order. Issuing the invoice of this order puts the money on it in the same transaction, the oldest payment first.
 - Balance of an order = balance of its issued invoices. Before the first one = total − money taken for the order. A cancelled order has the balance zero.
 - If an order with money is cancelled, the money stays visible as not used. The office gives it back and records this with `paymentReturned`.

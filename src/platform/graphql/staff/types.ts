@@ -285,6 +285,11 @@ export const PaymentMethodRef = builder.enumType("PaymentMethod", { values: {
     CHECK: { value: "CHECK", },
     BANK: { value: "BANK", },
   } as const });
+export const OfflinePaymentMethodRef = builder.enumType("OfflinePaymentMethod", { values: {
+    CASH: { value: "CASH", },
+    CHECK: { value: "CHECK", },
+    BANK: { value: "BANK", },
+  } as const });
 export const PaymentRef = builder.objectRef<Record<string, unknown>>("Payment");
 export const PaymentAllocationRef = builder.objectRef<Record<string, unknown>>("PaymentAllocation");
 export const PaymentAllocationInputRef = builder.inputRef<Record<string, unknown>>("PaymentAllocationInput");
@@ -1238,12 +1243,12 @@ PaymentAllocationInputRef.implement({ fields: (t) => ({
   }) });
 
 OfflinePaymentInputRef.implement({ fields: (t) => ({
-    customerId: t.field({ type: "ID", required: true, }),
-    method: t.field({ type: PaymentMethodRef, required: true, description: "CASH, CHECK or BANK.", }),
+    customerId: t.field({ type: "ID", required: true, description: "Every invoice in allocations and the order belong to this customer.", }),
+    method: t.field({ type: OfflinePaymentMethodRef, required: true, }),
     amount: t.field({ type: MoneyInputRef, required: true, }),
     allocations: t.field({ type: [PaymentAllocationInputRef], required: { list: true, items: true }, description: "Invoices that get the money. Empty only with an orderId.", }),
     orderId: t.field({ type: "ID", required: false, description: "Order for which the money is taken before its final invoice is issued.", }),
-    receivedOn: t.field({ type: "Date", required: false, description: "Today in the time zone of the location, if left out.", }),
+    receivedOn: t.field({ type: "Date", required: false, description: "Today in the time zone of the location, if left out. Never in the future.", }),
     note: t.field({ type: "String", required: false, }),
   }) });
 
