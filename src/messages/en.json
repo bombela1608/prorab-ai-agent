@@ -392,6 +392,7 @@
       "emailSection": "Email",
       "email": "Email",
       "changeEmail": "Change email",
+      "emailPasswordHint": "Your password confirms that the change comes from you.",
       "emailSent": "We sent a link to {email}. Your old address stays valid until you confirm the new one.",
       "passwordSection": "Password",
       "current": "Current password",

@@ -117,12 +117,18 @@ export async function changeAccountPassword(userId: string, sessionId: string | 
 
 /**
  * emailChange: sends a link to the new address. The email changes when its button is pressed. An address that has a
- * login gets "already registered" instead, and the answer does not tell.
+ * login gets "already registered" instead, and the answer does not tell. A login with a password needs it, within its
+ * limit, so a stolen session alone cannot move the login to another address.
  */
-export async function changeAccountEmail(userId: string, newEmail: string, now: Date = new Date()): Promise<AccountError[]> {
+export async function changeAccountEmail(userId: string, newEmail: string, current: string | null, now: Date = new Date()): Promise<AccountError[]> {
   const email = normalEmail(newEmail);
   const problem = emailProblem(email);
   if (problem) return fieldError("newEmail", problem, "Enter a valid email.");
+  const hasPassword = await asSystem((tx) => tx.authIdentity.count({ where: { provider: "password", subject: userId } }));
+  if (hasPassword > 0) {
+    const wrong = await checkCurrentPassword(userId, current, now);
+    if (wrong.length > 0) return wrong;
+  }
   return asSystem(async (tx) => {
     const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
     if (email === user.email) return fieldError("newEmail", "same_email", "This is already the email of the login.");

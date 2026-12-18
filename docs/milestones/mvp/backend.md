@@ -137,7 +137,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 - The session is a random token in a cookie that is `HttpOnly`, `Secure`, `SameSite=Lax` and valid for one hostname. The database keeps only its hash. The time of last use is saved at most every 5 minutes.
 - Changing the password ends all other sessions. Resetting it ends all sessions.
 - Operations that ask for the current password allow 5 wrong ones per login in 15 minutes. Then they return `RATE_LIMITED` with `too_many_attempts`. A correct password sets the count to zero.
-- A new email becomes active after the button behind its link is pressed. The old address is told.
+- `emailChange` needs the current password in `current` when the login has one. So a stolen session alone cannot move the login to another address. A new email becomes active after the button behind its link is pressed. The old address is told.
 - `workspaceCreate` creates in one transaction: company, six roles with their permissions, membership of the owner, employee, location "Main" without an address, with Monday to Friday 09:00 to 17:00. Then the company becomes `active`.
 - Creating a company also stores the acceptance of the terms for this company. An older version of the terms returns `VALIDATION`.
 - Emails to a login wait in `account_message`. The worker sends them with the repeats of MVP-B5.

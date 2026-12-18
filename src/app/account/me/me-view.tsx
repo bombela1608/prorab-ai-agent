@@ -20,7 +20,9 @@ import { t } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 
 const nameSchema = z.object({ fullName: z.string().trim().min(1, t("errors.required")).max(FULL_NAME_MAX_LENGTH, t("errors.too_long")) });
-const emailSchema = z.object({ newEmail: z.string().trim().min(1, t("errors.required")).email(t("errors.invalid")) });
+const emailSchema = z.object({ newEmail: z.string().trim().min(1, t("errors.required")).email(t("errors.invalid")), current: z.string() });
+/** A login with a password confirms a new email with it; one without a password leaves the field out. */
+const emailWithPasswordSchema = emailSchema.extend({ current: z.string().min(1, t("errors.required")) });
 const passwordSchema = z.object({
   current: z.string().min(1, t("errors.required")),
   new: z.string().min(PASSWORD_MIN_LENGTH, t("errors.password_short")).max(PASSWORD_MAX_LENGTH, t("errors.too_long")),
@@ -46,6 +48,7 @@ export function MeView({ account: initial }: { account: MyAccountFragment }) {
   const [account, setAccount] = useState(initial);
   const [emailSent, setEmailSent] = useState<string | null>(null);
   const [passwordKey, setPasswordKey] = useState(0);
+  const [emailKey, setEmailKey] = useState(0);
   const update = useCallback((saved: unknown) => saved && setAccount(saved as MyAccountFragment), []);
 
   return (
@@ -73,20 +76,28 @@ export function MeView({ account: initial }: { account: MyAccountFragment }) {
           </Callout>
         )}
         <Form
+          key={emailKey}
           id="me-email"
-          schema={emailSchema}
-          defaultValues={{ newEmail: account.email }}
+          schema={account.hasPassword ? emailWithPasswordSchema : emailSchema}
+          defaultValues={{ newEmail: account.email, current: "" }}
           submit={(values, attempt: Key) => {
             const newEmail = values.newEmail.trim();
-            return run(EmailChangeDocument, { newEmail }, "emailChange", attempt.key).then((outcome) => {
+            return run(EmailChangeDocument, { newEmail, current: account.hasPassword ? values.current : null }, "emailChange", attempt.key).then((outcome) => {
               if (outcome.kind === "ok") setEmailSent(newEmail);
               return outcome;
             });
           }}
-          onSaved={update}
+          onSaved={(saved) => {
+            update(saved);
+            // Empties the password field, so the password does not stay on the page.
+            setEmailKey((value) => value + 1);
+          }}
           submitLabel={t("account.me.changeEmail")}
         >
           <TextField name="newEmail" label={t("account.me.email")} type="email" autoComplete="email" inputMode="email" required />
+          {account.hasPassword && (
+            <TextField name="current" label={t("account.me.current")} type="password" autoComplete="current-password" hint={t("account.me.emailPasswordHint")} required />
+          )}
         </Form>
       </Section>
 

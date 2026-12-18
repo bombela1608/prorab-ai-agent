@@ -372,9 +372,10 @@ export function changePassword(login: MockLogin, sessionId: string, current: str
   return { errors: [] };
 }
 
-export function changeEmail(login: MockLogin, newEmail: string): AccountResult {
+export function changeEmail(login: MockLogin, newEmail: string, current: string | null): AccountResult {
   const email = normal(newEmail);
   if (!EMAIL_PATTERN.test(email)) return fieldError(["newEmail"], email ? "invalid" : "required", "Enter a valid email.");
+  if (current !== login.password) return fieldError(["current"], "invalid", "The current password is wrong.");
   if (email === login.email) return fieldError(["newEmail"], "same_email", "This is already the email of the login.");
   const other = loginByEmail(email);
   if (other) {

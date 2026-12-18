@@ -103,7 +103,7 @@ extend type Mutation {
   invitationAccept(token: String!): AccountMembershipPayload! @auth(permission: "account") @transition(machine: "membership", event: "invitation_accepted")
   accountSave(fullName: String!, phone: String): AccountPayload! @auth(permission: "account")
   passwordChange(current: String, new: String!): AccountPayload! @auth(permission: "account")
-  emailChange(newEmail: String!): AccountPayload! @auth(permission: "account")
+  emailChange(newEmail: String!, current: String): AccountPayload! @auth(permission: "account")
   providerUnlink(provider: String!): AccountPayload! @auth(permission: "account")
   sessionsEndOthers: AccountPayload! @auth(permission: "account")
   sessionEnd(id: ID!, version: Int): AccountPayload! @auth(permission: "account")

@@ -421,7 +421,12 @@ describe("a new email", () => {
   it("becomes active after the button behind its link, and the old address is told", async () => {
     const { email, cookie } = await verifiedLogin("move");
     const newEmail = uniqueEmail("moved");
-    const change = await account(cookie, `mutation($e: String!) { emailChange(newEmail: $e) { errors { reason } } }`, { e: newEmail });
+    const CHANGE = `mutation($e: String!, $current: String) { emailChange(newEmail: $e, current: $current) { errors { reason field } } }`;
+    // A stolen session alone cannot move the login to another address.
+    expect((await account(cookie, CHANGE, { e: newEmail })).data?.emailChange.errors).toEqual([{ reason: "invalid", field: ["current"] }]);
+    expect((await account(cookie, CHANGE, { e: newEmail, current: "not the password" })).data?.emailChange.errors).toEqual([{ reason: "invalid", field: ["current"] }]);
+    expect(await owner.accountMessage.count({ where: { email: newEmail } })).toBe(0);
+    const change = await account(cookie, CHANGE, { e: newEmail, current: PASSWORD });
     expect(change.data?.emailChange.errors).toEqual([]);
     expect((await account(cookie, "{ account { email } }")).data?.account.email).toBe(email);
     expect((await post(verifyEmail, "/auth/verify-email", { token: await linkFor(newEmail, "verify") })).status).toBe(200);

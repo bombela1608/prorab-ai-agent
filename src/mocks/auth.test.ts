@@ -119,7 +119,8 @@ describe("mock account", () => {
 
   it("keeps the old email until the new one is confirmed", () => {
     const login = loginByEmail(MOCK_ACCOUNT.email)!;
-    changeEmail(login, "dana@new.example");
+    expect(changeEmail(login, "dana@new.example", "wrong").errors[0]).toMatchObject({ reason: "invalid", field: ["current"] });
+    changeEmail(login, "dana@new.example", MOCK_PASSWORD);
     expect(login.email).toBe(MOCK_ACCOUNT.email);
     mockVerifyEmail({ token: lastLink("dana@new.example") }, DEVICE);
     expect(login.email).toBe("dana@new.example");
