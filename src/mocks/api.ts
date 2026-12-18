@@ -630,7 +630,9 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
       return allowedEvents(catalog, record as MockRecord, context.session);
     }
     const value = record[field.name];
-    if (value === undefined && field.args.length === 0) return null;
+    // A field that the stored record lacks, such as one a later phase adds to a type, gets a generated value if it is
+    // required, so the mock still answers every operation.
+    if (value === undefined && field.args.length === 0) return store && isNonNullType(field.type) ? store.generator.value(field.type, field.name, type.name, 0, 1) : null;
     if (value === undefined && store) {
       // A field with arguments, such as a nested list, is computed when read: every record of its type.
       const named = getNamedType(field.type);
