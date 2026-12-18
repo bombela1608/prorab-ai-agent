@@ -2,6 +2,7 @@ import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
 import { applyOrderMoney, billCompletedOrder, locationOfInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
+import { CLOSING_WINDOW_DAYS, rowsLeftToPurge } from "@/modules/company/purge";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -58,10 +59,51 @@ export interface Workflow {
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A company with a platform hold stays held: in the MVP nothing sets it, v1.0 sends it to `suspended`. */
+const noPlatformHold: Guard = async ({ record }) =>
+  record.platform_hold === true ? { code: "GUARD_FAILED", reason: "platform_hold", message: "The company is held by the platform." } : null;
+
+/** The 30 days in `closing` are over, and no legal hold stops the deletion. */
+const windowOver: Guard = async ({ scope, record }) => {
+  if (record.legal_hold === true) return { code: "GUARD_FAILED", reason: "legal_hold", message: "A legal hold stops the deletion." };
+  const closingAt = record.closing_at instanceof Date ? record.closing_at : null;
+  const purgeFrom = closingAt ? new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS) : null;
+  if (!purgeFrom || scope.now < purgeFrom) {
+    return { code: "GUARD_FAILED", reason: "window_open", message: "The company can still cancel its deletion.", details: { purgeFrom: purgeFrom?.toISOString() ?? null } };
+  }
+  return null;
+};
+
+/** Every store of the company is empty: no row is left in its tables but the history of the company itself. */
+const everyStoreEmpty: Guard = async ({ scope }) => {
+  const left = await rowsLeftToPurge(scope.tx, scope.tenantId);
+  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows of the company are left.", details: left };
+};
+
+const setClosingAt =
+  (at: "now" | null): Effect =>
+  async ({ scope, record }) => {
+    await scope.tx.tenant.update({ where: { id: record.id }, data: { closingAt: at === "now" ? scope.now : null } });
+  };
+
+/** The row of a deleted company keeps its id, its address on the platform and its dates, without its name. */
+const keepTombstone: Effect = async ({ scope, record }) => {
+  await scope.tx.tenant.update({ where: { id: record.id }, data: { legalName: "" } });
+};
+
 export const TENANT: Workflow = {
   machine: "tenant",
   initial: "provisioning",
-  rows: [row("provisioning", "provisioned", "active")],
+  rows: [
+    row("provisioning", "provisioned", "active"),
+    // MVP-I5: support deletes a company on request through these rows. V1-B6 adds the owner's own request.
+    { ...row("active", "closure_requested", "closing"), effects: [setClosingAt("now")] },
+    { ...row("closing", "closure_cancelled", "active"), guard: noPlatformHold, effects: [setClosingAt(null)] },
+    { ...row("closing", "window_elapsed", "purging"), guard: windowOver },
+    { ...row("purging", "purge_completed", "deleted"), guard: everyStoreEmpty, effects: [keepTombstone] },
+  ],
 };
 
 /** Refuses to take the last active owner out of the company. See MVP-B4. */

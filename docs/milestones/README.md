@@ -26,7 +26,7 @@ A story can start when the stories in "Needs" are done. Stories in the same step
 | 4 | [B3 Sign-up](mvp/backend.md#mvp-b3-sign-up-and-sign-in), then [B4 Permissions](mvp/backend.md#mvp-b4-invitations-and-permissions) | [F4 Team](mvp/frontend.md#mvp-f4-team-and-roles), [F5 Leads](mvp/frontend.md#mvp-f5-leads) | | Done 2026-12-17 |
 | 5 | [B6 Leads, customers, orders](mvp/backend.md#mvp-b6-leads-customers-services-orders) | [F6 Customers, orders](mvp/frontend.md#mvp-f6-customers-and-orders), [F7 Calendar](mvp/frontend.md#mvp-f7-calendar) | | B6 done 2026-12-17. F6 built, hand test open. F7 done 2026-12-17 |
 | 6 | [B7 Booking](mvp/backend.md#mvp-b7-free-times-and-booking), then [B8 Invoices](mvp/backend.md#mvp-b8-invoices-and-recorded-payments) | [F8 Specialist](mvp/frontend.md#mvp-f8-specialist-page), [F9 Invoices](mvp/frontend.md#mvp-f9-invoices-and-payments) | [I2 Working team](mvp/integration.md#mvp-i2-from-sign-up-to-a-working-team), then [I3 A visit](mvp/integration.md#mvp-i3-a-visit-office-and-phone) | Done 2026-12-17 |
-| 7 | | | [I4 Paid invoice](mvp/integration.md#mvp-i4-from-request-to-paid-invoice), then [I5 Online](mvp/integration.md#mvp-i5-going-online) | I4 done 2026-12-17. I5 in progress: online since 2026-12-18, checks and deleting a company open |
+| 7 | | | [I4 Paid invoice](mvp/integration.md#mvp-i4-from-request-to-paid-invoice), then [I5 Online](mvp/integration.md#mvp-i5-going-online) | I4 done 2026-12-17. I5 in progress: online since 2026-12-18, checks open |
 
 When you finish a story, set its **Status** to `Done` with the date, and change this table.
 
@@ -192,6 +192,8 @@ MVP-B1 creates them. Later stories use them.
 | `npm run test:stories` | Checks every story in the browser with axe |
 | `npm run events:retry -- <id>` | Starts a failed event again |
 | `npm run company:change -- <slug> --reason <text>` | Changes the name, country or currency of a company on request. See [operations](../operations.md#changing-a-company) |
+| `npm run company:close -- <slug> --reason <text>` | Starts the deletion of a company on request, or cancels it with `--cancel`. See [operations](../operations.md#deleting-a-company) |
+| `npm run company:purge -- <slug> --reason <text>` | Deletes a company 30 days after `company:close` |
 
 Added in the pilot:
 

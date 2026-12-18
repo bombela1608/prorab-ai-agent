@@ -2,11 +2,14 @@ import { z } from "zod";
 import { audit } from "@/platform/audit";
 import { defineCommand, ok, refused } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
+import { TENANT, transition } from "@/platform/transitions";
 import { COUNTRIES, CURRENCIES } from "./lists";
+import { CLOSING_ACTIONS } from "./purge";
 import { COMPANY_NAME_MAX } from "./workspace";
 
 // Changes that only our support makes, on request of the company. MVP-B2 decides that a company cannot change its
-// name, country or currency itself. Until the operator console of v1.0, `npm run company:change` runs these commands.
+// name, country or currency itself, and multi-tenancy that we delete a company on request until v1.0. Until the
+// operator console of v1.0, `npm run company:change`, `company:close` and `company:purge` run these commands.
 
 /**
  * The permission of operator actions, as in docs/api/graphql/operator.graphql. No role of a company has it, so a member
@@ -16,12 +19,14 @@ export const OPERATOR_PERMISSION = "operator";
 
 const invalid = (field: string, reason: string, message: string): UserError => ({ code: "VALIDATION", reason, message, field: [field] });
 
+/** Who asked and why, such as the date and channel of the request. It goes into the audit log, so it names no person. */
+const reason = z.string().trim().min(1, "Give the reason of the change.");
+
 const detailsInput = z.object({
   legalName: z.string().optional(),
   country: z.string().optional(),
   currency: z.string().optional(),
-  /** Who asked and why, such as the number of the support request. It goes into the audit log. */
-  reason: z.string().trim().min(1, "Give the reason of the change."),
+  reason,
 });
 
 type Details = { legalName: string; country: string; currency: string };
@@ -86,3 +91,34 @@ export const changeCompanyDetails = defineCommand({
     return ok({ before: current, after: next, changed });
   },
 });
+
+/**
+ * A command that sends one event of the tenant workflow to the company, with an audit entry that keeps the reason.
+ * The workflow refuses an event in the wrong status with INVALID_TRANSITION, and checks its guards.
+ */
+function tenantEventCommand(name: string, event: string, action: string) {
+  return defineCommand({
+    name,
+    permission: OPERATOR_PERMISSION,
+    input: z.object({ reason }),
+    async run(scope, input) {
+      const result = await transition(scope, { workflow: TENANT, id: scope.tenantId }, event, { reason: input.reason });
+      if (!result.ok) return refused(...result.errors);
+      const tenant = await scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { status: true, closingAt: true } });
+      await audit(scope, { action, entityType: "tenant", entityId: scope.tenantId, before: { status: result.from }, after: { status: tenant.status, reason: input.reason } });
+      return ok({ status: tenant.status, closingAt: tenant.closingAt });
+    },
+  });
+}
+
+/** Starts the deletion of an active company: `closing` for 30 days, in which `cancelCompanyClosure` undoes it. */
+export const closeCompany = tenantEventCommand("tenant.close", "closure_requested", CLOSING_ACTIONS.closureRequested);
+
+/** Undoes `closeCompany` while the company is in `closing`. */
+export const cancelCompanyClosure = tenantEventCommand("tenant.closeCancel", "closure_cancelled", CLOSING_ACTIONS.closureCancelled);
+
+/** After the 30 days: `purging`, in which the purge job may delete the rows of the company. */
+export const startCompanyPurge = tenantEventCommand("tenant.purge.start", "window_elapsed", CLOSING_ACTIONS.purgeStarted);
+
+/** After the purge job: `deleted`, only when no row of the company is left. */
+export const completeCompanyPurge = tenantEventCommand("tenant.purge.complete", "purge_completed", CLOSING_ACTIONS.purgeCompleted);

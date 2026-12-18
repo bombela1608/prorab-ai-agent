@@ -419,7 +419,7 @@ As an owner, I get all my data, and it is gone when I leave.
 **Build**
 - `src/modules/company`: export, closing, deletion, anonymising.
 - `src/platform/stores`: the list of all places that hold data of a company. Each has `export` and `purge`.
-- The database role `app_purge`, which can delete only rows of a company in `purging`. Only the purge job has a login for it.
+- The purge job in the worker. The database role `app_purge` and its login exist since MVP-I5: it can delete only rows of a company in `purging`, and only the purge job has a login for it. MVP-I5 deletes the tables, files and invitation links of a company at once; this story adds the other stores and deletion in groups.
 
 Tables: [`data_export`](../../data-model/15-shared-infrastructure.md#data_export), [`tenant_job_step`](../../data-model/01-tenants-and-billing.md#tenant_job_step)
 Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`, `tenantClose`, `tenantCloseCancel`

@@ -23,7 +23,7 @@ Not yet in the running version: everything merged to `main` after this branch wa
 | 4 | Emails reach the inbox in Gmail and Outlook. First ask for SES production access in the SES console | Yes, and the owner |
 | 5 | Stop the site, then the worker, and check that each alarm comes | Yes |
 | 6 | The owner confirms the alarm subscription in the email from AWS Notifications | No, the owner's inbox |
-| 7 | Deleting a company on request: decide how, then add it to [operations](operations.md). Changing the name, country or currency is done: `npm run company:change`, see [changing a company](operations.md#changing-a-company) | No, only to run it |
+| 7 | Done in #69: [changing a company](operations.md#changing-a-company) and [deleting a company](operations.md#deleting-a-company). After its merge, run the release twice: the first adds the secret of the purge login, the second makes the login (`release:database` says so) | No, only to run them |
 | 8 | Done 2026-12-18: #67 and #68 merged, #53 closed (all its commits are in `main`). The release of `be3662e` waits for the owner's approval in GitHub | No |
 
 The image now installs OpenSSL, so Prisma no longer warns during the build. This reaches the site with the next release.
@@ -45,7 +45,7 @@ Through GitHub, without AWS access:
 
 Only with AWS access:
 
-- Changing a company with `npm run company:change` in the release task.
+- Changing or deleting a company with `npm run company:change`, `company:close` and `company:purge` in the release task.
 - Reading the sign-up code from Secrets Manager (stack output `SignUpCodeSecret` of `Prorab`).
 - Alarm tests: setting the desired count of the services `App` and `Worker` to 0 and back.
 - Restoring a backup in RDS.

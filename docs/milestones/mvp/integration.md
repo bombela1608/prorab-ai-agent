@@ -104,7 +104,7 @@ As an owner, I take one request all the way to the money.
 
 As a developer, I put the tested MVP online and can take a release back.
 
-**Status:** In progress. Online since 2026-12-18: version `a67c0b32a590` at `app.prorabagent.com`. "Done when" 1 to 5 are open. `docs/operations.md` still lacks deleting a company on request. See [handoff](../../handoff.md) · **Needs:** I2, I4
+**Status:** In progress. Online since 2026-12-18: version `a67c0b32a590` at `app.prorabagent.com`. "Done when" 1 to 5 are open. See [handoff](../../handoff.md) · **Needs:** I2, I4
 
 **Read first:** [hosting](../../tech-stack.md#hosting), [architecture](../../architecture.md#online)
 

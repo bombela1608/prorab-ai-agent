@@ -41,7 +41,7 @@ The tables below describe the finished workflows. Each phase of the [roadmap](ro
 
 | Workflow | Column | Starts in | Part used first |
 |---|---|---|---|
-| [Tenant](#tenant) | `tenant.status` | MVP | Only `provisioning` to `active`. The rest in v1.0, without `setup_abandoned`, because a company is created in one transaction until it can have its own database |
+| [Tenant](#tenant) | `tenant.status` | MVP | `provisioning` to `active`, and deletion on request through `closing` and `purging` to `deleted`, which support starts (MVP-I5). The rest in v1.0, without `setup_abandoned`, because a company is created in one transaction until it can have its own database |
 | [Subscription](#subscription) | `subscription.status` | v1.0 | Full |
 | [Membership](#membership) | `membership.status` | MVP | Full |
 | [Conversation](#conversation) | `conversation.status` | Pilot | Without `queue_sla_breached` and `assignee_unavailable`, which follow in v1.0 |
@@ -64,7 +64,7 @@ A row of a workflow table belongs to the MVP if its event and both of its status
 
 | Workflow | Statuses | Events | Except |
 |---|---|---|---|
-| Tenant | `provisioning`, `active` | `provisioned` | — |
+| Tenant | `provisioning`, `active`, `closing`, `purging`, `deleted` | `provisioned`, `closure_requested`, `closure_cancelled`, `window_elapsed`, `purge_completed` | — |
 | Membership | `invited`, `active`, `suspended`, `removed` | `owner_created`, `invitation_accepted`, `invitation_revoked`, `invitation_expired`, `access_suspended`, `access_restored`, `member_removed`, `reinvited` | — |
 | Lead | `new`, `contacted`, `qualified`, `won`, `lost`, `disqualified` | `contact_made`, `qualified`, `order_created`, `lead_lost`, `disqualified`, `reopened` | — |
 | Order | `requested`, `confirmed`, `in_progress`, `completed`, `closed`, `cancelled` | `confirmed`, `declined`, `request_expired`, `customer_cancelled`, `work_started`, `work_completed`, `business_cancelled`, `settled` | `confirmed` `customer_cancelled` `confirmed` |
