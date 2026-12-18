@@ -33,10 +33,15 @@ export async function countAttempt(tx: Transaction, key: string, windowMs: numbe
   return row.attempts;
 }
 
-/** The attempts of the window of an instant, without counting one. */
-export async function attemptsOf(tx: Transaction, key: string, windowMs: number, now: Date): Promise<number> {
-  const row = await tx.rateLimit.findUnique({ where: { key_windowStart: { key, windowStart: windowStart(now, windowMs) } }, select: { attempts: true } });
-  return row?.attempts ?? 0;
+/**
+ * Takes back one attempt that countAttempt counted, as after a correct sign-in, which counts first so that requests at
+ * the same time cannot pass the limit together. Never goes below zero.
+ */
+export async function forgetAttempt(tx: Transaction, key: string, windowMs: number, now: Date): Promise<void> {
+  await tx.rateLimit.updateMany({
+    where: { key, windowStart: windowStart(now, windowMs), attempts: { gt: 0 } },
+    data: { attempts: { decrement: 1 }, updatedAt: now, version: { increment: 1 } },
+  });
 }
 
 /** Sets the attempts of the current window to zero, as after a correct sign-in. */

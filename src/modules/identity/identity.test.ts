@@ -295,6 +295,22 @@ describe("sign-in", () => {
     for (let attempt = 1; attempt <= 4; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" })).status).toBe(400);
   });
 
+  it("checks at most 5 passwords of an email when many requests come at the same time", async () => {
+    const { email } = await verifiedLogin("parallel");
+    const ip = randomIp();
+    const answers = await Promise.all(Array.from({ length: 20 }, () => post(signIn, "/auth/sign-in", { email, password: "not the password" }, { ip })));
+    const statuses = answers.map((answer) => answer.status).sort();
+    expect(statuses.filter((status) => status === 400)).toHaveLength(5);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(15);
+  });
+
+  it("does not count a correct sign-in against the IP", async () => {
+    const { email } = await verifiedLogin("office");
+    const ip = randomIp();
+    expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD }, { ip })).status).toBe(200);
+    expect((await owner.rateLimit.findMany({ where: { key: `sign-in:ip:${ip}` } })).map((row) => row.attempts)).toEqual([0]);
+  });
+
   it("refuses a POST with an Origin that is not ours", async () => {
     const answer = await post(signIn, "/auth/sign-in", { email: uniqueEmail("x"), password: PASSWORD }, { origin: "https://evil.example" });
     expect(answer.status).toBe(403);
