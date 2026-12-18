@@ -99,7 +99,7 @@ async function widgetBy(where: { publicKey: string } | { id: string }): Promise<
 }
 
 /** The checks of every widget path: the hostname and the keys. Null when the request may go on. */
-function hostRefusal(request: Request): Response | null {
+export function hostRefusal(request: Request): Response | null {
   if (new URL(request.url).host !== widgetHost()) return notFound();
   if (widgetKeys().length === 0) return notFound();
   return null;
@@ -385,7 +385,22 @@ export function laterPhase(request: Request): Response {
  * switched-off key, which gets 404. The chat page of PILOT-F1 answers with it.
  */
 export async function chatFrameHeader(publicKey: string): Promise<string | null> {
-  const widget = await widgetBy({ publicKey });
-  if (!widget) return null;
-  return `frame-ancestors ${widget.allowedOrigins.length > 0 ? widget.allowedOrigins.join(" ") : "'none'"}`;
+  const widget = await publicWidget(publicKey);
+  return widget ? frameAncestors(widget.allowedOrigins) : null;
 }
+
+/** The directive that lets only these websites show the chat in a frame. */
+export function frameAncestors(allowedOrigins: string[]): string {
+  return `frame-ancestors ${allowedOrigins.length > 0 ? allowedOrigins.join(" ") : "'none'"}`;
+}
+
+/**
+ * What the page of a company needs of its widget: the allowed websites and the main color (PILOT-F1). Null for an
+ * unknown or switched-off key, and for a company whose chat does not answer.
+ * Cost: one read of the widget.
+ */
+export async function publicWidget(publicKey: string): Promise<{ allowedOrigins: string[]; color: string | null } | null> {
+  const widget = await widgetBy({ publicKey });
+  return widget ? { allowedOrigins: widget.allowedOrigins, color: widget.settings.color ?? null } : null;
+}
+

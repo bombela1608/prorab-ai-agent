@@ -15,7 +15,7 @@ export default defineConfig({
           name: "unit",
           // These packages load graphql through CommonJS. Inlined, they share the one copy that our code loads.
           server: { deps: { inline: [/@pothos\//, /graphql-yoga/, /@graphql-tools\//, /@envelop\//, /@graphql-yoga\//] } },
-          include: ["src/**/*.test.ts", "test/**/*.test.ts", "infra/**/*.test.ts"],
+          include: ["src/**/*.test.ts", "test/**/*.test.ts", "infra/**/*.test.ts", "widget/**/*.test.ts"],
           globalSetup: ["test/global-setup.ts"],
           setupFiles: ["test/setup-env.ts"],
           // Containers take some seconds to start.

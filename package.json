@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "tsx scripts/dev.ts",
-    "build": "next build",
+    "build": "npm run widget:build && next build",
+    "widget:build": "tsx scripts/build-widget.ts",
     "start": "next start",
     "worker": "tsx src/worker.ts",
     "db:reset": "prisma migrate reset --force && prisma db seed",
