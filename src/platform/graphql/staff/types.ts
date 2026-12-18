@@ -329,6 +329,23 @@ DeletePayloadRef.implement({ fields: (t) => ({
     errors: t.field({ type: [UserErrorRef], nullable: { list: false, items: false }, resolve: get("errors") }),
   }) });
 
+// From 02-pilot.graphql: the pilot adds fields to inputs of the MVP, and Pothos cannot add fields to an input later.
+export const BundleComponentInputRef = builder.inputRef<Record<string, unknown>>("BundleComponentInput");
+export const ServiceRequirementInputRef = builder.inputRef<Record<string, unknown>>("ServiceRequirementInput");
+export const ServicePlaceRef = builder.enumType("ServicePlace", { description: "Where a service is done. CUSTOMER needs an address.", values: {
+    CUSTOMER: { value: "CUSTOMER", },
+    LOCATION: { value: "LOCATION", },
+  } as const });
+BundleComponentInputRef.implement({ fields: (t) => ({
+    itemId: t.field({ type: "ID", required: true, }),
+    quantity: t.field({ type: "Decimal", required: true, }),
+  }) });
+ServiceRequirementInputRef.implement({ fields: (t) => ({
+    skillId: t.field({ type: "ID", required: false, }),
+    resourceKind: t.field({ type: "String", required: false, }),
+    quantity: t.field({ type: "Int", required: true, }),
+  }) });
+
 builder.queryType({ fields: (t) => ({
     tenant: t.field({ type: TenantRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: companyResolvers.tenant }),
     settings: t.field({ type: [TenantSettingRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: companyResolvers.settings }),
@@ -741,12 +758,14 @@ CustomerInputRef.implement({ fields: (t) => ({
     ownerId: t.field({ type: "ID", required: false, }),
     locale: t.field({ type: "String", required: false, }),
     custom: t.field({ type: "JSON", required: false, }),
+    tagIds: t.field({ type: ["ID"], required: { list: false, items: true }, }),
   }) });
 
 CustomerFilterRef.implement({ fields: (t) => ({
     search: t.field({ type: "String", required: false, }),
     ownerId: t.field({ type: "ID", required: false, }),
     kind: t.field({ type: CustomerKindRef, required: false, }),
+    tagIds: t.field({ type: ["ID"], required: { list: false, items: true }, }),
   }) });
 
 LeadRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -789,6 +808,7 @@ LeadFilterRef.implement({ fields: (t) => ({
     ownerId: t.field({ type: "ID", required: false, }),
     sourceId: t.field({ type: "ID", required: false, }),
     search: t.field({ type: "String", required: false, }),
+    period: t.field({ type: DateTimeRangeRef, required: false, description: "Leads created in this period.", }),
   }) });
 
 LeadSourceRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -898,6 +918,10 @@ CatalogItemInputRef.implement({ fields: (t) => ({
     durationMinutes: t.field({ type: "Int", required: false, }),
     trackStock: t.field({ type: "Boolean", required: false, }),
     taxCategory: t.field({ type: "String", required: false, }),
+    place: t.field({ type: ServicePlaceRef, required: false, }),
+    categoryId: t.field({ type: "ID", required: false, }),
+    components: t.field({ type: [BundleComponentInputRef], required: { list: false, items: true }, }),
+    requirements: t.field({ type: [ServiceRequirementInputRef], required: { list: false, items: true }, }),
   }) });
 
 PriceListRef.implement({ interfaces: [NodeRef], fields: (t) => ({
