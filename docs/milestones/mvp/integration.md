@@ -84,7 +84,7 @@ As a team, we plan a visit, and the specialist completes it.
 
 As an owner, I take one request all the way to the money.
 
-**Status:** Not started · **Needs:** F5, F9, B8, I3
+**Status:** Done 2026-12-17 · **Needs:** F5, F9, B8, I3
 
 **Build:** real operations of these stories; `e2e/request-to-payment.spec.ts`
 

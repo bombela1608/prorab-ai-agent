@@ -1335,7 +1335,8 @@
       "WALLET": "Wallet"
     },
     "issuedToast": "The invoice was issued.",
-    "totalBeforeTax": "Total before tax"
+    "totalBeforeTax": "Total before tax",
+    "photos": "Photos of the order"
   },
   "payments": {
     "title": "Payments",
