@@ -435,6 +435,8 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 **Decided**
 - The file is checked when it is attached: the server reads its size and first bytes. A file that is not attached within 24 hours is deleted.
 - Attachments are `INTERNAL` in the MVP, because customers have no access.
+- A file that is not checked yet is attached only by the person who uploaded it. A checked file is attached again only by a person who may read a record that has it. Knowing the id of a file gives nothing.
+- A payment shows only the invoices that the person may read, and an invoice only such payments.
 - The address on the invoice is the one of the order, otherwise the first one of the customer.
 - The number is taken in the same transaction that issues the invoice. If issuing fails, the number is free again.
 - The PDF has: name and address of the company, number, dates, customer, lines, tax, total, balance. A logo comes in the pilot.

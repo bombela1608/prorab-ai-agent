@@ -108,6 +108,29 @@ describe("attachments", () => {
     expect(strip((await run(REMOVE, { id: attachmentId }, finance)).data!.attachmentRemove.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
   });
 
+  // C-07 of the security review: a file id alone does not give the file.
+  it("take only a file that the person uploaded, or one already on a record they reach", async () => {
+    const ownCustomer = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Sam's own" } }, specialist)).data!
+      .customerSave.customer.id;
+    const onOwn = (fileId: string) => run(ADD, { subject: { type: "CUSTOMER", id: ownCustomer }, fileId, visibility: "INTERNAL" }, specialist);
+    const attached = await upload("Contract of others.pdf", "application/pdf", PDF);
+    expect((await attach(attached)).data!.attachmentAdd.errors).toEqual([]);
+    const pending = await upload("Pending of others.pdf", "application/pdf", PDF);
+    expect(strip((await onOwn(attached)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    expect(strip((await onOwn(pending)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+
+    // Their own upload works, and once it is on their record they may put it on another of their records.
+    const answer = await run(UPLOAD, { name: "Mine.pdf", mimeType: "application/pdf", size: String(PDF.length) }, specialist);
+    const ticket = answer.data!.uploadCreate.uploadTicket;
+    await store().fetch(ticket.uploadUrl, { method: "PUT", body: PDF, headers: ticket.headers });
+    expect((await onOwn(ticket.fileId)).data!.attachmentAdd.errors).toEqual([]);
+    const lead = (await run("mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } } }", { input: { sourceId: (await run("{ leadSources { id } }", {}, specialist)).data!.leadSources[0].id, contactName: "Sam's lead" } }, specialist)).data!
+      .leadSave.lead.id;
+    expect((await run(ADD, { subject: { type: "LEAD", id: lead }, fileId: ticket.fileId, visibility: "INTERNAL" }, specialist)).data!.attachmentAdd.errors).toEqual([]);
+    // The owner reaches the specialist's customer, so the owner may reuse the file too.
+    expect((await attach(ticket.fileId)).data!.attachmentAdd.errors).toEqual([]);
+  });
+
   it("can be taken off, and a file attached nowhere is deleted by the next cleaning", async () => {
     const fileId = await upload("Old.pdf", "application/pdf", PDF);
     const attachmentId = (await attach(fileId)).data!.attachmentAdd.attachment.id;

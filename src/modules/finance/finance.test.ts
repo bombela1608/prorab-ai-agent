@@ -60,14 +60,14 @@ beforeAll(async () => {
 });
 
 /** An order with lines of the service at these prices, with a confirmed visit that has started now. */
-async function startedOrder(prices: number[] = [PRICE]) {
+async function startedOrder(prices: number[] = [PRICE], worker?: string) {
   const created = await run(ORDER_CREATE, {
     input: { customerId, locationId, lines: prices.map((price) => ({ catalogItemId: serviceId, quantity: "1", unitPrice: usd(price), fulfilment: "APPOINTMENT" })) },
   });
   expect(created.data!.orderCreate.errors).toEqual([]);
   const orderId = created.data!.orderCreate.salesOrder.id as string;
-  const employeeId = newId();
-  await owner.employee.create({ data: { id: employeeId, tenantId: company.id, fullName: `Worker ${employeeId.slice(-4)}` } });
+  const employeeId = worker ?? newId();
+  if (!worker) await owner.employee.create({ data: { id: employeeId, tenantId: company.id, fullName: `Worker ${employeeId.slice(-4)}` } });
   const startsAt = new Date(Date.now() + MINUTE_MS);
   const held = await run(HOLD, { input: { kind: "ON_PREMISES", startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 60 * MINUTE_MS).toISOString(), locationId, employeeIds: [employeeId], orderId } });
   expect(held.data!.appointmentHold.errors).toEqual([]);
@@ -86,8 +86,8 @@ async function order(orderId: string) {
 }
 
 /** A completed order and its draft invoice. */
-async function completedOrder(prices: number[] = [PRICE]) {
-  const started = await startedOrder(prices);
+async function completedOrder(prices: number[] = [PRICE], worker?: string) {
+  const started = await startedOrder(prices, worker);
   await finish(started.visitId);
   const shown = await order(started.orderId);
   return { ...started, invoiceId: shown.invoices[0]?.id as string, shown };
@@ -330,6 +330,30 @@ describe("the history of invoices and payments", () => {
     for (const [type, id] of [["INVOICE", invoiceId], ["PAYMENT", paymentId], ["SALES_ORDER", orderId]]) expect(await events(operations, type, id)).toEqual([]);
     // Types without history, such as employees, answer nothing, also to the owner.
     expect(await events(founder, "EMPLOYEE", newId())).toEqual([]);
+  });
+});
+
+// C-07 of the security review: money that names invoices of others does not show them.
+describe("a specialist reading the payments of an own invoice", () => {
+  it("does not see the invoices of others that the same payment paid", async () => {
+    const login = await createLogin(owner, "Sara Seen");
+    const { employeeId } = await addMember(owner, company.id, login, "specialist");
+    const own = await completedOrder([PRICE], employeeId);
+    const other = await completedOrder();
+    await issue(own.invoiceId);
+    await issue(other.invoiceId);
+    const paid = await pay(2 * PRICE, [
+      { invoiceId: own.invoiceId, amount: PRICE },
+      { invoiceId: other.invoiceId, amount: PRICE },
+    ]);
+    expect(paid.errors).toEqual([]);
+    const query = "query($id: ID!) { invoice(id: $id) { id payments { id allocations { invoice { id } } } } }";
+    const shown = (await staff(company.slug, login.cookie, query, { id: own.invoiceId })).data!.invoice;
+    expect(shown.payments.flatMap((payment: { allocations: { invoice: { id: string } }[] }) => payment.allocations.map((allocation) => allocation.invoice.id))).toEqual([own.invoiceId]);
+    expect((await staff(company.slug, login.cookie, query, { id: other.invoiceId })).data!.invoice).toBeNull();
+    // The office sees both.
+    const office = (await run(query, { id: own.invoiceId })).data!.invoice;
+    expect(office.payments[0].allocations.map((allocation: { invoice: { id: string } }) => allocation.invoice.id).sort()).toEqual([own.invoiceId, other.invoiceId].sort());
   });
 });
 

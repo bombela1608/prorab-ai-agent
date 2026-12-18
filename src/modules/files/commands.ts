@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { defineCommand, ok, refused } from "@/platform/commands";
+import { defineCommand, ok, refused, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { FileNotFoundError, fileStore } from "@/platform/files";
 import { isUuid, newId } from "@/platform/ids";
@@ -59,9 +59,9 @@ export const createUpload = defineCommand({
 });
 
 /**
- * Attaches an uploaded file to a record that the person may change. The first time, the server reads the file: its size
- * must be the declared one, and its first bytes must match its type. Then it is checked and can be opened. Only
- * INTERNAL attachments exist in the MVP, because customers have no access.
+ * Attaches a file to a record that the person may change: their own upload, or a file on a record they may read. The
+ * first time, the server reads the file: its size must be the declared one, and its first bytes must match its type.
+ * Then it is checked and can be opened. Only INTERNAL attachments exist in the MVP, because customers have no access.
  * Cost: reads the whole file from the file store, up to 25 MB, while the transaction is open.
  */
 export const addAttachment = defineCommand({
@@ -76,7 +76,7 @@ export const addAttachment = defineCommand({
 
     await tx.$executeRaw`select 1 from file_object where id = ${fileId}::uuid for update`;
     const file = await tx.fileObject.findFirst({ where: { id: fileId, deletedAt: null } });
-    if (!file || file.scanState === "rejected") return refused({ code: "NOT_FOUND", message: "No file has this id.", field: ["fileId"] });
+    if (!file || file.scanState === "rejected" || !(await mayUseFile(scope, file))) return refused({ code: "NOT_FOUND", message: "No file has this id.", field: ["fileId"] });
     if (file.scanState === "pending") {
       let content: Uint8Array;
       try {
@@ -116,6 +116,21 @@ export const addAttachment = defineCommand({
     return ok({ id: attachmentId });
   },
 });
+
+/**
+ * May the person attach this file? A pending file only by the one who uploaded it; a checked file only if it is
+ * already on a record that the person may read. Knowing the id of a file gives nothing.
+ * Cost: one read of the attachments of a checked file, and one read of their records until one is reached.
+ */
+async function mayUseFile(scope: CommandScope, file: { id: string; scanState: string; uploadedByType: string; uploadedById: string | null }): Promise<boolean> {
+  if (file.scanState === "pending") return file.uploadedByType === scope.actor.type && file.uploadedById === actorId(scope.actor.id);
+  const attachments = await scope.tx.attachment.findMany({ where: { fileId: file.id }, select: { subjectType: true, subjectId: true } });
+  for (const attachment of attachments) {
+    const type = attachment.subjectType.toUpperCase();
+    if (isAttachmentSubject(type) && (await subjectLabel(scope.tx, scope, type, attachment.subjectId)) !== null) return true;
+  }
+  return false;
+}
 
 /** Takes a file off a record that the person may change. A file that is then attached nowhere is deleted by the next cleaning. */
 export const removeAttachment = defineCommand({
