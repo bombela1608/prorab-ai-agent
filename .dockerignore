@@ -1,0 +1,12 @@
+# What the image does not need, and never secrets or local settings.
+.git
+.env*
+!.env.example
+node_modules
+.next
+src/generated
+test-results
+playwright-report
+storybook-static
+tsconfig.tsbuildinfo
+*.log
