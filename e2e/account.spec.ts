@@ -203,16 +203,19 @@ test("my account changes name, email and password and signs out other devices", 
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByText("The name is saved.")).toBeVisible();
 
-  await page.getByLabel("Email", { exact: true }).fill(uniqueEmail("new"));
-  await page.getByRole("button", { name: "Change email" }).click();
+  const emailForm = page.locator("#me-email");
+  await emailForm.getByLabel("Email", { exact: true }).fill(uniqueEmail("new"));
+  await emailForm.getByLabel("Current password").fill(PASSWORD);
+  await emailForm.getByRole("button", { name: "Change email" }).click();
   await expect(page.getByText(/Your old address stays valid until you confirm the new one\.$/)).toBeVisible();
 
-  await page.getByLabel("Current password").fill("not the password");
-  await page.getByLabel("New password").fill("a newer long password");
-  await page.getByRole("button", { name: "Change password" }).click();
+  const passwordForm = page.locator("#me-password");
+  await passwordForm.getByLabel("Current password").fill("not the password");
+  await passwordForm.getByLabel("New password").fill("a newer long password");
+  await passwordForm.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByText("This value is not valid.")).toBeVisible();
-  await page.getByLabel("Current password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Change password" }).click();
+  await passwordForm.getByLabel("Current password").fill(PASSWORD);
+  await passwordForm.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByText("The password is changed. Other devices are signed out.")).toBeVisible();
   await expect(page.getByRole("row")).toHaveCount(2);
 
