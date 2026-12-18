@@ -129,7 +129,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 - Sign-up with a known email answers like a new one. The owner of the email gets a message that they already have a login.
 - If the known email was never verified, the new name and password replace the old ones, and a new link is sent. So nobody can block or prepare the login of another person.
 - A new link makes the older links of the same kind invalid.
-- `POST /auth/password/forgot` always answers `202`.
+- `POST /auth/password/forgot` answers `202` whether the email has a login or not. It and `POST /auth/verify-email/resend` allow 20 requests per IP in an hour each, then `429` with `Retry-After`.
 - Sign-in allows, in 15 minutes, 5 wrong attempts per email and IP, 50 per email from all IPs together, and 50 per IP. Then it answers `429` with `Retry-After`. So who guesses from one address cannot lock the owner out, and guesses spread over many addresses still stop. Each attempt is counted before the password is checked, so requests at the same time cannot pass the limit together. A correct sign-in sets the counts of the email to zero and takes its own attempt back from the count of the IP.
 - Emails with links are limited to 3 per address in an hour. Above that the answer stays the same, and nothing is sent. Sign-up is limited to 20 per IP in an hour.
 - The IP is the entry of `X-Forwarded-For` that the outermost trusted proxy added. The setting `TRUSTED_PROXIES` counts these proxies, 1 for the load balancer. Entries before it come from the browser and are not trusted. All requests without an IP share one key in every limit per IP, so a missing IP skips no limit.

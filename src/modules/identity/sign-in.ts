@@ -8,6 +8,7 @@ import { invitedEmail } from "@/modules/team/invitations";
 import { queueMessage, type MessagePayload } from "./messages";
 import {
   FULL_NAME_MAX_LENGTH,
+  LINK_REQUESTS_PER_IP_HOUR,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   SIGN_IN_ATTEMPTS,
@@ -26,7 +27,8 @@ import { endSessions, startSession } from "./sessions";
 
 const MS_PER_MINUTE = 60_000;
 const SIGN_IN_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * MS_PER_MINUTE;
-const SIGN_UP_WINDOW_MS = 60 * MS_PER_MINUTE;
+const HOUR_MS = 60 * MS_PER_MINUTE;
+const SIGN_UP_WINDOW_MS = HOUR_MS;
 /** The code of PostgreSQL for a broken unique rule, as Prisma reports it. */
 const UNIQUE_VIOLATION = "P2002";
 
@@ -210,8 +212,19 @@ export async function verifyEmail(body: Record<string, unknown>, request: AuthRe
   });
 }
 
-/** POST /auth/verify-email/resend. Always 202; only an unverified login gets a new link, within the limit of emails. */
-export async function resendVerification(body: Record<string, unknown>, _request: AuthRequest, now: Date = new Date()): Promise<AuthAnswer> {
+/** Counts a request for a link per IP. Returns the answer 429 above LINK_REQUESTS_PER_IP_HOUR, otherwise null. */
+async function linkRequestLimited(action: string, request: AuthRequest, now: Date): Promise<AuthAnswer | null> {
+  const count = await asSystem((tx) => countAttempt(tx, `${action}:ip:${ipSubject(request.ip)}`, HOUR_MS, now));
+  return count > LINK_REQUESTS_PER_IP_HOUR ? tooMany(secondsLeft(now, HOUR_MS)) : null;
+}
+
+/**
+ * POST /auth/verify-email/resend. 202 within the limit per IP, whether the email has a login or not; only an unverified
+ * login gets a new link, within the limit of emails.
+ */
+export async function resendVerification(body: Record<string, unknown>, request: AuthRequest, now: Date = new Date()): Promise<AuthAnswer> {
+  const limited = await linkRequestLimited("resend-verification", request, now);
+  if (limited) return limited;
   const email = normalEmail(body.email);
   if (email) {
     await asSystem(async (tx) => {
@@ -222,8 +235,10 @@ export async function resendVerification(body: Record<string, unknown>, _request
   return accepted();
 }
 
-/** POST /auth/password/forgot. Always 202, so the answer does not tell whether an email has a login. */
-export async function forgotPassword(body: Record<string, unknown>, _request: AuthRequest, now: Date = new Date()): Promise<AuthAnswer> {
+/** POST /auth/password/forgot. 202 within the limit per IP, so the answer does not tell whether an email has a login. */
+export async function forgotPassword(body: Record<string, unknown>, request: AuthRequest, now: Date = new Date()): Promise<AuthAnswer> {
+  const limited = await linkRequestLimited("forgot-password", request, now);
+  if (limited) return limited;
   const email = normalEmail(body.email);
   if (email) {
     await asSystem(async (tx) => {

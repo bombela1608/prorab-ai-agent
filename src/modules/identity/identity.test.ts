@@ -4,6 +4,7 @@ import { POST as resetPassword } from "@/app/auth/password/reset/route";
 import { POST as signIn } from "@/app/auth/sign-in/route";
 import { POST as signOut } from "@/app/auth/sign-out/route";
 import { POST as signUp } from "@/app/auth/sign-up/route";
+import { POST as resendVerification } from "@/app/auth/verify-email/resend/route";
 import { POST as verifyEmail } from "@/app/auth/verify-email/route";
 import { TERMS_VERSION } from "@/app/terms/version";
 import { provisionCompany } from "@/modules/company/provision";
@@ -340,6 +341,16 @@ describe("limits per IP", () => {
     const body = (n: number) => ({ email: uniqueEmail(`up${n}`), password: PASSWORD, full_name: "Many", terms_version: TERMS_VERSION });
     for (let n = 1; n <= 20; n += 1) expect((await post(signUp, "/auth/sign-up", body(n), { ip: signUpIp })).status).toBe(201);
     expect((await post(signUp, "/auth/sign-up", body(21), { ip: signUpIp })).status).toBe(429);
+  });
+
+  it("allow 20 requests for a reset link and 20 for a new verification link per address in an hour", async () => {
+    for (const [handler, path] of [[forgotPassword, "/auth/password/forgot"], [resendVerification, "/auth/verify-email/resend"]] as const) {
+      const ip = randomIp();
+      for (let n = 1; n <= 20; n += 1) expect((await post(handler, path, { email: uniqueEmail(`ask${n}`) }, { ip })).status).toBe(202);
+      const limited = await post(handler, path, { email: uniqueEmail("ask-last") }, { ip });
+      expect(limited.status).toBe(429);
+      expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    }
   });
 
   it("count requests without an address under one shared key, so a missing address skips no limit", async () => {

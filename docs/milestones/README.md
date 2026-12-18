@@ -105,6 +105,7 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Wrong sign-ins | 5 per email and IP, 50 per email, 50 per IP in 15 minutes |
 | Emails with links | 3 per address in an hour |
 | Sign-ups | 20 per IP in an hour |
+| Requests for a reset link or a new verification link | 20 per IP in an hour each |
 | Invoice due | 14 days after issue, at the end of the day |
 | File | Up to 25 MB; PDF, JPEG, PNG, HEIC |
 | Upload without attachment | Deleted after 24 hours |

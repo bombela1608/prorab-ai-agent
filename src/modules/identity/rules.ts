@@ -32,6 +32,11 @@ export const SIGN_IN_IP_ATTEMPTS = 50;
 export const LINK_EMAILS_PER_HOUR = 3;
 /** Sign-ups per IP within an hour. */
 export const SIGN_UPS_PER_IP_HOUR = 20;
+/**
+ * Requests for a reset link, and for a new verification link, per IP within an hour. Each request costs a lookup and
+ * maybe an email, so one address cannot try many emails.
+ */
+export const LINK_REQUESTS_PER_IP_HOUR = 20;
 
 /** A session ends after this time without use. See "Values" in docs/milestones/README.md. */
 export const SESSION_IDLE_HOURS = 12;
