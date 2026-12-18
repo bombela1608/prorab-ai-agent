@@ -306,6 +306,33 @@ describe("payments", () => {
   });
 });
 
+// C-04 of the security review: history follows the read permission of the record and its range.
+describe("the history of invoices and payments", () => {
+  const HISTORY = "query($subject: SubjectInput!) { history(subject: $subject) { nodes { event } } }";
+
+  it("is read only by people who may read the record", async () => {
+    const { invoiceId, orderId } = await completedOrder();
+    await issue(invoiceId);
+    const paymentId = (await pay(PRICE, [{ invoiceId, amount: PRICE }])).payment!.id as string;
+    const hr = await createLogin(owner, "Hana HR");
+    await addMember(owner, company.id, hr, "hr");
+    const south = await owner.location.create({ data: { id: newId(), tenantId: company.id, name: "South", timeZone: "America/Chicago", businessHours: {} } });
+    const operations = await createLogin(owner, "Otto South");
+    await addMember(owner, company.id, operations, "operations", { locationIds: [south.id] });
+    const events = async (login: TestLogin, type: string, id: string) =>
+      (await staff(company.slug, login.cookie, HISTORY, { subject: { type, id } })).data!.history.nodes.map((node: { event: string }) => node.event);
+
+    expect(await events(founder, "INVOICE", invoiceId)).toContain("issued");
+    expect(await events(founder, "PAYMENT", paymentId)).not.toEqual([]);
+    // HR may read history, but not invoices, payments or orders.
+    for (const [type, id] of [["INVOICE", invoiceId], ["PAYMENT", paymentId], ["SALES_ORDER", orderId]]) expect(await events(hr, type, id)).toEqual([]);
+    // Operations at South does not reach records of the main location.
+    for (const [type, id] of [["INVOICE", invoiceId], ["PAYMENT", paymentId], ["SALES_ORDER", orderId]]) expect(await events(operations, type, id)).toEqual([]);
+    // Types without history, such as employees, answer nothing, also to the owner.
+    expect(await events(founder, "EMPLOYEE", newId())).toEqual([]);
+  });
+});
+
 describe("void invoices", () => {
   it("need no payments and a reason, and keep their number", async () => {
     const { invoiceId } = await completedOrder();
