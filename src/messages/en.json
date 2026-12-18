@@ -1209,6 +1209,32 @@
     "gone": "This visit is no longer yours",
     "goneHint": "The office gave it to someone else or removed it.",
     "back": "Back to my visits",
-    "send": "Save"
+    "send": "Save",
+    "notesTitle": "Notes and photos",
+    "noNotes": "No notes or photos yet.",
+    "addNote": "Add note",
+    "note": "Note",
+    "noteSaved": "The note was saved.",
+    "addPhoto": "Add photo",
+    "photoHint": "JPEG, PNG or HEIC, up to 25 MB. The office sees it on the order.",
+    "openFile": "Open {name}",
+    "paymentTitle": "Payment",
+    "paymentHint": "Cash or a check taken at the visit. It is kept for the order until its invoice exists.",
+    "amount": "Amount",
+    "method": "Paid by",
+    "methodCash": "Cash",
+    "methodCheck": "Check",
+    "recordPayment": "Record payment",
+    "paymentSaved": "{amount} was recorded.",
+    "needsConnection": "Photos, notes and payments need a connection.",
+    "extrasLater": "Photos, notes and payments can be added from the start of the visit until the end of its day."
+  },
+  "files": {
+    "wrongType": "This type of file is not allowed.",
+    "tooLarge": "The file is larger than {megabytes} MB.",
+    "uploading": "Uploading {name}…",
+    "scanning": "Checking {name}…",
+    "added": "{name} was added.",
+    "refused": "{name} was not added: {reason}"
   }
 }

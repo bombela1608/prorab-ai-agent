@@ -239,7 +239,8 @@ export async function readPipelines(context: RequestContext) {
 }
 
 /** Subjects that have notes in the MVP, with the read permission that decides who sees them. */
-const NOTE_SUBJECTS = { LEAD: "lead.read", CUSTOMER: "customer.read" } as const;
+/** Records that have notes, with the permission whose range decides who reaches them. Orders keep the notes of visits (MVP-B7, F8). */
+const NOTE_SUBJECTS = { LEAD: "lead.read", CUSTOMER: "customer.read", SALES_ORDER: "order.read" } as const;
 export type NoteSubjectType = keyof typeof NOTE_SUBJECTS;
 export const isNoteSubject = (type: string): type is NoteSubjectType => type in NOTE_SUBJECTS;
 
@@ -249,6 +250,11 @@ export async function subjectLabel(tx: Transaction, context: RequestContext, typ
   if (type === "LEAD") {
     const lead = await tx.lead.findFirst({ where: { AND: [{ id }, leadsInRange(filter)] }, select: { contactName: true, contactPhone: true, contactEmail: true } });
     return lead && (lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? "");
+  }
+  if (type === "SALES_ORDER") {
+    if (!orderLinks) throw new Error("src/modules/orders is not loaded, so notes of orders cannot be read.");
+    const order = await tx.salesOrder.findFirst({ where: { AND: [{ id }, orderLinks.ordersInRange(filter)] }, select: { number: true } });
+    return order?.number ?? null;
   }
   const customer = await tx.customer.findFirst({ where: { AND: [{ id }, customersInRange(filter)] }, select: { displayName: true } });
   return customer?.displayName ?? null;

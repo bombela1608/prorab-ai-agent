@@ -179,3 +179,97 @@ mutation WorkCustomerAbsent($id: ID!, $occurredAt: DateTime!, $reason: String!) 
     }
   }
 }
+
+# Notes, photos and money of the order of a visit. They need a connection; they are not kept on the phone.
+
+query WorkOrderExtras($orderId: ID!) {
+  notes(subject: { type: SALES_ORDER, id: $orderId }, first: 50) {
+    nodes {
+      id
+      body
+      createdAt
+      author {
+        name
+      }
+    }
+  }
+  attachments(subject: { type: SALES_ORDER, id: $orderId }, first: 50) {
+    nodes {
+      id
+      file {
+        id
+        name
+        mimeType
+        scanState
+        downloadUrl
+      }
+    }
+  }
+}
+
+mutation WorkNoteAdd($orderId: ID!, $body: String!) {
+  noteAdd(subject: { type: SALES_ORDER, id: $orderId }, body: $body) {
+    note {
+      id
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation WorkUploadCreate($name: String!, $mimeType: String!, $size: BigInt!) {
+  uploadCreate(name: $name, mimeType: $mimeType, size: $size) {
+    uploadTicket {
+      fileId
+      uploadUrl
+      headers
+      expiresAt
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation WorkAttachmentAdd($orderId: ID!, $fileId: ID!) {
+  attachmentAdd(subject: { type: SALES_ORDER, id: $orderId }, fileId: $fileId, visibility: INTERNAL) {
+    attachment {
+      id
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation WorkPaymentRecord($input: OfflinePaymentInput!) {
+  paymentRecordOffline(input: $input) {
+    payment {
+      id
+      amount {
+        amount
+        currency
+      }
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}

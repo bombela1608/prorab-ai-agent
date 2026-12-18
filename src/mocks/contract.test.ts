@@ -162,8 +162,12 @@ describe("transitions in the mock", () => {
     expect(held.data.orderHold.errors[0].code).toBe("INVALID_TRANSITION");
   });
 
-  it("creates a record with its event, such as a payment recorded by hand", async () => {
-    const { text, variables } = operation("mutation", staffSchema.getMutationType()!, "paymentRecordOffline", "{ payment { status } errors { code } }");
-    expect((await run(text, variables)).data.paymentRecordOffline).toEqual({ payment: { status: "SUCCEEDED" }, errors: [] });
+  it("records cash for an order, which lowers its balance", async () => {
+    const confirmed = await orderIn("CONFIRMED");
+    const PAY = "mutation($input: OfflinePaymentInput!) { paymentRecordOffline(input: $input) { payment { status amount { amount } order { balance { amount } } } errors { code } } }";
+    const { customer, balance } = (await run("query($id: ID!) { order(id: $id) { customer { id } balance { amount } } }", { id: confirmed.id })).data.order;
+    const input = { customerId: customer.id, method: "CASH", amount: { amount: "100", currency: "USD" }, allocations: [], orderId: confirmed.id };
+    const answer = (await run(PAY, { input })).data.paymentRecordOffline;
+    expect(answer).toEqual({ payment: { status: "SUCCEEDED", amount: { amount: "100" }, order: { balance: { amount: String(BigInt(balance.amount) - BigInt(100)) } } }, errors: [] });
   });
 });

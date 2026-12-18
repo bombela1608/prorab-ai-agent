@@ -236,3 +236,25 @@ describe("a specialist", () => {
     expect(cancel.errors?.[0].extensions?.code).toBe("FORBIDDEN");
   });
 });
+
+// MVP-F8: notes of visits are on their order, so the office and the specialist read and add them there.
+describe("notes of an order", () => {
+  const NOTE_ADD = "mutation($subject: SubjectInput!, $body: String!) { noteAdd(subject: $subject, body: $body) { note { body subject { type label } } errors { code reason } } }";
+  const NOTES = "query($subject: SubjectInput!) { notes(subject: $subject) { nodes { body author { name } } totalCount } }";
+
+  it("are added and read on the order, only by people who reach it", async () => {
+    const drain = await service("Note drain", 10_000);
+    const created = await run(CREATE, { input: { customerId: await customer("Nora Note"), locationId, lines: [{ catalogItemId: drain, quantity: "1", fulfilment: "APPOINTMENT" }] } });
+    const order = created.data!.orderCreate.salesOrder as { id: string; number: string };
+    const subject = { type: "SALES_ORDER", id: order.id };
+    const added = await run(NOTE_ADD, { subject, body: "Gate code 4411" });
+    expect(added.data!.noteAdd).toEqual({ note: { body: "Gate code 4411", subject: { type: "SALES_ORDER", label: order.number } }, errors: [] });
+    expect((await run(NOTES, { subject })).data!.notes).toEqual({ nodes: [{ body: "Gate code 4411", author: { name: founder.fullName } }], totalCount: 1 });
+
+    // The order is not one of the specialist's: it has no visit of theirs, and they did not create it.
+    const specialist = await createLogin(owner, "Sid Notes");
+    await addMember(owner, company.id, specialist, "specialist");
+    expect((await run(NOTE_ADD, { subject, body: "Mine?" }, specialist)).data!.noteAdd.errors).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    expect((await run(NOTES, { subject }, specialist)).data!.notes.totalCount).toBe(0);
+  });
+});

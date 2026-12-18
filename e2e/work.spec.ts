@@ -1,8 +1,8 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoAxeErrors, scrollsSideways, signIn } from "./helpers";
 
-// MVP-F8, the page of a specialist, on the mock. Dina Roy is the specialist of alpha; her visits of today at 15:00 and
-// 16:30, and of the next weekday at 16:00, exist for these tests only (src/mocks/orders.ts).
+// MVP-F8, the page of a specialist, on the mock. Dina Roy is the specialist of alpha; her visits of today at 15:00,
+// 16:30 and 17:00, and of the next weekday at 16:00, exist for these tests only (src/mocks/orders.ts).
 
 /** The smallest phone that the story names, and a large finger: 48 px. */
 const PHONE = { width: 360, height: 740 };
@@ -96,7 +96,7 @@ test("a visit given to someone else by the office says so on the open page", asy
           body: JSON.stringify({ query, variables }),
         })
       ).json();
-    const employees = await send('query { employees(search: "Casey") { nodes { id } } }', {});
+    const employees = await send('query { employees(search: "Tom Weber") { nodes { id } } }', {});
     return send("mutation($id: ID!, $employeeIds: [ID!]!) { appointmentReassign(id: $id, employeeIds: $employeeIds) { errors { code reason } } }", {
       id,
       employeeIds: [employees.data.employees.nodes[0].id],
@@ -108,4 +108,38 @@ test("a visit given to someone else by the office says so on the open page", asy
   await expect(page.getByRole("heading", { name: "This visit is no longer yours", level: 1 })).toBeVisible();
   await page.getByRole("link", { name: "Back to my visits" }).click();
   await expect(visitLink(page, /16:00 · AC repair/)).toHaveCount(0);
+});
+
+/** A small PNG: the signature and the start of its first chunk. */
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+
+// MVP-F8: photos and notes go on the order, and cash is recorded for the order, from the start of the visit on.
+test("after the start a specialist adds a photo, a note and the cash taken", async ({ page }) => {
+  await signIn(page, "Specialist", "/t/alpha/work");
+  await visitLink(page, /17:00 · Camera check.*Kim Moss/).click();
+  await expect(page.getByText("Photos, notes and payments can be added from the start of the visit until the end of its day.")).toBeVisible();
+  await page.getByRole("button", { name: "More steps" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("status").getByText("Start: saved.")).toBeVisible();
+
+  const notes = page.getByRole("region", { name: "Notes and photos" });
+  await notes.getByLabel("Add photo").setInputFiles({ name: "meter.png", mimeType: "image/png", buffer: PNG });
+  await expect(notes.getByText("meter.png was added.")).toBeVisible();
+  await expect(notes.getByRole("img", { name: "meter.png" })).toBeVisible();
+  // A file that only claims to be a photo is refused by the check after the upload.
+  await notes.getByLabel("Add photo").setInputFiles({ name: "fake.png", mimeType: "image/png", buffer: Buffer.from("%PDF-1.7 not a picture") });
+  await expect(notes.getByText(/^fake\.png was not added:/)).toBeVisible();
+
+  await notes.getByLabel("Note").fill("The meter is behind the shed.");
+  await notes.getByRole("button", { name: "Add note" }).click();
+  await expect(notes.getByText("The meter is behind the shed.")).toBeVisible();
+
+  const payment = page.getByRole("region", { name: "Payment" });
+  await expect(payment.getByLabel("Amount")).toHaveValue(/^\d+\.\d{2}$/);
+  await payment.getByLabel("Amount").fill("20.00");
+  await payment.getByLabel("Paid by").selectOption("CASH");
+  await payment.getByRole("button", { name: "Record payment" }).click();
+  await expect(page.getByRole("status").getByText("$20.00 was recorded.")).toBeVisible();
+  expect(await scrollsSideways(page)).toBe(false);
+  await expectNoAxeErrors(page);
 });

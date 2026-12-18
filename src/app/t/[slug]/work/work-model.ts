@@ -77,5 +77,13 @@ export function isMine(visit: WorkVisit, employeeId: string | null): boolean {
   return employeeId !== null && visit.assignees.some((employee) => employee.id === employeeId);
 }
 
+/** Visits that have started: photos, notes and payments belong to the work. */
+const STARTED = new Set(["IN_PROGRESS", "COMPLETED", "INCOMPLETE"]);
+
+/** Photos, notes and payments can be added from the start of the visit until the end of its day (MVP-F8). */
+export function extrasOpen(visit: WorkVisit, zone: string, now: Date): boolean {
+  return visit.order !== null && STARTED.has(visit.status) && dateInZone(new Date(visit.startsAt), zone) === dateInZone(now, zone);
+}
+
 export const customerOf = (visit: WorkVisit) => visit.order?.customer.displayName ?? t("calendar.noCustomer");
 export const servicesOf = (visit: WorkVisit) => visit.order?.lines.map((line) => line.catalogItem?.name ?? line.description).join(", ") ?? "";

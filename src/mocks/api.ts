@@ -36,6 +36,7 @@ import {
 import { dateInZone } from "@/platform/time/zones";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
+import { fileResolvers } from "./files";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers } from "./setup";
@@ -400,6 +401,14 @@ const customers = customerResolvers({
 
 const schedule = scheduleResolvers({ storeOf, connection, transitionTo: (record, event) => transitionTo(catalog, record, event) });
 
+const files = fileResolvers({
+  storeOf,
+  actorOf: (context) => {
+    const session = context.session as MockSession;
+    return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
+  },
+});
+
 const staffResolvers: Record<string, Record<string, Resolver>> = {
   Query: {
     ...setup.Query,
@@ -447,6 +456,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...customers.Mutation,
     ...orders.Mutation,
     ...schedule.Mutation,
+    ...files.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);
