@@ -35,7 +35,7 @@ const ROLES = "{ roles { id key name permissions { permission scope } } }";
 const EMPLOYEES = "query($locationId: ID) { employees(locationId: $locationId) { nodes { id fullName membership { id } } totalCount } }";
 const PAYLOAD = "membership { id email status version role { key } locations { id } } errors { code reason field }";
 const INVITE = `mutation($email: String!, $roleId: ID!, $locationIds: [ID!], $employeeId: ID) { memberInvite(email: $email, roleId: $roleId, locationIds: $locationIds, employeeId: $employeeId) { ${PAYLOAD} } }`;
-const REINVITE = `mutation($id: ID!) { memberReinvite(id: $id) { ${PAYLOAD} } }`;
+const REINVITE = `mutation($id: ID!, $roleId: ID!) { memberReinvite(id: $id, roleId: $roleId) { ${PAYLOAD} } }`;
 const REVOKE = `mutation($id: ID!) { memberInvitationRevoke(id: $id) { ${PAYLOAD} } }`;
 const ROLE_SET = `mutation($id: ID!, $roleId: ID!, $locationIds: [ID!]) { memberRoleSet(id: $id, roleId: $roleId, locationIds: $locationIds) { ${PAYLOAD} } }`;
 const SUSPEND = `mutation($id: ID!) { memberSuspend(id: $id) { ${PAYLOAD} } }`;
@@ -182,7 +182,7 @@ describe("an invitation", () => {
     await deliverInvitations(membershipId);
     const [first] = await invitationsTo(email);
 
-    const again = (await staff(slug, founder.cookie, REINVITE, { id: membershipId })).data?.memberReinvite;
+    const again = (await staff(slug, founder.cookie, REINVITE, { id: membershipId, roleId: roles.operations })).data?.memberReinvite;
     expect(again).toMatchObject({ membership: { status: "INVITED" }, errors: [] });
     // The old link stops at once, before the new email is sent.
     expect((await account(null, INVITATION, { token: first.token })).data?.invitation).toBeNull();
@@ -274,6 +274,34 @@ describe("members", () => {
       [admin.membershipId, { roleId: roles.admin, locationIds: [] }, { roleId: roles.owner, locationIds: [] }],
       [founderMembershipId, { roleId: roles.owner, locationIds: [] }, { roleId: roles.admin, locationIds: [] }],
     ]);
+  });
+
+  it("come back with the role of the new invitation; a removed owner is no owner until an owner says so", async () => {
+    const { slug, founder, roles, id: tenantId } = await company();
+    const bo = await createLogin(owner, "Bo Second");
+    const second = await addMember(owner, tenantId, bo, "owner");
+    const adam = await createLogin(owner, "Adam Admin");
+    await addMember(owner, tenantId, adam, "admin");
+    const asAdmin = (query: string, variables: Record<string, unknown>) => staff(slug, adam.cookie, query, variables);
+    expect((await staff(slug, founder.cookie, REMOVE, { id: second.membershipId })).data?.memberRemove.errors).toEqual([]);
+
+    // An admin may not touch a removed owner, nor give anyone the owner role by inviting again.
+    expect((await asAdmin(REINVITE, { id: second.membershipId, roleId: roles.specialist })).data?.memberReinvite.errors).toEqual([{ code: "FORBIDDEN", reason: "owner_only", field: null }]);
+    const kim = await createLogin(owner, "Kim Park");
+    const kimMember = await addMember(owner, tenantId, kim, "operations");
+    expect((await asAdmin(REMOVE, { id: kimMember.membershipId })).data?.memberRemove.errors).toEqual([]);
+    expect((await asAdmin(REINVITE, { id: kimMember.membershipId, roleId: roles.owner })).data?.memberReinvite.errors).toEqual([{ code: "FORBIDDEN", reason: "owner_only", field: null }]);
+    expect((await asAdmin(REINVITE, { id: kimMember.membershipId, roleId: newId() })).data?.memberReinvite.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["roleId"] }]);
+    expect((await asAdmin(REINVITE, { id: kimMember.membershipId, roleId: roles.hr })).data?.memberReinvite).toMatchObject({ membership: { status: "INVITED", role: { key: "hr" } }, errors: [] });
+
+    // The owner invites the removed owner again as admin: the owner flag does not come back.
+    expect((await staff(slug, founder.cookie, REINVITE, { id: second.membershipId, roleId: roles.admin })).data?.memberReinvite).toMatchObject({
+      membership: { status: "INVITED", role: { key: "admin" } },
+      errors: [],
+    });
+    expect(await owner.membership.findUniqueOrThrow({ where: { id: second.membershipId } })).toMatchObject({ isOwner: false, roleId: roles.admin });
+    const entry = await owner.auditLog.findFirstOrThrow({ where: { tenantId, action: "member.reinvited", entityId: second.membershipId } });
+    expect([entry.before, entry.after]).toEqual([{ roleId: roles.owner, isOwner: true }, { roleId: roles.admin, isOwner: false }]);
   });
 
   it("are listed with their roles and events, and the roles with their permissions", async () => {

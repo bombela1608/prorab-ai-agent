@@ -138,16 +138,22 @@ export const inviteMember = defineCommand({
 });
 
 /**
- * Sends the invitation again. An open invitation is withdrawn and made again, so its old link stops working; a removed
- * member is invited again with the same membership.
+ * Sends the invitation again with the role it names. An open invitation is withdrawn and made again, so its old link
+ * stops working; a removed member is invited again with the same membership. The owner flag follows the new role and
+ * does not come back from before, so a removed owner returns as owner only if an owner gives the owner role.
  */
 export const reinviteMember = defineCommand({
   name: "member.reinvite",
   permission: "member.manage",
-  input: z.object({ id, version }),
+  input: z.object({ id, roleId: id, version }),
   async run(scope, input) {
+    const { tx, now } = scope;
     const membership = await memberFor(scope, input.id);
     if (isError(membership)) return refused(membership);
+    const role = await tx.role.findUnique({ where: { id: input.roleId } });
+    if (!role) return refused({ code: "VALIDATION", reason: "invalid", message: "The role does not exist.", field: ["roleId"] });
+    const isOwner = role.key === OWNER_ROLE_KEY;
+    if (isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
     const ref = { workflow: MEMBERSHIP, id: membership.id };
     if (membership.status === "invited") {
       await mustTransition(scope, ref, "invitation_revoked", { version: input.version });
@@ -156,8 +162,15 @@ export const reinviteMember = defineCommand({
       const refusal = fromTransition(await transition(scope, ref, "reinvited", { version: input.version }));
       if (refusal) return refusal;
     }
+    await tx.membership.update({ where: { id: membership.id }, data: { roleId: role.id, isOwner, updatedAt: now } });
     await startInvitationTimer(scope, membership.id);
-    await audit(scope, { action: "member.reinvited", entityType: "membership", entityId: membership.id });
+    await audit(scope, {
+      action: "member.reinvited",
+      entityType: "membership",
+      entityId: membership.id,
+      before: { roleId: membership.roleId, isOwner: membership.isOwner },
+      after: { roleId: role.id, isOwner },
+    });
     return ok({ id: membership.id });
   },
 });
