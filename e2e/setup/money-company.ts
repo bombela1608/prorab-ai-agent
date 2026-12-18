@@ -1,8 +1,8 @@
 // Prepares the company of e2e/request-to-payment.spec.ts with the code of the app (see roles-company.ts for why it runs
 // in tsx): an office owner, a specialist, a service with 8.875% tax, customers with and without an email, and orders
 // made through the real commands in the states the variants start from. Open all day, in a zone where it is
-// midday (see midday-zone.ts). Prints JSON on its last line.
-import { middayZone } from "./midday-zone";
+// midday (see test/midday-zone.ts). Prints JSON on its last line.
+import { middayZone } from "../../test/midday-zone";
 
 process.loadEnvFile(".env.local");
 // The real code, not the mock of .env.local; and no request logs in the JSON that the spec reads.

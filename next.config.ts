@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
   // next dev 16.5 holds hydration until its React debug channel connects to the server. Without a connection it never
   // does, and the kept specialist pages (MVP-F8) stay without JavaScript. A production build has no debug channel.
   experimental: { reactDebugChannel: false },
+  // The image (Dockerfile) skips the type check: `npm run check` checked the same code in CI, and the check alone
+  // needs more memory than a small Docker machine has. Every other build checks the types.
+  typescript: { ignoreBuildErrors: process.env.BUILD_SKIP_TYPECHECK === "1" },
   async headers() {
     return [
       // The build writes these headers into its output, so the FILES_* settings of the build decide the file store origin.

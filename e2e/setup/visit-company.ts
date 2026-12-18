@@ -1,8 +1,8 @@
 // Prepares the company of e2e/visit.spec.ts with the code of the app (see roles-company.ts for why it runs in tsx):
 // an office owner, a specialist for each scenario with a login and an employee, a service, a customer and visits made
-// through the real commands. Open all day, in a zone where it is midday (see midday-zone.ts), so the tests do not depend on the hour they run at. Prints JSON.
+// through the real commands. Open all day, in a zone where it is midday (see test/midday-zone.ts), so the tests do not depend on the hour they run at. Prints JSON.
 import { dateInZone, zonedToUtc } from "../../src/platform/time/zones";
-import { middayZone } from "./midday-zone";
+import { middayZone } from "../../test/midday-zone";
 
 process.loadEnvFile(".env.local");
 // The real code, not the mock of .env.local; and no request logs in the JSON that the spec reads.
