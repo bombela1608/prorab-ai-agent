@@ -104,7 +104,8 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Free times in one answer | 50 |
 | Wrong sign-ins | 5 per email and IP, 50 per email, 50 per IP in 15 minutes |
 | Wrong current passwords | 5 per login in 15 minutes |
-| Emails with links | 3 per address in an hour |
+| Emails with links and "already registered" | 3 per address in an hour |
+| Email changes | 5 per login in an hour |
 | Sign-ups | 20 per IP in an hour |
 | Requests for a reset link or a new verification link | 20 per IP in an hour each |
 | Invoice due | 14 days after issue, at the end of the day |

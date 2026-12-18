@@ -1,7 +1,7 @@
 import { countAttempt, resetAttempts, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { queueMessage } from "./messages";
-import { PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW_MINUTES } from "./rules";
+import { EMAIL_CHANGES_PER_LOGIN_HOUR, PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW_MINUTES } from "./rules";
 import { emailProblem, fullNameProblem, normalEmail, passwordProblem } from "./sign-in";
 import { hashPassword, passwordMatches } from "./secrets";
 import { endSessions, sessionsOf } from "./sessions";
@@ -20,6 +20,13 @@ const fieldError = (field: string, reason: string, message: string): AccountErro
 
 const SECONDS_PER_MINUTE = 60;
 const PASSWORD_CHECK_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * SECONDS_PER_MINUTE * 1000;
+const HOUR_MS = 3_600_000;
+
+/** The error of a limit, with the minutes until its window ends. */
+function tooMany(message: string, now: Date, windowMs: number): AccountError[] {
+  const minutes = Math.ceil(secondsLeft(now, windowMs) / SECONDS_PER_MINUTE);
+  return [{ code: "RATE_LIMITED", reason: "too_many_attempts", message, field: null, details: { minutes } }];
+}
 
 /**
  * Checks the current password of a login before a change. Every check is counted first, so requests at the same time
@@ -31,10 +38,7 @@ async function checkCurrentPassword(userId: string, current: string | null, now:
     count: await countAttempt(tx, key, PASSWORD_CHECK_WINDOW_MS, now),
     stored: await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { secretHash: true } }),
   }));
-  if (count > PASSWORD_CHECKS_PER_LOGIN) {
-    const minutes = Math.ceil(secondsLeft(now, PASSWORD_CHECK_WINDOW_MS) / SECONDS_PER_MINUTE);
-    return [{ code: "RATE_LIMITED", reason: "too_many_attempts", message: "Too many wrong passwords.", field: null, details: { minutes } }];
-  }
+  if (count > PASSWORD_CHECKS_PER_LOGIN) return tooMany("Too many wrong passwords.", now, PASSWORD_CHECK_WINDOW_MS);
   if (!stored?.secretHash || !(await passwordMatches(stored.secretHash, current ?? ""))) return fieldError("current", "invalid", "The current password is wrong.");
   await asSystem((tx) => resetAttempts(tx, key, PASSWORD_CHECK_WINDOW_MS, now));
   return [];
@@ -132,6 +136,7 @@ export async function changeAccountEmail(userId: string, newEmail: string, curre
   return asSystem(async (tx) => {
     const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
     if (email === user.email) return fieldError("newEmail", "same_email", "This is already the email of the login.");
+    if ((await countAttempt(tx, `email-change:user:${userId}`, HOUR_MS, now)) > EMAIL_CHANGES_PER_LOGIN_HOUR) return tooMany("Too many email changes.", now, HOUR_MS);
     const other = await tx.appUser.findUnique({ where: { email }, select: { id: true } });
     if (other) await queueMessage(tx, { template: "already-registered", email, userId: other.id }, now);
     else await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName: user.fullName, newEmail: email } }, now);

@@ -33,8 +33,13 @@ export const SIGN_IN_EMAIL_ATTEMPTS = 50;
 export const PASSWORD_CHECKS_PER_LOGIN = 5;
 /** Wrong sign-ins per IP within SIGN_IN_WINDOW_MINUTES. Higher than per email, because an office shares one address. */
 export const SIGN_IN_IP_ATTEMPTS = 50;
-/** Emails with a link to one address within an hour. Above that the answer stays the same, and nothing is sent. */
-export const LINK_EMAILS_PER_HOUR = 3;
+/**
+ * Emails that anyone can cause to one address within an hour: links and "already registered". Above that the answer
+ * stays the same, and nothing is sent, so nobody can flood an address from our domain.
+ */
+export const ADDRESS_EMAILS_PER_HOUR = 3;
+/** Email changes per login within an hour. Each one sends an email to an address that the login chooses. */
+export const EMAIL_CHANGES_PER_LOGIN_HOUR = 5;
 /** Sign-ups per IP within an hour. */
 export const SIGN_UPS_PER_IP_HOUR = 20;
 /**

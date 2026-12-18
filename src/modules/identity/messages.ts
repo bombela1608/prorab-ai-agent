@@ -1,6 +1,6 @@
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { LINK_EMAILS_PER_HOUR } from "./rules";
+import { ADDRESS_EMAILS_PER_HOUR } from "./rules";
 
 // Emails to a login wait in account_message; the worker sends them (send-messages.ts). A row with a link holds only
 // the kind of link and the login: the worker makes the token when it sends. See MVP-B3 in docs/milestones/mvp/backend.md.
@@ -21,6 +21,12 @@ export type LinkTemplate = keyof typeof LINKS;
 
 export const hasLink = (template: Template): template is LinkTemplate => template in LINKS;
 
+/**
+ * Emails that anyone can cause to an address: a link asked for with the address, and "already registered". They share
+ * ADDRESS_EMAILS_PER_HOUR. Invitations are sent by members of a company and do not count against the person.
+ */
+const LIMITED_TEMPLATES: readonly Template[] = ["verify-email", "reset-password", "already-registered"];
+
 /** The language of the emails in the MVP. */
 const LOCALE = "en-US";
 const HOUR_MS = 3_600_000;
@@ -37,20 +43,19 @@ export interface MessagePayload {
 }
 
 /**
- * Queues an email. One with a link stays within LINK_EMAILS_PER_HOUR per address; above that nothing is queued, and
- * the caller answers the same. Returns true if the email was queued.
+ * Queues an email. One of LIMITED_TEMPLATES stays within ADDRESS_EMAILS_PER_HOUR per address; above that nothing is
+ * queued, and the caller answers the same. Returns true if the email was queued.
  */
 export async function queueMessage(
   tx: Transaction,
   message: { template: Template; email: string; userId: string; payload?: MessagePayload },
   now: Date,
 ): Promise<boolean> {
-  if (hasLink(message.template)) {
+  if (LIMITED_TEMPLATES.includes(message.template)) {
     const recent = await tx.accountMessage.count({
-      // Invitations are sent by members of a company and do not count against the person's own links.
-      where: { email: message.email, template: { in: Object.keys(LINKS).filter((key) => key !== "invitation") }, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+      where: { email: message.email, template: { in: [...LIMITED_TEMPLATES] }, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } },
     });
-    if (recent >= LINK_EMAILS_PER_HOUR) return false;
+    if (recent >= ADDRESS_EMAILS_PER_HOUR) return false;
   }
   const id = newId();
   await tx.accountMessage.create({

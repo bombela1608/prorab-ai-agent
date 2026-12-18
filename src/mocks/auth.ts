@@ -27,8 +27,8 @@ export const MOCK_SESSION_COOKIE = "mock_session";
 /** Password of the example login dana@alpha.example. The mock sign-in page shows it. */
 export const MOCK_PASSWORD = "alpha-example-password";
 
-/** Emails with links to one address within an hour. Above that the answer stays the same, and nothing is sent. */
-const LINK_EMAILS_PER_HOUR = 3;
+/** Emails that anyone can cause to one address within an hour, as ADDRESS_EMAILS_PER_HOUR of the server. */
+const ADDRESS_EMAILS_PER_HOUR = 3;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const MINUTE_MS = 60 * 1000;
@@ -159,13 +159,18 @@ function endSessions(loginId: string, keep: string | null = null) {
 const LINK_PAGES: Record<LinkKind, string> = { verify: "/account/verify", email: "/account/verify", reset: "/account/reset" };
 const LINK_HOURS: Record<LinkKind, number> = { verify: VERIFY_LINK_HOURS, email: VERIFY_LINK_HOURS, reset: RESET_LINK_HOURS };
 
-/** "Sends" an email. Emails with a link stay within LINK_EMAILS_PER_HOUR per address; a new link ends the older ones of its kind. */
+/** Emails that anyone can cause: one with a link, or "already registered". */
+const limited = (mail: { kind: MailKind; link: unknown }) => Boolean(mail.link) || mail.kind === "already-registered";
+
+/** "Sends" an email. Emails that anyone can cause stay within ADDRESS_EMAILS_PER_HOUR per address; a new link ends the older ones of its kind. */
 function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: string } | null = null): void {
   const state = authState();
   const now = Date.now();
+  if (limited({ kind, link })) {
+    const recent = state.mailbox.filter((mail) => mail.to === to && limited(mail) && now - Date.parse(mail.sentAt) < HOUR_MS).length;
+    if (recent >= ADDRESS_EMAILS_PER_HOUR) return;
+  }
   if (link) {
-    const recent = state.mailbox.filter((mail) => mail.to === to && mail.link && now - Date.parse(mail.sentAt) < HOUR_MS).length;
-    if (recent >= LINK_EMAILS_PER_HOUR) return;
     for (const old of state.links.values()) if (old.loginId === link.loginId && old.kind === link.kind) old.used = true;
   }
   let href: string | null = null;

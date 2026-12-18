@@ -444,6 +444,27 @@ describe("emails with links", () => {
   });
 });
 
+describe("emails that anyone can cause", () => {
+  it("count \"already registered\" within the 3 emails per address in an hour", async () => {
+    const { email } = await verifiedLogin("flooded");
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      expect((await post(signUp, "/auth/sign-up", { email, password: "another long password", full_name: "Someone", terms_version: TERMS_VERSION })).status).toBe(201);
+    }
+    expect(await owner.accountMessage.count({ where: { email } })).toBe(3);
+  });
+
+  it("allow 5 email changes per login in an hour", async () => {
+    const { cookie } = await verifiedLogin("mover");
+    const CHANGE = `mutation($e: String!, $current: String) { emailChange(newEmail: $e, current: $current) { errors { code reason } } }`;
+    for (let attempt = 1; attempt <= 5; attempt += 1) {
+      expect((await account(cookie, CHANGE, { e: uniqueEmail(`target${attempt}`), current: PASSWORD })).data?.emailChange.errors).toEqual([]);
+    }
+    const target = uniqueEmail("target-last");
+    expect((await account(cookie, CHANGE, { e: target, current: PASSWORD })).data?.emailChange.errors).toEqual([{ code: "RATE_LIMITED", reason: "too_many_attempts" }]);
+    expect(await owner.accountMessage.count({ where: { email: target } })).toBe(0);
+  });
+});
+
 describe("the identity tables", () => {
   it("hold no password, link or session token in readable form", async () => {
     await verifiedLogin("last");
