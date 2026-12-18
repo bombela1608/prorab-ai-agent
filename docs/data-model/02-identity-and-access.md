@@ -31,6 +31,15 @@ A way to sign in. Global.
 
 Rules: unique across the platform (`provider`, `subject`); index (`user_id`).
 
+**Added with single sign-on.** An identity of `oidc` or `saml` belongs to one company and one issuer. It is never matched to a login by email.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `tenant_id` | uuid | yes | — | → [`tenant`](01-tenants-and-billing.md#tenant). Set only for `oidc` and `saml` |
+| `issuer` | text | yes | — | Issuer of the identity provider. Set only for `oidc` and `saml` |
+
+Rules: unique across the platform (`tenant_id`, `issuer`, `subject`) where `provider in ('oidc','saml')`; the unique rule on (`provider`, `subject`) counts only for the other providers; check `(provider in ('oidc','saml')) = (tenant_id is not null and issuer is not null)`.
+
 ## auth_factor
 
 Second factors and passkeys of a staff login. Global.
@@ -226,12 +235,14 @@ Corporate sign-in. Tenant-owned.
 | `client_id` | text | yes | — | — |
 | `secret_ref` | text | yes | — | — |
 | `metadata` | jsonb | yes | — | — |
-| `email_domain` | text | yes | — | — |
-| `default_role_id` | uuid | no | — | → [`role`](02-identity-and-access.md#role) |
+| `email_domain` | text | yes | — | Lower case. Used for sign-in only after it is verified |
+| `email_domain_verified_at` | timestamptz | yes | — | Set when the DNS record was found. Emptied when the domain changes |
+| `dns_token` | text | yes | — | Value of the TXT record that proves the domain |
+| `default_role_id` | uuid | no | — | → [`role`](02-identity-and-access.md#role). Never Admin, or a role with `member.manage` or `sso.manage`. Single sign-on never makes an owner |
 | `enforced` | boolean | no | `false` | — |
 | `scim_token_hash` | text | yes | — | — |
 
-Rules: unique (`tenant_id`); unique (`tenant_id`, `email_domain`) where `email_domain is not null`.
+Rules: unique (`tenant_id`); unique across the platform (`email_domain`) where `email_domain_verified_at is not null`; check `email_domain_verified_at is null or email_domain is not null`.
 
 ## api_key
 

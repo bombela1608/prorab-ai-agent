@@ -41,7 +41,7 @@ tags:
   - name: Marketing
     description: Unsubscribe links.
   - name: Directory sync
-    description: SCIM 2.0 for corporate directories.
+    description: SCIM 2.0 for corporate directories. SCIM cannot create, change or remove an owner, and gives only roles that the single sign-on of the company may give.
 paths:
   /auth/sign-in:
     post:
@@ -1961,6 +1961,7 @@ paths:
     post:
       operationId: finishSso
       summary: Finish corporate sign-in
+      description: The person is found by company, issuer and subject of the assertion, never by its email. A new identity is joined to an existing login only after that login has signed in in its usual way.
       tags:
         - Sign-in
       parameters:

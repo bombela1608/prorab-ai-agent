@@ -856,7 +856,7 @@ extend type Query {
 
 extend type Mutation {
   invoiceWriteOff(id: ID!, reason: String!, version: Int): InvoicePayload! @auth(permission: "invoice.void") @transition(machine: "invoice", event: "written_off")
-  creditNoteIssue(invoiceId: ID!, amount: MoneyInput!, reason: String!): CreditNotePayload! @auth(permission: "invoice.void") @transition(machine: "invoice", event: "balance_changed")
+  creditNoteIssue(invoiceId: ID!, amount: MoneyInput!, reason: String!): CreditNotePayload! @auth(permission: "invoice.void") @confirm @transition(machine: "invoice", event: "balance_changed")
   invoiceRemind(id: ID!, version: Int): InvoicePayload! @auth(permission: "invoice.manage")
   brandingSave(input: BrandingInput!): BrandingPayload! @auth(permission: "tenant.manage")
 }
@@ -930,8 +930,8 @@ extend type Mutation {
   "Puts credit of the customer on open invoices."
   paymentAllocate(id: ID!, allocations: [PaymentAllocationInput!]!, version: Int): PaymentPayload! @auth(permission: "invoice.manage")
   "invoiceId is needed if the payment covers several invoices."
-  paymentRefund(id: ID!, amount: MoneyInput!, reason: String!, creditNote: Boolean!, invoiceId: ID, version: Int): PaymentPayload! @auth(permission: "payment.refund")
-  stripeConnect: RedirectTicketPayload! @auth(permission: "integration.manage")
+  paymentRefund(id: ID!, amount: MoneyInput!, reason: String!, creditNote: Boolean!, invoiceId: ID, version: Int): PaymentPayload! @auth(permission: "payment.refund") @confirm
+  stripeConnect: RedirectTicketPayload! @auth(permission: "integration.manage") @confirm
 }
 
 type NotificationPreference {

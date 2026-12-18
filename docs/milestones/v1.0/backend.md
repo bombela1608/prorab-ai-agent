@@ -368,7 +368,9 @@ Operations: `auditLog`; account `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddS
 - After Google our second factor is asked as after a password. `providerUnlink` is refused for the last way to sign in.
 
 *Confirming again*
-- These need a confirmation within the last 10 minutes: plan and payment, export, closing, keys, second factor, email and password, giving someone the role owner or admin, support access, connecting and disconnecting an integration. Otherwise they return `FORBIDDEN` with `confirm_identity`, and nothing changes.
+- These need a confirmation within the last 10 minutes: plan and payment, export, closing, keys, webhook addresses and their secrets, BI credentials, second factor, email and password, giving someone the role owner or admin, support access, connecting and disconnecting an integration. Otherwise they return `FORBIDDEN` with `confirm_identity`, and nothing changes.
+- The same counts for `paymentRefund`, `creditNoteIssue`, `reportExportCsv`, `invoiceSend` to an address that the customer does not have, `ssoConnectionSave`, `ssoEnforce` and `scimTokenCreate`.
+- Each of these operations carries the directive `@confirm` in its schema.
 - `/auth/confirm` accepts a passkey, a code of the app or the password. A login that has a factor must use the factor.
 
 *Log*
@@ -401,6 +403,7 @@ Operations: `auditLog`; account `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddS
 4. A Google account with the email of an existing login does not get in without the sign-in of this login.
 5. A test reads the list of commands in the table, calls each one, and finds one entry. A new command under `api.manage`, `member.manage`, `tenant.manage`, `payment.refund` or `invoice.void` without `audit` makes the test fail.
 6. A person who is admin in one company and specialist in another needs the factor in both.
+7. A test calls every operation with `@confirm` without a recent confirmation and gets `confirm_identity`. A test also fails if an operation of the list has no `@confirm`.
 
 ## V1-B6 Export and deletion
 

@@ -90,7 +90,7 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `shift.approve` | Owner, Admin, HR | `timesheetApprove` |
 | `shift.manage` | Owner, Admin, HR | `timeOffSave`, `timeOffDelete`, `shiftSave`, `shiftDelete`, `timeOffImpact`, `shiftPlanApply`, `shiftSwapDecide`, `timeOffDecide` |
 | `shift.read` | Owner, Admin, Operations, HR, Specialist (own) | `shiftTemplates`, `timesheets` |
-| `sso.manage` | Owner, Admin | `ssoConnection`, `ssoConnectionSave`, `ssoEnforce`, `scimTokenCreate` |
+| `sso.manage` | Owner, Admin | `ssoConnection`, `ssoConnectionSave`, `ssoDomainCheck`, `ssoEnforce`, `scimTokenCreate` |
 | `stock.manage` | Owner, Admin, Operations | `warehouseSave`, `reorderRuleSet`, `stockCountStart`, `stockCountPost` |
 | `stock.move` | Owner, Admin, Operations, Specialist (own) | `stockMove`, `stockCountRecord`, `purchaseOrderReceive` |
 | `stock.read` | Owner, Admin, Operations, Finance, Specialist (own) | `warehouses`, `stockLevels`, `stockMovements`, `itemByBarcode` |

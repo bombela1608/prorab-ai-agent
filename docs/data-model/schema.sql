@@ -3704,9 +3704,10 @@ create table email_domain (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (tenant_id, id),
-  unique (domain)
+  unique (tenant_id, id)
 );
+create unique index on email_domain (domain) where verified_at is not null;
+create index on email_domain (domain);
 select apply_tenant_policy('email_domain');
 
 alter table tenant_domain
@@ -3728,6 +3729,8 @@ create table sso_connection (
   secret_ref text,
   metadata jsonb,
   email_domain text,
+  email_domain_verified_at timestamptz,
+  dns_token text,
   default_role_id uuid not null,
   enforced boolean not null default false,
   scim_token_hash text,
@@ -3735,9 +3738,18 @@ create table sso_connection (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id)
+  unique (tenant_id),
+  check (email_domain_verified_at is null or email_domain is not null)
 );
-create unique index on sso_connection (tenant_id, email_domain) where email_domain is not null;
+create unique index on sso_connection (email_domain) where email_domain_verified_at is not null;
+
+alter table auth_identity
+  add tenant_id uuid references tenant (id),
+  add issuer text,
+  drop constraint auth_identity_provider_subject_key,
+  add check ((provider in ('oidc', 'saml')) = (tenant_id is not null and issuer is not null));
+create unique index on auth_identity (provider, subject) where provider not in ('oidc', 'saml');
+create unique index on auth_identity (tenant_id, issuer, subject) where provider in ('oidc', 'saml');
 select apply_tenant_policy('sso_connection');
 create policy system_access on sso_connection to app_system using (true) with check (true);
 grant select, update on sso_connection to app_system;

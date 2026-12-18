@@ -258,7 +258,7 @@ extend type Query {
 }
 
 extend type Mutation {
-  biCredentialCreate(name: String!): NewBiCredentialPayload! @auth(permission: "analytics.export")
+  biCredentialCreate(name: String!): NewBiCredentialPayload! @auth(permission: "analytics.export") @confirm
   biCredentialRevoke(id: ID!, version: Int): BiCredentialPayload! @auth(permission: "analytics.export")
 }
 

@@ -145,7 +145,7 @@ Own sender domain. Tenant-owned.
 | `verified_at` | timestamptz | yes | — | — |
 | `last_checked_at` | timestamptz | yes | — | — |
 
-Rules: unique across the platform (`domain`).
+Rules: unique across the platform (`domain`) where `verified_at is not null`, so a company cannot block a domain that it does not own; index (`domain`).
 
 ## tenant_setting
 
