@@ -41,7 +41,7 @@ As a developer, I notice a broken contract before anyone uses it.
 
 As an owner, I create the company, and my team starts working in it.
 
-**Status:** In progress. Part 1, the real server for the integration specs and the onboarding path (check 1), built 2026-12-17; roles, removals, invitations and the separation of companies are open · **Needs:** F2, F3, F4, B3, B4; for services also B6
+**Status:** Done 2026-12-17 · **Needs:** F2, F3, F4, B3, B4; for services also B6
 
 **Build:** real operations of these stories; `e2e/onboarding.spec.ts`, `e2e/roles.spec.ts`
 
