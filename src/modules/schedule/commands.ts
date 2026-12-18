@@ -4,7 +4,7 @@ import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandScop
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
-import { APPOINTMENT, created, HOLD_EXPIRED, startTimer, transition } from "@/platform/transitions";
+import { APPOINTMENT, created, HOLD_EXPIRED, mustTransition, startTimer, transition } from "@/platform/transitions";
 import { withinOpeningHours } from "./free-time";
 import { visitsInRange } from "./queries";
 import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX } from "./rules";
@@ -303,6 +303,43 @@ export const reassignAppointment = defineCommand({
     return ok({ id: visit.id });
   },
 });
+
+/** Visits that move to the person who takes over: those not started. Started ones end with the one who started them. */
+const HANDED_OVER = ["held", "scheduled"];
+
+/**
+ * Gives the open visits of an employee who leaves to the employee who takes over, where that one is free then: no
+ * blocking visit and no time off at that time. The others stay with the one who leaves; the members page links to
+ * them. A scheduled visit is reassigned through its workflow, so its history and live updates show the change.
+ * Called when a member is removed (MVP-B4, I3). Cost: per visit one check of busy times and time off, and the new rows.
+ */
+export async function handOverVisits(scope: CommandScope, fromEmployeeId: string, toEmployeeId: string): Promise<{ moved: string[]; stayed: string[] }> {
+  const { tx, now } = scope;
+  await lockEmployees(scope, [fromEmployeeId, toEmployeeId]);
+  await releaseExpiredHolds(scope);
+  const visits = await tx.appointment.findMany({
+    where: { status: { in: HANDED_OVER }, endsAt: { gt: now }, assignments: { some: { employeeId: fromEmployeeId } } },
+    include: { assignments: { orderBy: { isLead: "desc" } } },
+    orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+  });
+  const moved: string[] = [];
+  const stayed: string[] = [];
+  for (const visit of visits) {
+    const [{ busy }] = await tx.$queryRaw<{ busy: number }[]>`
+      select count(*)::int as busy from appointment_assignment
+      where employee_id = ${toEmployeeId}::uuid and is_blocking and appointment_id <> ${visit.id}::uuid and period && tstzrange(${visit.startsAt}, ${visit.endsAt}, '[)')`;
+    const away = await tx.timeOff.count({ where: { employeeId: toEmployeeId, startsAt: { lt: visit.endsAt }, endsAt: { gt: visit.startsAt }, decision: { not: "rejected" } } });
+    if (busy > 0 || away > 0) {
+      stayed.push(visit.id);
+      continue;
+    }
+    const employeeIds = [...new Set(visit.assignments.map((assignment) => (assignment.employeeId === fromEmployeeId ? toEmployeeId : assignment.employeeId)))];
+    if (visit.status === "scheduled") await mustTransition(scope, { workflow: APPOINTMENT, id: visit.id }, "reassigned", { values: { employeeIds } });
+    await assign(scope, visit.id, employeeIds, visit.startsAt, visit.endsAt);
+    moved.push(visit.id);
+  }
+  return { moved, stayed };
+}
 
 /** Cancels a visit with a reason; its time is free at once. Cancelling the only visit leaves the order confirmed. */
 export const cancelAppointment = defineCommand({

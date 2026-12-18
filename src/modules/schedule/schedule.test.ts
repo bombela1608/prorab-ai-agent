@@ -3,7 +3,7 @@ import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { fireDueTimers } from "@/platform/transitions/timers";
-import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { HOLD_MINUTES } from "./rules";
 
 // MVP-B7, part free times and holds, through the staff endpoint with a session.
@@ -334,5 +334,34 @@ describe("the steps of a visit", () => {
     const cancelled = await run(ORDER_CANCEL, { id: orderId, reason: "The customer moved." });
     expect(cancelled.data!.orderCancel.salesOrder).toEqual({ status: "CANCELLED", appointments: [{ status: "CANCELLED" }] });
     expect((await hold([uma], at(20, "09:00"))).errors).toEqual([]);
+  });
+});
+
+// MVP-I3: removing a member gives their open visits to the one who takes over, where that person is free then; the
+// others stay. Open leads move too.
+describe("removing a member", () => {
+  const REMOVE = "mutation($id: ID!, $reassignToId: ID) { memberRemove(id: $id, reassignToId: $reassignToId) { errors { code reason } } }";
+
+  it("hands over the visits that the other person is free for, and leaves the others", async () => {
+    const leaver = await addMember(owner, company.id, await createLogin(owner, "Lea Leaves"), "specialist");
+    const taker = await addMember(owner, company.id, await createLogin(owner, "Tom Takes"), "specialist");
+    const free = await scheduled([leaver.employeeId], [at(20, "10:00")]);
+    const clash = await scheduled([leaver.employeeId], [at(20, "13:00")]);
+    // The one who takes over is busy at 13:00.
+    await scheduled([taker.employeeId], [at(20, "13:30")]);
+    // A lead made through the command, so it has its history; then it belongs to the one who leaves.
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
+    const saved = await run("mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } errors { code } } }", { input: { sourceId: source.id, contactName: "Open Lead" } });
+    const leadId = saved.data!.leadSave.lead.id as string;
+    await owner.lead.update({ where: { id: leadId }, data: { ownerMembershipId: leaver.membershipId } });
+
+    const removed = await run(REMOVE, { id: leaver.membershipId, reassignToId: taker.membershipId });
+    expect(removed.data!.memberRemove.errors).toEqual([]);
+    const assignees = async (visitId: string) => (await owner.appointmentAssignment.findMany({ where: { appointmentId: visitId } })).map((row) => row.employeeId);
+    expect(await assignees(free.visits[0])).toEqual([taker.employeeId]);
+    expect(await assignees(clash.visits[0])).toEqual([leaver.employeeId]);
+    expect((await owner.lead.findUniqueOrThrow({ where: { id: leadId } })).ownerMembershipId).toBe(taker.membershipId);
+    const history = await owner.stateTransition.findMany({ where: { entityId: free.visits[0], event: "reassigned" } });
+    expect(history).toHaveLength(1);
   });
 });

@@ -65,7 +65,7 @@ As an owner, I create the company, and my team starts working in it.
 
 As a team, we plan a visit, and the specialist completes it.
 
-**Status:** Not started · **Needs:** F6, F7, F8, B7, I2
+**Status:** Done 2026-12-17 · **Needs:** F6, F7, F8, B7, I2
 
 **Build:** real operations of these stories; live updates in `src/platform/live`; `e2e/visit.spec.ts`
 
