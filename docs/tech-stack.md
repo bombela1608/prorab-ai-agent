@@ -24,7 +24,7 @@ Each phase adds only what its stories need. Versions are fixed in the repository
 
 | Area | Choice |
 |---|---|
-| AI | Model by setting: Claude Haiku 5.5 on Amazon Bedrock, or DeepSeek V4 Flash through OpenRouter |
+| AI | DeepSeek V4.1 Flash through OpenRouter. Claude Haiku 5.5 on Amazon Bedrock answers when it fails. See [AI through OpenRouter](#ai-through-openrouter) |
 | Embeddings | Open model BGE-M3 on our own CPU, in a container with Text Embeddings Inference. Stored and searched in PostgreSQL with `pgvector` |
 | Chat widget | Preact in an iframe |
 | Payments | Stripe Connect and Checkout |
@@ -50,6 +50,62 @@ Each phase adds only what its stories need. Versions are fixed in the repository
 | Signing of outgoing webhooks | Standard Webhooks |
 | Malware scan | Amazon GuardDuty Malware Protection for S3 |
 | Load test | k6 |
+
+## AI through OpenRouter
+
+The chat of the pilot uses the cheapest DeepSeek model that calls tools, through [OpenRouter](https://openrouter.ai). The binding settings are in [PILOT-B3](milestones/pilot/backend.md#pilot-b3-ai-assistant).
+
+| Setting | Value |
+|---|---|
+| `AI_MODEL` | `openrouter:deepseek/deepseek-v4.1-flash-1214` |
+| `AI_FALLBACK_MODEL` | `bedrock:us.anthropic.claude-haiku-5-5` |
+| `OPENROUTER_API_KEY` | Key of our OpenRouter account, with a monthly spend limit. In AWS Secrets Manager online, in `.env.local` for local work |
+| Providers | `anyscale`, `deepinfra`, `fireworks`, sorted by price |
+
+**Why this model.** Prices from the OpenRouter catalog of December 17, 2026, in US dollars for 1 million tokens. A step is one call of the model in an answer: about 5,000 cached tokens of instructions and tools, 1,500 new tokens and 250 tokens of output.
+
+| Model | Provider | Input | Cached input | Output | Cost of a step |
+|---|---|---|---|---|---|
+| `deepseek/deepseek-v4.1-flash-1214` | `anyscale` | 0.054 | 0.001 | 0.216 | $0.00014 |
+| `deepseek/deepseek-v4.1-flash-1214` | `deepinfra`, fp8 | 0.098 | 0.003 | 0.294 | $0.00024 |
+| `deepseek/deepseek-v4.1-flash-1214` | `fireworks` | 0.15 | 0.003 | 0.60 | $0.00039 |
+| `deepseek/deepseek-v4-flash-0731` | `deepinfra`, fp8 | 0.06 | 0.015 | 0.18 | $0.00021 |
+| `deepseek/deepseek-v4.1-flash-1017` | `deepinfra`, fp8 | 0.098 | 0.003 | 0.294 | $0.00024 |
+
+- An answer has at most 6 steps, so it costs less than $0.001. The daily limit of 1 US dollar covers more than 1,000 answers.
+- Only providers with zero data retention are listed. Endpoints with fp4 quantization are left out, because they can call tools less exactly. The 50 test conversations decide whether a model may be used.
+- `:batch`, `spot` and `flex` endpoints are cheaper but can wait or stop. The chat cannot wait, so they are not used.
+- Names that move, such as `~deepseek/deepseek-flash-latest`, are not used. A new version is a new model and runs the 50 conversations first.
+
+**Checking prices again.** Prices change every month. Read them before a change of the model:
+
+```bash
+curl -s https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1214/endpoints
+curl -s https://openrouter.ai/api/v1/endpoints/zdr
+```
+
+The first lists the providers of the model with price, quantization and uptime. The second lists the endpoints with zero data retention. Both need no key.
+
+**Account settings.** In the [privacy settings](https://openrouter.ai/settings/privacy) of our account, switch on zero data retention for all requests, and deny providers that train on inputs. Requests repeat both, so a changed setting does not open a gap.
+
+## OpenRouter for coding agents
+
+OpenRouter runs an [MCP server](https://openrouter.ai/docs/guides/overview/mcp-server). A coding agent uses it to read models, prices, providers and the OpenRouter documentation while it works on PILOT-B3. The application does not use it.
+
+Add it to Claude Code once per person:
+
+```bash
+claude mcp add --transport http openrouter https://mcp.openrouter.ai/mcp
+claude mcp login openrouter
+```
+
+The second command opens the browser. Inside a session, `/mcp`, then **openrouter** and **Authenticate** does the same.
+
+- Sign-in makes a separate key named `OpenRouter MCP: <app name>`. It ends after 7 days at the latest, and has a spend limit of $10 that can be changed on the approval page. After 7 days, sign in again.
+- `send-message`, `send-batch` and the tools that make images, speech or video spend money of the account. The other tools only read.
+- The key of the application is never used for the MCP server. Customer data is never sent through it.
+- For all people of the project at once, add `--scope project` to the first command. This writes `.mcp.json` into the repository. Each person still signs in alone.
+- Codex: `codex mcp add openrouter --url https://mcp.openrouter.ai/mcp`, then `codex mcp login openrouter`.
 
 ## Hosting
 

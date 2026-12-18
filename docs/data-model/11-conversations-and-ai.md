@@ -165,7 +165,7 @@ One model execution. Tenant-owned, append-only.
 |---|---|---|---|---|
 | `ai_agent_id` | uuid | no | — | → [`ai_agent`](11-conversations-and-ai.md#ai_agent) |
 | `conversation_id` | uuid | yes | — | → [`conversation`](11-conversations-and-ai.md#conversation). Null for the test chat |
-| `model` | text | no | — | Provider and full id, such as `bedrock:us.anthropic.claude-haiku-5-5` |
+| `model` | text | no | — | Provider and full id, such as `openrouter:deepseek/deepseek-v4.1-flash-1214` |
 | `prompt_version` | text | no | — | — |
 | `confidence` | numeric(7,4) | yes | — | Not used in the pilot |
 | `outcome` | text | no | — | One of `replied`, `acted`, `handed_off`, `cancelled`, `failed` |
