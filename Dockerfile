@@ -4,6 +4,8 @@
 # Built for linux/arm64, as the Fargate tasks run on ARM.
 
 FROM node:26.15.1-bookworm-slim AS build
+# Prisma looks for OpenSSL to pick its engines; bookworm-slim has none, so it would warn and guess.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
 # postinstall generates the Prisma client and the GraphQL types, which need the schema and the operations of the pages.
@@ -13,6 +15,8 @@ RUN npm ci
 RUN BUILD_SKIP_TYPECHECK=1 npm run build
 
 FROM node:26.15.1-bookworm-slim
+# Prisma looks for OpenSSL to pick its engines; bookworm-slim has none, so it would warn and guess.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production
 # The version in error reports (src/platform/error-reporter). The release passes the Git commit.

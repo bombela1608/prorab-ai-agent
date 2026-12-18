@@ -26,7 +26,7 @@ Not yet in the running version: everything merged to `main` after this branch wa
 | 7 | Add to [operations](operations.md): changing the name, country or currency of a company on request, and deleting a company on request | No |
 | 8 | Merge #53 (infra) and this branch, then set the story to Done | No |
 
-Open risk: the image has no OpenSSL, and Prisma warns about it during the build. The migrations still ran. Adding `openssl` to the `Dockerfile` is a small change that a web session can make; it goes online with the next release.
+The image now installs OpenSSL, so Prisma no longer warns during the build. This reaches the site with the next release.
 
 ## What needs AWS access
 
