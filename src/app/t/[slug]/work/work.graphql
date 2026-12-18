@@ -1,0 +1,181 @@
+# The page of a specialist: their visits of today and the next 7 days, and the steps of one visit (MVP-F8).
+# Steps are sent without a version: the status of the visit decides.
+
+fragment WorkVisit on Appointment {
+  id
+  status
+  kind
+  allowedEvents
+  startsAt
+  endsAt
+  order {
+    id
+    number
+    balance {
+      amount
+      currency
+    }
+    customer {
+      id
+      displayName
+      contacts {
+        kind
+        value
+        isPrimary
+      }
+    }
+    lines {
+      description
+      catalogItem {
+        id
+        name
+      }
+    }
+  }
+  address {
+    label
+    accessNotes
+    address {
+      line1
+      line2
+      city
+      region
+      postalCode
+    }
+  }
+  location {
+    id
+    name
+    address {
+      line1
+      line2
+      city
+      region
+      postalCode
+    }
+  }
+  assignees {
+    id
+    fullName
+  }
+}
+
+query WorkSetting {
+  me {
+    id
+    employee {
+      id
+    }
+  }
+  tenant {
+    timeZone
+  }
+}
+
+query WorkVisits($period: DateTimeRange!, $employeeIds: [ID!], $after: String) {
+  appointments(period: $period, employeeIds: $employeeIds, first: 100, after: $after) {
+    nodes {
+      ...WorkVisit
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+query WorkVisit($id: ID!) {
+  appointment(id: $id) {
+    ...WorkVisit
+  }
+}
+
+mutation WorkDepart($id: ID!, $occurredAt: DateTime!) {
+  appointmentDepart(id: $id, occurredAt: $occurredAt) {
+    appointment {
+      ...WorkVisit
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation WorkArrive($id: ID!, $occurredAt: DateTime!) {
+  appointmentArrive(id: $id, occurredAt: $occurredAt) {
+    appointment {
+      ...WorkVisit
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation WorkStart($id: ID!, $occurredAt: DateTime!) {
+  appointmentStart(id: $id, occurredAt: $occurredAt) {
+    appointment {
+      ...WorkVisit
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation WorkFinish($id: ID!, $occurredAt: DateTime!, $note: String) {
+  appointmentFinish(id: $id, occurredAt: $occurredAt, note: $note) {
+    appointment {
+      ...WorkVisit
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation WorkReturnNeeded($id: ID!, $occurredAt: DateTime!, $reason: String!) {
+  appointmentReturnNeeded(id: $id, occurredAt: $occurredAt, reason: $reason) {
+    appointment {
+      ...WorkVisit
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation WorkCustomerAbsent($id: ID!, $occurredAt: DateTime!, $reason: String!) {
+  appointmentCustomerAbsent(id: $id, occurredAt: $occurredAt, reason: $reason) {
+    appointment {
+      ...WorkVisit
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}

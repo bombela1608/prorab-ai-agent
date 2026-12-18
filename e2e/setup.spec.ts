@@ -146,8 +146,8 @@ test("a second location can be added and archived, and the last one stays", asyn
   await expect(page.getByRole("button", { name: "Archive" })).toHaveCount(0);
 });
 
-test("only owner and admin see the steps; a specialist sees today's visits at once", async ({ page }) => {
-  await signIn(page, "Specialist", "/t/alpha");
+test("only owner and admin see the steps; operations sees today's visits at once", async ({ page }) => {
+  await signIn(page, "Operations", "/t/alpha");
   await expect(page).toHaveURL(/\/t\/alpha$/);
   await expect(page.getByRole("heading", { name: /^Today, / })).toBeVisible();
   await expect(page.getByRole("list", { name: "Get started" })).toHaveCount(0);
