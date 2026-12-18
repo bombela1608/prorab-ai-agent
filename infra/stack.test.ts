@@ -3,6 +3,7 @@ import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BaseStack, DMARC, REPOSITORY_NAME, VERCEL_ROOT_ADDRESS, VERCEL_WWW_TARGET } from "./base";
+import { GITHUB_ENVIRONMENT, GITHUB_REPOSITORY, GitHubReleaseStack, RELEASE_ROLE_NAME } from "./github";
 import { EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
 
 // MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
@@ -194,5 +195,67 @@ describe("alarms", () => {
   it("come when an event has finally failed", () => {
     expect(alarm(/finally failed/)).toMatchObject({ MetricName: "EventsFailedForGood", Threshold: 1 });
     template.hasResourceProperties("AWS::Logs::MetricFilter", { FilterPattern: '{ $.message = "Event failed for good" }' });
+  });
+});
+
+describe("the release from GitHub", () => {
+  const github = () => Template.fromStack(new GitHubReleaseStack(new cdk.App(), "GitHub", { env: { account: "111111111111", region: "us-east-1" } }));
+  type Statement = { Action: string | string[]; Resource: unknown; Condition?: unknown };
+  const statements = (template: Template) =>
+    Object.values(template.findResources("AWS::IAM::Policy") as Record<string, Resource>).flatMap(
+      (policy) => (policy.Properties.PolicyDocument as { Statement: Statement[] }).Statement,
+    );
+
+  it("lets only the environment production of this repository take the role, with a token of GitHub and no keys", () => {
+    const template = github();
+    template.hasResourceProperties("AWS::IAM::OIDCProvider", { Url: "https://token.actions.githubusercontent.com", ClientIdList: ["sts.amazonaws.com"] });
+    template.hasResourceProperties("AWS::IAM::Role", {
+      RoleName: RELEASE_ROLE_NAME,
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Action: "sts:AssumeRoleWithWebIdentity",
+            Condition: {
+              StringEquals: {
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                "token.actions.githubusercontent.com:sub": `repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}`,
+              },
+            },
+          }),
+        ],
+      },
+    });
+    template.resourceCountIs("AWS::IAM::AccessKey", 0);
+    template.resourceCountIs("AWS::IAM::User", 0);
+  });
+
+  it("allows only what npm run release calls, and passes only the roles of the release task to ECS", () => {
+    const all = statements(github());
+    const actions = all.flatMap((statement) => [statement.Action].flat()).sort();
+    expect(actions).toEqual(
+      [
+        "cloudformation:DescribeStacks",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:CompleteLayerUpload",
+        "ecr:DescribeImages",
+        "ecr:GetAuthorizationToken",
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart",
+        "ecs:DescribeTaskDefinition",
+        "ecs:DescribeTasks",
+        "ecs:RegisterTaskDefinition",
+        "ecs:RunTask",
+        "iam:PassRole",
+        "sts:AssumeRole",
+      ].sort(),
+    );
+    expect(actions.some((action) => action.endsWith("*"))).toBe(false);
+    const passRole = all.find((statement) => statement.Action === "iam:PassRole")!;
+    expect(JSON.stringify(passRole.Resource)).toContain(":role/Prorab-ReleaseTask*");
+    expect(passRole.Condition).toEqual({ StringEquals: { "iam:PassedToService": "ecs-tasks.amazonaws.com" } });
+    const assume = all.find((statement) => statement.Action === "sts:AssumeRole")!;
+    expect(JSON.stringify(assume.Resource)).not.toContain("cfn-exec-role");
   });
 });

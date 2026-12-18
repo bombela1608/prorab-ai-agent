@@ -133,7 +133,7 @@ As a developer, I put the tested MVP online and can take a release back.
 
 **Decided**
 - Region `us-east-1`. One environment. Staging comes in the pilot.
-- No automatic release after a merge in the MVP. A person starts it.
+- A person approves every release. A merge to `main` starts the release workflow, which waits for that approval (changed by the owner on 2026-12-18; before, a person started every release by hand).
 - Sign-up online needs the code from `SIGN_UP_CODE`.
 
 **Not here:** second zone, CDN, firewall for web traffic, gradual release (v1.0 and later).

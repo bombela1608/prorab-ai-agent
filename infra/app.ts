@@ -1,7 +1,8 @@
 // The CDK app of the MVP online (MVP-I5). `npm run release` deploys it; docs/operations.md explains the values.
 import * as cdk from "aws-cdk-lib";
 import { BaseStack } from "./base";
-import { BASE_STACK, MAIN_STACK, REGION } from "./names";
+import { GitHubReleaseStack } from "./github";
+import { BASE_STACK, GITHUB_STACK, MAIN_STACK, REGION } from "./names";
 import { ProrabStack } from "./stack";
 
 const app = new cdk.App();
@@ -11,6 +12,8 @@ const value = (name: string) => app.node.tryGetContext(name) as string | undefin
 const domain = value("domain");
 if (!domain) throw new Error("infra/cdk.json has no domain.");
 const base = new BaseStack(app, BASE_STACK, { env, domain });
+// Deployed by hand: npx cdk deploy ProrabGitHub (docs/operations.md). The release deploys only the other two.
+new GitHubReleaseStack(app, GITHUB_STACK, { env });
 
 // The main stack needs its values only when it is deployed or shown, not when only the base stack is deployed.
 const [alarmEmail, imageTag] = [value("alarmEmail"), value("imageTag")];

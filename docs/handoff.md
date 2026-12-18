@@ -24,29 +24,38 @@ Not yet in the running version: everything merged to `main` after this branch wa
 | 5 | Stop the site, then the worker, and check that each alarm comes | Yes |
 | 6 | The owner confirms the alarm subscription in the email from AWS Notifications | No, the owner's inbox |
 | 7 | Deleting a company on request: decide how, then add it to [operations](operations.md). Changing the name, country or currency is done: `npm run company:change`, see [changing a company](operations.md#changing-a-company) | No, only to run it |
-| 8 | Close #53 (infra). Checked on 2026-12-18: its last commit `02eaa35` is in #67. Merge #67, release, then set the story to Done after the checks | No |
+| 8 | Done 2026-12-18: #67 and #68 merged, #53 closed (all its commits are in `main`). The release of `be3662e` waits for the owner's approval in GitHub | No |
 
 The image now installs OpenSSL, so Prisma no longer warns during the build. This reaches the site with the next release.
 
+## Releases run on GitHub
+
+Since 2026-12-18 the workflow `Release` (`.github/workflows/release.yml`) runs `npm run release` on GitHub. A merge to `main` starts it, and so does Run workflow in Actions; each run waits until the owner approves it in the environment `production`. It reaches AWS through the role `prorab-github-release` (stack `ProrabGitHub`), with no keys. See [release](operations.md#release).
+
+So a release, and going back to an older commit, need only the GitHub app on a phone.
+
 ## What needs AWS access
 
-AWS access means the SSO profile `prorab` on the owner's Mac (`aws sso login --profile prorab`). A web session does not have it.
+AWS access means the SSO profile `prorab` on the owner's Mac (`aws sso login --profile prorab`), or the AWS console. A web session has neither.
 
-Only from that Mac:
+Through GitHub, without AWS access:
 
-- `npm run release` and `npm run release -- --back <commit>`.
+- A release: merge to `main`, or Run workflow, then approve.
+- Going back: Run workflow with "Commit to go back to", then approve.
+
+Only with AWS access:
+
 - Changing a company with `npm run company:change` in the release task.
 - Reading the sign-up code from Secrets Manager (stack output `SignUpCodeSecret` of `Prorab`).
 - Alarm tests: setting the desired count of the services `App` and `Worker` to 0 and back.
 - Restoring a backup in RDS.
 - Repeating a failed event with `aws ecs run-task`.
 - Logs in CloudWatch, the SES console and the request for production access.
-- `npx cdk diff` or `npx cdk deploy` against the account.
+- Changing the access of GitHub: `npx cdk deploy ProrabGitHub`.
 
 A web session can:
 
 - Change code, tests and documents, and open pull requests.
-- Run the tests of `infra/` (`infra/stack.test.ts`); they need no account. `npx cdk synth` asks AWS for the availability zones, so it needs access.
+- Run the tests of `infra/` (`infra/stack.test.ts`); they need no account. `npx cdk synth` needs the account, so it runs only with AWS access.
 - Check the site from outside, for example `curl https://app.prorabagent.com/health`.
 - Write the missing sections of [operations](operations.md).
-- Prepare the next release. The owner starts it from the Mac.
