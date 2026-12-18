@@ -72,8 +72,21 @@ async function deliverInvitations(membershipId: string): Promise<void> {
   while ((await sendAccountMessages(new Date(), sender)) > 0);
 }
 
-/** The invitation emails to the address, the newest first, with the token of each link. */
-async function invitationsTo(email: string): Promise<{ subject: string; token: string }[]> {
+/** How long a test waits for an email: another test file may have taken the message and still be sending it. */
+const MAIL_WAIT_MS = 5_000;
+const MAIL_POLL_MS = 100;
+
+/** The invitation emails to the address, the newest first, with the token of each link. Waits until there are `count`. */
+async function invitationsTo(email: string, count = 1): Promise<{ subject: string; token: string }[]> {
+  const until = Date.now() + MAIL_WAIT_MS;
+  for (;;) {
+    const found = await readInvitations(email);
+    if (found.length >= count || Date.now() > until) return found;
+    await new Promise((resolve) => setTimeout(resolve, MAIL_POLL_MS));
+  }
+}
+
+async function readInvitations(email: string): Promise<{ subject: string; token: string }[]> {
   const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
   const { messages } = (await search.json()) as { messages: { ID: string; Subject: string }[] };
   const found = [];
@@ -187,7 +200,7 @@ describe("an invitation", () => {
     // The old link stops at once, before the new email is sent.
     expect((await account(null, INVITATION, { token: first.token })).data?.invitation).toBeNull();
     await deliverInvitations(membershipId);
-    const second = (await invitationsTo(email)).find((entry) => entry.token !== first.token)!;
+    const second = (await invitationsTo(email, 2)).find((entry) => entry.token !== first.token)!;
     expect((await account(null, INVITATION, { token: second.token })).data?.invitation).toMatchObject({ email });
 
     expect((await staff(slug, founder.cookie, REVOKE, { id: membershipId })).data?.memberInvitationRevoke).toMatchObject({ membership: { status: "REMOVED" }, errors: [] });
@@ -197,7 +210,7 @@ describe("an invitation", () => {
     const reinvited = await invite(slug, founder, { email, roleId: roles.hr });
     expect(reinvited.membership).toMatchObject({ id: membershipId, status: "INVITED", role: { key: "hr" } });
     await deliverInvitations(membershipId);
-    const third = (await invitationsTo(email)).find((entry) => entry.token !== first.token && entry.token !== second.token)!;
+    const third = (await invitationsTo(email, 3)).find((entry) => entry.token !== first.token && entry.token !== second.token)!;
     // The timers are moved into the past rather than the clock forward, so the timers of other tests stay as they are.
     const timers = await owner.timer.findMany({ where: { tenantId, entityId: membershipId }, orderBy: { fireAt: "asc" } });
     expect(timers).toHaveLength(3);
