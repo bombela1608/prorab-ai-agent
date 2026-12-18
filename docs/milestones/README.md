@@ -102,7 +102,7 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Step reported late | Up to 24 hours ago, up to 5 minutes ahead |
 | Start of a new visit | Not more than 15 minutes ago |
 | Free times in one answer | 50 |
-| Wrong sign-ins | 5 per email and 50 per IP in 15 minutes |
+| Wrong sign-ins | 5 per email and IP, 50 per email, 50 per IP in 15 minutes |
 | Emails with links | 3 per address in an hour |
 | Sign-ups | 20 per IP in an hour |
 | Invoice due | 14 days after issue, at the end of the day |

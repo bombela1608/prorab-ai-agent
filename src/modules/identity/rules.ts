@@ -14,9 +14,18 @@ export const RESET_LINK_HOURS = 1;
 /** How long the page waits before it offers to send the same link again. */
 export const RESEND_WAIT_SECONDS = 60;
 
-/** Wrong sign-ins per email within SIGN_IN_WINDOW_MINUTES before the answer is 429. */
+/**
+ * Wrong sign-ins per email and IP within SIGN_IN_WINDOW_MINUTES before the answer is 429. Counted with the IP, so who
+ * guesses from one address cannot lock the owner of the email out.
+ */
 export const SIGN_IN_ATTEMPTS = 5;
 export const SIGN_IN_WINDOW_MINUTES = 15;
+/**
+ * Wrong sign-ins per email from all IPs together within SIGN_IN_WINDOW_MINUTES. It stops guessing spread over many
+ * addresses: 50 guesses in 15 minutes stay far below what a 12-character password needs. Ten times SIGN_IN_ATTEMPTS,
+ * so the owner is locked out only by an attack from at least ten addresses.
+ */
+export const SIGN_IN_EMAIL_ATTEMPTS = 50;
 /** Wrong sign-ins per IP within SIGN_IN_WINDOW_MINUTES. Higher than per email, because an office shares one address. */
 export const SIGN_IN_IP_ATTEMPTS = 50;
 /** Emails with a link to one address within an hour. Above that the answer stays the same, and nothing is sent. */

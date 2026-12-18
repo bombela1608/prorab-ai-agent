@@ -276,23 +276,33 @@ describe("a known email", () => {
 });
 
 describe("sign-in", () => {
-  it("answers the same for an unknown email and a wrong password, and limits wrong attempts per email", async () => {
+  it("answers the same for an unknown email and a wrong password, and limits wrong attempts per email and IP", async () => {
     const { email } = await verifiedLogin("limit");
-    const unknown = await post(signIn, "/auth/sign-in", { email: uniqueEmail("nobody"), password: PASSWORD });
-    const wrong = await post(signIn, "/auth/sign-in", { email, password: "not the password" });
+    const ip = randomIp();
+    const unknown = await post(signIn, "/auth/sign-in", { email: uniqueEmail("nobody"), password: PASSWORD }, { ip });
+    const wrong = await post(signIn, "/auth/sign-in", { email, password: "not the password" }, { ip });
     expect(unknown.status).toBe(400);
     expect(await unknown.json()).toEqual(await wrong.json());
-    for (let attempt = 2; attempt <= 5; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" })).status).toBe(400);
-    const limited = await post(signIn, "/auth/sign-in", { email, password: PASSWORD });
+    for (let attempt = 2; attempt <= 5; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" }, { ip })).status).toBe(400);
+    const limited = await post(signIn, "/auth/sign-in", { email, password: PASSWORD }, { ip });
     expect(limited.status).toBe(429);
     expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    // Who guesses from one address cannot lock the owner out of the login.
+    expect(await (await post(signIn, "/auth/sign-in", { email, password: PASSWORD }, { ip: randomIp() })).json()).toEqual({ status: "signed_in" });
+  });
+
+  it("limits wrong attempts per email from all addresses together at 50", async () => {
+    const { email } = await verifiedLogin("spread");
+    for (let attempt = 1; attempt <= 50; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" })).status).toBe(400);
+    expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).status).toBe(429);
   });
 
   it("sets the count of the email to zero after a correct sign-in", async () => {
     const { email } = await verifiedLogin("reset-count");
-    for (let attempt = 1; attempt <= 4; attempt += 1) await post(signIn, "/auth/sign-in", { email, password: "not the password" });
-    expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).status).toBe(200);
-    for (let attempt = 1; attempt <= 4; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" })).status).toBe(400);
+    const ip = randomIp();
+    for (let attempt = 1; attempt <= 4; attempt += 1) await post(signIn, "/auth/sign-in", { email, password: "not the password" }, { ip });
+    expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD }, { ip })).status).toBe(200);
+    for (let attempt = 1; attempt <= 4; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" }, { ip })).status).toBe(400);
   });
 
   it("checks at most 5 passwords of an email when many requests come at the same time", async () => {

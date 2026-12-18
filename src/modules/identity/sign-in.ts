@@ -11,6 +11,7 @@ import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   SIGN_IN_ATTEMPTS,
+  SIGN_IN_EMAIL_ATTEMPTS,
   SIGN_IN_IP_ATTEMPTS,
   SIGN_IN_WINDOW_MINUTES,
   SIGN_UPS_PER_IP_HOUR,
@@ -130,21 +131,25 @@ export async function signUp(body: Record<string, unknown>, request: AuthRequest
 }
 
 /**
- * POST /auth/sign-in. 5 wrong attempts per email and 50 per IP within 15 minutes, then 429 with Retry-After.
+ * POST /auth/sign-in. 5 wrong attempts per email and IP, 50 per email from all IPs and 50 per IP within 15 minutes,
+ * then 429 with Retry-After.
  * A wrong password and an unknown email get the same answer, which never mentions verification.
  * Every attempt is counted before the password is checked, so requests at the same time cannot pass the limit together.
- * Cost: two transactions, and one Argon2id check if the attempt is within the limits.
+ * Cost: two transactions with three counts, and one Argon2id check if the attempt is within the limits.
  */
 export async function signIn(body: Record<string, unknown>, request: AuthRequest, now: Date = new Date()): Promise<AuthAnswer> {
   const email = normalEmail(body.email);
   const password = typeof body.password === "string" ? body.password : "";
+  const ip = ipSubject(request.ip);
+  const emailIpKey = `sign-in:email-ip:${email}:${ip}`;
   const emailKey = `sign-in:email:${email}`;
-  const ipKey = `sign-in:ip:${ipSubject(request.ip)}`;
+  const ipKey = `sign-in:ip:${ip}`;
 
   const found = await asSystem(async (tx) => {
+    const byEmailAndIp = await countAttempt(tx, emailIpKey, SIGN_IN_WINDOW_MS, now);
     const byEmail = await countAttempt(tx, emailKey, SIGN_IN_WINDOW_MS, now);
     const byIp = await countAttempt(tx, ipKey, SIGN_IN_WINDOW_MS, now);
-    if (byEmail > SIGN_IN_ATTEMPTS || byIp > SIGN_IN_IP_ATTEMPTS) return "limited" as const;
+    if (byEmailAndIp > SIGN_IN_ATTEMPTS || byEmail > SIGN_IN_EMAIL_ATTEMPTS || byIp > SIGN_IN_IP_ATTEMPTS) return "limited" as const;
     const user = email ? await tx.appUser.findUnique({ where: { email } }) : null;
     const identity = user ? await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: user.id } } }) : null;
     return { user, secretHash: identity?.secretHash ?? null };
@@ -158,6 +163,7 @@ export async function signIn(body: Record<string, unknown>, request: AuthRequest
 
   if (!correct || !user) return invalid("The email or the password is wrong.", [], "wrong_sign_in");
   return asSystem(async (tx) => {
+    await resetAttempts(tx, emailIpKey, SIGN_IN_WINDOW_MS, now);
     await resetAttempts(tx, emailKey, SIGN_IN_WINDOW_MS, now);
     // The IP keeps the wrong attempts of others behind it, such as in an office; only this correct one is taken back.
     await forgetAttempt(tx, ipKey, SIGN_IN_WINDOW_MS, now);
