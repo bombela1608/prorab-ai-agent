@@ -123,7 +123,7 @@ From the pilot on.
 |---|---|
 | Files | Path starts with the company id. Links live for 5 minutes |
 | Events and jobs | Carry the company id and run inside `withTenant` |
-| Live updates | Access is checked when subscribing |
+| Live updates | Access is checked when subscribing. A stream closes on sign-out, on a change of the membership, at the end of support access and on a change of the company status. Otherwise access is checked again every 60 seconds |
 | Logs | Carry the company id. No message text, personal data or secrets |
 
 ## Plans and limits

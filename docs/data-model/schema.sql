@@ -2979,7 +2979,6 @@ create table purchase_order (
   total bigint not null,
   currency char(3) not null,
   sent_at timestamptz,
-  confirm_token_hash text,
   close_reason text,
   created_by_type text not null check (created_by_type in ('member', 'customer', 'visitor', 'ai', 'api_key', 'workflow', 'support', 'system')),
   created_by_id uuid,
@@ -3941,7 +3940,7 @@ declare
   t record;
   closed_tables text[] := array['api_key', 'idempotency_record', 'audit_log', 'log_stream', 'data_export', 'sso_connection',
     'integration_connection', 'webhook_endpoint', 'bi_credential', 'custom_tool', 'workflow', 'customer_account', 'device'];
-  closed_columns text[] := array['visitor_token_hash', 'token_hash', 'confirm_token_hash', 'public_token', 'secret_ref',
+  closed_columns text[] := array['visitor_token_hash', 'token_hash', 'public_token', 'secret_ref',
     'credential_ref', 'request_hash'];
 begin
   for t in select c.oid::regclass as rel, c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace

@@ -657,6 +657,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 - The report is a CSV file with each refused and each known row, its number and the reason. The other columns are those of the uploaded file.
 - A row is one transaction with its customer, contacts and address. After a restart the import continues after the last saved row.
 - One import runs at a time in a company. A second one returns `CONFLICT` with the reason `import_running`.
+- Importing needs `customer.manage` with the range "all". A person with the range "own" gets `FORBIDDEN`.
 
 *Merging*
 - Merging keeps the history of both customers. Contacts, addresses, leads, quotes, orders, invoices, payments, conversations, consents, notes, tasks and logins move to the target.

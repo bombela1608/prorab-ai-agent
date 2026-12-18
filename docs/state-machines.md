@@ -30,7 +30,8 @@ Each workflow is a deterministic finite automaton extended with guards and effec
 5. Machines communicate only through events. No machine writes another machine's status. If the other record must change together with the first, its event is sent through `transition` in the same transaction. If it is refused there, nothing is saved.
 6. AI issues the same events as people, under its own permissions. Where a guard requires approval, AI cannot approve its own request.
 7. Every transition needs the tenant to be `active`. From v1.0 there are exceptions: the tenant, subscription and membership workflows, facts reported by providers such as a captured payment or a settled refund, and cancellations caused by losing access.
-8. Creating a record that has a status writes a `state_transition` with an empty `from_state` and the event `created`, and publishes `<table>.created`. This event is in no table below, because it is the same for every workflow.
+8. Nobody approves what they made. The approver of a quote, a purchase order, an expense or a knowledge document version is never its author or uploader. The approver of a step of a workflow run is never the person who published the workflow. The guard of each `approved` event checks this.
+9. Creating a record that has a status writes a `state_transition` with an empty `from_state` and the event `created`, and publishes `<table>.created`. This event is in no table below, because it is the same for every workflow.
 
 Durations such as "72 hours" are proposed defaults. They are constants in the code until a company needs its own value.
 
@@ -266,9 +267,9 @@ Initial state: `invited`. Accepting states: `removed`.
 | `invited` | `invitation_accepted` | Token valid, email verified, seat available | `active` | Link to employee |
 | `invited` | `invitation_revoked` | — | `removed` | Invalidate token |
 | `invited` | `invitation_expired` | 7 days passed | `removed` | — |
-| `active` | `access_suspended` | Not the last owner | `suspended` | End sessions for this tenant |
-| `active` | `member_removed` | Not the last owner | `removed` | End sessions; reassign open tasks and leads |
-| `removed` | `reinvited` | — | `invited` | Send new token |
+| `active` | `access_suspended` | Not the last owner | `suspended` | Access to this company ends with the next request; close live subscriptions of the membership. Sessions stay, because a staff session is shared by all companies of the login |
+| `active` | `member_removed` | Not the last owner | `removed` | Access to this company ends with the next request; close live subscriptions of the membership; reassign open tasks and leads |
+| `removed` | `reinvited` | A role is given. Only an owner gives the owner role | `invited` | Set the role; clear `is_owner`; send new token |
 | `suspended` | `access_restored` | Seat available | `active` | — |
 | `suspended` | `member_removed` | — | `removed` | Reassign open tasks and leads |
 
@@ -689,7 +690,7 @@ Initial state: `draft`. Accepting states: `received`, `closed_short`, `cancelled
 | `sent` | `goods_received` | Some lines still outstanding | `partially_received` | Post receipt and stock movements |
 | `sent` | `goods_received` | All lines received | `received` | Post receipt and stock movements; release order holds |
 | `sent` | `cancelled` | Nothing received | `cancelled` | Notify supplier if sent |
-| `pending_approval` | `approved` | — | `sent` | Send to supplier |
+| `pending_approval` | `approved` | Approver is not the author | `sent` | Send to supplier |
 | `pending_approval` | `rejected` | — | `draft` | Return comments |
 | `pending_approval` | `cancelled` | Nothing received | `cancelled` | Notify supplier if sent |
 | `partially_received` | `delivery_late` | Expected date passed | `partially_received` | Raise risk alert; re-check dependent orders |
@@ -779,7 +780,7 @@ Initial state: `queued`. Accepting states: `succeeded`, `failed`, `cancelled`.
 | `waiting` | `resumed` | — | `running` | Continue from saved step |
 | `waiting` | `cancelled` | By staff, or the tenant lost access | `cancelled` | Stop before the next step |
 | `failed` | `retried` | By staff | `queued` | Keep completed steps |
-| `awaiting_approval` | `approved` | Approver has permission | `running` | Execute the approved action |
+| `awaiting_approval` | `approved` | Approver has permission and did not publish the workflow | `running` | Execute the approved action |
 | `awaiting_approval` | `rejected` | — | `cancelled` | Record reason |
 | `awaiting_approval` | `approval_expired` | — | `cancelled` | Notify workflow owner |
 | `awaiting_approval` | `cancelled` | By staff, or the tenant lost access | `cancelled` | Stop before the next step |
@@ -853,7 +854,7 @@ Initial state: `uploaded`. Accepting states: `archived`, `failed`.
 | `failed` | `retried` | File still stored | `processing` | — |
 | `published` | `replaced` | A newer version was published | `archived` | Delete chunks |
 | `published` | `withdrawn` | — | `archived` | Delete chunks |
-| `in_review` | `approved` | — | `published` | Replace the previous version; make searchable |
+| `in_review` | `approved` | Approver is not the uploader | `published` | Replace the previous version; make searchable |
 | `in_review` | `rejected` | — | `archived` | Delete chunks |
 
 ## Integration connection

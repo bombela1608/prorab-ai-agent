@@ -191,7 +191,8 @@ extend type Query {
 
 extend type Mutation {
   memberInvite(email: String!, roleId: ID!, locationIds: [ID!], employeeId: ID): MembershipPayload! @auth(permission: "member.manage") @confirm(when: "roleId is Owner or Admin")
-  memberReinvite(id: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "reinvited")
+  "Clears is_owner. Only an owner can give the owner role here."
+  memberReinvite(id: ID!, roleId: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "reinvited")
   memberInvitationRevoke(id: ID!, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "invitation_revoked")
   memberRoleSet(id: ID!, roleId: ID!, locationIds: [ID!], version: Int): MembershipPayload! @auth(permission: "member.manage") @confirm(when: "roleId is Owner or Admin")
   memberSuspend(id: ID!, reason: String, version: Int): MembershipPayload! @auth(permission: "member.manage") @transition(machine: "membership", event: "access_suspended")

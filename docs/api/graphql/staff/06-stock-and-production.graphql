@@ -115,6 +115,7 @@ extend type Query {
 
 extend type Mutation {
   warehouseSave(id: ID, name: String!, kind: String!, locationId: ID, version: Int): WarehousePayload! @auth(permission: "stock.manage")
+  "ADJUSTMENT and DEFECT also need stock.manage. For a specialist, own warehouses are the vehicles whose driver is their employee."
   stockMove(input: StockMovementInput!): StockMovementPayload! @auth(permission: "stock.move")
   reorderRuleSet(warehouseId: ID!, itemId: ID!, point: Decimal!, quantity: Decimal!): StockLevelPayload! @auth(permission: "stock.manage")
   stockCountStart(warehouseId: ID!): StockCountPayload! @auth(permission: "stock.manage")

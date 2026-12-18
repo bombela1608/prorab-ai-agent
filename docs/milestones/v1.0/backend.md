@@ -575,7 +575,7 @@ Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback
 - `aiFeedback` marks an answer as right or wrong, with the correct one. With the written agreement of the owner, wrong ones become test conversations, without names and contacts.
 
 *Review and waiting*
-- With `knowledge.review` switched on, a new version waits in `in_review`, and members with `knowledge.manage` are told. The old version stays in use until the approval. The person who uploaded it can approve it.
+- With `knowledge.review` switched on, a new version waits in `in_review`, and members with `knowledge.manage` are told. The old version stays in use until the approval. Another member approves it, never the person who uploaded it, as in [execution rule 8](../../state-machines.md#execution-rules).
 - A conversation that waits for a person for 15 minutes within opening hours is reported to owner and admins, once for each wait.
 - If the assignee does not answer a message within 30 minutes within opening hours, the conversation returns to the queue. The assignee is told.
 

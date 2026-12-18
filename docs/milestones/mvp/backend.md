@@ -192,7 +192,7 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 - Who creates a lead or customer with the range "own" becomes its owner. So the record stays visible to them.
 - If a member is limited to locations, this applies on top of the range of the role. It limits orders, visits, invoices and employees. Customers, leads and services have no location.
 - An employee can work at every location, unless their member is limited to some.
-- An email that is already invited or a member returns `CONFLICT`. Inviting a removed member again uses the same member.
+- An email that is already invited or a member returns `CONFLICT`. Inviting a removed member again uses the same member. `memberReinvite` needs a role and clears `is_owner`, so a removed owner never comes back as owner by itself. Only an owner can reinvite with the owner role.
 - An invitation is for one email. Accepting needs a login with the same, verified email. Signing up from the link verifies the email and signs the person in. Accepting is a second call.
 - `invitation` returns null for a link that is used, withdrawn or older than 7 days. Sending it again makes the old link invalid.
 - If the invitation names an employee, the login is linked to them. Otherwise a new employee is created with the name of the login.
