@@ -1,0 +1,140 @@
+# Operations
+
+How the MVP runs online, and what an operator does. The setup is in `infra/` ([MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online)). Everything runs in one AWS account, in region `us-east-1`.
+
+## What runs where
+
+| Part | Where |
+|---|---|
+| `app.prorabagent.com` | Application on ECS Fargate behind a load balancer with HTTPS |
+| Background work | Worker on ECS Fargate |
+| Database | PostgreSQL on RDS, saved every day and kept for 7 days |
+| Files | S3. Deleted and replaced files stay for 7 days |
+| Email | SES, sent over SMTP from `noreply@prorabagent.com` |
+| `prorabagent.com`, `www.prorabagent.com` | The website on Vercel. Only its DNS records are in AWS |
+
+| Stack | Holds |
+|---|---|
+| `ProrabBase` (`infra/base.ts`) | DNS zone with all records the domain needs, email domain, image repository |
+| `Prorab` (`infra/stack.ts`) | Network, database, files, application, worker, release task, alarms |
+
+## Before the first release
+
+Do this once on the computer that releases.
+
+1. Install the AWS CLI, Docker and Node.js. Docker must build for `linux/arm64`: an ARM Mac does it directly.
+2. Sign in to AWS with single sign-on (start URL and SSO region from the owner):
+
+   ```bash
+   aws configure sso --profile prorab
+   aws sso login --profile prorab
+   export AWS_PROFILE=prorab
+   ```
+
+3. Prepare the account for CDK, once per account and region:
+
+   ```bash
+   cd infra && npx cdk bootstrap aws://<account-id>/us-east-1
+   ```
+
+4. Set the address that gets the alarms. It stays out of Git.
+
+   ```bash
+   export ALARM_EMAIL=<address>
+   ```
+
+## Moving the domain to Route 53
+
+The domain is registered at Name.com. Its DNS is on Vercel until the name servers move. The zone in `ProrabBase` already has every record the domain needs on that day:
+
+| Record | Value | Why |
+|---|---|---|
+| `prorabagent.com` A | `76.76.21.21` | The website stays on Vercel |
+| `www.prorabagent.com` CNAME | `cname.vercel-dns.com` | The website stays on Vercel |
+| `prorabagent.com` CAA | `amazon.com`, `amazontrust.com`, `awstrust.com`, `amazonaws.com`, `letsencrypt.org`, `pki.goog`, `sectigo.com` | Amazon issues the certificate of `app.`. Vercel issues the certificates of the website |
+| 3 DKIM CNAMEs, `mail.` MX and TXT, `_dmarc` TXT | From SES | Email of the domain |
+
+Vercel also answers every other name of the domain (`*.prorabagent.com`). After the move, only the records above exist.
+
+1. Run `npm run release`. The first time, it creates `ProrabBase` and stops. It prints the 4 name servers of the zone.
+2. Copy the email records to the DNS on Vercel, so SES can check the domain before the move:
+   - the 3 `DkimRecord` outputs of `ProrabBase` (CloudFormation console, stack `ProrabBase`, Outputs),
+   - `mail.prorabagent.com` MX `10 feedback-smtp.us-east-1.amazonses.com`,
+   - `mail.prorabagent.com` TXT `v=spf1 include:amazonses.com ~all`,
+   - `_dmarc.prorabagent.com` TXT `v=DMARC1; p=quarantine; adkim=s; aspf=r`.
+3. Wait until the SES console shows the domain `prorabagent.com` as verified. Then ask for production access in SES.
+4. At Name.com, set the 4 name servers of step 1.
+5. Check that the website still opens at `https://prorabagent.com` and `https://www.prorabagent.com`.
+6. In the Vercel project of the website, open Domains. Both names must show a valid configuration. If Vercel asks for a different A record, change `VERCEL_ROOT_ADDRESS` in `infra/base.ts` and release again.
+
+## Release
+
+A person starts every release. Nothing releases after a merge.
+
+1. Check out the commit to release. The working tree must be clean: the image is named after the commit.
+2. Run the release:
+
+   ```bash
+   npm run release
+   ```
+
+The release does this:
+
+1. It updates `ProrabBase`.
+2. It stops if the name servers of the domain are not the ones of the zone. The certificate of `app.` cannot be checked before.
+3. It builds the image for ARM and pushes it, unless the repository has it.
+4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application.
+5. It updates `Prorab`. ECS starts the new version next to the old one. If the new one does not answer `/health` within 2 minutes, ECS stops it and the old one keeps running.
+
+The first release creates the services without tasks, runs step 4, then starts them. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Give the code to invited owners.
+
+If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
+
+## Going back
+
+A migration works with the old and the new version, so going back changes only the image.
+
+1. Find the commit of the version to go back to. The repository keeps the last 30 images.
+2. Start it again:
+
+   ```bash
+   npm run release -- --back <commit>
+   ```
+
+## When an alarm comes
+
+Alarms go to `ALARM_EMAIL`. A second message comes when the alarm is over.
+
+| Alarm | Meaning | First step |
+|---|---|---|
+| `SiteDown` | No healthy application for 3 minutes | ECS console, service `App`, tab Events and Logs. Go back if the last release caused it |
+| `EventWaits` | An event has waited longer than 5 minutes | Worker logs. The worker is slow or stuck |
+| `WorkerStopped` | The worker has reported nothing for 5 minutes | ECS console, service `Worker`. Start a new task if it is not running |
+| `EventFailed` | An event has finally failed | Find the id in the worker log `Event failed for good`, fix the cause, then repeat the event |
+
+## Repeating a failed event
+
+The worker takes the event in its next round. Run the release task with the retry command:
+
+```bash
+aws ecs run-task --region us-east-1 --cluster <ClusterName> --launch-type FARGATE \
+  --task-definition <ReleaseTaskDefinition> \
+  --network-configuration 'awsvpcConfiguration={subnets=[<ReleaseSubnets>],securityGroups=[<ReleaseSecurityGroup>],assignPublicIp=ENABLED}' \
+  --overrides '{"containerOverrides":[{"name":"release","command":["npm","run","events:retry","--","<event-id>"]}]}'
+```
+
+The values in angle brackets are outputs of the stack `Prorab`.
+
+## Restoring a backup
+
+RDS keeps a daily backup and the changes in between for 7 days. A restore creates a new database and does not touch the running one.
+
+1. In the RDS console, select the database of the stack `Prorab`.
+2. Choose Actions, then Restore to point in time. Choose the time.
+3. Use the same instance class and the subnet group and security group of the running database.
+4. Wait until the new database is available. Note the time it took in the table below.
+5. To use it, point the stack at the new database, or copy the data you need from it.
+
+| Date | Size of the database | Time to available |
+|---|---|---|
+| Not measured yet | | |

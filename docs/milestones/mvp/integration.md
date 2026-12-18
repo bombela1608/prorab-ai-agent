@@ -104,7 +104,7 @@ As an owner, I take one request all the way to the money.
 
 As a developer, I put the tested MVP online and can take a release back.
 
-**Status:** Not started · **Needs:** I2, I4
+**Status:** In progress. Online since 2026-12-18: version `a67c0b32a590` at `app.prorabagent.com`. "Done when" 1 to 5 are open; see [handoff](../../handoff.md) · **Needs:** I2, I4
 
 **Read first:** [hosting](../../tech-stack.md#hosting), [architecture](../../architecture.md#online)
 
@@ -112,7 +112,7 @@ As a developer, I put the tested MVP online and can take a release back.
 
 | Item | Note |
 |---|---|
-| Domain | `<platform>` in all documents |
+| Domain | `<platform>` in all documents. Given on 2026-12-17: `prorabagent.com`, registered at Vercel; set in `infra/cdk.json` |
 | AWS account | One account |
 | Amazon SES approval to send to any address | Ask for it when step 5 starts. The answer is not certain |
 | Terms and privacy policy | With a version name |
