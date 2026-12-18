@@ -17,10 +17,11 @@ How the MVP runs online, and what an operator does. The setup is in `infra/` ([M
 |---|---|
 | `ProrabBase` (`infra/base.ts`) | DNS zone with all records the domain needs, email domain, image repository |
 | `Prorab` (`infra/stack.ts`) | Network, database, files, application, worker, release task, alarms |
+| `ProrabGitHub` (`infra/github.ts`) | The role that the release workflow of GitHub takes. Deployed by hand, never by a release |
 
 ## Before the first release
 
-Do this once on the computer that releases.
+Releases run on GitHub (see [release](#release)). Do this once on a computer that releases by hand or changes the access of GitHub.
 
 1. Install the AWS CLI, Docker and Node.js. Docker must build for `linux/arm64`: an ARM Mac does it directly.
 2. Sign in to AWS with single sign-on (start URL and SSO region from the owner):
@@ -69,14 +70,13 @@ Vercel also answers every other name of the domain (`*.prorabagent.com`). After 
 
 ## Release
 
-A person starts every release. Nothing releases after a merge.
+A person approves every release. The workflow `Release` (`.github/workflows/release.yml`) runs `npm run release` on GitHub, so no computer of ours is needed.
 
-1. Check out the commit to release. The working tree must be clean: the image is named after the commit.
-2. Run the release:
+1. Merge the pull request into `main`. The workflow starts and waits. To release `main` without a merge, open Actions, workflow `Release`, and choose Run workflow on `main`.
+2. Approve it: in the GitHub app or on github.com, open the waiting run and choose Review deployments, then `production`, then Approve. GitHub also sends a notification.
+3. Watch the run. At the end, its log says `Version <commit> is online`.
 
-   ```bash
-   npm run release
-   ```
+Only one release runs at a time. A release that has started always finishes; of the releases that wait, only the newest runs.
 
 The release does this:
 
@@ -90,16 +90,36 @@ The first release creates the services without tasks, runs step 4, then starts t
 
 If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
 
+### Access of GitHub to AWS
+
+There are no AWS keys in GitHub. Each run gets a short token from GitHub, and AWS trades it for the role `prorab-github-release` of the stack `ProrabGitHub` (`infra/github.ts`). The role trusts only jobs of the environment `production` of this repository. That environment allows only the branch `main` and needs the owner's approval.
+
+| In GitHub | Where | Value |
+|---|---|---|
+| `AWS_RELEASE_ROLE_ARN` | Repository variable | Output `ReleaseRoleArn` of `ProrabGitHub` |
+| `ALARM_EMAIL` | Secret of the environment `production` | The address that gets the alarms |
+| Environment `production` | Settings, Environments | Required reviewer: the owner. Deployment branch: `main` |
+
+The release never deploys `ProrabGitHub`, so a release cannot widen its own access. To change the role, change `infra/github.ts` and deploy it from a computer with administrator access:
+
+```bash
+cd infra && npx cdk deploy ProrabGitHub
+```
+
+The deploy goes through the roles of `cdk bootstrap`, whose CloudFormation role may create anything in the account. The approval and the branch rule are what protect the account.
+
+### Release from a computer
+
+When GitHub cannot run, release from a computer that is set up as in [before the first release](#before-the-first-release): check out the commit, then run `npm run release`. The working tree must be clean: the image is named after the commit.
+
 ## Going back
 
 A migration works with the old and the new version, so going back changes only the image.
 
 1. Find the commit of the version to go back to. The repository keeps the last 30 images.
-2. Start it again:
+2. In Actions, workflow `Release`, choose Run workflow on `main` and enter the commit in "Commit to go back to". Approve the run as above.
 
-   ```bash
-   npm run release -- --back <commit>
-   ```
+From a computer: `npm run release -- --back <commit>`.
 
 ## When an alarm comes
 
