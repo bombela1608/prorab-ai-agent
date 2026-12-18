@@ -5,10 +5,21 @@ import { z } from "zod";
  * `.env.example` lists each one with its meaning and its local value.
  */
 
+/** The adapters that have a fake in memory. A fake loses files, emails and events, so production refuses it. */
+const ADAPTER_SETTINGS = ["FILES_ADAPTER", "EMAIL_ADAPTER", "EVENTS_ADAPTER", "LIVE_ADAPTER", "ERRORS_ADAPTER"] as const;
+const FAKE_ADAPTER = "fake";
+const PRODUCTION = "production";
+/**
+ * Hosts on which production accepts an http APP_URL. Such an address never leaves this computer;
+ * the end-to-end tests run the production build on it.
+ */
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
 const boolean = z.enum(["true", "false"]).transform((value) => value === "true");
 
 const schema = z
   .object({
+    NODE_ENV: z.string().optional(),
     APP_VERSION: z.string().min(1).default("local"),
     LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
     APP_URL: z.url({ protocol: /^https?$/ }).transform((value) => value.replace(/\/+$/, "")),
@@ -50,6 +61,15 @@ const schema = z
     if (config.EMAIL_ADAPTER === "smtp") {
       require("SMTP_HOST", "EMAIL_ADAPTER is smtp");
       require("SMTP_PORT", "EMAIL_ADAPTER is smtp");
+    }
+    if (config.NODE_ENV === PRODUCTION) {
+      for (const name of ADAPTER_SETTINGS) {
+        if (config[name] === FAKE_ADAPTER) issues.addIssue({ code: "custom", path: [name], message: `must not be ${FAKE_ADAPTER} in production` });
+      }
+      const appUrl = new URL(config.APP_URL);
+      if (appUrl.protocol !== "https:" && !LOOPBACK_HOSTS.includes(appUrl.hostname)) {
+        issues.addIssue({ code: "custom", path: ["APP_URL"], message: "must use https in production" });
+      }
     }
   });
 
