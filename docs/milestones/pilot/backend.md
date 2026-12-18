@@ -47,6 +47,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 - Only the assignee can send. Another member gets `CONFLICT` with the reason `taken_by_other` and the conversation.
 - An internal note never leaves the staff schema. No REST or portal operation can return it.
 - A resolved conversation is closed after 72 hours without a message.
+- Old conversations and their messages are deleted, as in [retention](../../data-model.md#retention).
 - Spam closes the conversation and refuses later messages of the same visitor token with `403`. It also refuses a phone number or email address, but only one that was confirmed with the code of [PILOT-B8](#pilot-b8-sms-and-email). So a visitor who types the contact of another person cannot block that person.
 - A visitor who left a phone or email and has no booking becomes a lead when the conversation is resolved or handed to a person. One conversation makes at most one lead. Its need is the summary, or the first message.
 - `waiting_since` is set when a conversation starts to wait for a person and emptied when it stops. "Waiting" sorts by it.
@@ -206,7 +207,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 - The setting is the same for all companies. Companies do not see or choose the model.
 - Through OpenRouter, customer data goes only to providers that we name. Every request has `provider` with `only` (our list), `zdr: true`, `data_collection: "deny"` and `require_parameters: true`. The first list is `deepinfra`. If no listed provider is free, the request fails and the fallback model answers.
 - Names of models always contain a fixed version. Names that move, such as `latest`, are not allowed.
-- `ai_run` stores provider, model and cost. OpenRouter reports the cost of each request. For Bedrock the prices are in the code.
+- `ai_run` stores provider, model and cost. OpenRouter reports the cost of each request. For Bedrock the prices are in the code. `ai_tool_call` is deleted after 90 days, as in [retention](../../data-model.md#retention).
 - Instructions and tool descriptions come first in each request and are cached.
 - One answer may take at most 6 steps and 30 seconds. Then a person is called.
 - The daily limit of cost is 1 US dollar per company, until we know the real cost. It is the setting `AI_DAILY_COST_LIMIT`, not a field of the company.
@@ -616,6 +617,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 - The email address of a company is `<name>@{slug}.<platform>`, at the start `hello`. All emails to customers come from it, with the display name of the company. The company can forward its own mailbox to it.
 - We register the company with the carriers by hand during the pilot. Until the approval the channel is `pending`, and messages go by email. The state is read from Twilio once a day. `ChannelAccount.missing` names what the carriers still ask for. The adapter turns the errors of Twilio into these words, and the worker keeps them in `channel_account.settings`.
 - Locally, Mailpit passes received emails to `/hooks/email`. The fake for SMS shows messages in Mailpit.
+- SES stores a received email in S3 under `inbound/` before the company is known. After matching, the worker moves it under the prefix of the company, so the deletion of V1-B6 finds it. An email without a company is deleted after 30 days.
 - An SMS has at most 320 characters and names the company. Texts are in English and Spanish.
 
 **Not here:** Marketing messages, texts changed by the company, attachments from emails, WhatsApp (later).

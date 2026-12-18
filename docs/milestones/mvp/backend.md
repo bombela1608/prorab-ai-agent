@@ -372,6 +372,7 @@ Operations: `slots`, `appointments`, `appointment`, `appointmentHold`, `appointm
 **Decided**
 - Double booking is prevented by the exclusion constraint of the database, not by a check in code alone.
 - Time off is approved when it is saved, because only the office enters it. Kinds: vacation, sick, unpaid, other.
+- `TimeOff.kind` is shown only to people with `shift.manage`. Others get `absent`, because sick leave is health data.
 - `notify` in `appointmentReschedule` has no effect in the MVP. The customer is told by phone.
 - Booking and saving time off lock the employee first, so both cannot pass at the same time.
 - All employees can do all services. Skills, shifts and travel time come in the pilot.

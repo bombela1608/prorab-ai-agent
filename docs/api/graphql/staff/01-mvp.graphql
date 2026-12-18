@@ -894,6 +894,7 @@ type TimeOff implements Node {
   updatedAt: DateTime!
   version: Int!
   employee: Employee!
+  "vacation, sick, unpaid or other with shift.manage. Everyone else gets absent, because sick leave is health data."
   kind: String!
   startsAt: DateTime!
   endsAt: DateTime!

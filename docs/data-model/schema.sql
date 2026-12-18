@@ -163,6 +163,8 @@ create table state_transition (
 );
 create index on state_transition (tenant_id, entity_type, entity_id, created_at);
 select apply_tenant_policy('state_transition', false);
+-- customerAnonymise empties the reasons of a customer's records. No other column changes.
+grant update (reason) on state_transition to app_runtime;
 
 create table outbox_event (
   id uuid primary key,
@@ -407,6 +409,9 @@ create table audit_log (
 create index on audit_log (tenant_id, created_at);
 create index on audit_log (tenant_id, entity_type, entity_id);
 select apply_tenant_policy('audit_log', false);
+-- The cleaning deletes entries older than 2 years. The restrictive policy keeps younger entries.
+create policy retention on audit_log as restrictive for delete to app_runtime using (created_at < now() - interval '2 years');
+grant delete on audit_log to app_runtime;
 
 create table employee (
   id uuid primary key,

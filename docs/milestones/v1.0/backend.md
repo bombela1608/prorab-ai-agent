@@ -387,7 +387,7 @@ Operations: `auditLog`; account `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddS
 | Data | Export, anonymising, merging, import, closing |
 
 - Secrets are never in it. Contacts of customers appear as "changed", without the value.
-- The log cannot be changed. `app_runtime` may only read and add rows. The log ends with the company, as in V1-B6.
+- The log cannot be changed. `app_runtime` may only read and add rows, and delete entries older than 2 years. Entries are deleted after 2 years, as in [retention](../../data-model.md#retention), and with the company, as in V1-B6.
 
 **Decided**
 - Second factor: authenticator app or passkey. Not SMS.
@@ -457,7 +457,7 @@ Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`
 - `legal_hold` stops the deletion. Only an operator with the right `close` sets or lifts it, as in [V1-B7](#v1-b7-operating-the-service).
 
 *One customer*
-- `customerAnonymise` removes name, contacts, addresses, notes, the text of conversations, own fields, logins and consents. The name becomes "Deleted customer" and a number.
+- `customerAnonymise` removes name, contacts, addresses, notes, the text of conversations, the reasons in the history of their records, own fields, logins and consents. The name becomes "Deleted customer" and a number.
 - It is refused with `customer_in_use` while orders or invoices are open.
 - Issued invoices, credit notes, receipts and accepted quotes stay valid. Their PDF files stay unchanged, because the law requires them.
 - It also goes to QuickBooks and Slack as a task for a person, because we do not delete there.
@@ -466,6 +466,7 @@ Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`
 **Decided**
 - Deletion goes through a list of stores. A test fails if a table with `tenant_id`, an interface or a prefix of files is in no store.
 - The ids of deleted companies are also written to a file outside the database. Restoring a backup reads this file before the application starts, and deletes them again. So a backup does not bring a company back.
+- `customerAnonymise` writes the pair of company id and customer id to the same file. After a restore these customers are anonymised again before the application answers.
 - Backups are kept for 30 days. Until then deleted data exists in them, and the privacy policy says so.
 - The export is allowed in `active`, `read_only` and `closing`. An operator cannot start it.
 
@@ -475,7 +476,7 @@ Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`
 1. After the deletion, a search for the id and the name of the company in every store finds only what the table names.
 2. A test compares the export with the API: each record that a query returns is in it once.
 3. The worker is stopped during the deletion, and continues after the restart. A store that fails for a day does not stop the others.
-4. A backup from before the deletion is restored. The company is not there when the application answers for the first time.
+4. A backup from before the deletion is restored. The company is not there when the application answers for the first time. A customer anonymised after the backup is anonymised again by then.
 5. An anonymised customer cannot be found by name, phone, email or text in any table, file name or log. The balance and the reports are as before.
 6. `app_purge` deletes nothing of a company that is not in `purging`, also with a wrong query.
 7. While a company with 1 million rows is deleted, the answers for others are at most 10% slower.

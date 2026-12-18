@@ -73,7 +73,7 @@ Rules: unique (`tenant_id`, `entity_type`, `key`).
 
 ## state_transition
 
-History of every status change. Tenant-owned, append-only.
+History of every status change. Tenant-owned, append-only. The only change is `customerAnonymise`, which empties `reason`, as in [retention](../data-model.md#retention).
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|

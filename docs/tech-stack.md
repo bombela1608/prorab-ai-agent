@@ -60,6 +60,8 @@ Each phase adds only what its stories need. Versions are fixed in the repository
 | Pilot | The same, plus staging with invented data and error monitoring |
 | v1.0 | Second copy of application, worker and embeddings, standby database in another zone, CloudFront and WAF in front, malware scan, alarms |
 
+Where data is stored, and which providers receive it, is in [data location](data-location.md).
+
 The [local stack](architecture.md#local-stack) replaces all AWS services on the developer's machine. The setup is written as code with AWS CDK from MVP-I5 on.
 
 ## Not now

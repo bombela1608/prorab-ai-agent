@@ -46,4 +46,6 @@ refuse "an emergency access longer than 2 hours" 23514 "insert into support_acce
 "${P[@]}" -c "insert into role(id,tenant_id,key,name) values ('$A','$A','admin','Admin')"
 refuse "a membership for an operator" 23514 "insert into membership(id,tenant_id,user_id,email,role_id) values (gen_random_uuid(),'$A','$V1','op1@x','$A')"
 refuse "app_support reads api keys" 42501 "set role app_support; select count(*) from api_key"
+"${P[@]}" -c "insert into audit_log(id,tenant_id,actor_type,action,created_at) values ('$V1','$A','system','x',now()),('$V2','$A','system','x',now() - interval '3 years')"
+expect "the cleaning deletes only audit entries older than 2 years" 1 "set role app_runtime; set app.tenant_id='$A'; with d as (delete from audit_log returning 1) select count(*) from d"
 exit $bad
