@@ -35,7 +35,8 @@ async function round(): Promise<boolean> {
   const mailed = await sendAccountMessages(now);
   if (now.getTime() - lastReport >= QUEUE_REPORT_MS && "oldestWaitingMs" in bus) {
     lastReport = now.getTime();
-    log.info("Event queue", { oldestWaitingMs: await (bus as PostgresEventBus).oldestWaitingMs(now) });
+    // 0 when nothing waits: the alarm of infra/stack.ts reads a missing value as a stopped worker.
+    log.info("Event queue", { oldestWaitingMs: (await (bus as PostgresEventBus).oldestWaitingMs(now)) ?? 0 });
   }
   if (now.getTime() - lastCleaning >= CLEANING_MS) {
     lastCleaning = now.getTime();

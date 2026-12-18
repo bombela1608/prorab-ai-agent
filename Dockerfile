@@ -21,4 +21,6 @@ ENV APP_VERSION=$APP_VERSION
 COPY --from=build --chown=node:node /app /app
 USER node
 EXPOSE 3000
+# Builds the database addresses from the values that ECS gives online; see docker/entrypoint.sh.
+ENTRYPOINT ["/app/docker/entrypoint.sh"]
 CMD ["npm", "start"]
