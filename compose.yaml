@@ -1,5 +1,6 @@
 # Local stack for `npm run dev`. Online these are RDS, S3 and SES. See docs/architecture.md#local-stack.
 name: prorab
+# Every port listens on 127.0.0.1 only: the passwords below are known, and Mailpit shows every reset link.
 
 services:
   postgres:
@@ -9,7 +10,7 @@ services:
       POSTGRES_PASSWORD: prorab
       POSTGRES_DB: prorab
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -26,7 +27,7 @@ services:
       RUSTFS_SECRET_KEY: prorab-local-secret
     command: ["/data"]
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
     volumes:
       - files-data:/data
 
@@ -36,8 +37,8 @@ services:
     environment:
       MP_ENABLE_CHAOS: "true"
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   postgres-data:

@@ -46,7 +46,8 @@ export const identityResolvers = {
   passwordChange: (_parent: unknown, args: Args, context: GraphQLContext) =>
     accountPayload(context, (userId, sessionId) => changeAccountPassword(userId, sessionId, (args.current as string | null) ?? null, String(args.new))),
 
-  emailChange: (_parent: unknown, args: Args, context: GraphQLContext) => accountPayload(context, (userId) => changeAccountEmail(userId, String(args.newEmail))),
+  emailChange: (_parent: unknown, args: Args, context: GraphQLContext) =>
+    accountPayload(context, (userId) => changeAccountEmail(userId, String(args.newEmail), (args.current as string | null) ?? null)),
 
   sessionEnd: (_parent: unknown, args: Args, context: GraphQLContext) =>
     accountPayload(context, (userId) => (isUuid(String(args.id)) ? endAccountSession(userId, String(args.id)) : Promise.resolve([]))),

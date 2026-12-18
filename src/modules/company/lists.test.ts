@@ -22,4 +22,10 @@ describe("address of a company", () => {
     expect(slugProblem("www")).toBe("reserved");
     expect(slugProblem("api")).toBe("reserved");
   });
+
+  it("keeps names that mail, browsers and sign-in look up by hostname", () => {
+    for (const slug of ["autodiscover", "autoconfig", "mta-sts", "wpad", "login", "sso", "cdn", "assets", "billing", "security", "docs"]) {
+      expect(slugProblem(slug), slug).toBe("reserved");
+    }
+  });
 });

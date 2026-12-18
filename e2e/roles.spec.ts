@@ -8,7 +8,9 @@ import { expect, test, type Browser } from "@playwright/test";
 const REAL = "http://localhost:3001";
 const NOT_FOUND = "This no longer exists, or you have no access.";
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
-const SESSION_COOKIE = "session";
+const SESSION_COOKIE = "__Host-session";
+/** Where the cookie belongs. Its prefix __Host- needs Secure and Path=/; Chromium refuses it with `url` on http. */
+const HOST_COOKIE = { domain: new URL(REAL).hostname, path: "/", secure: true };
 
 type Setup = {
   slug: string;
@@ -26,7 +28,7 @@ test.beforeAll(() => {
 
 async function signedIn(browser: Browser, role: string, cookie = setup.roles[role]?.cookie) {
   const context = await browser.newContext({ baseURL: REAL });
-  await context.addCookies([{ name: SESSION_COOKIE, value: cookie, url: REAL }]);
+  await context.addCookies([{ name: SESSION_COOKIE, value: cookie, ...HOST_COOKIE }]);
   return context;
 }
 

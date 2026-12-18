@@ -14,6 +14,9 @@ describe("safeReturnTo", () => {
     ["javascript", "javascript:alert(1)"],
     ["control characters", "/t/alpha\n"],
     ["Next internals", "/_next/static/x.js"],
+    ["a dot segment before two slashes", "/.//evil.example"],
+    ["a parent segment before two slashes", "/a/..//evil.example/x?y=1"],
+    ["an encoded dot segment before two slashes", "/%2e//evil.example"],
     ["nothing", null],
   ])("refuses %s", (_name, value) => {
     expect(safeReturnTo(value)).toBeNull();

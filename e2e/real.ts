@@ -47,6 +47,7 @@ export async function signUpAndConfirm(page: Page, email: string, fullName: stri
   await page.getByRole("button", { name: "Create login" }).click();
   await expect(page).toHaveURL(/\/account\/check-email\?email=/);
   await page.goto(await linkFromMail(email, /^\/account\/verify\//));
+  await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Confirm email" }).click();
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
 }

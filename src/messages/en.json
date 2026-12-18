@@ -89,6 +89,7 @@
     "taken": "This is already in use.",
     "version_old": "This was changed in the meantime.",
     "key_reused": "This change was already sent with other values. Reload the page and try again.",
+    "secret_shown": "This was already created, and its secret is shown only once. Create a new one.",
     "last_owner": "The last owner must stay.",
     "last_location": "The last location must stay.",
     "already_member": "This email is already invited or a member.",
@@ -150,6 +151,7 @@
     "file_refused": "This file type is not allowed, or the file is too large.",
     "wrong_sign_in": "The email or the password is wrong.",
     "link_invalid": "This link no longer works.",
+    "wrong_password": "This is not the password of this sign-up. If someone else signed up with your email, sign up again.",
     "password_short": "The password needs 12 characters or more.",
     "terms_old": "The terms have changed. Load the page again to read them.",
     "too_many_attempts": "Too many attempts. Try again in {minutes} min.",
@@ -319,6 +321,9 @@
     "verify": {
       "title": "Confirm your email",
       "intro": "Press the button to confirm your email and sign in.",
+      "introPassword": "Enter your password and press the button to confirm your email and sign in.",
+      "password": "Password",
+      "passwordHint": "The password you chose when you signed up.",
       "submit": "Confirm email"
     },
     "expired": {
@@ -392,6 +397,7 @@
       "emailSection": "Email",
       "email": "Email",
       "changeEmail": "Change email",
+      "emailPasswordHint": "Your password confirms that the change comes from you.",
       "emailSent": "We sent a link to {email}. Your old address stays valid until you confirm the new one.",
       "passwordSection": "Password",
       "current": "Current password",
@@ -1101,7 +1107,8 @@
       "vacation": "vacation",
       "sick": "sick",
       "unpaid": "unpaid",
-      "other": "other"
+      "other": "other",
+      "absent": "absent"
     },
     "drag": {
       "instructions": "To move a visit, press Space. Arrow up and down change the time in steps of 15 minutes, arrow left and right change the employee or day. Press Space or Enter to drop, Escape to cancel.",
@@ -1156,7 +1163,8 @@
       "vacation": "Vacation",
       "sick": "Sick",
       "unpaid": "Unpaid",
-      "other": "Other"
+      "other": "Other",
+      "absent": "Absent"
     },
     "chooseEmployee": "Choose an employee"
   },
@@ -1351,6 +1359,7 @@
     },
     "amount": "Amount",
     "receivedOn": "Received on",
+    "receivedLater": "The date cannot be after today. Enter the day the money came.",
     "note": "Note (optional)",
     "forInvoices": "For these invoices",
     "invoice": "Invoice",

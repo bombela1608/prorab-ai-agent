@@ -180,8 +180,12 @@ extend type Query {
 }
 
 extend type Mutation {
-  quoteAccept(token: String, quoteId: ID, signedName: String!): QuotePayload! @auth(permission: "public") @transition(machine: "quote", event: "accepted")
-  quoteDecline(token: String, quoteId: ID, reason: String): QuotePayload! @auth(permission: "public") @transition(machine: "quote", event: "declined")
+  "Accepts the quote of a link, without signing in."
+  quoteAcceptByToken(token: String!, signedName: String!): QuotePayload! @auth(permission: "public") @transition(machine: "quote", event: "accepted")
+  quoteAccept(id: ID!, signedName: String!): QuotePayload! @auth(permission: "customer") @transition(machine: "quote", event: "accepted")
+  "Declines the quote of a link, without signing in."
+  quoteDeclineByToken(token: String!, reason: String): QuotePayload! @auth(permission: "public") @transition(machine: "quote", event: "declined")
+  quoteDecline(id: ID!, reason: String): QuotePayload! @auth(permission: "customer") @transition(machine: "quote", event: "declined")
 }
 
 enum InvoiceStatus {
@@ -259,8 +263,10 @@ type CheckoutPayload {
 }
 
 extend type Mutation {
-  "Needs a token, or a sign-in and an invoiceId. The amount is the balance."
-  checkoutStart(token: String, invoiceId: ID): CheckoutPayload! @auth(permission: "public")
+  "Pays the invoice of a link, without signing in. The amount is the balance."
+  checkoutStartByToken(token: String!): CheckoutPayload! @auth(permission: "public")
+  "The amount is the balance."
+  checkoutStart(invoiceId: ID!): CheckoutPayload! @auth(permission: "customer")
 }
 
 type Service {
@@ -375,6 +381,8 @@ type OrderPayload {
 
 type VisitPayload {
   visit: Visit
+  "New token of the visit link. Set only by visitRescheduleByToken."
+  token: String
   errors: [UserError!]!
 }
 
@@ -385,8 +393,12 @@ type UploadTicketPayload {
 
 extend type Query {
   services(search: String): [Service!]! @auth(permission: "public")
-  "Free times for a booking, or for moving a visit. A booking needs serviceIds, and postalCode or addressId for a service at the customer. A visit needs the token of its link, or a sign-in and visitId. Then services, place, length and location are those of the visit, and its own time counts as free. outside_area is a top-level VALIDATION error."
-  slots(serviceIds: [ID!], addressId: ID, postalCode: String, visitToken: String, visitId: ID, from: Date!, to: Date!): [Slot!]! @auth(permission: "public")
+  "Free times for a booking. A service at the customer needs postalCode, or addressId with a sign-in. Without a sign-in addressId answers NOT_FOUND. outside_area is a top-level VALIDATION error. At most 62 days from from to to, else VALIDATION."
+  slots(serviceIds: [ID!]!, addressId: ID, postalCode: String, from: Date!, to: Date!): [Slot!]! @auth(permission: "public")
+  "Free times for moving the visit of a link. Services, place, length and location are those of the visit, and its own time counts as free. At most 62 days, else VALIDATION."
+  visitSlotsByToken(token: String!, from: Date!, to: Date!): [Slot!]! @auth(permission: "public")
+  "Free times for moving an own visit, as visitSlotsByToken."
+  visitSlots(visitId: ID!, from: Date!, to: Date!): [Slot!]! @auth(permission: "customer")
   "Opens a visit from a link, without signing in."
   visitByToken(token: String!): Visit @auth(permission: "public")
   orders(first: Int = 50, after: String): OrderConnection! @auth(permission: "customer")
@@ -395,10 +407,12 @@ extend type Query {
 
 extend type Mutation {
   bookingCreate(input: BookingInput!): OrderPayload! @auth(permission: "customer")
-  "Needs the token of a visit, or a sign-in and an id. With a token the order in the answer is null."
-  orderCancel(token: String, id: ID, reason: String, version: Int): OrderPayload! @auth(permission: "public") @transition(machine: "sales_order", event: "customer_cancelled")
-  "Needs the token of a visit, or a sign-in and an id."
-  visitReschedule(token: String, id: ID, startsAt: DateTime!, version: Int): VisitPayload! @auth(permission: "public") @transition(machine: "appointment", event: "rescheduled")
+  "Cancels the order of a visit link, without signing in. The order in the answer is null."
+  orderCancelByToken(token: String!, reason: String, version: Int): OrderPayload! @auth(permission: "public") @transition(machine: "sales_order", event: "customer_cancelled")
+  orderCancel(id: ID!, reason: String, version: Int): OrderPayload! @auth(permission: "customer") @transition(machine: "sales_order", event: "customer_cancelled")
+  "Moves the visit of a link, without signing in. The old token stops, and the answer carries the new one."
+  visitRescheduleByToken(token: String!, startsAt: DateTime!, version: Int): VisitPayload! @auth(permission: "public") @transition(machine: "appointment", event: "rescheduled")
+  visitReschedule(id: ID!, startsAt: DateTime!, version: Int): VisitPayload! @auth(permission: "customer") @transition(machine: "appointment", event: "rescheduled")
   uploadCreate(name: String!, mimeType: String!, size: BigInt!): UploadTicketPayload! @auth(permission: "customer")
 }
 
@@ -482,7 +496,9 @@ type VerificationPayload {
 }
 
 extend type Mutation {
+  "Later phase. Follows the rules of the code in the chat of PILOT-B8: a code only to a stored contact, the same answer for known and unknown contacts, and the same limits."
   verificationSend(contact: String!): VerificationPayload! @auth(permission: "public")
+  "Later phase. 5 attempts, as the code in the chat."
   verificationConfirm(contact: String!, code: String!): VerificationPayload! @auth(permission: "public")
 }
 

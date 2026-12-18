@@ -1,6 +1,6 @@
 # Permissions
 
-Permissions of the staff schema and REST API, with the system roles that have them by default. "Own" means only records the person is assigned to. Analytics and reports show each role only its own area, as in [multi-tenancy](../multi-tenancy.md#access-inside-a-company).
+Permissions of the staff schema and REST API, with the system roles that have them by default. "Own" means only records the person is assigned to. For warehouses, "own" means the vehicles whose driver is the person's employee. Analytics and reports show each role only its own area, as in [multi-tenancy](../multi-tenancy.md#access-inside-a-company).
 
 API keys can also have `events.read`, which no role has. It opens `GET /v1/events`. The permissions that a key can never have are in [V1-B4](../milestones/v1.0/backend.md#v1-b4-public-api).
 
@@ -29,7 +29,7 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `channel.read` | Owner, Admin, Operations | `channels`, `messageTemplates` |
 | `conversation.read` | Owner, Admin, Operations | `conversations`, `conversation`, `messages`, `conversationUpdated`, `messageAdded`, `voiceCalls` |
 | `conversation.reply` | Owner, Admin, Operations | `conversationAccept`, `messageSend`, `messageAddInternal`, `conversationReturnToAi`, `conversationResolve`, `conversationSpam`, `conversationLinkCustomer`, `replySuggestions`, `aiFeedback` |
-| `customer.manage` | Owner, Admin, Operations, Specialist (own) | `customerSave`, `customerArchive`, `customerMerge`, `customerImport`, `tagSave`, `consentSet` |
+| `customer.manage` | Owner, Admin, Operations, Specialist (own) | `customerSave`, `customerArchive`, `customerMerge`, `customerImport`, `tagSave`, `consentSet`. `customerMerge` and `customerImport` need the range "all", as in [PILOT-B9](../milestones/pilot/backend.md#pilot-b9-import-and-clean-records) |
 | `customer.privacy` | Owner, Admin | `customerExport`, `customerAnonymise` |
 | `customer.read` | Owner, Admin, Operations, Finance, Specialist (own) | `customers`, `customer`, `customerTimeline`, `tags`, `importJob`, `consents`, `customerMessages` |
 | `delivery.manage` | Owner, Admin, Operations | `deliveryZoneSave`, `deliveryPlan`, `deliveryConfirm`, `deliveryReassign`, `deliveryReschedule`, `deliveryCancel` |
@@ -90,9 +90,9 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `shift.approve` | Owner, Admin, HR | `timesheetApprove` |
 | `shift.manage` | Owner, Admin, HR | `timeOffSave`, `timeOffDelete`, `shiftSave`, `shiftDelete`, `timeOffImpact`, `shiftPlanApply`, `shiftSwapDecide`, `timeOffDecide` |
 | `shift.read` | Owner, Admin, Operations, HR, Specialist (own) | `shiftTemplates`, `timesheets` |
-| `sso.manage` | Owner, Admin | `ssoConnection`, `ssoConnectionSave`, `ssoEnforce`, `scimTokenCreate` |
+| `sso.manage` | Owner, Admin | `ssoConnection`, `ssoConnectionSave`, `ssoDomainCheck`, `ssoEnforce`, `scimTokenCreate` |
 | `stock.manage` | Owner, Admin, Operations | `warehouseSave`, `reorderRuleSet`, `stockCountStart`, `stockCountPost` |
-| `stock.move` | Owner, Admin, Operations, Specialist (own) | `stockMove`, `stockCountRecord`, `purchaseOrderReceive` |
+| `stock.move` | Owner, Admin, Operations, Specialist (own) | `stockMove`, `stockCountRecord`, `purchaseOrderReceive`. `stockMove` with `ADJUSTMENT` or `DEFECT` also needs `stock.manage` |
 | `stock.read` | Owner, Admin, Operations, Finance, Specialist (own) | `warehouses`, `stockLevels`, `stockMovements`, `itemByBarcode` |
 | `support.manage` | Owner, Admin | `supportGrants`, `supportGrantApprove`, `supportGrantRevoke` |
 | `task.manage` | Owner, Admin, Operations, Finance, HR, Specialist (own) | `taskSave`, `taskComplete` |

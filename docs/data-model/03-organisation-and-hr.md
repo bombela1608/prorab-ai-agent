@@ -201,7 +201,7 @@ Hiring. Tenant-owned.
 | `title` | text | no | — | — |
 | `location_id` | uuid | yes | — | → [`location`](03-organisation-and-hr.md#location) |
 | `description` | text | no | — | — |
-| `public_token` | text | no | — | — |
+| `public_token` | text | no | — | Random, at least 128 bits. Names the vacancy in `/apply/{publicToken}` on the hostname of the company |
 | `closed_at` | timestamptz | yes | — | — |
 
 Rules: unique across the platform (`public_token`).

@@ -53,6 +53,7 @@ enum SsoProtocol {
   SAML
 }
 
+"Corporate sign-in of one company. A person of the identity provider is found by company, issuer and subject, never by email. A new identity is joined to an existing login only after that login has signed in in its usual way."
 type SsoConnection implements Node {
   id: ID!
   createdAt: DateTime!
@@ -63,6 +64,11 @@ type SsoConnection implements Node {
   enforced: Boolean!
   defaultRole: Role!
   lastSignInAt: DateTime
+  "Sign-in by this domain works only after the DNS record is found. A verified domain belongs to one company on the platform."
+  emailDomain: String
+  emailDomainVerifiedAt: DateTime
+  "TXT record that proves the domain."
+  dnsRecord: String
 }
 
 input SsoConnectionInput {
@@ -71,6 +77,9 @@ input SsoConnectionInput {
   clientId: String
   clientSecret: String
   metadataXml: String
+  "Changing it ends the verification."
+  emailDomain: String
+  "Cannot be Admin, or a role with member.manage or sso.manage. Otherwise VALIDATION. Single sign-on never makes an owner."
   defaultRoleId: ID!
 }
 
@@ -85,7 +94,7 @@ type PermissionInfo {
   description: String!
 }
 
-"The token is returned only once."
+"The token is returned only once. SCIM cannot create, change or remove an owner, and gives only roles that defaultRoleId may have."
 type ScimToken {
   token: String!
   url: URL!
@@ -112,9 +121,11 @@ extend type Query {
 }
 
 extend type Mutation {
-  ssoConnectionSave(input: SsoConnectionInput!): SsoConnectionPayload! @auth(permission: "sso.manage")
-  ssoEnforce(enforced: Boolean!): SsoConnectionPayload! @auth(permission: "sso.manage")
-  scimTokenCreate: ScimTokenPayload! @auth(permission: "sso.manage")
+  ssoConnectionSave(input: SsoConnectionInput!): SsoConnectionPayload! @auth(permission: "sso.manage") @confirm
+  "Looks for the DNS record of the domain. A domain that another company has verified returns VALIDATION with taken."
+  ssoDomainCheck(version: Int): SsoConnectionPayload! @auth(permission: "sso.manage")
+  ssoEnforce(enforced: Boolean!): SsoConnectionPayload! @auth(permission: "sso.manage") @confirm
+  scimTokenCreate: ScimTokenPayload! @auth(permission: "sso.manage") @confirm
   roleSave(id: ID, name: String!, permissions: [RolePermissionInput!]!, version: Int): RolePayload! @auth(permission: "member.manage")
   roleDelete(id: ID!): DeletePayload! @auth(permission: "member.manage")
 }

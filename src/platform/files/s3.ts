@@ -3,7 +3,9 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
+  HeadObjectCommand,
   NoSuchKey,
+  NotFound,
   PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
@@ -39,13 +41,14 @@ export function createS3FileStore(settings: S3Settings): FileStore {
   const bucket = settings.bucket;
 
   return {
-    async uploadLink({ key, contentType, now }) {
+    async uploadLink({ key, contentType, size, now }) {
       const seconds = UPLOAD_LINK_MINUTES * 60;
-      const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType }), {
+      const url = await getSignedUrl(s3, new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: contentType, ContentLength: size }), {
         expiresIn: seconds,
         signingDate: now,
-        // The type is part of the signature, so the browser cannot upload another type with this link.
-        signableHeaders: new Set(["content-type"]),
+        // Type and length are part of the signature, so the browser cannot upload another type or a larger file with
+        // this link. The browser sets Content-Length itself from the body.
+        signableHeaders: new Set(["content-type", "content-length"]),
       });
       return { url, method: "PUT", headers: { "Content-Type": contentType }, expiresAt: new Date(now.getTime() + seconds * 1000) };
     },
@@ -68,6 +71,27 @@ export function createS3FileStore(settings: S3Settings): FileStore {
     async read(key) {
       try {
         const answer = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+        return await answer.Body!.transformToByteArray();
+      } catch (error) {
+        if (error instanceof NoSuchKey) throw new FileNotFoundError(key, { cause: error });
+        throw error;
+      }
+    },
+
+    async size(key) {
+      try {
+        const answer = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+        return answer.ContentLength ?? 0;
+      } catch (error) {
+        // HeadObject has no body, so a missing file comes as NotFound, not NoSuchKey.
+        if (error instanceof NotFound) throw new FileNotFoundError(key, { cause: error });
+        throw error;
+      }
+    },
+
+    async readStart(key, length) {
+      try {
+        const answer = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key, Range: `bytes=0-${length - 1}` }));
         return await answer.Body!.transformToByteArray();
       } catch (error) {
         if (error instanceof NoSuchKey) throw new FileNotFoundError(key, { cause: error });

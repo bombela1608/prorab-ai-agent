@@ -12,6 +12,7 @@ import { recordOfflinePayment, returnPayment } from "./commands";
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
 const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
 const ALL_DAY = [{ from: "00:00", to: "24:00" }];
 const ADDRESS = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode: "98101", country: "US" };
 /** $140.00 for the service; the test company has no tax rate, so totals have no tax. */
@@ -66,14 +67,14 @@ beforeAll(async () => {
 });
 
 /** An order with lines of the service at these prices, with a confirmed visit that has started now. */
-async function startedOrder(prices: number[] = [PRICE]) {
+async function startedOrder(prices: number[] = [PRICE], worker?: string) {
   const created = await run(ORDER_CREATE, {
     input: { customerId, locationId, lines: prices.map((price) => ({ catalogItemId: serviceId, quantity: "1", unitPrice: usd(price), fulfilment: "APPOINTMENT" })) },
   });
   expect(created.data!.orderCreate.errors).toEqual([]);
   const orderId = created.data!.orderCreate.salesOrder.id as string;
-  const employeeId = newId();
-  await owner.employee.create({ data: { id: employeeId, tenantId: company.id, fullName: `Worker ${employeeId.slice(-4)}` } });
+  const employeeId = worker ?? newId();
+  if (!worker) await owner.employee.create({ data: { id: employeeId, tenantId: company.id, fullName: `Worker ${employeeId.slice(-4)}` } });
   const startsAt = new Date(Date.now() + MINUTE_MS);
   const held = await run(HOLD, { input: { kind: "ON_PREMISES", startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 60 * MINUTE_MS).toISOString(), locationId, employeeIds: [employeeId], orderId } });
   expect(held.data!.appointmentHold.errors).toEqual([]);
@@ -92,8 +93,8 @@ async function order(orderId: string) {
 }
 
 /** A completed order and its draft invoice. */
-async function completedOrder(prices: number[] = [PRICE]) {
-  const started = await startedOrder(prices);
+async function completedOrder(prices: number[] = [PRICE], worker?: string) {
+  const started = await startedOrder(prices, worker);
   await finish(started.visitId);
   const shown = await order(started.orderId);
   return { ...started, invoiceId: shown.invoices[0]?.id as string, shown };
@@ -263,6 +264,31 @@ describe("payments", () => {
     expect(strip((await pay(5_000, [])).errors)).toEqual([{ code: "VALIDATION", reason: "required" }]);
   });
 
+  // S-16 of the security review: a recorded payment cannot claim a card, another customer or a day to come.
+  it("are recorded as cash, check or bank, for the customer of each invoice and order, and never after today", async () => {
+    const { invoiceId } = await completedOrder();
+    await issue(invoiceId);
+    const card = await run(RECORD, { input: { customerId, method: "CARD", amount: usd(1_000), allocations: [{ invoiceId, amount: usd(1_000) }] } });
+    expect(card.errors?.[0].message).toContain("OfflinePaymentMethod");
+
+    const other = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Otto Other" } })).data!
+      .customerSave.customer.id as string;
+    expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { customerId: other })).errors).toEqual([
+      { code: "VALIDATION", reason: "invalid", field: ["input", "allocations", "0", "invoiceId"] },
+    ]);
+    const { orderId } = await startedOrder();
+    expect((await pay(1_000, [], { customerId: other, orderId })).errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "orderId"] }]);
+
+    // Two days ahead is after today in every time zone.
+    const later = new Date(Date.now() + 2 * DAY_MS).toISOString().slice(0, 10);
+    expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: later })).errors).toEqual([{ code: "VALIDATION", reason: "time_future", field: ["input", "receivedOn"] }]);
+    expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: "2026-02-30" })).errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "receivedOn"] }]);
+    const earlier = new Date(Date.now() - 2 * DAY_MS).toISOString().slice(0, 10);
+    const done = await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: earlier, method: "CHECK" });
+    expect(done.errors).toEqual([]);
+    expect(done.payment).toMatchObject({ method: "CHECK" });
+  });
+
   // MVP-B8, done when 5.
   it("taken during the visit are on the invoice as soon as it is issued, and a full one closes the order", async () => {
     const { orderId, visitId } = await startedOrder();
@@ -309,6 +335,85 @@ describe("payments", () => {
     await issue(invoiceId);
     const paid = await pay(1_000, [{ invoiceId, amount: 1_000 }]);
     expect(strip((await run(RETURNED, { id: paid.payment!.id, reason: " " })).data!.paymentReturned.errors)).toEqual([{ code: "GUARD_FAILED", reason: "reason_missing" }]);
+  });
+});
+
+// S-17 of the security review: the database keeps the signs of lines and totals, also when a command has a defect.
+describe("the database", () => {
+  it("refuses a line with no quantity, a negative price or a discount above its price, and a total below zero", async () => {
+    const { invoiceId, lineIds } = await completedOrder();
+    const [line] = await owner.invoiceLine.findMany({ where: { invoiceId } });
+    for (const data of [{ quantity: "0" }, { unitPrice: BigInt(-1) }, { discount: BigInt(-1) }, { discount: BigInt(PRICE + 1) }]) {
+      await expect(owner.invoiceLine.update({ where: { id: line.id }, data })).rejects.toThrow(/line_amounts/);
+      await expect(owner.orderLine.update({ where: { id: lineIds[0] }, data })).rejects.toThrow(/line_amounts/);
+    }
+    await expect(owner.invoice.update({ where: { id: invoiceId }, data: { total: BigInt(-1) } })).rejects.toThrow(/invoice_total_check/);
+    // The line that subtracts a deposit is the only negative line.
+    const deposit = await owner.invoiceLine.update({ where: { id: line.id }, data: { depositInvoiceId: invoiceId, unitPrice: BigInt(-PRICE) } });
+    expect(deposit.unitPrice).toBe(BigInt(-PRICE));
+  });
+});
+
+// C-04 of the security review: history follows the read permission of the record and its range.
+describe("the history of invoices and payments", () => {
+  const HISTORY = "query($subject: SubjectInput!) { history(subject: $subject) { nodes { event } } }";
+
+  it("is read only by people who may read the record", async () => {
+    const { invoiceId, orderId } = await completedOrder();
+    await issue(invoiceId);
+    const paymentId = (await pay(PRICE, [{ invoiceId, amount: PRICE }])).payment!.id as string;
+    const hr = await createLogin(owner, "Hana HR");
+    await addMember(owner, company.id, hr, "hr");
+    const south = await owner.location.create({ data: { id: newId(), tenantId: company.id, name: "South", timeZone: "America/Chicago", businessHours: {} } });
+    const operations = await createLogin(owner, "Otto South");
+    await addMember(owner, company.id, operations, "operations", { locationIds: [south.id] });
+    const events = async (login: TestLogin, type: string, id: string) =>
+      (await staff(company.slug, login.cookie, HISTORY, { subject: { type, id } })).data!.history.nodes.map((node: { event: string }) => node.event);
+
+    expect(await events(founder, "INVOICE", invoiceId)).toContain("issued");
+    expect(await events(founder, "PAYMENT", paymentId)).not.toEqual([]);
+    // HR may read history, but not invoices, payments or orders.
+    for (const [type, id] of [["INVOICE", invoiceId], ["PAYMENT", paymentId], ["SALES_ORDER", orderId]]) expect(await events(hr, type, id)).toEqual([]);
+    // Operations at South does not reach records of the main location.
+    for (const [type, id] of [["INVOICE", invoiceId], ["PAYMENT", paymentId], ["SALES_ORDER", orderId]]) expect(await events(operations, type, id)).toEqual([]);
+    // Types without history, such as employees, answer nothing, also to the owner.
+    expect(await events(founder, "EMPLOYEE", newId())).toEqual([]);
+  });
+});
+
+// C-07 of the security review: money that names invoices of others does not show them.
+describe("a specialist reading the payments of an own invoice", () => {
+  it("does not see the invoices of others that the same payment paid", async () => {
+    const login = await createLogin(owner, "Sara Seen");
+    const { employeeId } = await addMember(owner, company.id, login, "specialist");
+    const own = await completedOrder([PRICE], employeeId);
+    const other = await completedOrder();
+    await issue(own.invoiceId);
+    await issue(other.invoiceId);
+    const paid = await pay(2 * PRICE, [
+      { invoiceId: own.invoiceId, amount: PRICE },
+      { invoiceId: other.invoiceId, amount: PRICE },
+    ]);
+    expect(paid.errors).toEqual([]);
+    const query = "query($id: ID!) { invoice(id: $id) { id payments { id allocations { invoice { id } } } } }";
+    const shown = (await staff(company.slug, login.cookie, query, { id: own.invoiceId })).data!.invoice;
+    expect(shown.payments.flatMap((payment: { allocations: { invoice: { id: string } }[] }) => payment.allocations.map((allocation) => allocation.invoice.id))).toEqual([own.invoiceId]);
+    expect((await staff(company.slug, login.cookie, query, { id: other.invoiceId })).data!.invoice).toBeNull();
+    // The office sees both.
+    const office = (await run(query, { id: own.invoiceId })).data!.invoice;
+    expect(office.payments[0].allocations.map((allocation: { invoice: { id: string } }) => allocation.invoice.id).sort()).toEqual([own.invoiceId, other.invoiceId].sort());
+  });
+});
+
+// C-15 of the security review: an invoice by hand names only an order in the person's range.
+describe("an invoice by hand from a member limited to another location", () => {
+  it("cannot name an order of this location", async () => {
+    const { orderId } = await completedOrder();
+    const east = await owner.location.create({ data: { id: newId(), tenantId: company.id, name: "East", timeZone: "America/Chicago", businessHours: {} } });
+    const login = await createLogin(owner, "Flo East");
+    await addMember(owner, company.id, login, "finance", { locationIds: [east.id] });
+    const answer = await staff(company.slug, login.cookie, SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ description: "Extra", quantity: "1", unitPrice: usd(1_000) }] } });
+    expect(answer.data!.invoiceSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "orderId"] }]);
   });
 });
 

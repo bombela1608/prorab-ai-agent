@@ -146,7 +146,6 @@ Order to a supplier. Tenant-owned.
 | `total` | money | no | — | Minor units |
 | `currency` | char(3) | no | — | — |
 | `sent_at` | timestamptz | yes | — | — |
-| `confirm_token_hash` | text | yes | — | — |
 | `close_reason` | text | yes | — | — |
 | `created_by_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
 | `created_by_id` | uuid | yes | — | — |

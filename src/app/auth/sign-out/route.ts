@@ -3,7 +3,7 @@ import { cookieOf, mockEnabled } from "@/mocks/api";
 import { MOCK_SESSION_COOKIE, mockSignOut } from "@/mocks/auth";
 import { SESSION_COOKIE } from "@/modules/identity/rules";
 import { endSessionOfToken } from "@/modules/identity/sessions";
-import { sameOrigin } from "@/platform/auth/routes";
+import { clearSessionCookie, sameOrigin } from "@/platform/auth/routes";
 import { SIGN_IN_PATH } from "@/platform/pages/return-to";
 
 /** Ends the session: 204 for the API, or back to sign-in for the form of the person's menu. */
@@ -18,6 +18,6 @@ export async function POST(request: Request) {
   const fromPage = (request.headers.get("accept") ?? "").includes("text/html");
   const response = fromPage ? NextResponse.redirect(new URL(SIGN_IN_PATH, request.url), 303) : new NextResponse(null, { status: 204 });
   response.cookies.delete(MOCK_SESSION_COOKIE);
-  response.cookies.delete(SESSION_COOKIE);
+  clearSessionCookie(response);
   return response;
 }

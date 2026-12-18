@@ -8,7 +8,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { newId } from "@/platform/ids";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { z } from "zod";
-import { history } from "./history";
+import { addHistorySubject, history } from "./history";
 import { created, CREATED_EVENT, mustTransition, startTimer, TENANT, transition, WORKFLOWS, type Workflow } from "./index";
 import { fireDueTimers } from "./timers";
 
@@ -177,6 +177,8 @@ describe("transition", () => {
 
 describe("history", () => {
   it("lists the changes of a record, newest first, in pages", async () => {
+    // The widget is a subject with history for this test only; the system reaches every widget.
+    addHistorySubject(WIDGET.toUpperCase(), { permission: "history.read", reaches: async () => true });
     const id = await newWidget(alpha.id);
     await withTenant(alpha.id, (tx) => transition(scopeOf(tx, alpha.id), { workflow: WIDGETS, id }, "go"));
     await withTenant(alpha.id, (tx) => transition(scopeOf(tx, alpha.id), { workflow: WIDGETS, id }, "stop"));

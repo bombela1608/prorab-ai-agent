@@ -12,7 +12,10 @@ export function safeReturnTo(value: string | null | undefined): string | null {
     const url = new URL(value, base);
     if (url.origin !== base) return null;
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_next/")) return null;
-    return `${url.pathname}${url.search}${url.hash}`;
+    // Dot segments can turn "/.//evil.example" into "//evil.example", which a browser reads as another host.
+    const path = `${url.pathname}${url.search}${url.hash}`;
+    if (path.startsWith("//") || url.pathname.includes("\\")) return null;
+    return path;
   } catch {
     return null;
   }

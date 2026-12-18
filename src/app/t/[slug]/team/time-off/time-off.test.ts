@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isWholeDays, listPeriod, shownSpan, spanOf, valuesOf, type TimeOffRow } from "./time-off-model";
+import { isWholeDays, listPeriods, shownSpan, spanOf, valuesOf, type TimeOffRow } from "./time-off-model";
 
 const ZONE = "America/Los_Angeles";
 const entry = (startsAt: string, endsAt: string): TimeOffRow => ({ id: "t", version: 1, kind: "sick", startsAt, endsAt, employee: { id: "e", fullName: "Lee Chan" } });
@@ -39,8 +39,15 @@ describe("time off", () => {
     expect(valuesOf(null, ZONE, "2026-12-17", "e2")).toMatchObject({ fromDate: "2026-12-17", toDate: "2026-12-17", allDay: true, employeeId: "e2" });
   });
 
-  it("lists from today on, or the past year", () => {
-    expect(listPeriod(null, "2026-12-17", ZONE).from).toBe("2026-12-17T08:00:00.000Z");
-    expect(listPeriod("past", "2026-12-17", ZONE).to).toBe("2026-12-17T08:00:00.000Z");
+  it("lists from today on, or the past year, in parts that timeOff accepts", () => {
+    const ahead = listPeriods(null, "2026-12-17", ZONE);
+    expect(ahead[0].from).toBe("2026-12-17T08:00:00.000Z");
+    expect(ahead.at(-1)!.to).toBe("2027-12-18T08:00:00.000Z");
+    expect(listPeriods("past", "2026-12-17", ZONE).at(-1)!.to).toBe("2026-12-17T08:00:00.000Z");
+    for (const [index, period] of ahead.entries()) {
+      // Each part is within 62 days, also across a change of clock, and starts where the one before ends.
+      expect(Date.parse(period.to) - Date.parse(period.from)).toBeLessThanOrEqual(62 * 86_400_000);
+      if (index > 0) expect(period.from).toBe(ahead[index - 1].to);
+    }
   });
 });

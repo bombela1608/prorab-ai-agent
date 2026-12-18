@@ -4,6 +4,15 @@ import { newId } from "@/platform/ids";
 // Attempts per key in fixed time windows, in the table rate_limit. See docs/data-model/15-shared-infrastructure.md#rate_limit.
 // Keys name the action and the subject, such as `sign-in:email:anna@example.com`. The worker deletes old windows.
 
+/**
+ * The subject of a limit per IP for a request without an address. All such requests share it, so a missing address
+ * never skips a limit.
+ */
+export const UNKNOWN_IP = "unknown";
+
+/** The address of a request as the subject of a limit per IP. */
+export const ipSubject = (ip: string | null): string => ip ?? UNKNOWN_IP;
+
 /** Start of the window of an instant: windows begin at multiples of their length since 1970. */
 export function windowStart(now: Date, windowMs: number): Date {
   return new Date(Math.floor(now.getTime() / windowMs) * windowMs);
@@ -24,10 +33,15 @@ export async function countAttempt(tx: Transaction, key: string, windowMs: numbe
   return row.attempts;
 }
 
-/** The attempts of the window of an instant, without counting one. */
-export async function attemptsOf(tx: Transaction, key: string, windowMs: number, now: Date): Promise<number> {
-  const row = await tx.rateLimit.findUnique({ where: { key_windowStart: { key, windowStart: windowStart(now, windowMs) } }, select: { attempts: true } });
-  return row?.attempts ?? 0;
+/**
+ * Takes back one attempt that countAttempt counted, as after a correct sign-in, which counts first so that requests at
+ * the same time cannot pass the limit together. Never goes below zero.
+ */
+export async function forgetAttempt(tx: Transaction, key: string, windowMs: number, now: Date): Promise<void> {
+  await tx.rateLimit.updateMany({
+    where: { key, windowStart: windowStart(now, windowMs), attempts: { gt: 0 } },
+    data: { attempts: { decrement: 1 }, updatedAt: now, version: { increment: 1 } },
+  });
 }
 
 /** Sets the attempts of the current window to zero, as after a correct sign-in. */

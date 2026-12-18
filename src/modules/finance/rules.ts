@@ -16,7 +16,5 @@ export const UNPAID_STATUSES = ["open", "partially_paid"];
 /** Statuses that keep an order from being closed: something is still to issue or to pay. */
 export const PENDING_STATUSES = ["draft", "open", "partially_paid"];
 
-/** Methods of a payment that the office records by hand. Card payments come with the pilot. */
-export const RECORDED_METHODS = ["cash", "check", "bank"];
 /** Payment statuses whose money counts: on an invoice, or kept for an order. */
 export const COUNTING_PAYMENT_STATUSES = ["succeeded", "partially_refunded", "disputed"];

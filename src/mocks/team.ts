@@ -207,6 +207,11 @@ export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>
         const { session, record, refusal } = target(context, args.id);
         if (refusal || !record) return payload(record, context, refusal ?? []);
         if (status(record) !== "INVITED" && status(record) !== "REMOVED") return payload(record, context, [error("INVALID_TRANSITION", null, "Only an open or ended invitation can be sent again.")]);
+        const role = roleById(args.roleId);
+        if (!role) return payload(record, context, [error("VALIDATION", "invalid", "The role does not exist.", ["roleId"])]);
+        if (role.name === OWNER && deps.roleOf(context) !== OWNER) return payload(record, context, [error("FORBIDDEN", "owner_only", "Only an owner can make, change or remove an owner.")]);
+        // The role is set with the invitation, so the member changes once.
+        record.role = deps.roleNode(role.name as RoleName);
         invite(session.tenantId, record);
         return payload(record, context);
       },
