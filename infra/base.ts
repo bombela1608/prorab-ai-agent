@@ -42,6 +42,9 @@ export class BaseStack extends cdk.Stack {
     // Kept if the stack goes: a new zone would get new name servers, which the registrar would need again.
     this.zone = new route53.PublicHostedZone(this, "Zone", { zoneName: props.domain });
     this.zone.applyRemovalPolicy(cdk.RemovalPolicy.RETAIN);
+    // The main stack uses the id of the zone. A release deploys this stack without the main stack in the app, so the
+    // export must not depend on it: CloudFormation refuses to drop an export that another stack uses.
+    this.exportValue(this.zone.hostedZoneId);
     const zone = this.zone;
 
     new route53.ARecord(this, "Website", { zone, target: route53.RecordTarget.fromIpAddresses(VERCEL_ROOT_ADDRESS) });
