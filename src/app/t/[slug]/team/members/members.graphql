@@ -34,8 +34,8 @@ mutation MemberInvite($email: String!, $roleId: ID!, $locationIds: [ID!], $emplo
   }
 }
 
-mutation MemberReinvite($id: ID!, $version: Int) {
-  memberReinvite(id: $id, version: $version) {
+mutation MemberReinvite($id: ID!, $roleId: ID!, $version: Int) {
+  memberReinvite(id: $id, roleId: $roleId, version: $version) {
     membership { ...MemberFields }
     errors { code reason message field details }
   }

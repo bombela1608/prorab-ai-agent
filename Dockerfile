@@ -3,7 +3,7 @@
 # need tools of the dev dependencies, tsx and prisma, so the image keeps all of them.
 # Built for linux/arm64, as the Fargate tasks run on ARM.
 
-FROM node:26.5.0-bookworm-slim AS build
+FROM node:26.15.1-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # postinstall generates the Prisma client and the GraphQL types, which need the schema and the operations of the pages.
@@ -12,7 +12,7 @@ RUN npm ci
 # Types are checked by `npm run check` in CI before a release; see next.config.ts.
 RUN BUILD_SKIP_TYPECHECK=1 npm run build
 
-FROM node:26.5.0-bookworm-slim
+FROM node:26.15.1-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 # The version in error reports (src/platform/error-reporter). The release passes the Git commit.

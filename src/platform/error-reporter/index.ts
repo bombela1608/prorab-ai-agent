@@ -15,8 +15,11 @@ export interface ErrorReport {
   /** Code of an AppError, if the error has one. */
   code?: string;
   stack?: string;
-  /** Names and messages of the causes, the nearest first. */
-  causes: { name: string; message: string }[];
+  /**
+   * Names and codes of the causes, the nearest first. Their messages are left out: they come from other services and
+   * often repeat personal data, such as an email address.
+   */
+  causes: { name: string; code?: string }[];
   version: string;
   tenantId?: string;
   requestId?: string;
@@ -27,23 +30,29 @@ export interface ErrorReporter {
   report(error: unknown, scope?: ErrorScope): void;
 }
 
+/** The code of an error, if it has one as text. */
+const codeOf = (error: Error): string | undefined => {
+  const code = (error as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+};
+
 /** Turns any thrown value into a report, with the chain of its causes. */
 export function toReport(error: unknown, version: string, scope: ErrorScope = {}): ErrorReport {
   const asError = error instanceof Error ? error : new Error(String(error));
-  const causes: { name: string; message: string }[] = [];
+  const causes: ErrorReport["causes"] = [];
   let cause = asError.cause;
   // Causes can form a loop; a few levels always hold the useful part.
   const MAX_CAUSES = 5;
   while (cause !== undefined && causes.length < MAX_CAUSES) {
     const c = cause instanceof Error ? cause : new Error(String(cause));
-    causes.push({ name: c.name, message: c.message });
+    const code = codeOf(c);
+    causes.push(code ? { name: c.name, code } : { name: c.name });
     cause = c.cause;
   }
-  const code = (asError as { code?: unknown }).code;
   return {
     name: asError.name,
     message: asError.message,
-    code: typeof code === "string" ? code : undefined,
+    code: codeOf(asError),
     stack: asError.stack,
     causes,
     version,

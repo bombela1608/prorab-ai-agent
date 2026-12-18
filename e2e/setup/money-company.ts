@@ -43,8 +43,15 @@ async function main() {
     return answer.data!;
   };
   const stamp = Date.now().toString(36);
-  const yesterday = new Date(Date.now() - DAY_MS).toISOString().slice(0, 10);
-  await run(`mutation { taxRateSave(jurisdiction: "US", taxCategory: "standard", rate: "0.08875", validFrom: "${yesterday}") { errors { code } } }`, {}, "taxRateSave");
+  // The company starts with 0% from its first day, which is newer than any day before it. Raising that rate itself
+  // gives 8.875% at every hour; a rate from "yesterday" in UTC lost to it whenever that day came before the first.
+  const { taxRates } = (await run("{ taxRates { id validFrom version taxCategory } }", {})) as { taxRates: { id: string; validFrom: string; version: number; taxCategory: string }[] };
+  const standard = taxRates.find((rate) => rate.taxCategory === "standard")!;
+  await run(
+    `mutation { taxRateSave(id: "${standard.id}", jurisdiction: "US", taxCategory: "standard", rate: "0.08875", validFrom: "${standard.validFrom}", version: ${standard.version}) { errors { code } } }`,
+    {},
+    "taxRateSave",
+  );
   const service = "Faucet repair";
   const serviceId = (
     await run(

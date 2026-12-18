@@ -168,7 +168,7 @@ Rules: unique (`tenant_id`, `kind`, `subject_type`, `subject_id`); check `probab
 
 ## bi_credential
 
-Read-only warehouse access. Tenant-owned.
+Read-only warehouse access. Tenant-owned. Before it ships, the warehouse holds one schema of views per company, without contacts and free text. The database role of a credential sees only rows of its company, through row-level security. Creating, using and revoking a credential are written to [`audit_log`](02-identity-and-access.md#audit_log).
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
@@ -176,6 +176,8 @@ Read-only warehouse access. Tenant-owned.
 | `username` | text | no | — | — |
 | `secret_ref` | text | no | — | — |
 | `created_by_membership_id` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership) |
+| `expires_at` | timestamptz | no | — | At most 90 days after creation |
+| `allowed_ips` | cidr[] | yes | — | If set, only these addresses can connect |
 | `revoked_at` | timestamptz | yes | — | — |
 
-Rules: unique (`tenant_id`, `name`); unique across the platform (`username`).
+Rules: unique (`tenant_id`, `name`); unique across the platform (`username`); check `expires_at <= created_at + interval '90 days'`.

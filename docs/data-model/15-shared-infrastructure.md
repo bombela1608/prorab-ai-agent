@@ -35,7 +35,7 @@ File linked to a record. Tenant-owned.
 |---|---|---|---|---|
 | `file_id` | uuid | no | — | → [`file_object`](15-shared-infrastructure.md#file_object) |
 | `subject_type` | text | no | — | Table name of the record |
-| `subject_id` | uuid | no | — | Checked by the command, no foreign key |
+| `subject_id` | uuid | no | — | No foreign key. The command checks the record and the permissions of its type, as in [subjects](../api/README.md#graphql-conventions) |
 | `visibility` | text | no | `'internal'` | One of `internal`, `customer` |
 | `added_by_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
 | `added_by_id` | uuid | yes | — | — |
@@ -73,7 +73,7 @@ Rules: unique (`tenant_id`, `entity_type`, `key`).
 
 ## state_transition
 
-History of every status change. Tenant-owned, append-only.
+History of every status change. Tenant-owned, append-only. The only change is `customerAnonymise`, which empties `reason`, as in [retention](../data-model.md#retention).
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
@@ -132,10 +132,12 @@ Stored answer for a repeated request. Tenant-owned.
 | `key` | uuid | no | — | — |
 | `actor_id` | text | no | — | — |
 | `request_hash` | text | no | — | — |
-| `response` | jsonb | yes | — | — |
+| `response` | jsonb | yes | — | The first answer. A secret that is shown once is stored as `null`, and a repeat answers `CONFLICT` with `secret_shown` |
 | `expires_at` | timestamptz | no | — | — |
 
 Rules: unique (`tenant_id`, `actor_id`, `key`); index (`tenant_id`, `expires_at`).
+
+Commands that return a secret once, such as `apiKeyCreate`, `webhookSecretRenew`, `workflowHookRenew`, `biCredentialCreate` and `scimTokenCreate`, never store the secret here. Tokens, keys and passwords are stored only as hashes, as in [identity and access](../data-model.md#2-identity-and-access).
 
 ## import_job
 

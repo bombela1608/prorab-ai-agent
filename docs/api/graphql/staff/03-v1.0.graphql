@@ -128,9 +128,10 @@ type WorkflowCatalog {
   steps: [WorkflowStepType!]!
 }
 
-"The address is returned only once."
+"The key is returned only once. Callers send it in the header Authorization: Bearer <key>, never in the address."
 type WorkflowHook {
   url: URL!
+  key: String!
 }
 
 type WorkflowSecret {
@@ -275,8 +276,8 @@ extend type Query {
 }
 
 extend type Mutation {
-  integrationConnect(providerKey: String!): RedirectTicketPayload! @auth(permission: "integration.manage")
-  integrationDisconnect(id: ID!, version: Int): IntegrationConnectionPayload! @auth(permission: "integration.manage") @transition(machine: "integration_connection", event: "disconnected")
+  integrationConnect(providerKey: String!): RedirectTicketPayload! @auth(permission: "integration.manage") @confirm
+  integrationDisconnect(id: ID!, version: Int): IntegrationConnectionPayload! @auth(permission: "integration.manage") @confirm @transition(machine: "integration_connection", event: "disconnected")
   integrationSettingsSave(id: ID!, settings: JSON!, version: Int): IntegrationConnectionPayload! @auth(permission: "integration.manage")
   "Without itemIds all records that wait are tried again."
   syncRetry(connectionId: ID!, itemIds: [ID!]): IntegrationConnectionPayload! @auth(permission: "integration.manage")
@@ -292,10 +293,14 @@ type ApiKey implements Node {
   name: String!
   prefix: String!
   permissions: [String!]!
+  "The key has the range of this member, and only the permissions that this member still has."
   createdBy: Membership!
-  expiresAt: DateTime
+  "At most 1 year after creation."
+  expiresAt: DateTime!
   lastUsedAt: DateTime
   revokedAt: DateTime
+  "revoked, creator_left or creator_lost_permission"
+  revokeReason: String
 }
 
 "The secret is returned only once."
@@ -363,11 +368,11 @@ extend type Query {
 }
 
 extend type Mutation {
-  apiKeyCreate(name: String!, permissions: [String!]!, expiresAt: DateTime): NewApiKeyPayload! @auth(permission: "api.manage")
+  apiKeyCreate(name: String!, permissions: [String!]!, expiresAt: DateTime): NewApiKeyPayload! @auth(permission: "api.manage") @confirm
   apiKeyRevoke(id: ID!, version: Int): ApiKeyPayload! @auth(permission: "api.manage")
-  webhookEndpointSave(id: ID, url: URL!, eventTypes: [String!]!, enabled: Boolean!, version: Int): WebhookEndpointPayload! @auth(permission: "api.manage")
+  webhookEndpointSave(id: ID, url: URL!, eventTypes: [String!]!, enabled: Boolean!, version: Int): WebhookEndpointPayload! @auth(permission: "api.manage") @confirm
   "The old secret also signs for 24 hours."
-  webhookSecretRenew(id: ID!, version: Int): WebhookEndpointPayload! @auth(permission: "api.manage")
+  webhookSecretRenew(id: ID!, version: Int): WebhookEndpointPayload! @auth(permission: "api.manage") @confirm
   webhookEndpointDelete(id: ID!): DeletePayload! @auth(permission: "api.manage")
   webhookReplay(deliveryId: ID!): WebhookDeliveryPayload! @auth(permission: "api.manage")
 }
@@ -459,11 +464,11 @@ extend type Query {
 }
 
 extend type Mutation {
-  planPurchase(planCode: String!, period: BillingPeriod!): RedirectTicketPayload! @auth(permission: "billing.manage")
-  planChange(planCode: String!, period: BillingPeriod!): BillingSubscriptionPayload! @auth(permission: "billing.manage") @transition(machine: "subscription", event: "plan_changed")
-  subscriptionCancel(reason: String): BillingSubscriptionPayload! @auth(permission: "billing.manage") @transition(machine: "subscription", event: "cancel_requested")
+  planPurchase(planCode: String!, period: BillingPeriod!): RedirectTicketPayload! @auth(permission: "billing.manage") @confirm
+  planChange(planCode: String!, period: BillingPeriod!): BillingSubscriptionPayload! @auth(permission: "billing.manage") @confirm @transition(machine: "subscription", event: "plan_changed")
+  subscriptionCancel(reason: String): BillingSubscriptionPayload! @auth(permission: "billing.manage") @confirm @transition(machine: "subscription", event: "cancel_requested")
   subscriptionCancelRevert: BillingSubscriptionPayload! @auth(permission: "billing.manage") @transition(machine: "subscription", event: "cancel_reverted")
-  billingPortalOpen: RedirectTicketPayload! @auth(permission: "billing.manage")
+  billingPortalOpen: RedirectTicketPayload! @auth(permission: "billing.manage") @confirm
 }
 
 enum BasicReportKey {
@@ -548,7 +553,7 @@ extend type Query {
 }
 
 extend type Mutation {
-  reportExportCsv(key: BasicReportKey!, filter: ReportFilter!, groupBy: ReportGroup): FilePayload! @auth(permission: "report.export")
+  reportExportCsv(key: BasicReportKey!, filter: ReportFilter!, groupBy: ReportGroup): FilePayload! @auth(permission: "report.export") @confirm
 }
 
 type DataExport implements Node {
@@ -587,10 +592,10 @@ extend type Query {
 }
 
 extend type Mutation {
-  tenantExport: DataExportPayload! @auth(permission: "tenant.export")
-  tenantClose(confirmation: String!): TenantPayload! @auth(permission: "tenant.close") @transition(machine: "tenant", event: "closure_requested")
+  tenantExport: DataExportPayload! @auth(permission: "tenant.export") @confirm
+  tenantClose(confirmation: String!): TenantPayload! @auth(permission: "tenant.close") @confirm @transition(machine: "tenant", event: "closure_requested")
   tenantCloseCancel: TenantPayload! @auth(permission: "tenant.close") @transition(machine: "tenant", event: "closure_cancelled")
-  customerExport(customerId: ID!): DataExportPayload! @auth(permission: "customer.privacy")
+  customerExport(customerId: ID!): DataExportPayload! @auth(permission: "customer.privacy") @confirm
   customerAnonymise(customerId: ID!, reason: String!): CustomerPayload! @auth(permission: "customer.privacy")
 }
 
@@ -667,7 +672,7 @@ extend type Query {
 
 extend type Mutation {
   "EDIT returns VALIDATION in v1.0."
-  supportGrantApprove(id: ID!, level: SupportLevel!, expiresAt: DateTime!, version: Int): SupportGrantPayload! @auth(permission: "support.manage")
+  supportGrantApprove(id: ID!, level: SupportLevel!, expiresAt: DateTime!, version: Int): SupportGrantPayload! @auth(permission: "support.manage") @confirm
   "Ends an access, or refuses a request."
   supportGrantRevoke(id: ID!, version: Int): SupportGrantPayload! @auth(permission: "support.manage")
 }

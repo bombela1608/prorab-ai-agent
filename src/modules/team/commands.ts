@@ -33,13 +33,22 @@ function fromTransition(result: Awaited<ReturnType<typeof transition>>): Command
   return result.ok ? null : refused(...result.errors);
 }
 
-/** The locations a member is limited to: none means every location. Each must be an open location of the company. */
+/**
+ * The locations a member is limited to: none means every location. Each must be an open location of the company. A
+ * person who is limited to locations gives only their own: no list would give every location, and a location of
+ * others is answered as unknown.
+ */
 async function checkedLocations(scope: CommandScope, locationIds: readonly string[] | null | undefined): Promise<string[] | UserError> {
   const ids = [...new Set(locationIds ?? [])];
-  if (ids.length === 0) return [];
+  const own = scope.access?.locationIds ?? null;
+  if (ids.length === 0) {
+    if (own === null) return [];
+    return { code: "VALIDATION", reason: "required", message: "Choose the locations of the member.", field: ["locationIds"] };
+  }
+  const unknown: UserError = { code: "VALIDATION", reason: "invalid", message: "A location does not exist.", field: ["locationIds"] };
+  if (own !== null && ids.some((locationId) => !own.includes(locationId))) return unknown;
   const found = await scope.tx.location.count({ where: { id: { in: ids }, archivedAt: null } });
-  if (found !== ids.length) return { code: "VALIDATION", reason: "invalid", message: "A location does not exist.", field: ["locationIds"] };
-  return ids;
+  return found === ids.length ? ids : unknown;
 }
 
 async function setLocations(scope: CommandScope, membershipId: string, locationIds: string[]): Promise<void> {
@@ -129,16 +138,22 @@ export const inviteMember = defineCommand({
 });
 
 /**
- * Sends the invitation again. An open invitation is withdrawn and made again, so its old link stops working; a removed
- * member is invited again with the same membership.
+ * Sends the invitation again with the role it names. An open invitation is withdrawn and made again, so its old link
+ * stops working; a removed member is invited again with the same membership. The owner flag follows the new role and
+ * does not come back from before, so a removed owner returns as owner only if an owner gives the owner role.
  */
 export const reinviteMember = defineCommand({
   name: "member.reinvite",
   permission: "member.manage",
-  input: z.object({ id, version }),
+  input: z.object({ id, roleId: id, version }),
   async run(scope, input) {
+    const { tx, now } = scope;
     const membership = await memberFor(scope, input.id);
     if (isError(membership)) return refused(membership);
+    const role = await tx.role.findUnique({ where: { id: input.roleId } });
+    if (!role) return refused({ code: "VALIDATION", reason: "invalid", message: "The role does not exist.", field: ["roleId"] });
+    const isOwner = role.key === OWNER_ROLE_KEY;
+    if (isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
     const ref = { workflow: MEMBERSHIP, id: membership.id };
     if (membership.status === "invited") {
       await mustTransition(scope, ref, "invitation_revoked", { version: input.version });
@@ -147,8 +162,15 @@ export const reinviteMember = defineCommand({
       const refusal = fromTransition(await transition(scope, ref, "reinvited", { version: input.version }));
       if (refusal) return refusal;
     }
+    await tx.membership.update({ where: { id: membership.id }, data: { roleId: role.id, isOwner, updatedAt: now } });
     await startInvitationTimer(scope, membership.id);
-    await audit(scope, { action: "member.reinvited", entityType: "membership", entityId: membership.id });
+    await audit(scope, {
+      action: "member.reinvited",
+      entityType: "membership",
+      entityId: membership.id,
+      before: { roleId: membership.roleId, isOwner: membership.isOwner },
+      after: { roleId: role.id, isOwner },
+    });
     return ok({ id: membership.id });
   },
 });

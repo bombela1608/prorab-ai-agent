@@ -30,3 +30,13 @@ export const log = {
   warn: (message: string, fields?: Record<string, unknown>) => write("warn", message, fields),
   error: (message: string, fields?: Record<string, unknown>) => write("error", message, fields),
 };
+
+/**
+ * Name and code of an error, for a log line. The message stays out, because it can hold personal data such as an email
+ * address. Report the whole error to errorReporter().
+ */
+export function errorFields(error: unknown): { errorName: string; errorCode?: string } {
+  const asError = error instanceof Error ? error : new Error(String(error));
+  const code = (asError as { code?: unknown }).code;
+  return { errorName: asError.name, errorCode: typeof code === "string" ? code : undefined };
+}

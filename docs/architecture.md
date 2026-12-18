@@ -31,7 +31,7 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 
 | Interface | Does | Setting | First adapter | Can be replaced by | From |
 |---|---|---|---|---|---|
-| `FileStore` | Upload and download links, read, delete | `FILES_ADAPTER` | `s3` | Another S3 service by address alone | MVP |
+| `FileStore` | Upload links for one type and size, download links, size, read of all or the first bytes, delete | `FILES_ADAPTER` | `s3` | Another S3 service by address alone | MVP |
 | `EmailSender` | Send one email, report bounces | `EMAIL_ADAPTER` | `smtp`, used with Amazon SES | Any SMTP service; `ses-api` | MVP |
 | `EventBus` | Publish events, handle them at least once, repeat after errors | `EVENTS_ADAPTER` | `postgres` | `nats` (JetStream), `sqs` | MVP |
 | `LiveUpdates` | Tell open pages that something changed | `LIVE_ADAPTER` | `postgres` (`LISTEN` and `NOTIFY`) | `nats`, `valkey` | MVP |

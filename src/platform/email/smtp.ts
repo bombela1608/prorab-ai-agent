@@ -33,7 +33,7 @@ export function createSmtpEmailSender(settings: SmtpSettings): EmailSender {
         });
         return { messageId: info.messageId };
       } catch (error) {
-        throw new EmailNotSentError(email.to, { cause: error });
+        throw new EmailNotSentError({ cause: error });
       }
     },
   };

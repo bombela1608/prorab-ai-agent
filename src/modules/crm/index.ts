@@ -1,4 +1,9 @@
 // Customers, leads and notes: MVP-B6.
+import { addHistorySubject } from "@/platform/transitions/history";
+import { leadsInRange } from "./queries";
 export { crmResolvers } from "./graphql";
 export { customerForLead, mustSendLeadEvent, sendLeadEvent, setUpCrm } from "./commands";
 export { customersByIds, linkOrders, customersInRange, leadsInRange, leadsOf, LEAD_INCLUDE } from "./queries";
+
+// Leads show their status changes to those who may read the lead.
+addHistorySubject("LEAD", { permission: "lead.read", reaches: async (tx, filter, id) => (await tx.lead.count({ where: { AND: [{ id }, leadsInRange(filter)] } })) > 0 });

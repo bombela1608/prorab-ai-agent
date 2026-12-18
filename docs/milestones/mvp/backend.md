@@ -126,17 +126,21 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 **Behaviour**
 - Sign-up stores the login and the accepted version of the terms, and sends the link. Sign-in before verification returns `email_unverified`.
 - The link opens a page with a button. The button calls `/auth/verify-email`, which verifies the email and signs the person in. Opening the page alone changes nothing, because mail programs open links to check them. Sign-in with a wrong password never says that an email is not verified.
+- The link of a sign-up holds the Argon2id hash of the password that this sign-up chose. Its page asks for this password, and the button sets it with the name of that sign-up. So the click of the owner of an email never sets a password that someone else chose. A wrong password leaves the link working and counts against 5 per link in 15 minutes. A link sent again with `/auth/verify-email/resend` asks for the current password of the login.
 - Sign-up with a known email answers like a new one. The owner of the email gets a message that they already have a login.
-- If the known email was never verified, the new name and password replace the old ones, and a new link is sent. So nobody can block or prepare the login of another person.
-- A new link makes the older links of the same kind invalid.
-- `POST /auth/password/forgot` always answers `202`.
-- Sign-in allows 5 wrong attempts per email in 15 minutes and 50 per IP. Then it answers `429` with `Retry-After`. A correct sign-in sets the count of the email to zero.
-- Emails with links are limited to 3 per address in an hour. Above that the answer stays the same, and nothing is sent. Sign-up is limited to 20 per IP in an hour.
-- The IP comes from the load balancer, not from a header that the browser can set.
+- If the known email was never verified, the login keeps its name and password, and a new link is sent with the new ones. So nobody can block or prepare the login of another person.
+- A new link makes the older links of the same kind invalid. The order is that of the emails, not of sending.
+- `POST /auth/password/forgot` answers `202` whether the email has a login or not. It and `POST /auth/verify-email/resend` allow 20 requests per IP in an hour each, then `429` with `Retry-After`.
+- Sign-in allows, in 15 minutes, 5 wrong attempts per email and IP, 50 per email from all IPs together, and 50 per IP. Then it answers `429` with `Retry-After`. So who guesses from one address cannot lock the owner out, and guesses spread over many addresses still stop. Each attempt is counted before the password is checked, so requests at the same time cannot pass the limit together. A correct sign-in sets the counts of the email to zero and takes its own attempt back from the count of the IP.
+- Emails with links and "already registered" are limited to 3 per address in an hour, together. Above that the answer stays the same, and nothing is sent. Sign-up is limited to 20 per IP in an hour. `emailChange` is limited to 5 per login in an hour, then it returns `RATE_LIMITED` with `too_many_attempts`.
+- The IP is the entry of `X-Forwarded-For` that the outermost trusted proxy added. The setting `TRUSTED_PROXIES` counts these proxies, 1 for the load balancer. Entries before it come from the browser and are not trusted. All requests without an IP share one key in every limit per IP, so a missing IP skips no limit.
 - A `POST` with an `Origin` that is not ours is refused with `403`.
-- The session is a random token in a cookie that is `HttpOnly`, `Secure`, `SameSite=Lax` and valid for one hostname. The database keeps only its hash. The time of last use is saved at most every 5 minutes.
+- Absolute addresses in emails come from `APP_URL` and the slug of the company, never from the `Host` header.
+- Every answer carries a baseline of browser headers: a `Content-Security-Policy` with `frame-ancestors 'none'`, `Strict-Transport-Security` with subdomains, `X-Content-Type-Options: nosniff` and a `Referrer-Policy`. `X-Powered-By` is not sent. Only the pages of the chat widget may be framed, by the websites that the company allows.
+- The session is a random token in the cookie `__Host-session`, which is `HttpOnly`, `Secure`, `SameSite=Lax`, has `Path=/` and no `Domain`. The prefix makes the browser keep it for one hostname, so a company subdomain cannot set or replace it. The database keeps only its hash. The time of last use is saved at most every 5 minutes.
 - Changing the password ends all other sessions. Resetting it ends all sessions.
-- A new email becomes active after the button behind its link is pressed. The old address is told.
+- Operations that ask for the current password allow 5 wrong ones per login in 15 minutes. Then they return `RATE_LIMITED` with `too_many_attempts`. A correct password sets the count to zero.
+- `emailChange` needs the current password in `current` when the login has one. So a stolen session alone cannot move the login to another address. A new email becomes active after the button behind its link is pressed. The old address is told.
 - `workspaceCreate` creates in one transaction: company, six roles with their permissions, membership of the owner, employee, location "Main" without an address, with Monday to Friday 09:00 to 17:00. Then the company becomes `active`.
 - Creating a company also stores the acceptance of the terms for this company. An older version of the terms returns `VALIDATION`.
 - Emails to a login wait in `account_message`. The worker sends them with the repeats of MVP-B5.
@@ -150,15 +154,15 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 | `email-changed` | Email changed, to the old address | Your email was changed |
 
 **Decided**
-- The row in `account_message` holds only the kind of link and the login. The worker makes the token when it sends the email and saves its hash. So no table and no log holds a usable link.
+- The row in `account_message` holds only the kind of link and the login, and for a sign-up the Argon2id hash of its password. The worker makes the token when it sends the email and saves its hash. So no table and no log holds a usable link or password. Confirming removes the hash from the row.
 - `account` finds the memberships and company names of the login with `asSystem`. It then reads the role name of each company inside `withTenant`. This costs one short transaction per company, and only on pages under `/account`. `app_system` gets no right to read roles. `invitation` in MVP-B4 works in the same way.
 - A repeated account mutation is safe without a stored answer. `accountSave`, `sessionEnd` and `sessionsEndOthers` give the same result. `emailChange` sends a new link within the limit of emails. `invitationAccept` by the same login returns the membership. `passwordChange` returns `VALIDATION` for `current`, because the password has changed already.
 - The version of the terms is a constant next to the terms page.
 - Industries are a list in code: `service_and_maintenance`, `retail`, `hospitality`, `logistics`, `manufacturing`, `professional_services`, `other`. The choice changes nothing in the MVP.
 - Currencies are a list in code, only with two decimals. All amounts of a company are in its currency.
 - Own sessions in the database, without a sign-in library. Passwords with Argon2id.
-- The address on the platform has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter. `account`, `admin`, `api`, `app`, `auth`, `help`, `hooks`, `mail`, `ops`, `staging`, `static`, `status`, `support`, `t`, `widget` and `www` are reserved, because each address also becomes the hostname `{slug}.<platform>` in the pilot. It cannot be changed in the MVP.
-- If the setting `SIGN_UP_CODE` is present, `workspaceCreate` needs the same value in `invitationCode`. Otherwise it returns `VALIDATION` for this field. This keeps sign-up closed while we test online.
+- The address on the platform has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter. `account`, `admin`, `api`, `app`, `assets`, `auth`, `autoconfig`, `autodiscover`, `billing`, `cdn`, `docs`, `help`, `hooks`, `id`, `login`, `mail`, `mta-sts`, `ops`, `security`, `sso`, `staging`, `static`, `status`, `support`, `t`, `widget`, `wpad` and `www` are reserved, because each address also becomes the hostname `{slug}.<platform>` in the pilot. It cannot be changed in the MVP.
+- If the setting `SIGN_UP_CODE` is present, `workspaceCreate` needs the same value in `invitationCode`. Otherwise it returns `VALIDATION` for this field. This keeps sign-up closed while we test online. The server compares the code in a time that does not depend on where the values differ. `workspaceCreate` allows 10 attempts per login in an hour, wrong ones included. Then it returns `RATE_LIMITED` with `too_many_attempts`.
 
 **Not here:** Google sign-in and second factor (v1.0), login of customers (pilot), plans (v1.0).
 
@@ -166,7 +170,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 1. The whole path from sign-up to an active company works through HTTP, with the link read from Mailpit.
 2. If any part of `workspaceCreate` fails, no row of it remains.
 3. Two requests for the same address at the same time give one company and one `VALIDATION` error on `slug`.
-4. A person who signs up with the unverified email of another person cannot sign in after the owner has verified it.
+4. A person who signs up with the unverified email of another person cannot sign in after the owner has verified it. This holds whether they sign up before or after the owner, and also when the owner presses the newest link.
 5. A test reads all rows of the identity tables and finds no password, link or session token in readable form.
 
 ## MVP-B4 Invitations and permissions
@@ -191,8 +195,9 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 - "Own" for a specialist: visits assigned to their employee; orders of these visits or created by them; invoices and payments of these orders; customers of these orders; customers and leads that they own.
 - Who creates a lead or customer with the range "own" becomes its owner. So the record stays visible to them.
 - If a member is limited to locations, this applies on top of the range of the role. It limits orders, visits, invoices and employees. Customers, leads and services have no location.
+- A member limited to locations gives members only some of their own locations, also when they change their own role. An empty list, which means every location, returns `VALIDATION` with `required`. A location of others returns `invalid`.
 - An employee can work at every location, unless their member is limited to some.
-- An email that is already invited or a member returns `CONFLICT`. Inviting a removed member again uses the same member.
+- An email that is already invited or a member returns `CONFLICT`. Inviting a removed member again uses the same member. `memberReinvite` needs a role and clears `is_owner`, so a removed owner never comes back as owner by itself. Only an owner can reinvite with the owner role.
 - An invitation is for one email. Accepting needs a login with the same, verified email. Signing up from the link verifies the email and signs the person in. Accepting is a second call.
 - `invitation` returns null for a link that is used, withdrawn or older than 7 days. Sending it again makes the old link invalid.
 - If the invitation names an employee, the login is linked to them. Otherwise a new employee is created with the name of the login.
@@ -218,6 +223,7 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 1. A test calls each operation of MVP-B2 to B4 with each role and compares the result with the permissions table. It takes the operations from the schema, so each later story only adds its own.
 2. A login with roles in `alpha` and `beta` has in each only the rights of that role.
 3. An invitation for one email cannot be accepted by a login with another.
+4. A test calls each operation that takes a `subject` with each `SubjectType` and each role. It reaches the record only when the role has the permissions of the type, as in [subjects](../../api/README.md#graphql-conventions), and the record is in the role's range.
 
 ## MVP-B5 Status changes
 
@@ -297,13 +303,13 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - Phones are stored as E.164, emails in lower case. Saving a customer with a known phone or email returns `CONFLICT` with the existing customer. If this customer is outside the person's range, only the reason is returned.
 - A customer with open orders or unpaid invoices cannot be archived. Archived customers are not in lists, search or choices. Their page and documents stay.
 - A lead needs a name, a phone or an email. Without a stage it starts in the first one.
-- Qualifying a lead needs a text in `need` and a phone or email. It links the customer with this phone or email, or creates one.
+- Qualifying a lead needs a text in `need` and a phone or email. It links the customer with this phone or email, or creates one. Only a customer in the person's range of `customer.read` is linked. A lead shows its customer only to people who may read this customer.
 - Moving a lead to a stage sends the event that leads to the status of that stage. If no single event leads there, the move is refused.
 - If the status changes in another way, the lead moves to the first stage with this status. A disqualified lead keeps its stage but is not on the board.
 - `orderCreate` with a `leadId` wins the lead in the same transaction. It also links the customer of the order to the lead. If the order is cancelled later, the lead stays won.
 - The customer of an order cannot be changed. A new address also applies to its open visits. New lines do not change the length of a visit.
 - Price of a line = quantity × unit price − discount, then tax on the result. Each step is rounded half up to a cent, per line. Totals are sums of lines.
-- The unit price is the one of the service, unless a person enters another. Quantity is above zero. A discount is an amount, at most quantity × unit price.
+- The unit price is the one of the service, unless a person enters another. Quantity is above zero, and the unit price is zero or more. A discount is an amount, at most quantity × unit price. The database checks the same. From PILOT-B4 on, the price limits of quotes also count here.
 - The tax rate is the one valid today in the time zone of the location. A new rate is a new row with its first day. Existing lines keep their rate.
 - A line copies name, price and tax rate of the service. `orderUpdate` can change lines until the order is `completed`.
 - Order numbers are `SO-1`, `SO-2`, and so on per company.
@@ -372,6 +378,7 @@ Operations: `slots`, `appointments`, `appointment`, `appointmentHold`, `appointm
 **Decided**
 - Double booking is prevented by the exclusion constraint of the database, not by a check in code alone.
 - Time off is approved when it is saved, because only the office enters it. Kinds: vacation, sick, unpaid, other.
+- `TimeOff.kind` is shown only to people with `shift.manage`. Others get `absent`, because sick leave is health data.
 - `notify` in `appointmentReschedule` has no effect in the MVP. The customer is told by phone.
 - Booking and saving time off lock the employee first, so both cannot pass at the same time.
 - All employees can do all services. Skills, shifts and travel time come in the pilot.
@@ -418,7 +425,8 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 - Due date = issue date + 14 days, in the location's time zone. "Overdue" is calculated, not stored as a status.
 - Balance = total − payments that are not returned. It is calculated again on every change.
 - The location of an invoice is the one of its order, otherwise the oldest one. The location of a payment is the one of its order, otherwise of the first invoice that it pays, otherwise the oldest one.
-- A recorded payment is `succeeded` at once. It is cash, a check or a bank transfer. It names its invoices and amounts. Their sum equals the payment, and no invoice can get more than its balance.
+- A recorded payment is `succeeded` at once. It is cash, a check or a bank transfer, never a card or wallet: `OfflinePaymentMethod` has no other values. It names its invoices and amounts. Their sum equals the payment, and no invoice can get more than its balance.
+- Every invoice of a recorded payment and its order belong to `customerId`. Otherwise the answer is `VALIDATION` with `invalid`. `receivedOn` cannot be in the future in the time zone of the location. Otherwise the answer is `VALIDATION` with `time_future`.
 - If the final invoice of the order is not issued yet, the payment names the order instead. It cannot be more than the balance of the order. Issuing the invoice of this order puts the money on it in the same transaction, the oldest payment first.
 - Balance of an order = balance of its issued invoices. Before the first one = total − money taken for the order. A cancelled order has the balance zero.
 - If an order with money is cancelled, the money stays visible as not used. The office gives it back and records this with `paymentReturned`.
@@ -431,8 +439,11 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 | `invoice` | Invoice issued | Invoice {number} from {company} |
 
 **Decided**
-- The file is checked when it is attached: the server reads its size and first bytes. A file that is not attached within 24 hours is deleted.
+- The upload link signs the type and the declared size, so the file store refuses a file of another type or size.
+- The file is checked when it is attached. The server first asks the file store for its size and refuses a size other than the declared one. Then it reads only the first bytes for the type, never the whole file. A file that is not attached within 24 hours is deleted.
 - Attachments are `INTERNAL` in the MVP, because customers have no access.
+- A file that is not checked yet is attached only by the person who uploaded it. A checked file is attached again only by a person who may read a record that has it. Knowing the id of a file gives nothing.
+- A payment shows only the invoices that the person may read, and an invoice only such payments.
 - The address on the invoice is the one of the order, otherwise the first one of the customer.
 - The number is taken in the same transaction that issues the invoice. If issuing fails, the number is free again.
 - The PDF has: name and address of the company, number, dates, customer, lines, tax, total, balance. A logo comes in the pilot.

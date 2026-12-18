@@ -20,5 +20,11 @@ export const STEP_AHEAD_MINUTES = 5;
 export const STEP_LATE_HOURS = 24;
 /** The duration when the services name none, in minutes. */
 export const FALLBACK_DURATION_MINUTES = 60;
+/** Longest period of `slots` and `timeOff`. These lists have no pages, so the period bounds their size. */
+export const LIST_PERIOD_MAX_DAYS = 62;
+/** The kind of time off that people without shift.manage see: sick leave is health data. */
+export const HIDDEN_TIME_OFF_KIND = "absent";
+/** The permission that shows the real kind of time off. */
+export const TIME_OFF_KIND_PERMISSION = "shift.manage";
 /** Longest reason or note of a visit. See "Texts" in docs/milestones/README.md#values. */
 export const VISIT_TEXT_MAX = 2000;

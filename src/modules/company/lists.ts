@@ -27,9 +27,14 @@ export const SLUG_MIN_LENGTH = 3;
 export const SLUG_MAX_LENGTH = 40;
 /** Lowercase letters, digits and hyphens, starting with a letter. */
 export const SLUG_PATTERN = /^[a-z][a-z0-9-]*$/;
-/** Each address also becomes the hostname `{slug}.<platform>` in the pilot, so the names of our own hosts are kept free. */
+/**
+ * Each address also becomes the hostname `{slug}.<platform>` in the pilot. The names of our own hosts stay free,
+ * and so do names that mail clients, browsers and sign-in look up by hostname, such as `autodiscover` and `wpad`.
+ */
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
-  "account", "admin", "api", "app", "auth", "help", "hooks", "mail", "ops", "staging", "static", "status", "support", "t", "widget", "www",
+  "account", "admin", "api", "app", "assets", "auth", "autoconfig", "autodiscover", "billing", "cdn", "docs", "help", "hooks",
+  "id", "login", "mail", "mta-sts", "ops", "security", "sso", "staging", "static", "status", "support", "t", "widget", "wpad",
+  "www",
 ]);
 
 /** Why an address cannot be used, or null if its form is right. Whether it is free only the server knows. */

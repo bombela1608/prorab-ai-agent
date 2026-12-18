@@ -34,9 +34,17 @@ async function bodyOf(request: Request): Promise<Record<string, unknown> | null>
   }
 }
 
+/** Attributes of the session cookie. Its prefix __Host- needs Secure, Path=/ and no Domain, also to remove it. */
+const SESSION_COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: "lax", path: "/" } as const;
+
 /** Sets the cookie of a session: HttpOnly, Secure, SameSite=Lax and for this hostname only. */
 export function setSessionCookie(response: NextResponse, token: string): void {
-  response.cookies.set(SESSION_COOKIE, token, { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: SESSION_MAX_AGE_SECONDS });
+  response.cookies.set(SESSION_COOKIE, token, { ...SESSION_COOKIE_OPTIONS, maxAge: SESSION_MAX_AGE_SECONDS });
+}
+
+/** Removes the cookie of a session. Without Secure and Path=/ the browser would keep a __Host- cookie. */
+export function clearSessionCookie(response: NextResponse): void {
+  response.cookies.delete({ name: SESSION_COOKIE, ...SESSION_COOKIE_OPTIONS });
 }
 
 function respond(answer: AuthAnswer, cookie: string): NextResponse {
@@ -46,7 +54,10 @@ function respond(answer: AuthAnswer, cookie: string): NextResponse {
     if (cookie === SESSION_COOKIE) setSessionCookie(response, answer.session.id);
     else response.cookies.set(cookie, answer.session.id, { httpOnly: true, sameSite: "lax", path: "/" });
   }
-  if ("endSession" in answer && answer.endSession) response.cookies.delete(cookie);
+  if ("endSession" in answer && answer.endSession) {
+    if (cookie === SESSION_COOKIE) clearSessionCookie(response);
+    else response.cookies.delete(cookie);
+  }
   return response;
 }
 

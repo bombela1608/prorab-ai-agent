@@ -3,7 +3,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { withTenant } from "@/platform/tenancy";
 import { addNote, archiveCustomer, contactLead, disqualifyLead, loseLead, moveLead, qualifyLead, reopenLead, saveCustomer, saveLead } from "./commands";
-import { isNoteSubject, notesOf, readCustomer, readCustomers, readLead, readLeads, readLeadSources, readNotes, readPipelines, readTimeline, subjectLabel } from "./queries";
+import { isNoteSubject, NOTE_SUBJECTS, notesOf, readCustomer, readCustomers, readLead, readLeads, readLeadSources, readNotes, readPipelines, readTimeline, subjectLabel } from "./queries";
 
 type Args = Record<string, unknown>;
 type AnyCommand = Command<unknown, { id: string }>;
@@ -61,7 +61,7 @@ export const crmResolvers = {
         const row = await tx.note.findUnique({ where: { id } });
         if (!row) return null;
         const type = row.subjectType.toUpperCase();
-        const label = isNoteSubject(type) ? await subjectLabel(tx, session, type, row.subjectId, "note.manage") : null;
+        const label = isNoteSubject(type) ? await subjectLabel(tx, session, type, row.subjectId, NOTE_SUBJECTS[type].manage) : null;
         return (await notesOf(tx, [row], new Map([[row.subjectId, label ?? ""]])))[0];
       }),
     );

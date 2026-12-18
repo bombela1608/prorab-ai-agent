@@ -71,7 +71,7 @@ export function MembersView({ initial, search, choices }: { initial: MembersQuer
     return (
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("members.actionsFor", { name: member.name })}>
         {member.status === "INVITED" && events.has("reinvited") && (
-          <ActionButton run={(key) => run(MemberReinviteDocument, vars, "memberReinvite", key)} successMessage={t("members.resent", { email: member.email })} onDone={done}>
+          <ActionButton run={(key) => run(MemberReinviteDocument, { ...vars, roleId: member.role.id }, "memberReinvite", key)} successMessage={t("members.resent", { email: member.email })} onDone={done}>
             {t("members.resend")}
           </ActionButton>
         )}

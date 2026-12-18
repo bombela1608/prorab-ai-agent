@@ -26,13 +26,14 @@ Staff and customers have separate schemas, so a staff field cannot reach a custo
 
 ## GraphQL conventions
 
-- **Directives.** `@auth` names the permission. `@transition` names the event that the mutation sends to a [workflow](../state-machines.md). Events without a mutation come from timers, providers or other workflows.
+- **Directives.** `@auth` names the permission. `@transition` names the event that the mutation sends to a [workflow](../state-machines.md). Events without a mutation come from timers, providers or other workflows. `@confirm` marks an operation that needs a confirmation of identity, from v1.0 on; the list is in [V1-B5](../milestones/v1.0/backend.md#v1-b5-second-factor-and-access-log).
 - **Status values** are the automaton states in upper case.
 - **Lists** return a connection with `first`, `after` and at most 100 nodes. `totalCount` is null when counting would be slow.
 - **Expected failures** of a mutation are returned in `errors` of the payload with a stable `code` and, where one code has several causes, a `reason`. See [reasons](#reasons).
 - **Top-level errors** are for everything else. `extensions.code` is `UNAUTHENTICATED`, `NOT_FOUND` for a company without access, `FORBIDDEN` or `VALIDATION` for a query, `RATE_LIMITED`, `NOT_IMPLEMENTED` or `INTERNAL`. `INTERNAL` never shows details.
 - **Request id.** Every answer has the header `X-Request-Id`. Top-level errors repeat it in `extensions.requestId`. The same id is in the log, and it is the reference number that a page shows.
-- **Records outside the range.** A query for one record returns null. A mutation returns `NOT_FOUND`.
+- **Records outside the range.** A query for one record returns null. A mutation returns `NOT_FOUND`. An input field that names another record, such as `orderId`, needs that record in the person's range of its read permission. Otherwise it returns `VALIDATION` with `invalid`, as an unknown id does. A `subject` is the exception: it returns `NOT_FOUND`, as in **Subjects**.
+- **Subjects.** An operation that takes a `subject` also needs the read permission of the subject type, and the record must be in the person's range of it. Otherwise it answers as for a record outside the range: a list is empty, one value is null, and a mutation returns `NOT_FOUND`. Adding a note, and adding or removing a file, also need the manage permission of the subject type, in its range. A file with the visibility `CUSTOMER` needs the same. The read permission of a type is the one of the query that reads such a record, such as `invoice` for `INVOICE` and `appointment` for `APPOINTMENT`. The manage permission is the one of the mutation that saves it, such as `invoiceSave`. A type without such operations has no subject operations yet, and is answered as not found.
 - **Nested fields** follow the permission of the query that lists their type. Without it a list is empty and a single value is null. The names of employees and members are visible to every member of the company. Through `me`, every member also reads their own role with its permissions, and their own locations. The author of a quote reads its `approval` without `approval.read`.
 - **Saving.** In an input, an absent field stays as it is and `null` clears it. A list replaces the whole list: rows with an `id` are changed, rows without one are added, missing rows are removed.
 - **Allowed events.** `allowedEvents` lists the workflow events that this person can send now. It comes from the transition table and the permissions. Buttons use it. A guard can still refuse the event.
@@ -76,7 +77,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `travel_time` | `neededMinutes`, `freeMinutes` |
 | `skill_missing` | `skills`: names of the missing skills |
 | `too_many` | `limit` |
-| `too_many_attempts` | `minutes`: the wait, from `Retry-After` of a 429 |
+| `too_many_attempts` | `minutes`: the wait, as `Retry-After` of a 429 gives it |
 
 | Code | Reason | Meaning |
 |---|---|---|
@@ -84,15 +85,17 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `wrong_currency` | Amount is not in the currency of the company |
 | `VALIDATION` | `wrong_sign_in` | The email or the password is wrong. The same for an unknown email |
 | `VALIDATION` | `link_invalid` | The link of an email was used, is too old, or was replaced by a newer one |
+| `VALIDATION` | `wrong_password` | The password is not the one of the sign-up whose link was pressed |
 | `VALIDATION` | `password_short` | The password has fewer than 12 characters |
 | `VALIDATION` | `terms_old` | The accepted version of the terms is not the current one |
 | `VALIDATION` | `same_email` | The new email is the current one |
 | `VALIDATION` | `after_midnight`, `ends_at_start`, `overlap` | An interval of opening hours goes past midnight, ends at its start, or overlaps another of the same day |
 | `VALIDATION` | `date_taken` | A date of opening hours has two special days |
-| `RATE_LIMITED` | `too_many_attempts` | Too many wrong sign-ins. The page shows the minutes to wait |
-| `VALIDATION` | `time_future`, `time_too_old` | `occurredAt` is outside the allowed time |
+| `RATE_LIMITED` | `too_many_attempts` | Too many wrong sign-ins or current passwords, or too many email changes or attempts to create a company. The page shows the minutes to wait |
+| `VALIDATION` | `time_future`, `time_too_old` | `occurredAt` is outside the allowed time, or `receivedOn` of a payment is after today |
 | `CONFLICT` | `version_old` | The record was changed in the meantime. The payload has the current one |
 | `CONFLICT` | `key_reused` | The idempotency key was used with another input |
+| `CONFLICT` | `secret_shown` | The first answer held a secret that is shown only once. Create a new one |
 | `CONFLICT` | `time_taken` | An employee is not free at this time |
 | `CONFLICT` | `customer_known` | Phone or email belongs to another customer. The payload has this customer, if the person may see them |
 | `CONFLICT` | `already_member` | The email is already invited or a member |
@@ -118,6 +121,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `too_late` | The customer can no longer move or cancel this visit |
 | `GUARD_FAILED` | `quote_expired`, `quote_replaced` | The quote can no longer be accepted |
 | `GUARD_FAILED` | `own_quote`, `above_limit` | The person wrote the quote, or their own limit does not cover it |
+| `APPROVAL_REQUIRED` | `above_limit` | A price or discount on an order or invoice is above the limit of the person. Someone whose limit covers it makes the change |
 | `GUARD_FAILED` | `deposit_unpaid` | The order has an open deposit invoice |
 | `GUARD_FAILED` | `card_payment` | A card payment is given back with a refund, not taken back |
 | `GUARD_FAILED` | `not_connected` | Stripe does not accept payments for this company |
