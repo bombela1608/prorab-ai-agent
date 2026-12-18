@@ -1,0 +1,118 @@
+import type { GraphQLFieldResolver } from "graphql";
+import { contentMatches, FILE_MAX_BYTES, isFileType } from "@/modules/files/rules";
+import { config } from "@/platform/config";
+import type { GraphQLContext } from "@/platform/graphql/context";
+import { allowed } from "@/platform/graphql/session";
+import { newId } from "@/platform/ids";
+import type { MockRecord, Store } from "./store";
+
+// Uploads of the mock (MVP-F8): files go to /mock/files/{id} in this process, and attaching one checks its size and
+// first bytes as the server does (MVP-B8).
+
+type Args = Record<string, unknown>;
+type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
+
+/** The address that takes and gives the content of a mock file. Links are whole addresses, as the URL scalar wants. */
+export const mockFileUrl = (fileId: string) => `${config().APP_URL}/mock/files/${fileId}`;
+/** How long an upload link of the mock works, as UPLOAD_LINK_MINUTES of the file store. */
+const UPLOAD_MINUTES = 15;
+const MINUTE_MS = 60_000;
+
+/** Content of uploaded files, by id. The process keeps them until it ends. */
+const contents = new Map<string, { content: Uint8Array; mimeType: string }>();
+
+export function putMockFile(fileId: string, content: Uint8Array, mimeType: string): boolean {
+  if (!pending.has(fileId) || pending.get(fileId) !== mimeType) return false;
+  contents.set(fileId, { content, mimeType });
+  return true;
+}
+
+export function mockFile(fileId: string) {
+  return contents.get(fileId) ?? null;
+}
+
+/** Files described by uploadCreate and their declared type, until they are attached. */
+const pending = new Map<string, string>();
+
+interface FileDeps {
+  storeOf: (tenantId: string) => Store;
+  actorOf: (context: GraphQLContext) => { type: string; id: string; name: string };
+}
+
+const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
+const nowIso = () => new Date().toISOString();
+
+export function fileResolvers(deps: FileDeps): { Mutation: Record<string, Resolver> } {
+  return {
+    Mutation: {
+      uploadCreate: (_parent, args, context) => {
+        const session = allowed(context, "file.manage");
+        const mimeType = String(args.mimeType);
+        const size = Number(args.size);
+        if (!isFileType(mimeType) || size <= 0 || size > FILE_MAX_BYTES) return { uploadTicket: null, errors: [error("GUARD_FAILED", "file_refused", "The file is not allowed.")] };
+        const id = newId();
+        deps.storeOf(session.tenantId).put({
+          __typename: "File",
+          id,
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+          version: 1,
+          name: String(args.name).trim(),
+          mimeType,
+          size: String(size),
+          scanState: "PENDING",
+          downloadUrl: null,
+        });
+        pending.set(id, mimeType);
+        return {
+          uploadTicket: {
+            fileId: id,
+            uploadUrl: mockFileUrl(id),
+            headers: { "Content-Type": mimeType },
+            expiresAt: new Date(Date.now() + UPLOAD_MINUTES * MINUTE_MS).toISOString(),
+          },
+          errors: [],
+        };
+      },
+      attachmentAdd: (_parent, args, context) => {
+        const session = allowed(context, "file.manage");
+        const store = deps.storeOf(session.tenantId);
+        const file = store.get("File", String(args.fileId));
+        if (!file) return { attachment: null, errors: [error("NOT_FOUND", null, "No file has this id.", ["fileId"])] };
+        const subject = args.subject as { type: string; id: string };
+        const record = subject.type === "SALES_ORDER" ? store.get("SalesOrder", subject.id) : null;
+        if (!record) return { attachment: null, errors: [error("NOT_FOUND", null, "No record has this id.", ["subject", "id"])] };
+        if (file.scanState === "PENDING") {
+          const stored = contents.get(file.id);
+          if (!stored) return { attachment: null, errors: [error("GUARD_FAILED", "file_not_ready", "The file is not uploaded.", ["fileId"])] };
+          const type = String(file.mimeType);
+          if (String(stored.content.length) !== file.size || !isFileType(type) || !contentMatches(type, stored.content)) {
+            return { attachment: null, errors: [error("GUARD_FAILED", "file_refused", "The content does not match the type of the file.", ["fileId"])] };
+          }
+          Object.assign(file, { scanState: "CLEAN", downloadUrl: mockFileUrl(file.id) });
+          pending.delete(file.id);
+        }
+        const attachment: MockRecord = store.put({
+          __typename: "Attachment",
+          id: newId(),
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+          version: 1,
+          file,
+          subject: { __typename: "Subject", type: subject.type, id: subject.id, label: String(record.number) },
+          visibility: "INTERNAL",
+          addedBy: { __typename: "Actor", ...deps.actorOf(context) },
+        });
+        return { attachment, errors: [] };
+      },
+      attachmentRemove: (_parent, args, context) => {
+        const session = allowed(context, "file.manage");
+        const store = deps.storeOf(session.tenantId);
+        const attachment = store.get("Attachment", String(args.id));
+        if (!attachment) return { deletedId: null, errors: [error("NOT_FOUND", null, "No attachment has this id.", ["id"])] };
+        store.remove("Attachment", attachment.id);
+        return { deletedId: attachment.id, errors: [] };
+      },
+    },
+  };
+}

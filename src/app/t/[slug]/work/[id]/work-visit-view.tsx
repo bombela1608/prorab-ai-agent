@@ -4,7 +4,15 @@ import { MapPin, MoreHorizontal, Phone } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
-import { WorkArriveDocument, WorkCustomerAbsentDocument, WorkDepartDocument, WorkFinishDocument, WorkReturnNeededDocument, WorkStartDocument } from "@/generated/graphql/staff";
+import {
+  WorkArriveDocument,
+  WorkCustomerAbsentDocument,
+  WorkDepartDocument,
+  WorkFinishDocument,
+  WorkReturnNeededDocument,
+  WorkStartDocument,
+  type WorkOrderExtrasQuery,
+} from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { useRunChange } from "@/ui/data/client";
@@ -20,6 +28,7 @@ import { useToast } from "@/ui/toast";
 import { useScheduleRefresh } from "../live-refresh";
 import { addressText, customerOf, mapsHref, nextStep, otherSteps, phoneHref, placeOf, REASON_STEPS, servicesOf, type Step, type WorkVisit } from "../work-model";
 import { workHref } from "../work-paths";
+import { VisitExtras } from "./visit-extras";
 
 /** Longest note or reason. See "Texts" in docs/milestones/README.md#values. */
 const TEXT_MAX = 2000;
@@ -79,7 +88,7 @@ function StepDialog({ visit, step, onClose, onSaved }: { visit: WorkVisit; step:
 }
 
 /** One visit of a specialist: where and for whom, one large button for the next step, and the other steps in a menu. */
-export function WorkVisitView({ slug, zone, visit: loaded }: { slug: string; zone: string; visit: WorkVisit | null }) {
+export function WorkVisitView({ slug, zone, visit: loaded, extras }: { slug: string; zone: string; visit: WorkVisit | null; extras: WorkOrderExtrasQuery | null }) {
   useScheduleRefresh();
   const run = useRunChange();
   const toast = useToast();
@@ -172,6 +181,7 @@ export function WorkVisitView({ slug, zone, visit: loaded }: { slug: string; zon
           </>
         )}
       </section>
+      {extras && visit.order ? <VisitExtras visit={visit} extras={extras} /> : visit.order && <p className="text-sm text-text-muted">{t("work.extrasLater")}</p>}
       {dialog && <StepDialog visit={visit} step={dialog} onClose={() => setDialog(null)} onSaved={saved(dialog)} />}
     </div>
   );

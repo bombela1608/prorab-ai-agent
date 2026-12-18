@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupVisits, isMine, mapsHref, nextStep, otherSteps, phoneHref, placeOf, type WorkVisit } from "./work-model";
+import { extrasOpen, groupVisits, isMine, mapsHref, nextStep, otherSteps, phoneHref, placeOf, type WorkVisit } from "./work-model";
 
 const ZONE = "America/Chicago";
 
@@ -77,5 +77,19 @@ describe("a visit", () => {
     expect(isMine(visit(), "e1")).toBe(true);
     expect(isMine(visit(), "e2")).toBe(false);
     expect(isMine(visit(), null)).toBe(false);
+  });
+});
+
+describe("photos, notes and payments", () => {
+  const order = { id: "o1", number: "SO-1", balance: { amount: "0", currency: "USD" }, customer: { id: "c1", displayName: "Maria", contacts: [] }, lines: [] };
+  const started = visit({ order, status: "IN_PROGRESS" } as Partial<WorkVisit>);
+
+  it("can be added from the start of the visit until the end of its day", () => {
+    expect(extrasOpen(visit({ order } as Partial<WorkVisit>), ZONE, new Date("2026-12-17T16:30:00Z"))).toBe(false);
+    expect(extrasOpen(started, ZONE, new Date("2026-12-17T16:30:00Z"))).toBe(true);
+    expect(extrasOpen({ ...started, status: "COMPLETED" }, ZONE, new Date("2026-12-18T05:59:00Z"))).toBe(true);
+    // 06:00 UTC on the 18th is midnight in Chicago: the day of the visit is over.
+    expect(extrasOpen({ ...started, status: "COMPLETED" }, ZONE, new Date("2026-12-18T06:00:00Z"))).toBe(false);
+    expect(extrasOpen({ ...started, order: null }, ZONE, new Date("2026-12-17T16:30:00Z"))).toBe(false);
   });
 });

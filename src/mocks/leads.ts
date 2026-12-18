@@ -675,12 +675,14 @@ export function leadResolvers(deps: LeadDeps) {
       if (body.length > TEXT_MAX) return fail("too_long", "The note is too long.");
       const lead = subject.type === "LEAD" ? visible(context, store, subject.id, "note.manage") : null;
       const customer = subject.type === "CUSTOMER" ? store.get("Customer", subject.id) : null;
-      if ((subject.type === "LEAD" && !lead) || (subject.type === "CUSTOMER" && !customer))
+      // Notes of visits are on their order (MVP-F8).
+      const order = subject.type === "SALES_ORDER" ? store.get("SalesOrder", subject.id) : null;
+      if ((subject.type === "LEAD" && !lead) || (subject.type === "CUSTOMER" && !customer) || (subject.type === "SALES_ORDER" && !order) || !["LEAD", "CUSTOMER", "SALES_ORDER"].includes(subject.type))
         return {
           note: null,
           errors: [error("NOT_FOUND", null, "No lead has this id.", ["subject"])],
         };
-      const label = lead ? String(lead.contactName ?? lead.contactPhone ?? lead.contactEmail) : customer ? String(customer.displayName) : subject.id;
+      const label = lead ? String(lead.contactName ?? lead.contactPhone ?? lead.contactEmail) : customer ? String(customer.displayName) : order ? String(order.number) : subject.id;
       const note = store.put({
         ...base("Note", nowIso()),
         subject: { __typename: "Subject", ...subject, label },

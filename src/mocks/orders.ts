@@ -321,12 +321,13 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
     payments.push(record);
     (owner.payments as unknown[]).push(ref("Payment", record.id));
   }
-  // For the page of a specialist (MVP-F8): visits of Dina Roy that only its tests report or give away. The one that
+  // For the page of a specialist (MVP-F8): visits of Dina Roy that only its tests report, give away or add to. The one that
   // the office gives away is on the next weekday, inside the opening hours on any day the tests run.
   for (const [customer, line, day, time] of [
     [jane, drain, 0, "15:00"],
     [rachel, camera, 0, "16:30"],
     [kim, ac, weekday, "16:00"],
+    [kim, camera, 0, "17:00"],
   ] as const) {
     visit(order({ customer, status: "CONFIRMED", lines: [line], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(day, time), minutes: 60, employee: dina });
   }
@@ -505,6 +506,43 @@ export function orderResolvers(deps: OrderDeps) {
   }
 
   const Mutation: Record<string, Resolver> = {
+    // Cash or a check taken at a visit, kept for its order until the invoice exists (MVP-B8, F8). Money on invoices
+    // comes with the invoice pages of MVP-F9.
+    paymentRecordOffline: (_parent, args, context) => {
+      const session = allowed(context, "payment.collect");
+      const store = deps.storeOf(session.tenantId);
+      const input = args.input as { customerId: string; method: string; amount: { amount: bigint | string; currency: string }; orderId?: string | null; receivedOn?: string | null };
+      const order = input.orderId ? store.get("SalesOrder", input.orderId) : null;
+      if (!order) return { payment: null, errors: [error("VALIDATION", "invalid", "The order is not open for this customer.", ["input", "orderId"])] };
+      const amount = BigInt(input.amount.amount);
+      const balance = BigInt((order.balance as { amount: string }).amount);
+      if (amount <= BigInt(0)) return { payment: null, errors: [error("VALIDATION", "invalid", "The amount must be above zero.", ["input", "amount"])] };
+      if (amount > balance) return { payment: null, errors: [error("GUARD_FAILED", "amount_too_high", "More than the balance of the order.", ["input", "amount"])] };
+      const now = nowIso();
+      const payment = store.put({
+        __typename: "Payment",
+        id: newId(),
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+        customer: order.customer,
+        method: input.method,
+        status: "SUCCEEDED",
+        allowedEvents: ["payment_returned"],
+        amount: money(amount),
+        refunded: money(0),
+        allocations: [],
+        order: ref("SalesOrder", order.id),
+        unallocated: money(amount),
+        receivedOn: input.receivedOn ?? now.slice(0, 10),
+        collectedBy: null,
+        receipt: null,
+        failureReason: null,
+      });
+      (order.payments as unknown[]).push(ref("Payment", payment.id));
+      order.balance = money(balance - amount);
+      return { payment, errors: [] };
+    },
     orderCreate: (_parent, args, context) => {
       const session = allowed(context, "order.manage");
       const store = deps.storeOf(session.tenantId);
