@@ -106,6 +106,7 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Wrong current passwords | 5 per login in 15 minutes |
 | Emails with links and "already registered" | 3 per address in an hour |
 | Email changes | 5 per login in an hour |
+| Attempts to create a company | 10 per login in an hour |
 | Sign-ups | 20 per IP in an hour |
 | Requests for a reset link or a new verification link | 20 per IP in an hour each |
 | Invoice due | 14 days after issue, at the end of the day |

@@ -1,9 +1,11 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { TERMS_VERSION } from "@/app/terms/version";
 import type { CommandScope } from "@/platform/commands";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { ROLE_NAMES, roleKey, systemRoles } from "@/platform/permissions/roles";
-import { findCompany } from "@/platform/tenancy";
+import { countAttempt, secondsLeft } from "@/platform/rate-limit";
+import { asSystem, findCompany } from "@/platform/tenancy";
 import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
 import { signUpCode } from "@/platform/config";
 import type { BusinessHours } from "./business-hours";
@@ -19,6 +21,13 @@ export const FIRST_LOCATION_NAME = "Main";
 export const COMPANY_NAME_MAX = 200;
 /** The code of PostgreSQL for a broken unique rule, as Prisma reports it. */
 const UNIQUE_VIOLATION = "P2002";
+/**
+ * Attempts of workspaceCreate per login within an hour, wrong ones included. Enough to fix the form a few times; it
+ * stops guessing SIGN_UP_CODE and filling the platform with companies.
+ */
+export const WORKSPACE_ATTEMPTS_PER_LOGIN_HOUR = 10;
+const HOUR_MS = 3_600_000;
+const SECONDS_PER_MINUTE = 60;
 
 const OFFICE_DAY = [{ from: "09:00", to: "17:00" }];
 /** Hours of the first location: Monday to Friday 09:00 to 17:00. */
@@ -39,11 +48,11 @@ export interface WorkspaceInput {
 }
 
 export interface WorkspaceError {
-  code: "VALIDATION";
+  code: "VALIDATION" | "RATE_LIMITED";
   reason: string;
   message: string;
-  field: string[];
-  details: null;
+  field: string[] | null;
+  details: { minutes: number } | null;
 }
 
 /** The login that creates the company and becomes its owner. */
@@ -65,6 +74,13 @@ function validTimeZone(zone: string): boolean {
 const problem = (field: string, reason: string, message: string): WorkspaceError => ({ code: "VALIDATION", reason, message, field: ["input", field], details: null });
 const slugTaken = () => problem("slug", "taken", "This address is taken.");
 
+/** Compares two codes in a time that does not depend on where they differ, so the time does not reveal the code. */
+function sameCode(given: string, code: string): boolean {
+  // Hashes have the same length, which timingSafeEqual needs, and hide the length of the code.
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(given), digest(code));
+}
+
 /** The checks of the input, without the database. */
 export function workspaceProblems(input: WorkspaceInput): WorkspaceError[] {
   const errors: WorkspaceError[] = [];
@@ -81,7 +97,7 @@ export function workspaceProblems(input: WorkspaceInput): WorkspaceError[] {
   if (input.acceptedTermsVersion !== TERMS_VERSION) errors.push(problem("acceptedTermsVersion", "terms_old", "The terms have changed. Load the page again."));
   const code = signUpCode();
   const given = input.invitationCode?.trim() ?? "";
-  if (code && given !== code) errors.push(problem("invitationCode", given ? "invalid" : "required", "The invitation code is wrong."));
+  if (code && !sameCode(given, code)) errors.push(problem("invitationCode", given ? "invalid" : "required", "The invitation code is wrong."));
   return errors;
 }
 
@@ -117,9 +133,14 @@ async function acceptTermsFor(tx: Transaction, founder: Founder, tenantId: strin
 
 /**
  * Creates a company with the login as owner. Two requests for the same address at once give one company and one
- * VALIDATION error on `slug`. Cost: one query for the address and one transaction.
+ * VALIDATION error on `slug`. Cost: one count of the attempt, one query for the address and one transaction.
  */
-export async function createWorkspace(founder: Founder, input: WorkspaceInput): Promise<{ workspace: { slug: string; name: string } | null; errors: WorkspaceError[] }> {
+export async function createWorkspace(founder: Founder, input: WorkspaceInput, now: Date = new Date()): Promise<{ workspace: { slug: string; name: string } | null; errors: WorkspaceError[] }> {
+  const attempts = await asSystem((tx) => countAttempt(tx, `workspace-create:user:${founder.userId}`, HOUR_MS, now));
+  if (attempts > WORKSPACE_ATTEMPTS_PER_LOGIN_HOUR) {
+    const minutes = Math.ceil(secondsLeft(now, HOUR_MS) / SECONDS_PER_MINUTE);
+    return { workspace: null, errors: [{ code: "RATE_LIMITED", reason: "too_many_attempts", message: "Too many attempts.", field: null, details: { minutes } }] };
+  }
   const errors = workspaceProblems(input);
   if (errors.length > 0) return { workspace: null, errors };
   if (await findCompany(input.slug)) return { workspace: null, errors: [slugTaken()] };

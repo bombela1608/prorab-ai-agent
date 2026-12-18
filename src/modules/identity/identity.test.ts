@@ -202,6 +202,32 @@ describe("sign-up to an active company", () => {
 });
 
 describe("creating a company", () => {
+  it("allows 10 attempts per login in an hour", async () => {
+    const { cookie } = await verifiedLogin("many-companies");
+    for (let attempt = 1; attempt <= 10; attempt += 1) {
+      expect((await account(cookie, WORKSPACE, { input: workspaceInput("admin") })).data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
+    }
+    const slug = uniqueSlug();
+    const limited = await account(cookie, WORKSPACE, { input: workspaceInput(slug) });
+    expect(limited.data?.workspaceCreate.errors).toEqual([{ code: "RATE_LIMITED", reason: "too_many_attempts", field: null }]);
+    expect(await owner.tenant.count({ where: { slug } })).toBe(0);
+  });
+
+  it("needs the invitation code while sign-up is closed", async () => {
+    const { cookie } = await verifiedLogin("closed");
+    process.env.SIGN_UP_CODE = "spring-pilot-2027";
+    try {
+      for (const invitationCode of ["spring-pilot-2026", "spring", ""]) {
+        const refused = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), invitationCode } });
+        expect(refused.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: invitationCode ? "invalid" : "required", field: ["input", "invitationCode"] }]);
+      }
+      const made = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), invitationCode: "spring-pilot-2027" } });
+      expect(made.data?.workspaceCreate.errors).toEqual([]);
+    } finally {
+      delete process.env.SIGN_UP_CODE;
+    }
+  });
+
   it("leaves no row behind if any part fails", async () => {
     const id = newId();
     const slug = uniqueSlug();

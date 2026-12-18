@@ -159,7 +159,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 - Currencies are a list in code, only with two decimals. All amounts of a company are in its currency.
 - Own sessions in the database, without a sign-in library. Passwords with Argon2id.
 - The address on the platform has 3 to 40 lowercase letters, digits and hyphens, and starts with a letter. `account`, `admin`, `api`, `app`, `auth`, `help`, `hooks`, `mail`, `ops`, `staging`, `static`, `status`, `support`, `t`, `widget` and `www` are reserved, because each address also becomes the hostname `{slug}.<platform>` in the pilot. It cannot be changed in the MVP.
-- If the setting `SIGN_UP_CODE` is present, `workspaceCreate` needs the same value in `invitationCode`. Otherwise it returns `VALIDATION` for this field. This keeps sign-up closed while we test online.
+- If the setting `SIGN_UP_CODE` is present, `workspaceCreate` needs the same value in `invitationCode`. Otherwise it returns `VALIDATION` for this field. This keeps sign-up closed while we test online. The server compares the code in a time that does not depend on where the values differ. `workspaceCreate` allows 10 attempts per login in an hour, wrong ones included. Then it returns `RATE_LIMITED` with `too_many_attempts`.
 
 **Not here:** Google sign-in and second factor (v1.0), login of customers (pilot), plans (v1.0).
 
