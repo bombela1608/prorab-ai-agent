@@ -1,6 +1,7 @@
 "use client";
 
 import { countryOptions, timeZoneOptions } from "@/ui/places";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { useClient } from "urql";
@@ -51,6 +52,7 @@ function browserDefaults(): Pick<Values, "country" | "timeZone"> {
 /** Name, address, industry, country, time zone and currency. Creating it opens the company. */
 export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean; termsVersion: string }) {
   const run = useRunChange();
+  const router = useRouter();
   // The browser's country and time zone are known only in the browser, so the form starts there and not on the server.
   const inBrowser = useSyncExternalStore(noChanges, () => true, () => false);
   const defaults = useMemo<Values | null>(
@@ -89,7 +91,7 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
       schema={schema}
       defaultValues={defaults}
       submit={submit}
-      onSaved={(workspace) => window.location.assign(`/t/${encodeURIComponent((workspace as { slug: string }).slug)}`)}
+      onSaved={(workspace) => router.push(`/t/${encodeURIComponent((workspace as { slug: string }).slug)}`)}
       submitLabel={t("account.newCompany.submit")}
     >
       <TextField name="legalName" label={t("account.newCompany.name")} autoComplete="organization" required />

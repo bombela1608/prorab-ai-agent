@@ -55,7 +55,10 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "docs/tools/**"]),
+  // The function of infra/smtp-password runs in Lambda as plain CommonJS, where require is the way to load modules.
+  { files: ["infra/smtp-password/**/*.js"], rules: { "@typescript-eslint/no-require-imports": "off" } },
+  // infra/cdk.out is the output of `cdk synth`.
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "docs/tools/**", "infra/cdk.out/**"]),
 ]);
 
 export default eslintConfig;

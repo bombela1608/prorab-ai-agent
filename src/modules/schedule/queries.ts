@@ -9,7 +9,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { APPOINTMENT } from "@/platform/transitions";
 import { freeSlots, type Busy } from "./free-time";
-import { FALLBACK_DURATION_MINUTES, SLOT_LIMIT } from "./rules";
+import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION } from "./rules";
 
 // Reads of visits, time off and free times for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema.
 // "Own" for a specialist: the visits of their employee. A member limited to locations sees the visits there.
@@ -60,10 +60,18 @@ export function visitsInRange(filter: ScopeFilter): Prisma.AppointmentWhereInput
  */
 export type OrdersByIds = (tx: Transaction, context: RequestContext, ids: readonly string[]) => Promise<Map<string, unknown>>;
 let ordersByIds: OrdersByIds | null = null;
+let orderRange: ((filter: ScopeFilter) => Prisma.SalesOrderWhereInput) | null = null;
 
-/** Called once by src/modules/orders. */
-export function linkVisitOrders(read: OrdersByIds): void {
+/** Called once by src/modules/orders: orders by id, and the range of orders. */
+export function linkVisitOrders(read: OrdersByIds, inRange: (filter: ScopeFilter) => Prisma.SalesOrderWhereInput): void {
   ordersByIds = read;
+  orderRange = inRange;
+}
+
+/** Orders in the range of a filter, as src/modules/orders defines it. */
+export function ordersInRange(filter: ScopeFilter): Prisma.SalesOrderWhereInput {
+  if (!orderRange) throw new Error("src/modules/orders is not loaded, so visits cannot check their order.");
+  return orderRange(filter);
 }
 
 /** The events this person may send to a visit in its status. */
@@ -126,6 +134,15 @@ function period(value: unknown): { from: Date; to: Date } {
   return range;
 }
 
+const DAY_MS = 86_400_000;
+
+/** A period for a list without pages: at most LIST_PERIOD_MAX_DAYS long. */
+function shortPeriod(value: unknown): { from: Date; to: Date } {
+  const range = period(value);
+  if (range.to.getTime() - range.from.getTime() > LIST_PERIOD_MAX_DAYS * DAY_MS) throw new AppError("VALIDATION", `The period is longer than ${LIST_PERIOD_MAX_DAYS} days.`);
+  return range;
+}
+
 function ids(value: unknown, what: string): string[] | null {
   if (value == null) return null;
   const list = (value as unknown[]).map(String);
@@ -176,7 +193,7 @@ export async function readAppointment(context: RequestContext, id: string) {
   });
 }
 
-/** Time off in the shape of the schema. */
+/** Time off in the shape of the schema. The kind shows only with shift.manage; others get `absent`. */
 export async function timeOffOf(tx: Transaction, context: RequestContext, rows: Prisma.TimeOffGetPayload<object>[]) {
   const employees = await employeesByIds(
     tx,
@@ -188,13 +205,19 @@ export async function timeOffOf(tx: Transaction, context: RequestContext, rows: 
     context,
     rows.map((row) => row.approvedBy),
   );
-  return rows.map((row) => ({ ...row, employee: employees.get(row.employeeId), approvedBy: row.approvedBy ? (approvers.get(row.approvedBy) ?? null) : null }));
+  const showKind = context.can(TIME_OFF_KIND_PERMISSION);
+  return rows.map((row) => ({
+    ...row,
+    kind: showKind ? row.kind : HIDDEN_TIME_OFF_KIND,
+    employee: employees.get(row.employeeId),
+    approvedBy: row.approvedBy ? (approvers.get(row.approvedBy) ?? null) : null,
+  }));
 }
 
 /** `timeOff`: time off that overlaps a period, of the employees in the range of schedule.read. */
 export async function readTimeOff(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "schedule.read");
-  const range = period(args.period);
+  const range = shortPeriod(args.period);
   const employeeIds = ids(args.employeeIds, "an employee");
   return withTenant(context.tenantId, async (tx) => {
     const rows = await tx.timeOff.findMany({
@@ -256,7 +279,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
     period: unknown;
     durationMinutes?: number | null;
   };
-  const range = period(search.period);
+  const range = shortPeriod(search.period);
   if (search.durationMinutes != null && search.durationMinutes <= 0) throw new AppError("VALIDATION", "The duration must be more than zero.");
   for (const id of [...search.catalogItemIds, search.locationId, search.employeeId, search.appointmentId]) {
     if (id != null && !isUuid(id)) throw new AppError("VALIDATION", "An id is not valid.");

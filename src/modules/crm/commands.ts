@@ -1,11 +1,12 @@
 import { z } from "zod";
+import type { Prisma } from "@/generated/prisma/client";
 import { addressSchema } from "@/modules/company/location-input";
 import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResult, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { created, LEAD, transition, type TransitionData } from "@/platform/transitions";
-import { customersInRange, isNoteSubject, leadsInRange, subjectLabel } from "./queries";
+import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
 
 // Commands of customers, leads and notes: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
@@ -94,11 +95,12 @@ function contactsOf(input: z.infer<typeof contactInput>[], country: string): Con
  * The other customer that has one of these phones or emails, or null. In the range of the person, the refusal carries
  * that customer; outside it, only the reason.
  */
-async function knownCustomer(scope: CommandScope, contacts: readonly { kind: string; valueNormalized: string }[], exceptId: string | null) {
+async function knownCustomer(scope: CommandScope, contacts: readonly { kind: string; valueNormalized: string }[], exceptId: string | null, range: Prisma.CustomerWhereInput = {}) {
   const reachable = contacts.filter((contact) => contact.kind === "phone" || contact.kind === "email");
   if (reachable.length === 0) return null;
   return scope.tx.customer.findFirst({
     where: {
+      AND: [range],
       archivedAt: null,
       mergedIntoId: null,
       ...(exceptId ? { id: { not: exceptId } } : {}),
@@ -204,14 +206,15 @@ async function customerInUse(scope: CommandScope, customerId: string): Promise<b
 
 /**
  * The customer with the phone or email of a lead, or a new one made from the lead, as qualifying links it.
- * Archived and merged customers are not matched.
+ * Archived and merged customers are not matched, and neither are customers outside the person's range of
+ * customer.read: the lead would show them.
  */
 export async function customerForLead(scope: CommandScope, lead: { contactName: string | null; contactPhone: string | null; contactEmail: string | null; ownerMembershipId: string | null }): Promise<string> {
   const contacts = [
     ...(lead.contactPhone ? [{ kind: "phone", value: lead.contactPhone, valueNormalized: lead.contactPhone }] : []),
     ...(lead.contactEmail ? [{ kind: "email", value: lead.contactEmail, valueNormalized: lead.contactEmail }] : []),
   ];
-  const known = await knownCustomer(scope, contacts, null);
+  const known = scope.can("customer.read") ? await knownCustomer(scope, contacts, null, customersInRange(scopeFilter(scope, "customer.read"))) : null;
   if (known) return known.id;
   const customerId = newId();
   const { tx, tenantId, now } = scope;
@@ -419,7 +422,7 @@ export const reopenLead = leadEventCommand("lead.reopen", "reopened");
 // ---------------------------------------------------------------------------------------------------------------------
 // Notes
 
-/** Adds a note to a lead or customer in the person's range. Notes cannot be changed or deleted. */
+/** Adds a note to a lead, customer or order that the person may change. Notes cannot be changed or deleted. */
 export const addNote = defineCommand({
   name: "note.add",
   permission: "note.manage",
@@ -430,7 +433,7 @@ export const addNote = defineCommand({
     if (text.length > CRM_TEXT_MAX) return refused(invalid(["body"], "The note is too long.", "too_long"));
     const author = memberOf(scope);
     if (!author) return refused({ code: "FORBIDDEN", message: "Only a member can write a note." });
-    const label = isNoteSubject(subject.type) ? await subjectLabel(scope.tx, scope, subject.type, subject.id, "note.manage") : null;
+    const label = isNoteSubject(subject.type) ? await subjectLabel(scope.tx, scope, subject.type, subject.id, NOTE_SUBJECTS[subject.type].manage) : null;
     if (label === null) return refused({ code: "NOT_FOUND", message: "No record has this id.", field: ["subject", "id"] });
     const noteId = newId();
     await scope.tx.note.create({

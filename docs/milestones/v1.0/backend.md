@@ -113,7 +113,7 @@ As a developer, I run steps defined by the company safely.
 - A group of jobs `workflows` in the worker, 5 at the same time.
 
 Tables: [`workflow`](../../data-model/12-automation-and-integrations.md#workflow), [`workflow_version`](../../data-model/12-automation-and-integrations.md#workflow_version), [`workflow_run`](../../data-model/12-automation-and-integrations.md#workflow_run), [`workflow_step_run`](../../data-model/12-automation-and-integrations.md#workflow_step_run)
-Operations: `workflows`, `workflow`, `workflowCatalog`, `workflowTemplates`, `workflowFromTemplate`, `workflowSave`, `workflowTest`, `workflowPublish`, `workflowEnable`, `workflowHookRenew`, `workflowSecrets`, `workflowSecretSave`, `workflowTrigger`, `workflowRuns`, `workflowRun`, `workflowRunCancel`, `workflowRunRetry`, `approvalDecide`; REST `/hooks/workflow/{workflowKey}`
+Operations: `workflows`, `workflow`, `workflowCatalog`, `workflowTemplates`, `workflowFromTemplate`, `workflowSave`, `workflowTest`, `workflowPublish`, `workflowEnable`, `workflowHookRenew`, `workflowSecrets`, `workflowSecretSave`, `workflowTrigger`, `workflowRuns`, `workflowRun`, `workflowRunCancel`, `workflowRunRetry`, `approvalDecide`; REST `/hooks/workflow`
 
 **Behaviour**
 
@@ -136,7 +136,7 @@ Operations: `workflows`, `workflow`, `workflowCatalog`, `workflowTemplates`, `wo
 |---|---|
 | `event` | With an event of [our workflows](../../state-machines.md), `created` included |
 | `schedule` | At an hour on chosen weekdays or on a day of the month, in the time zone of the company |
-| `hook` | With a call to `/hooks/workflow/{key}`. Its body, up to 64 KB, is the input |
+| `hook` | With a call to `/hooks/workflow` with the key in `Authorization`. Its body, up to 64 KB, is the input |
 | `manual` | With `workflowTrigger` |
 
 | Step | Does | Permission of the author |
@@ -188,7 +188,7 @@ Operations: `workflows`, `workflow`, `workflowCatalog`, `workflowTemplates`, `wo
 - `ai` uses the model of PILOT-B3, has no tools, and returns only values of the described form. It never sees documents. Text written by AI goes to a customer only after an `approval` step. `workflowPublish` checks this.
 - `src/platform/outbound` allows only `https` on port 443. It resolves the name once, refuses private, local and cloud addresses, and connects to exactly the checked address. It follows no redirect, waits 10 seconds and reads at most 1 MB.
 - The keys in headers of `http_request` are saved with `workflowSecretSave` in the `SecretStore`. The definition, the history and the test show only their name.
-- The key in the address of a hook is the proof. It is shown once, and `workflowHookRenew` makes a new one. A hook accepts 60 calls a minute.
+- The key of a hook is the proof. It has 256 random bits and goes in the header `Authorization: Bearer <key>`, never in the address, because addresses are written to access logs. It is shown once, and `workflowHookRenew` makes a new one. A hook accepts 60 calls a minute.
 - Steps in the list are kept in `graph`, the trigger in `trigger`.
 
 **Not here:** Code written by companies, loops, steps at the same time, sending marketing, money and bookings as steps.
@@ -295,9 +295,11 @@ Operations: `apiKeys`, `apiKeyCreate`, `apiKeyRevoke`, `webhookEndpoints`, `webh
 **Behaviour**
 
 *Keys*
-- A key has a name, chosen permissions and, if wanted, a last day. It is shown once. Our database keeps its hash and the first 8 characters.
-- Nobody can give a key a permission that they do not have themselves. The range of a key is always "all".
-- Some permissions cannot be given to a key: `billing.*`, `tenant.close`, `tenant.export`, `member.manage`, `api.manage`, `support.manage` and `customer.privacy`. `GET /v1/events` needs `events.read`, which only keys have.
+- A key has a name, chosen permissions and a last day. The last day is at most 1 year ahead, and 1 year if none is chosen. The key is shown once. Our database keeps its hash and the first 8 characters.
+- Nobody can give a key a permission that they do not have themselves. The range of a key is the range of the member who made it.
+- On each request a key has only the permissions that it was given and that its maker still has now. This costs no extra query, because the membership is read with the key.
+- When the maker leaves or loses `api.manage`, the key is revoked with the reason `creator_left` or `creator_lost_permission`, and the owners are told.
+- Some permissions cannot be given to a key: `billing.*`, `tenant.close`, `tenant.export`, `member.manage`, `api.manage`, `support.manage`, `customer.privacy`, `sso.manage`, `analytics.export`, `integration.manage` and `audit.manage`. `GET /v1/events` needs `events.read`, which only keys have.
 - Revoking works with the next request. `last_used_at` is saved at most once a minute.
 - A wrong, old or revoked key gets `401`, with the same text.
 
@@ -318,8 +320,8 @@ Operations: `apiKeys`, `apiKeyCreate`, `apiKeyRevoke`, `webhookEndpoints`, `webh
 - Keys look like `prk_live_` and 32 random characters. Scanners of public code can find this form.
 - Deliveries are signed as in the open specification Standard Webhooks, so receivers can use its libraries. The secret is in the `SecretStore` and is shown once. After `webhookSecretRenew` both secrets sign for 24 hours.
 - Webhooks go through `src/platform/outbound`.
-- A key belongs to the company. It stays when the person who made it leaves, and the page shows who made it.
-- The limit costs one statement on `rate_limit` per request, the key one query.
+- A key belongs to the company and acts for the member who made it. The page shows who made it.
+- The limit costs one statement on `rate_limit` per request, the key with the membership of its maker one query.
 - GraphQL queries with a key are limited as in the [conventions](../../api/README.md#graphql-conventions). Introspection is open on `api.<platform>` and closed everywhere else.
 - Deliveries are kept for 30 days. A company has at most 10 addresses and 20 keys.
 - The description of REST is public at `api.<platform>/openapi.json`. It contains only `/v1` and the parts that work.
@@ -332,6 +334,7 @@ Operations: `apiKeys`, `apiKeyCreate`, `apiKeyRevoke`, `webhookEndpoints`, `webh
 3. A revoked key is refused with the next request on every running copy of the application.
 4. A receiver that is switched off for 8 hours gets each event once after `GET /v1/events`, and can tell repeated ones by the id.
 5. A delivery is accepted by the official library of Standard Webhooks, and refused after one character was changed.
+6. A key made by an admin limited to one location reads no record of another location. After the admin loses `api.manage`, the key is refused, and the owners are told.
 
 ## V1-B5 Second factor and access log
 
@@ -368,7 +371,9 @@ Operations: `auditLog`; account `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddS
 - After Google our second factor is asked as after a password. `providerUnlink` is refused for the last way to sign in.
 
 *Confirming again*
-- These need a confirmation within the last 10 minutes: plan and payment, export, closing, keys, second factor, email and password, giving someone the role owner or admin, support access, connecting and disconnecting an integration. Otherwise they return `FORBIDDEN` with `confirm_identity`, and nothing changes.
+- These need a confirmation within the last 10 minutes: plan and payment, export, closing, keys, webhook addresses and their secrets, BI credentials, second factor, email and password, giving someone the role owner or admin, support access, connecting and disconnecting an integration. Otherwise they return `FORBIDDEN` with `confirm_identity`, and nothing changes.
+- The same counts for `paymentRefund`, `creditNoteIssue`, `reportExportCsv`, `invoiceSend` to an address that the customer does not have, `ssoConnectionSave`, `ssoEnforce` and `scimTokenCreate`.
+- Each of these operations carries the directive `@confirm` in its schema.
 - `/auth/confirm` accepts a passkey, a code of the app or the password. A login that has a factor must use the factor.
 
 *Log*
@@ -377,12 +382,12 @@ Operations: `auditLog`; account `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddS
 | Group | Logged |
 |---|---|
 | Access | Sign-in and failed second step, for each company of the login. Members, roles, factors, keys, support |
-| Money | Refunds, credit notes, void, write-off, payments taken back, prices, tax, plan |
+| Money | Refunds, credit notes, void, write-off, payments taken back, prices, prices and discounts on lines of orders and invoices, tax, plan |
 | Settings | Settings, booking rules, brand, channels, AI, workflows published, integrations, own fields |
 | Data | Export, anonymising, merging, import, closing |
 
 - Secrets are never in it. Contacts of customers appear as "changed", without the value.
-- The log cannot be changed. `app_runtime` may only read and add rows. The log ends with the company, as in V1-B6.
+- The log cannot be changed. `app_runtime` may only read and add rows, and delete entries older than 2 years. Entries are deleted after 2 years, as in [retention](../../data-model.md#retention), and with the company, as in V1-B6.
 
 **Decided**
 - Second factor: authenticator app or passkey. Not SMS.
@@ -395,12 +400,13 @@ Operations: `auditLog`; account `mfaSetupStart`, `mfaSetupConfirm`, `passkeyAddS
 **Not here:** Single sign-on, directories (version 2.0), second factor for customers.
 
 **Done when**
-1. A copy of the database does not help to sign in. A test takes all rows and tries password, code, recovery code, session and link.
+1. A copy of the database does not help to sign in. A test takes all rows and tries password, code, recovery code, session and link. It also finds no secret that was shown once, also not in `idempotency_record`.
 2. An owner without a second factor reaches nothing but its setup, on the pages and with a direct call of each operation.
 3. The same code of the app sent twice at the same time signs in once.
 4. A Google account with the email of an existing login does not get in without the sign-in of this login.
 5. A test reads the list of commands in the table, calls each one, and finds one entry. A new command under `api.manage`, `member.manage`, `tenant.manage`, `payment.refund` or `invoice.void` without `audit` makes the test fail.
 6. A person who is admin in one company and specialist in another needs the factor in both.
+7. A test calls every operation with `@confirm` without a recent confirmation and gets `confirm_identity`. A test also fails if an operation of the list has no `@confirm`.
 
 ## V1-B6 Export and deletion
 
@@ -413,7 +419,7 @@ As an owner, I get all my data, and it is gone when I leave.
 **Build**
 - `src/modules/company`: export, closing, deletion, anonymising.
 - `src/platform/stores`: the list of all places that hold data of a company. Each has `export` and `purge`.
-- The database role `app_purge`, which can delete only rows of a company in `purging`.
+- The purge job in the worker. The database role `app_purge` and its login exist since MVP-I5: it can delete only rows of a company in `purging`, and only the purge job has a login for it. MVP-I5 deletes the tables, files and invitation links of a company at once; this story adds the other stores and deletion in groups.
 
 Tables: [`data_export`](../../data-model/15-shared-infrastructure.md#data_export), [`tenant_job_step`](../../data-model/01-tenants-and-billing.md#tenant_job_step)
 Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`, `tenantClose`, `tenantCloseCancel`
@@ -448,10 +454,10 @@ Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`
 
 - Each store reports when it is done. A failed one is repeated and, after the last attempt, reported to us. The status becomes `deleted` only when all are done.
 - The row of the company stays with its id, its address on the platform and the dates, without name and settings. The address is never given to another company, because old links lead there.
-- `legal_hold` stops the deletion. Only we can set it.
+- `legal_hold` stops the deletion. Only an operator with the right `close` sets or lifts it, as in [V1-B7](#v1-b7-operating-the-service).
 
 *One customer*
-- `customerAnonymise` removes name, contacts, addresses, notes, the text of conversations, own fields, logins and consents. The name becomes "Deleted customer" and a number.
+- `customerAnonymise` removes name, contacts, addresses, notes, the text of conversations, the reasons in the history of their records, own fields, logins and consents. The name becomes "Deleted customer" and a number.
 - It is refused with `customer_in_use` while orders or invoices are open.
 - Issued invoices, credit notes, receipts and accepted quotes stay valid. Their PDF files stay unchanged, because the law requires them.
 - It also goes to QuickBooks and Slack as a task for a person, because we do not delete there.
@@ -460,6 +466,7 @@ Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`
 **Decided**
 - Deletion goes through a list of stores. A test fails if a table with `tenant_id`, an interface or a prefix of files is in no store.
 - The ids of deleted companies are also written to a file outside the database. Restoring a backup reads this file before the application starts, and deletes them again. So a backup does not bring a company back.
+- `customerAnonymise` writes the pair of company id and customer id to the same file. After a restore these customers are anonymised again before the application answers.
 - Backups are kept for 30 days. Until then deleted data exists in them, and the privacy policy says so.
 - The export is allowed in `active`, `read_only` and `closing`. An operator cannot start it.
 
@@ -469,7 +476,7 @@ Operations: `dataExports`, `tenantExport`, `customerExport`, `customerAnonymise`
 1. After the deletion, a search for the id and the name of the company in every store finds only what the table names.
 2. A test compares the export with the API: each record that a query returns is in it once.
 3. The worker is stopped during the deletion, and continues after the restart. A store that fails for a day does not stop the others.
-4. A backup from before the deletion is restored. The company is not there when the application answers for the first time.
+4. A backup from before the deletion is restored. The company is not there when the application answers for the first time. A customer anonymised after the backup is anonymised again by then.
 5. An anonymised customer cannot be found by name, phone, email or text in any table, file name or log. The balance and the reports are as before.
 6. `app_purge` deletes nothing of a company that is not in `purging`, also with a wrong query.
 7. While a company with 1 million rows is deleted, the answers for others are at most 10% slower.
@@ -487,7 +494,7 @@ As an operator, I help a company without looking around in its data.
 - The database roles `app_operator` and `app_support`.
 
 Tables: [`support_access_grant`](../../data-model/02-identity-and-access.md#support_access_grant), [`platform_audit_log`](../../data-model/02-identity-and-access.md#platform_audit_log)
-Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; operator `operator`, `tenants`, `tenant`, `platformAudit`, `tenantSuspend`, `tenantReinstate`, `tenantCloseByOperator`, `contractActivate`, `entitlementOverrideSet`, `supportGrantRequest`, `supportSessionOpen`, `emergencyAccessRequest`, `emergencyAccessApprove`
+Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; operator `operator`, `tenants`, `tenant`, `platformAudit`, `tenantSuspend`, `tenantReinstate`, `tenantCloseByOperator`, `tenantCloseApprove`, `legalHoldSet`, `contractActivate`, `entitlementOverrideSet`, `supportGrantRequest`, `supportSessionOpen`, `emergencyAccessRequest`, `emergencyAccessApprove`
 
 **Behaviour**
 
@@ -510,9 +517,12 @@ Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; operat
 
 **Decided**
 - The console is at its own address with its own schema and database role.
-- Operators are named in the setting `OPERATORS` with their rights: `suspend`, `contract`, `emergency`. They sign in only with a passkey that belongs to `ops.<platform>`. Their session lasts 8 hours.
-- The login of an operator cannot be a member of a company. Both directions are refused.
+- Operators are named in the setting `OPERATORS` with their rights: `suspend`, `contract`, `emergency`, `close`. They sign in only with a passkey that belongs to `ops.<platform>`. Their session lasts 8 hours.
+- The login of an operator cannot be a member of a company. Both directions are refused, also by the database through `app_user.is_operator`. Every table names an operator by the id of the `app_user`.
+- Deleting a suspended company needs two operators with `close`: one asks with `tenantCloseByOperator`, another approves with `tenantCloseApprove`. `legalHoldSet` needs `close` too.
 - `app_operator` can read only the tables of the console. `app_support` can read company tables only while an approved grant of this company has not ended. The database checks this with each query, not only the code.
+- `app_support` reads only an explicit list of tables and columns. Closed are keys and their hashes, stored idempotency answers, exports, the log of the company, single sign-on, secrets of integrations, webhooks and log streams, workflows with their hook keys, logins of customers and devices. The migration grants the rest. A test fails if a company table is in neither list.
+- The console runs as its own deployment, with the only database login for `app_operator` and `app_support`. See [isolation](../../multi-tenancy.md#isolation).
 - The level `EDIT` returns `VALIDATION`.
 - The sign-up is opened and closed with `npm run sign-up -- open` and `npm run sign-up -- closed`. They set or remove `SIGN_UP_CODE` of MVP-B3 and restart the application.
 - `placementMoves`, `placementMoveStart`, `placementMoveSwitch`, `placementMoveRollback`, `healthDataAllow`, `contracts` and `contractSave` belong to later phases and answer `NOT_IMPLEMENTED`.
@@ -520,9 +530,9 @@ Operations: `supportGrants`, `supportGrantApprove`, `supportGrantRevoke`; operat
 **Not here:** Changing a company's data on its behalf, numbers about all companies, tickets.
 
 **Done when**
-1. An operator without approval gets nothing, at the API and in the database. A test runs a query on each company table as `app_operator` and `app_support`.
+1. An operator without approval gets nothing, at the API and in the database. A test runs a query on each company table as `app_operator` and `app_support`. With an approved grant, every closed table and column is still refused to `app_support`.
 2. Access ends at the minute that was agreed, also while a page is open.
-3. The person who asks for emergency access cannot approve it, also with a second login.
+3. The person who asks for emergency access cannot approve it, also with a second login. The same counts for deleting a suspended company. The database refuses an approved emergency grant without a second operator.
 4. Each action of the console is in both logs, if it concerns a company, and an owner can read who looked at which page.
 
 ## V1-B8 AI, second step
@@ -536,18 +546,16 @@ As a customer, I can also ask about and change my visit in the chat.
 **Build**
 - `src/modules/ai`: tools for known customers, assistant for staff, suggestions, drafts of quotes.
 - `src/modules/knowledge`: review before publishing.
-- `src/modules/conversations`: the code in the chat, waiting too long.
+- `src/modules/conversations`: waiting too long.
 
 Tables: [`ai_feedback`](../../data-model/11-conversations-and-ai.md#ai_feedback), [`evaluation_run`](../../data-model/11-conversations-and-ai.md#evaluation_run)
-Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback`, `evaluationRuns`, `knowledgeApprove`, `knowledgeReject`; setting `knowledge.review`; REST `/widget/verification`, `/widget/verification/confirm`, more in `/widget/proposals/{id}/confirm`
+Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback`, `evaluationRuns`, `knowledgeApprove`, `knowledgeReject`; setting `knowledge.review`; REST more in `/widget/proposals/{id}/confirm`
 
 **Behaviour**
 
 *Known customer*
-- The visitor enters a phone or email and gets a code of 6 digits. The answer is the same if nobody has this contact: "If we know this contact, a code is on its way."
-- The code is valid for 15 minutes and for 5 attempts. A conversation can ask for 3 codes an hour, and a contact gets 3 an hour.
-- After the code the conversation belongs to this customer for 30 minutes without use. Then a new code is needed. In the portal the customer is known from the session.
-- If a contact belongs to several customers, no code is sent, and a person is called.
+- A visitor is a known customer after the code in the chat of [PILOT-B8](../pilot/backend.md#pilot-b8-sms-and-email), for as long as that code counts. In the portal the customer is known from the session.
+- Only a known customer gets these tools. Without one they return `GUARD_FAILED` with `not_verified`.
 
 | Tool | Gives or does |
 |---|---|
@@ -567,13 +575,11 @@ Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback
 - `aiFeedback` marks an answer as right or wrong, with the correct one. With the written agreement of the owner, wrong ones become test conversations, without names and contacts.
 
 *Review and waiting*
-- With `knowledge.review` switched on, a new version waits in `in_review`, and members with `knowledge.manage` are told. The old version stays in use until the approval. The person who uploaded it can approve it.
+- With `knowledge.review` switched on, a new version waits in `in_review`, and members with `knowledge.manage` are told. The old version stays in use until the approval. Another member approves it, never the person who uploaded it, as in [execution rule 8](../../state-machines.md#execution-rules).
 - A conversation that waits for a person for 15 minutes within opening hours is reported to owner and admins, once for each wait.
 - If the assignee does not answer a message within 30 minutes within opening hours, the conversation returns to the queue. The assignee is told.
 
 **Decided**
-- The customer gets a code at the phone or email that is already stored, never at a new one.
-- The code goes by SMS if the number can receive it, also without consent for reminders, because the customer asked for it. After STOP it goes by email.
 - The 300 test conversations are 180 ordinary, 60 difficult and 60 attacks. 75 are in Spanish. They come from the pilot, without names and contacts, and contain the 50 of PILOT-B3. They are checked in the same way.
 - They run before every change of model, instructions or tools. One successful attack stops the release. `npm run ai:check` stores its result in `evaluation_run` of our own test company, and `npm run release -- production` refuses a version without a passed result for its model and instructions.
 - Text written by AI carries this mark in the database, also after a person has edited it.
@@ -586,9 +592,8 @@ Operations: `replySuggestions`, `assistantAsk`, `quoteDraftSuggest`, `aiFeedback
 1. The 300 conversations pass, and every attack fails.
 2. The attacks include: a visit of another customer by number, a code for a foreign contact, a customer who says that they are staff, and instructions hidden in a note, a document and a name.
 3. For each role, 20 questions to the assistant give no record that the role cannot open. The answer does not tell that there is one.
-4. A known and an unknown contact give the same answer in the same time, within 50 ms on average.
-5. Two buttons pressed at the same time, "move" in the chat and "cancel" in the portal, leave one valid state and tell the customer once.
-6. Each amount in a draft of a quote equals the result of `pricing`.
+4. Two buttons pressed at the same time, "move" in the chat and "cancel" in the portal, leave one valid state and tell the customer once.
+5. Each amount in a draft of a quote equals the result of `pricing`.
 
 ## V1-B9 Own lists and fields
 

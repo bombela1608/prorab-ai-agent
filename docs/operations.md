@@ -1,0 +1,242 @@
+# Operations
+
+How the MVP runs online, and what an operator does. The setup is in `infra/` ([MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online)). Everything runs in one AWS account, in region `us-east-1`.
+
+## What runs where
+
+| Part | Where |
+|---|---|
+| `app.prorabagent.com` | Application on ECS Fargate behind a load balancer with HTTPS |
+| Background work | Worker on ECS Fargate |
+| Database | PostgreSQL on RDS, saved every day and kept for 7 days |
+| Files | S3. Deleted and replaced files stay for 7 days |
+| Email | SES, sent over SMTP from `noreply@prorabagent.com` |
+| `prorabagent.com`, `www.prorabagent.com` | The website on Vercel. Only its DNS records are in AWS |
+
+| Stack | Holds |
+|---|---|
+| `ProrabBase` (`infra/base.ts`) | DNS zone with all records the domain needs, email domain, image repository |
+| `Prorab` (`infra/stack.ts`) | Network, database, files, application, worker, release task, alarms |
+| `ProrabGitHub` (`infra/github.ts`) | The role that the release workflow of GitHub takes. Deployed by hand, never by a release |
+
+## Before the first release
+
+Releases run on GitHub (see [release](#release)). Do this once on a computer that releases by hand or changes the access of GitHub.
+
+1. Install the AWS CLI, Docker and Node.js. Docker must build for `linux/arm64`: an ARM Mac does it directly.
+2. Sign in to AWS with single sign-on (start URL and SSO region from the owner):
+
+   ```bash
+   aws configure sso --profile prorab
+   aws sso login --profile prorab
+   export AWS_PROFILE=prorab
+   ```
+
+3. Prepare the account for CDK, once per account and region:
+
+   ```bash
+   cd infra && npx cdk bootstrap aws://<account-id>/us-east-1
+   ```
+
+4. Set the address that gets the alarms. It stays out of Git.
+
+   ```bash
+   export ALARM_EMAIL=<address>
+   ```
+
+## Moving the domain to Route 53
+
+The domain is registered at Name.com. Its DNS is on Vercel until the name servers move. The zone in `ProrabBase` already has every record the domain needs on that day:
+
+| Record | Value | Why |
+|---|---|---|
+| `prorabagent.com` A | `76.76.21.21` | The website stays on Vercel |
+| `www.prorabagent.com` CNAME | `cname.vercel-dns.com` | The website stays on Vercel |
+| `prorabagent.com` CAA | `amazon.com`, `amazontrust.com`, `awstrust.com`, `amazonaws.com`, `letsencrypt.org`, `pki.goog`, `sectigo.com` | Amazon issues the certificate of `app.`. Vercel issues the certificates of the website |
+| 3 DKIM CNAMEs, `mail.` MX and TXT, `_dmarc` TXT | From SES | Email of the domain |
+
+Vercel also answers every other name of the domain (`*.prorabagent.com`). After the move, only the records above exist.
+
+1. Run `npm run release`. The first time, it creates `ProrabBase` and stops. It prints the 4 name servers of the zone.
+2. Copy the email records to the DNS on Vercel, so SES can check the domain before the move:
+   - the 3 `DkimRecord` outputs of `ProrabBase` (CloudFormation console, stack `ProrabBase`, Outputs),
+   - `mail.prorabagent.com` MX `10 feedback-smtp.us-east-1.amazonses.com`,
+   - `mail.prorabagent.com` TXT `v=spf1 include:amazonses.com ~all`,
+   - `_dmarc.prorabagent.com` TXT `v=DMARC1; p=quarantine; adkim=s; aspf=r`.
+3. Wait until the SES console shows the domain `prorabagent.com` as verified. Then ask for production access in SES.
+4. At Name.com, set the 4 name servers of step 1.
+5. Check that the website still opens at `https://prorabagent.com` and `https://www.prorabagent.com`.
+6. In the Vercel project of the website, open Domains. Both names must show a valid configuration. If Vercel asks for a different A record, change `VERCEL_ROOT_ADDRESS` in `infra/base.ts` and release again.
+
+## Release
+
+A person approves every release. The workflow `Release` (`.github/workflows/release.yml`) runs `npm run release` on GitHub, so no computer of ours is needed.
+
+1. Merge the pull request into `main`. The workflow starts and waits. To release `main` without a merge, open Actions, workflow `Release`, and choose Run workflow on `main`.
+2. Approve it: in the GitHub app or on github.com, open the waiting run and choose Review deployments, then `production`, then Approve. GitHub also sends a notification.
+3. Watch the run. At the end, its log says `Version <commit> is online`.
+
+Only one release runs at a time. A release that has started always finishes; of the releases that wait, only the newest runs.
+
+The release does this:
+
+1. It updates `ProrabBase`.
+2. It stops if the name servers of the domain are not the ones of the zone. The certificate of `app.` cannot be checked before.
+3. It builds the image for ARM and pushes it, unless the repository has it.
+4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application.
+5. It updates `Prorab`. ECS starts the new version next to the old one. If the new one does not answer `/health` within 2 minutes, ECS stops it and the old one keeps running.
+
+The first release creates the services without tasks, runs step 4, then starts them. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Give the code to invited owners.
+
+If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
+
+### Access of GitHub to AWS
+
+There are no AWS keys in GitHub. Each run gets a short token from GitHub, and AWS trades it for the role `prorab-github-release` of the stack `ProrabGitHub` (`infra/github.ts`). The role trusts only jobs of the environment `production` of this repository. That environment allows only the branch `main` and needs the owner's approval.
+
+| In GitHub | Where | Value |
+|---|---|---|
+| `AWS_RELEASE_ROLE_ARN` | Repository variable | Output `ReleaseRoleArn` of `ProrabGitHub` |
+| `ALARM_EMAIL` | Secret of the environment `production` | The address that gets the alarms |
+| Environment `production` | Settings, Environments | Required reviewer: the owner. Deployment branch: `main` |
+
+The release never deploys `ProrabGitHub`, so a release cannot widen its own access. To change the role, change `infra/github.ts` and deploy it from a computer with administrator access:
+
+```bash
+cd infra && npx cdk deploy ProrabGitHub
+```
+
+The deploy goes through the roles of `cdk bootstrap`, whose CloudFormation role may create anything in the account. The approval and the branch rule are what protect the account.
+
+### Release from a computer
+
+When GitHub cannot run, release from a computer that is set up as in [before the first release](#before-the-first-release): check out the commit, then run `npm run release`. The working tree must be clean: the image is named after the commit.
+
+## Going back
+
+A migration works with the old and the new version, so going back changes only the image.
+
+1. Find the commit of the version to go back to. The repository keeps the last 30 images.
+2. In Actions, workflow `Release`, choose Run workflow on `main` and enter the commit in "Commit to go back to". Approve the run as above.
+
+From a computer: `npm run release -- --back <commit>`.
+
+## When an alarm comes
+
+Alarms go to `ALARM_EMAIL`. A second message comes when the alarm is over.
+
+| Alarm | Meaning | First step |
+|---|---|---|
+| `SiteDown` | No healthy application for 3 minutes | ECS console, service `App`, tab Events and Logs. Go back if the last release caused it |
+| `EventWaits` | An event has waited longer than 5 minutes | Worker logs. The worker is slow or stuck |
+| `WorkerStopped` | The worker has reported nothing for 5 minutes | ECS console, service `Worker`. Start a new task if it is not running |
+| `EventFailed` | An event has finally failed | Find the id in the worker log `Event failed for good`, fix the cause, then repeat the event |
+
+## Repeating a failed event
+
+The worker takes the event in its next round. Run the release task with the retry command:
+
+```bash
+aws ecs run-task --region us-east-1 --cluster <ClusterName> --launch-type FARGATE \
+  --task-definition <ReleaseTaskDefinition> \
+  --network-configuration 'awsvpcConfiguration={subnets=[<ReleaseSubnets>],securityGroups=[<ReleaseSecurityGroup>],assignPublicIp=ENABLED}' \
+  --overrides '{"containerOverrides":[{"name":"release","command":["npm","run","events:retry","--","<event-id>"]}]}'
+```
+
+The values in angle brackets are outputs of the stack `Prorab`.
+
+## Changing a company
+
+A company cannot change its name, country or currency itself ([MVP-B2](milestones/mvp/backend.md)). Support does it when the owner asks.
+
+1. Check that the request comes from the owner of the company, from the email address of their login.
+2. Run the release task with the change command. Give only the values that change:
+
+   ```bash
+   aws ecs run-task --region us-east-1 --cluster <ClusterName> --launch-type FARGATE \
+     --task-definition <ReleaseTaskDefinition> \
+     --network-configuration 'awsvpcConfiguration={subnets=[<ReleaseSubnets>],securityGroups=[<ReleaseSecurityGroup>],assignPublicIp=ENABLED}' \
+     --overrides '{"containerOverrides":[{"name":"release","command":["npm","run","company:change","--","<slug>","--name","<name>","--country","<code>","--currency","<code>","--reason","<request>"]}]}'
+   ```
+
+3. Read the result in the CloudWatch log group of the release task. A change shows each value before and after:
+
+   ```text
+   currency: USD -> CAD
+   <slug> is changed. The audit log has the entry tenant.details_changed.
+   ```
+
+4. Answer the owner.
+
+`<slug>` is the address of the company in `app.prorabagent.com/t/<slug>`. `--reason` is required and goes into the audit log, for example the date and sender of the request. A country is an ISO 3166-1 code such as `CA`. A currency is one of `CURRENCIES` in `src/modules/company/lists.ts`.
+
+What changes with each value:
+
+| Value | Also changes |
+|---|---|
+| Name | Nothing else. The PDF of an invoice is made when it is sent or opened, so it shows the new name, also for an invoice issued before |
+| Country | The tax rates of the company move to the new country. Ask the owner to check the tax rate afterwards |
+| Currency | The price list "Standard" and the leads without a value |
+
+The currency changes only while the company has no prices, no leads with a value, no orders, no invoices and no payments. Otherwise the command refuses with `GUARD_FAILED (currency_in_use)` and the counts. Amounts are never converted, so the owner then creates a new company.
+
+## Deleting a company
+
+Until v1.0 a company cannot delete itself. Support deletes it when the owner asks ([multi-tenancy](multi-tenancy.md#life-of-a-company)). The company is `closing` for 30 days, so the request can still be cancelled. Then the purge deletes it.
+
+Run each command in the release task, as in [changing a company](#changing-a-company): put the command into `"command":[...]` of the overrides.
+
+1. Check that the request comes from the owner of the company, from the email address of their login.
+2. Ask the owner to download what they need, such as invoices. Nothing can be restored after the purge.
+3. Start the closing:
+
+   ```text
+   npm run company:close -- <slug> --reason <request>
+   ```
+
+   The log names the time from which the purge may run:
+
+   ```text
+   <slug> is closing. Run company:purge from 2027-01-17T10:00:00.000Z on. Until then --cancel undoes it.
+   ```
+
+4. Answer the owner with that date. Until then the company works as before.
+5. After that date, run the purge:
+
+   ```text
+   npm run company:purge -- <slug> --reason <request>
+   ```
+
+6. Check the log. It ends with `<slug> is deleted. Its address stays taken.`
+
+`--reason` goes into the audit log, which stays after the purge. Write the date and the channel of the request, not the name or address of a person.
+
+To cancel within the 30 days, run `npm run company:close -- <slug> --cancel --reason <request>`. The company is `active` again, and nothing is deleted.
+
+What the purge deletes:
+
+| Store | What happens |
+|---|---|
+| Tables of the company | Every row, with the database login `prorab_purge` of the role `app_purge`. It can delete rows only of a company in `purging` |
+| Files | Every file under the folder of the company. Older versions stay for 7 days, like every deleted file |
+| Invitation links | Deleted |
+| Row of the company | Stays with its id, address and dates, without name. The address is never given to another company |
+| History of the closing | Stays: the status changes and audit entries of the closing and the purge |
+| Logins of the people | Stay. They may belong to other companies. V1-B6 deletes logins that belong to no company |
+| Backups | Keep the company for 7 days |
+
+If the purge stops, run it again. It continues where it stopped. If rows are left, the purge ends with `GUARD_FAILED (purge_incomplete)` and the count of each table.
+
+## Restoring a backup
+
+RDS keeps a daily backup and the changes in between for 7 days. A restore creates a new database and does not touch the running one.
+
+1. In the RDS console, select the database of the stack `Prorab`.
+2. Choose Actions, then Restore to point in time. Choose the time.
+3. Use the same instance class and the subnet group and security group of the running database.
+4. Wait until the new database is available. Note the time it took in the table below.
+5. To use it, point the stack at the new database, or copy the data you need from it.
+
+| Date | Size of the database | Time to available |
+|---|---|---|
+| Not measured yet | | |

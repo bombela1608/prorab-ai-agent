@@ -1,0 +1,48 @@
+# Puts main online with `npm run release` (MVP-I5). It starts after each merge to main or by hand, then waits until a person
+# approves it in the environment `production`: a person approves every release. docs/operations.md has the steps.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      back:
+        description: "Commit to go back to (empty: release this commit)"
+        required: false
+        default: ""
+
+# Reading the code, and a token of GitHub that AWS trades for the role of infra/github.ts. No keys of AWS are stored.
+permissions:
+  contents: read
+  id-token: write
+
+# One release at a time. A release that has started always finishes; of the waiting ones, only the newest runs.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # The tasks of ECS run on ARM; this runner builds linux/arm64 natively, without emulation.
+    runs-on: ubuntu-24.04-arm
+    # Branch main only, and the approval of the owner. The role in AWS trusts only jobs of this environment.
+    environment: production
+    # A release takes about 20 minutes, most of it the image and the rollout of ECS.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          aws-region: us-east-1
+      # The input goes through the environment, never into the script, so it cannot run as a command.
+      - run: npm run release -- ${BACK:+--back "$BACK"}
+        env:
+          ALARM_EMAIL: ${{ secrets.ALARM_EMAIL }}
+          BACK: ${{ inputs.back }}

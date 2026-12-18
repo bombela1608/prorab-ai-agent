@@ -31,9 +31,9 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 
 | Interface | Does | Setting | First adapter | Can be replaced by | From |
 |---|---|---|---|---|---|
-| `FileStore` | Upload and download links, read, delete | `FILES_ADAPTER` | `s3` | Another S3 service by address alone | MVP |
+| `FileStore` | Upload links for one type and size, download links, size, read of all or the first bytes, delete | `FILES_ADAPTER` | `s3` | Another S3 service by address alone | MVP |
 | `EmailSender` | Send one email, report bounces | `EMAIL_ADAPTER` | `smtp`, used with Amazon SES | Any SMTP service; `ses-api` | MVP |
-| `EventBus` | Publish events, handle them at least once, repeat after errors | `EVENTS_ADAPTER` | `postgres` | `nats` (JetStream), `sqs` | MVP |
+| `EventBus` | Publish events, handle them at least once in groups of jobs, repeat after errors | `EVENTS_ADAPTER` | `postgres` | `nats` (JetStream), `sqs` | MVP |
 | `LiveUpdates` | Tell open pages that something changed | `LIVE_ADAPTER` | `postgres` (`LISTEN` and `NOTIFY`) | `nats`, `valkey` | MVP |
 | `ErrorReporter` | Report errors with company and version | `ERRORS_ADAPTER` | `log` | Any monitoring service | MVP |
 | `LanguageModel` | One answer with tools | `AI_MODEL` | `bedrock`, `openrouter` | Any provider with tool use | Pilot |
@@ -57,6 +57,8 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 - We write an adapter when we need it. Until then the interface and the contract tests are enough to keep the way open.
 
 **Events.** Writing an event is always part of the database transaction, in `outbox_event`. The adapter only decides how it gets from there to its handlers: `postgres` lets the worker read the table; `nats` or `sqs` would send it on. So an event cannot be lost when the adapter changes, and handlers stay the same. Handlers must accept an event twice and in another order.
+
+**Jobs of the worker.** The worker runs all handlers of one event as one job. A handler names its group when it is added: `ai`, `knowledge`, `send` or the default group. Each group takes its own events up to its limit, so a slow group never delays another group or a timer. A job holds its event and renews the hold while it runs, without a transaction. If the worker dies, another worker takes the event when the hold ends. A new event wakes the worker through `LiveUpdates`, and reading the table stays as the safety net. Limits and times are in [PILOT-B1](milestones/pilot/backend.md#pilot-b1-conversations).
 
 **PostgreSQL is not behind an interface.** Row-level security, exclusion constraints, transactions and vector search are part of our rules, and another database would not have them. Every PostgreSQL of version 17 or later with `pgvector` can be used, from AWS or elsewhere.
 

@@ -39,13 +39,13 @@ Rules: `unique (tenant_id, route_id, position) deferrable initially deferred`.
 
 ## position_ping
 
-GPS position during work. Tenant-owned, append-only.
+GPS position during work. Tenant-owned, append-only. Personal data of the employee: stored only during the employee's own visits, and deleted after 30 days.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
 | `employee_id` | uuid | no | — | → [`employee`](03-organisation-and-hr.md#employee) |
 | `geo` | point | no | — | — |
 | `accuracy_m` | integer | yes | — | — |
-| `recorded_at` | timestamptz | no | — | — |
+| `recorded_at` | timestamptz | no | — | Time of the phone. Accepted only between departure and finish of a visit of this employee, and not in the future |
 
 Rules: index (`tenant_id`, `employee_id`, `recorded_at`).

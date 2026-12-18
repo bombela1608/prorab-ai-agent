@@ -3,10 +3,12 @@ import type { BusinessHours } from "@/modules/company/business-hours";
 import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
-import { scopeFilter } from "@/platform/permissions";
+import { customersInRange } from "@/modules/crm/queries";
+import { employeesInRange } from "@/modules/team/queries";
+import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { APPOINTMENT, created, HOLD_EXPIRED, mustTransition, startTimer, transition } from "@/platform/transitions";
 import { withinOpeningHours } from "./free-time";
-import { visitsInRange } from "./queries";
+import { ordersInRange, visitsInRange } from "./queries";
 import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX } from "./rules";
 
 // Commands of visits and time off: MVP-B7 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
@@ -119,15 +121,17 @@ export const holdAppointment = defineCommand({
     const locations = scopeFilter(scope, "schedule.manage").locationIds;
     if (locations !== null && !locations.includes(input.locationId)) return refused(invalid(["input", "locationId"], "The location does not exist."));
 
-    const order = input.orderId ? await tx.salesOrder.findFirst({ where: { id: input.orderId } }) : null;
+    // The order, the address and the earlier visit must be in the person's range, as if they were read.
+    const order = input.orderId ? await tx.salesOrder.findFirst({ where: { AND: [{ id: input.orderId }, readable(scope, "order.read", ordersInRange)] } }) : null;
     if (input.orderId && !order) return refused(invalid(["input", "orderId"], "The order does not exist."));
     if (order && !ORDERS_WITH_VISITS.has(order.status)) return refused({ code: "INVALID_TRANSITION", message: `A ${order.status} order cannot get a visit.` });
     if (input.addressId) {
-      const address = await tx.customerAddress.findFirst({ where: { id: input.addressId, archivedAt: null } });
+      const address = await tx.customerAddress.findFirst({ where: { id: input.addressId, archivedAt: null, customer: readable(scope, "customer.read", customersInRange) } });
       if (!address || (order && address.customerId !== order.customerId)) return refused(invalid(["input", "addressId"], "The address is not one of the customer."));
     }
-    if (input.followUpOfId && (await tx.appointment.count({ where: { id: input.followUpOfId, ...(order ? { orderId: order.id } : {}) } })) === 0) {
-      return refused(invalid(["input", "followUpOfId"], "The earlier visit does not exist."));
+    if (input.followUpOfId) {
+      const earlier = { AND: [{ id: input.followUpOfId }, order ? { orderId: order.id } : {}, readable(scope, "schedule.read", visitsInRange)] };
+      if ((await tx.appointment.count({ where: earlier })) === 0) return refused(invalid(["input", "followUpOfId"], "The earlier visit does not exist."));
     }
 
     let current = null;
@@ -167,6 +171,14 @@ export const holdAppointment = defineCommand({
     return ok({ id: visitId });
   },
 });
+
+/** Matches nothing: the person lacks the permission that reads the records. */
+const NOTHING = { id: { in: [] as string[] } };
+
+/** The range of a read permission as a filter of its records, or nothing without the permission. */
+function readable<Where>(scope: CommandScope, permission: string, inRange: (filter: ScopeFilter) => Where): Where | typeof NOTHING {
+  return scope.can(permission) ? inRange(scopeFilter(scope, permission)) : NOTHING;
+}
 
 /** A visit of a change in the person's range, locked, with its version checked. */
 export async function visitFor(scope: CommandScope, visitId: string, seen: number | null | undefined, permission: string) {
@@ -213,7 +225,8 @@ export const saveTimeOff = defineCommand({
     if (!isTimeOffKind(input.kind)) return refused(invalid(["kind"], "This kind of time off does not exist."));
     if (input.endsAt <= input.startsAt) return refused(invalid(["endsAt"], "The end is before the start."));
     await lockEmployees(scope, [input.employeeId]);
-    if ((await tx.employee.count({ where: { id: input.employeeId } })) === 0) return refused(invalid(["employeeId"], "The employee does not exist."));
+    const employees = readable(scope, "employee.read", employeesInRange);
+    if ((await tx.employee.count({ where: { AND: [{ id: input.employeeId }, employees] } })) === 0) return refused(invalid(["employeeId"], "The employee does not exist."));
     const fields = {
       employeeId: input.employeeId,
       kind: input.kind,
@@ -227,7 +240,7 @@ export const saveTimeOff = defineCommand({
       const created = await tx.timeOff.create({ data: { id: newId(), tenantId, ...fields, createdAt: now } });
       return ok({ id: created.id });
     }
-    const current = await tx.timeOff.findFirst({ where: { id: input.id } });
+    const current = await tx.timeOff.findFirst({ where: { id: input.id, employee: employees } });
     if (!current) return refused({ code: "NOT_FOUND", message: "No time off has this id.", field: ["id"] });
     if (input.version != null && input.version !== current.version)
       return refusedWith({ id: current.id }, { code: "CONFLICT", reason: "version_old", message: "The time off was changed in the meantime." });
@@ -242,7 +255,7 @@ export const deleteTimeOff = defineCommand({
   permission: "shift.manage",
   input: z.object({ id }),
   async run(scope, input) {
-    const current = await scope.tx.timeOff.findFirst({ where: { id: input.id } });
+    const current = await scope.tx.timeOff.findFirst({ where: { id: input.id, employee: readable(scope, "employee.read", employeesInRange) } });
     if (!current) return refused({ code: "NOT_FOUND", message: "No time off has this id.", field: ["id"] });
     await scope.tx.timeOff.delete({ where: { id: current.id } });
     return ok({ id: current.id });

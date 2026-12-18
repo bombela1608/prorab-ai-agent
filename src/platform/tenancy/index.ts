@@ -67,6 +67,23 @@ export async function asSystem<T>(run: (tx: Transaction) => Promise<T>, options:
 }
 
 /**
+ * Runs the function inside one transaction as `app_purge` for the company. The database is the purge login's own, which
+ * only the purge job has (docs/multi-tenancy.md). Row-level security lets it delete rows of the company only while the
+ * company is in `purging`, and read no content. Cost: one transaction and two `set_config` statements.
+ */
+export async function asPurge<T>(tenantId: string, database: Database, run: (tx: Transaction) => Promise<T>): Promise<T> {
+  if (open.getStore()) throw new TenantScopeError("asPurge was called inside withTenant or asSystem.");
+  if (!isUuid(tenantId)) throw new TenantScopeError("asPurge needs the id of a company as a UUID.");
+  return database.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`select set_config('role', 'app_purge', true), set_config('app.tenant_id', ${tenantId}, true)`;
+      return run(tx);
+    },
+    { timeout: TENANT_TRANSACTION_TIMEOUT_MS, maxWait: TENANT_TRANSACTION_TIMEOUT_MS },
+  );
+}
+
+/**
  * Creates a company in one transaction: first as `app_system`, which may write the row of the company, then as
  * `app_runtime` inside the new company. If any part fails, no row of either remains. Only provisioning uses it.
  * Cost: one transaction and three `set_config` statements.

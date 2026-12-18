@@ -21,6 +21,9 @@ const FTYP_AT = 4;
 const BRAND_AT = 8;
 const BRAND_LENGTH = 4;
 
+/** The bytes at the start of a file that contentMatches needs: the HEIC brand ends last. */
+export const CONTENT_CHECK_BYTES = BRAND_AT + BRAND_LENGTH;
+
 const startsWith = (bytes: Uint8Array, prefix: number[]) => prefix.every((byte, index) => bytes[index] === byte);
 const text = (bytes: Uint8Array, from: number, length: number) => String.fromCharCode(...bytes.slice(from, from + length));
 

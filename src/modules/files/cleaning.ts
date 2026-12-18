@@ -11,8 +11,9 @@ const BATCH = 100;
  * Deletes the content of each file whose time is over, then marks its row deleted. The row stays, so history that
  * names the file still finds its name. Cost: per company one read, one delete in the file store and one update per file.
  */
-export async function deleteUnkeptFiles(now: Date): Promise<number> {
-  const companies = await asSystem((tx) => tx.tenant.findMany({ select: { id: true }, orderBy: { id: "asc" } }));
+export async function deleteUnkeptFiles(now: Date, only: { tenantId?: string } = {}): Promise<number> {
+  // Tests that move the clock forward limit the round to their own company, so uploads of other tests stay.
+  const companies = await asSystem((tx) => tx.tenant.findMany({ where: only.tenantId ? { id: only.tenantId } : {}, select: { id: true }, orderBy: { id: "asc" } }));
   let deleted = 0;
   for (const company of companies) {
     deleted += await withTenant(company.id, async (tx) => {

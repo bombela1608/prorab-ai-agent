@@ -1,14 +1,16 @@
 // Compares the GraphQL schemas in code with the files in docs/api/graphql and fails on a difference.
 import { readFileSync } from "node:fs";
-import { buildASTSchema, lexicographicSortSchema, parse, type GraphQLSchema } from "graphql";
+import { buildASTSchema, Kind, lexicographicSortSchema, parse, type GraphQLSchema } from "graphql";
 import { printSchemaWithDirectives } from "@graphql-tools/utils";
 import { accountSchema } from "@/platform/graphql/account/schema";
 import { staffSchema } from "@/platform/graphql/staff/schema";
+import { NOT_BUILT } from "@/platform/graphql/resolvers";
+import { SURFACES } from "./check-operations";
 
 const DOCS = "docs/api/graphql";
 
 const surfaces: { name: string; files: string[]; code: GraphQLSchema }[] = [
-  { name: "staff", files: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`], code: staffSchema },
+  { name: "staff", files: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`, `${DOCS}/staff/02-pilot.graphql`], code: staffSchema },
   { name: "account", files: [`${DOCS}/account.graphql`], code: accountSchema },
 ];
 
@@ -31,4 +33,20 @@ for (const surface of surfaces) {
     console.log(`GraphQL ${surface.name}: code and docs agree.`);
   }
 }
+
+// MVP-I4, done when 4: no page needs MOCK_API, so no operation of a page may use a root field that is not built.
+for (const surface of SURFACES) {
+  for (const file of surface.operations) {
+    for (const definition of parse(readFileSync(file, "utf8")).definitions) {
+      if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
+      for (const selection of definition.selectionSet.selections) {
+        if (selection.kind === Kind.FIELD && NOT_BUILT.has(selection.name.value)) {
+          failed = true;
+          console.error(`${file}: ${selection.name.value} is not built, so this page works only with MOCK_API=1.`);
+        }
+      }
+    }
+  }
+}
+if (!failed) console.log(`Pages: none uses an operation that is not built (${NOT_BUILT.size} are not built).`);
 if (failed) process.exit(1);

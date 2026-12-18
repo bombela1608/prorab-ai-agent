@@ -28,6 +28,15 @@ Rules: unique across the platform (`slug`).
 |---|---|---|---|---|
 | `is_demo` | boolean | no | `false` | A copy of the read-only demo company |
 
+**Added in V1-B7.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `close_requested_by` | uuid | yes | — | → [`app_user`](02-identity-and-access.md#app_user). Operator who asked to delete a suspended company. A second operator approves |
+| `close_requested_at` | timestamptz | yes | — | — |
+
+Rules: check `(close_requested_by is null) = (close_requested_at is null)`.
+
 ## tenant_placement
 
 Where the tenant's data lives. Global.
@@ -151,7 +160,7 @@ Own sender domain. Tenant-owned.
 | `verified_at` | timestamptz | yes | — | — |
 | `last_checked_at` | timestamptz | yes | — | — |
 
-Rules: unique across the platform (`domain`).
+Rules: unique across the platform (`domain`) where `verified_at is not null`, so a company cannot block a domain that it does not own; index (`domain`).
 
 ## tenant_setting
 

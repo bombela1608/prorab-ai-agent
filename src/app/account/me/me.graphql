@@ -3,6 +3,7 @@ fragment MyAccount on Account {
   version
   email
   fullName
+  hasPassword
   sessions { id device lastSeenAt current }
 }
 
@@ -17,8 +18,8 @@ mutation AccountSave($fullName: String!) {
   }
 }
 
-mutation EmailChange($newEmail: String!) {
-  emailChange(newEmail: $newEmail) {
+mutation EmailChange($newEmail: String!, $current: String) {
+  emailChange(newEmail: $newEmail, current: $current) {
     account { ...MyAccount }
     errors { code reason message field details }
   }

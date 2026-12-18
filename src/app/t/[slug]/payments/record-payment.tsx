@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { useQuery } from "urql";
-import { PaymentInvoicesDocument, PaymentRecordDocument, PaymentTakeBackDocument } from "@/generated/graphql/staff";
+import { PaymentInvoicesDocument, PaymentRecordDocument, PaymentTakeBackDocument, type OfflinePaymentMethod } from "@/generated/graphql/staff";
 import { dateInZone } from "@/platform/time/zones";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -13,7 +13,7 @@ import { currencySymbol, formatMoney, moneyText, parseMoney } from "@/ui/format"
 import { t } from "@/ui/messages";
 import { payOrder, spread } from "./payment-model";
 
-const METHODS = ["CASH", "CHECK", "BANK"] as const;
+const METHODS: readonly OfflinePaymentMethod[] = ["CASH", "CHECK", "BANK"];
 /** Longest note or reason. See "Texts" in docs/milestones/README.md#values. */
 const TEXT_MAX = 2000;
 const ZERO = BigInt(0);
@@ -64,9 +64,10 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
       ? (invoices.find((invoice) => invoice.id === invoiceId)?.balance ?? ZERO)
       : invoices.reduce((sum, invoice) => sum + invoice.balance, ZERO);
 
-  const [method, setMethod] = useState<(typeof METHODS)[number]>("CASH");
+  const [method, setMethod] = useState<OfflinePaymentMethod>("CASH");
   const [typed, setTyped] = useState<string | null>(null);
-  const [receivedOn, setReceivedOn] = useState(() => dateInZone(new Date(), zone));
+  const [today] = useState(() => dateInZone(new Date(), zone));
+  const [receivedOn, setReceivedOn] = useState(today);
   const [note, setNote] = useState("");
   const [edited, setEdited] = useState<Map<string, string> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -85,6 +86,8 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
     setProblem(null);
     if (amount === null || amount <= ZERO) return setProblem(t("errors.invalid"));
     if (note.length > TEXT_MAX) return setProblem(t("errors.too_long"));
+    // Dates in the form YYYY-MM-DD compare as text in calendar order. The server checks it again.
+    if (receivedOn > dateInZone(new Date(), zone)) return setProblem(t("payments.receivedLater"));
     if (!forOrder) {
       if (invoices.length === 0) return setProblem(t("payments.noOpen"));
       if (edited === null && automatic.left > ZERO) return setProblem(t("payments.tooHigh"));
@@ -115,7 +118,8 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
       actions={
         <>
           <Button onClick={onClose}>{t("payments.cancel")}</Button>
-          <Button tone="primary" pending={saving} onClick={() => void submit()}>
+          {/* Until the open invoices are loaded, the payment cannot be given to them. */}
+          <Button tone="primary" pending={saving || fetching} onClick={() => void submit()}>
             {t("payments.recordAmount", { amount: amount !== null ? formatMoney(amount, currency) : "" })}
           </Button>
         </>
@@ -132,7 +136,7 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
         </p>
         <label className="flex flex-col gap-1">
           {t("payments.method")}
-          <select className={FIELD} value={method} onChange={(event) => setMethod(event.target.value as (typeof METHODS)[number])}>
+          <select className={FIELD} value={method} onChange={(event) => setMethod(event.target.value as OfflinePaymentMethod)}>
             {METHODS.map((entry) => (
               <option key={entry} value={entry}>
                 {t(`payments.methods.${entry}`)}
@@ -149,7 +153,7 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
         </label>
         <label className="flex flex-col gap-1">
           {t("payments.receivedOn")}
-          <input className={FIELD} type="date" value={receivedOn} onChange={(event) => setReceivedOn(event.target.value)} />
+          <input className={FIELD} type="date" max={today} value={receivedOn} onChange={(event) => setReceivedOn(event.target.value)} />
         </label>
         {forOrder ? (
           <p className="text-text-muted">{t("payments.forOrder", { number: forOrder.number })}</p>

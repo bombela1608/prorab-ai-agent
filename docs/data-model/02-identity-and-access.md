@@ -23,6 +23,12 @@ Rules: unique across the platform (`email`).
 |---|---|---|---|---|
 | `is_demo` | boolean | no | `false` | A login of the demo. It has no password and is a member only of the demo company |
 
+**Added in V1-B7.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `is_operator` | boolean | no | `false` | Set from the setting `OPERATORS`. The database refuses a membership for an operator, and an operator flag for a member |
+
 ## auth_identity
 
 A way to sign in. Global.
@@ -36,6 +42,15 @@ A way to sign in. Global.
 | `last_used_at` | timestamptz | yes | — | — |
 
 Rules: unique across the platform (`provider`, `subject`); index (`user_id`).
+
+**Added with single sign-on.** An identity of `oidc` or `saml` belongs to one company and one issuer. It is never matched to a login by email.
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `tenant_id` | uuid | yes | — | → [`tenant`](01-tenants-and-billing.md#tenant). Set only for `oidc` and `saml` |
+| `issuer` | text | yes | — | Issuer of the identity provider. Set only for `oidc` and `saml` |
+
+Rules: unique across the platform (`tenant_id`, `issuer`, `subject`) where `provider in ('oidc','saml')`; the unique rule on (`provider`, `subject`) counts only for the other providers; check `(provider in ('oidc','saml')) = (tenant_id is not null and issuer is not null)`.
 
 ## auth_factor
 
@@ -232,12 +247,14 @@ Corporate sign-in. Tenant-owned.
 | `client_id` | text | yes | — | — |
 | `secret_ref` | text | yes | — | — |
 | `metadata` | jsonb | yes | — | — |
-| `email_domain` | text | yes | — | — |
-| `default_role_id` | uuid | no | — | → [`role`](02-identity-and-access.md#role) |
+| `email_domain` | text | yes | — | Lower case. Used for sign-in only after it is verified |
+| `email_domain_verified_at` | timestamptz | yes | — | Set when the DNS record was found. Emptied when the domain changes |
+| `dns_token` | text | yes | — | Value of the TXT record that proves the domain |
+| `default_role_id` | uuid | no | — | → [`role`](02-identity-and-access.md#role). Never Admin, or a role with `member.manage` or `sso.manage`. Single sign-on never makes an owner |
 | `enforced` | boolean | no | `false` | — |
 | `scim_token_hash` | text | yes | — | — |
 
-Rules: unique (`tenant_id`); unique (`tenant_id`, `email_domain`) where `email_domain is not null`.
+Rules: unique (`tenant_id`); unique across the platform (`email_domain`) where `email_domain_verified_at is not null`; check `email_domain_verified_at is null or email_domain is not null`.
 
 ## api_key
 
@@ -249,12 +266,13 @@ Machine access. Tenant-owned.
 | `prefix` | text | no | — | Shown in lists |
 | `key_hash` | text | no | — | — |
 | `permissions` | text[] | no | — | — |
-| `created_by` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership) |
-| `expires_at` | timestamptz | yes | — | — |
+| `created_by` | uuid | no | — | → [`membership`](02-identity-and-access.md#membership). The key acts with the range and the current permissions of this member |
+| `expires_at` | timestamptz | no | — | At most 1 year after creation |
 | `last_used_at` | timestamptz | yes | — | — |
 | `revoked_at` | timestamptz | yes | — | — |
+| `revoke_reason` | text | yes | — | One of `revoked`, `creator_left`, `creator_lost_permission` |
 
-Rules: unique across the platform (`key_hash`).
+Rules: unique across the platform (`key_hash`); check `expires_at <= created_at + interval '1 year'`; check `(revoked_at is null) = (revoke_reason is null)`.
 
 ## customer_account
 
@@ -293,17 +311,17 @@ Time-limited access for platform support. Tenant-owned.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
-| `requested_by` | text | no | — | Operator |
+| `requested_by` | uuid | no | — | → [`app_user`](02-identity-and-access.md#app_user). Operator |
 | `granted_by` | uuid | yes | — | → [`membership`](02-identity-and-access.md#membership) |
 | `is_emergency` | boolean | no | `false` | — |
-| `approved_by_operator` | text | yes | — | Second operator, emergency only |
+| `approved_by_operator` | uuid | yes | — | → [`app_user`](02-identity-and-access.md#app_user). Second operator, emergency only |
 | `reason` | text | no | — | — |
 | `level` | text | no | `'view'` | One of `view`, `edit` |
 | `approved_at` | timestamptz | yes | — | — |
 | `expires_at` | timestamptz | yes | — | — |
 | `revoked_at` | timestamptz | yes | — | — |
 
-Rules: check `not is_emergency or approved_by_operator is null or approved_by_operator <> requested_by`.
+Rules: check `not is_emergency or approved_at is null or (approved_by_operator is not null and approved_by_operator <> requested_by)`; check `approved_at is null or expires_at is not null`; check that `expires_at` is at most 2 hours after `approved_at` in an emergency, and at most 7 days otherwise.
 
 ## audit_log
 
@@ -344,7 +362,7 @@ Actions by platform operators. Global, append-only.
 
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
-| `operator_id` | text | no | — | — |
+| `operator_id` | uuid | no | — | → [`app_user`](02-identity-and-access.md#app_user) |
 | `action` | text | no | — | — |
 | `tenant_id` | uuid | yes | — | No foreign key, so entries outlive the tenant |
 | `reason` | text | yes | — | — |

@@ -1,14 +1,15 @@
 // Prepares the company of e2e/visit.spec.ts with the code of the app (see roles-company.ts for why it runs in tsx):
 // an office owner, a specialist for each scenario with a login and an employee, a service, a customer and visits made
-// through the real commands. Open all day, so the tests do not depend on the hour they run at. Prints JSON.
+// through the real commands. Open all day, in a zone where it is midday (see test/midday-zone.ts), so the tests do not depend on the hour they run at. Prints JSON.
 import { dateInZone, zonedToUtc } from "../../src/platform/time/zones";
+import { middayZone } from "../../test/midday-zone";
 
 process.loadEnvFile(".env.local");
 // The real code, not the mock of .env.local; and no request logs in the JSON that the spec reads.
 process.env.MOCK_API = "0";
 process.env.LOG_LEVEL = "error";
 
-const ZONE = "America/Chicago";
+const ZONE = middayZone();
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 const ALL_DAY = [{ from: "00:00", to: "24:00" }];
@@ -30,8 +31,9 @@ async function main() {
   const weekly = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, ALL_DAY]));
   await owner.location.update({
     where: { id: location.id },
-    data: { address: { line1: "1 Main St", city: "Chicago", region: "IL", postalCode: "60601", country: "US" }, businessHours: { weekly, exceptions: [] } },
+    data: { timeZone: ZONE, address: { line1: "1 Main St", city: "Chicago", region: "IL", postalCode: "60601", country: "US" }, businessHours: { weekly, exceptions: [] } },
   });
+  await owner.tenant.update({ where: { id: company.id }, data: { timeZone: ZONE } });
   const run = async (query: string, variables: Record<string, unknown>) => {
     const answer = await staff(company.slug, office.cookie, query, variables);
     if (answer.errors) throw new Error(JSON.stringify(answer.errors));

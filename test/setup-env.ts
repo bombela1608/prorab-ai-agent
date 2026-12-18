@@ -10,3 +10,4 @@ for (const line of readFileSync(".env.example", "utf8").split("\n")) {
 }
 process.env.DATABASE_URL = inject("databaseUrl");
 process.env.MIGRATION_DATABASE_URL = inject("ownerDatabaseUrl");
+process.env.PURGE_DATABASE_URL = inject("purgeDatabaseUrl");

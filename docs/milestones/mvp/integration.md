@@ -84,7 +84,7 @@ As a team, we plan a visit, and the specialist completes it.
 
 As an owner, I take one request all the way to the money.
 
-**Status:** Not started · **Needs:** F5, F9, B8, I3
+**Status:** Done 2026-12-17 · **Needs:** F5, F9, B8, I3
 
 **Build:** real operations of these stories; `e2e/request-to-payment.spec.ts`
 
@@ -104,7 +104,7 @@ As an owner, I take one request all the way to the money.
 
 As a developer, I put the tested MVP online and can take a release back.
 
-**Status:** Not started · **Needs:** I2, I4
+**Status:** In progress. Online since 2026-12-18: version `a67c0b32a590` at `app.prorabagent.com`. "Done when" 1 to 5 are open. See [handoff](../../handoff.md) · **Needs:** I2, I4
 
 **Read first:** [hosting](../../tech-stack.md#hosting), [architecture](../../architecture.md#online)
 
@@ -112,7 +112,7 @@ As a developer, I put the tested MVP online and can take a release back.
 
 | Item | Note |
 |---|---|
-| Domain | `<platform>` in all documents |
+| Domain | `<platform>` in all documents. Given on 2026-12-17: `prorabagent.com`, registered at Vercel; set in `infra/cdk.json` |
 | AWS account | One account |
 | Amazon SES approval to send to any address | Ask for it when step 5 starts. The answer is not certain |
 | Terms and privacy policy | With a version name |
@@ -133,7 +133,7 @@ As a developer, I put the tested MVP online and can take a release back.
 
 **Decided**
 - Region `us-east-1`. One environment. Staging comes in the pilot.
-- No automatic release after a merge in the MVP. A person starts it.
+- A person approves every release. A merge to `main` starts the release workflow, which waits for that approval (changed by the owner on 2026-12-18; before, a person started every release by hand).
 - Sign-up online needs the code from `SIGN_UP_CODE`.
 
 **Not here:** second zone, CDN, firewall for web traffic, gradual release (v1.0 and later).

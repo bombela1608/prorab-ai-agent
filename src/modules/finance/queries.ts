@@ -107,7 +107,7 @@ type Graph = { invoices: Map<string, Record<string, unknown>>; payments: Map<str
  * not among them, are read together only when a query asks for one of them, so a long history of a customer costs
  * nothing until it is shown.
  * Cost: one read each of allocations, invoices, payments, customers and employees; one more transaction for the
- * neighbours when they are asked for.
+ * neighbours when they are asked for, with up to three reads more for their range.
  */
 export async function financeGraph(
   tx: Transaction,
@@ -137,15 +137,20 @@ export async function financeGraph(
     paymentRows.flatMap((row) => (row.collectedByEmployeeId ? [row.collectedByEmployeeId] : [])),
   );
   const known = wanted.orders ?? new Map<string, unknown>();
-  // The invoices and payments named through money that are not shown here, read once when a query asks for them.
+  // The invoices and payments named through money that are not shown here, read once when a query asks for them. Only
+  // those in the person's range are read; the others are left out of the lists that name them.
   let others: Promise<Graph> | null = null;
   const neighbours = () =>
-    (others ??= withTenant(context.tenantId, (next) =>
-      financeGraph(next, context, {
-        invoiceIds: allocations.map((allocation) => allocation.invoiceId).filter((id) => !invoiceIds.includes(id)),
-        paymentIds: allocations.map((allocation) => allocation.paymentId).filter((id) => !paymentIds.includes(id)),
-        orders: known,
-      }),
+    (others ??= withTenant(context.tenantId, async (next) =>
+      financeGraph(
+        next,
+        context,
+        await reachable(next, context, {
+          invoiceIds: allocations.map((allocation) => allocation.invoiceId).filter((id) => !invoiceIds.includes(id)),
+          paymentIds: allocations.map((allocation) => allocation.paymentId).filter((id) => !paymentIds.includes(id)),
+          orders: known,
+        }),
+      ),
     ));
 
   const invoices = new Map<string, Record<string, unknown>>();
@@ -195,19 +200,20 @@ export async function financeGraph(
       amount: money(row.amount),
       // Refunds come with card payments in the pilot.
       refunded: money(ZERO),
-      allocations: active.map((allocation) => {
-        const entry: Record<string, unknown> = { amount: money(allocation.amount) };
-        Object.defineProperty(entry, "invoice", {
-          enumerable: true,
-          get: () => invoices.get(allocation.invoiceId) ?? neighbours().then((other) => other.invoices.get(allocation.invoiceId)),
-        });
-        return entry;
-      }),
       unallocated: money(COUNTING_PAYMENT_STATUSES.includes(row.status) ? row.amount - used : ZERO),
       receivedOn: row.receivedOn.toISOString().slice(0, 10),
       collectedBy: row.collectedByEmployeeId ? (collectors.get(row.collectedByEmployeeId) ?? null) : null,
       receipt: null,
     };
+    const allocated = (shown: Map<string, unknown>) =>
+      active.flatMap((allocation) => (shown.has(allocation.invoiceId) ? [{ amount: money(allocation.amount), invoice: shown.get(allocation.invoiceId) }] : []));
+    Object.defineProperty(payment, "allocations", {
+      enumerable: true,
+      get: () =>
+        active.every((allocation) => invoices.has(allocation.invoiceId))
+          ? allocated(invoices)
+          : neighbours().then((other) => allocated(new Map([...other.invoices, ...invoices]))),
+    });
     setOrder(payment, context, row.orderId, known);
     payments.set(row.id, payment);
   }
@@ -220,10 +226,34 @@ export async function financeGraph(
       get: () =>
         paying.every((paymentId) => payments.has(paymentId))
           ? paying.map((paymentId) => payments.get(paymentId)!).sort(newestFirst)
-          : neighbours().then((other) => paying.map((paymentId) => payments.get(paymentId) ?? other.payments.get(paymentId)!).sort(newestFirst)),
+          : neighbours().then((other) =>
+              paying
+                .map((paymentId) => payments.get(paymentId) ?? other.payments.get(paymentId))
+                .filter((payment): payment is Record<string, unknown> => payment !== undefined)
+                .sort(newestFirst),
+            ),
     });
   }
   return { invoices, payments };
+}
+
+/**
+ * The invoices and payments among these that the person reaches: with the read permission of each, in its range.
+ * Cost: one read of the oldest location, and one read each of the invoices and the payments, when there are any.
+ */
+async function reachable(tx: Transaction, context: RequestContext, wanted: { invoiceIds: string[]; paymentIds: string[]; orders: ReadonlyMap<string, unknown> }) {
+  const invoiceIds = [...new Set(wanted.invoiceIds)];
+  const paymentIds = [...new Set(wanted.paymentIds)];
+  const readInvoices = invoiceIds.length > 0 && context.can("invoice.read");
+  const readPayments = paymentIds.length > 0 && context.can("payment.read");
+  const oldest = readInvoices || readPayments ? await oldestLocationId(tx) : null;
+  const invoices = readInvoices
+    ? await tx.invoice.findMany({ where: { AND: [{ id: { in: invoiceIds } }, invoicesInRange(scopeFilter(context, "invoice.read"), oldest)] }, select: { id: true } })
+    : [];
+  const payments = readPayments
+    ? await tx.payment.findMany({ where: { AND: [{ id: { in: paymentIds } }, paymentsInRange(scopeFilter(context, "payment.read"), oldest)] }, select: { id: true } })
+    : [];
+  return { invoiceIds: invoices.map((row) => row.id), paymentIds: payments.map((row) => row.id), orders: wanted.orders };
 }
 
 /**

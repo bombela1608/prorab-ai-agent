@@ -1,0 +1,352 @@
+// The MVP online (MVP-I5, docs/architecture.md#online): one container each for the application and the worker on ECS
+// Fargate, one small PostgreSQL on RDS with daily backups, S3, sending with SES, secrets and DNS, and the alarms.
+// Region us-east-1. The zone and the email domain are in infra/base.ts.
+import * as cdk from "aws-cdk-lib";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as actions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as ec2 from "aws-cdk-lib/aws-ec2";
+import * as ecr from "aws-cdk-lib/aws-ecr";
+import * as ecs from "aws-cdk-lib/aws-ecs";
+import * as patterns from "aws-cdk-lib/aws-ecs-patterns";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as rds from "aws-cdk-lib/aws-rds";
+import * as route53 from "aws-cdk-lib/aws-route53";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as secrets from "aws-cdk-lib/aws-secretsmanager";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
+import * as cr from "aws-cdk-lib/custom-resources";
+import type { Construct } from "constructs";
+import { fileURLToPath } from "node:url";
+import { REPOSITORY_NAME } from "./base";
+
+export interface ProrabProps extends cdk.StackProps {
+  /** The domain of the platform, `<platform>` in the documents. The application is at app.<domain>. */
+  domain: string;
+  /** The DNS zone of the domain, from infra/base.ts. */
+  zone: route53.IHostedZone;
+  /** Email of the person who reacts to an alarm. */
+  alarmEmail: string;
+  /** Tag of the image in the repository: the Git commit that `npm run release` built. */
+  imageTag: string;
+  /**
+   * False only for the first release: the services exist but start no task, as the database has no tables and no
+   * login of the application yet. The release task makes them, then the release starts the services.
+   */
+  running: boolean;
+}
+
+/** Daily backups are kept for 7 days (MVP-I5). Deleted and replaced files are kept as long. */
+export const KEEP_DAYS = 7;
+/** A new version that does not answer /health within this time is stopped, and the old one keeps running (MVP-I5). */
+export const START_GRACE = cdk.Duration.minutes(2);
+/** The site alarm comes when no healthy application answered for this many minutes (MVP-I5). */
+export const SITE_DOWN_MINUTES = 3;
+/** The worker alarm comes when an event waits longer than this (MVP-I5). */
+export const EVENT_WAIT_MS = 5 * 60_000;
+/** The worker writes the age of the oldest waiting event every minute (QUEUE_REPORT_MS in src/worker.ts). */
+const QUEUE_REPORT_PERIOD = cdk.Duration.minutes(1);
+/** Log lines, and so the collected errors, are kept for a month. */
+const LOG_RETENTION = logs.RetentionDays.ONE_MONTH;
+/** The engine of the local database is PostgreSQL 17 with pgvector (compose.yaml). */
+const POSTGRES = rds.PostgresEngineVersion.VER_17_9;
+/** Sizes for the first companies; each can grow without a new database. */
+const DATABASE_GB = 20;
+const DATABASE_MAX_GB = 100;
+const TASK_CPU = 512;
+const TASK_MEMORY_MB = 1024;
+const APP_PORT = 3000;
+/** How long the browser may keep the answer to its CORS question, as in src/platform/files/s3.ts. */
+const CORS_MAX_AGE_SECONDS = 600;
+/** SES over SMTP with TLS from the first byte. */
+const SMTP_PORT = 465;
+/** Name of the login of the application in PostgreSQL, as in docker/postgres/init.sql. */
+const APP_LOGIN = "prorab_app";
+/** The login of the purge job, which deletes a company on request (docs/multi-tenancy.md). Only the release task has it. */
+const PURGE_LOGIN = "prorab_purge";
+const DATABASE_NAME = "prorab";
+/** The owner of the schema, who runs the migrations, as in compose.yaml. */
+const DATABASE_OWNER = "prorab";
+/** Characters that a password in a database address would have to escape (docker/entrypoint.sh builds the address). */
+export const NOT_IN_ADDRESS = " %+~`#$&*()|[]{}:;<>?!'/@\"\\,=^";
+/** The function that derives the SMTP password of SES. */
+const SMTP_PASSWORD_DIR = fileURLToPath(new URL("./smtp-password", import.meta.url));
+/** Metrics that the alarms read from the log lines of the worker. */
+const NAMESPACE = "Prorab";
+
+export class ProrabStack extends cdk.Stack {
+  constructor(scope: Construct, id: string, props: ProrabProps) {
+    super(scope, id, props);
+    const { domain, alarmEmail, imageTag } = props;
+    const appHost = `app.${domain}`;
+    const appUrl = `https://${appHost}`;
+
+    const { zone } = props;
+
+    // Network: two zones, as a load balancer and a database subnet group need them. No NAT gateway: the tasks have
+    // public addresses and accept traffic only from the load balancer; the database has no way out at all.
+    const vpc = new ec2.Vpc(this, "Network", {
+      maxAzs: 2,
+      natGateways: 0,
+      subnetConfiguration: [
+        { name: "public", subnetType: ec2.SubnetType.PUBLIC },
+        { name: "database", subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      ],
+    });
+
+    // Database. The owner login runs migrations (release task only); the application uses its own login.
+    const database = new rds.DatabaseInstance(this, "Database", {
+      engine: rds.DatabaseInstanceEngine.postgres({ version: POSTGRES }),
+      instanceType: ec2.InstanceType.of(ec2.InstanceClass.T4G, ec2.InstanceSize.MICRO),
+      vpc,
+      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      credentials: rds.Credentials.fromGeneratedSecret(DATABASE_OWNER, { excludeCharacters: NOT_IN_ADDRESS }),
+      databaseName: DATABASE_NAME,
+      allocatedStorage: DATABASE_GB,
+      maxAllocatedStorage: DATABASE_MAX_GB,
+      storageEncrypted: true,
+      backupRetention: cdk.Duration.days(KEEP_DAYS),
+      deletionProtection: true,
+      removalPolicy: cdk.RemovalPolicy.SNAPSHOT,
+      publiclyAccessible: false,
+    });
+    // No punctuation, so it can stand in an address (docker/entrypoint.sh).
+    const appLogin = new secrets.Secret(this, "AppLogin", {
+      description: `Password of the ${APP_LOGIN} login; the release task sets it in PostgreSQL.`,
+      generateSecretString: { secretStringTemplate: JSON.stringify({ username: APP_LOGIN }), generateStringKey: "password", excludePunctuation: true },
+    });
+    const purgeLogin = new secrets.Secret(this, "PurgeLogin", {
+      description: `Password of the ${PURGE_LOGIN} login; the release task sets it in PostgreSQL and the purge uses it.`,
+      generateSecretString: { secretStringTemplate: JSON.stringify({ username: PURGE_LOGIN }), generateStringKey: "password", excludePunctuation: true },
+    });
+    const signUpCode = new secrets.Secret(this, "SignUpCode", {
+      description: "SIGN_UP_CODE: sign-up online needs it (MVP-I5).",
+      generateSecretString: { excludePunctuation: true, passwordLength: 24 },
+    });
+
+    // Files: deleted and replaced files stay for KEEP_DAYS as older versions. Only the pages may upload from the browser.
+    const bucket = new s3.Bucket(this, "Files", {
+      versioned: true,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      enforceSSL: true,
+      removalPolicy: cdk.RemovalPolicy.RETAIN,
+      lifecycleRules: [{ noncurrentVersionExpiration: cdk.Duration.days(KEEP_DAYS), expiredObjectDeleteMarker: true }],
+      cors: [{ allowedOrigins: [appUrl], allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET], allowedHeaders: ["content-type"], maxAge: CORS_MAX_AGE_SECONDS }],
+    });
+
+    // Email: the domain, its DKIM, SPF and DMARC are in infra/base.ts. Sending goes over SMTP (docs/tech-stack.md).
+    const smtp = this.smtpLogin(domain);
+
+    // The image that `npm run release` built and pushed (scripts/release.ts).
+    const image = ecs.ContainerImage.fromEcrRepository(ecr.Repository.fromRepositoryName(this, "Images", REPOSITORY_NAME), imageTag);
+    const tasks = props.running ? 1 : 0;
+    const cluster = new ecs.Cluster(this, "Cluster", { vpc });
+
+    const environment: Record<string, string> = {
+      APP_URL: appUrl,
+      APP_VERSION: imageTag,
+      LOG_LEVEL: "info",
+      DATABASE_HOST: database.dbInstanceEndpointAddress,
+      DATABASE_PORT: database.dbInstanceEndpointPort,
+      DATABASE_NAME,
+      DATABASE_APP_USER: APP_LOGIN,
+      FILES_ADAPTER: "s3",
+      FILES_BUCKET: bucket.bucketName,
+      FILES_REGION: this.region,
+      EMAIL_ADAPTER: "smtp",
+      EMAIL_FROM: `noreply@${domain}`,
+      SMTP_HOST: `email-smtp.${this.region}.amazonaws.com`,
+      SMTP_PORT: String(SMTP_PORT),
+      SMTP_SECURE: "true",
+      EVENTS_ADAPTER: "postgres",
+      LIVE_ADAPTER: "postgres",
+      ERRORS_ADAPTER: "log",
+    };
+    const appSecrets: Record<string, ecs.Secret> = {
+      DATABASE_APP_PASSWORD: ecs.Secret.fromSecretsManager(appLogin, "password"),
+      SMTP_USER: ecs.Secret.fromSecretsManager(smtp, "username"),
+      SMTP_PASSWORD: ecs.Secret.fromSecretsManager(smtp, "password"),
+      SIGN_UP_CODE: ecs.Secret.fromSecretsManager(signUpCode),
+    };
+    const runtime = { cpuArchitecture: ecs.CpuArchitecture.ARM64, operatingSystemFamily: ecs.OperatingSystemFamily.LINUX };
+    const logGroup = (name: string) => new logs.LogGroup(this, `${name}Logs`, { retention: LOG_RETENTION, removalPolicy: cdk.RemovalPolicy.DESTROY });
+    const appLogs = logGroup("App");
+    const workerLogs = logGroup("Worker");
+    const releaseLogs = logGroup("Release");
+
+    // Application: the new version starts next to the old one; without /health within START_GRACE it is stopped and
+    // the deployment goes back (circuit breaker), so the old one keeps serving.
+    const app = new patterns.ApplicationLoadBalancedFargateService(this, "App", {
+      cluster,
+      cpu: TASK_CPU,
+      memoryLimitMiB: TASK_MEMORY_MB,
+      runtimePlatform: runtime,
+      desiredCount: 1,
+      taskImageOptions: { image, containerPort: APP_PORT, environment, secrets: appSecrets, logDriver: ecs.LogDrivers.awsLogs({ streamPrefix: "app", logGroup: appLogs }) },
+      publicLoadBalancer: true,
+      assignPublicIp: true,
+      taskSubnets: { subnetType: ec2.SubnetType.PUBLIC },
+      domainName: appHost,
+      domainZone: zone,
+      certificate: new acm.Certificate(this, "Certificate", { domainName: appHost, validation: acm.CertificateValidation.fromDns(zone) }),
+      redirectHTTP: true,
+      healthCheckGracePeriod: START_GRACE,
+      minHealthyPercent: 100,
+      maxHealthyPercent: 200,
+      circuitBreaker: { rollback: true },
+    });
+    app.targetGroup.configureHealthCheck({ path: "/health", healthyHttpCodes: "200" });
+    // The pattern refuses 0 tasks, which only the first release needs.
+    (app.service.node.defaultChild as ecs.CfnService).desiredCount = tasks;
+
+    // Worker: no traffic comes in. Two may run for a moment during a release; they never take the same event.
+    const workerTask = new ecs.FargateTaskDefinition(this, "WorkerTask", { cpu: TASK_CPU, memoryLimitMiB: TASK_MEMORY_MB, runtimePlatform: runtime });
+    workerTask.addContainer("worker", {
+      image,
+      command: ["npm", "run", "worker"],
+      environment,
+      secrets: appSecrets,
+      logging: ecs.LogDrivers.awsLogs({ streamPrefix: "worker", logGroup: workerLogs }),
+    });
+    const worker = new ecs.FargateService(this, "Worker", {
+      cluster,
+      taskDefinition: workerTask,
+      desiredCount: tasks,
+      assignPublicIp: true,
+      vpcSubnets: { subnetType: ec2.SubnetType.PUBLIC },
+      minHealthyPercent: 100,
+      maxHealthyPercent: 200,
+      circuitBreaker: { rollback: true },
+    });
+
+    // Release: `npm run release` runs it with a command, such as the migrations. Only it has the passwords of the owner
+    // and of the purge job.
+    const releaseTask = new ecs.FargateTaskDefinition(this, "ReleaseTask", { cpu: TASK_CPU, memoryLimitMiB: TASK_MEMORY_MB, runtimePlatform: runtime });
+    releaseTask.addContainer("release", {
+      image,
+      environment: { ...environment, DATABASE_OWNER_USER: DATABASE_OWNER, DATABASE_PURGE_USER: PURGE_LOGIN },
+      secrets: {
+        ...appSecrets,
+        DATABASE_OWNER_PASSWORD: ecs.Secret.fromSecretsManager(database.secret!, "password"),
+        DATABASE_PURGE_PASSWORD: ecs.Secret.fromSecretsManager(purgeLogin, "password"),
+      },
+      logging: ecs.LogDrivers.awsLogs({ streamPrefix: "release", logGroup: releaseLogs }),
+    });
+    const releaseGroup = new ec2.SecurityGroup(this, "ReleaseGroup", { vpc, description: "One-off tasks of a release" });
+
+    for (const [name, peer] of [
+      ["the application", app.service.connections],
+      ["the worker", worker.connections],
+      ["a release", releaseGroup.connections],
+    ] as const) {
+      database.connections.allowDefaultPortFrom(peer, `PostgreSQL from ${name}`);
+    }
+    for (const task of [app.taskDefinition, workerTask, releaseTask]) bucket.grantReadWrite(task.taskRole);
+
+    this.alarms({ alarmEmail, app, workerLogs });
+
+    new cdk.CfnOutput(this, "ClusterName", { value: cluster.clusterName });
+    new cdk.CfnOutput(this, "AppService", { value: app.service.serviceName });
+    new cdk.CfnOutput(this, "WorkerService", { value: worker.serviceName });
+    new cdk.CfnOutput(this, "ReleaseTaskDefinition", { value: releaseTask.taskDefinitionArn });
+    new cdk.CfnOutput(this, "ReleaseSubnets", { value: vpc.publicSubnets.map((subnet) => subnet.subnetId).join(",") });
+    new cdk.CfnOutput(this, "ReleaseSecurityGroup", { value: releaseGroup.securityGroupId });
+    new cdk.CfnOutput(this, "SignUpCodeSecret", { value: signUpCode.secretName, description: "The code that sign-up asks for." });
+  }
+
+  /**
+   * A login that may only send email, and its SMTP password for SES. SES derives the password from the secret key
+   * (docs.aws.amazon.com/ses/latest/dg/smtp-credentials.html); a small function computes it once and stores it.
+   */
+  private smtpLogin(domain: string): secrets.ISecret {
+    const user = new iam.User(this, "EmailSender");
+    user.addToPolicy(new iam.PolicyStatement({ actions: ["ses:SendRawEmail"], resources: ["*"], conditions: { StringLike: { "ses:FromAddress": `*@${domain}` } } }));
+    const key = new iam.AccessKey(this, "EmailSenderKey", { user });
+    const keySecret = new secrets.Secret(this, "EmailSenderKeySecret", { secretStringValue: key.secretAccessKey });
+    const smtp = new secrets.Secret(this, "Smtp", { description: "SMTP login of SES: username and password." });
+    const derive = new lambda.Function(this, "SmtpPasswordFunction", {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(SMTP_PASSWORD_DIR),
+      timeout: cdk.Duration.seconds(30),
+    });
+    keySecret.grantRead(derive);
+    smtp.grantWrite(derive);
+    const provider = new cr.Provider(this, "SmtpPasswordProvider", { onEventHandler: derive });
+    // The key id changes when the key is replaced, and so the password is made again.
+    new cdk.CustomResource(this, "SmtpPassword", {
+      serviceToken: provider.serviceToken,
+      properties: { KeySecretArn: keySecret.secretArn, SmtpSecretArn: smtp.secretArn, Username: key.accessKeyId, Region: this.region },
+    });
+    return smtp;
+  }
+
+  /** The three alarms of MVP-I5, sent to the alarm address. */
+  private alarms({ alarmEmail, app, workerLogs }: { alarmEmail: string; app: patterns.ApplicationLoadBalancedFargateService; workerLogs: logs.LogGroup }) {
+    const topic = new sns.Topic(this, "Alarms");
+    topic.addSubscription(new subscriptions.EmailSubscription(alarmEmail));
+    const send = new actions.SnsAction(topic);
+
+    // The site does not answer: no healthy application behind the load balancer for SITE_DOWN_MINUTES.
+    const site = new cloudwatch.Alarm(this, "SiteDown", {
+      alarmDescription: `The site has not answered for ${SITE_DOWN_MINUTES} minutes. See docs/operations.md.`,
+      metric: app.targetGroup.metrics.healthyHostCount({ period: cdk.Duration.minutes(1), statistic: "Minimum" }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: SITE_DOWN_MINUTES,
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+    });
+
+    // An event waits too long: the worker is stuck. The worker writes the age every minute, 0 when nothing waits.
+    const waiting = new logs.MetricFilter(this, "OldestEventFilter", {
+      logGroup: workerLogs,
+      filterPattern: logs.FilterPattern.stringValue("$.message", "=", "Event queue"),
+      metricNamespace: NAMESPACE,
+      metricName: "OldestEventWaitingMs",
+      metricValue: "$.oldestWaitingMs",
+    }).metric({ period: QUEUE_REPORT_PERIOD, statistic: "Maximum" });
+    const eventWaits = new cloudwatch.Alarm(this, "EventWaits", {
+      alarmDescription: `An event has waited longer than ${EVENT_WAIT_MS / 60_000} minutes. See docs/operations.md.`,
+      metric: waiting,
+      threshold: EVENT_WAIT_MS,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    // The worker has stopped: it has written nothing for as long.
+    const workerStopped = new cloudwatch.Alarm(this, "WorkerStopped", {
+      alarmDescription: `The worker has reported nothing for ${EVENT_WAIT_MS / 60_000} minutes. See docs/operations.md.`,
+      metric: waiting.with({ statistic: "SampleCount" }),
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
+      evaluationPeriods: EVENT_WAIT_MS / QUEUE_REPORT_PERIOD.toMilliseconds(),
+      treatMissingData: cloudwatch.TreatMissingData.BREACHING,
+    });
+
+    // An event has finally failed (src/platform/events/postgres.ts).
+    const failed = new logs.MetricFilter(this, "FailedEventFilter", {
+      logGroup: workerLogs,
+      filterPattern: logs.FilterPattern.stringValue("$.message", "=", "Event failed for good"),
+      metricNamespace: NAMESPACE,
+      metricName: "EventsFailedForGood",
+      metricValue: "1",
+    }).metric({ period: cdk.Duration.minutes(1), statistic: "Sum" });
+    const eventFailed = new cloudwatch.Alarm(this, "EventFailed", {
+      alarmDescription: "An event has finally failed. See docs/operations.md, repeating a failed event.",
+      metric: failed,
+      threshold: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+
+    for (const alarm of [site, eventWaits, workerStopped, eventFailed]) {
+      alarm.addAlarmAction(send);
+      alarm.addOkAction(send);
+    }
+  }
+}

@@ -10,6 +10,9 @@ directive @auth(permission: String!) on FIELD_DEFINITION
 "Event sent to a workflow defined in state-machines.md."
 directive @transition(machine: String!, event: String!) on FIELD_DEFINITION
 
+"The operation needs a confirmation of identity within the last 10 minutes, from v1.0 on. Without it, FORBIDDEN with confirm_identity. when names the condition if not every call needs it."
+directive @confirm(when: String) on FIELD_DEFINITION
+
 interface Node {
   id: ID!
 }
@@ -104,8 +107,8 @@ extend type Query {
 extend type Mutation {
   invitationAccept(token: String!): AccountMembershipPayload! @auth(permission: "account") @transition(machine: "membership", event: "invitation_accepted")
   accountSave(fullName: String!, phone: String): AccountPayload! @auth(permission: "account")
-  passwordChange(current: String, new: String!): AccountPayload! @auth(permission: "account")
-  emailChange(newEmail: String!): AccountPayload! @auth(permission: "account")
+  passwordChange(current: String, new: String!): AccountPayload! @auth(permission: "account") @confirm
+  emailChange(newEmail: String!, current: String): AccountPayload! @auth(permission: "account") @confirm
   providerUnlink(provider: String!): AccountPayload! @auth(permission: "account")
   sessionsEndOthers: AccountPayload! @auth(permission: "account")
   sessionEnd(id: ID!, version: Int): AccountPayload! @auth(permission: "account")
@@ -210,12 +213,12 @@ type TermsDue {
 }
 
 extend type Mutation {
-  mfaSetupStart: MfaSetupPayload! @auth(permission: "account")
+  mfaSetupStart: MfaSetupPayload! @auth(permission: "account") @confirm
   mfaSetupConfirm(code: String!): RecoveryCodesPayload! @auth(permission: "account")
-  passkeyAddStart: PasskeySetupPayload! @auth(permission: "account")
+  passkeyAddStart: PasskeySetupPayload! @auth(permission: "account") @confirm
   passkeyAddFinish(name: String!, response: JSON!): AccountPayload! @auth(permission: "account")
-  factorRemove(id: ID!, version: Int): AccountPayload! @auth(permission: "account")
+  factorRemove(id: ID!, version: Int): AccountPayload! @auth(permission: "account") @confirm
   termsAccept(document: LegalDocument!, documentVersion: String!, tenantSlug: String): AccountPayload! @auth(permission: "account")
   "Also makes the first codes after a first passkey."
-  recoveryCodesRenew: RecoveryCodesPayload! @auth(permission: "account")
+  recoveryCodesRenew: RecoveryCodesPayload! @auth(permission: "account") @confirm
 }

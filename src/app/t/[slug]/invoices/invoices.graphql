@@ -343,3 +343,8 @@ mutation InvoiceVoid($id: ID!, $reason: String!, $version: Int) {
     }
   }
 }
+
+# The photos and files of the order of an invoice (MVP-F8: the invoice page shows the photos of its order).
+query InvoiceOrderFiles($subject: SubjectInput!) {
+  attachments(subject: $subject, first: 50) { nodes { id file { id name mimeType downloadUrl } } }
+}

@@ -6,7 +6,7 @@ create extension if not exists vector;
 -- app_runtime works inside one company. app_system finds companies, signs people in and reads the queues.
 do $$ begin create role app_runtime nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role app_system nologin; exception when duplicate_object then null; end $$;
--- app_support reads one company while its approved support grant has not ended. app_purge deletes a company in purging.
+-- app_support reads the listed tables and columns of one company while its approved support grant has not ended (see the end of this file). app_purge deletes a company in purging.
 do $$ begin create role app_support nologin; exception when duplicate_object then null; end $$;
 do $$ begin create role app_purge nologin; exception when duplicate_object then null; end $$;
 -- app_demo reads the demo company for a demo session, and can change nothing.
@@ -54,7 +54,6 @@ begin
     execute format('create policy support_view on %s for select to app_support
       using (tenant_id = app_tenant_id() and (select support_is_open()))', t);
   end if;
-  execute format('grant select on %s to app_support', t);
   execute format('create policy purge on %s to app_purge
     using (tenant_id = app_tenant_id() and (select purge_is_open())) with check (false)', t);
   execute format('grant select, delete on %s to app_purge', t);
@@ -186,6 +185,8 @@ create table state_transition (
 );
 create index on state_transition (tenant_id, entity_type, entity_id, created_at);
 select apply_tenant_policy('state_transition', false);
+-- customerAnonymise empties the reasons of a customer's records. No other column changes.
+grant update (reason) on state_transition to app_runtime;
 
 create table outbox_event (
   id uuid primary key,
@@ -431,6 +432,9 @@ create table audit_log (
 create index on audit_log (tenant_id, created_at);
 create index on audit_log (tenant_id, entity_type, entity_id);
 select apply_tenant_policy('audit_log', false);
+-- The cleaning deletes entries older than 2 years. The restrictive policy keeps younger entries.
+create policy retention on audit_log as restrictive for delete to app_runtime using (created_at < now() - interval '2 years');
+grant delete on audit_log to app_runtime;
 
 create table employee (
   id uuid primary key,
@@ -842,7 +846,8 @@ create table order_line (
   version integer not null default 1,
   unique (tenant_id, id),
   unique (tenant_id, order_id, position),
-  check (fulfilled_quantity >= 0 and fulfilled_quantity <= quantity)
+  check (fulfilled_quantity >= 0 and fulfilled_quantity <= quantity),
+  constraint line_amounts check (quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price)
 );
 select apply_tenant_policy('order_line');
 
@@ -965,7 +970,8 @@ create table invoice (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (status in ('draft','void') or number is not null)
+  check (status in ('draft','void') or number is not null),
+  check (total >= 0)
 );
 create unique index on invoice (tenant_id, number) where number is not null;
 create index on invoice (tenant_id, customer_id);
@@ -990,7 +996,9 @@ create table invoice_line (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id, invoice_id, position)
+  unique (tenant_id, invoice_id, position),
+  -- The line that subtracts a deposit is the only negative line.
+  constraint line_amounts check (deposit_invoice_id is not null or (quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price))
 );
 select apply_tenant_policy('invoice_line');
 
@@ -1541,13 +1549,15 @@ create table quote (
   decline_reason text,
   pdf_file_id uuid,
   pdf_checksum text,
+  link_version integer not null default 1,
   created_by_type text not null check (created_by_type in ('member', 'customer', 'visitor', 'ai', 'api_key', 'workflow', 'support', 'system')),
   created_by_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id, number, revision)
+  unique (tenant_id, number, revision),
+  check (total >= 0)
 );
 create index on quote (tenant_id, customer_id);
 create index on quote (tenant_id, status, valid_until);
@@ -1569,7 +1579,8 @@ create table quote_line (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id, quote_id, position)
+  unique (tenant_id, quote_id, position),
+  constraint line_amounts check (quantity > 0 and unit_price >= 0 and discount between 0 and quantity * unit_price)
 );
 select apply_tenant_policy('quote_line');
 
@@ -1615,6 +1626,8 @@ alter table quote_line add foreign key (tenant_id, catalog_item_id) references c
 alter table approval_request add foreign key (tenant_id, ai_run_id) references ai_run (tenant_id, id);
 alter table approval_request add foreign key (tenant_id, decided_by) references membership (tenant_id, id);
 alter table sales_order add foreign key (tenant_id, quote_id) references quote (tenant_id, id);
+alter table invoice add link_version integer not null default 1;
+alter table appointment add link_version integer not null default 1;
 alter table ai_tool_call add foreign key (tenant_id, approval_request_id) references approval_request (tenant_id, id);
 create unique index on sales_order (tenant_id, quote_id) where quote_id is not null;
 
@@ -1713,16 +1726,21 @@ create table refund (
   amount bigint not null,
   currency char(3) not null,
   reason text not null,
+  provider text,
   provider_ref text,
+  idempotency_key uuid not null,
   settled_at timestamptz,
   failed_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (amount > 0)
+  unique (tenant_id, idempotency_key),
+  check (amount > 0),
+  check ((provider is null) = (provider_ref is null))
 );
 create index on refund (tenant_id, payment_id);
+create unique index on refund (tenant_id, provider, provider_ref) where provider_ref is not null;
 select apply_tenant_policy('refund');
 
 create table receipt (
@@ -1847,6 +1865,8 @@ create table consent (
 );
 create index on consent (tenant_id, customer_id, purpose, channel);
 select apply_tenant_policy('consent');
+alter table customer add link_version integer not null default 1;
+alter table conversation add sender_unverified boolean not null default false;
 
 create table notification_preference (
   id uuid primary key,
@@ -2070,14 +2090,17 @@ create table api_key (
   key_hash text not null,
   permissions text[] not null,
   created_by uuid not null,
-  expires_at timestamptz,
+  expires_at timestamptz not null,
   last_used_at timestamptz,
   revoked_at timestamptz,
+  revoke_reason text check (revoke_reason in ('revoked', 'creator_left', 'creator_lost_permission')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (key_hash)
+  unique (key_hash),
+  check (expires_at <= created_at + interval '1 year'),
+  check ((revoked_at is null) = (revoke_reason is null))
 );
 select apply_tenant_policy('api_key');
 create policy system_access on api_key to app_system using (true) with check (true);
@@ -2327,10 +2350,10 @@ grant select, insert, update, delete on contract to app_system;
 create table support_access_grant (
   id uuid primary key,
   tenant_id uuid not null references tenant (id),
-  requested_by text not null,
+  requested_by uuid not null references app_user (id),
   granted_by uuid,
   is_emergency boolean not null default false,
-  approved_by_operator text,
+  approved_by_operator uuid references app_user (id),
   reason text not null,
   level text not null default 'view' check (level in ('view', 'edit')),
   approved_at timestamptz,
@@ -2340,14 +2363,16 @@ create table support_access_grant (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (not is_emergency or approved_by_operator is null or approved_by_operator <> requested_by)
+  check (not is_emergency or approved_at is null or (approved_by_operator is not null and approved_by_operator <> requested_by)),
+  check (approved_at is null or expires_at is not null),
+  check (expires_at is null or approved_at is null or expires_at <= approved_at + case when is_emergency then interval '2 hours' else interval '7 days' end)
 );
 select apply_tenant_policy('support_access_grant');
 create policy own_grant on support_access_grant for select to app_support using (tenant_id = app_tenant_id());
 
 create table platform_audit_log (
   id uuid primary key,
-  operator_id text not null,
+  operator_id uuid not null references app_user (id),
   action text not null,
   tenant_id uuid,
   reason text,
@@ -2356,6 +2381,32 @@ create table platform_audit_log (
 );
 create index on platform_audit_log (tenant_id, created_at);
 grant select, insert on platform_audit_log to app_system;
+
+-- An operator is never a member of a company. The triggers run after the change, so row-level security already shows the new row.
+alter table app_user add is_operator boolean not null default false;
+create function refuse_operator_membership() returns trigger language plpgsql as $$
+begin
+  if tg_table_name = 'membership' then
+    if exists (select 1 from app_user where id = new.user_id and is_operator) then
+      raise exception 'an operator cannot be a member' using errcode = 'check_violation';
+    end if;
+  elsif new.is_operator then
+    if exists (select 1 from membership where user_id = new.id) then
+      raise exception 'a member cannot be an operator' using errcode = 'check_violation';
+    end if;
+  end if;
+  return null;
+end $$;
+create trigger refuse_operator after insert or update of user_id on membership
+  for each row execute function refuse_operator_membership();
+create trigger refuse_member after insert or update of is_operator on app_user
+  for each row execute function refuse_operator_membership();
+
+-- Deleting a suspended company needs two operators with the right close.
+alter table tenant
+  add close_requested_by uuid references app_user (id),
+  add close_requested_at timestamptz,
+  add check ((close_requested_by is null) = (close_requested_at is null));
 
 alter table subscription
   add contract_id uuid;
@@ -2747,13 +2798,16 @@ create table bi_credential (
   username text not null,
   secret_ref text not null,
   created_by_membership_id uuid not null,
+  expires_at timestamptz not null,
+  allowed_ips cidr[],
   revoked_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
   unique (tenant_id, name),
-  unique (username)
+  unique (username),
+  check (expires_at <= created_at + interval '90 days')
 );
 select apply_tenant_policy('bi_credential');
 
@@ -2955,7 +3009,6 @@ create table purchase_order (
   total bigint not null,
   currency char(3) not null,
   sent_at timestamptz,
-  confirm_token_hash text,
   close_reason text,
   created_by_type text not null check (created_by_type in ('member', 'customer', 'visitor', 'ai', 'api_key', 'workflow', 'support', 'system')),
   created_by_id uuid,
@@ -3730,9 +3783,10 @@ create table email_domain (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (tenant_id, id),
-  unique (domain)
+  unique (tenant_id, id)
 );
+create unique index on email_domain (domain) where verified_at is not null;
+create index on email_domain (domain);
 select apply_tenant_policy('email_domain');
 
 alter table tenant_domain
@@ -3754,6 +3808,8 @@ create table sso_connection (
   secret_ref text,
   metadata jsonb,
   email_domain text,
+  email_domain_verified_at timestamptz,
+  dns_token text,
   default_role_id uuid not null,
   enforced boolean not null default false,
   scim_token_hash text,
@@ -3761,9 +3817,18 @@ create table sso_connection (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id)
+  unique (tenant_id),
+  check (email_domain_verified_at is null or email_domain is not null)
 );
-create unique index on sso_connection (tenant_id, email_domain) where email_domain is not null;
+create unique index on sso_connection (email_domain) where email_domain_verified_at is not null;
+
+alter table auth_identity
+  add tenant_id uuid references tenant (id),
+  add issuer text,
+  drop constraint auth_identity_provider_subject_key,
+  add check ((provider in ('oidc', 'saml')) = (tenant_id is not null and issuer is not null));
+create unique index on auth_identity (provider, subject) where provider not in ('oidc', 'saml');
+create unique index on auth_identity (tenant_id, issuer, subject) where provider in ('oidc', 'saml');
 select apply_tenant_policy('sso_connection');
 create policy system_access on sso_connection to app_system using (true) with check (true);
 grant select, update on sso_connection to app_system;
@@ -3897,3 +3962,23 @@ alter table contract
   add account_manager text;
 
 alter table entitlement_override add foreign key (contract_id) references contract (id);
+
+-- app_support reads only what an admin sees on the pages (V1-B7). Closed tables and columns hold keys, hashes, secrets,
+-- stored answers, exports and the log of the company. A test fails if a company table is in neither list.
+do $$
+declare
+  t record;
+  closed_tables text[] := array['api_key', 'idempotency_record', 'audit_log', 'log_stream', 'data_export', 'sso_connection',
+    'integration_connection', 'webhook_endpoint', 'bi_credential', 'custom_tool', 'workflow', 'customer_account', 'device'];
+  closed_columns text[] := array['visitor_token_hash', 'token_hash', 'public_token', 'secret_ref',
+    'credential_ref', 'request_hash'];
+begin
+  for t in select c.oid::regclass as rel, c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity and c.relname <> all(closed_tables)
+      and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id')
+  loop
+    execute format('grant select (%s) on %s to app_support',
+      (select string_agg(quote_ident(a.attname), ', ') from pg_attribute a
+        where a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped and a.attname <> all(closed_columns)), t.rel);
+  end loop;
+end $$;

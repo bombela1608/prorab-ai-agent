@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { fileStore, FileNotFoundError } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
@@ -82,10 +82,30 @@ describe("attachments", () => {
   });
 
   it("refuse a file whose size is not the declared one, and one that is not uploaded", async () => {
-    const bigger = await upload("Photo.png", "image/png", PNG, PNG.length + 1);
+    // The upload link carries the declared size, so the file store refuses a larger body.
+    const answer = await run(UPLOAD, { name: "Photo.png", mimeType: "image/png", size: String(PNG.length - 1) });
+    const ticket = answer.data!.uploadCreate.uploadTicket;
+    expect((await store().fetch(ticket.uploadUrl, { method: "PUT", body: PNG, headers: ticket.headers })).status).toBe(403);
+    expect(strip((await attach(ticket.fileId)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_not_ready" }]);
+    // A file that has another size in the store anyway is refused from its size alone, without reading it.
+    const bigger = await upload("Photo.png", "image/png", PNG);
+    const row = await owner.fileObject.update({ where: { id: bigger }, data: { sizeBytes: PNG.length + 1 } });
+    const read = vi.spyOn(store(), "read");
     expect(strip((await attach(bigger)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
+    expect(row.scanState).toBe("pending");
     const missing = await upload("Later.pdf", "application/pdf", null, PDF.length);
     expect(strip((await attach(missing)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_not_ready" }]);
+  });
+
+  // C-09 of the security review: the type check reads only the first bytes of a file.
+  it("check a file from its size and first bytes, without reading all of it", async () => {
+    const read = vi.spyOn(store(), "read");
+    const fileId = await upload("Scan.pdf", "application/pdf", PDF);
+    expect((await attach(fileId)).data!.attachmentAdd.errors).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+    read.mockRestore();
   });
 
   it("are INTERNAL only, and reach only records in the person's range", async () => {
@@ -96,12 +116,47 @@ describe("attachments", () => {
     expect((await run(LIST, { subject: subject() }, specialist)).data!.attachments.totalCount).toBe(0);
   });
 
+  // S-01 of the security review: a file on a record needs the manage permission of the record.
+  it("are added only by people who may change the record", async () => {
+    const finance = await createLogin(owner, "Fred Finance");
+    await addMember(owner, company.id, finance, "finance");
+    const fileId = await upload("Statement.pdf", "application/pdf", PDF);
+    // Finance reads customers, but does not change them.
+    expect(strip((await attach(fileId, finance)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    const attachmentId = (await attach(fileId)).data!.attachmentAdd.attachment.id;
+    expect((await run(LIST, { subject: subject() }, finance)).data!.attachments.totalCount).toBeGreaterThan(0);
+    expect(strip((await run(REMOVE, { id: attachmentId }, finance)).data!.attachmentRemove.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+  });
+
+  // C-07 of the security review: a file id alone does not give the file.
+  it("take only a file that the person uploaded, or one already on a record they reach", async () => {
+    const ownCustomer = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Sam's own" } }, specialist)).data!
+      .customerSave.customer.id;
+    const onOwn = (fileId: string) => run(ADD, { subject: { type: "CUSTOMER", id: ownCustomer }, fileId, visibility: "INTERNAL" }, specialist);
+    const attached = await upload("Contract of others.pdf", "application/pdf", PDF);
+    expect((await attach(attached)).data!.attachmentAdd.errors).toEqual([]);
+    const pending = await upload("Pending of others.pdf", "application/pdf", PDF);
+    expect(strip((await onOwn(attached)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    expect(strip((await onOwn(pending)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+
+    // Their own upload works, and once it is on their record they may put it on another of their records.
+    const answer = await run(UPLOAD, { name: "Mine.pdf", mimeType: "application/pdf", size: String(PDF.length) }, specialist);
+    const ticket = answer.data!.uploadCreate.uploadTicket;
+    await store().fetch(ticket.uploadUrl, { method: "PUT", body: PDF, headers: ticket.headers });
+    expect((await onOwn(ticket.fileId)).data!.attachmentAdd.errors).toEqual([]);
+    const lead = (await run("mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } } }", { input: { sourceId: (await run("{ leadSources { id } }", {}, specialist)).data!.leadSources[0].id, contactName: "Sam's lead" } }, specialist)).data!
+      .leadSave.lead.id;
+    expect((await run(ADD, { subject: { type: "LEAD", id: lead }, fileId: ticket.fileId, visibility: "INTERNAL" }, specialist)).data!.attachmentAdd.errors).toEqual([]);
+    // The owner reaches the specialist's customer, so the owner may reuse the file too.
+    expect((await attach(ticket.fileId)).data!.attachmentAdd.errors).toEqual([]);
+  });
+
   it("can be taken off, and a file attached nowhere is deleted by the next cleaning", async () => {
     const fileId = await upload("Old.pdf", "application/pdf", PDF);
     const attachmentId = (await attach(fileId)).data!.attachmentAdd.attachment.id;
     expect((await run(REMOVE, { id: attachmentId })).data!.attachmentRemove).toEqual({ deletedId: attachmentId, errors: [] });
     const key = (await owner.fileObject.findUniqueOrThrow({ where: { id: fileId } })).storageKey;
-    await deleteUnkeptFiles(new Date(Date.now() + 1_000));
+    await deleteUnkeptFiles(new Date(Date.now() + 1_000), { tenantId: company.id });
     await expect(store().read(key)).rejects.toBeInstanceOf(FileNotFoundError);
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: fileId } })).deletedAt).not.toBeNull();
   });
@@ -122,9 +177,9 @@ describe("uploads", () => {
     const lonely = await upload("Forgotten.png", "image/png", PNG);
     const kept = await upload("Kept.pdf", "application/pdf", PDF);
     expect((await attach(kept)).data!.attachmentAdd.errors).toEqual([]);
-    await deleteUnkeptFiles(new Date(Date.now() + 23 * HOUR_MS));
+    await deleteUnkeptFiles(new Date(Date.now() + 23 * HOUR_MS), { tenantId: company.id });
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: lonely } })).deletedAt).toBeNull();
-    await deleteUnkeptFiles(new Date(Date.now() + 25 * HOUR_MS));
+    await deleteUnkeptFiles(new Date(Date.now() + 25 * HOUR_MS), { tenantId: company.id });
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: lonely } })).deletedAt).not.toBeNull();
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: kept } })).deletedAt).toBeNull();
     // A deleted upload can no longer be attached.

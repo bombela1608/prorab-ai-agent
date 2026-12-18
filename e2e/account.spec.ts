@@ -29,6 +29,7 @@ async function newLogin(page: Page, name: string) {
   const email = uniqueEmail(name);
   await signUp(page, email);
   await openLink(page, email);
+  await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Confirm email" }).click();
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
   return email;
@@ -52,6 +53,13 @@ test("an owner creates a login and a company in two short forms", async ({ page 
   // Opening the link changes nothing; the button confirms.
   await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
   await expectNoAxeErrors(page);
+  // The link of a sign-up asks for the password of that sign-up.
+  await page.getByRole("button", { name: "Confirm email" }).click();
+  await expect(page.getByText("Fill this in.")).toBeVisible();
+  await page.getByLabel("Password").fill("not the password of this sign-up");
+  await page.getByRole("button", { name: "Confirm email" }).click();
+  await expect(page.getByText("This is not the password of this sign-up.", { exact: false })).toBeVisible();
+  await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Confirm email" }).click();
 
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
@@ -155,6 +163,7 @@ test("a used link to confirm an email offers a new link", async ({ page }) => {
   await signUp(page, email);
   await openLink(page, email);
   const link = page.url();
+  await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Confirm email" }).click();
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
   await page.goto(link);
@@ -194,16 +203,19 @@ test("my account changes name, email and password and signs out other devices", 
   await page.getByRole("button", { name: "Save name" }).click();
   await expect(page.getByText("The name is saved.")).toBeVisible();
 
-  await page.getByLabel("Email", { exact: true }).fill(uniqueEmail("new"));
-  await page.getByRole("button", { name: "Change email" }).click();
+  const emailForm = page.locator("#me-email");
+  await emailForm.getByLabel("Email", { exact: true }).fill(uniqueEmail("new"));
+  await emailForm.getByLabel("Current password").fill(PASSWORD);
+  await emailForm.getByRole("button", { name: "Change email" }).click();
   await expect(page.getByText(/Your old address stays valid until you confirm the new one\.$/)).toBeVisible();
 
-  await page.getByLabel("Current password").fill("not the password");
-  await page.getByLabel("New password").fill("a newer long password");
-  await page.getByRole("button", { name: "Change password" }).click();
+  const passwordForm = page.locator("#me-password");
+  await passwordForm.getByLabel("Current password").fill("not the password");
+  await passwordForm.getByLabel("New password").fill("a newer long password");
+  await passwordForm.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByText("This value is not valid.")).toBeVisible();
-  await page.getByLabel("Current password").fill(PASSWORD);
-  await page.getByRole("button", { name: "Change password" }).click();
+  await passwordForm.getByLabel("Current password").fill(PASSWORD);
+  await passwordForm.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByText("The password is changed. Other devices are signed out.")).toBeVisible();
   await expect(page.getByRole("row")).toHaveCount(2);
 
@@ -252,5 +264,23 @@ test.describe("with a browser in UTC", () => {
   test("the company form suggests UTC", async ({ page }) => {
     await newLogin(page, "utc");
     await expect(page.getByLabel("Time zone")).toHaveValue("UTC");
+  });
+});
+
+// Issue #16: a form sent before React has started is sent by the browser itself. It must never put a password into the
+// address, where it would stay in the history and in server logs.
+test.describe("before the page is ready", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("the sign-in form does not put the password into the address", async ({ page }) => {
+    await page.goto("/account/sign-in");
+    await page.getByLabel("Email").fill(DANA.email);
+    await page.getByLabel("Password").fill(DANA.password);
+    const sent = page.waitForRequest((request) => request.isNavigationRequest() && request.frame() === page.mainFrame());
+    await page.getByRole("button", { name: "Sign in" }).click();
+    const request = await sent;
+    expect(request.method()).toBe("POST");
+    expect(request.url()).not.toContain("password");
+    expect(request.url()).not.toContain(encodeURIComponent(DANA.email));
   });
 });
