@@ -154,6 +154,9 @@ describe("sign-up to an active company", () => {
     expect(verified.headers.getSetCookie()[0]).toMatch(/HttpOnly/i);
     expect(verified.headers.getSetCookie()[0]).toMatch(/Secure/i);
     expect(verified.headers.getSetCookie()[0]).toMatch(/SameSite=lax/i);
+    // The prefix __Host- makes the browser refuse the cookie from a sibling subdomain or without Secure and Path=/.
+    expect(verified.headers.getSetCookie()[0]).toMatch(/^__Host-session=[^;]+;.*Path=\/(;|$)/i);
+    expect(verified.headers.getSetCookie()[0]).not.toMatch(/Domain=/i);
     // The link works once.
     expect((await post(verifyEmail, "/auth/verify-email", { token })).status).toBe(400);
 
@@ -188,7 +191,12 @@ describe("sign-up to an active company", () => {
     const again = await post(signIn, "/auth/sign-in", { email, password: PASSWORD });
     expect(await again.json()).toEqual({ status: "signed_in" });
     const second = cookieOf(again)!;
-    expect((await post(signOut, "/auth/sign-out", {}, { cookie: second })).status).toBe(204);
+    const signedOut = await post(signOut, "/auth/sign-out", {}, { cookie: second });
+    expect(signedOut.status).toBe(204);
+    // The browser removes a __Host- cookie only with Secure and Path=/.
+    const cleared = signedOut.headers.getSetCookie().find((value) => value.startsWith(`${SESSION_COOKIE}=;`));
+    expect(cleared).toMatch(/Secure/i);
+    expect(cleared).toMatch(/Path=\/(;|$)/i);
     expect((await account(second, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
   });
 

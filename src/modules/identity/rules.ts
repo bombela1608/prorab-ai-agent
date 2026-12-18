@@ -54,8 +54,11 @@ export const SESSION_IDLE_HOURS = 12;
 export const SESSION_MAX_DAYS = 30;
 /** The time of last use is saved at most this often, so a busy page does not write on every request. */
 export const LAST_SEEN_STEP_MINUTES = 5;
-/** Name of the cookie of a staff session, as `session` in docs/api/openapi.yaml. */
-export const SESSION_COOKIE = "session";
+/**
+ * Name of the cookie of a staff session, as `session` in docs/api/openapi.yaml. With the prefix __Host- the browser
+ * takes it only with Secure, Path=/ and no Domain, so a company subdomain cannot set or replace it.
+ */
+export const SESSION_COOKIE = "__Host-session";
 
 /** Paths of the REST sign-in API. See the paths under /auth in docs/api/openapi.yaml. */
 export const AUTH_PATHS = {

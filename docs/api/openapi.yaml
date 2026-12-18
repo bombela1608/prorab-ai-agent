@@ -1984,7 +1984,7 @@ components:
     session:
       type: apiKey
       in: cookie
-      name: session
+      name: __Host-session
     widgetSession:
       type: http
       scheme: bearer
