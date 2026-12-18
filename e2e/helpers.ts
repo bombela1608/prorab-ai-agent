@@ -3,10 +3,11 @@ import { expect, type Page } from "@playwright/test";
 
 /** Signs in to the mock with a role, as /mock/sign-in does. Needs MOCK_API=1. */
 export async function signIn(page: Page, role = "Owner", next = "/t/alpha/team/employees") {
-  await page.goto(`/mock/sign-in?next=${encodeURIComponent(next)}`);
-  await page.getByLabel("Role").selectOption(role);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/mock/"));
+  // Sends the form of /mock/sign-in without the page: React sets the select back to its default when it starts, so a
+  // role chosen before that was lost under a slow dev server, and the test went on as the owner.
+  const answer = await page.request.post("/mock/session", { form: { role, next }, maxRedirects: 0 });
+  expect(answer.status()).toBe(303);
+  await page.goto(answer.headers().location);
   await reactStarted(page);
 }
 
