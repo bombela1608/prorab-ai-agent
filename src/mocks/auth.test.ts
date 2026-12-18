@@ -43,7 +43,9 @@ describe("mock sign-in", () => {
   it("signs up, confirms the email with its link and signs in", () => {
     expect(signUp()).toMatchObject({ status: 201, body: { status: "email_unverified" } });
     expect(mockSignIn({ email: "anna@company.example", password: PASSWORD }, DEVICE)).toMatchObject({ status: 200, body: { status: "email_unverified" } });
-    const confirmed = mockVerifyEmail({ token: lastLink("anna@company.example") }, DEVICE);
+    const token = lastLink("anna@company.example");
+    expect(mockVerifyEmail({ token }, DEVICE)).toMatchObject({ status: 400, errors: [{ field: "password", reason: "required" }] });
+    const confirmed = mockVerifyEmail({ token, password: PASSWORD }, DEVICE);
     expect(confirmed).toMatchObject({ status: 200, body: { status: "signed_in" } });
     expect(mockSignIn({ email: "Anna@Company.example", password: PASSWORD }, DEVICE)).toMatchObject({ body: { status: "signed_in" } });
   });
@@ -51,8 +53,8 @@ describe("mock sign-in", () => {
   it("uses a link once", () => {
     signUp();
     const token = lastLink("anna@company.example");
-    mockVerifyEmail({ token }, DEVICE);
-    expect(mockVerifyEmail({ token }, DEVICE)).toMatchObject({ status: 400, reason: "link_invalid" });
+    mockVerifyEmail({ token, password: PASSWORD }, DEVICE);
+    expect(mockVerifyEmail({ token, password: PASSWORD }, DEVICE)).toMatchObject({ status: 400, reason: "link_invalid" });
   });
 
   it("answers sign-up with a known email like a new one, and tells the owner", () => {
@@ -60,13 +62,18 @@ describe("mock sign-in", () => {
     expect(authState().mailbox[0]).toMatchObject({ to: MOCK_ACCOUNT.email, kind: "already-registered", link: null });
   });
 
-  it("gives an unconfirmed email to the person who confirms it", () => {
+  it("gives an unconfirmed email to the person who confirms it with the password of their sign-up", () => {
     signUp("shared@company.example", "first person password", "First");
     const firstLink = lastLink("shared@company.example");
     signUp("shared@company.example", "second person password", "Second");
-    expect(mockVerifyEmail({ token: firstLink }, DEVICE)).toMatchObject({ reason: "link_invalid" });
-    mockVerifyEmail({ token: lastLink("shared@company.example") }, DEVICE);
+    expect(mockVerifyEmail({ token: firstLink, password: "first person password" }, DEVICE)).toMatchObject({ reason: "link_invalid" });
+    // The newest link belongs to the second sign-up: the first person's password does not confirm it.
+    const newest = lastLink("shared@company.example");
+    expect(mockVerifyEmail({ token: newest, password: "first person password" }, DEVICE)).toMatchObject({ errors: [{ field: "password", reason: "wrong_password" }] });
+    expect(mockSignIn({ email: "shared@company.example", password: "second person password" }, DEVICE)).toMatchObject({ reason: "wrong_sign_in" });
+    mockVerifyEmail({ token: newest, password: "second person password" }, DEVICE);
     expect(mockSignIn({ email: "shared@company.example", password: "first person password" }, DEVICE)).toMatchObject({ reason: "wrong_sign_in" });
+    expect(loginByEmail("shared@company.example")).toMatchObject({ fullName: "Second", verified: true });
   });
 
   it("refuses a short password and old terms at their fields", () => {

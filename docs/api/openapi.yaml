@@ -244,7 +244,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Token'
+              $ref: '#/components/schemas/VerifyEmail'
       responses:
         '200':
           description: Success
@@ -2909,6 +2909,16 @@ components:
       properties:
         token:
           type: string
+    VerifyEmail:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+        password:
+          type: string
+          description: The password of the sign-up of the link. Needed for the link of a sign-up.
     PasskeyAnswer:
       type: object
       required:

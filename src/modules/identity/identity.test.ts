@@ -125,7 +125,7 @@ async function verifiedLogin(name: string, password = PASSWORD) {
   const email = uniqueEmail(name);
   secrets.add(password);
   expect((await post(signUp, "/auth/sign-up", { email, password, full_name: "Anna Lopez", terms_version: TERMS_VERSION })).status).toBe(201);
-  const verified = await post(verifyEmail, "/auth/verify-email", { token: await linkFor(email, "verify") });
+  const verified = await post(verifyEmail, "/auth/verify-email", { token: await linkFor(email, "verify"), password });
   expect(verified.status).toBe(200);
   return { email, cookie: cookieOf(verified)! };
 }
@@ -148,7 +148,9 @@ describe("sign-up to an active company", () => {
     expect(cookieOf(early)).toBeNull();
 
     const token = await linkFor(email, "verify");
-    const verified = await post(verifyEmail, "/auth/verify-email", { token });
+    // The button asks for the password of the sign-up.
+    expect(await (await post(verifyEmail, "/auth/verify-email", { token })).json()).toMatchObject({ errors: [{ field: "password", reason: "required" }] });
+    const verified = await post(verifyEmail, "/auth/verify-email", { token, password: PASSWORD });
     expect(verified.status).toBe(200);
     const cookie = cookieOf(verified)!;
     expect(verified.headers.getSetCookie()[0]).toMatch(/HttpOnly/i);
@@ -158,7 +160,7 @@ describe("sign-up to an active company", () => {
     expect(verified.headers.getSetCookie()[0]).toMatch(/^__Host-session=[^;]+;.*Path=\/(;|$)/i);
     expect(verified.headers.getSetCookie()[0]).not.toMatch(/Domain=/i);
     // The link works once.
-    expect((await post(verifyEmail, "/auth/verify-email", { token })).status).toBe(400);
+    expect(await (await post(verifyEmail, "/auth/verify-email", { token, password: PASSWORD })).json()).toMatchObject({ reason: "link_invalid" });
 
     const me = await account(cookie, "{ account { email fullName emailVerified hasPassword sessions { current } memberships { tenantSlug } } }");
     expect(me.data?.account).toEqual({ email, fullName: "Anna Lopez", emailVerified: true, hasPassword: true, sessions: [{ current: true }], memberships: [] });
@@ -282,22 +284,77 @@ describe("a known email", () => {
     secrets.add(attackerPassword);
     await post(signUp, "/auth/sign-up", { email, password: attackerPassword, full_name: "Mallory", terms_version: TERMS_VERSION });
     const attackerLink = await linkFor(email, "verify");
-    // The owner of the email signs up too: the new name and password replace the old ones, and a new link is sent.
+    // The owner of the email signs up too: a new link is sent with the new name and password.
     await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Victoria", terms_version: TERMS_VERSION });
     // The old link stops working when the new one is made, as the email is sent.
     await waitForMails(email, 2);
     // The newest email has the new link; the older link no longer works.
-    expect((await post(verifyEmail, "/auth/verify-email", { token: attackerLink })).status).toBe(400);
+    expect((await post(verifyEmail, "/auth/verify-email", { token: attackerLink, password: attackerPassword })).status).toBe(400);
     const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
     const { messages } = (await search.json()) as { messages: { ID: string }[] };
     const { Text } = (await (await fetch(`${mail.api}/api/v1/message/${messages[0].ID}`)).json()) as { Text: string };
     const ownerLink = /\/account\/verify\/([A-Za-z0-9_-]+)/.exec(Text)![1];
     secrets.add(ownerLink);
-    expect((await post(verifyEmail, "/auth/verify-email", { token: ownerLink })).status).toBe(200);
+    expect((await post(verifyEmail, "/auth/verify-email", { token: ownerLink, password: PASSWORD })).status).toBe(200);
 
     expect((await post(signIn, "/auth/sign-in", { email, password: attackerPassword })).status).toBe(400);
     expect(await (await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).json()).toEqual({ status: "signed_in" });
     expect((await owner.appUser.findUniqueOrThrow({ where: { email } })).fullName).toBe("Victoria");
+  });
+
+  it("cannot be taken over by a later sign-up: its link asks for the password of that sign-up", async () => {
+    const email = uniqueEmail("later");
+    const attackerPassword = "the attacker's later password";
+    secrets.add(attackerPassword);
+    await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Victoria", terms_version: TERMS_VERSION });
+    // Sent before the next one, so the newest email in Mailpit has the newest link.
+    await waitForMails(email, 1);
+    // The attacker signs up again with the same email. The login keeps the password of the first sign-up.
+    await post(signUp, "/auth/sign-up", { email, password: attackerPassword, full_name: "Mallory", terms_version: TERMS_VERSION });
+    await waitForMails(email, 2);
+    expect((await post(signIn, "/auth/sign-in", { email, password: attackerPassword })).status).toBe(400);
+    // The owner of the email opens the newest link, which belongs to the attacker's sign-up, and types their password.
+    const newest = await linkFor(email, "verify");
+    const refused = await post(verifyEmail, "/auth/verify-email", { token: newest, password: PASSWORD });
+    expect(await refused.json()).toMatchObject({ errors: [{ field: "password", reason: "wrong_password" }] });
+    expect(cookieOf(refused)).toBeNull();
+    // Nothing changed: the attacker's password does not work, and the email waits for confirmation.
+    expect((await post(signIn, "/auth/sign-in", { email, password: attackerPassword })).status).toBe(400);
+    expect(await (await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).json()).toEqual({ status: "email_unverified" });
+    const user = await owner.appUser.findUniqueOrThrow({ where: { email } });
+    expect(user).toMatchObject({ fullName: "Victoria", emailVerifiedAt: null });
+  });
+
+  it("sets the name and password of the sign-up whose link is pressed", async () => {
+    const email = uniqueEmail("second-try");
+    const secondPassword = "the password of the second try";
+    secrets.add(secondPassword);
+    await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "First Try", terms_version: TERMS_VERSION });
+    await waitForMails(email, 1);
+    await post(signUp, "/auth/sign-up", { email, password: secondPassword, full_name: "Second Try", terms_version: TERMS_VERSION });
+    await waitForMails(email, 2);
+    expect(await (await post(verifyEmail, "/auth/verify-email", { token: await linkFor(email, "verify"), password: secondPassword })).json()).toEqual({ status: "signed_in" });
+    expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).status).toBe(400);
+    expect(await (await post(signIn, "/auth/sign-in", { email, password: secondPassword })).json()).toEqual({ status: "signed_in" });
+    expect((await owner.appUser.findUniqueOrThrow({ where: { email } })).fullName).toBe("Second Try");
+  });
+
+  it("keeps only the link of the newest sign-up, also when the emails are sent in the other order", async () => {
+    const email = uniqueEmail("order");
+    const secondPassword = "the password of the newer sign-up";
+    secrets.add(secondPassword);
+    await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Older", terms_version: TERMS_VERSION });
+    const [older] = await owner.accountMessage.findMany({ where: { email } });
+    // Another worker holds the older email for a while.
+    await owner.accountMessage.update({ where: { id: older.id }, data: { nextAttemptAt: new Date(Date.now() + 3_600_000) } });
+    await post(signUp, "/auth/sign-up", { email, password: secondPassword, full_name: "Newer", terms_version: TERMS_VERSION });
+    const newerLink = await linkFor(email, "verify");
+    await owner.accountMessage.update({ where: { id: older.id }, data: { nextAttemptAt: null } });
+    await waitForMails(email, 2);
+    const olderLink = await linkFor(email, "verify");
+    expect(olderLink).not.toBe(newerLink);
+    expect(await (await post(verifyEmail, "/auth/verify-email", { token: olderLink, password: PASSWORD })).json()).toMatchObject({ reason: "link_invalid" });
+    expect((await post(verifyEmail, "/auth/verify-email", { token: newerLink, password: secondPassword })).status).toBe(200);
   });
 
   it("answers like a new one once verified, and tells the owner of the email", async () => {

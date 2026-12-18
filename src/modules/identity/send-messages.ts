@@ -30,6 +30,7 @@ interface Row {
   payload: MessagePayload;
   user_id: string | null;
   attempts: number;
+  created_at: Date;
 }
 
 /** The text of an email in the message files, with the link and the names filled in. */
@@ -57,7 +58,7 @@ async function claim(now: Date): Promise<Row[]> {
         where sent_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
         order by created_at limit ${MESSAGE_BATCH} for update skip locked
       )
-      returning id, email, template, payload, user_id, attempts`,
+      returning id, email, template, payload, user_id, attempts, created_at`,
   );
 }
 
@@ -69,20 +70,31 @@ function subjectOf(row: Row & { template: keyof typeof LINKS }) {
   return { subjectType: "app_user", subjectId: row.user_id!, tenantId: null };
 }
 
-/** Makes the token of the link of an email. Older links of the same kind and subject stop working. */
+/**
+ * Makes the token of the link of an email. Older links of the same kind and subject stop working. The order is that of
+ * the emails, not of sending: a link of a login whose email has a newer one of the same kind is made already expired,
+ * because two workers can send them in either order. Each link of a sign-up sets its own password, so this matters.
+ */
 async function makeLink(row: Row & { template: keyof typeof LINKS }, now: Date): Promise<string> {
   const { purpose, page } = LINKS[row.template];
   const subject = subjectOf(row);
   const token = newToken();
   await asSystem(async (tx) => {
-    await tx.authToken.updateMany({
-      where: { purpose, subjectType: subject.subjectType, subjectId: subject.subjectId, usedAt: null, expiresAt: { gt: now } },
-      data: { expiresAt: now, updatedAt: now },
-    });
+    // Only links of a login: user_id names the subject. An invitation belongs to a membership and keeps the old rule.
+    const newer =
+      subject.subjectType === "app_user" &&
+      (await tx.accountMessage.count({
+        where: { userId: row.user_id, template: row.template, OR: [{ createdAt: { gt: row.created_at } }, { createdAt: row.created_at, id: { gt: row.id } }] },
+      })) > 0;
+    if (!newer) {
+      await tx.authToken.updateMany({
+        where: { purpose, subjectType: subject.subjectType, subjectId: subject.subjectId, usedAt: null, expiresAt: { gt: now } },
+        data: { expiresAt: now, updatedAt: now },
+      });
+    }
+    const expiresAt = newer ? now : new Date(now.getTime() + LINK_HOURS[row.template] * HOUR_MS);
     await tx.authToken.deleteMany({ where: { id: row.id } });
-    await tx.authToken.create({
-      data: { id: row.id, tokenHash: hashToken(token), purpose, ...subject, expiresAt: new Date(now.getTime() + LINK_HOURS[row.template] * HOUR_MS), createdAt: now, updatedAt: now },
-    });
+    await tx.authToken.create({ data: { id: row.id, tokenHash: hashToken(token), purpose, ...subject, expiresAt, createdAt: now, updatedAt: now } });
   });
   return `${config().APP_URL}${page}/${token}`;
 }

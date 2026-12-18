@@ -2,8 +2,9 @@ import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { ADDRESS_EMAILS_PER_HOUR } from "./rules";
 
-// Emails to a login wait in account_message; the worker sends them (send-messages.ts). A row with a link holds only
-// the kind of link and the login: the worker makes the token when it sends. See MVP-B3 in docs/milestones/mvp/backend.md.
+// Emails to a login wait in account_message; the worker sends them (send-messages.ts). A row with a link holds the kind
+// of link and the login, and for a sign-up the hash of its password: the worker makes the token when it sends.
+// See MVP-B3 in docs/milestones/mvp/backend.md.
 
 /** The emails of a login, as in the table of MVP-B3. */
 export const TEMPLATES = ["verify-email", "already-registered", "reset-password", "password-changed", "email-changed", "invitation"] as const;
@@ -35,6 +36,11 @@ const HOUR_MS = 3_600_000;
 export interface MessagePayload {
   fullName?: string;
   newEmail?: string;
+  /**
+   * The link of a sign-up: the Argon2id hash of the password that this sign-up chose. The button of the link asks for
+   * this password and sets it, so only who chose it can confirm with it. Never part of the text.
+   */
+  secretHash?: string;
   /** An invitation: who invited, to which company, and the membership and company of its link. */
   inviterName?: string;
   companyName?: string;

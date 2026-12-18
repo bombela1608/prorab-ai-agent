@@ -150,6 +150,7 @@
     "file_refused": "This file type is not allowed, or the file is too large.",
     "wrong_sign_in": "The email or the password is wrong.",
     "link_invalid": "This link no longer works.",
+    "wrong_password": "This is not the password of this sign-up. If someone else signed up with your email, sign up again.",
     "password_short": "The password needs 12 characters or more.",
     "terms_old": "The terms have changed. Load the page again to read them.",
     "too_many_attempts": "Too many attempts. Try again in {minutes} min.",
@@ -319,6 +320,9 @@
     "verify": {
       "title": "Confirm your email",
       "intro": "Press the button to confirm your email and sign in.",
+      "introPassword": "Enter your password and press the button to confirm your email and sign in.",
+      "password": "Password",
+      "passwordHint": "The password you chose when you signed up.",
       "submit": "Confirm email"
     },
     "expired": {

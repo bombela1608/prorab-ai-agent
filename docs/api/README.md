@@ -84,6 +84,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `wrong_currency` | Amount is not in the currency of the company |
 | `VALIDATION` | `wrong_sign_in` | The email or the password is wrong. The same for an unknown email |
 | `VALIDATION` | `link_invalid` | The link of an email was used, is too old, or was replaced by a newer one |
+| `VALIDATION` | `wrong_password` | The password is not the one of the sign-up whose link was pressed |
 | `VALIDATION` | `password_short` | The password has fewer than 12 characters |
 | `VALIDATION` | `terms_old` | The accepted version of the terms is not the current one |
 | `VALIDATION` | `same_email` | The new email is the current one |

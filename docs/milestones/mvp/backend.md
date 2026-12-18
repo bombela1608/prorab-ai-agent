@@ -126,9 +126,10 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 **Behaviour**
 - Sign-up stores the login and the accepted version of the terms, and sends the link. Sign-in before verification returns `email_unverified`.
 - The link opens a page with a button. The button calls `/auth/verify-email`, which verifies the email and signs the person in. Opening the page alone changes nothing, because mail programs open links to check them. Sign-in with a wrong password never says that an email is not verified.
+- The link of a sign-up holds the Argon2id hash of the password that this sign-up chose. Its page asks for this password, and the button sets it with the name of that sign-up. So the click of the owner of an email never sets a password that someone else chose. A wrong password leaves the link working and counts against 5 per link in 15 minutes. A link sent again with `/auth/verify-email/resend` asks for the current password of the login.
 - Sign-up with a known email answers like a new one. The owner of the email gets a message that they already have a login.
-- If the known email was never verified, the new name and password replace the old ones, and a new link is sent. So nobody can block or prepare the login of another person.
-- A new link makes the older links of the same kind invalid.
+- If the known email was never verified, the login keeps its name and password, and a new link is sent with the new ones. So nobody can block or prepare the login of another person.
+- A new link makes the older links of the same kind invalid. The order is that of the emails, not of sending.
 - `POST /auth/password/forgot` answers `202` whether the email has a login or not. It and `POST /auth/verify-email/resend` allow 20 requests per IP in an hour each, then `429` with `Retry-After`.
 - Sign-in allows, in 15 minutes, 5 wrong attempts per email and IP, 50 per email from all IPs together, and 50 per IP. Then it answers `429` with `Retry-After`. So who guesses from one address cannot lock the owner out, and guesses spread over many addresses still stop. Each attempt is counted before the password is checked, so requests at the same time cannot pass the limit together. A correct sign-in sets the counts of the email to zero and takes its own attempt back from the count of the IP.
 - Emails with links and "already registered" are limited to 3 per address in an hour, together. Above that the answer stays the same, and nothing is sent. Sign-up is limited to 20 per IP in an hour. `emailChange` is limited to 5 per login in an hour, then it returns `RATE_LIMITED` with `too_many_attempts`.
@@ -151,7 +152,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 | `email-changed` | Email changed, to the old address | Your email was changed |
 
 **Decided**
-- The row in `account_message` holds only the kind of link and the login. The worker makes the token when it sends the email and saves its hash. So no table and no log holds a usable link.
+- The row in `account_message` holds only the kind of link and the login, and for a sign-up the Argon2id hash of its password. The worker makes the token when it sends the email and saves its hash. So no table and no log holds a usable link or password. Confirming removes the hash from the row.
 - `account` finds the memberships and company names of the login with `asSystem`. It then reads the role name of each company inside `withTenant`. This costs one short transaction per company, and only on pages under `/account`. `app_system` gets no right to read roles. `invitation` in MVP-B4 works in the same way.
 - A repeated account mutation is safe without a stored answer. `accountSave`, `sessionEnd` and `sessionsEndOthers` give the same result. `emailChange` sends a new link within the limit of emails. `invitationAccept` by the same login returns the membership. `passwordChange` returns `VALIDATION` for `current`, because the password has changed already.
 - The version of the terms is a constant next to the terms page.
@@ -167,7 +168,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 1. The whole path from sign-up to an active company works through HTTP, with the link read from Mailpit.
 2. If any part of `workspaceCreate` fails, no row of it remains.
 3. Two requests for the same address at the same time give one company and one `VALIDATION` error on `slug`.
-4. A person who signs up with the unverified email of another person cannot sign in after the owner has verified it.
+4. A person who signs up with the unverified email of another person cannot sign in after the owner has verified it. This holds whether they sign up before or after the owner, and also when the owner presses the newest link.
 5. A test reads all rows of the identity tables and finds no password, link or session token in readable form.
 
 ## MVP-B4 Invitations and permissions

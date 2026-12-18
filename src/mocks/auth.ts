@@ -65,6 +65,9 @@ interface MockLink {
   loginId: string;
   expiresAt: number;
   used: boolean;
+  /** A link of a sign-up: the password and name of that sign-up. Its button asks for the password and sets both. */
+  password?: string;
+  fullName?: string;
 }
 
 export type MailKind = "verify-email" | "already-registered" | "reset-password" | "password-changed" | "email-changed" | "invitation";
@@ -163,7 +166,7 @@ const LINK_HOURS: Record<LinkKind, number> = { verify: VERIFY_LINK_HOURS, email:
 const limited = (mail: { kind: MailKind; link: unknown }) => Boolean(mail.link) || mail.kind === "already-registered";
 
 /** "Sends" an email. Emails that anyone can cause stay within ADDRESS_EMAILS_PER_HOUR per address; a new link ends the older ones of its kind. */
-function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: string } | null = null): void {
+function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: string; password?: string; fullName?: string } | null = null): void {
   const state = authState();
   const now = Date.now();
   if (limited({ kind, link })) {
@@ -182,13 +185,24 @@ function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: strin
   state.mailbox.unshift({ id: newId(), to, kind, link: href, sentAt: new Date(now).toISOString() });
 }
 
-/** Takes a link: the login it belongs to, once, before it expires. */
-function takeLink(token: string, kinds: LinkKind[]): { link: MockLink; login: MockLogin } | null {
+/** A link that still works, with the login it belongs to, without taking it. */
+function openLink(token: string, kinds: LinkKind[]): { link: MockLink; login: MockLogin } | null {
   const link = authState().links.get(token);
   const login = link && authState().logins.get(link.loginId);
   if (!link || !login || link.used || !kinds.includes(link.kind) || link.expiresAt < Date.now()) return null;
-  link.used = true;
   return { link, login };
+}
+
+/** Takes a link: the login it belongs to, once, before it expires. */
+function takeLink(token: string, kinds: LinkKind[]): { link: MockLink; login: MockLogin } | null {
+  const open = openLink(token, kinds);
+  if (open) open.link.used = true;
+  return open;
+}
+
+/** True if the link of "Confirm your email" belongs to a sign-up, so its button asks for the password of that sign-up. */
+export function mockVerifyLinkAsksPassword(token: string): boolean {
+  return openLink(token, ["verify"])?.link.password !== undefined;
 }
 
 /**
@@ -222,6 +236,7 @@ const MESSAGES: Record<string, string> = {
   too_long: "The value is too long.",
   password_short: `The password needs ${PASSWORD_MIN_LENGTH} characters or more.`,
   terms_old: "The terms have changed. Load the page again.",
+  wrong_password: "This is not the password of the sign-up of this link.",
 };
 
 const fieldProblem = (field: string, reason: string): FieldError => ({ field, reason, message: MESSAGES[reason] ?? MESSAGES.invalid });
@@ -263,14 +278,14 @@ export function mockSignUp(body: Record<string, unknown>, device = "Browser"): A
     // Answers like a new login; the owner of the email learns that they already have one.
     send(email, "already-registered");
   } else if (known) {
-    // A login that was never confirmed gets the new name and password, so nobody can prepare the login of another person.
-    Object.assign(known, { fullName, password: body.password as string, updatedAt: nowIso(), version: known.version + 1 });
-    send(email, "verify-email", { kind: "verify", loginId: known.id });
+    // A login that was never confirmed keeps its password. The new link holds the new name and password, and its
+    // button asks for that password, so nobody can set a password with the click of another person.
+    send(email, "verify-email", { kind: "verify", loginId: known.id, password: body.password as string, fullName });
   } else {
     const now = nowIso();
     const login: MockLogin = { id: newId(), email, fullName, password: body.password as string, verified: false, pendingEmail: null, memberships: [], version: 1, createdAt: now, updatedAt: now };
     authState().logins.set(login.id, login);
-    send(email, "verify-email", { kind: "verify", loginId: login.id });
+    send(email, "verify-email", { kind: "verify", loginId: login.id, password: login.password, fullName });
   }
   return { status: 201, body: { status: "email_unverified" } };
 }
@@ -295,7 +310,13 @@ export function mockSignIn(body: Record<string, unknown>, device: string): AuthA
 }
 
 export function mockVerifyEmail(body: Record<string, unknown>, device: string): AuthAnswer {
-  const taken = takeLink(text(body.token), ["verify", "email"]);
+  const token = text(body.token);
+  const pending = openLink(token, ["verify"])?.link.password;
+  if (pending !== undefined) {
+    if (typeof body.password !== "string" || !body.password) return invalid("The password is needed.", [fieldProblem("password", "required")]);
+    if (body.password !== pending) return invalid("The password is wrong.", [fieldProblem("password", "wrong_password")]);
+  }
+  const taken = takeLink(token, ["verify", "email"]);
   if (!taken) return invalid("The link no longer works.", [], "link_invalid");
   const { link, login } = taken;
   if (link.kind === "email" && login.pendingEmail) {
@@ -303,13 +324,15 @@ export function mockVerifyEmail(body: Record<string, unknown>, device: string): 
     login.email = login.pendingEmail;
     login.pendingEmail = null;
   }
+  if (link.password !== undefined && !login.verified) Object.assign(login, { password: link.password, fullName: link.fullName ?? login.fullName });
   Object.assign(login, { verified: true, updatedAt: nowIso(), version: login.version + 1 });
   return { status: 200, body: { status: "signed_in" }, session: startSession(login.id, device) };
 }
 
 export function mockResendVerification(body: Record<string, unknown>): AuthAnswer {
   const login = loginByEmail(text(body.email));
-  if (login && !login.verified) send(login.email, "verify-email", { kind: "verify", loginId: login.id });
+  // The new link asks for the password that sign-in already knows for this login.
+  if (login && !login.verified) send(login.email, "verify-email", { kind: "verify", loginId: login.id, password: login.password, fullName: login.fullName });
   return accepted();
 }
 

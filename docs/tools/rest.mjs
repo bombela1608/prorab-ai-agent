@@ -35,7 +35,7 @@ const C={
  Accepted:obj('received!:bool'),
  WidgetSession:obj('session_token!:str conversation_id:id greeting!:str stream_url!:url'),WidgetStart:obj('public_key!:str resume_token:str'),
  WidgetMessage:obj('id!:id author!:str body!:str created_at!:dt'),WidgetMessageInput:obj('body!:str'),
- Credentials:obj('email!:str password!:str'),SignUp:obj('email!:str password!:str full_name!:str terms_version!:str invitation_token:str'),CustomerSignUp:obj('email!:str display_name!:str phone:str password:str terms_version!:str'),Token:obj('token!:str'),PasskeyAnswer:obj('challenge!:str response!:obj'),PasskeyChallenge:obj('challenge!:str options!:obj'),Confirm:obj('password:str code:str passkey:PasskeyAnswer'),EmailOnly:obj('email!:str'),Code:obj('challenge!:str code!:str'),Reset:obj('token!:str password!:str'),SignIn:{type:'object',required:['status'],properties:{status:{type:S,enum:['signed_in','mfa_required','mfa_setup_required','email_unverified']},challenge:{type:S}}},
+ Credentials:obj('email!:str password!:str'),SignUp:obj('email!:str password!:str full_name!:str terms_version!:str invitation_token:str'),CustomerSignUp:obj('email!:str display_name!:str phone:str password:str terms_version!:str'),Token:obj('token!:str'),VerifyEmail:obj('token!:str password:str'),PasskeyAnswer:obj('challenge!:str response!:obj'),PasskeyChallenge:obj('challenge!:str options!:obj'),Confirm:obj('password:str code:str passkey:PasskeyAnswer'),EmailOnly:obj('email!:str'),Code:obj('challenge!:str code!:str'),Reset:obj('token!:str password!:str'),SignIn:{type:'object',required:['status'],properties:{status:{type:S,enum:['signed_in','mfa_required','mfa_setup_required','email_unverified']},challenge:{type:S}}},
  Application:obj('full_name!:str email!:str phone:str resume_upload_id:id answers:obj'),
  ScimUser:obj('schemas!:str[] id:str userName!:str active!:bool name:obj emails:obj[]'),
  LeadStatus:st('lead'),QuoteStatus:st('quote'),OrderStatus:st('sales_order'),AppointmentStatus:st('appointment'),InvoiceStatus:st('invoice'),PaymentStatus:st('payment'),
@@ -66,7 +66,7 @@ op('1.4','post','/auth/password/forgot','forgotPassword','Email a reset link',{.
 op('1.4','post','/auth/password/reset','resetPassword','Set a new password',{...A,body:'Reset',ret:'SignIn'});
 op('2.7','post','/auth/customer/sign-up','customerSignUp','Create a customer login on the company hostname',{...A,body:'CustomerSignUp',ret:'SignIn',code:'201'});
 op('2.7','post','/auth/magic-link/confirm','confirmMagicLink','Sign in with the token from the email',{...A,body:'Token',ret:'SignIn'});
-op('1.4','post','/auth/verify-email','verifyEmail','Confirm an email address with the token from the email',{...A,body:'Token',ret:'SignIn'});
+op('1.4','post','/auth/verify-email','verifyEmail','Confirm an email address with the token from the email',{...A,body:'VerifyEmail',ret:'SignIn'});
 op('1.4','post','/auth/verify-email/resend','resendVerification','Send the verification email again',{...A,body:'EmailOnly',ret:'Accepted',code:'202'});
 op('3.9','post','/auth/passkey/options','passkeyOptions','Start passkey sign-in',{...A,ret:'PasskeyChallenge'});
 op('3.9','post','/auth/passkey/sign-in','passkeySignIn','Finish passkey sign-in',{...A,body:'PasskeyAnswer',ret:'SignIn'});
