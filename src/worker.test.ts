@@ -50,4 +50,18 @@ describe("worker", () => {
     expect(await worker.exited).toBe(1);
     expect(worker.output()).toContain("DATABASE_URL is missing");
   });
+
+  it("logs the name of a failed round, not its message", async () => {
+    // Nothing listens on port 1, so every round fails to reach the database.
+    const unreachable = "postgresql://prorab_app:secret-of-the-test@127.0.0.1:1/prorab";
+    const worker = startWorker({ ...exampleSettings(), DATABASE_URL: unreachable });
+    await waitFor(() => worker.output().includes("Worker round failed"), 20_000);
+    worker.child.kill("SIGTERM");
+    await worker.exited;
+    const line = JSON.parse(worker.output().split("\n").find((text) => text.includes("Worker round failed"))!);
+    expect(line.errorName).toEqual(expect.any(String));
+    expect(line).not.toHaveProperty("error");
+    expect(worker.output()).toContain("Error reported");
+  });
 });
+
