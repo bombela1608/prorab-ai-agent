@@ -103,7 +103,7 @@ Operations: REST `/auth/...`, `account`, `accountSave`, `slugAvailable`, `worksp
 - The company form asks for name, address on the platform, industry, country, time zone and currency. Country and time zone are suggested from the browser.
 - If sign-up is closed, the company form also asks for the invitation code. The server tells the page whether the setting `SIGN_UP_CODE` is present, not its value.
 - Above the button of the company form a sentence says that the terms also apply to the company, with a link.
-- The link from the email opens a page with one button, "Confirm email". The button signs the person in and leads to the company form, or to the invitation they came from.
+- The link from the email opens a page with one button, "Confirm email". The link of a sign-up also asks for the password of that sign-up. The button signs the person in and leads to the company form, or to the invitation they came from.
 - If sign-in answers that the email is not confirmed, the page offers to send the link again.
 - After too many attempts the page shows the minutes to wait.
 - "My account" changes name, email and password and lists the signed-in devices. One device or all others can be signed out. After a change of email it says that the old address is valid until the new one is confirmed.

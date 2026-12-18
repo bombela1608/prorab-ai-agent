@@ -1,5 +1,7 @@
+import { countAttempt, resetAttempts, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { queueMessage } from "./messages";
+import { EMAIL_CHANGES_PER_LOGIN_HOUR, PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW_MINUTES } from "./rules";
 import { emailProblem, fullNameProblem, normalEmail, passwordProblem } from "./sign-in";
 import { hashPassword, passwordMatches } from "./secrets";
 import { endSessions, sessionsOf } from "./sessions";
@@ -7,14 +9,40 @@ import { endSessions, sessionsOf } from "./sessions";
 // The operations of the account schema on the own login: docs/api/graphql/account.graphql and MVP-B3.
 
 export interface AccountError {
-  code: "VALIDATION";
+  code: "VALIDATION" | "RATE_LIMITED";
   reason: string;
   message: string;
-  field: string[];
-  details: null;
+  field: string[] | null;
+  details: { minutes: number } | null;
 }
 
 const fieldError = (field: string, reason: string, message: string): AccountError[] => [{ code: "VALIDATION", reason, message, field: [field], details: null }];
+
+const SECONDS_PER_MINUTE = 60;
+const PASSWORD_CHECK_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * SECONDS_PER_MINUTE * 1000;
+const HOUR_MS = 3_600_000;
+
+/** The error of a limit, with the minutes until its window ends. */
+function tooMany(message: string, now: Date, windowMs: number): AccountError[] {
+  const minutes = Math.ceil(secondsLeft(now, windowMs) / SECONDS_PER_MINUTE);
+  return [{ code: "RATE_LIMITED", reason: "too_many_attempts", message, field: null, details: { minutes } }];
+}
+
+/**
+ * Checks the current password of a login before a change. Every check is counted first, so requests at the same time
+ * cannot pass the limit together; a correct one sets the count to zero. Returns the errors, or none if it is right.
+ */
+async function checkCurrentPassword(userId: string, current: string | null, now: Date): Promise<AccountError[]> {
+  const key = `password-check:user:${userId}`;
+  const { count, stored } = await asSystem(async (tx) => ({
+    count: await countAttempt(tx, key, PASSWORD_CHECK_WINDOW_MS, now),
+    stored: await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { secretHash: true } }),
+  }));
+  if (count > PASSWORD_CHECKS_PER_LOGIN) return tooMany("Too many wrong passwords.", now, PASSWORD_CHECK_WINDOW_MS);
+  if (!stored?.secretHash || !(await passwordMatches(stored.secretHash, current ?? ""))) return fieldError("current", "invalid", "The current password is wrong.");
+  await asSystem((tx) => resetAttempts(tx, key, PASSWORD_CHECK_WINDOW_MS, now));
+  return [];
+}
 
 /**
  * The login with its sessions and companies. Memberships and company names are read with asSystem; the role name of
@@ -75,10 +103,10 @@ export async function saveAccountName(userId: string, fullName: string, now: Dat
   return [];
 }
 
-/** passwordChange: needs the current password, ends all other sessions and tells the address. */
+/** passwordChange: needs the current password, within its limit. Ends all other sessions and tells the address. */
 export async function changeAccountPassword(userId: string, sessionId: string | null, current: string | null, next: string, now: Date = new Date()): Promise<AccountError[]> {
-  const stored = await asSystem((tx) => tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { secretHash: true } }));
-  if (!stored?.secretHash || !(await passwordMatches(stored.secretHash, current ?? ""))) return fieldError("current", "invalid", "The current password is wrong.");
+  const wrong = await checkCurrentPassword(userId, current, now);
+  if (wrong.length > 0) return wrong;
   const problem = passwordProblem(next);
   if (problem) return fieldError("new", problem, "The new password is not allowed.");
   const secretHash = await hashPassword(next);
@@ -93,15 +121,22 @@ export async function changeAccountPassword(userId: string, sessionId: string | 
 
 /**
  * emailChange: sends a link to the new address. The email changes when its button is pressed. An address that has a
- * login gets "already registered" instead, and the answer does not tell.
+ * login gets "already registered" instead, and the answer does not tell. A login with a password needs it, within its
+ * limit, so a stolen session alone cannot move the login to another address.
  */
-export async function changeAccountEmail(userId: string, newEmail: string, now: Date = new Date()): Promise<AccountError[]> {
+export async function changeAccountEmail(userId: string, newEmail: string, current: string | null, now: Date = new Date()): Promise<AccountError[]> {
   const email = normalEmail(newEmail);
   const problem = emailProblem(email);
   if (problem) return fieldError("newEmail", problem, "Enter a valid email.");
+  const hasPassword = await asSystem((tx) => tx.authIdentity.count({ where: { provider: "password", subject: userId } }));
+  if (hasPassword > 0) {
+    const wrong = await checkCurrentPassword(userId, current, now);
+    if (wrong.length > 0) return wrong;
+  }
   return asSystem(async (tx) => {
     const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
     if (email === user.email) return fieldError("newEmail", "same_email", "This is already the email of the login.");
+    if ((await countAttempt(tx, `email-change:user:${userId}`, HOUR_MS, now)) > EMAIL_CHANGES_PER_LOGIN_HOUR) return tooMany("Too many email changes.", now, HOUR_MS);
     const other = await tx.appUser.findUnique({ where: { email }, select: { id: true } });
     if (other) await queueMessage(tx, { template: "already-registered", email, userId: other.id }, now);
     else await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName: user.fullName, newEmail: email } }, now);

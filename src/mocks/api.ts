@@ -575,7 +575,7 @@ const accountResolvers: Record<string, Record<string, Resolver>> = {
     accountSave: (_parent, args, context) => accountPayload(context, (login) => saveName(login, String(args.fullName))),
     passwordChange: (_parent, args, context) =>
       accountPayload(context, (login, session) => changePassword(login, session.sessionId ?? "", (args.current as string | null) ?? null, String(args.new))),
-    emailChange: (_parent, args, context) => accountPayload(context, (login) => changeEmail(login, String(args.newEmail))),
+    emailChange: (_parent, args, context) => accountPayload(context, (login) => changeEmail(login, String(args.newEmail), (args.current as string | null) ?? null)),
     sessionEnd: (_parent, args, context) => accountPayload(context, (login) => endSession(login, String(args.id))),
     sessionsEndOthers: (_parent, _args, context) => accountPayload(context, (login, session) => endOtherSessions(login, session.sessionId ?? "")),
     workspaceCreate: (_parent, args, context) => {

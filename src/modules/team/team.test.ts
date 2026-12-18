@@ -141,7 +141,8 @@ describe("an invitation", () => {
     const response = await signUp(
       new Request(`${APP}/auth/sign-up`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        // An address of its own: requests without one share a key of the sign-up limit.
+        headers: { "content-type": "application/json", "x-forwarded-for": "192.0.2.44" },
         body: JSON.stringify({ email, password: PASSWORD, full_name: "Kim Park", terms_version: TERMS_VERSION, invitation_token: sent.token }),
       }),
     );

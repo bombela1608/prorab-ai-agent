@@ -29,6 +29,7 @@ async function newLogin(page: Page, name: string) {
   const email = uniqueEmail(name);
   await signUp(page, email);
   await openLink(page, email);
+  await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Confirm email" }).click();
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
   return email;
@@ -52,6 +53,13 @@ test("an owner creates a login and a company in two short forms", async ({ page 
   // Opening the link changes nothing; the button confirms.
   await expect(page.getByRole("heading", { name: "Confirm your email" })).toBeVisible();
   await expectNoAxeErrors(page);
+  // The link of a sign-up asks for the password of that sign-up.
+  await page.getByRole("button", { name: "Confirm email" }).click();
+  await expect(page.getByText("Fill this in.")).toBeVisible();
+  await page.getByLabel("Password").fill("not the password of this sign-up");
+  await page.getByRole("button", { name: "Confirm email" }).click();
+  await expect(page.getByText("This is not the password of this sign-up.", { exact: false })).toBeVisible();
+  await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Confirm email" }).click();
 
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
@@ -155,6 +163,7 @@ test("a used link to confirm an email offers a new link", async ({ page }) => {
   await signUp(page, email);
   await openLink(page, email);
   const link = page.url();
+  await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Confirm email" }).click();
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
   await page.goto(link);

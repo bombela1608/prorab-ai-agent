@@ -18,17 +18,20 @@ export function errorReporterContract(name: string, harness: () => ErrorReporter
       const { reporter, last, version } = harness();
       const tenantId = newId();
       const requestId = newId();
-      const error = new AppError("INTERNAL", "Saving failed", { cause: new Error("connection reset") });
+      const cause = Object.assign(new Error("connection reset for anna@example.com"), { code: "ECONNRESET" });
+      const error = new AppError("INTERNAL", "Saving failed", { cause });
       runWithRequestId(requestId, () => reporter.report(error, { tenantId }));
       expect(last()).toMatchObject({
         name: "AppError",
         code: "INTERNAL",
         message: "Saving failed",
-        causes: [{ name: "Error", message: "connection reset" }],
+        causes: [{ name: "Error", code: "ECONNRESET" }],
         version,
         tenantId,
         requestId,
       });
+      // Messages of causes come from other services and often repeat personal data, such as an address.
+      expect(JSON.stringify(last())).not.toContain("anna@example.com");
     });
 
     it("accepts a thrown value that is not an Error", () => {
