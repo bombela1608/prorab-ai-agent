@@ -7,7 +7,10 @@ import { useClient } from "urql";
 import { CustomerArchiveDocument, CustomerTimelineDocument, type CustomerInvoicesQuery, type CustomerOrdersQuery, type CustomerPageQuery } from "@/generated/graphql/staff";
 import { ActivityFeed, type ActivityItem } from "@/ui/activity-feed";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
+import { Button } from "@/ui/button";
 import { DataTable, type Column } from "@/ui/data-table";
+import { invoiceHref } from "../../invoices/invoice-paths";
+import { RecordPayment } from "../../payments/record-payment";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure } from "@/ui/data/outcome";
 import { useCan, useReadOnly, useShell } from "@/ui/data/shell";
@@ -60,6 +63,9 @@ export function CustomerView({
   const [timeline, setTimeline] = useState<Timeline>(data.customerTimeline);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const reload = () => router.refresh();
+  // "Record payment", the same dialog as on the invoice and the order (MVP-F9).
+  const [paying, setPaying] = useState(false);
+  const canPay = can("payment.collect") && !readOnly && BigInt(customer.balance.amount) > BigInt(0);
 
   const tabHref = (key: CustomerTab) => (key === "timeline" ? customerHref(slug, customer.id) : `${customerHref(slug, customer.id)}?${TAB_PARAM}=${key}`);
   const tabs = [
@@ -133,7 +139,12 @@ export function CustomerView({
       <PageHeader
         title={customer.displayName}
         status={<StatusBadge machine="customer" state={customer.kind} label={t(`customers.kind.${customer.kind}`)} />}
-        actions={newOrder}
+        actions={
+          <>
+            {canPay && <Button onClick={() => setPaying(true)}>{t("payments.record")}</Button>}
+            {newOrder}
+          </>
+        }
         more={
           canManage
             ? [
@@ -206,7 +217,15 @@ export function CustomerView({
           <Tabs label={t("customers.views")} items={tabs} value={shown} />
           {shown === "timeline" && <ActivityFeed items={items} empty={t("customers.noHistory")} hasOlder={timeline.pageInfo.hasNextPage} loadingOlder={loadingOlder} onLoadOlder={() => void loadOlder()} />}
           {shown === "orders" && orders && <DataTable caption={t("customers.tabs.orders")} columns={orderColumns} rows={orders.nodes} empty={<p className="text-text-muted">{t("customers.noOrders")}</p>} />}
-          {shown === "invoices" && invoices && <DataTable caption={t("customers.tabs.invoices")} columns={invoiceColumns} rows={invoices.nodes} empty={<p className="text-text-muted">{t("customers.noInvoices")}</p>} />}
+          {shown === "invoices" && invoices && (
+            <DataTable
+              caption={t("customers.tabs.invoices")}
+              columns={invoiceColumns}
+              rows={invoices.nodes}
+              onOpen={(invoice) => router.push(invoiceHref(slug, invoice.id))}
+              empty={<p className="text-text-muted">{t("customers.noInvoices")}</p>}
+            />
+          )}
           {shown === "notes" && <NotesPanel subject={{ type: "CUSTOMER", id: customer.id }} notes={data.notes.nodes} timeZone={timeZone} onAdded={reload} />}
         </div>
       </div>
@@ -232,6 +251,19 @@ export function CustomerView({
         destructive
         onConfirm={() => void archive()}
       />
+      {paying && (
+        <RecordPayment
+          customer={{ id: customer.id, name: customer.displayName }}
+          currency={customer.balance.currency}
+          zone={timeZone}
+          onClose={() => setPaying(false)}
+          onRecorded={() => {
+            setPaying(false);
+            toast({ tone: "success", message: t("payments.recordedToast") });
+            reload();
+          }}
+        />
+      )}
     </>
   );
 }

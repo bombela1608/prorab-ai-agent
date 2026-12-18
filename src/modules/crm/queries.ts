@@ -76,18 +76,26 @@ export function leadsInRange(filter: ScopeFilter): Prisma.LeadWhereInput {
 async function customersOf(tx: Transaction, context: RequestContext, rows: CustomerRow[]) {
   const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
   const owners = await membershipsByIds(tx, context, rows.map((row) => row.ownerMembershipId));
-  return rows.map((row) => customerShape(row, currency, owners));
+  const balances = await owedBy(tx, rows.map((row) => row.id));
+  return rows.map((row) => customerShape(row, currency, owners, balances.get(row.id) ?? BigInt(0)));
 }
 
-function customerShape(row: CustomerRow, currency: string, owners: Map<string, unknown>) {
+/** What each customer owes: the balances of their issued invoices that wait for money (MVP-B8, F9). One read. */
+async function owedBy(tx: Transaction, customerIds: string[]): Promise<Map<string, bigint>> {
+  if (customerIds.length === 0) return new Map();
+  const owed = await tx.invoice.groupBy({ by: ["customerId"], where: { customerId: { in: customerIds }, status: { in: ["open", "partially_paid"] } }, _sum: { balance: true } });
+  return new Map(owed.map((entry) => [entry.customerId, entry._sum.balance ?? BigInt(0)]));
+}
+
+function customerShape(row: CustomerRow, currency: string, owners: Map<string, unknown>, balance: bigint) {
   return {
     ...row,
     kind: row.kind.toUpperCase(),
     contacts: row.contacts.map((contact) => ({ ...contact, kind: contact.kind.toUpperCase() })),
     addresses: row.addresses,
     owner: row.ownerMembershipId ? (owners.get(row.ownerMembershipId) ?? null) : null,
-    // Invoices and payments come with MVP-B8.
-    balance: money(BigInt(0), currency),
+    balance: money(balance, currency),
+    // Comes with the reports of the pilot.
     lifetimeValue: money(BigInt(0), currency),
   };
 }
@@ -157,6 +165,7 @@ export async function leadsOf(tx: Transaction, context: RequestContext, rows: Le
   const canManage = context.can("lead.manage");
   const won = rows.filter((row) => row.status === "won").map((row) => row.id);
   const orders = options.orders ?? (orderLinks && won.length > 0 && context.can("order.read") ? await orderLinks.wonBy(tx, context, won) : new Map());
+  const balances = await owedBy(tx, rows.flatMap((row) => (row.customer ? [row.customer.id] : [])));
   return rows.map((row) => {
     const events = canManage ? [...new Set(LEAD.rows.filter((entry) => entry.from === row.status && LEAD_OPERATION_EVENTS.has(entry.event)).map((entry) => entry.event))] : [];
     return {
@@ -165,7 +174,7 @@ export async function leadsOf(tx: Transaction, context: RequestContext, rows: Le
       allowedEvents: events,
       stage: stageShape(row.stage, counts),
       source: row.source,
-      customer: row.customer ? customerShape(row.customer, currency, owners) : null,
+      customer: row.customer ? customerShape(row.customer, currency, owners, balances.get(row.customer.id) ?? BigInt(0)) : null,
       owner: row.ownerMembershipId ? (owners.get(row.ownerMembershipId) ?? null) : null,
       estimatedValue: row.estimatedValue === null ? null : money(row.estimatedValue, row.currency),
       order: orders.get(row.id) ?? null,

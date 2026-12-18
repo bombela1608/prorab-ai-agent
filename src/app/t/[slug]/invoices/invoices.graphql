@@ -1,0 +1,345 @@
+# Invoices: the list by view, one invoice with its document and payments, drafts, issuing, sending and voiding (MVP-F9).
+
+fragment InvoiceRow on Invoice {
+  id
+  number
+  status
+  isOverdue
+  issuedAt
+  dueAt
+  createdAt
+  customer {
+    id
+    displayName
+  }
+  total {
+    amount
+    currency
+  }
+  balance {
+    amount
+    currency
+  }
+}
+
+fragment InvoiceFields on Invoice {
+  id
+  version
+  number
+  kind
+  status
+  allowedEvents
+  isOverdue
+  issuedAt
+  dueAt
+  sentTo
+  sentAt
+  sendFailedAt
+  customer {
+    id
+    displayName
+    contacts {
+      kind
+      value
+      isPrimary
+    }
+    addresses {
+      id
+      address {
+        line1
+        line2
+        city
+        region
+        postalCode
+      }
+    }
+  }
+  order {
+    id
+    number
+    status
+    location {
+      id
+      name
+      address {
+        line1
+        line2
+        city
+        region
+        postalCode
+      }
+    }
+    address {
+      id
+      address {
+        line1
+        line2
+        city
+        region
+        postalCode
+      }
+    }
+    payments {
+      id
+      status
+      unallocated {
+        amount
+        currency
+      }
+    }
+  }
+  lines {
+    id
+    orderLineId
+    description
+    quantity
+    unitPrice {
+      amount
+      currency
+    }
+    discount {
+      amount
+      currency
+    }
+    taxRate
+    total {
+      amount
+      currency
+    }
+    catalogItem {
+      id
+      name
+    }
+  }
+  total {
+    amount
+    currency
+  }
+  balance {
+    amount
+    currency
+  }
+  payments {
+    id
+    status
+    allowedEvents
+    method
+    amount {
+      amount
+      currency
+    }
+    receivedOn
+    allocations {
+      invoice {
+        id
+      }
+      amount {
+        amount
+        currency
+      }
+    }
+  }
+  pdf {
+    id
+    name
+    scanState
+    downloadUrl
+  }
+}
+
+query Invoices($status: [InvoiceStatus!], $overdue: Boolean, $after: String) {
+  invoices(status: $status, overdue: $overdue, first: 50, after: $after) {
+    nodes {
+      ...InvoiceRow
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    totalCount
+  }
+}
+
+# The numbers on the views, which also choose the first view.
+query InvoiceCounts {
+  tenant {
+    timeZone
+  }
+  overdue: invoices(overdue: true, first: 1) {
+    totalCount
+  }
+  open: invoices(status: [OPEN, PARTIALLY_PAID], first: 1) {
+    totalCount
+  }
+  drafts: invoices(status: [DRAFT], first: 1) {
+    totalCount
+  }
+}
+
+query InvoicePage($id: ID!) {
+  tenant {
+    timeZone
+    currency
+    legalName
+  }
+  locations(first: 1) {
+    nodes {
+      id
+      name
+      address {
+        line1
+        line2
+        city
+        region
+        postalCode
+      }
+    }
+  }
+  catalogItems(kind: SERVICE, first: 100) {
+    nodes {
+      id
+      name
+      archivedAt
+      basePrice {
+        amount
+        currency
+      }
+    }
+  }
+  invoice(id: $id) {
+    ...InvoiceFields
+  }
+}
+
+# A new invoice: completed orders with something left to bill, and the services for lines.
+query NewInvoiceSetting {
+  tenant {
+    currency
+  }
+  orders(filter: { unbilled: true }, first: 50) {
+    nodes {
+      id
+      number
+      completedAt: updatedAt
+      customer {
+        id
+        displayName
+      }
+      total {
+        amount
+        currency
+      }
+    }
+  }
+  catalogItems(kind: SERVICE, first: 100) {
+    nodes {
+      id
+      name
+      archivedAt
+      basePrice {
+        amount
+        currency
+      }
+    }
+  }
+}
+
+query NewInvoiceOrder($id: ID!) {
+  order(id: $id) {
+    id
+    number
+    customer {
+      id
+      displayName
+    }
+    lines {
+      id
+      description
+      quantity
+      isBilled
+      unitPrice {
+        amount
+        currency
+      }
+      catalogItem {
+        id
+        name
+      }
+    }
+  }
+}
+
+mutation InvoiceSave($id: ID, $input: InvoiceInput!, $version: Int) {
+  invoiceSave(id: $id, input: $input, version: $version) {
+    invoice {
+      ...InvoiceFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation InvoiceIssue($id: ID!, $version: Int) {
+  invoiceIssue(id: $id, version: $version) {
+    invoice {
+      ...InvoiceFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation InvoiceSend($id: ID!, $email: String) {
+  invoiceSend(id: $id, email: $email) {
+    invoice {
+      ...InvoiceFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation InvoiceDiscard($id: ID!, $version: Int) {
+  invoiceDiscard(id: $id, version: $version) {
+    invoice {
+      ...InvoiceFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation InvoiceVoid($id: ID!, $reason: String!, $version: Int) {
+  invoiceVoid(id: $id, reason: $reason, version: $version) {
+    invoice {
+      ...InvoiceFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}

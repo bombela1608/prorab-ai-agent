@@ -30,8 +30,8 @@ const DEFINITIONS: Definition[] = [
   { key: "orders", path: "/orders", permission: "order.read", built: true },
   { key: "customers", path: "/customers", permission: "customer.read", built: true },
   { key: "services", path: "/services", permission: "catalog.read", built: true },
-  { key: "invoices", path: "/invoices", permission: "invoice.read", built: false },
-  { key: "payments", path: "/payments", permission: "payment.read", built: false },
+  { key: "invoices", path: "/invoices", permission: "invoice.read", built: true },
+  { key: "payments", path: "/payments", permission: "payment.read", built: true },
   {
     key: "team",
     path: "/team",

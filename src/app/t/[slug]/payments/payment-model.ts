@@ -1,0 +1,27 @@
+// Spreading a payment over open invoices (MVP-F9): the oldest due first, each up to its balance. The person can change
+// the parts; their sum must be the payment.
+
+export interface OpenInvoice {
+  id: string;
+  number: string | null;
+  dueAt: string | null;
+  /** In cents. */
+  balance: bigint;
+}
+
+/** The invoices in the order that gets money first: a chosen one first, then by due date, the oldest first. */
+export function payOrder<Invoice extends OpenInvoice>(invoices: Invoice[], first?: string | null): Invoice[] {
+  return [...invoices].sort((a, b) => Number(b.id === first) - Number(a.id === first) || (a.dueAt ?? "").localeCompare(b.dueAt ?? "") || a.id.localeCompare(b.id));
+}
+
+/** The part of each invoice, in cents, by id. What is left over goes on no invoice: then the amount is too high. */
+export function spread(amount: bigint, invoices: OpenInvoice[]): { parts: Map<string, bigint>; left: bigint } {
+  const parts = new Map<string, bigint>();
+  let left = amount;
+  for (const invoice of invoices) {
+    const part = left < invoice.balance ? left : invoice.balance;
+    parts.set(invoice.id, part > BigInt(0) ? part : BigInt(0));
+    left -= parts.get(invoice.id)!;
+  }
+  return { parts, left };
+}

@@ -9,11 +9,14 @@ import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
 import { useReadOnly, useShell } from "@/ui/data/shell";
+import { useToast } from "@/ui/toast";
 import { formatAddress, formatMoment, formatMoney } from "@/ui/format";
 import { hasPage } from "@/ui/menu";
 import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
+import { invoiceHref } from "../../invoices/invoice-paths";
+import { RecordPayment } from "../../payments/record-payment";
 import { Steps, type Step } from "@/ui/steps";
 import { NotesPanel } from "../../notes/notes-panel";
 import { orderActions, type Order, type OrderAction } from "../order-actions";
@@ -69,6 +72,10 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
   const can = (permission: string) => !readOnly && shell.permissions.includes(permission);
   const [dialog, setDialog] = useState<OrderAction | null>(null);
   const reload = () => router.refresh();
+  // "Record payment", the same dialog as on the invoice and the customer (MVP-F9).
+  const [paying, setPaying] = useState(false);
+  const toast = useToast();
+  const canPay = can("payment.collect") && !["CANCELLED", "CLOSED", "REQUESTED"].includes(order.status) && BigInt(order.balance.amount) > BigInt(0);
   const { main, menu } = orderActions(order, can);
   const base = `/t/${encodeURIComponent(slug)}`;
   const customerLink = hasPage(slug, "/customers", (permission) => shell.permissions.includes(permission));
@@ -211,13 +218,20 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
             <h2 id="order-money" className="mb-2 text-lg font-semibold">
               {t("orders.money")}
             </h2>
+            {canPay && (
+              <Button className="mb-3" onClick={() => setPaying(true)}>
+                {t("payments.record")}
+              </Button>
+            )}
             {order.invoices.length === 0 && order.payments.length === 0 ? (
               <p className="text-text-muted">{t("orders.noMoney")}</p>
             ) : (
               <ul className="flex flex-col gap-2">
                 {order.invoices.map((invoice) => (
                   <li key={invoice.id} className="flex flex-wrap items-center gap-2">
-                    <span>{invoice.number ?? t("customers.draft")}</span>
+                    <Link href={invoiceHref(slug, invoice.id)} className="text-brand underline">
+                      {invoice.number ?? t("customers.draft")}
+                    </Link>
                     <StatusBadge machine="invoice" state={invoice.status} />
                     <span className="text-text-muted">{formatMoney(invoice.total.amount, invoice.total.currency)}</span>
                   </li>
@@ -271,6 +285,20 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);
+            reload();
+          }}
+        />
+      )}
+      {paying && (
+        <RecordPayment
+          customer={{ id: order.customer.id, name: order.customer.displayName }}
+          currency={order.balance.currency}
+          zone={data.tenant.timeZone}
+          order={{ id: order.id, number: order.number, balance: order.balance.amount }}
+          onClose={() => setPaying(false)}
+          onRecorded={() => {
+            setPaying(false);
+            toast({ tone: "success", message: t("payments.recordedToast") });
             reload();
           }}
         />

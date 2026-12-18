@@ -337,7 +337,7 @@ Operations: `appointments`, `appointment`, `appointmentDepart`, `appointmentArri
 
 As an owner or bookkeeper, I bill finished work and see who has not paid.
 
-**Status:** Not started · **Needs:** F1, F6 for LineItemsEditor
+**Status:** Done 2026-12-17 · **Needs:** F1, F6 for LineItemsEditor
 
 **Read first:** [MVP-B8](backend.md#mvp-b8-invoices-and-recorded-payments); wireframes [invoices](../../wireframes/invoices.svg), [invoice](../../wireframes/invoice.svg), [issue](../../wireframes/invoice-issue.svg), [record payment](../../wireframes/payment-record.svg), [payments](../../wireframes/payments.svg)
 
