@@ -1,7 +1,7 @@
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
-import { discardInvoice, issueInvoice, recordOfflinePayment, returnPayment, saveInvoice, voidInvoice } from "./commands";
+import { discardInvoice, issueInvoice, recordOfflinePayment, returnPayment, saveInvoice, sendInvoiceAgain, voidInvoice } from "./commands";
 import { readInvoice, readInvoices, readPayment, readPayments } from "./queries";
 
 type Args = Record<string, unknown>;
@@ -27,6 +27,7 @@ export const financeResolvers = {
   payment: (_parent: unknown, args: Args, context: GraphQLContext) => readPayment(allowed(context, "payment.read"), String(args.id)),
   invoiceSave: mutation(saveInvoice as AnyCommand, "invoice"),
   invoiceIssue: mutation(issueInvoice as AnyCommand, "invoice"),
+  invoiceSend: mutation(sendInvoiceAgain as AnyCommand, "invoice"),
   invoiceDiscard: mutation(discardInvoice as AnyCommand, "invoice"),
   invoiceVoid: mutation(voidInvoice as AnyCommand, "invoice"),
   paymentRecordOffline: mutation(recordOfflinePayment as AnyCommand, "payment"),

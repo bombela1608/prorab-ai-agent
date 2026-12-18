@@ -1,0 +1,155 @@
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "@/platform/db";
+import { emailSender } from "@/platform/email";
+import type { FakeEmailSender } from "@/platform/email/fake";
+import { fileStore } from "@/platform/files";
+import type { FakeFileStore } from "@/platform/files/fake";
+import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { INVOICE_SEND_REQUESTED, sendInvoice } from "./sending";
+
+// MVP-B8, the PDF of an invoice and its email. The worker's handler gets the events of this company directly, as the
+// worker would; the file store and the email service are the fakes in memory.
+process.env.FILES_ADAPTER = "fake";
+process.env.EMAIL_ADAPTER = "fake";
+
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+const ADDRESS = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode: "98101", country: "US" };
+
+const INVOICE = "id number status sentTo sentAt sendFailedAt pdf { id name mimeType scanState downloadUrl }";
+const SAVE = `mutation($input: InvoiceInput!) { invoiceSave(input: $input) { invoice { id } errors { code reason } } }`;
+const ISSUE = `mutation($id: ID!) { invoiceIssue(id: $id) { invoice { ${INVOICE} } errors { code reason } } }`;
+const SEND = `mutation($id: ID!, $email: String) { invoiceSend(id: $id, email: $email) { invoice { ${INVOICE} } errors { code reason field } } }`;
+const READ = `query($id: ID!) { invoice(id: $id) { ${INVOICE} } }`;
+const CUSTOMER = "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } errors { code } } }";
+
+let founder: TestLogin;
+let company: { id: string; slug: string };
+const run = (query: string, variables: Record<string, unknown> = {}) => staff(company.slug, founder.cookie, query, variables);
+const mail = () => emailSender() as FakeEmailSender;
+const strip = (errors: { code: string; reason?: string | null }[]) => errors.map(({ code, reason }) => ({ code, reason: reason ?? null }));
+const handled = new Set<string>();
+
+afterAll(async () => {
+  await owner.$disconnect();
+});
+
+beforeAll(async () => {
+  founder = await createLogin(owner, "Ivy Invoice");
+  company = await createStaffCompany(owner, founder);
+  await owner.location.updateMany({ where: { tenantId: company.id }, data: { address: ADDRESS } });
+});
+
+async function customer(email: string | null, other?: string) {
+  // Another email first, so the main one must be chosen by its mark, not by its age.
+  const contacts = [...(other ? [{ kind: "EMAIL", value: other, isPrimary: false }] : []), ...(email ? [{ kind: "EMAIL", value: email, isPrimary: true }] : [])];
+  return (await run(CUSTOMER, { input: { kind: "PERSON", displayName: "Carla Customer", contacts } })).data!.customerSave.customer.id as string;
+}
+
+/** An issued invoice of $250.00 for a customer. */
+async function issued(customerId: string) {
+  const save = await run(SAVE, { input: { customerId, kind: "STANDALONE", lines: [{ description: "Repair", quantity: "1", unitPrice: { amount: "25000", currency: "USD" } }] } });
+  const answer = await run(ISSUE, { id: save.data!.invoiceSave.invoice.id });
+  expect(answer.data!.invoiceIssue.errors).toEqual([]);
+  return answer.data!.invoiceIssue.invoice as { id: string; number: string };
+}
+
+/** Gives the new events of one type for this invoice to the handler, as the worker does, and returns how many. */
+async function deliver(invoiceId: string, type: string) {
+  const events = await owner.outboxEvent.findMany({ where: { tenantId: company.id, entityId: invoiceId, eventType: type }, orderBy: { createdAt: "asc" } });
+  let count = 0;
+  for (const event of events.filter((entry) => !handled.has(entry.id))) {
+    const payload = event.payload as { data: Record<string, unknown> };
+    await sendInvoice({ id: event.id, type: event.eventType, tenantId: event.tenantId, occurredAt: event.createdAt, entity: { type: event.entityType, id: event.entityId }, data: payload.data });
+    handled.add(event.id);
+    count += 1;
+  }
+  return count;
+}
+
+const read = async (id: string) => (await run(READ, { id })).data!.invoice;
+const sentTo = (address: string) => mail().sent.filter((email) => email.to === address);
+
+describe("an issued invoice", () => {
+  it("gets its PDF once, which goes to the main email of the customer", async () => {
+    const address = `carla-${Date.now()}@customer.example`;
+    const invoice = await issued(await customer(address, `old-${Date.now()}@customer.example`));
+    expect(await deliver(invoice.id, "invoice.issued")).toBe(1);
+
+    const [email] = sentTo(address);
+    expect(email.subject).toBe(`Invoice ${invoice.number} from Company ${company.slug}`);
+    expect(email.text).toContain("$250.00");
+    expect(email.attachments).toHaveLength(1);
+    const pdf = email.attachments![0];
+    expect(pdf).toMatchObject({ fileName: `${invoice.number}.pdf`, contentType: "application/pdf" });
+    expect(new TextDecoder().decode(pdf.content.slice(0, 5))).toBe("%PDF-");
+
+    const shown = await read(invoice.id);
+    expect(shown).toMatchObject({ sentTo: address, sendFailedAt: null, pdf: { name: `${invoice.number}.pdf`, mimeType: "application/pdf", scanState: "CLEAN" } });
+    expect(shown.sentAt).not.toBeNull();
+    const download = await (fileStore() as FakeFileStore).fetch(shown.pdf.downloadUrl);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(pdf.content);
+  });
+
+  it("without an email of the customer is issued, has its PDF, and nothing is sent", async () => {
+    const invoice = await issued(await customer(null));
+    const before = mail().sent.length;
+    await deliver(invoice.id, "invoice.issued");
+    expect(mail().sent.length).toBe(before);
+    expect(await read(invoice.id)).toMatchObject({ status: "OPEN", sentTo: null, sentAt: null, pdf: { scanState: "CLEAN" } });
+  });
+
+  // MVP-B8, done when 6.
+  it("is issued while the email service is down, and its email follows when the service is back", async () => {
+    const address = `down-${Date.now()}@customer.example`;
+    const invoice = await issued(await customer(address));
+    mail().failNext(1);
+    await expect(deliver(invoice.id, "invoice.issued")).rejects.toThrow();
+    const failed = await read(invoice.id);
+    expect(failed).toMatchObject({ status: "OPEN", sentAt: null });
+    expect(failed.sendFailedAt).not.toBeNull();
+    expect(sentTo(address)).toHaveLength(0);
+
+    // The event bus repeats the event; the service is back now.
+    handled.clear();
+    await deliver(invoice.id, "invoice.issued");
+    const sent = await read(invoice.id);
+    expect(sent).toMatchObject({ sentTo: address, sendFailedAt: null });
+    expect(sentTo(address)).toHaveLength(1);
+    // The PDF of the first try is the one that was sent.
+    expect(sent.pdf.id).toBe(failed.pdf.id);
+  });
+});
+
+describe("invoiceSend", () => {
+  it("sends the same PDF again, also to another address", async () => {
+    const address = `first-${Date.now()}@customer.example`;
+    const invoice = await issued(await customer(address));
+    await deliver(invoice.id, "invoice.issued");
+    const first = await read(invoice.id);
+
+    const other = `Accounts-${Date.now()}@Customer.example`;
+    const answer = await run(SEND, { id: invoice.id, email: other });
+    expect(answer.data!.invoiceSend.errors).toEqual([]);
+    expect(await deliver(invoice.id, INVOICE_SEND_REQUESTED)).toBe(1);
+    const [again] = sentTo(other.toLowerCase());
+    expect(again.attachments![0].content).toEqual(sentTo(address)[0].attachments![0].content);
+    const shown = await read(invoice.id);
+    expect(shown).toMatchObject({ sentTo: other.toLowerCase(), pdf: { id: first.pdf.id } });
+    expect(await owner.fileObject.count({ where: { tenantId: company.id, storageKey: { contains: invoice.id } } })).toBe(1);
+
+    // Without an address it goes to the main email of the customer again.
+    expect((await run(SEND, { id: invoice.id })).data!.invoiceSend.errors).toEqual([]);
+    await deliver(invoice.id, INVOICE_SEND_REQUESTED);
+    expect(sentTo(address)).toHaveLength(2);
+  });
+
+  it("needs an issued invoice, a valid address, and an address when the customer has none", async () => {
+    const withoutEmail = await customer(null);
+    const draft = await run(SAVE, { input: { customerId: withoutEmail, kind: "STANDALONE", lines: [{ description: "Fee", quantity: "1", unitPrice: { amount: "100", currency: "USD" } }] } });
+    const draftId = draft.data!.invoiceSave.invoice.id;
+    expect(strip((await run(SEND, { id: draftId, email: "a@b.example" })).data!.invoiceSend.errors)).toEqual([{ code: "INVALID_TRANSITION", reason: null }]);
+    const invoice = await issued(withoutEmail);
+    expect(strip((await run(SEND, { id: invoice.id })).data!.invoiceSend.errors)).toEqual([{ code: "GUARD_FAILED", reason: "email_missing" }]);
+    expect(strip((await run(SEND, { id: invoice.id, email: "not an email" })).data!.invoiceSend.errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+  });
+});

@@ -1,0 +1,135 @@
+import { Document, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { formatDate, formatMoney } from "@/ui/format";
+import { t } from "@/ui/messages";
+
+// The PDF of an invoice (MVP-B8): name and address of the company, number, dates, customer, lines, tax, total and
+// balance. A logo comes in the pilot. The texts come from the message files.
+
+/** An address as the database keeps it. */
+interface Address {
+  line1: string;
+  line2?: string | null;
+  city: string;
+  region?: string | null;
+  postalCode?: string | null;
+}
+
+export interface InvoiceDocument {
+  company: { name: string; address: Address | null };
+  number: string;
+  issuedAt: Date;
+  dueAt: Date;
+  timeZone: string;
+  currency: string;
+  customer: { name: string; address: Address | null };
+  lines: { description: string; quantity: string; unitPrice: bigint; discount: bigint; total: bigint }[];
+  subtotal: bigint;
+  taxTotal: bigint;
+  total: bigint;
+  balance: bigint;
+}
+
+// Sizes in points, the unit of PDF.
+const FONT = 10;
+const SMALL = 8;
+const TITLE = 18;
+const GAP = 16;
+const PAGE_MARGIN = 48;
+const RULE = 0.5;
+const GREY = "#555555";
+// Shares of the width of a line: description, quantity, unit price, discount, amount.
+const COLUMNS = [4, 1, 1.5, 1.5, 1.5];
+
+const styles = StyleSheet.create({
+  page: { padding: PAGE_MARGIN, fontSize: FONT, fontFamily: "Helvetica" },
+  header: { flexDirection: "row", justifyContent: "space-between", marginBottom: GAP * 2 },
+  title: { fontSize: TITLE, fontFamily: "Helvetica-Bold" },
+  label: { fontSize: SMALL, color: GREY },
+  block: { marginBottom: GAP },
+  row: { flexDirection: "row", paddingVertical: 4, borderBottomWidth: RULE, borderBottomColor: GREY },
+  headRow: { flexDirection: "row", paddingVertical: 4, borderBottomWidth: RULE * 2 },
+  right: { textAlign: "right" },
+  totals: { marginTop: GAP, marginLeft: "auto", width: "45%" },
+  totalRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 },
+  strong: { fontFamily: "Helvetica-Bold" },
+});
+
+const addressLines = (address: Address | null) =>
+  address ? [address.line1, address.line2, [address.city, address.region, address.postalCode].filter(Boolean).join(" ")].filter((line): line is string => Boolean(line)) : [];
+
+function Cell({ index, children, head = false }: { index: number; children: string; head?: boolean }) {
+  return <Text style={[{ flex: COLUMNS[index] }, index > 0 ? styles.right : {}, head ? styles.label : {}]}>{children}</Text>;
+}
+
+function InvoicePdf({ invoice }: { invoice: InvoiceDocument }) {
+  const money = (cents: bigint) => formatMoney(cents, invoice.currency);
+  const day = (date: Date) => formatDate(date.toISOString(), invoice.timeZone);
+  return (
+    <Document title={t("invoicePdf.title", { number: invoice.number })} author={invoice.company.name}>
+      <Page size="LETTER" style={styles.page}>
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.strong}>{invoice.company.name}</Text>
+            {addressLines(invoice.company.address).map((line) => (
+              <Text key={line}>{line}</Text>
+            ))}
+          </View>
+          <View>
+            <Text style={styles.title}>{t("invoicePdf.title", { number: invoice.number })}</Text>
+            <Text>
+              {t("invoicePdf.issued")}: {day(invoice.issuedAt)}
+            </Text>
+            <Text>
+              {t("invoicePdf.due")}: {day(invoice.dueAt)}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.block}>
+          <Text style={styles.label}>{t("invoicePdf.billTo")}</Text>
+          <Text style={styles.strong}>{invoice.customer.name}</Text>
+          {addressLines(invoice.customer.address).map((line) => (
+            <Text key={line}>{line}</Text>
+          ))}
+        </View>
+        <View style={styles.headRow}>
+          {(["description", "quantity", "unitPrice", "discount", "amount"] as const).map((key, index) => (
+            <Cell key={key} index={index} head>
+              {t(`invoicePdf.${key}`)}
+            </Cell>
+          ))}
+        </View>
+        {invoice.lines.map((line, index) => (
+          <View key={index} style={styles.row} wrap={false}>
+            <Cell index={0}>{line.description}</Cell>
+            <Cell index={1}>{line.quantity}</Cell>
+            <Cell index={2}>{money(line.unitPrice)}</Cell>
+            <Cell index={3}>{line.discount > BigInt(0) ? money(line.discount) : ""}</Cell>
+            <Cell index={4}>{money(line.total)}</Cell>
+          </View>
+        ))}
+        <View style={styles.totals}>
+          {[
+            ["subtotal", invoice.subtotal],
+            ["tax", invoice.taxTotal],
+            ["total", invoice.total],
+            ["paid", invoice.total - invoice.balance],
+          ].map(([key, value]) => (
+            <View key={key as string} style={styles.totalRow}>
+              <Text>{t(`invoicePdf.${key as "subtotal"}`)}</Text>
+              <Text>{money(value as bigint)}</Text>
+            </View>
+          ))}
+          <View style={styles.totalRow}>
+            <Text style={styles.strong}>{t("invoicePdf.balance")}</Text>
+            <Text style={styles.strong}>{money(invoice.balance)}</Text>
+          </View>
+        </View>
+      </Page>
+    </Document>
+  );
+}
+
+/** The PDF of an invoice as bytes. */
+export async function renderInvoicePdf(invoice: InvoiceDocument): Promise<Uint8Array> {
+  return new Uint8Array(await renderToBuffer(<InvoicePdf invoice={invoice} />));
+}

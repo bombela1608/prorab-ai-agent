@@ -12,6 +12,14 @@ export interface Email {
   text: string;
   html?: string;
   replyTo?: string;
+  /** Files sent with the email, such as the PDF of an invoice. */
+  attachments?: EmailAttachment[];
+}
+
+export interface EmailAttachment {
+  fileName: string;
+  contentType: string;
+  content: Uint8Array;
 }
 
 export interface EmailSender {

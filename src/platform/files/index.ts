@@ -26,6 +26,8 @@ export interface FileStore {
   uploadLink(input: { key: string; contentType: string; now: Date }): Promise<FileLink>;
   /** A link for one download. `fileName` is the name that the browser saves. */
   downloadLink(input: { key: string; fileName: string; now: Date }): Promise<FileLink>;
+  /** Keeps a file that the server made, such as the PDF of an invoice. A file with the same key is replaced. */
+  write(input: { key: string; content: Uint8Array; contentType: string }): Promise<void>;
   /** The content of a file. Throws FileNotFoundError if there is none. */
   read(key: string): Promise<Uint8Array>;
   /** Deletes the file. Deleting a missing file is not an error. */

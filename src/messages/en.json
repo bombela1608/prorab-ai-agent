@@ -611,6 +611,10 @@
     "invitation": {
       "subject": "{person} invited you to {company}",
       "body": "Hello,\n\n{person} invited you to work with {company} in {appName}.\n\nOpen this link to join:\n\n{link}\n\nThe link works for {days} days. If you did not expect this, you can ignore this email."
+    },
+    "invoice": {
+      "subject": "Invoice {number} from {company}",
+      "body": "Hello {name},\n\nattached is invoice {number} from {company}. The amount due is {balance}, by {due}.\n\nIf you have a question about it, please contact {company}."
     }
   },
   "leads": {
@@ -1155,5 +1159,21 @@
       "other": "Other"
     },
     "chooseEmployee": "Choose an employee"
+  },
+  "invoicePdf": {
+    "title": "Invoice {number}",
+    "issued": "Issued",
+    "due": "Due",
+    "billTo": "Bill to",
+    "description": "Description",
+    "quantity": "Qty",
+    "unitPrice": "Unit price",
+    "discount": "Discount",
+    "amount": "Amount",
+    "subtotal": "Subtotal",
+    "tax": "Tax",
+    "total": "Total",
+    "paid": "Paid",
+    "balance": "Balance due"
   }
 }

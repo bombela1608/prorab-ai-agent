@@ -29,6 +29,7 @@ export function createSmtpEmailSender(settings: SmtpSettings): EmailSender {
           subject: email.subject,
           text: email.text,
           html: email.html,
+          attachments: email.attachments?.map((file) => ({ filename: file.fileName, contentType: file.contentType, content: Buffer.from(file.content) })),
         });
         return { messageId: info.messageId };
       } catch (error) {

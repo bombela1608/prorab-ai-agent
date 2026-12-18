@@ -44,6 +44,11 @@ export function formatDay(value: string, timeZone: string, locale = "en-US"): st
   return new Intl.DateTimeFormat(locale, { timeZone, month: "long", day: "numeric" }).format(new Date(value));
 }
 
+/** A date with its year, such as "June 19, 2026", for documents such as invoices, in the time zone of the company. */
+export function formatDate(value: string, timeZone: string, locale = "en-US"): string {
+  return new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "long", day: "numeric" }).format(new Date(value));
+}
+
 /** A moment such as "Jun 12, 10:00", in the time zone of the company. */
 export function formatMoment(value: string, timeZone: string, locale = "en-US"): string {
   return new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));

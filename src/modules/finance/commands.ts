@@ -2,6 +2,8 @@ import { z } from "zod";
 import { rateOn } from "@/modules/catalog";
 import { grossOf, normalQuantity, quantityProblem } from "@/modules/catalog/pricing";
 import { customersInRange } from "@/modules/crm";
+import { normalContactEmail } from "@/modules/crm/rules";
+import { eventBus } from "@/platform/events";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
@@ -10,7 +12,8 @@ import { dateInZone } from "@/platform/time/zones";
 import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platform/transitions";
 import { allocate, createInvoice, numberInvoice, hasUnpaidInvoice, locationOfInvoice, orderBalance, refreshBalance, unallocated, writeInvoiceLines, type InvoiceLineData } from "./billing";
 import { invoicesInRange, oldestLocationId, ordersInRange, paymentsInRange } from "./queries";
-import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, REASON_MAX, RECORDED_METHODS, UNPAID_STATUSES } from "./rules";
+import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, ISSUED_STATUSES, REASON_MAX, RECORDED_METHODS, UNPAID_STATUSES } from "./rules";
+import { INVOICE_SEND_REQUESTED, mainEmail } from "./sending";
 
 // Commands of invoices and payments: MVP-B8 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
 // resolver reads it after the change.
@@ -212,6 +215,28 @@ export const issueInvoice = invoiceEventCommand("invoice.issue", "invoice.issue"
 export const discardInvoice = invoiceEventCommand("invoice.discard", "invoice.manage", "discarded");
 /** Voids an issued invoice without payments. The number stays used. */
 export const voidInvoice = invoiceEventCommand("invoice.void", "invoice.void", "voided", { reason: z.string() });
+
+/**
+ * Sends the PDF of an issued invoice again, to the given address or to the main email of the customer. It is the same
+ * PDF; the worker sends it.
+ */
+export const sendInvoiceAgain = defineCommand({
+  name: "invoice.send",
+  permission: "invoice.issue",
+  input: z.object({ id, email: z.string().nullish(), version }),
+  async run(scope, { id: invoiceId, email, version: seen }) {
+    const found = await invoiceFor(scope, invoiceId, seen, "invoice.issue");
+    if (!found.invoice) return found.refusal!;
+    const { invoice } = found;
+    if (!ISSUED_STATUSES.includes(invoice.status)) return refusedWith({ id: invoiceId }, { code: "INVALID_TRANSITION", message: "Only an issued invoice can be sent." });
+    const given = email?.trim() ? normalContactEmail(email) : null;
+    if (email?.trim() && !given) return refusedWith({ id: invoiceId }, invalid(["email"], "The email is not valid."));
+    const to = given ?? (await mainEmail(scope.tx, invoice.customerId));
+    if (!to) return refusedWith({ id: invoiceId }, { code: "GUARD_FAILED", reason: "email_missing", message: "No address is given and the customer has none.", field: ["email"] });
+    await eventBus().publish(scope.tx, { id: newId(), type: INVOICE_SEND_REQUESTED, tenantId: scope.tenantId, occurredAt: scope.now, entity: { type: "invoice", id: invoiceId }, data: { recipient: to } });
+    return ok({ id: invoiceId });
+  },
+});
 
 const paymentInput = z.object({
   customerId: id,
