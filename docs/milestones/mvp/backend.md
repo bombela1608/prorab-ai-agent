@@ -191,6 +191,7 @@ Operations: `me`, `members`, `roles`, `employees`, `employeeSave`, `memberInvite
 - "Own" for a specialist: visits assigned to their employee; orders of these visits or created by them; invoices and payments of these orders; customers of these orders; customers and leads that they own.
 - Who creates a lead or customer with the range "own" becomes its owner. So the record stays visible to them.
 - If a member is limited to locations, this applies on top of the range of the role. It limits orders, visits, invoices and employees. Customers, leads and services have no location.
+- A member limited to locations gives members only some of their own locations, also when they change their own role. An empty list, which means every location, returns `VALIDATION` with `required`. A location of others returns `invalid`.
 - An employee can work at every location, unless their member is limited to some.
 - An email that is already invited or a member returns `CONFLICT`. Inviting a removed member again uses the same member.
 - An invitation is for one email. Accepting needs a login with the same, verified email. Signing up from the link verifies the email and signs the person in. Accepting is a second call.

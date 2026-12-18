@@ -312,4 +312,25 @@ describe("a member limited to locations", () => {
     });
     expect((await staff(slug, hana.cookie, EMPLOYEE_SAVE, { id: free.id, input: { fullName: "Free Worker 2" } })).data?.employeeSave.errors).toEqual([]);
   });
+
+  it("cannot give anyone, themselves included, every location or a location of others", async () => {
+    const { slug, id: tenantId, roles } = await company();
+    const main = await owner.location.findFirstOrThrow({ where: { tenantId } });
+    const south = await owner.location.create({ data: { id: newId(), tenantId, name: "South", timeZone: "America/Chicago", businessHours: {} } });
+    const ada = await createLogin(owner, "Ada Admin");
+    const { membershipId } = await addMember(owner, tenantId, ada, "admin", { locationIds: [main.id] });
+    const asAda = (query: string, variables: Record<string, unknown>) => staff(slug, ada.cookie, query, variables);
+
+    const everywhere = await asAda(ROLE_SET, { id: membershipId, roleId: roles.admin, locationIds: [] });
+    expect(everywhere.data?.memberRoleSet.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["locationIds"] }]);
+    const withoutList = await asAda(ROLE_SET, { id: membershipId, roleId: roles.admin });
+    expect(withoutList.data?.memberRoleSet.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["locationIds"] }]);
+    const other = await asAda(ROLE_SET, { id: membershipId, roleId: roles.admin, locationIds: [main.id, south.id] });
+    expect(other.data?.memberRoleSet.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["locationIds"] }]);
+    expect((await asAda(INVITE, { email: uniqueEmail("new"), roleId: roles.operations })).data?.memberInvite.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["locationIds"] }]);
+    expect((await owner.membershipLocation.findMany({ where: { membershipId } })).map((row) => row.locationId)).toEqual([main.id]);
+
+    // Inside their own locations the admin works as before.
+    expect((await asAda(INVITE, { email: uniqueEmail("main"), roleId: roles.operations, locationIds: [main.id] })).data?.memberInvite.errors).toEqual([]);
+  });
 });
