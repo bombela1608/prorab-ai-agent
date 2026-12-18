@@ -115,8 +115,9 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Value of the pilot | Setting |
 |---|---|
 | Session of a visitor | 30 days |
-| Session of a customer | 90 days |
+| Session of a customer | 90 days, or 30 days without use |
 | Link and code for sign-in of a customer | 15 minutes, 5 attempts |
+| Signed link of a quote, invoice or visit | Quote until `valid_until`; visit until its end; invoice 1 year, and 90 days after it is paid or voided |
 | Message in the chat | 2,000 characters, 10 a minute |
 | New chat sessions | 30 per IP in an hour |
 | Public operations of the portal | 60 per IP in a minute |

@@ -20,6 +20,12 @@ Person or company being served. Tenant-owned.
 
 Rules: index (`tenant_id`, `display_name`).
 
+**Added in PILOT-B8.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `link_version` | integer | no | `1` | Raised to end the unsubscribe links of this customer. See [PILOT-B4](../milestones/pilot/backend.md#pilot-b4-quotes) |
+
 ## customer_contact
 
 Ways to reach them, and people inside a company. Tenant-owned.

@@ -1515,6 +1515,7 @@ create table quote (
   decline_reason text,
   pdf_file_id uuid,
   pdf_checksum text,
+  link_version integer not null default 1,
   created_by_type text not null check (created_by_type in ('member', 'customer', 'visitor', 'ai', 'api_key', 'workflow', 'support', 'system')),
   created_by_id uuid,
   created_at timestamptz not null default now(),
@@ -1589,6 +1590,8 @@ alter table quote_line add foreign key (tenant_id, catalog_item_id) references c
 alter table approval_request add foreign key (tenant_id, ai_run_id) references ai_run (tenant_id, id);
 alter table approval_request add foreign key (tenant_id, decided_by) references membership (tenant_id, id);
 alter table sales_order add foreign key (tenant_id, quote_id) references quote (tenant_id, id);
+alter table invoice add link_version integer not null default 1;
+alter table appointment add link_version integer not null default 1;
 alter table ai_tool_call add foreign key (tenant_id, approval_request_id) references approval_request (tenant_id, id);
 create unique index on sales_order (tenant_id, quote_id) where quote_id is not null;
 
@@ -1820,6 +1823,7 @@ create table consent (
 );
 create index on consent (tenant_id, customer_id, purpose, channel);
 select apply_tenant_policy('consent');
+alter table customer add link_version integer not null default 1;
 
 create table notification_preference (
   id uuid primary key,

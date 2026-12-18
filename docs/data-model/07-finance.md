@@ -28,6 +28,12 @@ Request for payment. Tenant-owned.
 
 Rules: unique (`tenant_id`, `number`) where `number is not null`; index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `due_at`); check `status in ('draft','void') or number is not null`.
 
+**Added in PILOT-B4.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `link_version` | integer | no | `1` | Raised to end the signed links of this record. See [PILOT-B4](../milestones/pilot/backend.md#pilot-b4-quotes) |
+
 ## invoice_line
 
 Line of an invoice. Tenant-owned.

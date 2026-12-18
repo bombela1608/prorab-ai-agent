@@ -239,8 +239,8 @@ As a developer, I can prove what the customer agreed to.
 - `src/app/portal`: the GraphQL endpoint `{slug}.<platform>/graphql` with the [portal schema](../../api/graphql/portal.graphql).
 - `src/platform/links`: signed links for customers, used by every later story.
 
-Tables: [`quote`](../../data-model/06-orders-and-scheduling.md#quote), [`quote_line`](../../data-model/06-orders-and-scheduling.md#quote_line), [`approval_request`](../../data-model/12-automation-and-integrations.md#approval_request), [`tenant_branding`](../../data-model/01-tenants-and-billing.md#tenant_branding); column `quote_id` in [`sales_order`](../../data-model/06-orders-and-scheduling.md#sales_order)
-Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `branding`, `brandingSave`; portal `company`, `quoteByToken`, `quoteAccept`, `quoteDecline`
+Tables: [`quote`](../../data-model/06-orders-and-scheduling.md#quote), [`quote_line`](../../data-model/06-orders-and-scheduling.md#quote_line), [`approval_request`](../../data-model/12-automation-and-integrations.md#approval_request), [`tenant_branding`](../../data-model/01-tenants-and-billing.md#tenant_branding); column `quote_id` in [`sales_order`](../../data-model/06-orders-and-scheduling.md#sales_order), `link_version` in [`invoice`](../../data-model/07-finance.md#invoice) and [`appointment`](../../data-model/06-orders-and-scheduling.md#appointment)
+Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `branding`, `brandingSave`; portal `company`, `quoteByToken`, `quoteAcceptByToken`, `quoteAccept`, `quoteDeclineByToken`, `quoteDecline`
 
 **Behaviour**
 
@@ -269,8 +269,14 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 - The discount is compared with the price list: a lower unit price counts as a discount too. A free line has no list price and counts without discount.
 - The amount of 10,000 is read in the currency of the company.
 - A quote is valid for 30 days unless changed, until the end of the last day in the time zone of the location.
-- A link is `{slug}.<platform>/<kind>/<token>`. The token contains the id of the record and a signature made with `LINK_SIGNING_KEY`. Nothing is stored, and the same link can be shown again. The kinds are `q` for a quote, `i` for an invoice and `v` for a visit. PILOT-B8 adds `unsubscribe`.
-- A link opens one record and gives no session. A wrong signature, another company and an unknown record all answer "not found".
+- A link is `{slug}.<platform>/<kind>/<token>`. The kinds are `q` for a quote, `i` for an invoice and `v` for a visit. PILOT-B8 adds `unsubscribe`.
+- The token signs `key_id`, `tenant_id`, `kind`, `record_id`, `link_version` and `expires_at`. Nothing else is stored, and the same link can be shown again until it ends.
+- `expires_at` is the end of the visit, the end of `valid_until` of the quote, or 1 year for an invoice. An invoice link also ends 90 days after the invoice is paid or voided.
+- Each quote, invoice and visit stores `link_version`. It is raised when a member sends the record again, when a visit is moved, and when a quote is revised. Anonymising and merging a customer raise it on all their records. The new email carries the new link.
+- A link opens one record and gives no session. A wrong signature, another company, an unknown record, an older `link_version` and an ended link all answer "not found". The page then offers the sign-in of the portal.
+- The link of a replaced quote is the exception: it only leads to the newest sent revision.
+- `LINK_SIGNING_KEYS` holds the keys with their ids. New links use the newest key. During a key change the old key is still accepted, so links that were sent keep working.
+- Link pages send `Referrer-Policy: no-referrer`. Access logs of the load balancer and the application write the path of a link without the token.
 - The company of a portal request comes only from the hostname.
 - The migration adds the stage "Quoted" before "Won" to each pipeline that has no stage for `quoted`.
 - A logo is a PNG or JPEG of at most 1 MB. SVG is refused, because it can contain code.
@@ -291,6 +297,9 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 5. An order from a quote is still `requested` after 49 hours.
 6. A lead has two sent quotes. One is accepted, and the other is withdrawn and can no longer be accepted.
 7. A changed character in a link, and the link of `alpha` on the hostname of `beta`, both answer "not found".
+8. A visit link stops after the visit is moved and after its end. A quote link stops after `valid_until`. An invoice link stops 90 days after payment. Each answers "not found".
+9. A link signed with the old key works during a key change. After the old key is removed, it answers "not found".
+10. `quoteAccept` and `quoteDecline` with the id of a quote and without a session answer "not signed in".
 
 ## PILOT-B5 Card payments
 
@@ -307,7 +316,7 @@ As a developer, I never charge twice and never lose a payment.
 - A test tool that sends signed messages of Stripe in any order.
 
 Tables: [`integration_provider`](../../data-model/12-automation-and-integrations.md#integration_provider), [`integration_connection`](../../data-model/12-automation-and-integrations.md#integration_connection), [`inbound_event`](../../data-model/12-automation-and-integrations.md#inbound_event), [`refund`](../../data-model/07-finance.md#refund), [`credit_note`](../../data-model/07-finance.md#credit_note), [`receipt`](../../data-model/07-finance.md#receipt), [`reconciliation_report`](../../data-model/12-automation-and-integrations.md#reconciliation_report); columns of the pilot in [`payment`](../../data-model/07-finance.md#payment)
-Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`; portal `invoiceByToken`, `checkoutStart`; REST `/hooks/stripe`
+Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`; portal `invoiceByToken`, `checkoutStartByToken`, `checkoutStart`; REST `/hooks/stripe`
 
 **Behaviour**
 
@@ -317,7 +326,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - Without a connected account, invoices have no payment link. Everything else works.
 
 *Card payment*
-- `paymentUrl` of an open invoice is a signed link to our page. `checkoutStart` creates the payment as `pending` and returns the address of Stripe's payment page.
+- `paymentUrl` of an open invoice is a signed link to our page. `checkoutStart` and `checkoutStartByToken` create the payment as `pending` and returns the address of Stripe's payment page.
 - The customer pays the balance. Another amount is not possible in the pilot.
 - A second `checkoutStart` for the same invoice returns the open payment page if the balance is the same. If it has changed, the old page is closed at Stripe first. So one invoice has at most one open payment page.
 - The payment page closes after 30 minutes. The payment is then `failed` if a card was declined there, otherwise `cancelled`.
@@ -464,7 +473,7 @@ As a developer, I let customers in without opening anything else.
 - `src/modules/portal`: sign-in, own records, booking, chat for signed-in customers.
 
 Tables: [`customer_account`](../../data-model/02-identity-and-access.md#customer_account)
-Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`, `bookingCreate`, `orders`, `order`, `visitByToken`, `orderCancel`, `visitReschedule`, `quotes`, `invoices`, `chat`, `chatSend`, `chatProposalConfirm`, `chatPersonRequest`, `chatMessageAdded`; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`
+Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`, `visitSlotsByToken`, `visitSlots`, `bookingCreate`, `orders`, `order`, `visitByToken`, `orderCancelByToken`, `orderCancel`, `visitRescheduleByToken`, `visitReschedule`, `quotes`, `invoices`, `chat`, `chatSend`, `chatProposalConfirm`, `chatPersonRequest`, `chatMessageAdded`; REST `/auth/magic-link`, `/auth/magic-link/confirm`, `/auth/sign-out`
 
 **Behaviour**
 
@@ -479,7 +488,7 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 *Own records*
 - The portal has its own API schema without staff data. No type or resolver of the staff schema is used in it.
 - A customer reads only their own records. Drafts, internal notes, names of other customers, and phone numbers of employees do not exist in this schema.
-- Signed links open one visit, quote or invoice without sign-in. With the link of a visit the customer can also move or cancel this visit, until it starts. `slots` with `visitToken` gives the free times for it. The page shows no address, phone or name of the customer.
+- Signed links open one visit, quote or invoice without sign-in. With the link of a visit the customer can also move or cancel this visit, until it starts. `visitSlotsByToken` gives the free times for it. The page shows no address, phone or name of the customer.
 
 *Booking*
 - `services` and `slots` are public. `bookingCreate` needs a sign-in and uses `bookOnline` of PILOT-B3, with the same limits.
@@ -491,7 +500,9 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 - In the pilot, AI does not read the customer's own records here either.
 
 **Decided**
-- A link for sign-in is valid for 15 minutes. The session lasts 90 days. It has no limit for time without use.
+- A link for sign-in is valid for 15 minutes. The session lasts 90 days, and ends after 30 days without use.
+- Merging the customer, anonymising them, and disabling the login end all sessions of the login at once.
+- `POST /auth/magic-link` sends at most 3 emails per address in an hour, as for staff. Above that it still answers `202` and sends nothing.
 - If the email belongs to one known customer, the login is joined to it after the email is confirmed. Otherwise a new customer is created. If it belongs to several, a new one is created, and the office gets a task to merge them.
 - A customer can have several logins, such as two people of one firm.
 - The portal has no passwords in the pilot. `passwordSet` answers `NOT_IMPLEMENTED`.
@@ -511,8 +522,9 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 2. The session of a customer of `alpha` gets "not signed in" on the hostname of `beta` and on the staff endpoint.
 3. Asking for a link with a known and with an unknown email gives the same answer and takes the same time, within 50 ms on average.
 4. A code is refused after 5 wrong attempts, also when the 6th is right.
-5. A visit is moved with its link alone, without a sign-in. `slots` with the link of another company answers "not found".
+5. A visit is moved with its link alone, without a sign-in. `visitSlotsByToken` with the link of another company answers "not found".
 6. Two customers book the same last time. One gets it, and the other gets the nearest free times.
+7. A session ends after 30 days without use, and at once when its customer is merged.
 
 ## PILOT-B8 SMS and email
 
@@ -529,7 +541,7 @@ As a developer, I reach customers where they allowed it.
 - `src/app/portal`: the page and the `POST` of `/unsubscribe/{token}` on the hostname of the company.
 - `docs/operations.md`: registering a company with the carriers, step by step.
 
-Tables: [`consent`](../../data-model/04-crm.md#consent); columns of the pilot in [`notification`](../../data-model/12-automation-and-integrations.md#notification), [`message`](../../data-model/11-conversations-and-ai.md#message) and [`channel_account`](../../data-model/11-conversations-and-ai.md#channel_account)
+Tables: [`consent`](../../data-model/04-crm.md#consent); column `link_version` in [`customer`](../../data-model/04-crm.md#customer); columns of the pilot in [`notification`](../../data-model/12-automation-and-integrations.md#notification), [`message`](../../data-model/11-conversations-and-ai.md#message) and [`channel_account`](../../data-model/11-conversations-and-ai.md#channel_account)
 Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `customerMessages`, `invoiceRemind`; REST `/unsubscribe/{token}`; settings `reminders.visits`, `reminders.invoices`
 
 | Message | Sent when | Purpose |
@@ -555,7 +567,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 *Consent*
 - STOP ends all messages except those the customer asked for. START allows them again.
 - After STOP nothing goes by SMS, because the carrier blocks the number. Messages that the customer asked for, such as a confirmation or a sign-in code, go by email.
-- A link in each reminder email ends reminders by email. Confirmations and changes still come. It is `{slug}.<platform>/unsubscribe/<token>`, signed as in PILOT-B4 for this customer. The page has a button, and opening it changes nothing. The same address is in the header `List-Unsubscribe` with `List-Unsubscribe-Post`, for the button of mail programs. Both store a withdrawn consent for `reminder` by email.
+- A link in each reminder email ends reminders by email. Confirmations and changes still come. It is `{slug}.<platform>/unsubscribe/<token>`, signed as in PILOT-B4 for this customer. It has no end date, because a customer must always be able to stop messages. The page has a button, and opening it changes nothing. The same address is in the header `List-Unsubscribe` with `List-Unsubscribe-Post`, for the button of mail programs. Both store a withdrawn consent for `reminder` by email.
 - Booking in the chat or portal shows one sentence about SMS next to the phone number. Booking stores this sentence as the evidence. For a customer entered by staff or imported, SMS is off until a member sets it and notes how the customer agreed.
 
 *Quiet hours*
@@ -620,6 +632,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 - If both allowed or refused messages differently, the refusal stays.
 - Values of the target win. Differing names and notes of the source are kept as a note.
 - Merging cannot be undone. A person with the range "own" cannot merge.
+- The signed links and the portal sessions of the source end, as in [PILOT-B4](#pilot-b4-quotes) and [PILOT-B7](#pilot-b7-customer-access).
 
 **Decided**
 - Rows with a known phone or email update nothing. They are reported as known. This also counts for a second row in the same file.

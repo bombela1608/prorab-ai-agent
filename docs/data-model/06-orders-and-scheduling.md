@@ -32,6 +32,7 @@ A priced offer, one row per revision. Tenant-owned.
 | `decline_reason` | text | yes | — | — |
 | `pdf_file_id` | uuid | yes | — | → [`file_object`](15-shared-infrastructure.md#file_object) |
 | `pdf_checksum` | text | yes | — | — |
+| `link_version` | integer | no | `1` | Raised to end the signed links of this record. See [PILOT-B4](../milestones/pilot/backend.md#pilot-b4-quotes) |
 | `created_by_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
 | `created_by_id` | uuid | yes | — | — |
 
@@ -165,6 +166,12 @@ Rules: index (`tenant_id`, `starts_at`); index (`tenant_id`, `order_id`); check 
 | `conversation_id` | uuid | yes | — | → [`conversation`](11-conversations-and-ai.md#conversation). Chat that holds or booked this time |
 
 Rules: index (`tenant_id`, `conversation_id`); check `held_address is null or status = 'held'`.
+
+**Added in PILOT-B4.**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `link_version` | integer | no | `1` | Raised to end the signed links of this record. See [PILOT-B4](../milestones/pilot/backend.md#pilot-b4-quotes) |
 
 **Added when needed.** Kind `reservation` is enabled.
 

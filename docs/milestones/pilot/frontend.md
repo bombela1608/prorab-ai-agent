@@ -175,7 +175,7 @@ As an owner, I send a price offer and see the answer.
 **Read first:** [PILOT-B4](backend.md#pilot-b4-quotes), [quote workflow](../../state-machines.md#quote); wireframes [quotes](../../wireframes/quotes.svg), [quote](../../wireframes/quote-editor.svg), [customer view](../../wireframes/quote-public.svg), [brand](../../wireframes/branding.svg)
 
 **Build:** `/quotes`, `/quotes/[id]`, `/settings/brand`; portal `/q/[token]` and `src/app/portal`; components PortalShell, DocumentPreview. A mock of the portal schema
-Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `pricing`, `branding`, `brandingSave`, `uploadCreate`, `history`; portal `company`, `quoteByToken`, `quoteAccept`, `quoteDecline`
+Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quoteReject`, `quoteRevise`, `quoteWithdraw`, `quoteAccept`, `approvals`, `pricing`, `branding`, `brandingSave`, `uploadCreate`, `history`; portal `company`, `quoteByToken`, `quoteAcceptByToken`, `quoteDeclineByToken`
 
 **Behaviour**
 - The list has the views Open, To approve, Accepted, Ended and All. It shows the days left.
@@ -213,7 +213,7 @@ As an owner, I let customers pay by card and correct mistakes.
 **Read first:** [PILOT-B5](backend.md#pilot-b5-card-payments), [payment workflow](../../state-machines.md#payment); wireframes [Stripe](../../wireframes/stripe-connect.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg), [invoice for the customer](../../wireframes/invoice-public.svg), [payments](../../wireframes/payments.svg)
 
 **Build:** `/settings/payments`, more on `/invoices/[id]`, `/orders/[id]` and `/payments`; portal `/i/[token]`
-Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`, `invoiceSave`, `invoiceIssue`, `invoiceVoid`; portal `invoiceByToken`, `checkoutStart`
+Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `paymentRefund`, `paymentAllocate`, `creditNoteIssue`, `invoiceWriteOff`, `invoiceSave`, `invoiceIssue`, `invoiceVoid`; portal `invoiceByToken`, `checkoutStartByToken`
 
 **Behaviour**
 - Connecting Stripe shows what is still missing, in the order in which Stripe asks for it, with a button that continues there.
@@ -259,7 +259,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 - For an address outside the served area, the page says so before the choice of a time, and shows the phone number.
 - Before cancelling, it says whether there is a fee, and how much. If the company decides, it says that the visit stays until the company answers.
 - Late moving shows why it is not possible, with the phone number.
-- Moving a visit loads its free times with `slots` and the token of the link, or with the id of the visit after a sign-in.
+- Moving a visit loads its free times with `visitSlotsByToken` and the token of the link, or with `visitSlots` and the id of the visit after a sign-in. Moving with the link replaces the token in the address with the new one from the answer.
 - A link from a message opens the visit at once, without sign-in.
 - The profile has name, phone, language and addresses.
 
