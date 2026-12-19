@@ -94,6 +94,21 @@ The owner allowed merges with green checks and releases of `main` overnight. The
 
 ## Waiting for the owner
 
+Decisions that the reviews of 2026-12-19 left, each with its issue. The faults that needed none are fixed in PRs.
+
+| Decision | Issue |
+|---|---|
+| Security settings of production: refuse the example widget key, duplicate key ids, the purge login in the app and worker | #177 |
+| Serve only the widget routes on the widget host | #179 |
+| SMTP with `requireTLS` | #148 |
+| "An answer is being written" while no AI answers (PILOT-F1 decides it shows) | #151 |
+| When a chat makes its lead; a contact left after resolution | #105 |
+| Terms acceptance after a purge; a country change and issued invoices | #134 |
+| Issuing a draft whose due date passed | #118 |
+| A timer whose effect refuses: drop or keep retrying | #137 |
+| DateTime without a zone, BigInt as a JSON number | #142 |
+| Rollbacks and releases in one concurrency group, `--back` and the migration waiter | #184 |
+
 - Releases are paused since 10:09 UTC: the AWS SSO session on the Mac expired, and a release is checked with it (the signed upload and the alarms). `main` after #120 waits in the workflow `Release`. After `aws sso login --profile prorab`, approve the newest waiting run and check `/health`, an upload and the alarms, as [release](operations.md#release) says.
 - SES production access: the answer of AWS to the support case. Then items 1 and 4 of MVP-I5.
 - Stopping the site once more shows how soon `SiteDown` comes with #99, about 3 minutes expected. It stops the site, so it waits for the owner.
