@@ -10,9 +10,10 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces the CI of a pull request. On main every merge commit keeps its CI: its release waits for it.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
