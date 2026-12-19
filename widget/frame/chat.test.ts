@@ -37,8 +37,8 @@ function memoryStorage() {
   return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value), removeItem: (key: string) => void values.delete(key), values };
 }
 
-function chatWith(api: Transport, storage: ReturnType<typeof memoryStorage> | null = memoryStorage(), now = () => Date.parse(at(0))) {
-  return new Chat({ publicKey: "wk_test", locale: "en", transport: api, storage, now, wait: async () => undefined });
+function chatWith(api: Transport, storage: ReturnType<typeof memoryStorage> | null = memoryStorage(), now = () => Date.parse(at(0)), wait: (ms: number) => Promise<void> = async () => undefined) {
+  return new Chat({ publicKey: "wk_test", locale: "en", transport: api, storage, now, wait });
 }
 
 describe("starting the chat", () => {
@@ -136,12 +136,28 @@ describe("sending", () => {
 
   it("tells when the next message can be sent above the limit", async () => {
     const now = Date.parse(at(0));
-    const chat = chatWith(transport({ send: vi.fn().mockRejectedValue(new ApiError(429, "RATE_LIMITED", null, 42, null)) }), memoryStorage(), () => now);
+    // The limit has not ended yet: its wait does not end in this test.
+    const never = (ms: number) => (ms === 42_000 ? new Promise<void>(() => {}) : Promise.resolve());
+    const chat = chatWith(transport({ send: vi.fn().mockRejectedValue(new ApiError(429, "RATE_LIMITED", null, 42, null)) }), memoryStorage(), () => now, never);
     await chat.start();
     await chat.send("One more");
     chat.close();
     expect(chat.current.limitUntil).toBe(now + 42_000);
     expect(chat.limited()).toBe(true);
+  });
+
+  it("lets the visitor send again when the limit ends, without another message", async () => {
+    const waits = new Map<number, () => void>();
+    const wait = (ms: number) => (ms === 42_000 ? new Promise<void>((resolve) => waits.set(ms, resolve)) : Promise.resolve());
+    const chat = chatWith(transport({ send: vi.fn().mockRejectedValueOnce(new ApiError(429, "RATE_LIMITED", null, 42, null)) }), memoryStorage(), undefined, wait);
+    await chat.start();
+    await chat.send("One more");
+    expect(chat.current.limitUntil).not.toBeNull();
+    // The window shows the limit from the state, so the state must change when it ends.
+    expect([...waits.keys()]).toEqual([42_000]);
+    waits.get(42_000)!();
+    await vi.waitFor(() => expect(chat.current.limitUntil).toBeNull());
+    chat.close();
   });
 
   it("offers only the person above the hourly limits of the company", async () => {

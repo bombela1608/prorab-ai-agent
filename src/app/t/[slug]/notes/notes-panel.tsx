@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { z } from "zod";
 import { NoteAddDocument, type SubjectType } from "@/generated/graphql/staff";
 import { useRunChange } from "@/ui/data/client";
@@ -35,6 +35,9 @@ export function NotesPanel({ subject, notes, timeZone, onAdded }: { subject: { t
   const canChange = useCan(MANAGE[subject.type] ?? "");
   const readOnly = useReadOnly();
   const canAdd = can && canChange && !readOnly;
+  // Each saved note starts the form again, empty. Not the number of notes: a full first page keeps its length, and a
+  // note of a colleague would drop what is being typed.
+  const [saved, setSaved] = useState(0);
   const add = useCallback(
     (values: z.infer<typeof schema>, attempt: Attempt) => run(NoteAddDocument, { subject, body: values.body.trim() }, "noteAdd", attempt.key),
     [run, subject],
@@ -57,13 +60,15 @@ export function NotesPanel({ subject, notes, timeZone, onAdded }: { subject: { t
       )}
       {canAdd && (
         <Form
-          // A saved note empties the field: the form starts again with the next list of notes.
-          key={notes.length}
+          key={saved}
           id={`note-${subject.id}`}
           schema={schema}
           defaultValues={{ body: "" }}
           submit={add}
-          onSaved={onAdded}
+          onSaved={() => {
+            setSaved((count) => count + 1);
+            onAdded();
+          }}
           submitLabel={t("notes.add")}
         >
           <TextField name="body" label={t("notes.note")} multiline required />

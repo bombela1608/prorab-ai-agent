@@ -127,12 +127,19 @@ export function AppShell({ menu, tenant, member, companies, children }: AppShell
   const memberId = useOptionalShell()?.memberId ?? null;
   const [unsent, setUnsent] = useState(0);
   // Steps that wait on this device are deleted at sign-out, after asking (MVP-F8); so are the pages kept for them.
+  // Signing out never depends on the storage of the browser, which a private window or a policy may block: on a shared
+  // device the session must end even if the kept steps cannot be read or deleted.
   const leave = async () => {
-    if (memberId) await clearOffline(memberId);
-    signOut.current?.requestSubmit();
+    try {
+      if (memberId) await clearOffline(memberId);
+    } catch {
+      // Nothing could be kept where nothing can be read.
+    } finally {
+      signOut.current?.requestSubmit();
+    }
   };
   const askToLeave = async () => {
-    const count = memberId ? await waitingCount(memberId) : 0;
+    const count = memberId ? await waitingCount(memberId).catch(() => 0) : 0;
     if (count > 0) setUnsent(count);
     else await leave();
   };
