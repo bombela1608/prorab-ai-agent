@@ -20,7 +20,7 @@ import { roleSentence, type Choices, type Member } from "./members-shared";
 const SUGGESTED_ROLE_KEY = "specialist";
 
 const schema = z.object({
-  email: z.string().trim().min(1, t("errors.required")).email(t("errors.invalid")),
+  email: z.string().trim().min(1, t("errors.required")).email(t("errors.email")),
   roleId: z.string().min(1, t("errors.required")),
   employeeId: z.string(),
   locations: z.record(z.string(), z.boolean()),

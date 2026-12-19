@@ -49,6 +49,8 @@ describe("calendar days", () => {
   it("shows a day without a time as words, the same day in every zone", () => {
     expect(formatCalendarDate("2026-12-19")).toBe("December 19, 2026");
     expect(formatCalendarDate("2026-01-01")).toBe("January 1, 2026");
+    // A hire date (#258), also when it comes with a time.
+    expect(formatCalendarDate("2026-12-01T00:00:00.000Z")).toBe("December 1, 2026");
   });
 });
 

@@ -148,7 +148,7 @@ const qualifySchema = z
     contactEmail: z
       .string()
       .trim()
-      .refine((value) => value === "" || z.email().safeParse(value).success, t("errors.invalid")),
+      .refine((value) => value === "" || z.email().safeParse(value).success, t("errors.email")),
   })
   .refine((values) => values.contactPhone !== "" || values.contactEmail !== "", { message: t("leads.contactNeeded"), path: ["contactPhone"] });
 
