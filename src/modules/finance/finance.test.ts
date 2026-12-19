@@ -19,7 +19,7 @@ const ADDRESS = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode:
 const PRICE = 14_000;
 
 const INVOICE = "id version number kind status total { amount } balance { amount } issuedAt dueAt isOverdue allowedEvents lines { orderLineId description quantity total { amount } } order { id status } payments { id status }";
-const PAYMENT = "id status method amount { amount } unallocated { amount } allocations { invoice { id status balance { amount } } amount { amount } } order { id status balance { amount } }";
+const PAYMENT = "id status method amount { amount } unallocated { amount } allocations { invoice { id status balance { amount } } amount { amount } } order { id status balance { amount } } note";
 const ORDER_CREATE = "mutation($input: SalesOrderInput!) { orderCreate(input: $input) { salesOrder { id lines { id } } errors { code reason } } }";
 const ORDER = `query($id: ID!) { order(id: $id) { id status balance { amount } lines { id isBilled } invoices { ${INVOICE} } payments { id } } }`;
 const HOLD = "mutation($input: AppointmentInput!) { appointmentHold(input: $input) { appointment { id } errors { code reason } } }";
@@ -341,9 +341,10 @@ describe("payments", () => {
     expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: later })).errors).toEqual([{ code: "VALIDATION", reason: "time_future", field: ["input", "receivedOn"] }]);
     expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: "2026-02-30" })).errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "receivedOn"] }]);
     const earlier = new Date(Date.now() - 2 * DAY_MS).toISOString().slice(0, 10);
-    const done = await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: earlier, method: "CHECK" });
+    const done = await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: earlier, method: "CHECK", note: "  Check 1042  " });
     expect(done.errors).toEqual([]);
-    expect(done.payment).toMatchObject({ method: "CHECK" });
+    // #240: the note is kept and shown after saving.
+    expect(done.payment).toMatchObject({ method: "CHECK", note: "Check 1042" });
   });
 
   // MVP-B8, done when 5.

@@ -1255,6 +1255,7 @@ PaymentRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     collectedBy: t.field({ type: EmployeeRef, nullable: true, resolve: get("collectedBy") }),
     receipt: t.field({ type: FileRef, nullable: true, resolve: get("receipt") }),
     failureReason: t.field({ type: "String", nullable: true, resolve: get("failureReason") }),
+    note: t.field({ type: "String", nullable: true, description: "What the person who recorded it wrote, such as the check number.", resolve: get("note") }),
   }) });
 
 PaymentAllocationRef.implement({ fields: (t) => ({

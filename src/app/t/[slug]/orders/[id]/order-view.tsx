@@ -242,6 +242,7 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
                     <span>{t("orders.payment", { amount: formatMoney(payment.amount.amount, payment.amount.currency) })}</span>
                     <StatusBadge machine="payment" state={payment.status} />
                     <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
+                    {payment.note && <span className="text-text-muted">{payment.note}</span>}
                   </li>
                 ))}
               </ul>

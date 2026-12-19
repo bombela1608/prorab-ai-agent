@@ -25,7 +25,7 @@ fragment OrderFields on SalesOrder {
   lines { id description quantity fulfilledQuantity total { amount currency } catalogItem { id durationMinutes } }
   appointments { id version status kind startsAt endsAt holdExpiresAt assignees { id fullName } followUpOf { id } }
   invoices { id number status total { amount currency } balance { amount currency } }
-  payments { id status method amount { amount currency } receivedOn }
+  payments { id status method amount { amount currency } receivedOn note }
   total { amount currency }
   balance { amount currency }
 }
