@@ -58,7 +58,7 @@ export function createS3FileStore(settings: S3Settings): FileStore {
 
     async downloadLink({ key, fileName, now }) {
       const seconds = DOWNLOAD_LINK_MINUTES * 60;
-      const disposition = `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+      const disposition = attachmentDisposition(fileName);
       const url = await getSignedUrl(
         s3,
         new GetObjectCommand({ Bucket: bucket, Key: key, ResponseContentDisposition: disposition }),
@@ -157,4 +157,15 @@ export async function createBucketIfMissing(settings: S3Settings, browserOrigins
       CORSConfiguration: { CORSRules: [{ AllowedOrigins: browserOrigins, AllowedMethods: ["PUT", "GET"], AllowedHeaders: ["content-type"], MaxAgeSeconds: CORS_MAX_AGE_SECONDS }] },
     }),
   );
+}
+
+/**
+ * Content-Disposition of a download with the file's own name. `filename*` (RFC 5987) holds it whole; there `'`, `(`,
+ * `)` and `*` must be escaped too, which encodeURIComponent leaves. `filename` is for clients without `filename*`:
+ * ASCII only, without quotes or backslashes.
+ */
+function attachmentDisposition(fileName: string): string {
+  const encoded = encodeURIComponent(fileName).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, "_");
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encoded}`;
 }

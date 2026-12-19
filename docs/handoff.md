@@ -8,7 +8,7 @@ The state of [MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online) on 2026
 - The name servers of `prorabagent.com` point to Route 53. The website `prorabagent.com` and `www` still run on Vercel through records in the zone.
 - SES: the domain `prorabagent.com` in `us-east-1` is verified, DKIM too. SES still runs in the sandbox.
 - `npm run release` and `npm run release:database` exist and ran once.
-- Version `84e0c687cf7a` (`main` up to #108) is online at `https://app.prorabagent.com` since 2026-12-19 08:24 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
+- Version `2919187e01a2` (`main` up to #120) is online at `https://app.prorabagent.com` since 2026-12-19 09:50 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
 - Uploads work online since #89, and each release checks them again the way a browser uploads: the CSP of a company page names the bucket, the bucket answers the CORS preflight of `https://app.prorabagent.com`, and a signed `PUT` from that origin stores the file.
 - `docs/operations.md` describes release, going back, alarms, repeating a failed event and restoring a backup.
 
@@ -52,12 +52,41 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #111: a passing failure removed the chat button, and the widget was never marked as seen;
   - #113: sessions of a purged company, and changes to a closing company.
 
+  Later the same night, reviews of the MVP modules, each fault again with a test that failed first:
+  - #117: finance, the due date of a changed draft and the lock order of a payment;
+  - #120 and #122: schedule, the range of each reader, and no free times after an employee's last day;
+  - #123: CRM, four faults of leads and customers;
+  - #125: orders, five faults;
+  - #127 and #129: team, ways around the location range of members, and tests of inviting again;
+  - #130: account emails held for their whole batch, and a sent email stays sent;
+  - #131: catalog, faulty prices and tax rates refused with a field error;
+  - #133: the purge stops for a legal hold also after the company entered `purging`;
+  - #135: files, the upload of a checked file is deleted only after its attachment commits;
+  - #136: the idempotency hash sees DateTime arguments, and two owners cannot take each other out at once;
+  - #138: a session cookie that cannot be decoded means no session, not a 500;
+  - #140: live updates keep trying after a failed reconnect;
+  - #141: a Date that the calendar does not have is refused;
+  - #143: a reset link is checked before Argon2id, and reset links end when the password changes;
+  - #145: the widget tests that solve proofs of work get time for an unlucky proof (a flaky test);
+  - #147: `EventWaits` counts only due events, and a handler that kills the worker ends after its tries;
+  - #149: a downloaded file keeps a name with `'`, `(`, `)` or letters beyond ASCII;
+  - #150: the chat lets the visitor send again when the message limit ends;
+  - #152: the note and payment forms of a visit start empty and with the new balance after a save;
+  - #153: a double tap keeps one step, and a step added during a send goes at once;
+  - #155: Create draft pressed again while the draft opens makes no second draft;
+  - #157: the invoice page counts partly refunded and disputed payments as the server does;
+  - #158: a failed check of visits in new time off says so; the remove dialog shows the leads of a member without an employee;
+  - #160: editing a customer keeps messenger contacts and contact names;
+  - #162: a visit moved to another day in its panel leaves the calendar day;
+  - #163 and #165: a two-line need fills a new lead whole, and a lead from the inbox belongs to the customer.
+
   What needs a decision went into issues, listed below.
 - The mock makes its examples again after midnight in the zone of the company (#115). The e2e job that ran across midnight in Los Angeles failed all of `work.spec` on `main`.
 - Each release was checked after it went online: `/health`, an upload through CSP, CORS and a signed `PUT`, and all alarms OK. A failed check would go back to the previous image with the release workflow.
 
 ## Waiting for the owner
 
+- Releases are paused since 10:09 UTC: the AWS SSO session on the Mac expired, and a release is checked with it (the signed upload and the alarms). `main` after #120 waits in the workflow `Release`. After `aws sso login --profile prorab`, approve the newest waiting run and check `/health`, an upload and the alarms, as [release](operations.md#release) says.
 - SES production access: the answer of AWS to the support case. Then items 1 and 4 of MVP-I5.
 - Stopping the site once more shows how soon `SiteDown` comes with #99, about 3 minutes expected. It stops the site, so it waits for the owner.
 - #57: a nonce in the CSP makes every page render on each request.
@@ -69,7 +98,25 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #107: wakes of the worker and knowledge jobs across workers;
   - #109: refreshes of the inbox;
   - #112: unread AI answers and feedback of the chat;
-  - #114: access while a company is purged, and the cost of the purge.
+  - #114: access while a company is purged, and the cost of the purge;
+  - #118: finance;
+  - #121: schedule;
+  - #124: CRM;
+  - #126: orders;
+  - #128: rules of the team;
+  - #132: catalog;
+  - #134: company: terms after a purge, a country change and issued invoices, the lists of kept tables;
+  - #137: platform: a timer whose effect refuses, repeated event ids, smaller conventions;
+  - #142: graphql, live and pages: DateTime without a zone, BigInt as a number, public page errors;
+  - #144: identity: the hold of account emails, a failed newer email, email change against a sign-up;
+  - #146: scripts: the two-step release of the purge login, widget watchers in dev;
+  - #148: events, files, email: a hung handler, `last_error`, SMTP without `requireTLS` (a security setting);
+  - #151: chat widget, with one decision: "An answer is being written" shows although no AI answers yet (PILOT-F1 decides it shows);
+  - #154: orders and work pages: a refused step blocks the queue, steps of a stopped visit are lost on Remove;
+  - #156: invoice and payment pages: the location and due date of the preview, more than 50 open invoices;
+  - #159: team pages: lists built from a search, fixed list sizes;
+  - #161: calendar and customer pages;
+  - #164: inbox and leads pages: Load more lost on each message, a lead not linked to its conversation.
 
 ## What needs AWS access
 

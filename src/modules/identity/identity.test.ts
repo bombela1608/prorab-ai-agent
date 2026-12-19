@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { POST as forgotPassword } from "@/app/auth/password/forgot/route";
 import { POST as resetPassword } from "@/app/auth/password/reset/route";
 import { POST as signIn } from "@/app/auth/sign-in/route";
@@ -13,6 +13,7 @@ import { createSmtpEmailSender } from "@/platform/email/smtp";
 import { accountGraphQL } from "@/platform/graphql/endpoints";
 import { newId } from "@/platform/ids";
 import { SESSION_COOKIE } from "./rules";
+import * as passwords from "./secrets";
 import { sendAccountMessages } from "./send-messages";
 import { sessionOfToken } from "./sessions";
 
@@ -493,6 +494,29 @@ describe("passwords", () => {
     expect((await account(cookie, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
     expect(await subjects(email)).toContain("Your password was changed");
     expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).status).toBe(400);
+  });
+
+  it("are not hashed for a link that does not work, so a made-up link costs no Argon2id", async () => {
+    const hashing = vi.spyOn(passwords, "hashPassword");
+    try {
+      const reset = await post(resetPassword, "/auth/password/reset", { token: "made-up", password: "a long enough new password" });
+      expect(await reset.json()).toMatchObject({ reason: "link_invalid" });
+      expect(hashing).not.toHaveBeenCalled();
+    } finally {
+      hashing.mockRestore();
+    }
+  });
+
+  it("when changed, end a link for a new password that was sent before", async () => {
+    const { email, cookie } = await verifiedLogin("change-ends-link");
+    expect((await post(forgotPassword, "/auth/password/forgot", { email })).status).toBe(202);
+    const token = await linkFor(email, "reset");
+    const CHANGE = `mutation($current: String, $new: String!) { passwordChange(current: $current, new: $new) { errors { reason } } }`;
+    secrets.add("the password after the change");
+    expect((await account(cookie, CHANGE, { current: PASSWORD, new: "the password after the change" })).data?.passwordChange.errors).toEqual([]);
+    secrets.add("the password of whoever reads the mail");
+    const reset = await post(resetPassword, "/auth/password/reset", { token, password: "the password of whoever reads the mail" });
+    expect(await reset.json()).toMatchObject({ reason: "link_invalid" });
   });
 
   it("are changed with the current one, which ends the other sessions", async () => {

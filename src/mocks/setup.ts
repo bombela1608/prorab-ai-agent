@@ -85,8 +85,9 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
       },
       locations: (_parent, args, context) => {
         const session = allowed(context, "location.read");
-        const active = storeOf(session.tenantId).all("Location").filter(isActive);
-        return connection("LocationConnection", active.sort((a, b) => String(a.name).localeCompare(String(b.name))), args);
+        // As the server: archived locations too, with archivedAt. Each page leaves out what it does not show.
+        const all = storeOf(session.tenantId).all("Location");
+        return connection("LocationConnection", all.sort((a, b) => String(a.name).localeCompare(String(b.name))), args);
       },
       catalogItems: (_parent, args, context) => {
         const session = allowed(context, "catalog.read");
