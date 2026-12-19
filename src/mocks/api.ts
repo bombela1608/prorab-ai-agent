@@ -49,7 +49,8 @@ import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { notificationRecords, notificationResolvers } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
-import { teamResolvers } from "./team";
+import { membersOf, teamResolvers, type TeamDeps } from "./team";
+import { taskRecords, taskResolvers } from "./tasks";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 
 // The mock API of MVP-I1: every operation of the staff schema answers without a database, from example records of
@@ -113,7 +114,16 @@ function alphaRecords(): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) } });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }) };
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)) };
+}
+
+/** The owner of alpha as the example login signs in: the member of the session, for the example tasks. */
+const alphaOwner = () => ({ id: memberIdOf(TENANTS[0], "Owner"), name: MOCK_ACCOUNT.fullName });
+
+/** Another active member of alpha, for an example task of someone else. */
+function alphaColleague(employees: MockEmployee[]) {
+  const employee = employees.find((entry) => entry.membership?.status === "ACTIVE" && entry.membership.role !== "Owner");
+  return employee ? { id: `${employee.id}-m`, name: employee.fullName } : null;
 }
 
 /** Brings back the example records. Tests call it between cases. */
@@ -358,14 +368,15 @@ function genericMutation(field: GraphQLField<unknown, unknown>): Resolver {
 }
 
 const setup = setupResolvers({ storeOf, tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!, connection });
-const team = teamResolvers({
+const teamDeps: TeamDeps = {
   storeOf,
   tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!,
   connection,
   roleNode,
   roleOf: (context) => (context.session as MockSession).role,
   loginOf: (context) => loginOf(sessionOf(context, "account")),
-});
+};
+const team = teamResolvers(teamDeps);
 
 const leads = leadResolvers({
   storeOf,
@@ -421,6 +432,21 @@ const conversations = conversationResolvers({
 
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
+const tasks = taskResolvers({
+  storeOf,
+  connection,
+  ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
+  memberOf: (context, id) => {
+    const session = context.session as MockSession;
+    if (id === session.actor.id) return { __typename: "Membership", id, name: loginOf(session).fullName };
+    return membersOf(teamDeps, session.tenantId).find((member) => member.id === id && member.status === "ACTIVE") ?? null;
+  },
+  actorOf: (context) => {
+    const session = context.session as MockSession;
+    return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
+  },
+});
+
 const notifications = notificationResolvers({ storeOf, connection, isOwner: (context) => (context.session as MockSession).role === "Owner" });
 
 const files = fileResolvers({
@@ -442,6 +468,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...invoices.Query,
     ...conversations.Query,
     ...notifications.Query,
+    ...tasks.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -485,6 +512,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...invoices.Mutation,
     ...conversations.Mutation,
     ...notifications.Mutation,
+    ...tasks.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);

@@ -11,6 +11,7 @@ describe("staffMenu", () => {
       { key: "inbox", label: "Inbox", href: "/t/alpha/inbox" },
       { key: "calendar", label: "Calendar", href: "/t/alpha/calendar" },
       { key: "myVisits", label: "My visits", href: "/t/alpha/work" },
+      { key: "tasks", label: "Tasks", href: "/t/alpha/tasks" },
       { key: "leads", label: "Leads", href: "/t/alpha/leads" },
       { key: "orders", label: "Orders", href: "/t/alpha/orders" },
       { key: "customers", label: "Customers", href: "/t/alpha/customers" },
@@ -41,14 +42,15 @@ describe("staffMenu", () => {
 
   // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads, Orders and Customers, without HR;
   // MVP-F7 adds the calendar, without Finance, and time off for owner, admin and HR; MVP-F8 adds My visits for those who do work;
-  // MVP-F9 adds Invoices and Payments for those who read them; PILOT-F2 adds the Inbox for those who read conversations.
+  // MVP-F9 adds Invoices and Payments for those who read them; PILOT-F2 adds the Inbox for those who read conversations;
+  // PILOT-F9 adds Tasks for those who read tasks.
   it.each([
-    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
-    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax"]],
-    ["Finance", ["dashboard", "leads", "orders", "customers", "services", "invoices", "payments"]],
-    ["HR", ["dashboard", "calendar", "services", "team:employees,timeOff"]],
-    ["Specialist", ["dashboard", "calendar", "myVisits", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees"]],
+    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
+    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
+    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax"]],
+    ["Finance", ["dashboard", "tasks", "leads", "orders", "customers", "services", "invoices", "payments"]],
+    ["HR", ["dashboard", "calendar", "tasks", "services", "team:employees,timeOff"]],
+    ["Specialist", ["dashboard", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees"]],
   ] as const)("for %s has %j", (role, expected) => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);
     const menu = staffMenu("alpha", (permission) => permissions.includes(permission));

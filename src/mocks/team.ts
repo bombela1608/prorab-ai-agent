@@ -47,7 +47,7 @@ const roleName = (record: MockRecord) => (record.role as { name: RoleName }).nam
 const status = (record: MockRecord) => String(record.status);
 
 /** The memberships of a company. Alpha's come from its employees; a login's membership is added when it is missing. */
-function membersOf(deps: TeamDeps, tenantId: string): MockRecord[] {
+export function membersOf(deps: TeamDeps, tenantId: string): MockRecord[] {
   const store = deps.storeOf(tenantId);
   const members = store.singleton("team:members", () => {
     const list: MockRecord[] = [];

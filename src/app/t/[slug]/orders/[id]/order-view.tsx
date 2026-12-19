@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { OrderConfirmDocument, type OrderFilesQuery, type OrderPageQuery } from "@/generated/graphql/staff";
+import { OrderConfirmDocument, type OrderFilesQuery, type OrderPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -19,6 +19,7 @@ import { invoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
 import { Steps, type Step } from "@/ui/steps";
 import { NotesPanel } from "../../notes/notes-panel";
+import { RecordTasks } from "../../tasks/record-tasks";
 import { orderActions, type Order, type OrderAction } from "../order-actions";
 import { ordersHref } from "../order-paths";
 import { CancelDialog } from "./cancel-dialog";
@@ -62,7 +63,7 @@ function FileItem({ file }: { file: File }) {
   );
 }
 
-export function OrderView({ slug, data, files }: { slug: string; data: OrderPageQuery; files: File[] }) {
+export function OrderView({ slug, data, files, tasks, now }: { slug: string; data: OrderPageQuery; files: File[]; tasks: RecordTasksQuery["tasks"] | null; now: number }) {
   const order = data.order as Order;
   const zone = order.location.timeZone;
   const router = useRouter();
@@ -186,6 +187,14 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
             </h2>
             <NotesPanel subject={{ type: "SALES_ORDER", id: order.id }} notes={data.notes.nodes} timeZone={data.tenant.timeZone} onAdded={reload} />
           </section>
+          {tasks && (
+            <section aria-labelledby="order-tasks">
+              <h2 id="order-tasks" className="mb-2 text-lg font-semibold">
+                {t("tasks.title")}
+              </h2>
+              <RecordTasks slug={slug} subject={{ type: "SALES_ORDER", id: order.id }} initial={tasks} zone={data.tenant.timeZone} now={now} />
+            </section>
+          )}
         </div>
         <aside className="flex flex-col gap-6">
           <dl className="grid gap-3">
