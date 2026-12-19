@@ -60,6 +60,8 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 
 **Jobs of the worker.** The worker runs all handlers of one event as one job. A handler names its group when it is added: `ai`, `knowledge`, `send` or the default group. Each group takes its own events up to its limit, so a slow group never delays another group or a timer. A job holds its event and renews the hold while it runs, without a transaction. If the worker dies, another worker takes the event when the hold ends. A job that runs longer than the time limit of its group ends with an error, frees its place and is tried again later. A new event wakes the worker through `LiveUpdates`, and reading the table stays as the safety net. Limits and times are in [PILOT-B1](milestones/pilot/backend.md#pilot-b1-conversations).
 
+**Email over SMTP.** The connection is encrypted from the start (port 465, as online) or with STARTTLS, which is then required: a service that does not offer it gets no email, so a sign-in or an invoice never goes over the network in plain text. Only a service on this machine, such as Mailpit, gets plain text. Connections stay open between emails.
+
 **PostgreSQL is not behind an interface.** Row-level security, exclusion constraints, transactions and vector search are part of our rules, and another database would not have them. Every PostgreSQL of version 17 or later with `pgvector` can be used, from AWS or elsewhere.
 
 ## Local stack
