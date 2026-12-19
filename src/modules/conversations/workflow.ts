@@ -27,10 +27,20 @@ export const aiOn: Guard = async () =>
 export const lastWithAi: Guard = async (input) =>
   input.record.handled_by === "ai" ? aiOn(input) : { code: "GUARD_FAILED", reason: "ai_off", message: "A person handled this conversation last." };
 
-/** The 72 hours after the last message are over. An older timer of an earlier resolve does nothing. */
+/**
+ * The 72 hours after the last message and after the last resolve are over. A timer of an earlier resolve does nothing:
+ * the conversation may have been resolved again since, without a new message (#75 review).
+ * Cost: one read of the last transition to resolved.
+ */
 export const reopenWindowOver: Guard = async ({ scope, record }) => {
-  const last = new Date(record.last_message_at as string | Date);
-  return scope.now.getTime() - last.getTime() >= REOPEN_WINDOW_HOURS * HOUR_MS
+  const last = new Date(record.last_message_at as string | Date).getTime();
+  const resolved = await scope.tx.stateTransition.findFirst({
+    where: { entityType: CONVERSATION.machine, entityId: String(record.id), toState: "resolved" },
+    orderBy: { occurredAt: "desc" },
+    select: { occurredAt: true },
+  });
+  const from = Math.max(last, resolved?.occurredAt.getTime() ?? 0);
+  return scope.now.getTime() - from >= REOPEN_WINDOW_HOURS * HOUR_MS
     ? null
     : { code: "GUARD_FAILED", reason: "window_open", message: "The conversation can still be continued." };
 };
