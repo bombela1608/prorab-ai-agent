@@ -43,7 +43,11 @@ export async function expectNoAxeErrors(page: Page) {
   await expect.poll(() => page.title(), { timeout: TITLE_WAIT_MS }).not.toBe("").catch(() => undefined);
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   // The target says where; the start of the HTML says what, which a failure in CI needs without a trace.
-  expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => `${node.target.join(" ")} ${node.html.slice(0, AXE_HTML_CHARS)}`).join(", ")}`)).toEqual([]);
+  // The reason axe gives says why, which a rule such as target-size needs: the node alone does not tell (#191).
+  const why = (summary: string | undefined) => (summary ?? "").split("\n").slice(1).join(" ").trim();
+  expect(
+    results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => `${node.target.join(" ")} ${node.html.slice(0, AXE_HTML_CHARS)} — ${why(node.failureSummary)}`).join(", ")}`),
+  ).toEqual([]);
 }
 
 /** Adds the header that asks the mock for an error to the next change of the browser. A change carries an Idempotency-Key. */
