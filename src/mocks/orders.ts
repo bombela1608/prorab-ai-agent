@@ -22,6 +22,8 @@ export interface OrderDeps {
   connection: (typename: string, records: MockRecord[], args: Args) => unknown;
   actorOf: (context: GraphQLContext) => MockActor;
   ownOnly: (context: GraphQLContext, permission: string) => boolean;
+  /** The locations the person is limited to, or null for every location (#182). */
+  locationIdsOf?: (context: GraphQLContext) => readonly string[] | null;
 }
 
 const MINUTE_MS = 60_000;
@@ -137,7 +139,7 @@ function busyDay(employees: { id: string; fullName: string }[], location: { id: 
   );
 }
 
-export function alphaOrders(input: { customers: MockRecord[]; services: Service[]; employees: { id: string; fullName: string }[]; location: { id: string; timeZone: string } }) {
+export function alphaOrders(input: { customers: MockRecord[]; services: Service[]; employees: { id: string; fullName: string }[]; location: { id: string; timeZone: string }; south?: { id: string } }) {
   const { customers, services, location } = input;
   const zone = location.timeZone;
   const today = dateInZone(new Date(), zone);
@@ -154,7 +156,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   const attachments: MockRecord[] = [];
   let number = 0;
 
-  const order = (fields: { customer: MockRecord; status: string; lines: Service[]; hoursAgo: number; expiresAt?: string | null; cancelReason?: string }) => {
+  const order = (fields: { customer: MockRecord; status: string; lines: Service[]; hoursAgo: number; expiresAt?: string | null; cancelReason?: string; at?: { id: string } }) => {
     const priced = linesOf(fields.lines.map((service) => ({ service })));
     const record = {
       __typename: "SalesOrder",
@@ -165,7 +167,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
       number: `SO-${++number}`,
       status: fields.status,
       customer: ref("Customer", fields.customer.id),
-      location: ref("Location", location.id),
+      location: ref("Location", (fields.at ?? location).id),
       address: (fields.customer.addresses as unknown[])[0] ?? null,
       lead: null,
       source: null,
@@ -200,7 +202,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
       endsAt: new Date(fields.startsAt.getTime() + fields.minutes * MINUTE_MS).toISOString(),
       holdExpiresAt: fields.holdMinutes ? new Date(now + fields.holdMinutes * MINUTE_MS).toISOString() : null,
       address: owner.address,
-      location: ref("Location", location.id),
+      location: owner.location,
       assignees: [fields.employee, ...(fields.others ?? [])].map((employee) => ref("Employee", employee.id)),
       followUpOf: null,
     } as MockRecord;
@@ -368,6 +370,11 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   unbilled.balance = unbilled.total;
   // For the page of a specialist (#238): a visit of Dina Roy on the next weekday that only its test starts, a day early.
   visit(order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(weekday, "15:00"), minutes: 60, employee: dina });
+  // For a member limited to locations (#182): the only order of the location South, a visit of Casey Diaz on the next
+  // weekday. Last, so the numbers of the other orders stay.
+  if (input.south) {
+    visit(order({ customer: rachel, status: "CONFIRMED", lines: [drain], hoursAgo: 11, at: input.south }), { status: "SCHEDULED", startsAt: at(weekday, "10:00"), minutes: 90, employee: person("Casey Diaz") });
+  }
   // Lines on an invoice that is not void are billed.
   const billed = new Set(invoices.filter((entry) => entry.status !== "VOID").flatMap((entry) => (entry.lines as { orderLineId: string }[]).map((line) => line.orderLineId)));
   for (const owner of orders) for (const line of owner.lines as MockRecord[]) line.isBilled = billed.has(line.id);
@@ -391,6 +398,11 @@ function invoiceLinesOf(owner: MockRecord) {
 }
 
 export function orderResolvers(deps: OrderDeps) {
+  /** False for an order at a location out of the person's reach. */
+  const atLocation = (context: GraphQLContext, order: MockRecord) => {
+    const locationIds = deps.locationIdsOf?.(context) ?? null;
+    return locationIds === null || locationIds.includes(idOf(order.location) ?? "");
+  };
   const visitsOf = (store: Store, order: MockRecord) => (order.appointments as { id: string }[]).map((entry) => store.get("Appointment", entry.id)).filter((visit): visit is MockRecord => visit !== null);
 
   /** Holds whose 10 minutes are over count as cancelled. */
@@ -468,6 +480,8 @@ export function orderResolvers(deps: OrderDeps) {
       const rows = store
         .all("SalesOrder")
         .filter((order) => !own || order.createdById === own)
+        // As `ordersInRange` on the server: a member limited to locations sees only the orders there.
+        .filter((order) => atLocation(context, order))
         .filter((order) => !filter.status?.length || filter.status.includes(String(order.status)))
         .filter((order) => !filter.customerId || idOf(order.customer) === filter.customerId)
         .filter((order) => !filter.locationId || idOf(order.location) === filter.locationId)
@@ -488,7 +502,8 @@ export function orderResolvers(deps: OrderDeps) {
       const session = allowed(context, "order.read");
       const store = deps.storeOf(session.tenantId);
       expireHolds(store);
-      return store.get("SalesOrder", String(args.id));
+      const order = store.get("SalesOrder", String(args.id));
+      return order && atLocation(context, order) ? order : null;
     },
     attachments: (_parent, args, context) => {
       const session = allowed(context, "file.read");

@@ -23,6 +23,8 @@ export interface ScheduleDeps {
   transitionTo: (record: MockRecord, event: string) => string | null;
   /** The employee of a person whose range of the permission is "own", or undefined for every employee. */
   ownEmployeeId?: (context: GraphQLContext, permission: string) => string | null | undefined;
+  /** The locations the person is limited to, or null for every location (#182). */
+  locationIdsOf?: (context: GraphQLContext) => readonly string[] | null;
 }
 
 const MINUTE_MS = 60_000;
@@ -115,13 +117,22 @@ export function scheduleResolvers(deps: ScheduleDeps) {
     return words.length > VISIT_TEXT_MAX ? error("VALIDATION", "too_long", "This is too long.", [text]) : null;
   }
 
+  /** As `visitsInRange` on the server: the own employee's visits for "own", and only visits at the person's locations. */
+  function inReach(context: GraphQLContext, visit: MockRecord, own: string | null | undefined) {
+    const locationIds = deps.locationIdsOf?.(context) ?? null;
+    return (
+      (own === undefined || (visit.assignees as { id: string }[]).some((entry) => entry.id === own)) &&
+      (locationIds === null || locationIds.includes(idOf(visit.location) ?? ""))
+    );
+  }
+
   function load(context: GraphQLContext, args: Args, permission: string) {
     const session = allowed(context, permission);
     const store = deps.storeOf(session.tenantId);
     const visit = store.get("Appointment", String(args.id));
     // A specialist reaches only visits of their own employee: one given to someone else is unknown to them.
     const own = deps.ownEmployeeId?.(context, permission);
-    const reachable = visit && (own === undefined || (visit.assignees as { id: string }[]).some((entry) => entry.id === own));
+    const reachable = visit && inReach(context, visit, own);
     if (!visit || !reachable) return { refused: { appointment: null, errors: [error("NOT_FOUND", null, "No visit has this id.", ["id"])] } };
     if (typeof args.version === "number" && args.version !== visit.version) {
       return { refused: { appointment: visit, errors: [error("CONFLICT", "version_old", "The visit was changed in the meantime.")] } };
@@ -181,7 +192,7 @@ export function scheduleResolvers(deps: ScheduleDeps) {
         .all("Appointment")
         .filter(
           (visit) =>
-            (own === undefined || (visit.assignees as { id: string }[]).some((entry) => entry.id === own)) &&
+            inReach(context, visit, own) &&
             inPeriod(visit, period) &&
             (!args.locationId || idOf(visit.location) === args.locationId) &&
             (!statuses || statuses.includes(String(visit.status))) &&
@@ -189,6 +200,12 @@ export function scheduleResolvers(deps: ScheduleDeps) {
         )
         .sort((a, b) => String(a.startsAt).localeCompare(String(b.startsAt)) || a.id.localeCompare(b.id));
       return deps.connection("AppointmentConnection", visits, args);
+    },
+    // As the server: a visit out of the reader's range is unknown to them.
+    appointment: (_parent, args, context) => {
+      const session = allowed(context, "schedule.read");
+      const visit = deps.storeOf(session.tenantId).get("Appointment", String(args.id));
+      return visit && inReach(context, visit, deps.ownEmployeeId?.(context, "schedule.read")) ? visit : null;
     },
     timeOff: (_parent, args, context) => {
       const session = allowed(context, "schedule.read");

@@ -497,3 +497,15 @@ test("a move in another browser appears at once, also after a lost connection", 
   await expect(column(page, "Casey Baker").getByRole("button", { name: /14:00–14:30 · Kim Moss/ })).toBeVisible();
   await other.close();
 });
+
+// #182: a member limited to a location sees only the visits there, as the server shows them. The visit of Casey Diaz
+// at South on the next weekday exists for this test only; every other visit is at North.
+test("a member limited to one location sees only that location's visits", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Admin", `/t/alpha/calendar?day=${day}&search=Casey`, "South");
+  await expect(column(page, "Casey Diaz").getByRole("button", { name: /10:00–11:30 · Rachel Cole · Drain cleaning/ })).toBeVisible();
+  // Casey Baker works at every location, so the column shows, but the visit at North does not.
+  await expect(column(page, "Casey Baker")).toBeVisible();
+  await expect(column(page, "Casey Baker").getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Kim Moss/ })).toHaveCount(0);
+});
