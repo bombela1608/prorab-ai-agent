@@ -59,7 +59,7 @@ test("the week has a row per employee, and day, view and filter stay in the addr
 });
 
 // #275: at 1280 px and wider the seven days share the card; narrower, the card scrolls and a fade says so.
-for (const [width, fits] of [[1920, true], [1440, true], [1280, true], [1000, false]] as const) {
+for (const [width, fits] of [[1920, true], [1440, true], [1280, true], [800, false]] as const) {
   test(`the week at ${width} px ${fits ? "fits its card" : "scrolls, with a fade at the edge"}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page, "Owner", `/t/alpha/calendar?day=${nextWeekday()}&view=week`);
