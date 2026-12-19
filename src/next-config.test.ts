@@ -21,3 +21,11 @@ describe("next.config.ts headers", () => {
     for (const path of ["/frame", "/t/alpha", "/t/alpha/orders/new"]) expect(covered(path), path).toBe(false);
   });
 });
+
+describe("next.config.ts redirects", () => {
+  // The old marketing page of the prototype answered at the root of the app, with links to pages that do not exist.
+  it("send the root of the app to sign-in, which leads a signed-in person on", async () => {
+    const rules = await nextConfig.redirects!();
+    expect(rules.find((rule) => rule.source === "/")).toMatchObject({ destination: "/account/sign-in", permanent: false });
+  });
+});

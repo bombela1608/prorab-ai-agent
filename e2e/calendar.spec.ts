@@ -66,6 +66,23 @@ test.describe("in another time zone", () => {
   });
 });
 
+test("a visit moves when only one employee can be chosen, also after that box was unticked and ticked again", async ({ page }) => {
+  // A company with one employee, as many small ones: the panel offers one box.
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=${encodeURIComponent("Alex Adams")}`);
+  await column(page, "Alex Adams")
+    .getByRole("button", { name: /Jane Stone · Drain cleaning/ })
+    .click();
+  const visit = panel(page, "Jane Stone");
+  await visit.getByRole("button", { name: "Move" }).click();
+  await expect(visit.getByRole("checkbox")).toHaveCount(1);
+  await visit.getByLabel("Alex Adams").uncheck();
+  await visit.getByLabel("Alex Adams").check();
+  await visit.getByLabel("Start").fill("11:00");
+  await visit.getByRole("button", { name: "Move" }).click();
+  await expect(page.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+});
+
 test("a visit moves in its panel, and a refused move keeps it in place with the reason", async ({ page }) => {
   const day = nextWeekday();
   await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Alex`);

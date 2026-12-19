@@ -22,8 +22,12 @@ test("lists employees by name and loads more on request", async ({ page }) => {
 
 test("searches by name or position and keeps the search in the URL", async ({ page }) => {
   await signIn(page);
-  await page.getByLabel("Search employees").fill("electri");
-  await expect(page).toHaveURL(/search=electri/);
+  // The page may hydrate after the frame that signIn waits for, and a value typed before that is lost; type again
+  // until the address follows (failed twice on CI on 2026-12-19).
+  await expect(async () => {
+    await page.getByLabel("Search employees").fill("electri");
+    await expect(page).toHaveURL(/search=electri/, { timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(page.getByRole("row", { name: /Lee Chan/ })).toBeVisible();
   await expect(page.getByRole("row", { name: /Dina Roy/ })).toHaveCount(0);
   await expect(page.getByText("1 active")).toBeVisible();

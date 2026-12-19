@@ -79,6 +79,17 @@ test("the top bar switches between companies and has the person's menu", async (
   await expect(page).toHaveURL(/\/account\/sign-in/);
 });
 
+test("sign out works also when the storage of the browser fails, as in a private window", async ({ page }) => {
+  // The steps kept on the device cannot be read or deleted; signing out must not depend on them.
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "indexedDB", { get: () => { throw new DOMException("The storage is blocked.", "SecurityError"); } });
+  });
+  await signIn(page, "Specialist", "/t/alpha/work");
+  await page.getByRole("button", { name: /^Menu of / }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/account\/sign-in/);
+});
+
 for (const width of [320, 768, 1280]) {
   test(`the frame works at ${width} px without sideways scrolling and without axe errors`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
