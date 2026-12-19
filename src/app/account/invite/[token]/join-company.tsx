@@ -59,6 +59,10 @@ export function JoinCompany({
 }) {
   const run = useRunChange();
   const [acceptFailed, setAcceptFailed] = useState(false);
+  // After sign-up the person is signed in as the invited email. If joining then fails, the page offers the one button
+  // to join: signing up again would find the login and only send an "already registered" email.
+  const [signedUpAs, setSignedUpAs] = useState<string | null>(null);
+  const login = loginEmail ?? signedUpAs;
 
   const accept = useCallback(
     async (key: string): Promise<Outcome<unknown>> => {
@@ -76,7 +80,10 @@ export function JoinCompany({
       // An email that already has a login is not signed in by sign-up; that person signs in instead.
       if (signedUp.value !== "signed_in") return { kind: "refused", errors: [{ code: "CONFLICT", reason: "have_login", message: "This email already has a login." }], current: null };
       const joined = await accept(newKey());
-      if (joined.kind !== "ok") setAcceptFailed(true);
+      if (joined.kind !== "ok") {
+        setAcceptFailed(true);
+        setSignedUpAs(invitation.email);
+      }
       return joined;
     },
     [accept, invitation.email, termsVersion, token],
@@ -84,11 +91,11 @@ export function JoinCompany({
 
   const intro = <p className="text-base text-text-muted">{t("account.invite.intro", { company: invitation.tenantName, role: invitation.roleName, email: invitation.email })}</p>;
 
-  if (loginEmail && loginEmail !== invitation.email) {
+  if (login && login !== invitation.email) {
     return (
       <div className="flex flex-col gap-4">
         {intro}
-        <Callout tone="warning">{t("account.invite.otherLogin", { email: loginEmail, invited: invitation.email })}</Callout>
+        <Callout tone="warning">{t("account.invite.otherLogin", { email: login, invited: invitation.email })}</Callout>
         <Button
           tone="primary"
           className="self-start"
@@ -104,10 +111,11 @@ export function JoinCompany({
     );
   }
 
-  if (loginEmail) {
+  if (login) {
     return (
       <div className="flex flex-col gap-4">
         {intro}
+        {acceptFailed && <Callout tone="danger">{t("errors.internal")}</Callout>}
         <Form id="join" schema={join} defaultValues={{}} submit={(_values, attempt) => accept(attempt.key)} submitLabel={t("account.invite.join", { company: invitation.tenantName })}>
           {null}
         </Form>
