@@ -55,6 +55,8 @@ function verified<Payload>(token: string): (Payload & { kid: string }) | null {
   } catch {
     return null;
   }
+  // JSON may hold null, a number or a list: none of them is a token.
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) return null;
   const key = widgetKeys().find((candidate) => candidate.id === payload.kid);
   if (!key) return null;
   const expected = Buffer.from(sign(key, text));
@@ -112,6 +114,12 @@ export function proofSolved(challenge: string, nonce: string, now: Date): boolea
   const payload = verified<{ exp?: unknown; bits?: unknown }>(challenge);
   if (!payload || typeof payload.exp !== "number" || typeof payload.bits !== "number" || payload.exp <= now.getTime()) return false;
   return zeroBits(createHash("sha256").update(challenge + nonce).digest()) >= payload.bits;
+}
+
+/** When a challenge ends, from its own content, or null if it is not one of ours. */
+export function proofExpiresAt(challenge: string): Date | null {
+  const payload = verified<{ exp?: unknown }>(challenge);
+  return payload && typeof payload.exp === "number" ? new Date(payload.exp) : null;
 }
 
 /** Solves a challenge, as the browser does. Used by tests and by our own scripts. */
