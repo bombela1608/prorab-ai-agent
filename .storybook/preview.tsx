@@ -1,9 +1,6 @@
 import type { Preview } from "@storybook/nextjs-vite";
-import { Baloo_2, Poppins } from "next/font/google";
 import "../src/app/globals.css";
-
-const poppins = Poppins({ variable: "--font-poppins", subsets: ["latin"], weight: ["400", "500", "600", "700"] });
-const baloo = Baloo_2({ variable: "--font-baloo", subsets: ["latin"], weight: ["600", "700", "800"] });
+import { baloo, poppins } from "../src/ui/fonts";
 
 const preview: Preview = {
   parameters: {
