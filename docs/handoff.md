@@ -71,6 +71,7 @@ The owner allowed merges with green checks and releases of `main` overnight. The
 
 ## Waiting for the owner
 
+- Releases are paused since 10:09 UTC: the AWS SSO session on the Mac expired, and a release is checked with it (the signed upload and the alarms). `main` after #120 waits in the workflow `Release`. After `aws sso login --profile prorab`, approve the newest waiting run and check `/health`, an upload and the alarms, as [release](operations.md#release) says.
 - SES production access: the answer of AWS to the support case. Then items 1 and 4 of MVP-I5.
 - Stopping the site once more shows how soon `SiteDown` comes with #99, about 3 minutes expected. It stops the site, so it waits for the owner.
 - #57: a nonce in the CSP makes every page render on each request.
