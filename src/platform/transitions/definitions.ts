@@ -119,10 +119,20 @@ export const TENANT: Workflow = {
   ],
 };
 
+/**
+ * Counts the active owners besides one member. Every change that can take an owner out counts here, under one lock per
+ * company until the end of the transaction: otherwise two owners who take each other out at the same time each still
+ * see the other, and the company is left without an owner. Cost: one advisory lock and one count.
+ */
+export async function otherActiveOwners(scope: CommandScope, membershipId: string): Promise<number> {
+  await scope.tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`owners|${scope.tenantId}`}, 0))`;
+  return scope.tx.membership.count({ where: { isOwner: true, status: "active", id: { not: membershipId } } });
+}
+
 /** Refuses to take the last active owner out of the company. See MVP-B4. */
 export const notLastOwner: Guard = async ({ scope, record }) => {
   if (record.is_owner !== true) return null;
-  const owners = await scope.tx.membership.count({ where: { isOwner: true, status: "active", id: { not: record.id } } });
+  const owners = await otherActiveOwners(scope, String(record.id));
   return owners > 0 ? null : { code: "GUARD_FAILED", reason: "last_owner", message: "The last owner cannot leave the company." };
 };
 
