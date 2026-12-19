@@ -687,7 +687,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 
 As a developer, I tell the right member that something waits for them.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), without the trigram index of "Decided", which row security keeps from use (#205); quotes join with B4. Open: notifications and tasks, the answer to #205 · **Needs:** MVP-I5
 
 **Read first:** [`task`](../../data-model/04-crm.md#task), [`notification`](../../data-model/12-automation-and-integrations.md#notification), [permissions](../../api/permissions.md)
 
