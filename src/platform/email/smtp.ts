@@ -16,10 +16,15 @@ export function createSmtpEmailSender(settings: SmtpSettings): EmailSender {
     host: settings.host,
     port: settings.port,
     secure: settings.secure,
+    // Keeps connections open between emails, so each email needs no new connection and no new sign-in.
+    pool: true,
     auth: settings.user && settings.password ? { user: settings.user, pass: settings.password } : undefined,
   });
 
   return {
+    async close() {
+      transport.close();
+    },
     async send(email) {
       try {
         const info = await transport.sendMail({

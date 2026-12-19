@@ -1,4 +1,5 @@
-import { afterAll, beforeAll } from "vitest";
+import { createServer, type AddressInfo } from "node:net";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { StartedTestContainer } from "testcontainers";
 import { startMail } from "../../../test/containers";
 import { emailSenderContract } from "./contract";
@@ -50,3 +51,55 @@ emailSenderContract("smtp with Mailpit", () => ({
     };
   },
 }));
+
+// #148: each email used to open a new connection and sign in again.
+describe("smtp sender", () => {
+  it("sends several emails over one connection, and closes it on close", async () => {
+    const { server, connections, open } = await countingSmtpServer();
+    const pooled = createSmtpEmailSender({ host: "127.0.0.1", port: (server.address() as AddressInfo).port, secure: false, from: FROM });
+    try {
+      for (let index = 0; index < 3; index += 1) await pooled.send({ to: `${index}@customer.example`, subject: "Your invoice", text: "Attached." });
+      expect(connections()).toBe(1);
+      await pooled.close();
+      await expect.poll(open).toBe(0);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+/** An SMTP service that answers every command of nodemailer with success, and counts its connections. */
+async function countingSmtpServer() {
+  let connections = 0;
+  let open = 0;
+  const server = createServer((socket) => {
+    connections += 1;
+    open += 1;
+    socket.on("close", () => (open -= 1));
+    socket.write("220 test.example ESMTP\r\n");
+    let data = false;
+    let buffer = "";
+    socket.on("data", (part: Buffer) => {
+      buffer += part.toString();
+      for (let end = buffer.indexOf("\r\n"); end >= 0; end = buffer.indexOf("\r\n")) {
+        const line = buffer.slice(0, end);
+        buffer = buffer.slice(end + 2);
+        if (data) {
+          if (line === ".") {
+            data = false;
+            socket.write("250 Queued\r\n");
+          }
+        } else if (/^DATA/i.test(line)) {
+          data = true;
+          socket.write("354 Go on\r\n");
+        } else if (/^QUIT/i.test(line)) {
+          socket.end("221 Bye\r\n");
+        } else {
+          socket.write("250 OK\r\n");
+        }
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { server, connections: () => connections, open: () => open };
+}

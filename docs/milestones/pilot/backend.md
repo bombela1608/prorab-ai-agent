@@ -55,6 +55,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 *Worker*
 - Jobs run in groups with their own limits: `ai` 10 at the same time, `knowledge` 1, `send` 5, all others 5. A long AI answer or a large document never delays a timer or a message.
 - A job that calls an outside service first claims its row for 2 minutes and renews the claim while it runs. It holds no transaction meanwhile. When the claim ends without a result, another worker takes the job.
+- A job that runs too long ends with an error and is tried again later: `ai` and `send` after 2 minutes, `knowledge` after 30, all others after 5. So a hung connection never holds a place.
 - A new event wakes the worker through `LiveUpdates`. Reading the table every second stays as the safety net.
 
 **Decided**

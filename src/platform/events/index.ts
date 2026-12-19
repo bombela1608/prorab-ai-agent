@@ -4,7 +4,7 @@ import { createFakeEventBus } from "./fake";
 import type { JobGroup } from "./groups";
 import { createPostgresEventBus } from "./postgres";
 
-export { JOB_GROUP_LIMITS, type JobGroup } from "./groups";
+export { JOB_GROUP_LIMITS, JOB_GROUP_TIME_LIMITS_MS, HandlerTimeoutError, type JobGroup } from "./groups";
 
 /** An event as in docs/api/README.md#events. It carries ids and status, not personal data. */
 export interface DomainEvent {
@@ -25,8 +25,10 @@ export interface HandlerOptions {
 }
 
 export interface StartOptions {
-  /** Called after each event whose handlers have ended, so the caller can take the next event at once. */
-  onFinished?: () => void;
+  /** Called after each event whose handlers have ended, with its group, so the caller can fill the free place at once. */
+  onFinished?: (group: JobGroup) => void;
+  /** Takes events of these groups only, such as the group of a job that just ended. Default: every group. */
+  groups?: readonly JobGroup[];
 }
 
 /**
