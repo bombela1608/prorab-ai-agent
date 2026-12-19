@@ -43,12 +43,15 @@ const taskInput = z.object({
   assigneeId: id.nullish(),
   dueAt: z.date().nullish(),
   done: z.boolean().nullish(),
+  subjectClear: z.boolean().nullish(),
 });
 
 /**
  * Makes or changes a task. A person with the range "own" makes tasks for themselves only. The record must be one the
  * person may read. `done: false` opens a finished task again; `done: true` is refused, because taskComplete finishes
  * a task. A task given to another member tells them with task_assigned.
+ * When a task is changed, a `subject` that is left out or null keeps the record of the task, which its person may not
+ * be able to read (issue #225); `subjectClear: true` takes the record away.
  */
 export const saveTask = defineCommand({
   name: "task.save",
@@ -61,6 +64,7 @@ export const saveTask = defineCommand({
     if (title === "") errors.push(invalid(["input", "title"], "Enter a title.", "required"));
     if (title.length > TASK_TITLE_MAX) errors.push(invalid(["input", "title"], `The title has more than ${TASK_TITLE_MAX} characters.`, "too_long"));
     if (input.done === true) errors.push(invalid(["input", "done"], "Finish a task with taskComplete.", "use_complete"));
+    if (input.subject && input.subjectClear) errors.push(invalid(["input", "subjectClear"], "Send a record or clear it, not both.", "conflicting"));
     if (errors.length > 0) return refused(...errors);
 
     const current = taskId ? await visibleTask(tx, scope, taskId) : null;
@@ -69,7 +73,9 @@ export const saveTask = defineCommand({
       return refusedWith({ id: current.id }, { code: "CONFLICT", reason: "version_old", message: "The task was changed in the meantime." });
     }
 
-    if (input.subject) {
+    // The record the task already has is not checked again: its person may not read it, and it stays as it is.
+    const same = current && input.subject && current.subjectType === tableOf(input.subject.type) && current.subjectId === input.subject.id;
+    if (input.subject && !same) {
       const type = input.subject.type;
       const label = isAttachmentSubject(type) ? await subjectLabel(tx, scope, type, input.subject.id, "read") : null;
       if (label === null) return refused({ code: "NOT_FOUND", message: "No record has this id.", field: ["input", "subject", "id"] });
@@ -84,10 +90,11 @@ export const saveTask = defineCommand({
       return refused(invalid(["input", "assigneeId"], "The person is not an active member."));
     }
 
+    const keep = current && !input.subject && !input.subjectClear;
     const data = {
       title,
-      subjectType: input.subject ? tableOf(input.subject.type) : null,
-      subjectId: input.subject?.id ?? null,
+      subjectType: keep ? current.subjectType : input.subject ? tableOf(input.subject.type) : null,
+      subjectId: keep ? current.subjectId : (input.subject?.id ?? null),
       assigneeMembershipId: assignee,
       dueAt: input.dueAt ?? null,
       updatedAt: now,
