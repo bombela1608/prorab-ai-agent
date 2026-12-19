@@ -116,7 +116,10 @@ export const createOrder = defineCommand({
     const { errors, timeZone } = await checkInput(scope, input);
     const lead = input.leadId && scope.can("lead.manage") ? await tx.lead.findFirst({ where: { AND: [{ id: input.leadId }, leadsInRange(scopeFilter(scope, "lead.manage"))] } }) : null;
     if (input.leadId && !lead) errors.push(invalid(["input", "leadId"], "The lead does not exist."));
-    const priced = await priceLines(tx, tenantId, input.lines as LineInput[], { at: now, timeZone: timeZone ?? "UTC", prefix: ["input", "lines"] });
+    // The lines of a new order get ids of the server: ids from the request could collide with each other or with lines
+    // of other orders, which the database answers as an internal error.
+    const lines = (input.lines as LineInput[]).map((line) => ({ ...line, id: null }));
+    const priced = await priceLines(tx, tenantId, lines, { at: now, timeZone: timeZone ?? "UTC", prefix: ["input", "lines"] });
     if (Array.isArray(priced)) errors.push(...priced);
     if (errors.length > 0) return refused(...errors);
     const prices = priced as Priced;
