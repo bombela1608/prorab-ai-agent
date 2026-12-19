@@ -14,7 +14,7 @@ import { useToast } from "@/ui/toast";
 import { LeadCardView, type CardMoves } from "./lead-card";
 import { DisqualifyDialog, LoseDialog, QualifyDialog } from "./lead-dialogs";
 import type { SourceChoice } from "./lead-form";
-import { NewLeadDrawer } from "./new-lead-drawer";
+import { NewLeadDrawer, type LeadFill } from "./new-lead-drawer";
 import { CLOSED_STATUSES, leadName, qualifyMissing, stageListHref, type LeadCard, type StageChoice } from "./lead-shared";
 
 export type ColumnPage = LeadColumnQuery["leads"];
@@ -55,6 +55,7 @@ export function LeadsBoard({
   filter,
   now,
   creating,
+  fill,
   onCreated,
   onCreateClose,
   sources,
@@ -69,6 +70,7 @@ export function LeadsBoard({
   now: number;
   /** True while the form of a new lead is open. A new lead appears in its stage. */
   creating: boolean;
+  fill?: LeadFill;
   onCreated: () => void;
   onCreateClose: () => void;
   sources: SourceChoice[];
@@ -283,6 +285,7 @@ export function LeadsBoard({
         <NewLeadDrawer
           sources={sources}
           currency={currency}
+          fill={fill}
           onClose={onCreateClose}
           onSaved={(lead) => {
             show(lead);
