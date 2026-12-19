@@ -144,6 +144,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `subscription_running` | A contract cannot start while the company pays for a plan |
 | `FORBIDDEN` | `confirm_identity` | The person must confirm who they are, then the same request works |
 | `FORBIDDEN` | `support_view` | Support can look but not change |
+| `FORBIDDEN` | `role_beyond_rights` | A person limited to locations gives only a role within their own rights: no permission they lack, no scope wider than theirs (#128) |
 | `LIMIT_REACHED` | `staff_users`, `integrations`, `lead_sources`, `workflow_editor` | The plan does not allow more of this feature |
 | `READ_ONLY` | `read_only`, `suspended`, `closing` | Status of the company |
 | `READ_ONLY` | `demo` | The demo company cannot be changed |
