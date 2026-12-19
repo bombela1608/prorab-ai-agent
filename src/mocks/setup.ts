@@ -22,6 +22,8 @@ export interface SetupDeps {
   storeOf: (tenantId: string) => Store;
   tenantOf: (tenantId: string) => MockTenant;
   connection: (typename: string, records: MockRecord[], args: Args) => unknown;
+  /** The memberships of a company, invitations and removed members included, as the team mock keeps them. */
+  membersOf: (tenantId: string) => MockRecord[];
 }
 
 /** Steps saved once by the owner, by company: `location` and `tax`. Services and team count their records. */
@@ -52,15 +54,16 @@ function validation(issues: z.core.$ZodIssue[], prefix: string[]) {
 const isService = (record: MockRecord) => record.kind === "SERVICE";
 const isActive = (record: MockRecord) => !record.archivedAt;
 
-function hasTeam(store: Store): boolean {
-  return store.all("Employee").some((employee) => {
-    const membership = employee.membership as { role?: { name?: string } } | null;
-    return membership?.role?.name !== "Owner";
-  });
+const isOwnerRole = (membership: MockRecord | null | undefined) => (membership?.role as { name?: string } | undefined)?.name === "Owner";
+
+/** As the server: a member besides the owners who is not removed, invitations included, or an employee who is no owner. */
+function hasTeam(store: Store, members: MockRecord[]): boolean {
+  if (members.some((member) => !isOwnerRole(member) && member.status !== "REMOVED")) return true;
+  return store.all("Employee").some((employee) => !isOwnerRole(employee.membership as MockRecord | null));
 }
 
 /** The resolvers of the setup. */
-export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { Query: Record<string, Resolver>; Mutation: Record<string, Resolver> } {
+export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: SetupDeps): { Query: Record<string, Resolver>; Mutation: Record<string, Resolver> } {
   return {
     Query: {
       onboarding: (_parent, _args, context) => {
@@ -72,7 +75,7 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
           location: saved.has("location"),
           services: store.all("CatalogItem").some((item) => isService(item) && isActive(item)),
           tax: saved.has("tax"),
-          team: hasTeam(store),
+          team: hasTeam(store, membersOf(session.tenantId)),
         };
         const paths = { location: "/settings/locations", services: "/services", tax: "/settings/tax", team: "/team/employees" };
         const titles = { location: "Address and opening hours", services: "Services and prices", tax: "Tax", team: "Team" };
@@ -85,16 +88,17 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
       },
       locations: (_parent, args, context) => {
         const session = allowed(context, "location.read");
-        // As the server: archived locations too, with archivedAt. Each page leaves out what it does not show.
+        // As the server: archived locations too, with archivedAt, newest first by id. Each page leaves out what it does
+        // not show.
         const all = storeOf(session.tenantId).all("Location");
-        return connection("LocationConnection", all.sort((a, b) => String(a.name).localeCompare(String(b.name))), args);
+        return connection("LocationConnection", all.sort((a, b) => b.id.localeCompare(a.id)), args);
       },
       catalogItems: (_parent, args, context) => {
         const session = allowed(context, "catalog.read");
         const search = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
         const items = storeOf(session.tenantId)
           .all("CatalogItem")
-          .filter((item) => (!args.kind || item.kind === args.kind) && (!search || String(item.name).toLowerCase().includes(search)))
+          .filter((item) => (!args.kind || item.kind === args.kind) && (!search || [item.name, item.sku].some((text) => String(text ?? "").toLowerCase().includes(search))))
           .filter((item) => typeof args.archived !== "boolean" || Boolean(item.archivedAt) === args.archived)
           .sort((a, b) => String(a.name).localeCompare(String(b.name)) || a.id.localeCompare(b.id));
         return connection("CatalogItemConnection", items, args);
@@ -127,7 +131,8 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
         if (!parsed.success) return { location: null, errors: validation(parsed.error.issues, ["input"]) };
         const input = parsed.data;
         const id = typeof args.id === "string" ? args.id : null;
-        if (store.all("Location").some((other) => other.id !== id && isActive(other) && other.name === input.name)) {
+        // As the server: an archived location keeps its name too.
+        if (store.all("Location").some((other) => other.id !== id && other.name === input.name)) {
           return { location: null, errors: [error("VALIDATION", "taken", "Another location has this name.", ["input", "name"])] };
         }
         const fields = {
@@ -182,14 +187,17 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
         else if (input.durationMinutes < 1) errors.push(error("VALIDATION", "invalid", "The duration must be at least one minute.", ["input", "durationMinutes"]));
         if (!input.price) errors.push(error("VALIDATION", "required", "Enter the price.", ["input", "price"]));
         else if (BigInt(input.price.amount) < BigInt(0)) errors.push(error("VALIDATION", "invalid", "The price cannot be negative.", ["input", "price"]));
-        else if (input.price.currency !== tenant.currency) errors.push(error("VALIDATION", "invalid", "The price must be in the currency of the company.", ["input", "price"]));
+        else if (input.price.currency !== tenant.currency) errors.push(error("VALIDATION", "wrong_currency", "The price must be in the currency of the company.", ["input", "price"]));
+        const sku = input.sku?.trim() || null;
+        const id = typeof args.id === "string" ? args.id : null;
+        if (sku && store.all("CatalogItem").some((other) => other.id !== id && other.sku === sku)) errors.push(error("VALIDATION", "taken", "Another service has this SKU.", ["input", "sku"]));
         if (errors.length > 0) return { catalogItem: null, errors };
 
         const fields = {
           kind: "SERVICE",
           name,
           unit,
-          sku: input.sku?.trim() || null,
+          sku,
           durationMinutes: input.durationMinutes,
           trackStock: false,
           taxCategory: input.taxCategory ?? STANDARD_TAX_CATEGORY,
@@ -197,7 +205,6 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
           basePrice: { __typename: "Money", amount: String(input.price!.amount), currency: input.price!.currency },
         };
         const now = store.now();
-        const id = typeof args.id === "string" ? args.id : null;
         if (!id) {
           return { catalogItem: store.put({ __typename: "CatalogItem", id: newId(), createdAt: now, updatedAt: now, version: 1, archivedAt: null, ...fields }), errors: [] };
         }
