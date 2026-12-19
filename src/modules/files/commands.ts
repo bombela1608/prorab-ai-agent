@@ -1,9 +1,13 @@
 import { z } from "zod";
 import { defineCommand, ok, refused, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
+import { eventBus } from "@/platform/events";
 import { FileNotFoundError, fileStore } from "@/platform/files";
 import { isUuid, newId } from "@/platform/ids";
+import { log } from "@/platform/log";
 import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FILE_TYPES, isFileType, UNATTACHED_HOURS } from "./rules";
+import { FILE_CHECKED } from "./events";
+import { checkedKeyOf, uploadKeyOf } from "./keys";
 import { isAttachmentSubject, subjectLabel } from "./subjects";
 
 // Commands of files and attachments: MVP-B8. The browser sends a file straight to the file store with an upload link;
@@ -35,8 +39,7 @@ export const createUpload = defineCommand({
     if (errors.length > 0) return refused(...errors);
 
     const fileId = newId();
-    // The key starts with the company, so the files of one company never mix with those of another.
-    const storageKey = `${tenantId}/files/${fileId}`;
+    const storageKey = uploadKeyOf(tenantId, fileId);
     await tx.fileObject.create({
       data: {
         id: fileId,
@@ -61,8 +64,9 @@ export const createUpload = defineCommand({
  * Attaches a file to a record that the person may change: their own upload, or a file on a record they may read. The
  * first time, the server reads the file: its size must be the declared one, and its first bytes must match its type.
  * Then it is checked and can be opened. Only INTERNAL attachments exist in the MVP, because customers have no access.
- * Cost: the first time, two requests to the file store while the transaction is open: the size, then the first
- * CONTENT_CHECK_BYTES bytes.
+ * Cost: the first time, four requests to the file store while the transaction is open: the size of the upload, a copy
+ * inside the store, the size of the copy, and its first CONTENT_CHECK_BYTES bytes. The upload is deleted after the
+ * commit, by the handler of FILE_CHECKED.
  */
 export const addAttachment = defineCommand({
   name: "attachment.add",
@@ -81,7 +85,6 @@ export const addAttachment = defineCommand({
     if ((await tx.attachment.count({ where: { subjectType: type, subjectId: subject.id, fileId } })) > 0) {
       return refused(invalid(["fileId"], "The file is already attached to this record.", "taken"));
     }
-    let uploadKey: string | null = null;
     if (file.scanState === "pending") {
       const notMatching = refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
       // The check reads a copy at a key that no upload link reaches, so the content cannot change after it (#55).
@@ -101,7 +104,8 @@ export const addAttachment = defineCommand({
       if (!contentMatches(file.mimeType, start)) return discard(checkedKey, notMatching);
       // The malware scan comes with v1.0; until then a file whose content matches its type is clean.
       await tx.fileObject.update({ where: { id: fileId }, data: { storageKey: checkedKey, scanState: "clean", updatedAt: now, version: { increment: 1 } } });
-      uploadKey = file.storageKey;
+      // The upload is no longer needed, but it is deleted only after the commit: see deleteCheckedUpload.
+      await eventBus().publish(tx, { id: newId(), type: FILE_CHECKED, tenantId, occurredAt: now, entity: { type: "file_object", id: fileId }, data: {} });
     }
     // An attached file is kept.
     await tx.fileObject.update({ where: { id: fileId }, data: { retentionUntil: null } });
@@ -120,16 +124,9 @@ export const addAttachment = defineCommand({
         updatedAt: now,
       },
     });
-    // Last, after every refusal: the upload key is no longer needed, and its link can no longer reach the file.
-    if (uploadKey) await fileStore().delete(uploadKey);
     return ok({ id: attachmentId });
   },
 });
-
-/** Where a file lies after its check: away from the key of its upload link. Under the company, as every key. */
-function checkedKeyOf(tenantId: string, fileId: string): string {
-  return `${tenantId}/checked/${fileId}`;
-}
 
 /** Is the file at this key of the declared size, and not larger than any file may be? */
 async function sizeAllowed(key: string, file: { sizeBytes: bigint }): Promise<boolean> {
@@ -137,9 +134,14 @@ async function sizeAllowed(key: string, file: { sizeBytes: bigint }): Promise<bo
   return BigInt(size) === file.sizeBytes && size <= FILE_MAX_BYTES;
 }
 
-/** Deletes a copy that failed its check, and answers the refusal. */
+/**
+ * Deletes a copy that failed its check, and answers the refusal. If the delete fails, the refusal still stands: the
+ * cleaning deletes the copy with its file.
+ */
 async function discard<T>(key: string, refusal: T): Promise<T> {
-  await fileStore().delete(key);
+  await fileStore()
+    .delete(key)
+    .catch((error: unknown) => log.warn("A refused copy of a file was not deleted; the cleaning deletes it", { key, error: String(error) }));
   return refusal;
 }
 

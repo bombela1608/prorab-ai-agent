@@ -327,6 +327,10 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       now: context.now,
       except: search.appointmentId,
     });
+    // After the last day an employee has no time, from the next day on, as booking checks it (employee_left).
+    for (const employee of employees) {
+      if (employee.leftOn) busy.push({ employeeId: employee.id, from: employee.leftOn.getTime() + DAY_MS, to: Number.POSITIVE_INFINITY });
+    }
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,
       zone: location.timeZone,

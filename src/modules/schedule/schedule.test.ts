@@ -333,6 +333,13 @@ describe("time off and free times of a long period", () => {
     expect((await staff(company.slug, sara.cookie, query, { id: followUp })).data!.appointment).toEqual({ id: followUp, followUpOf: null });
   });
 
+  it("of free times leave out an employee after their last day", async () => {
+    const lea = await employee("Lea Leaving");
+    // Her last day is in 10 days; the search is for day 20.
+    await owner.employee.update({ where: { id: lea }, data: { leftOn: new Date(`${at(10, "12:00").slice(0, 10)}T00:00:00Z`) } });
+    const slots = (await run(SLOTS, { search: { catalogItemIds: [serviceId], employeeId: lea, period: { from: at(20, "08:00"), to: at(20, "12:00") } } })).data!.slots;
+    expect(slots).toEqual([]);
+  });
 
   it("refuse a period of more than 62 days, because the lists have no pages", async () => {
     const longest = { from: at(1, "00:00"), to: new Date(Date.parse(at(1, "00:00")) + 62 * DAY_MS).toISOString() };
