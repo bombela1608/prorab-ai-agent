@@ -1,3 +1,5 @@
+import { errorReporter } from "@/platform/error-reporter";
+import { errorFields, log } from "@/platform/log";
 import { asSystem, withTenant } from "@/platform/tenancy";
 
 // Deletes what nobody needs any more. The worker runs it once an hour. See MVP-B5 in docs/milestones/mvp/backend.md.
@@ -25,6 +27,8 @@ export interface CleaningResult {
   expired: number;
   events: number;
   timers: number;
+  /** Companies whose cleaning failed this time; the next run tries them again. */
+  failedCompanies: number;
 }
 
 /**
@@ -37,14 +41,22 @@ export async function clean(now: Date): Promise<CleaningResult> {
   const handledBefore = new Date(now.getTime() - HANDLED_KEPT_MS);
   const companies = await asSystem((tx) => tx.tenant.findMany({ select: { id: true }, orderBy: { id: "asc" } }));
   let expired = 0;
+  let failedCompanies = 0;
   for (const company of companies) {
-    expired += await withTenant(company.id, async (tx) => {
-      let count = 0;
-      for (const { table, endColumn } of EXPIRING_TABLES) {
-        count += await tx.$executeRawUnsafe(`delete from "${table}" where "${endColumn}" < $1`, expiredBefore);
-      }
-      return count;
-    });
+    // One company that fails, as with a lock or a timeout, must not stop the others and the shared tables.
+    try {
+      expired += await withTenant(company.id, async (tx) => {
+        let count = 0;
+        for (const { table, endColumn } of EXPIRING_TABLES) {
+          count += await tx.$executeRawUnsafe(`delete from "${table}" where "${endColumn}" < $1`, expiredBefore);
+        }
+        return count;
+      });
+    } catch (error) {
+      failedCompanies += 1;
+      log.warn("Cleaning of a company failed, tried again next time", { tenantId: company.id, ...errorFields(error) });
+      errorReporter().report(error, { tenantId: company.id });
+    }
   }
   expired += await asSystem(async (tx) => {
     let count = 0;
@@ -57,5 +69,5 @@ export async function clean(now: Date): Promise<CleaningResult> {
     await tx.$executeRaw`delete from outbox_event where published_at < ${handledBefore}`,
     await tx.$executeRaw`delete from timer where done_at < ${handledBefore}`,
   ]);
-  return { expired, events, timers };
+  return { expired, events, timers, failedCompanies };
 }
