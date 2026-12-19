@@ -3,6 +3,9 @@ import type { Transaction } from "@/platform/db";
 
 // What each module gives to the search (PILOT-B10): its records that match, in the range of the person.
 
+/** Shorter texts find too much to be of use. The search field of the pages waits for this many characters too. */
+export const SEARCH_MIN_CHARS = 2;
+
 /** Records of each kind in one answer. */
 export const SEARCH_PER_KIND = 5;
 

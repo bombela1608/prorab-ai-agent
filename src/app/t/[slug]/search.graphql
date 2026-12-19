@@ -1,0 +1,7 @@
+# The search in the top bar (PILOT-F9): records by kind, in the range of the person.
+query Search($text: String!) {
+  search(text: $text) {
+    subject { type id label }
+    detail
+  }
+}

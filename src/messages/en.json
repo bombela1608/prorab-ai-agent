@@ -64,6 +64,35 @@
     "personMenuPrefix": "Menu of",
     "navCount": "{count} waiting"
   },
+  "search": {
+    "open": "Search",
+    "title": "Search",
+    "label": "Find a customer, order, invoice or page",
+    "hint": "Type a name, phone, email or number.",
+    "tooShort": "Type at least {count} characters to find records.",
+    "searching": "Searching…",
+    "found": "{count} found",
+    "results": "Results",
+    "nothingTitle": "Nothing found for “{text}”",
+    "nothingHint": "Check the spelling, or search by the last digits of a phone or by a number such as INV-104.",
+    "failed": "The search did not work.",
+    "recent": "Last opened",
+    "pages": "Pages",
+    "groups": {
+      "CUSTOMER": "Customers",
+      "LEAD": "Leads",
+      "SALES_ORDER": "Orders",
+      "INVOICE": "Invoices",
+      "CONVERSATION": "Conversations"
+    },
+    "kinds": {
+      "CUSTOMER": "Customer",
+      "LEAD": "Lead",
+      "SALES_ORDER": "Order",
+      "INVOICE": "Invoice",
+      "CONVERSATION": "Conversation"
+    }
+  },
   "errors": {
     "pageFailed": "This page could not be loaded.",
     "pageFailedHint": "Check your connection and try again. If it keeps failing, send the reference to support.",
