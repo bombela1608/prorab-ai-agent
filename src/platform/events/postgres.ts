@@ -105,14 +105,18 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
 
   /**
    * Runs all handlers of one event, outside any transaction. While they run, the hold is renewed every renewEveryMs.
-   * The new end is counted from `now`, so tests that move the clock stay consistent. Returns true if all succeeded.
+   * The new end is counted from `now` plus the real time of the job, so tests that move the clock stay consistent, and
+   * a retry after a long job waits its full delay. Returns true if all succeeded.
    */
   async function handle(row: OutboxRow, now: Date): Promise<boolean> {
     const event = toEvent(row);
     const started = Date.now();
+    // The clock of the round moved on by the real time of the job: holds and retries count from there.
+    const current = () => new Date(now.getTime() + (Date.now() - started));
+    let renewing: Promise<unknown> = Promise.resolve();
     const renew = setInterval(() => {
-      const until = new Date(now.getTime() + (Date.now() - started) + CLAIM_LEASE_MS);
-      asSystem(
+      const until = new Date(current().getTime() + CLAIM_LEASE_MS);
+      renewing = asSystem(
         (tx) => tx.$executeRaw`update outbox_event set next_attempt_at = ${until} where id = ${row.id}::uuid and published_at is null and failed_at is null`,
       ).catch((error: unknown) => log.warn("The hold of an event was not renewed", { eventId: row.id, ...errorFields(error) }));
     }, renewEveryMs);
@@ -124,7 +128,9 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     } finally {
       clearInterval(renew);
     }
-    await settle(row, now, failure ? failure.error : null);
+    // A renewal already on its way must not land after the result and move a retry by a whole hold.
+    await renewing;
+    await settle(row, current(), failure ? failure.error : null);
     return failure === null;
   }
 
