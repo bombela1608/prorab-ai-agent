@@ -157,6 +157,18 @@ test("a visit is given to another employee, and another is cancelled with a reas
   await expect(column(page, "Alex Baker").getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
 });
 
+// #238: the office starting a visit on another day than its planned one sees the planned day on the form first.
+test("starting a visit before its day shows its planned day on the form", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Alex`);
+  await column(page, "Alex Cruz").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ }).click();
+  const visit = panel(page, "Rachel Cole");
+  await visit.getByRole("button", { name: "Start" }).click();
+  const planned = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" }).format(new Date(`${day}T12:00:00Z`));
+  await expect(visit.getByText(`This visit is planned for ${planned}. Start it now?`)).toBeVisible();
+  await visit.getByRole("button", { name: "Back" }).click();
+});
+
 test("the office reports the steps of a visit for an employee, now or within the last 24 hours", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/calendar?search=Lee");
   await column(page, "Lee Chan")

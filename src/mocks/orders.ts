@@ -366,6 +366,8 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   extraInvoice(second, "OPEN", true, BigInt((second.total as { amount: string }).amount), 20);
   const unbilled = order({ customer: rachel, status: "COMPLETED", lines: [camera], hoursAgo: 30 });
   unbilled.balance = unbilled.total;
+  // For the page of a specialist (#238): a visit of Dina Roy on the next weekday that only its test starts, a day early.
+  visit(order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(weekday, "15:00"), minutes: 60, employee: dina });
   // Lines on an invoice that is not void are billed.
   const billed = new Set(invoices.filter((entry) => entry.status !== "VOID").flatMap((entry) => (entry.lines as { orderLineId: string }[]).map((line) => line.orderLineId)));
   for (const owner of orders) for (const line of owner.lines as MockRecord[]) line.isBilled = billed.has(line.id);
