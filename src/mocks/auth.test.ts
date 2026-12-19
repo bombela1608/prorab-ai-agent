@@ -156,6 +156,17 @@ describe("mock account", () => {
     expect(location).toMatchObject({ name: "Main", address: { line1: "12 Main St", line2: null, city: "Chicago", region: "IL", postalCode: "60601", country: "US" } });
   });
 
+  // #243: the phone and email are optional at creation, checked as on the server.
+  it("keeps the phone and email given at creation, and refuses wrong ones", () => {
+    const login = loginByEmail(MOCK_ACCOUNT.email)!;
+    expect(createWorkspace(login, { ...workspace, slug: "wrong-contact", phone: "ask Anna", email: "anna@" }).errors).toEqual([
+      expect.objectContaining({ reason: "invalid", field: ["input", "phone"] }),
+      expect.objectContaining({ reason: "invalid", field: ["input", "email"] }),
+    ]);
+    expect(createWorkspace(login, { ...workspace, slug: "with-contact", phone: " (312) 555-0100 ", email: "" }).tenant?.contact).toEqual({ phone: "(312) 555-0100", email: "" });
+    expect(createWorkspace(login, workspace).tenant?.contact).toBeNull();
+  });
+
   it("needs the invitation code while sign-up is closed", () => {
     process.env.SIGN_UP_CODE = "let-me-in";
     const login = loginByEmail(MOCK_ACCOUNT.email)!;

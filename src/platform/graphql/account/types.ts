@@ -158,6 +158,8 @@ WorkspaceInputRef.implement({ fields: (t) => ({
     acceptedTermsVersion: t.field({ type: "String", required: true, }),
     invitationCode: t.field({ type: "String", required: false, }),
     address: t.field({ type: AddressInputRef, required: true, description: "The address of the first location. Its country is the country of the company." }),
+    phone: t.field({ type: "String", required: false, description: "The phone of the company for its customers. Optional." }),
+    email: t.field({ type: "String", required: false, description: "The email of the company for its customers. Optional." }),
   }) });
 
 AddressInputRef.implement({ fields: (t) => ({

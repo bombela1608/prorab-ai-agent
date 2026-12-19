@@ -552,6 +552,16 @@
     "zoneNoVisits": "No visits are planned here yet, so no times change.",
     "backToList": "All locations"
   },
+  "companyContact": {
+    "title": "Company phone and email",
+    "hint": "Optional. Invoices, their PDF and the emails to your customers show them.",
+    "phone": "Phone",
+    "email": "Email",
+    "phoneInvalid": "Use digits, spaces and + - ( ), like (312) 555-0100.",
+    "emailInvalid": "Enter an email like office@example.com.",
+    "save": "Save phone and email",
+    "saved": "The phone and email are saved."
+  },
   "services": {
     "title": "Services",
     "add": "New service",
@@ -632,7 +642,11 @@
     },
     "invoice": {
       "subject": "Invoice {number} from {company}",
-      "body": "Hello {name},\n\nattached is invoice {number} from {company}. The amount due is {balance}, by {due}.\n\nIf you have a question about it, please contact {company}:\n\n{company}\n{address}"
+      "body": "Hello {name},\n\nattached is invoice {number} from {company}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}",
+      "questionsBoth": "Questions? Call {phone} or write to {email}.",
+      "questionsPhone": "Questions? Call {phone}.",
+      "questionsEmail": "Questions? Write to {email}.",
+      "questionsNone": "If you have a question about it, please contact {company}:"
     }
   },
   "leads": {

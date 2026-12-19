@@ -17,7 +17,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
-import { DUE_DAYS, dueOnIssue, dueText, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
+import { contactLines, DUE_DAYS, dueOnIssue, dueText, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
 import { newInvoiceHref } from "../invoice-paths";
 import { RecordPayment, TakeBack } from "../../payments/record-payment";
 import { DraftEditor } from "./draft-editor";
@@ -74,6 +74,11 @@ function IssueDialog({
           <div>
             <p className="font-semibold">{data.tenant.legalName}</p>
             <p className="text-text-muted">{formatAddress(location.address)}</p>
+            {contactLines(data.settings).map((line) => (
+              <p key={line} className="text-text-muted">
+                {line}
+              </p>
+            ))}
           </div>
           <table className="w-full text-left">
             <thead>

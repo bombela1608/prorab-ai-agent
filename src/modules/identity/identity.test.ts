@@ -234,6 +234,25 @@ describe("sign-up to an active company", () => {
     const reserved = await account(cookie, WORKSPACE, { input: workspaceInput("admin") });
     expect(reserved.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
   });
+
+  // #243: the phone and email of the company are optional at creation and become its settings.
+  it("keeps the phone and email given at creation as settings of the company, and refuses wrong ones", async () => {
+    const { cookie } = await verifiedLogin("contact");
+    const wrong = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), phone: "ask Anna", email: "anna@" } });
+    expect(wrong.data?.workspaceCreate.errors).toEqual([
+      { code: "VALIDATION", reason: "invalid", field: ["input", "phone"] },
+      { code: "VALIDATION", reason: "invalid", field: ["input", "email"] },
+    ]);
+    const slug = uniqueSlug();
+    const made = await account(cookie, WORKSPACE, { input: { ...workspaceInput(slug), phone: " (312) 555-0100 ", email: "office@bright.example" } });
+    expect(made.data?.workspaceCreate.errors).toEqual([]);
+    const tenant = await owner.tenant.findUniqueOrThrow({ where: { slug } });
+    const settings = await owner.tenantSetting.findMany({ where: { tenantId: tenant.id }, select: { key: true, value: true }, orderBy: { key: "asc" } });
+    expect(settings).toEqual([{ key: "company.contact", value: { phone: "(312) 555-0100", email: "office@bright.example" } }]);
+    const none = uniqueSlug();
+    expect((await account(cookie, WORKSPACE, { input: workspaceInput(none) })).data?.workspaceCreate.errors).toEqual([]);
+    expect(await owner.tenantSetting.count({ where: { tenant: { slug: none } } })).toBe(0);
+  });
 });
 
 describe("creating a company", () => {

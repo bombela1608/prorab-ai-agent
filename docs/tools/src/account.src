@@ -16,7 +16,7 @@ type Invitation { tenantName: String!, roleName: String!, email: String!, expire
 %m sessionEnd(id: ID!): Account | account
 %unit 1.5
 type Workspace { slug: String!, name: String!, url: URL! }
-input WorkspaceInput { legalName: String!, slug: String!, industry: String!, country: String!, timeZone: String!, currency: String!, acceptedTermsVersion: String!, invitationCode: String, address: AddressInput! }
+input WorkspaceInput { legalName: String!, slug: String!, industry: String!, country: String!, timeZone: String!, currency: String!, acceptedTermsVersion: String!, invitationCode: String, address: AddressInput!, phone: String, email: String }
 input AddressInput { line1: String!, line2: String, city: String!, region: String!, postalCode: String!, country: String! }
 %q slugAvailable(slug: String!): Boolean! | account
 %m workspaceCreate(input: WorkspaceInput!): Workspace | account

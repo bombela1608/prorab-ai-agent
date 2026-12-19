@@ -17,6 +17,8 @@ export interface MockTenant {
   locale: string;
   /** The address of the first location, given when the company was created. Example companies have none. */
   firstAddress?: Record<string, unknown> | null;
+  /** The phone and email given when the company was created (#243), if any. */
+  contact?: { phone: string; email: string } | null;
 }
 
 export interface MockEmployee {

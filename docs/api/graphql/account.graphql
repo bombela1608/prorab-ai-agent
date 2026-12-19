@@ -131,6 +131,10 @@ input WorkspaceInput {
   invitationCode: String
   "The address of the first location. Its country is the country of the company."
   address: AddressInput!
+  "The phone of the company for its customers. Optional."
+  phone: String
+  "The email of the company for its customers. Optional."
+  email: String
 }
 
 input AddressInput {

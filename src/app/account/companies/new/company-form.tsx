@@ -8,6 +8,7 @@ import { useClient } from "urql";
 import { z } from "zod";
 import { SlugAvailableDocument, WorkspaceCreateDocument } from "@/generated/graphql/account";
 import { COUNTRIES, CURRENCIES, INDUSTRIES, slugProblem, SUGGESTED_COUNTRY, SUGGESTED_CURRENCY, suggestSlug } from "@/modules/company/lists";
+import { contactFields } from "@/modules/company/contact";
 import { LOCATION_NAME_MAX } from "@/modules/company/location-input";
 import { FULL_NAME_MAX_LENGTH } from "@/modules/identity/rules";
 import { useRunChange } from "@/ui/data/client";
@@ -42,6 +43,8 @@ const schema = z.object({
     region: addressPart(true),
     postalCode: addressPart(true),
   }),
+  // The phone and email of the company for its customers, both optional (#243).
+  ...contactFields,
 });
 
 type Values = z.infer<typeof schema>;
@@ -71,7 +74,7 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
   // The browser's country and time zone are known only in the browser, so the form starts there and not on the server.
   const inBrowser = useSyncExternalStore(noChanges, () => true, () => false);
   const defaults = useMemo<Values | null>(
-    () => (inBrowser ? { legalName: "", slug: "", industry: "", currency: SUGGESTED_CURRENCY, invitationCode: "", address: NO_ADDRESS, ...browserDefaults() } : null),
+    () => (inBrowser ? { legalName: "", slug: "", industry: "", currency: SUGGESTED_CURRENCY, invitationCode: "", address: NO_ADDRESS, phone: "", email: "", ...browserDefaults() } : null),
     [inBrowser],
   );
   const countries = useMemo(() => countryOptions(), []);
@@ -91,6 +94,8 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
             acceptedTermsVersion: termsVersion,
             invitationCode: codeNeeded ? values.invitationCode.trim() : null,
             address: { ...values.address, line2: values.address.line2 || null, country: values.country },
+            phone: values.phone.trim() || null,
+            email: values.email.trim() || null,
           },
         },
         "workspaceCreate",
@@ -132,6 +137,12 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
           <TextField name="address.region" label={t("fields.address.region")} autoComplete="address-level1" required />
         </div>
         <TextField name="address.postalCode" label={t("fields.address.postalCode")} autoComplete="postal-code" required />
+      </fieldset>
+      <fieldset className="flex flex-col gap-4">
+        <legend className="mb-1 text-base font-semibold text-text">{t("companyContact.title")}</legend>
+        <p className="text-sm text-text-muted">{t("companyContact.hint")}</p>
+        <TextField name="phone" label={t("companyContact.phone")} type="tel" autoComplete="tel" />
+        <TextField name="email" label={t("companyContact.email")} type="email" autoComplete="email" />
       </fieldset>
       {codeNeeded && <TextField name="invitationCode" label={t("account.newCompany.invitationCode")} hint={t("account.newCompany.invitationCodeHint")} autoComplete="off" required />}
       <p className="text-sm text-text-muted">{t("account.newCompany.fixed")}</p>

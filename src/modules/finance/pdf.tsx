@@ -2,7 +2,7 @@ import { Document, Page, renderToBuffer, StyleSheet, Text, View } from "@react-p
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 
-// The PDF of an invoice (MVP-B8): name and address of the company, number, dates, customer, lines, tax, total and
+// The PDF of an invoice (MVP-B8): name, address, phone and email (#243) of the company, number, dates, customer, lines, tax, total and
 // balance. A logo comes in the pilot. The texts come from the message files.
 
 /** An address as the database keeps it. */
@@ -15,7 +15,8 @@ interface Address {
 }
 
 export interface InvoiceDocument {
-  company: { name: string; address: Address | null };
+  /** Phone and email are empty when the company has not given them. */
+  company: { name: string; address: Address | null; phone: string; email: string };
   number: string;
   issuedAt: Date;
   dueAt: Date;
@@ -58,6 +59,9 @@ const styles = StyleSheet.create({
 export const addressLines = (address: Address | null) =>
   address ? [address.line1, address.line2, [address.city, address.region, address.postalCode].filter(Boolean).join(" ")].filter((line): line is string => Boolean(line)) : [];
 
+/** The lines under the name of the company: its address, then its phone and email when it gave them (#243). */
+export const companyLines = (company: InvoiceDocument["company"]) => [...addressLines(company.address), company.phone, company.email].filter(Boolean);
+
 function Cell({ index, children, head = false }: { index: number; children: string; head?: boolean }) {
   return <Text style={[{ flex: COLUMNS[index] }, index > 0 ? styles.right : {}, head ? styles.label : {}]}>{children}</Text>;
 }
@@ -71,7 +75,7 @@ function InvoicePdf({ invoice }: { invoice: InvoiceDocument }) {
         <View style={styles.header}>
           <View>
             <Text style={styles.strong}>{invoice.company.name}</Text>
-            {addressLines(invoice.company.address).map((line) => (
+            {companyLines(invoice.company).map((line) => (
               <Text key={line}>{line}</Text>
             ))}
           </View>

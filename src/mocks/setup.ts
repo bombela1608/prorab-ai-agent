@@ -1,6 +1,7 @@
 import type { GraphQLFieldResolver } from "graphql";
 import type { z } from "zod";
 import { SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "@/modules/catalog/rules";
+import { CONTACT_SETTING } from "@/modules/company/contact";
 import { isSettingKey, SETTINGS } from "@/modules/company/settings";
 import { locationInput } from "@/modules/company/location-input";
 import { toUserError } from "@/platform/commands";
@@ -82,7 +83,9 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
       settings: (_parent, _args, context) => {
         const session = allowed(context, "tenant.read");
         const stored = settingsOf(storeOf(session.tenantId));
-        return Object.entries(SETTINGS).map(([key, setting]) => ({ key, value: stored.has(key) ? stored.get(key) : setting.default }));
+        // As the server: the phone and email given when the company was created are its first setting (#243).
+        const given = (key: string) => (key === CONTACT_SETTING ? tenantOf(session.tenantId).contact : null);
+        return Object.entries(SETTINGS).map(([key, setting]) => ({ key, value: stored.has(key) ? stored.get(key) : (given(key) ?? setting.default) }));
       },
       locations: (_parent, args, context) => {
         const session = allowed(context, "location.read");

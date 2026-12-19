@@ -97,6 +97,40 @@ test("an owner goes through the four steps of the setup and then sees today's vi
   await expectNoAxeErrors(page);
 });
 
+// #243: the phone and email of the company are optional at creation and change with the locations.
+test("the phone and email of the company are asked for at creation and changed in Locations", async ({ page }) => {
+  await page.goto("/account/sign-in");
+  await signInWithPassword(page, DANA.email, DANA.password);
+  await page.waitForURL((url) => !url.pathname.startsWith("/account/sign-in"));
+  await page.goto("/account/companies/new");
+  await page.getByLabel("Company name").fill(`Contact Co ${Date.now()}`);
+  await expect(page.getByText(/is free\.$/)).toBeVisible();
+  await page.getByLabel("Industry").selectOption("service_and_maintenance");
+  await fillCompanyAddress(page);
+  const contact = page.getByRole("group", { name: "Company phone and email" });
+  await contact.getByLabel("Phone").fill("call Dana");
+  await page.getByRole("button", { name: "Create company" }).click();
+  await expect(contact.getByText("Use digits, spaces and + - ( ), like (312) 555-0100.")).toBeVisible();
+  await contact.getByLabel("Phone").fill("(617) 555-0101");
+  await page.getByRole("button", { name: "Create company" }).click();
+  await page.waitForURL(/\/t\/contact-co-\d+$/);
+  const slug = new URL(page.url()).pathname.split("/")[2];
+
+  await page.goto(`/t/${slug}/settings/locations`);
+  const section = page.getByRole("region", { name: "Company phone and email" });
+  await expect(section.getByLabel("Phone")).toHaveValue("(617) 555-0101");
+  await expect(section.getByLabel("Email")).toHaveValue("");
+  await section.getByLabel("Email").fill("office@");
+  await section.getByRole("button", { name: "Save phone and email" }).click();
+  await expect(section.getByText("Enter an email like office@example.com.")).toBeVisible();
+  await section.getByLabel("Email").fill("office@contact.example");
+  await section.getByRole("button", { name: "Save phone and email" }).click();
+  await expect(page.getByText("The phone and email are saved.")).toBeVisible();
+  await expectNoAxeErrors(page);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Company phone and email" }).getByLabel("Email")).toHaveValue("office@contact.example");
+});
+
 test("opening hours refuse overlapping hours and hours past midnight at the field", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/settings/locations");
   const sunday = page.getByRole("group", { name: "Sunday" });

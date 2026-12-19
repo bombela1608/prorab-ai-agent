@@ -10,6 +10,7 @@ import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
 import { signUpCode } from "@/platform/config";
 import type { BusinessHours } from "./business-hours";
 import { COUNTRIES, CURRENCIES, INDUSTRIES, slugProblem } from "./lists";
+import { contactProblems, CONTACT_SETTING, type CompanyContact } from "./contact";
 import { addressProblems, cleanAddress, type AddressValues } from "./first-address";
 import { provisionCompany } from "./provision";
 
@@ -48,6 +49,9 @@ export interface WorkspaceInput {
   invitationCode?: string | null;
   /** The address of the first location, asked for at creation (owner's decision on #234) so the first invoice has it. */
   address: AddressValues;
+  /** The phone and email of the company for its customers, both optional (#243). */
+  phone?: string | null;
+  email?: string | null;
 }
 
 export interface WorkspaceError {
@@ -102,11 +106,12 @@ export function workspaceProblems(input: WorkspaceInput): WorkspaceError[] {
   const given = input.invitationCode?.trim() ?? "";
   if (code && !sameCode(given, code)) errors.push(problem("invitationCode", given ? "invalid" : "required", "The invitation code is wrong."));
   for (const found of addressProblems(input.address, input.country)) errors.push(problem(["address", found.part], found.reason, found.message));
+  for (const found of contactProblems({ phone: input.phone ?? "", email: input.email ?? "" })) errors.push(problem(found.part, found.reason, found.message));
   return errors;
 }
 
-/** The six system roles with their permissions, the owner's membership and employee, and the first location. */
-async function setUpCompany(scope: CommandScope, founder: Founder, timeZone: string, address: AddressValues): Promise<void> {
+/** The six system roles with their permissions, the owner's membership and employee, the first location and the contact given. */
+async function setUpCompany(scope: CommandScope, founder: Founder, timeZone: string, address: AddressValues, contact: CompanyContact): Promise<void> {
   const { tx, tenantId, now } = scope;
   const table = systemRoles();
   let ownerRoleId = "";
@@ -128,6 +133,7 @@ async function setUpCompany(scope: CommandScope, founder: Founder, timeZone: str
   await tx.location.create({
     data: { id: newId(), tenantId, name: FIRST_LOCATION_NAME, address: { ...address }, timeZone, businessHours: FIRST_LOCATION_HOURS, createdAt: now, updatedAt: now },
   });
+  if (contact.phone || contact.email) await tx.tenantSetting.create({ data: { id: newId(), tenantId, key: CONTACT_SETTING, value: { ...contact }, createdAt: now, updatedAt: now } });
 }
 
 /** Creating a company also stores the acceptance of the terms for this company. */
@@ -149,11 +155,12 @@ export async function createWorkspace(founder: Founder, input: WorkspaceInput, n
   if (errors.length > 0) return { workspace: null, errors };
   if (await findCompany(input.slug)) return { workspace: null, errors: [slugTaken()] };
   const legalName = input.legalName.trim();
+  const contact = { phone: input.phone?.trim() ?? "", email: input.email?.trim() ?? "" };
   const id = newId();
   try {
     await provisionCompany(
       { id, slug: input.slug, legalName, industry: input.industry, country: input.country, timeZone: input.timeZone, currency: input.currency },
-      { steps: { system: (tx) => acceptTermsFor(tx, founder, id), company: (scope) => setUpCompany(scope, founder, input.timeZone, cleanAddress(input.address)) } },
+      { steps: { system: (tx) => acceptTermsFor(tx, founder, id), company: (scope) => setUpCompany(scope, founder, input.timeZone, cleanAddress(input.address), contact) } },
     );
   } catch (error) {
     if ((error as { code?: string } | null)?.code === UNIQUE_VIOLATION) return { workspace: null, errors: [slugTaken()] };

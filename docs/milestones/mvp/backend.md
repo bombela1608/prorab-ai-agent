@@ -97,7 +97,7 @@ Operations: `tenant`, `settings`, `tenantSettingSet`, `locations`, `locationSave
 **Decided**
 - Two database roles besides the owner: `app_runtime` for work inside a company, `app_system` for finding companies and reading the queue.
 - The address of a location can be empty only until the owner saves it the first time. `locationSave` always needs it. Companies created since 2026-12-19 have it from `workspaceCreate`; older ones may still be without it.
-- The settings of the MVP are a list in code with a type for each key: only `onboarding.closed`, true or false. Another key returns `VALIDATION`.
+- The settings of the MVP are a list in code with a type for each key: `onboarding.closed`, true or false, and `company.contact`, the optional phone (at most 30 characters) and email (at most 254) of the company that invoices, their PDF and the emails to customers show (#243). Another key returns `VALIDATION`.
 - A company cannot change its name, country or currency itself. Our support does it on request. The currency can change only while the company has no prices, no leads with a value, no orders, no invoices and no payments. Support then also changes the currency of the price list "Standard". After that a new company must be created, because amounts are never converted.
 - The last location cannot be archived. It returns `GUARD_FAILED`.
 
