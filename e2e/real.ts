@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { fillCompanyAddress } from "./helpers";
 
 // Helpers of the integration specs (MVP-I2 onwards), which use the real server, the real database and Mailpit.
 
@@ -57,6 +58,7 @@ export async function createCompany(page: Page, name: string): Promise<string> {
   await page.getByLabel("Company name").fill(name);
   await expect(page.getByText(/ is free\.$/)).toBeVisible();
   await page.getByLabel("Industry").selectOption("service_and_maintenance");
+  await fillCompanyAddress(page);
   await page.getByRole("button", { name: "Create company" }).click();
   await page.waitForURL(/\/t\/[a-z0-9-]+(\/|$)/);
   return new URL(page.url()).pathname.split("/")[2];

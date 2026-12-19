@@ -34,6 +34,7 @@ export const AccountMembershipPayloadRef = builder.objectRef<Record<string, unkn
 export const AccountPayloadRef = builder.objectRef<Record<string, unknown>>("AccountPayload");
 export const WorkspaceRef = builder.objectRef<Record<string, unknown>>("Workspace");
 export const WorkspaceInputRef = builder.inputRef<Record<string, unknown>>("WorkspaceInput");
+export const AddressInputRef = builder.inputRef<Record<string, unknown>>("AddressInput");
 export const WorkspacePayloadRef = builder.objectRef<Record<string, unknown>>("WorkspacePayload");
 export const FactorKindRef = builder.enumType("FactorKind", { values: {
     TOTP: { value: "TOTP", },
@@ -156,6 +157,16 @@ WorkspaceInputRef.implement({ fields: (t) => ({
     currency: t.field({ type: "String", required: true, }),
     acceptedTermsVersion: t.field({ type: "String", required: true, }),
     invitationCode: t.field({ type: "String", required: false, }),
+    address: t.field({ type: AddressInputRef, required: true, description: "The address of the first location. Its country is the country of the company." }),
+  }) });
+
+AddressInputRef.implement({ fields: (t) => ({
+    line1: t.field({ type: "String", required: true, }),
+    line2: t.field({ type: "String", required: false, }),
+    city: t.field({ type: "String", required: true, }),
+    region: t.field({ type: "String", required: true, }),
+    postalCode: t.field({ type: "String", required: true, }),
+    country: t.field({ type: "String", required: true, }),
   }) });
 
 WorkspacePayloadRef.implement({ fields: (t) => ({

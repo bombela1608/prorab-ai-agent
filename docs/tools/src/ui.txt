@@ -8,7 +8,7 @@ members | /team/members | | AppShell, PageHeader, Tabs, FilterBar, DataTable, Dr
 employees | /team/employees | | DataTable, Drawer, EntityPicker | employees, employeeSave, memberInvite | One click invites an employee who has no login.
 locations | /settings/locations | | SplitView, Form, AddressField, ScheduleField | locations, locationSave, locationArchive | Changing the time zone shows how existing times will read.
 @1.5
-sign-up | account:/companies/new | | AuthShell, Form, SelectField | slugAvailable, workspaceCreate | One short form. The web address is suggested from the name and checked while typing.
+sign-up | account:/companies/new | | AuthShell, Form, SelectField | slugAvailable, workspaceCreate | One short form. The web address is suggested from the name and checked while typing. The address of the company becomes the address of its first location.
 onboarding | /start | | AppShell, Steps | onboarding | Each step links to its page and returns. Hidden when done.
 @1.6
 - | (top bar) | Notification list | ActivityFeed, EmptyState | notifications, notificationRead | Opening one marks it as read and goes to its record.
