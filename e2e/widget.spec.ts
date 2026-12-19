@@ -125,8 +125,10 @@ test.describe("the chat on the website of a company", () => {
 
   test("the button of a script kept from before the widget was switched off goes away on the first click (#179)", async ({ page }) => {
     // The browser keeps /widget.js for 5 minutes, so a page can still start the button of a key that no longer works.
-    // The frame is asked for with a key that no widget has, as after switching off.
-    await page.route((url) => url.origin === WIDGET && url.pathname === "/frame", (route) => route.continue({ url: route.request().url().replace(setup.key, "wk_switchedoffswitchedoff0") }));
+    // The frame is asked for with the key of a switched-off widget of this website: only its own websites may frame the
+    // page that tells the button to go away (#218).
+    const off = JSON.parse(execFileSync("npx", ["tsx", "e2e/setup/widget-company.ts", "off", setup.slug, setup.cookie], { encoding: "utf8" }).trim().split("\n").at(-1)!) as { key: string };
+    await page.route((url) => url.origin === WIDGET && url.pathname === "/frame", (route) => route.continue({ url: route.request().url().replace(setup.key, off.key) }));
     await website(page, ALLOWED);
     await page.goto(`${ALLOWED}/`);
     await chatButton(page).click();
