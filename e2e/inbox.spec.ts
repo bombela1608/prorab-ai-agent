@@ -139,6 +139,26 @@ test("New lead opens the form filled in from the visitor, and leaves the board o
   await expect(page.locator("article").filter({ hasText: "Sam Ortiz" })).toBeVisible();
 });
 
+test("a lead made from a conversation with a customer belongs to that customer", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "colleague")}?view=all`);
+  await page.getByRole("button", { name: "New customer from this visitor" }).click();
+  const customer = page.getByRole("complementary").getByRole("link", { name: "Owen Brooks" });
+  await expect(customer).toBeVisible();
+  const customerId = (await customer.getAttribute("href"))!.split("/").at(-1)!;
+  await page.getByRole("complementary").getByRole("link", { name: "New lead" }).click();
+  const drawer = page.getByRole("dialog", { name: "New lead" });
+  // The save is answered here, so no lead joins the board that the tests of leads check.
+  let sent: Record<string, unknown> | null = null;
+  await page.route("**/t/alpha/graphql", (route) => {
+    const body = route.request().postDataJSON() as { operationName?: string; variables?: { input?: Record<string, unknown> } } | null;
+    if (body?.operationName !== "LeadSave") return route.continue();
+    sent = body.variables?.input ?? null;
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: { leadSave: { lead: null, errors: [{ code: "VALIDATION", reason: "invalid", message: "Answered by the test.", field: null, details: null }] } } }) });
+  });
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => sent).toMatchObject({ customerId });
+});
+
 test("the reply text is kept on this device until it is sent", async ({ page }) => {
   const id = await fresh(page, "waiting");
   await open(page, `${INBOX}/${id}`);
