@@ -13,19 +13,22 @@ const INBOX_PERMISSION = "conversation.read";
 
 /**
  * Frame of every page of a company. `me` is loaded once here; useCan reads the permissions from it.
- * Cost: two operations per page load, `Shell` and `ShellAccount`, and `InboxWaitingCount` for those who read conversations.
+ * Cost: two operations per page load, `Shell` and `ShellAccount`, and `InboxWaitingCount` for those who read conversations,
+ * all three at the same time.
  */
 export default async function CompanyLayout({ children, params }: { children: ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const context = await requireStaff(slug);
-  const [shell, account] = await Promise.all([
+  // The menu shows how many conversations wait for a person (PILOT-F2). The session knows the permission already, so
+  // the count runs beside the other two instead of after them.
+  const [shell, account, waitingCount] = await Promise.all([
     runOperation(context, ShellDocument, {}),
     runOperation(context, ShellAccountDocument, {}, { surface: "account" }),
+    context.session.can(INBOX_PERMISSION) ? runOperation(context, InboxWaitingCountDocument, {}) : null,
   ]);
   const permissions = shell.me.role.permissions.map((entry) => entry.permission);
   const has = new Set(permissions);
-  // The menu shows how many conversations wait for a person (PILOT-F2).
-  const waiting = has.has(INBOX_PERMISSION) ? (await runOperation(context, InboxWaitingCountDocument, {})).conversations.totalCount ?? 0 : 0;
+  const waiting = waitingCount?.conversations.totalCount ?? 0;
   const companies = account.account.memberships
     .filter((membership) => membership.status === "ACTIVE")
     .map((membership) => ({ slug: membership.tenantSlug, name: membership.tenantName }));
