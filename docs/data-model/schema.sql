@@ -797,6 +797,7 @@ create table sales_order (
   id uuid primary key,
   tenant_id uuid not null references tenant (id),
   number text not null,
+  name text,
   customer_id uuid not null,
   location_id uuid not null,
   lead_id uuid,

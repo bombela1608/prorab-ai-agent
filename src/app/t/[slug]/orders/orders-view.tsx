@@ -35,6 +35,7 @@ export function OrdersView({ slug, view, filter, initial, counts, zone }: { slug
 
   const columns: Column<OrderRowFragment>[] = [
     { key: "number", header: t("orders.number"), primary: true, cell: (order) => order.number },
+    { key: "name", header: t("orders.job"), cell: (order) => order.name ?? "—" },
     { key: "customer", header: t("orders.customer"), cell: (order) => order.customer.displayName },
     view === "toConfirm"
       ? { key: "expires", header: t("orders.cancelledOn"), cell: (order) => (order.expiresAt ? formatMoment(order.expiresAt, zone) : "—") }

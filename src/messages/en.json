@@ -648,7 +648,9 @@
       "questionsBoth": "Questions? Call {phone} or write to {email}.",
       "questionsPhone": "Questions? Call {phone}.",
       "questionsEmail": "Questions? Write to {email}.",
-      "questionsNone": "If you have a question about it, please contact {company}:"
+      "questionsNone": "If you have a question about it, please contact {company}:",
+      "subjectJob": "Invoice {number} for {job} from {company}",
+      "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
     }
   },
   "leads": {
@@ -819,6 +821,8 @@
     "title": "Orders",
     "orderTitle": "Order",
     "heading": "Order {number}",
+    "headingNamed": "Order {number}: {name}",
+    "job": "Job",
     "createInvoice": "Create invoice",
     "backToList": "All orders",
     "views": "Views of the orders",
@@ -912,6 +916,8 @@
   "newOrder": {
     "title": "New order",
     "customer": "Customer",
+    "name": "Job name",
+    "nameHint": "Such as Kitchen faucet replacement. Shown on the invoice.",
     "customerPlaceholder": "Search name, phone or email",
     "newCustomer": "New customer",
     "newCustomerNamed": "New customer “{name}”",
@@ -1214,6 +1220,7 @@
     "issued": "Issued",
     "due": "Due",
     "billTo": "Bill to",
+    "job": "Job",
     "description": "Description",
     "quantity": "Qty",
     "unitPrice": "Unit price",
@@ -1337,6 +1344,7 @@
     "lineTotal": "Total",
     "order": "Order {number}",
     "openOrder": "Open order {number}",
+    "job": "Job",
     "issueAndSend": "Issue and send",
     "issue": "Issue",
     "issueTitle": "Issue invoice to {customer}",

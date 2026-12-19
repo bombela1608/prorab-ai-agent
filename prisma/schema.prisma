@@ -763,6 +763,7 @@ model SalesOrder {
   id            String           @id @db.Uuid
   tenantId      String           @map("tenant_id") @db.Uuid
   number        String
+  name          String?
   customerId    String           @map("customer_id") @db.Uuid
   locationId    String           @map("location_id") @db.Uuid
   leadId        String?          @map("lead_id") @db.Uuid

@@ -15,6 +15,10 @@ import type { MockRecord, Store } from "./store";
 // taken answers `time_taken`.
 
 type Args = Record<string, unknown>;
+
+/** Longest name of a job, as ORDER_NAME_MAX of src/modules/orders/commands.ts, which the mock does not load. */
+const ORDER_NAME_MAX = 200;
+
 type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
 
 export interface OrderDeps {
@@ -154,7 +158,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   const attachments: MockRecord[] = [];
   let number = 0;
 
-  const order = (fields: { customer: MockRecord; status: string; lines: Service[]; hoursAgo: number; expiresAt?: string | null; cancelReason?: string }) => {
+  const order = (fields: { customer: MockRecord; status: string; lines: Service[]; hoursAgo: number; expiresAt?: string | null; cancelReason?: string; name?: string }) => {
     const priced = linesOf(fields.lines.map((service) => ({ service })));
     const record = {
       __typename: "SalesOrder",
@@ -163,6 +167,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
       updatedAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
       version: 1,
       number: `SO-${++number}`,
+      name: fields.name ?? null,
       status: fields.status,
       customer: ref("Customer", fields.customer.id),
       location: ref("Location", location.id),
@@ -213,7 +218,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   order({ customer: jane, status: "REQUESTED", lines: [drain], hoursAgo: 18, expiresAt: new Date(now + 30 * HOUR_MS).toISOString() });
   const held = order({ customer: rachel, status: "REQUESTED", lines: [camera], hoursAgo: 1, expiresAt: new Date(now + 47 * HOUR_MS).toISOString() });
   visit(held, { status: "HELD", startsAt: at(1, "11:00"), minutes: 30, employee: lee, holdMinutes: 8 });
-  const confirmed = order({ customer: kim, status: "CONFIRMED", lines: [ac], hoursAgo: 30 });
+  const confirmed = order({ customer: kim, status: "CONFIRMED", lines: [ac], hoursAgo: 30, name: "Upstairs AC tune-up" });
   visit(confirmed, { status: "SCHEDULED", startsAt: at(1, "10:00"), minutes: 120, employee: dina });
   const today1330 = order({ customer: jane, status: "CONFIRMED", lines: [camera, drain], hoursAgo: 50 });
   visit(today1330, { status: "SCHEDULED", startsAt: at(0, "13:30"), minutes: 120, employee: dina });
@@ -223,7 +228,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   visit(running, { status: "IN_PROGRESS", startsAt: at(0, "09:00"), minutes: 120, employee: lee });
   const returning = order({ customer: kim, status: "IN_PROGRESS", lines: [drain, camera], hoursAgo: 80 });
   visit(returning, { status: "INCOMPLETE", startsAt: at(-1, "09:00"), minutes: 120, employee: dina });
-  const done = order({ customer: jane, status: "COMPLETED", lines: [ac], hoursAgo: 100 });
+  const done = order({ customer: jane, status: "COMPLETED", lines: [ac], hoursAgo: 100, name: "Basement AC repair" });
   visit(done, { status: "COMPLETED", startsAt: at(-2, "10:00"), minutes: 120, employee: dina });
   // On the way, arrived, and a customer who was not there: visits of today in their other states.
   const onTheWay = order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 40 });
@@ -479,7 +484,7 @@ export function orderResolvers(deps: OrderDeps) {
         .filter((order) => {
           if (!search) return true;
           const customer = store.get("Customer", idOf(order.customer) ?? "");
-          return String(order.number).toLowerCase().includes(search) || String(customer?.displayName ?? "").toLowerCase().includes(search);
+          return [order.number, order.name, customer?.displayName].some((text) => String(text ?? "").toLowerCase().includes(search));
         })
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
       return deps.connection("SalesOrderConnection", rows, args);
@@ -570,9 +575,10 @@ export function orderResolvers(deps: OrderDeps) {
     orderCreate: (_parent, args, context) => {
       const session = allowed(context, "order.manage");
       const store = deps.storeOf(session.tenantId);
-      const input = args.input as { customerId: string; addressId?: string | null; locationId: string; leadId?: string | null; lines: Parameters<typeof priceInput>[2] };
+      const input = args.input as { customerId: string; addressId?: string | null; locationId: string; leadId?: string | null; name?: string | null; lines: Parameters<typeof priceInput>[2] };
       const customer = store.get("Customer", input.customerId);
       if (!customer) return { salesOrder: null, errors: [error("VALIDATION", "invalid", "The customer does not exist.", ["input", "customerId"])] };
+      if ((input.name?.trim().length ?? 0) > ORDER_NAME_MAX) return { salesOrder: null, errors: [error("VALIDATION", "too_long", `At most ${ORDER_NAME_MAX} characters.`, ["input", "name"])] };
       const result = priceInput(store, false, input.lines);
       if (!result.priced) return { salesOrder: null, errors: result.errors };
       const address = ((customer.addresses ?? []) as { id: string }[]).find((entry) => entry.id === input.addressId) ?? null;
@@ -584,6 +590,7 @@ export function orderResolvers(deps: OrderDeps) {
         updatedAt: now,
         version: 1,
         number: `SO-${store.all("SalesOrder").length + 1}`,
+        name: input.name?.trim() || null,
         status: "REQUESTED",
         customer: ref("Customer", customer.id),
         location: ref("Location", input.locationId),

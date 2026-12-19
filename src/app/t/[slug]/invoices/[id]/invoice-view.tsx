@@ -324,6 +324,12 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
             </dd>
           </div>
         )}
+        {invoice.order?.name && (
+          <div>
+            <dt className="text-sm text-text-muted">{t("invoices.job")}</dt>
+            <dd>{invoice.order.name}</dd>
+          </div>
+        )}
       </dl>
 
       {issued && (

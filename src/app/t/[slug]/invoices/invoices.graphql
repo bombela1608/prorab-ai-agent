@@ -57,6 +57,7 @@ fragment InvoiceFields on Invoice {
   order {
     id
     number
+    name
     status
     location {
       id

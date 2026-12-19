@@ -1049,6 +1049,7 @@ SalesOrderRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     updatedAt: t.field({ type: "DateTime", nullable: false, resolve: get("updatedAt") }),
     version: t.field({ type: "Int", nullable: false, resolve: get("version") }),
     number: t.field({ type: "String", nullable: false, resolve: get("number") }),
+    name: t.field({ type: "String", nullable: true, description: "Name of the job, such as Kitchen faucet replacement.", resolve: get("name") }),
     status: t.field({ type: SalesOrderStatusRef, nullable: false, resolve: get("status") }),
     allowedEvents: t.field({ type: ["String"], nullable: { list: false, items: false }, description: "Events this person can send now, by status and permission. Guards are checked when the event is sent.", resolve: get("allowedEvents") }),
     customer: t.field({ type: CustomerRef, nullable: false, resolve: get("customer") }),
@@ -1094,6 +1095,7 @@ OrderLineInputRef.implement({ fields: (t) => ({
   }) });
 
 SalesOrderInputRef.implement({ fields: (t) => ({
+    name: t.field({ type: "String", required: false, description: "Name of the job, at most 200 characters. Empty or null clears it; left out in orderUpdate, it stays." }),
     customerId: t.field({ type: "ID", required: true, }),
     addressId: t.field({ type: "ID", required: false, }),
     locationId: t.field({ type: "ID", required: true, }),
