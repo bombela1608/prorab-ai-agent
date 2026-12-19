@@ -186,6 +186,72 @@ describe("changing an order", () => {
   });
 });
 
+describe("the lines of an order that changes", () => {
+  it("refuse a line named twice, so the totals always match the lines", async () => {
+    const itemId = await service("Twice", 1000);
+    const customerId = await customer("Tess Twice");
+    const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
+    const lineId = salesOrder.lines[0].id;
+    const twice = [
+      { id: lineId, catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" },
+      { id: lineId, catalogItemId: itemId, quantity: "3", fulfilment: "APPOINTMENT" },
+    ];
+    const answer = await run(UPDATE, { id: salesOrder.id, input: { customerId, locationId, lines: twice } });
+    expect(answer.data!.orderUpdate.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "lines"] }]);
+    expect((await owner.salesOrder.findUniqueOrThrow({ where: { id: salesOrder.id } })).total.toString()).toBe(salesOrder.total.amount);
+  });
+
+  it("take the service, price and rate of another service chosen for a kept line", async () => {
+    const first = await service("First service", 1000);
+    const second = await service("Second service", 5000);
+    const customerId = await customer("Sam Switch");
+    const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: first, quantity: "1", fulfilment: "APPOINTMENT" }] });
+    const switched = [{ id: salesOrder.lines[0].id, catalogItemId: second, quantity: "1", fulfilment: "APPOINTMENT" }];
+    const answer = await run(UPDATE, { id: salesOrder.id, input: { customerId, locationId, lines: switched } });
+    expect(answer.data!.orderUpdate.errors).toEqual([]);
+    const lines = await owner.orderLine.findMany({ where: { orderId: salesOrder.id, removedAt: null } });
+    expect(lines.map((line) => [line.catalogItemId, line.unitPrice.toString()])).toEqual([[second, "5000"]]);
+  });
+});
+
+describe("a member who may change but not read orders", () => {
+  it("is told the order was made, without the order, and not with an error", async () => {
+    const otto = await createLogin(owner, "Otto Writer");
+    await addMember(owner, company.id, otto, "operations");
+    const role = await owner.role.findFirstOrThrow({ where: { tenantId: company.id, key: "operations" } });
+    const removed = await owner.rolePermission.findFirstOrThrow({ where: { tenantId: company.id, roleId: role.id, permission: "order.read" } });
+    await owner.rolePermission.delete({ where: { id: removed.id } });
+    try {
+      const itemId = await service("Write only", 1000);
+      const customerId = await customer("Wendy Write");
+      const answer = await run(CREATE, { input: { customerId, locationId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] } }, otto);
+      expect(answer.errors).toBeUndefined();
+      expect(answer.data!.orderCreate).toEqual({ salesOrder: null, errors: [] });
+    } finally {
+      await owner.rolePermission.create({ data: { id: removed.id, tenantId: removed.tenantId, roleId: removed.roleId, permission: removed.permission, scope: removed.scope } });
+    }
+  });
+});
+
+describe("a member who may change orders but not leads", () => {
+  it("is refused the lead field, not the whole request", async () => {
+    const olaf = await createLogin(owner, "Olaf Orders");
+    await addMember(owner, company.id, olaf, "operations");
+    const role = await owner.role.findFirstOrThrow({ where: { tenantId: company.id, key: "operations" } });
+    const removed = await owner.rolePermission.findFirstOrThrow({ where: { tenantId: company.id, roleId: role.id, permission: "lead.manage" } });
+    await owner.rolePermission.delete({ where: { id: removed.id } });
+    try {
+      const itemId = await service("No leads", 1000);
+      const customerId = await customer("Nora Nolead");
+      const answer = await run(CREATE, { input: { customerId, locationId, leadId: newId(), lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] } }, olaf);
+      expect(answer.errors).toBeUndefined();
+      expect(answer.data!.orderCreate.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "leadId"] }]);
+    } finally {
+      await owner.rolePermission.create({ data: { id: removed.id, tenantId: removed.tenantId, roleId: removed.roleId, permission: removed.permission, scope: removed.scope } });
+    }
+  });
+});
+
 describe("the workflow of an order", () => {
   it("cannot be confirmed before visits exist, needs a reason to decline, and keeps the customer in use while open", async () => {
     const itemId = await service("Flow", 2000);
@@ -234,6 +300,20 @@ describe("a specialist", () => {
     expect(all.data!.orders.nodes.map((node: { id: string }) => node.id)).toEqual([salesOrder.id]);
     const cancel = await run(`mutation($id: ID!) { orderCancel(id: $id, reason: "x") { errors { code } } }`, { id: salesOrder.id }, specialist);
     expect(cancel.errors?.[0].extensions?.code).toBe("FORBIDDEN");
+  });
+
+  it("shows the lead of an order only while the reader may read that lead", async () => {
+    const itemId = await service("Lead service", 5000);
+    const specialist = await createLogin(owner, "Lena Lead");
+    await addMember(owner, company.id, specialist, "specialist");
+    const lead = (await run(LEAD_SAVE, { input: { sourceId: phoneSource, contactName: "Passed on" } }, specialist)).data!.leadSave.lead;
+    const customerId = await customer("Passed customer", specialist);
+    const { salesOrder } = await order({ customerId, leadId: lead.id, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] }, specialist);
+    // The office gives the lead to another member: the specialist keeps the order they made, not the lead.
+    const founderMembership = await owner.membership.findFirstOrThrow({ where: { tenantId: company.id, userId: founder.userId } });
+    await owner.lead.update({ where: { id: lead.id }, data: { ownerMembershipId: founderMembership.id } });
+    expect((await run(ONE, { id: salesOrder.id }, specialist)).data!.order).toMatchObject({ id: salesOrder.id, lead: null });
+    expect((await run(ONE, { id: salesOrder.id })).data!.order.lead).toMatchObject({ id: lead.id });
   });
 });
 

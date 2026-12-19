@@ -7,6 +7,7 @@ import { inRange, scopeFilter } from "@/platform/permissions";
 import { created, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, startTimer, transition } from "@/platform/transitions";
 import { emailProblem, normalEmail } from "@/modules/identity/rules";
 import { handOverVisits } from "@/modules/schedule/commands";
+import { employeesInRange } from "./queries";
 import { INVITATION_DAYS, OWNER_ROLE_KEY } from "./rules";
 
 /** Leads that are still being worked on; finished ones keep their owner. */
@@ -114,13 +115,16 @@ export const inviteMember = defineCommand({
     if (isError(locations)) return refused(locations);
 
     const existing = await tx.membership.findUnique({ where: { tenantId_email: { tenantId, email } } });
-    if (existing && existing.status !== "removed") {
+    // A removed member of other locations is not taken over by a person limited to their own: it answers as a member.
+    if (existing && (existing.status !== "removed" || !(await insideOwnLocations(scope, existing)))) {
       return refused({ code: "CONFLICT", reason: "already_member", message: "This email is already invited or a member.", field: ["email"] });
     }
     if (existing?.isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
 
     if (input.employeeId) {
-      const employee = await tx.employee.findUnique({ where: { id: input.employeeId }, include: { membership: { select: { id: true, status: true } } } });
+      // Only an employee in the person's range of employee.manage, as employeeSave would change.
+      const employees = scope.can("employee.manage") ? employeesInRange(scopeFilter(scope, "employee.manage")) : { id: { in: [] as string[] } };
+      const employee = await tx.employee.findFirst({ where: { AND: [{ id: input.employeeId }, employees] }, include: { membership: { select: { id: true, status: true } } } });
       if (!employee) return refused({ code: "VALIDATION", reason: "invalid", message: "The employee does not exist.", field: ["employeeId"] });
       const linkedElsewhere = employee.membership && employee.membership.id !== existing?.id && employee.membership.status !== "removed";
       if (linkedElsewhere) return refused({ code: "CONFLICT", reason: "employee_linked", message: "The employee already has a login.", field: ["employeeId"] });
@@ -268,8 +272,9 @@ export const removeMember = defineCommand({
     const membership = await memberFor(scope, input.id);
     if (isError(membership)) return refused(membership);
     if (input.reassignToId) {
-      const other = await scope.tx.membership.findUnique({ where: { id: input.reassignToId }, select: { status: true } });
-      if (input.reassignToId === membership.id || other?.status !== "active") {
+      // Another active member within the caller's locations: open work never goes to a member they cannot reach.
+      const other = await scope.tx.membership.findUnique({ where: { id: input.reassignToId } });
+      if (input.reassignToId === membership.id || other?.status !== "active" || !(await insideOwnLocations(scope, other))) {
         return refused({ code: "VALIDATION", reason: "invalid", message: "Choose another active member.", field: ["reassignToId"] });
       }
     }

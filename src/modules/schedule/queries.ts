@@ -40,7 +40,8 @@ const VISIT_EVENT_PERMISSIONS: Record<string, string> = {
 export const VISIT_INCLUDE = {
   address: true,
   location: true,
-  assignments: { orderBy: { createdAt: "asc" }, select: { employeeId: true } },
+  // The lead first: all assignments of a visit are written at the same moment, so the time alone gives no order.
+  assignments: { orderBy: [{ isLead: "desc" }, { createdAt: "asc" }], select: { employeeId: true } },
 } satisfies Prisma.AppointmentInclude;
 export type VisitRow = Prisma.AppointmentGetPayload<{ include: typeof VISIT_INCLUDE }>;
 
@@ -97,7 +98,9 @@ export async function visitsOf(tx: Transaction, context: RequestContext, rows: V
   const orderIds = [...new Set(rows.flatMap((row) => (row.orderId ? [row.orderId] : [])))];
   const orders = options.orders ?? (ordersByIds && context.can("order.read") ? await ordersByIds(tx, context, orderIds) : new Map<string, unknown>());
   const followUps = rows.flatMap((row) => (row.followUpOfId ? [row.followUpOfId] : []));
-  const earlier = followUps.length > 0 ? await tx.appointment.findMany({ where: { id: { in: followUps } }, include: VISIT_INCLUDE }) : [];
+  // The earlier visit shows only if the reader may see it, in their range of schedule.read, as `appointment` would.
+  const seen = followUps.length > 0 && context.can("schedule.read") ? visitsInRange(scopeFilter(context, "schedule.read")) : null;
+  const earlier = seen ? await tx.appointment.findMany({ where: { AND: [{ id: { in: followUps } }, seen] }, include: VISIT_INCLUDE }) : [];
   const shapedEarlier: Map<string, Visit> = new Map((await visitsOf(tx, context, earlier, { orders })).map((visit) => [visit.id, visit]));
   return rows.map((row) => ({
     ...row,
@@ -193,7 +196,10 @@ export async function readAppointment(context: RequestContext, id: string) {
   });
 }
 
-/** Time off in the shape of the schema. The kind shows only with shift.manage; others get `absent`. */
+/**
+ * Time off in the shape of the schema. The kind shows only for employees in the range of shift.manage; others get
+ * `absent`. Cost: one more read of the employees, for a reader with shift.manage.
+ */
 export async function timeOffOf(tx: Transaction, context: RequestContext, rows: Prisma.TimeOffGetPayload<object>[]) {
   const employees = await employeesByIds(
     tx,
@@ -205,10 +211,21 @@ export async function timeOffOf(tx: Transaction, context: RequestContext, rows: 
     context,
     rows.map((row) => row.approvedBy),
   );
-  const showKind = context.can(TIME_OFF_KIND_PERMISSION);
+  // The kind, such as sick leave, is health data: only for employees whom the reader manages, in the range of
+  // shift.manage, not for everyone whom they may see.
+  const managed = context.can(TIME_OFF_KIND_PERMISSION)
+    ? new Set(
+        (
+          await tx.employee.findMany({
+            where: { AND: [{ id: { in: [...new Set(rows.map((row) => row.employeeId))] } }, employeesInRange(scopeFilter(context, TIME_OFF_KIND_PERMISSION))] },
+            select: { id: true },
+          })
+        ).map((employee) => employee.id),
+      )
+    : new Set<string>();
   return rows.map((row) => ({
     ...row,
-    kind: showKind ? row.kind : HIDDEN_TIME_OFF_KIND,
+    kind: managed.has(row.employeeId) ? row.kind : HIDDEN_TIME_OFF_KIND,
     employee: employees.get(row.employeeId),
     approvedBy: row.approvedBy ? (approvers.get(row.approvedBy) ?? null) : null,
   }));
@@ -270,7 +287,9 @@ export async function durationOf(tx: Transaction, catalogItemIds: readonly strin
  * for the whole duration. All employees can do all services in the MVP. Cost: four queries.
  */
 export async function readSlots(context: RequestContext, args: Record<string, unknown>) {
-  scopeFilter(context, "schedule.read");
+  // The free times of the employees in the reader's range of schedule.read, as `appointments` and `timeOff` show them:
+  // a specialist sees only their own, a member of some locations only those.
+  const filter = scopeFilter(context, "schedule.read");
   const search = args.search as {
     catalogItemIds: string[];
     locationId?: string | null;
@@ -288,14 +307,14 @@ export async function readSlots(context: RequestContext, args: Record<string, un
     const location = search.locationId
       ? await tx.location.findFirst({ where: { id: search.locationId, archivedAt: null } })
       : await tx.location.findFirst({ where: { archivedAt: null }, orderBy: { createdAt: "asc" } });
-    if (!location) return [];
+    if (!location || (filter.locationIds !== null && !filter.locationIds.includes(location.id))) return [];
     const today = new Date(context.now);
     const employees = await tx.employee.findMany({
       where: {
         AND: [
           search.employeeId ? { id: search.employeeId } : {},
           { OR: [{ leftOn: null }, { leftOn: { gte: new Date(today.toISOString().slice(0, 10)) } }] },
-          employeesInRange({ scope: "ALL", membershipId: null, employeeId: null, locationIds: null }, [location.id]),
+          employeesInRange(filter, [location.id]),
         ],
       },
       orderBy: [{ fullName: "asc" }, { id: "asc" }],
@@ -308,6 +327,10 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       now: context.now,
       except: search.appointmentId,
     });
+    // After the last day an employee has no time, from the next day on, as booking checks it (employee_left).
+    for (const employee of employees) {
+      if (employee.leftOn) busy.push({ employeeId: employee.id, from: employee.leftOn.getTime() + DAY_MS, to: Number.POSITIVE_INFINITY });
+    }
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,
       zone: location.timeZone,
