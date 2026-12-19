@@ -84,7 +84,16 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #173: sign out works when the storage of the browser fails;
   - #175: the note field empties after each save, also with a full page of notes;
   - #176: the hourly cleaning goes on when one company fails;
-  - #178: two flaky e2e waits (axe before a title, the first open of an invoice).
+  - #178: two flaky e2e waits (axe before a title, the first open of an invoice), and axe failures show their reason;
+  - #181: a step that the server refuses as a whole stops with the reason instead of waiting for ever;
+  - #183 and #185: the release stops when it cannot read a stack (it took production for a first release), and going back takes a full SHA;
+  - #186: the Issue dialog of an invoice without an order uses the location the server issues from;
+  - #187: a conversation filter with an id that is not one answers VALIDATION;
+  - #188 and #189: a draft keeps a due date that passed while it waited; a payment cannot name one invoice twice;
+  - #190: the widget tests of a limit per minute stay inside one clock minute (a flaky test);
+  - #192: the last owner and who takes over are judged from all members, not the search;
+  - #193: sign-in shows an error when a proxy answers instead of us;
+  - #194 and #195: bookings stay within the range of the person and the location; the last day of an employee ends in the location's zone.
 
   #141 (refusing impossible dates in the `Date` scalar) was closed: the commands already answer such a day with a field error, which the scalar would have turned into a top-level error.
 
@@ -145,7 +154,10 @@ Decisions that the reviews of 2026-12-19 left, each with its issue. The faults t
   - #172: shared UI: one idempotency key after a lost answer, passwords in the sign-in draft;
   - #174: company shell: a failing menu badge breaks every page, the inbox badge goes stale;
   - #177: platform config, with security settings for the owner: the example widget key passes in production, duplicate key ids, the purge login in the app;
-  - #179: widget routes, with one security decision: the whole app answers on the widget host.
+  - #179: widget routes, with one security decision: the whole app answers on the widget host;
+  - #182: answers of the mock that differ from the server and hide faults of the pages;
+  - #184: the release workflow and script: a rollback cancelled by a push, the migration waiter;
+  - #191: a flaky axe check on the board of leads.
 
 ## What needs AWS access
 
