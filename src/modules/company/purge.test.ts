@@ -10,7 +10,7 @@ import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { asPurge } from "@/platform/tenancy";
 import { contextOf, createLogin, createStaffCompany } from "../../../test/staff";
-import { CLOSING_ACTIONS, companyTablesInDeletionOrder, NotPurgingError, purgeCompany, rowsLeftToPurge } from "./purge";
+import { CLOSING_ACTIONS, companyTablesInDeletionOrder, LegalHoldError, NotPurgingError, purgeCompany, rowsLeftToPurge } from "./purge";
 import { cancelCompanyClosure, closeCompany, completeCompanyPurge, OPERATOR_PERMISSION, startCompanyPurge } from "./support";
 
 process.env.FILES_ADAPTER = "fake";
@@ -170,6 +170,15 @@ describe("the purge login", () => {
     await owner.tenant.update({ where: { id: deleting.company.id }, data: { status: "purging" } });
     expect(await asPurge(deleting.company.id, purgeLogin, (tx) => tx.$executeRaw`delete from lead where tenant_id = ${active.id}::uuid`)).toBe(0);
     expect(await rowsOf(active)).toEqual(before);
+  });
+
+  it("deletes nothing of a company under a legal hold, also when the hold came after it entered purging", async () => {
+    const held = await companyWithData("Hold Company");
+    await owner.tenant.update({ where: { id: held.company.id }, data: { status: "purging", legalHold: true } });
+    const before = await rowsOf(held.company);
+    await expect(purgeCompany(held.company.id, { purgeDatabase: purgeLogin })).rejects.toBeInstanceOf(LegalHoldError);
+    expect(await rowsOf(held.company)).toEqual(before);
+    for (const key of held.files) expect((await fileStore().read(key)).length).toBeGreaterThan(0);
   });
 
   it("reads no content of a company, also while it is in purging", async () => {

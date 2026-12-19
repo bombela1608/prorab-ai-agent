@@ -93,6 +93,14 @@ export class NotPurgingError extends Error {
   }
 }
 
+/** Thrown when the purge is started for a company under a legal hold. Nothing is deleted. */
+export class LegalHoldError extends Error {
+  constructor(tenantId: string) {
+    super(`The company ${tenantId} is under a legal hold; nothing is deleted.`);
+    this.name = "LegalHoldError";
+  }
+}
+
 /**
  * Deletes the files, the one-time links and the rows of a company in `purging`. Each table is its own transaction, so a
  * stop in the middle leaves a company that a second run finishes. The rows are deleted with the purge login, which
@@ -110,6 +118,10 @@ export async function purgeCompany(tenantId: string, options: { purgeDatabase?: 
       return rows[0]?.status ?? null;
     });
     if (status !== "purging") throw new NotPurgingError(tenantId, status);
+    // A legal hold placed after the company entered purging, or before a run that is started again, stops it here too:
+    // the guard of window_elapsed checked it only once. The purge login cannot read the column; the app login can.
+    const held = await asSystem((tx) => tx.tenant.findUnique({ where: { id: tenantId }, select: { legalHold: true } }), { database: options.database });
+    if (held?.legalHold) throw new LegalHoldError(tenantId);
 
     // Keys of files start with the id of the company (src/modules/files, src/modules/finance/sending.ts).
     const files = await fileStore().deleteFolder(tenantId);

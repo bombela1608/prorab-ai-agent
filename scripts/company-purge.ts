@@ -2,7 +2,7 @@
 // It deletes the rows, files, invitation links and sessions of the company, then marks it deleted. A second run finishes a run
 // that stopped. See "Deleting a company" in docs/operations.md.
 import { parseArgs } from "node:util";
-import { purgeCompany } from "@/modules/company/purge";
+import { LegalHoldError, purgeCompany } from "@/modules/company/purge";
 import { completeCompanyPurge, startCompanyPurge } from "@/modules/company/support";
 import { companyOrExit, exitWithErrors, loadLocalEnvironment, runAsSupport } from "./support";
 
@@ -22,7 +22,11 @@ async function main() {
     const started = await runAsSupport(startCompanyPurge, company, input);
     if (!started.ok) exitWithErrors(started);
   }
-  const report = await purgeCompany(company.id);
+  const report = await purgeCompany(company.id).catch((error: unknown) => {
+    if (!(error instanceof LegalHoldError)) throw error;
+    console.error(`${company.slug} is under a legal hold. Nothing is deleted. Run the purge again after the hold ends.`);
+    process.exit(1);
+  });
   const rows = Object.values(report.rows).reduce((sum, count) => sum + count, 0);
   console.log(`Deleted: ${rows} rows in ${Object.keys(report.rows).length} tables, ${report.files} files, ${report.links} invitation links, ${report.sessions} sessions.`);
   const completed = await runAsSupport(completeCompanyPurge, company, input);
