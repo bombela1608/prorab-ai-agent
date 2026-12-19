@@ -224,7 +224,10 @@ export const saveTimeOff = defineCommand({
     const { tx, tenantId, now } = scope;
     if (!isTimeOffKind(input.kind)) return refused(invalid(["kind"], "This kind of time off does not exist."));
     if (input.endsAt <= input.startsAt) return refused(invalid(["endsAt"], "The end is before the start."));
-    await lockEmployees(scope, [input.employeeId]);
+    // A change may move the time off to another employee: both are locked at once, in the order of lockEmployees, so
+    // two moves in opposite directions cannot wait for each other.
+    const before = input.id ? (await tx.timeOff.findUnique({ where: { id: input.id }, select: { employeeId: true } }))?.employeeId : undefined;
+    await lockEmployees(scope, before ? [input.employeeId, before] : [input.employeeId]);
     const employees = readable(scope, "employee.read", employeesInRange);
     if ((await tx.employee.count({ where: { AND: [{ id: input.employeeId }, employees] } })) === 0) return refused(invalid(["employeeId"], "The employee does not exist."));
     const fields = {
@@ -244,7 +247,8 @@ export const saveTimeOff = defineCommand({
     if (!current) return refused({ code: "NOT_FOUND", message: "No time off has this id.", field: ["id"] });
     if (input.version != null && input.version !== current.version)
       return refusedWith({ id: current.id }, { code: "CONFLICT", reason: "version_old", message: "The time off was changed in the meantime." });
-    await lockEmployees(scope, [current.employeeId]);
+    // Moved by someone else between the first read and the lock: its employee is locked too.
+    if (current.employeeId !== before) await lockEmployees(scope, [current.employeeId]);
     await tx.timeOff.update({ where: { id: current.id }, data: { ...fields, version: { increment: 1 } } });
     return ok({ id: current.id });
   },
@@ -278,7 +282,7 @@ export const rescheduleAppointment = defineCommand({
     if (input.endsAt <= input.startsAt) return refusedWith({ id: visit.id }, invalid(["endsAt"], "The end is before the start."));
     if (input.startsAt.getTime() < now.getTime() - PAST_START_MINUTES * MINUTE_MS) return refusedWith({ id: visit.id }, guard("time_past", "This time is in the past."));
     const employeeIds =
-      input.employeeIds ?? (await tx.appointmentAssignment.findMany({ where: { appointmentId: visit.id }, orderBy: { createdAt: "asc" } })).map((entry) => entry.employeeId);
+      input.employeeIds ?? (await tx.appointmentAssignment.findMany({ where: { appointmentId: visit.id }, orderBy: [{ isLead: "desc" }, { createdAt: "asc" }] })).map((entry) => entry.employeeId);
     if (employeeIds.length === 0) return refusedWith({ id: visit.id }, invalid(["employeeIds"], "Choose who comes.", "required"));
     const result = await transition(scope, { workflow: APPOINTMENT, id: visit.id }, "rescheduled", {
       version: input.version,
