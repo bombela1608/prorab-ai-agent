@@ -664,6 +664,10 @@ export function orderResolvers(deps: OrderDeps) {
         bump(current, { status: "CANCELLED" });
         return { appointment: current, errors: [error("GUARD_FAILED", "hold_expired", "The held time is no longer kept.")] };
       }
+      // As the server: a move of a hold names the version it saw (#154).
+      if (current && typeof args.version === "number" && args.version !== current.version) {
+        return { appointment: current, errors: [error("CONFLICT", "version_old", "The visit was changed in the meantime.")] };
+      }
       if (input.employeeIds.length === 0) return { appointment: current, errors: [error("VALIDATION", "required", "Choose who comes.", ["input", "employeeIds"])] };
       if (input.employeeIds.some((employeeId) => overlaps(store, employeeId, startsAt, endsAt, id))) {
         return { appointment: current, errors: [error("CONFLICT", "time_taken", "Someone on the team is not free at this time.")] };
@@ -681,6 +685,9 @@ export function orderResolvers(deps: OrderDeps) {
         assignees: input.employeeIds.map((employeeId) => ref("Employee", employeeId)),
         followUpOf: input.followUpOfId ? ref("Appointment", input.followUpOfId) : null,
       };
+      // As the server: a hold moved without its order leaves the order (#154).
+      const before = current ? store.get("SalesOrder", idOf(current.order) ?? "") : null;
+      if (before && before.id !== order?.id) before.appointments = (before.appointments as { id: string }[]).filter((entry) => entry.id !== current!.id);
       const visit = current ? bump(current, fields) : store.put({ __typename: "Appointment", id: newId(), createdAt: nowIso(), updatedAt: nowIso(), version: 1, status: "HELD", ...fields });
       if (order && !(order.appointments as { id: string }[]).some((entry) => entry.id === visit.id)) (order.appointments as unknown[]).push(ref("Appointment", visit.id));
       return { appointment: visit, errors: [] };
