@@ -69,7 +69,6 @@ async function main() {
   registerFinanceHandlers(eventBus());
   registerConversationHandlers(eventBus());
   const rounds = startRounds(eventBus(), otherWork);
-  log.info("Worker started");
 
   // Without the wake messages the worker still reads the table every IDLE_PAUSE_MS.
   const listening = listenForEvents(liveUpdates(), rounds.wake).catch((error: unknown) => {
@@ -96,6 +95,8 @@ async function main() {
   };
   process.on("SIGTERM", () => void stop("SIGTERM"));
   process.on("SIGINT", () => void stop("SIGINT"));
+  // Only now: whoever waits for this line may stop the worker at once, and SIGTERM must find its handler.
+  log.info("Worker started");
 }
 
 void main();
