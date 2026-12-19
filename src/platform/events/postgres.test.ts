@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createCompany } from "../../../test/companies";
 import { createLogin, createStaffCompany, staff } from "../../../test/staff";
 import { createDatabase } from "@/platform/db";
@@ -16,6 +16,38 @@ import { WAKE_TENANT_ID, WAKE_TOPIC } from "./wake";
 
 // MVP-B5: the postgres adapter of EventBus. All tests that deliver events are in this file, because a delivery takes
 // waiting events of every test, and test files run at the same time.
+
+// Lets a test hold back the first renewal of a hold, as a slow database would (#148). Off, it changes nothing.
+const slowRenewal = vi.hoisted(() => ({ delayMs: 0 }));
+vi.mock("@/platform/tenancy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/platform/tenancy")>();
+  const RENEWAL = "published_at is null and failed_at is null";
+  return {
+    ...actual,
+    asSystem: ((run, options) =>
+      actual.asSystem(
+        (tx) =>
+          run(
+            new Proxy(tx, {
+              get(target, property) {
+                const value = Reflect.get(target, property);
+                if (property !== "$executeRaw" || slowRenewal.delayMs === 0) return value;
+                return async (strings: TemplateStringsArray, ...values: unknown[]) => {
+                  const text = strings.join("?");
+                  if (text.includes(RENEWAL) && !text.includes("attempts")) {
+                    const delay = slowRenewal.delayMs;
+                    slowRenewal.delayMs = 0;
+                    await new Promise((resolve) => setTimeout(resolve, delay));
+                  }
+                  return target.$executeRaw(strings, ...values);
+                };
+              },
+            }),
+          ),
+        options,
+      )) as typeof actual.asSystem,
+  };
+});
 
 const database = createDatabase(inject("databaseUrl"));
 const owner = createDatabase(inject("ownerDatabaseUrl"));
@@ -97,7 +129,7 @@ describe("postgres event bus", () => {
     let calls = 0;
     bus.on(event.type, async () => {
       calls += 1;
-      throw new Error("always fails");
+      throw new Error("The invoice for anna@customer.example always fails");
     });
     await withTenant(company.id, (tx) => bus.publish(tx, event));
     let now = new Date();
@@ -116,7 +148,8 @@ describe("postgres event bus", () => {
     const row = await outbox(event.id);
     expect(calls).toBe(RETRY_DELAYS_MS.length + 1);
     expect(row.failedAt).not.toBeNull();
-    expect(row.lastError).toBe("always fails");
+    // Name and code only: the message of a handler may hold personal data (#148).
+    expect(row.lastError).toBe("Error");
     await drain(bus, new Date(now.getTime() + 365 * 86_400_000));
     expect(calls).toBe(RETRY_DELAYS_MS.length + 1);
 
@@ -158,7 +191,7 @@ describe("postgres event bus", () => {
     }
     await expect.poll(async () => (await outbox(event.id)).failedAt).not.toBeNull();
     expect(runs).toBe(RETRY_DELAYS_MS.length + 1);
-    expect((await outbox(event.id)).lastError).toContain("worker stopped");
+    expect((await outbox(event.id)).lastError).toBe("WorkerStoppedError");
   });
 
   it("counts the delay of a repeat from the end of a long job, not from its start", async () => {
@@ -173,6 +206,53 @@ describe("postgres event bus", () => {
     const now = new Date();
     await drain(bus, now);
     expect((await outbox(event.id)).nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(now.getTime() + jobMs + RETRY_DELAYS_MS[0]);
+  });
+
+  /** How early a Node timer may fire, measured by Date.now(), which rounds to whole milliseconds. */
+  const TIMER_SLACK_MS = 1;
+
+  // #148: a hung handler, such as one on a dead socket, held its place until the worker restarted.
+  it("ends a handler that runs longer than the time limit of its group, frees its place and tries it again later", async () => {
+    const limitMs = 300;
+    const bus = createPostgresEventBus({ timeLimitsMs: { ai: limitMs } });
+    const event = eventOf(`test.${newId()}`);
+    let calls = 0;
+    bus.on(event.type, () => ((calls += 1), new Promise<void>(() => {})), { group: "ai" });
+    await withTenant(company.id, (tx) => bus.publish(tx, event));
+    const now = new Date();
+    const started = Date.now();
+    // Not the count of deliver: its default group also takes the events of other test files.
+    await bus.deliver(now);
+    expect(Date.now() - started).toBeLessThan(limitMs + 5_000);
+    const row = await outbox(event.id);
+    expect(row).toMatchObject({ lastError: "HandlerTimeoutError", publishedAt: null, failedAt: null });
+    // A timer may fire up to a millisecond before the clock shows its time has passed (seen on CI).
+    expect(row.nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(now.getTime() + limitMs + RETRY_DELAYS_MS[0] - TIMER_SLACK_MS);
+    // The place is free: the next try runs.
+    await bus.deliver(row.nextAttemptAt!);
+    expect(calls).toBe(2);
+  });
+
+  it("waits for every renewal of the hold before it saves the result", async () => {
+    const renewEveryMs = 20;
+    const bus = createPostgresEventBus({ renewEveryMs });
+    const event = eventOf(`test.${newId()}`);
+    bus.on(event.type, async () => {
+      await new Promise((resolve) => setTimeout(resolve, renewEveryMs * 5));
+      throw new Error("fails");
+    }, { group: "ai" });
+    await withTenant(company.id, (tx) => bus.publish(tx, event));
+    // The first renewal lands long after the later ones and after the end of the job.
+    const delayMs = 1_000;
+    slowRenewal.delayMs = delayMs;
+    const now = new Date();
+    await bus.deliver(now);
+    slowRenewal.delayMs = 0;
+    // Long enough for a renewal that was not waited for to land.
+    await new Promise((resolve) => setTimeout(resolve, delayMs * 2));
+    const next = (await outbox(event.id)).nextAttemptAt!.getTime();
+    // The retry waits its delay from the end of the job, not a whole hold.
+    expect(next - now.getTime()).toBeLessThan(RETRY_DELAYS_MS[0] + 5_000);
   });
 
   // Done when 3.

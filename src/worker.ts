@@ -1,6 +1,7 @@
 // Background process: events, timers and AI from later stories. Started with `npm run worker`.
 import { clean } from "@/platform/cleaning";
 import { loadConfig, ConfigError } from "@/platform/config";
+import { emailSender } from "@/platform/email";
 import { eventBus } from "@/platform/events";
 import type { PostgresEventBus } from "@/platform/events/postgres";
 import { startRounds } from "@/platform/events/rounds";
@@ -105,6 +106,10 @@ async function main() {
     await liveUpdates()
       .close()
       .catch((error: unknown) => log.warn("Live updates did not close", errorFields(error)));
+    // Open connections of the email pool would keep the process alive after the stop.
+    await emailSender()
+      .close()
+      .catch((error: unknown) => log.warn("The email sender did not close", errorFields(error)));
     log.info("Worker stopped");
   };
   process.on("SIGTERM", () => void stop("SIGTERM"));
