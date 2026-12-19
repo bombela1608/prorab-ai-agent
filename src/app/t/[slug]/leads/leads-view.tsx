@@ -71,9 +71,10 @@ export function LeadsView({
   );
   const filters = useUrlFilters(definitions);
   const creating = params.get(NEW_LEAD_PARAM) !== null;
-  const fillQuery = Object.values(NEW_LEAD_FILL).map((name) => params.get(name) ?? "").join("\n");
+  // The values as one key, so the fill changes only when they do. JSON, because a value may hold any character.
+  const fillQuery = JSON.stringify(Object.values(NEW_LEAD_FILL).map((name) => params.get(name) || null));
   const fill = useMemo(() => {
-    const [contactName, contactPhone, contactEmail, need, sourceKind] = fillQuery.split("\n").map((value) => value || null);
+    const [contactName, contactPhone, contactEmail, need, sourceKind] = JSON.parse(fillQuery) as (string | null)[];
     return { contactName, contactPhone, contactEmail, need, sourceKind };
   }, [fillQuery]);
 
