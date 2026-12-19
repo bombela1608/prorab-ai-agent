@@ -22,6 +22,8 @@ query Members($search: String, $after: String) {
 # What the invitation offers: roles, open locations and employees.
 query MemberChoices {
   tenant { timeZone }
+  # Every active member, whatever the search shows: who is the last owner, and who can take over.
+  active: members(status: ACTIVE, first: 100) { nodes { ...MemberFields } }
   roles { id key name }
   locations(first: 100) { nodes { id name archivedAt } }
   employees(first: 100) { nodes { id fullName membership { id status } } }

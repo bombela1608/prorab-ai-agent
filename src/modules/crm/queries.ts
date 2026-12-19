@@ -3,7 +3,7 @@ import { membershipsByIds, memberNames } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
-import { isUuid } from "@/platform/ids";
+import { checkFilterIds, isUuid } from "@/platform/ids";
 import { inRange, scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { LEAD } from "@/platform/transitions";
@@ -121,6 +121,7 @@ export async function readCustomers(context: RequestContext, args: Record<string
   const first = pageSize(args.first);
   const after = cursor(args.after);
   const input = (args.filter ?? {}) as { search?: string | null; ownerId?: string | null; kind?: string | null };
+  checkFilterIds(input.ownerId);
   const search = input.search?.trim() ?? "";
   const where: Prisma.CustomerWhereInput = {
     AND: [
@@ -218,6 +219,7 @@ export async function readLeads(context: RequestContext, args: Record<string, un
   const first = pageSize(args.first);
   const after = cursor(args.after);
   const input = (args.filter ?? {}) as { pipelineId?: string | null; status?: string[] | null; stageId?: string | null; ownerId?: string | null; sourceId?: string | null; search?: string | null };
+  checkFilterIds(input.pipelineId, input.stageId, input.ownerId, input.sourceId);
   const search = input.search?.trim() ?? "";
   const where: Prisma.LeadWhereInput = {
     AND: [

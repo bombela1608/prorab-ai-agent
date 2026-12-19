@@ -8,7 +8,7 @@ import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/pl
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
-import { dateInZone } from "@/platform/time/zones";
+import { dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platform/transitions";
 import { allocate, createInvoice, numberInvoice, hasUnpaidInvoice, locationOfInvoice, orderBalance, refreshBalance, unallocated, writeInvoiceLines, type InvoiceLineData } from "./billing";
 import { invoicesInRange, oldestLocationId, ordersInRange, paymentsInRange } from "./queries";
@@ -248,11 +248,6 @@ export const sendInvoiceAgain = defineCommand({
 });
 
 /** True for a date of the calendar in the form YYYY-MM-DD: 2026-02-30 is false. */
-function isCalendarDate(text: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
-  const date = new Date(`${text}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
-}
 
 const paymentInput = z.object({
   customerId: id,
@@ -290,7 +285,8 @@ export const recordOfflinePayment = defineCommand({
     if (input.allocations.length > 0 && input.orderId) errors.push(invalid(["input", "orderId"], "Money goes on invoices or on an order, not both."));
     const sum = input.allocations.reduce((all, entry) => all + entry.amount.amount, ZERO);
     if (input.allocations.length > 0 && sum !== input.amount.amount) errors.push(invalid(["input", "allocations"], "The amounts on the invoices must add up to the payment."));
-    if (new Set(input.allocations.map((entry) => entry.invoiceId)).size !== input.allocations.length) errors.push(invalid(["input", "allocations"], "An invoice is named twice."));
+    // Ids in capitals name the same row in the database, so they are compared in lower case.
+    if (new Set(input.allocations.map((entry) => entry.invoiceId.toLowerCase())).size !== input.allocations.length) errors.push(invalid(["input", "allocations"], "An invoice is named twice."));
     if (errors.length > 0) return refused(...errors);
 
     // The invoices or the order are locked, so two payments at once cannot both take the same balance.
