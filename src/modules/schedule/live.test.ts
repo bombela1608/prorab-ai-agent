@@ -5,7 +5,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
 import { liveUpdates } from "@/platform/live";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { addMember, contextOf, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { announceVisit, VISIT_EVENT_TYPES } from "./live";
 
@@ -61,7 +61,7 @@ async function listen(login: TestLogin) {
 }
 
 async function holdFor(employeeId: string, days: number) {
-  const startsAt = zonedToUtc(dateInZone(new Date(Date.now() + days * DAY_MS), ZONE), "10:00", ZONE).toISOString();
+  const startsAt = zonedToUtcOrThrow(dateInZone(new Date(Date.now() + days * DAY_MS), ZONE), "10:00", ZONE).toISOString();
   const answer = await staff(company.slug, founder.cookie, HOLD, {
     input: { kind: "ON_PREMISES", startsAt, endsAt: new Date(Date.parse(startsAt) + 3_600_000).toISOString(), locationId, employeeIds: [employeeId] },
   });

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { HOLD_MINUTES } from "./rules";
@@ -43,7 +43,7 @@ let customerId: string;
 const run = (query: string, variables: Record<string, unknown> = {}, key?: string) => staff(company.slug, founder.cookie, query, variables, key);
 
 /** A local time of a day from today on, as an ISO instant. */
-const at = (days: number, time: string) => zonedToUtc(dateInZone(new Date(Date.now() + days * DAY_MS), ZONE), time, ZONE).toISOString();
+const at = (days: number, time: string) => zonedToUtcOrThrow(dateInZone(new Date(Date.now() + days * DAY_MS), ZONE), time, ZONE).toISOString();
 const plus = (instant: string, minutes: number) => new Date(Date.parse(instant) + minutes * MINUTE_MS).toISOString();
 
 async function employee(fullName: string) {

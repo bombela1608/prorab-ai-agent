@@ -3,7 +3,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { isTimeOffKind } from "@/modules/schedule/rules";
 import { newId } from "@/platform/ids";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { minutesInDay, openHours, type BusinessHours } from "@/ui/calendar-layout";
 import { nextWeekday, OPEN_VISITS } from "./orders";
 import type { MockRecord, Store } from "./store";
@@ -57,8 +57,8 @@ export function alphaTimeOff(input: { employees: { id: string; fullName: string 
     version: 1,
     employee: ref("Employee", person(name).id),
     kind,
-    startsAt: zonedToUtc(day(from), hours.from, input.zone).toISOString(),
-    endsAt: zonedToUtc(hours.to === "00:00" ? day(to + 1) : day(to), hours.to, input.zone).toISOString(),
+    startsAt: zonedToUtcOrThrow(day(from), hours.from, input.zone).toISOString(),
+    endsAt: zonedToUtcOrThrow(hours.to === "00:00" ? day(to + 1) : day(to), hours.to, input.zone).toISOString(),
     approvedBy: null,
   });
   const weekday = nextWeekday(today);

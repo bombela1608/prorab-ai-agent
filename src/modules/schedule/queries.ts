@@ -8,7 +8,7 @@ import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { APPOINTMENT } from "@/platform/transitions";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { freeSlots, type Busy } from "./free-time";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION } from "./rules";
 
@@ -333,7 +333,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
     for (const employee of employees) {
       if (employee.leftOn) {
         const dayAfter = new Date(employee.leftOn.getTime() + DAY_MS).toISOString().slice(0, 10);
-        busy.push({ employeeId: employee.id, from: zonedToUtc(dayAfter, "00:00", location.timeZone).getTime(), to: Number.POSITIVE_INFINITY });
+        busy.push({ employeeId: employee.id, from: zonedToUtcOrThrow(dayAfter, "00:00", location.timeZone).getTime(), to: Number.POSITIVE_INFINITY });
       }
     }
     const found = freeSlots({
