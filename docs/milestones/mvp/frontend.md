@@ -100,7 +100,7 @@ Operations: REST `/auth/...`, `account`, `accountSave`, `slugAvailable`, `worksp
 
 **Behaviour**
 - Sign-up asks for name, email, password and acceptance of the terms. Then it says which mailbox to check, with a button to send the link again after 60 seconds.
-- The company form asks for name, address on the platform, industry, country, time zone and currency. Country and time zone are suggested from the browser.
+- The company form asks for name, address on the platform, industry, country, time zone, currency and the address of the company (street, city, state or region, postal code), which becomes the address of its first location (owner's decision of 2026-12-19, #234). Country and time zone are suggested from the browser.
 - If sign-up is closed, the company form also asks for the invitation code. The server tells the page whether the setting `SIGN_UP_CODE` is present, not its value.
 - Above the button of the company form a sentence says that the terms also apply to the company, with a link.
 - The link from the email opens a page with one button, "Confirm email". The link of a sign-up also asks for the password of that sign-up. The button signs the person in and leads to the company form, or to the invitation they came from.
@@ -347,6 +347,7 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 **Behaviour**
 - The list has the views Drafts, Open, Overdue, Paid and All, and opens with Overdue if there are any, otherwise with Open.
 - "New invoice" starts from a customer, or from a completed order that has something left to bill. These orders come from the filter `unbilled`, and their lines that are not billed are filled in.
+- The order page has "Create invoice" from the confirmation of the order on, also before its visit is finished, while a line is not billed and the person may manage invoices. It opens "New invoice" for this order (MVP-B8, owner's decision of 2026-12-19, #235).
 - A draft can be edited. "Issue and send" shows the final document, drawn by the page from the draft and `pricing`, because the PDF is made after the issue. It also shows the number of days until it is due, and the email address. It says that this cannot be undone. Money that was taken before is shown with the balance that is left.
 - If the location has no address, the dialog says so and links to it.
 - The page shows that the PDF is being made, when and where it was sent, or that sending failed. "Send again" asks for the address.

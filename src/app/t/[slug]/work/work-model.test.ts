@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extrasOpen, groupVisits, isMine, mapsHref, nextStep, otherSteps, phoneHref, placeOf, type WorkVisit } from "./work-model";
+import { extrasOpen, groupVisits, isMine, mapsHref, visitCount, nextStep, otherSteps, phoneHref, placeOf, type WorkVisit } from "./work-model";
 
 const ZONE = "America/Chicago";
 
@@ -91,5 +91,14 @@ describe("photos, notes and payments", () => {
     // 06:00 UTC on the 18th is midnight in Chicago: the day of the visit is over.
     expect(extrasOpen({ ...started, status: "COMPLETED" }, ZONE, new Date("2026-12-18T06:00:00Z"))).toBe(false);
     expect(extrasOpen({ ...started, order: null }, ZONE, new Date("2026-12-17T16:30:00Z"))).toBe(false);
+  });
+});
+
+// #274: the heading of a day says "1 visit", not "1 visits".
+describe("visitCount", () => {
+  it("follows its number", () => {
+    expect(visitCount(0)).toBe("0 visits");
+    expect(visitCount(1)).toBe("1 visit");
+    expect(visitCount(2)).toBe("2 visits");
   });
 });

@@ -83,19 +83,16 @@ describe("creating an order", () => {
     expect([row.subtotal, row.discountTotal, row.taxTotal, row.total].map(Number)).toEqual([example.subtotal, example.discount, example.tax, example.total]);
   });
 
-  it("copies the name, price and rate of the service, starts requested with an end in 48 hours, and is numbered", async () => {
+  it("copies the name, price and rate of the service, starts requested without an end when a member enters it, and is numbered", async () => {
     await run(TAX, { rate: "0.08875", validFrom: today() });
     const itemId = await service("Drain cleaning", 14000);
     const customerId = await customer("Maria Perez");
-    const before = Date.now();
     const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
     expect(salesOrder).toMatchObject({ status: "REQUESTED", number: expect.stringMatching(/^SO-\d+$/), allowedEvents: ["confirmed", "declined", "customer_cancelled"] });
     expect(salesOrder.lines).toEqual([
       { id: expect.any(String), description: "Drain cleaning", quantity: "1", unitPrice: { amount: "14000" }, discount: null, taxRate: "0.08875", total: { amount: "14000" }, fulfilment: "APPOINTMENT" },
     ]);
-    const ends = Date.parse(salesOrder.expiresAt);
-    expect(ends).toBeGreaterThanOrEqual(before + UNCONFIRMED_ORDER_HOURS * HOUR_MS - 1000);
-    expect(ends).toBeLessThanOrEqual(Date.now() + UNCONFIRMED_ORDER_HOURS * HOUR_MS);
+    expect(salesOrder.expiresAt).toBeNull();
   });
 
   it("refuses lines that are not visits, an empty order, and another customer's address", async () => {
@@ -290,15 +287,13 @@ describe("the workflow of an order", () => {
     expect((await run(ARCHIVE, { id: customerId })).data!.customerArchive.errors).toEqual([]);
   });
 
-  it("is cancelled by its timer when it is not confirmed in 48 hours", async () => {
+  it("is not cancelled after 48 hours when a member entered it (#237)", async () => {
     const itemId = await service("Timer", 2000);
     const customerId = await customer("Timer customer");
     const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
     // Only the timers of this company, in rounds until none is due: a round takes at most 50.
-    while ((await fireDueTimers(new Date(Date.now() + (UNCONFIRMED_ORDER_HOURS - 1) * HOUR_MS), { tenantId: company.id })) > 0);
-    expect((await run(ONE, { id: salesOrder.id })).data!.order.status).toBe("REQUESTED");
     while ((await fireDueTimers(new Date(Date.now() + (UNCONFIRMED_ORDER_HOURS + 1) * HOUR_MS), { tenantId: company.id })) > 0);
-    expect((await run(ONE, { id: salesOrder.id })).data!.order).toMatchObject({ status: "CANCELLED", expiresAt: null });
+    expect((await run(ONE, { id: salesOrder.id })).data!.order).toMatchObject({ status: "REQUESTED", expiresAt: null });
   });
 });
 

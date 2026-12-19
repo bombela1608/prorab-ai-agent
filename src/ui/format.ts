@@ -49,9 +49,12 @@ export function formatDate(value: string, timeZone: string, locale = "en-US"): s
   return new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "long", day: "numeric" }).format(new Date(value));
 }
 
-/** A day without a time, such as a hire date "2026-12-01", as "Dec 1, 2026": the same in every time zone. */
-export function formatCalendarDay(day: string, locale = "en-US"): string {
-  return new Intl.DateTimeFormat(locale, { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
+/**
+ * A calendar day without a time, such as the day a payment came or a hire date ("2026-12-19"), as "December 19, 2026". It is read at
+ * noon UTC, so no time zone moves it to the day before.
+ */
+export function formatCalendarDate(date: string, locale = "en-US"): string {
+  return new Intl.DateTimeFormat(locale, { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" }).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
 }
 
 /** A moment such as "Jun 12, 10:00", in the time zone of the company. */
@@ -71,7 +74,8 @@ export function formatAge(value: string, now: number = Date.now()): string {
   return t("common.days", { days: Math.floor(minutes / MINUTES_PER_DAY) });
 }
 
-/** An address on one line, such as "12 Pine St, Apt 4, Seattle". */
-export function formatAddress(address: { line1: string; line2?: string | null; city: string }): string {
-  return [address.line1, address.line2, address.city].filter(Boolean).join(", ");
+/** An address on one line, such as "12 Pine St, Apt 4, Seattle, WA 98101". */
+export function formatAddress(address: { line1: string; line2?: string | null; city: string; region?: string | null; postalCode?: string | null }): string {
+  const regionAndCode = [address.region, address.postalCode].filter(Boolean).join(" ");
+  return [address.line1, address.line2, address.city, regionAndCode].filter(Boolean).join(", ");
 }

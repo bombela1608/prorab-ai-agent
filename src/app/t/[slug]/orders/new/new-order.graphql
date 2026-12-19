@@ -6,7 +6,7 @@ query NewOrderSetting {
 }
 
 query NewOrderCustomer($id: ID!) {
-  customer(id: $id) { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city } } }
+  customer(id: $id) { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city region postalCode } } }
 }
 
 query NewOrderLead($id: ID!) {
@@ -16,13 +16,13 @@ query NewOrderLead($id: ID!) {
     contactPhone
     contactEmail
     need
-    customer { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city } } }
+    customer { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city region postalCode } } }
   }
 }
 
 query CustomerChoices($search: String) {
   customers(filter: { search: $search }, first: 10) {
-    nodes { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city } } }
+    nodes { id displayName contacts { kind value isPrimary } addresses { id label address { line1 line2 city region postalCode } } }
   }
 }
 

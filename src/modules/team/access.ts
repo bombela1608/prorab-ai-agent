@@ -1,3 +1,4 @@
+import type { Prisma } from "@/generated/prisma/client";
 import type { RequestContext } from "@/platform/context";
 import { canOf, type Scope, type StaffAccess } from "@/platform/permissions";
 import { findCompany, withTenant } from "@/platform/tenancy";
@@ -11,6 +12,29 @@ const MS_PER_MINUTE = 60_000;
 // Who a signed-in login is inside one company. Role and membership are read on every request, without a cache, so
 // removing or suspending a member ends their access with the next request. See MVP-B4.
 
+/** What the access of a member is read from: the membership with its role ranges, its employee, its locations. */
+export const MEMBER_ACCESS = {
+  id: true,
+  userId: true,
+  isOwner: true,
+  allLocations: true,
+  role: { select: { permissions: { select: { permission: true, scope: true } } } },
+  employees: { select: { id: true }, take: 1 },
+  locations: { select: { locationId: true } },
+} satisfies Prisma.MembershipSelect;
+
+/** The access of a membership read with MEMBER_ACCESS. */
+export function accessOf(membership: Prisma.MembershipGetPayload<{ select: typeof MEMBER_ACCESS }>, userId: string): StaffAccess {
+  return {
+    userId,
+    membershipId: membership.id,
+    employeeId: membership.employees[0]?.id ?? null,
+    isOwner: membership.isOwner,
+    scopes: new Map(membership.role.permissions.map((entry) => [entry.permission, entry.scope.toUpperCase() as Scope])),
+    locationIds: membership.allLocations ? null : membership.locations.map((entry) => entry.locationId),
+  };
+}
+
 /**
  * The access of a login in a company, or null if the login is not an active member there. Saves when the member last
  * opened the company, at most every LAST_SEEN_STEP_MINUTES, as the session does (#258).
@@ -19,31 +43,13 @@ const MS_PER_MINUTE = 60_000;
  */
 export async function staffAccess(tenantId: string, userId: string, now: Date = new Date()): Promise<StaffAccess | null> {
   return withTenant(tenantId, async (tx) => {
-    const membership = await tx.membership.findFirst({
-      where: { userId, status: "active" },
-      select: {
-        id: true,
-        isOwner: true,
-        allLocations: true,
-        lastSeenAt: true,
-        role: { select: { permissions: { select: { permission: true, scope: true } } } },
-        employees: { select: { id: true }, take: 1 },
-        locations: { select: { locationId: true } },
-      },
-    });
+    const membership = await tx.membership.findFirst({ where: { userId, status: "active" }, select: { ...MEMBER_ACCESS, lastSeenAt: true } });
     if (!membership) return null;
     if (!membership.lastSeenAt || now.getTime() - membership.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MS_PER_MINUTE) {
       // A note of use, like the session's: no command, no version, no history.
       await tx.membership.update({ where: { id: membership.id }, data: { lastSeenAt: now } });
     }
-    return {
-      userId,
-      membershipId: membership.id,
-      employeeId: membership.employees[0]?.id ?? null,
-      isOwner: membership.isOwner,
-      scopes: new Map(membership.role.permissions.map((entry) => [entry.permission, entry.scope.toUpperCase() as Scope])),
-      locationIds: membership.allLocations ? null : membership.locations.map((entry) => entry.locationId),
-    };
+    return accessOf(membership, userId);
   });
 }
 

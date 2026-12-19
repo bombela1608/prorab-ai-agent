@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueOnIssue, dueText, firstView, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "./invoice-model";
+import { contactLines, dueOnIssue, dueText, firstView, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "./invoice-model";
 
 const ZONE = "America/Chicago";
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
@@ -38,6 +38,17 @@ describe("the invoice list", () => {
 });
 
 describe("issuing", () => {
+  // #243: the document shows the phone and email of the company under its address, when it gave them.
+  it("shows the phone and email of the company that it gave, phone first", () => {
+    const settings = [
+      { key: "onboarding.closed", value: true },
+      { key: "company.contact", value: { phone: "(312) 555-0100", email: "office@bright.example" } },
+    ];
+    expect(contactLines(settings)).toEqual(["(312) 555-0100", "office@bright.example"]);
+    expect(contactLines([{ key: "company.contact", value: { phone: "", email: "office@bright.example" } }])).toEqual(["office@bright.example"]);
+    expect(contactLines([])).toEqual([]);
+  });
+
   it("draws the final document: tax per line, total, the money taken for the order and the balance left", () => {
     const order = {
       id: "o1",

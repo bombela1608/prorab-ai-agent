@@ -10,7 +10,7 @@ import { withTenant } from "@/platform/tenancy";
 import { APPOINTMENT } from "@/platform/transitions";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { freeSlots, type Busy } from "./free-time";
-import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION } from "./rules";
+import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION, visitStepRefusal } from "./rules";
 
 // Reads of visits, time off and free times for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema.
 // "Own" for a specialist: the visits of their employee. A member limited to locations sees the visits there.
@@ -76,10 +76,12 @@ export function ordersInRange(filter: ScopeFilter): Prisma.SalesOrderWhereInput 
   return orderRange(filter);
 }
 
-/** The events this person may send to a visit in its status. */
-function allowedEvents(status: string, context: RequestContext): string[] {
-  const events = new Set(APPOINTMENT.rows.filter((row) => row.from === status).map((row) => row.event));
-  return [...events].filter((event) => VISIT_EVENT_PERMISSIONS[event] && context.can(VISIT_EVENT_PERMISSIONS[event]));
+/** The events this person may send to a visit in its status, without the steps that the visit itself refuses. */
+function allowedEvents(row: { status: string; kind: string; assignments: unknown[] }, context: RequestContext): string[] {
+  const events = new Set(APPOINTMENT.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event));
+  return [...events].filter(
+    (event) => VISIT_EVENT_PERMISSIONS[event] && context.can(VISIT_EVENT_PERMISSIONS[event]) && !visitStepRefusal(event, { kind: row.kind, employees: row.assignments.length }),
+  );
 }
 
 /**
@@ -107,7 +109,7 @@ export async function visitsOf(tx: Transaction, context: RequestContext, rows: V
     ...row,
     kind: row.kind.toUpperCase(),
     status: row.status.toUpperCase(),
-    allowedEvents: allowedEvents(row.status, context),
+    allowedEvents: allowedEvents(row, context),
     order: row.orderId ? (orders.get(row.orderId) ?? null) : null,
     assignees: row.assignments.map((assignment) => employees.get(assignment.employeeId)).filter((employee) => employee !== undefined),
     followUpOf: row.followUpOfId ? (shapedEarlier.get(row.followUpOfId) ?? null) : null,

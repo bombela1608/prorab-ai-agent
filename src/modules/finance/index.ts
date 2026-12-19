@@ -1,4 +1,5 @@
 // Invoices and recorded payments: MVP-B8.
+import { linkFinance } from "@/modules/crm";
 import { addHistorySubject } from "@/platform/transitions/history";
 import { invoicesInRange, oldestLocationId, paymentsInRange } from "./queries";
 export { financeResolvers } from "./graphql";
@@ -6,6 +7,8 @@ export { registerFinanceHandlers } from "./sending";
 export { billingOfOrders, linkInvoiceOrders } from "./queries";
 export { invoicesInRange, oldestLocationId } from "./queries";
 
+// The timeline of a customer shows the invoices and payments in the range of the reader.
+linkFinance({ invoicesInRange, paymentsInRange, oldestLocationId });
 // Invoices and payments show their status changes to those who may read them.
 addHistorySubject("INVOICE", {
   permission: "invoice.read",
