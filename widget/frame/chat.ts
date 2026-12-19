@@ -281,12 +281,21 @@ export class Chat {
     } catch (error) {
       const messages = this.state.messages.filter((message) => message.id !== clientId);
       const change: Partial<ChatState> = { messages, failed: { clientId, body: text }, answerPending: false };
+      let limitMs: number | null = null;
       if (error instanceof ApiError && error.status === 429) {
-        change.limitUntil = this.now() + (error.retryAfter ?? LIMIT_WAIT_S) * SECOND_MS;
+        limitMs = (error.retryAfter ?? LIMIT_WAIT_S) * SECOND_MS;
+        change.limitUntil = this.now() + limitMs;
         if (error.reason === "person_only") change.onlyPerson = true;
       }
       if (error instanceof OfflineError) change.offline = true;
       this.set(change);
+      // The window shows the limit from the state, so the end of the limit must change the state too.
+      if (limitMs !== null) {
+        const until = change.limitUntil;
+        void this.wait(limitMs).then(() => {
+          if (this.state.limitUntil === until) this.set({ limitUntil: null });
+        });
+      }
     }
   }
 
