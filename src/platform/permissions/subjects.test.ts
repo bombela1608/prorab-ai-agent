@@ -8,6 +8,12 @@ import { newId } from "@/platform/ids";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { ROLE_NAMES, roleKey, systemRoles, type RoleName } from "./index";
 
+/** A fixed-offset zone where the hour is about 12 now. Etc/GMT-3 is three hours ahead of UTC: the sign is inverted. */
+function zoneAtNoonNow(): string {
+  const ahead = 12 - new Date().getUTCHours();
+  return ahead === 0 ? "Etc/GMT" : `Etc/GMT${ahead > 0 ? "-" : "+"}${Math.abs(ahead)}`;
+}
+
 // MVP-B4, done when 4: each operation that takes a `subject`, called with each SubjectType and each role, reaches the
 // record only when the role has the permissions of the type and the record is in its range. See "Subjects" in
 // docs/api/README.md#graphql-conventions. The owner makes one record of each built type; "own" roles do not own them.
@@ -117,7 +123,9 @@ beforeAll(async () => {
 
   const locationId = (await owner.location.findFirstOrThrow({ where: { tenantId: company.id } })).id;
   const weekly = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, ALL_DAY]));
-  await owner.location.update({ where: { id: locationId }, data: { address: ADDRESS, businessHours: { weekly, exceptions: [] } } });
+  // The visit below starts in a minute and lasts an hour. A zone where it is about noon now keeps it on one day: in the
+  // last hour before midnight it would end on the next day, outside the hours of its first day.
+  await owner.location.update({ where: { id: locationId }, data: { address: ADDRESS, businessHours: { weekly, exceptions: [] }, timeZone: zoneAtNoonNow() } });
   const service = await change("mutation($input: CatalogItemInput!) { catalogItemSave(input: $input) { catalogItem { id } errors { code } } }", {
     input: { kind: "SERVICE", name: "Check", unit: "visit", durationMinutes: 60, price: usd(PRICE) },
   }, "catalogItemSave", "catalogItem");
