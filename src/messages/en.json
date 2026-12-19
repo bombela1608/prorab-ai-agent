@@ -1211,6 +1211,11 @@
       "customer_absent": "Customer absent"
     },
     "more": "More steps",
+    "startOtherDay": {
+      "title": "Start on another day?",
+      "text": "This visit is planned for {day}. Start it now?",
+      "confirm": "Start now"
+    },
     "nothingLeft": "Nothing is left to do on this visit.",
     "openMaps": "Open in maps",
     "call": "Call the customer",
