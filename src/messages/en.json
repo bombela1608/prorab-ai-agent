@@ -1224,7 +1224,8 @@
   "work": {
     "title": "My visits",
     "today": "Today",
-    "count": "{count} visits",
+    "countOne": "1 visit",
+    "countMany": "{count} visits",
     "over": "Done",
     "noVisits": "No visits in the next 7 days.",
     "noVisitsHint": "New visits appear here as soon as the office plans them.",
