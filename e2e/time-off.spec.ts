@@ -83,6 +83,26 @@ test("time off of some hours is checked, saved without visits, changed and delet
   await expect(page.getByRole("row", { name: /Ivan Petrov/ })).toHaveCount(0);
 });
 
+test("saved time off whose visits could not be checked says so, rather than that there are none", async ({ page }) => {
+  const later = dateIn(Date.now() + 3 * DAY_MS);
+  await signIn(page, "Owner", "/t/alpha/team/time-off");
+  // The check of the visits fails, as with a lost connection right after the save.
+  await page.route("**/t/alpha/graphql", (route) =>
+    route.request().postDataJSON()?.operationName === "TimeOffVisits" ? route.fulfill({ status: 503, body: "" }) : route.continue(),
+  );
+  await page.getByRole("button", { name: "Add time off" }).click();
+  await drawer(page).getByLabel("Employee").selectOption({ label: "Ivan Petrov" });
+  await drawer(page).getByLabel("From", { exact: true }).fill(later);
+  await drawer(page).getByLabel("To", { exact: true }).fill(later);
+  await drawer(page).getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("The visits of Ivan Petrov in this time could not be checked. Look at the calendar before the time off starts.")).toBeVisible();
+  await expect(page.getByText("Ivan Petrov has no visits in this time.")).toHaveCount(0);
+  await page.unrouteAll();
+  await page.getByRole("button", { name: "Delete time off of Ivan Petrov" }).click();
+  await page.getByRole("dialog", { name: "Delete this time off?" }).getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByRole("status").getByText("The time off was deleted.")).toBeVisible();
+});
+
 test("only owner, admin and HR enter time off", async ({ page }) => {
   await signIn(page, "Operations", "/t/alpha/calendar");
   await expect(page.getByRole("navigation", { name: "Main menu" }).getByRole("link", { name: "Time off" })).toHaveCount(0);

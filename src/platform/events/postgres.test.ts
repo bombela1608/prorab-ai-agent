@@ -126,6 +126,41 @@ describe("postgres event bus", () => {
     expect(await retryFailedEvent(newId())).toBe(false);
   });
 
+  it("reports as waiting only an event that is due, from the time it became due", async () => {
+    const own = await createCompany(database);
+    const bus = createPostgresEventBus();
+    const event = eventOf(`test.${newId()}`, own.id);
+    bus.on(event.type, async () => {
+      throw new Error("fails once");
+    });
+    await withTenant(own.id, (tx) => bus.publish(tx, event));
+    const published = (await withTenant(own.id, (tx) => tx.outboxEvent.findUniqueOrThrow({ where: { id: event.id } }))).createdAt.getTime();
+    // Delivered at once, it fails and waits RETRY_DELAYS_MS[0] for its next try: the worker is not stuck.
+    await drain(bus, new Date(published));
+    const due = (await withTenant(own.id, (tx) => tx.outboxEvent.findUniqueOrThrow({ where: { id: event.id } }))).nextAttemptAt!.getTime();
+    expect(await bus.oldestWaitingMs(new Date(due - 1_000), { tenantId: own.id })).toBeNull();
+    // Due but not taken: it waits since it became due, not since it was published.
+    expect(await bus.oldestWaitingMs(new Date(due + 3_000), { tenantId: own.id })).toBe(3_000);
+  });
+
+  it("marks an event as failed whose handler stops the worker at every try, instead of trying it forever", async () => {
+    const event = eventOf(`test.crash.${newId()}`);
+    await withTenant(company.id, (tx) => createPostgresEventBus().publish(tx, event));
+    let runs = 0;
+    let at = Date.now();
+    // Each try runs in a worker that never ends it, as one that dies in the handler. The next worker comes when the hold ends.
+    for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 2; attempt += 1) {
+      const dying = createPostgresEventBus({ renewEveryMs: 3_600_000 });
+      dying.on(event.type, () => ((runs += 1), new Promise<void>(() => {})), { group: "ai" });
+      await dying.start(new Date(at));
+      at += CLAIM_LEASE_MS + 1_000;
+      if (attempt <= RETRY_DELAYS_MS.length + 1) await expect.poll(() => runs).toBe(attempt);
+    }
+    await expect.poll(async () => (await outbox(event.id)).failedAt).not.toBeNull();
+    expect(runs).toBe(RETRY_DELAYS_MS.length + 1);
+    expect((await outbox(event.id)).lastError).toContain("worker stopped");
+  });
+
   it("counts the delay of a repeat from the end of a long job, not from its start", async () => {
     const bus = createPostgresEventBus();
     const event = eventOf(`test.${newId()}`);
