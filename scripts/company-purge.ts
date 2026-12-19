@@ -2,7 +2,7 @@
 // It deletes the rows, files, invitation links and sessions of the company, then marks it deleted. A second run finishes a run
 // that stopped. See "Deleting a company" in docs/operations.md.
 import { parseArgs } from "node:util";
-import { LegalHoldError, purgeCompany } from "@/modules/company/purge";
+import { checkPurgeLogin, LegalHoldError, purgeCompany, PurgeLoginError } from "@/modules/company/purge";
 import { completeCompanyPurge, startCompanyPurge } from "@/modules/company/support";
 import { companyOrExit, exitWithErrors, loadLocalEnvironment, runAsSupport } from "./support";
 
@@ -17,6 +17,16 @@ async function main() {
     console.log(`${company.slug} is already deleted.`);
     process.exit(0);
   }
+  // Both checks come before any change: entering `purging` cannot be undone, and a run that stopped deletes at once.
+  if (!input.reason.trim()) {
+    console.error(`Give the reason of the change: ${USAGE}`);
+    process.exit(1);
+  }
+  await checkPurgeLogin().catch((error: unknown) => {
+    if (!(error instanceof PurgeLoginError)) throw error;
+    console.error(`${error.message} Nothing is changed.`);
+    process.exit(1);
+  });
   // A company already in `purging` is the rest of a run that stopped.
   if (company.status !== "purging") {
     const started = await runAsSupport(startCompanyPurge, company, input);

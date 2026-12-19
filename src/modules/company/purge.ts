@@ -101,6 +101,31 @@ export class LegalHoldError extends Error {
   }
 }
 
+/** The purge login cannot be used here: no address for it, or it cannot connect. */
+export class PurgeLoginError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "PurgeLoginError";
+  }
+}
+
+/**
+ * Throws PurgeLoginError unless the purge login connects. Support runs it before a company enters `purging`, which
+ * cannot be undone, so no company waits there for a purge that cannot run. Cost: one connection and `select 1`.
+ */
+export async function checkPurgeLogin(): Promise<void> {
+  const url = config().PURGE_DATABASE_URL;
+  if (!url) throw new PurgeLoginError("PURGE_DATABASE_URL is not set. Only the release task has the purge login.");
+  const database = createDatabase(url);
+  try {
+    await database.$queryRaw`select 1`;
+  } catch (error) {
+    throw new PurgeLoginError("The purge login cannot connect. The release after the one that added it makes the login.", { cause: error });
+  } finally {
+    await database.$disconnect();
+  }
+}
+
 /**
  * Deletes the files, the one-time links and the rows of a company in `purging`. Each table is its own transaction, so a
  * stop in the middle leaves a company that a second run finishes. The rows are deleted with the purge login, which

@@ -200,9 +200,10 @@ describe("the purge login", () => {
 });
 
 describe("the support scripts", () => {
-  const script = (name: string, ...args: string[]) => {
+  const script = (name: string, ...args: string[]) => scriptWith({}, name, ...args);
+  const scriptWith = (env: Record<string, string>, name: string, ...args: string[]) => {
     const run = spawnSync("npx", ["tsx", `scripts/${name}.ts`, ...args], {
-      env: { ...process.env, DATABASE_URL: inject("databaseUrl"), PURGE_DATABASE_URL: inject("purgeDatabaseUrl"), FILES_ADAPTER: "fake" },
+      env: { ...process.env, DATABASE_URL: inject("databaseUrl"), PURGE_DATABASE_URL: inject("purgeDatabaseUrl"), FILES_ADAPTER: "fake", ...env },
       encoding: "utf8",
     });
     return { status: run.status, out: run.stdout, err: run.stderr };
@@ -225,6 +226,21 @@ describe("the support scripts", () => {
     expect(purged.out).toMatch(/Deleted: \d+ rows in \d+ tables, 0 files, 1 invitation links, \d+ sessions\./);
     expect(await statusOf(company)).toMatchObject({ status: "deleted", legalName: "" });
     expect(script("company-purge", company.slug, "--reason", "again")).toMatchObject({ status: 0, out: expect.stringContaining("already deleted") });
+  });
+
+  it("change nothing when the purge cannot run, and delete nothing without a reason", async () => {
+    const { company } = deleting;
+    expect(script("company-close", company.slug, "--reason", "Owner asked")).toMatchObject({ status: 0 });
+    await owner.tenant.update({ where: { id: company.id }, data: { closingAt: new Date(Date.now() - 31 * DAY_MS) } });
+    // Without the purge login the company would enter purging, which cannot be undone, and stay there.
+    const noLogin = scriptWith({ PURGE_DATABASE_URL: "" }, "company-purge", company.slug, "--reason", "30 days passed");
+    expect(noLogin).toMatchObject({ status: 1, err: expect.stringContaining("purge login") });
+    expect((await statusOf(company)).status).toBe("closing");
+
+    // A run that stopped left the company in purging; running it again without a reason deletes nothing.
+    await owner.tenant.update({ where: { id: company.id }, data: { status: "purging" } });
+    expect(script("company-purge", company.slug)).toMatchObject({ status: 1, err: expect.stringContaining("Give the reason") });
+    await expect(owner.$transaction((tx) => rowsLeftToPurge(tx, company.id))).resolves.not.toEqual({});
   });
 
   it("cancel a closing, and refuse a reason that is missing", async () => {
