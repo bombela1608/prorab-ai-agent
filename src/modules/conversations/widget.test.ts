@@ -211,6 +211,13 @@ describe("another company and another visitor", () => {
     expect((await listWidgetMessages(request("/widget/messages", { token: `${changed}.${signature}` }))).status).toBe(401);
     expect((await listWidgetMessages(request("/widget/messages"))).status).toBe(401);
   });
+
+  it("answers a token whose content is not an object as an unknown one, not with an error", async () => {
+    const notObject = `${Buffer.from("null").toString("base64url")}.x`;
+    expect((await listWidgetMessages(request("/widget/messages", { token: notObject }))).status).toBe(401);
+    expect((await session(alpha, { resume_token: notObject })).status).toBe(201);
+  });
+
 });
 
 describe("limits of sessions", () => {
@@ -234,6 +241,27 @@ describe("limits of sessions", () => {
     expect(Number(refused.retryAfter)).toBeGreaterThan(0);
   });
 
+  it("uses a solved proof once, also when it is sent again in the next hour", async () => {
+    const company = await companyWithWidget("Hana Hour");
+    const ip = anIp();
+    // Two minutes before the end of an hour: the challenge is still valid in the next one.
+    const before = new Date(windowStart(new Date(), HOUR_MS).getTime() + HOUR_MS - 2 * 60_000);
+    const after = new Date(before.getTime() + 3 * 60_000);
+    for (const at of [before, after]) await alreadyCounted(`widget-session:ip:${ip}`, PROOF_ABOVE_IP_HOUR, at);
+    const { challenge, bits } = (await session(company, {}, ip, before)).body.challenge as { challenge: string; bits: number };
+    const proof = { challenge, nonce: solveProof(challenge, bits) };
+    expect((await session(company, { proof }, ip, before)).status).toBe(201);
+    expect((await session(company, { proof }, ip, after)).body.reason).toBe("proof_needed");
+  });
+
+  it("takes nothing from the sessions of the company for an address above its limit", async () => {
+    const company = await companyWithWidget("Ivo Ip");
+    const ip = anIp();
+    await alreadyCounted(`widget-session:ip:${ip}`, SESSIONS_PER_IP_HOUR);
+    expect((await session(company, {}, ip)).status).toBe(429);
+    expect(await owner.rateLimit.findFirst({ where: { key: `widget-session:company:${company.id}` } })).toBeNull();
+  });
+
   it("asks every address for a proof above half the hourly sessions of the company", async () => {
     const company = await companyWithWidget("Petra Proof");
     await alreadyCounted(`widget-session:company:${company.id}`, PROOF_ABOVE_COMPANY_HOUR);
@@ -250,6 +278,15 @@ describe("limits of sessions", () => {
       expect(started.body.only_person).toBe(true);
     }
     expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
+  });
+
+  it("takes nothing from the messages of the company for a visitor above their limit", async () => {
+    const company = await companyWithWidget("Vera Visitor");
+    const token = await tokenOf(company);
+    for (let index = 0; index < MESSAGES_PER_VISITOR_MINUTE; index++) expect((await say(token, `Message ${index}`)).status).toBe(201);
+    expect((await say(token, "One too many")).status).toBe(429);
+    const counted = await owner.rateLimit.findFirst({ where: { key: `widget-message:company:${company.id}` } });
+    expect(counted?.attempts).toBe(MESSAGES_PER_VISITOR_MINUTE);
   });
 
   it("refuses visitor messages above the hourly limit of the company with person_only", async () => {
