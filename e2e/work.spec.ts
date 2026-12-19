@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectNoAxeErrors, scrollsSideways, signIn } from "./helpers";
+import { expectNoAxeErrors, mockErrorOnce, scrollsSideways, signIn } from "./helpers";
 
 // MVP-F8, the page of a specialist, on the mock. Dina Roy is the specialist of alpha; her visits of today at 00:05,
 // 00:10, 09:30, 15:00 and 17:00, and of the next weekday at 16:00 and 17:00, exist for these tests only (src/mocks/orders.ts).
@@ -238,6 +238,17 @@ test("waiting steps of a visit given to someone else meanwhile stop, with the re
 });
 
 // MVP-F8: the page opens without a connection if it was open on this phone before, and shows the time of its data.
+test("a step that the server refuses as a whole stops with the reason instead of waiting for ever", async ({ page }) => {
+  await signIn(page, "Specialist", "/t/alpha/work");
+  await visitLink(page, /11:30 · AC repair.*Rachel Cole/).click();
+  await expect(page.getByRole("heading", { name: "AC repair", level: 1 })).toBeVisible();
+  // A top-level error that no retry changes, as FORBIDDEN after the role lost its permission.
+  await mockErrorOnce(page, "NOT_IMPLEMENTED");
+  await page.getByRole("button", { name: "On my way", exact: true }).click();
+  await expect(page.getByText("Steps were not sent")).toBeVisible();
+  await expect(page.getByText(/steps? will be sent later/)).toHaveCount(0);
+});
+
 test("My visits opens again without a connection, with the time of its data", async ({ page }) => {
   await signIn(page, "Specialist", "/t/alpha/work");
   await page.evaluate(() => navigator.serviceWorker.ready);

@@ -22,10 +22,23 @@ function subscribeOnline(change: () => void) {
 /** While steps wait, the page tries to send them this often, besides when the connection comes back. */
 const RETRY_MS = 30_000;
 
+/**
+ * Top-level errors after which the same step may still pass: a fault of the server, or a limit. Every other top-level
+ * error (FORBIDDEN, VALIDATION, NOT_FOUND, NOT_IMPLEMENTED) stays the same on each try, so the step is refused, as
+ * MVP-F8 says, instead of holding the steps behind it for ever.
+ */
+const PASSING_ERRORS = new Set(["INTERNAL", "RATE_LIMITED"]);
+
 function resultOf(outcome: Outcome<unknown>): SendResult {
   if (outcome.kind === "ok") return { kind: "sent", visit: outcome.value as WorkVisit | null };
   if (outcome.kind === "offline") return { kind: "later" };
-  if (outcome.kind === "failed") return outcome.code === "UNAUTHENTICATED" ? { kind: "signIn" } : { kind: "later" };
+  if (outcome.kind === "failed") {
+    if (outcome.code === "UNAUTHENTICATED") return { kind: "signIn" };
+    if (PASSING_ERRORS.has(outcome.code)) return { kind: "later" };
+    if (outcome.code === "NOT_FOUND") return { kind: "refused", text: t("work.gone") };
+    const failure = describeFailure(outcome);
+    return { kind: "refused", text: failure.kind === "message" ? failure.text : t("errors.unknown") };
+  }
   // A visit given to someone else is unknown to the specialist.
   if (outcome.errors.some((error) => error.code === "NOT_FOUND")) return { kind: "refused", text: t("work.gone") };
   const failure = describeFailure(outcome);
