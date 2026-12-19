@@ -25,7 +25,8 @@ export default async function LocationsPage({
   const query = await searchParams;
   const context = await requireStaff(slug, "location.manage");
   const [data, shell] = await Promise.all([runOperation(context, LocationsDocument, {}), runOperation(context, ShellDocument, {})]);
-  const locations = data.locations.nodes;
+  // The list has archived locations too; they are no longer edited here.
+  const locations = data.locations.nodes.filter((location) => !location.archivedAt);
   const wanted = typeof query[LOCATION_PARAM] === "string" ? query[LOCATION_PARAM] : null;
   // With one location there is nothing to choose: it opens at once.
   const selected = wanted === NEW ? null : (locations.find((location) => location.id === wanted) ?? (wanted === null || locations.length === 1 ? locations[0] : undefined));

@@ -22,10 +22,23 @@ function subscribeOnline(change: () => void) {
 /** While steps wait, the page tries to send them this often, besides when the connection comes back. */
 const RETRY_MS = 30_000;
 
+/**
+ * Top-level errors after which the same step may still pass: a fault of the server, or a limit. Every other top-level
+ * error (FORBIDDEN, VALIDATION, NOT_FOUND, NOT_IMPLEMENTED) stays the same on each try, so the step is refused, as
+ * MVP-F8 says, instead of holding the steps behind it for ever.
+ */
+const PASSING_ERRORS = new Set(["INTERNAL", "RATE_LIMITED"]);
+
 function resultOf(outcome: Outcome<unknown>): SendResult {
   if (outcome.kind === "ok") return { kind: "sent", visit: outcome.value as WorkVisit | null };
   if (outcome.kind === "offline") return { kind: "later" };
-  if (outcome.kind === "failed") return outcome.code === "UNAUTHENTICATED" ? { kind: "signIn" } : { kind: "later" };
+  if (outcome.kind === "failed") {
+    if (outcome.code === "UNAUTHENTICATED") return { kind: "signIn" };
+    if (PASSING_ERRORS.has(outcome.code)) return { kind: "later" };
+    if (outcome.code === "NOT_FOUND") return { kind: "refused", text: t("work.gone") };
+    const failure = describeFailure(outcome);
+    return { kind: "refused", text: failure.kind === "message" ? failure.text : t("errors.unknown") };
+  }
   // A visit given to someone else is unknown to the specialist.
   if (outcome.errors.some((error) => error.code === "NOT_FOUND")) return { kind: "refused", text: t("work.gone") };
   const failure = describeFailure(outcome);
@@ -55,6 +68,11 @@ export function useSteps(memberId: string) {
   );
   const [signIn, setSignIn] = useState(false);
   const busy = useRef(false);
+  // A step added while a send runs is sent right after it, not at the next retry.
+  const again = useRef(false);
+  // A second tap while a step is still being kept would keep the same step twice; the server refuses the second one,
+  // and that stops every later step of the visit.
+  const adding = useRef(false);
 
   const reload = useCallback(
     () =>
@@ -88,17 +106,23 @@ export function useSteps(memberId: string) {
   );
 
   const flush = useCallback(async () => {
-    if (busy.current) return;
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
     busy.current = true;
     try {
-      const result = await flushSteps(store, send);
-      setSignIn(result.signIn);
-      await reload();
-      // The server's view of the sent visits; only with a connection, which a sent step proves.
-      if (result.sent.length > 0) {
-        setSent((current) => new Map([...current, ...result.sent.map((visit) => [visit.id, visit] as const)]));
-        router.refresh();
-      }
+      do {
+        again.current = false;
+        const result = await flushSteps(store, send);
+        setSignIn(result.signIn);
+        await reload();
+        // The server's view of the sent visits; only with a connection, which a sent step proves.
+        if (result.sent.length > 0) {
+          setSent((current) => new Map([...current, ...result.sent.map((visit) => [visit.id, visit] as const)]));
+          router.refresh();
+        }
+      } while (again.current);
     } finally {
       busy.current = false;
     }
@@ -122,8 +146,14 @@ export function useSteps(memberId: string) {
   /** Keeps a step with the time of the press and a new idempotency key, then tries to send it. */
   const add = useCallback(
     async (step: WaitingStep) => {
-      await store.add({ key: newKey(), group: step.visitId, payload: step });
-      await reload();
+      if (adding.current) return;
+      adding.current = true;
+      try {
+        await store.add({ key: newKey(), group: step.visitId, payload: step });
+        await reload();
+      } finally {
+        adding.current = false;
+      }
       void flush();
     },
     [store, reload, flush],
