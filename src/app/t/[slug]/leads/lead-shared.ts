@@ -1,5 +1,6 @@
 import type { LeadCardFragment, LeadInput, LeadStatus } from "@/generated/graphql/staff";
 import { t } from "@/ui/messages";
+import { formatPhone } from "@/ui/format";
 
 export type LeadCard = LeadCardFragment;
 
@@ -28,7 +29,7 @@ export const stageListHref = (slug: string, stageId: string) => `${leadsHref(slu
 
 /** The name a person sees for a lead: the contact name, else the phone or email. */
 export function leadName(lead: Pick<LeadCard, "contactName" | "contactPhone" | "contactEmail">): string {
-  return lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? t("leads.noName");
+  return lead.contactName ?? (lead.contactPhone && formatPhone(lead.contactPhone)) ?? lead.contactEmail ?? t("leads.noName");
 }
 
 /** What qualifying needs and the lead lacks: a need, and a phone or an email. Null if nothing is missing. */

@@ -259,6 +259,7 @@ describe("visits and time off", () => {
 const RESCHEDULE = `mutation($id: ID!, $startsAt: DateTime!, $endsAt: DateTime!, $employeeIds: [ID!], $version: Int) { appointmentReschedule(id: $id, startsAt: $startsAt, endsAt: $endsAt, employeeIds: $employeeIds, version: $version) { appointment { ${VISIT} } errors { code reason } } }`;
 const REASSIGN = `mutation($id: ID!, $employeeIds: [ID!]!) { appointmentReassign(id: $id, employeeIds: $employeeIds) { appointment { ${VISIT} } errors { code reason } } }`;
 const CANCEL = `mutation($id: ID!, $reason: String!) { appointmentCancel(id: $id, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
+const ORDER_HISTORY = "query($subject: SubjectInput!) { history(subject: $subject) { nodes { subjectType event to actor { name } } } }";
 const DEPART = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentDepart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
 const START = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentStart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
 const FINISH = `mutation($id: ID!, $occurredAt: DateTime!, $note: String) { appointmentFinish(id: $id, occurredAt: $occurredAt, note: $note) { appointment { ${VISIT} } errors { code reason } } }`;
@@ -436,6 +437,20 @@ describe("the steps of a visit", () => {
     await run(START, { id: followUp.appointment!.id, occurredAt: now });
     await run(FINISH, { id: followUp.appointment!.id, occurredAt: now });
     expect((await run(ORDER, { id: orderId })).data!.order.status).toBe("COMPLETED");
+  });
+
+  // #254: the history of an order showed neither a move of its visit in the calendar nor the steps of the visit.
+  it("show in the history of their order, with a move and who made it", async () => {
+    const wes = await employee("Wes History");
+    const { orderId, visits } = await scheduled([wes], [at(19, "14:00")]);
+    expect((await run(RESCHEDULE, { id: visits[0], startsAt: at(19, "15:00"), endsAt: at(19, "16:00") })).data!.appointmentReschedule.errors).toEqual([]);
+    await run(START, { id: visits[0], occurredAt: new Date().toISOString() });
+    const nodes = (await run(ORDER_HISTORY, { subject: { type: "SALES_ORDER", id: orderId } })).data!.history.nodes as { subjectType: string; event: string; to: string; actor: { name: string } }[];
+    const ofVisit = nodes.filter((node) => node.subjectType === "APPOINTMENT").map((node) => node.event);
+    expect(ofVisit).toEqual(expect.arrayContaining(["started", "rescheduled", "confirmed"]));
+    expect(nodes.find((node) => node.event === "rescheduled")!.actor.name).toBe("Sabine Schedule");
+    // The changes of the order itself stay.
+    expect(nodes.filter((node) => node.subjectType === "SALES_ORDER").map((node) => node.event)).toEqual(expect.arrayContaining(["work_started"]));
   });
 
   // #253: "On my way" was offered for a visit at the location, and refused only when pressed.

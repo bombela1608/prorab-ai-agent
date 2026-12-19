@@ -3,6 +3,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import { mvpMachines, nextStatus } from "@/platform/transitions/table";
+import { orderHistoryOf } from "./visit-history";
 import type { MockRecord, Store } from "./store";
 
 // The mock of the leads of MVP-F5. It keeps the rules of MVP-B6 that the pages show: a lead needs a name, a phone or an
@@ -296,6 +297,7 @@ function remember(store: Store, lead: MockRecord, from: string | null, event: st
   list.unshift({
     __typename: "Transition",
     id: newId(),
+    subjectType: "LEAD",
     from: from?.toLowerCase() ?? null,
     event,
     to: to.toLowerCase(),
@@ -318,6 +320,7 @@ export function historyOf(store: Store, lead: MockRecord): MockRecord[] {
   const createdEntry = {
     __typename: "Transition",
     id: `${lead.id}-created`,
+    subjectType: "LEAD",
     from: null,
     event: "created",
     to: "new",
@@ -539,6 +542,11 @@ export function leadResolvers(deps: LeadDeps) {
       const session = allowed(context, "history.read");
       const store = deps.storeOf(session.tenantId);
       const subject = args.subject as { type: string; id: string };
+      // An order shows the changes of its visits (#254); the mock keeps no status changes of the order itself.
+      if (subject.type === "SALES_ORDER") {
+        const order = session.can("order.read") ? store.get("SalesOrder", subject.id) : null;
+        return deps.connection("TransitionConnection", order ? orderHistoryOf(store, order) : [], args);
+      }
       const lead = subject.type === "LEAD" ? visible(context, store, subject.id, "history.read") : null;
       return deps.connection("TransitionConnection", lead ? historyOf(store, lead) : [], args);
     },

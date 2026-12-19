@@ -22,4 +22,9 @@ describe("messages", () => {
     expect(reasonText("brand_new_reason", "Fallback from the API")).toBe("Fallback from the API");
     expect(reasonText("too_many", "x", { limit: 5 })).toBe("The limit of 5 is reached.");
   });
+
+  it("says what is wrong for the catch-all reason `invalid`, as the API names it (#258)", () => {
+    expect(reasonText("invalid", "The current password is wrong.")).toBe("The current password is wrong.");
+    expect(reasonText("invalid", "")).toBe("This value is not valid.");
+  });
 });

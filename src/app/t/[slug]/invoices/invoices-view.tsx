@@ -11,7 +11,7 @@ import { formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
-import { dueText, INVOICE_VIEWS, VIEW_PARAM, type InvoiceView } from "./invoice-model";
+import { dueText, INVOICE_VIEWS, invoiceZone, VIEW_PARAM, type InvoiceView } from "./invoice-model";
 import { invoiceHref, invoicesHref } from "./invoice-paths";
 
 const VIEWS: InvoiceView[] = ["overdue", "open", "drafts", "paid", "all"];
@@ -23,6 +23,7 @@ export function InvoicesView({
   initial,
   counts,
   zone,
+  locations,
   now,
 }: {
   slug: string;
@@ -30,6 +31,8 @@ export function InvoicesView({
   initial: InvoicesQuery["invoices"];
   counts: { overdue: number; open: number; drafts: number };
   zone: string;
+  /** The locations, whose zones set the due dates (#156). */
+  locations: readonly { id: string; createdAt: string; timeZone: string }[];
   /** The time of the load, for days late. */
   now: number;
 }) {
@@ -43,7 +46,7 @@ export function InvoicesView({
     { key: "number", header: t("invoices.number"), primary: true, cell: (invoice) => invoice.number ?? t("invoices.draft") },
     { key: "customer", header: t("invoices.customer"), cell: (invoice) => invoice.customer.displayName },
     { key: "issued", header: t("invoices.issued"), cell: (invoice) => day(invoice.issuedAt) },
-    { key: "due", header: t("invoices.due"), cell: (invoice) => dueText(invoice, zone, now) },
+    { key: "due", header: t("invoices.due"), cell: (invoice) => dueText(invoice, invoiceZone(invoice, locations, zone), now) },
     { key: "status", header: t("invoices.status"), cell: (invoice) => <StatusBadge machine="invoice" state={invoice.status} /> },
     { key: "total", header: t("invoices.total"), numeric: true, cell: (invoice) => formatMoney(invoice.total.amount, invoice.total.currency) },
     { key: "balance", header: t("invoices.balance"), numeric: true, cell: (invoice) => formatMoney(invoice.balance.amount, invoice.balance.currency) },

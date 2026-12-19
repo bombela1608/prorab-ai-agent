@@ -12,10 +12,26 @@ export const FILE_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/
 export type FileType = (typeof FILE_TYPES)[number];
 export const isFileType = (value: string): value is FileType => (FILE_TYPES as readonly string[]).includes(value);
 
+/** Word documents (.docx). */
+export const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+/**
+ * The types of documents for AI (PILOT-B2): PDF, Word, text and Markdown. See "Files for documents" in
+ * docs/milestones/README.md#values. They can be uploaded, but only knowledge documents take them; attachments do not.
+ */
+export const DOCUMENT_TYPES = ["application/pdf", DOCX, "text/plain", "text/markdown"] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+export const isDocumentType = (value: string): value is DocumentType => (DOCUMENT_TYPES as readonly string[]).includes(value);
+
+/** Every type that an upload link is made for. */
+export const UPLOAD_TYPES = [...new Set<string>([...FILE_TYPES, ...DOCUMENT_TYPES])];
+
 // The first bytes that each type starts with. HEIC is an ISO media file: "ftyp" at byte 4, then one of these brands.
 const PDF = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
 const JPEG = [0xff, 0xd8, 0xff];
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+// A .docx is a ZIP file. One protected with a password is an OLE file instead, which the reader reports as `password`.
+const ZIP = [0x50, 0x4b, 0x03, 0x04];
+const OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 const HEIC_BRANDS = ["heic", "heix", "heim", "heis", "hevc", "hevx", "mif1", "msf1"];
 const FTYP_AT = 4;
 const BRAND_AT = 8;
@@ -27,9 +43,14 @@ export const CONTENT_CHECK_BYTES = BRAND_AT + BRAND_LENGTH;
 const startsWith = (bytes: Uint8Array, prefix: number[]) => prefix.every((byte, index) => bytes[index] === byte);
 const text = (bytes: Uint8Array, from: number, length: number) => String.fromCharCode(...bytes.slice(from, from + length));
 
-/** Does the content start as its declared type does? */
-export function contentMatches(type: FileType, bytes: Uint8Array): boolean {
+/** Does the content start as its declared type does? Text has no first bytes of its own: it only must not hold a zero byte. */
+export function contentMatches(type: FileType | DocumentType, bytes: Uint8Array): boolean {
   switch (type) {
+    case DOCX:
+      return startsWith(bytes, ZIP) || startsWith(bytes, OLE);
+    case "text/plain":
+    case "text/markdown":
+      return !bytes.includes(0);
     case "application/pdf":
       return startsWith(bytes, PDF);
     case "image/jpeg":

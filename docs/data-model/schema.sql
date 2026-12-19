@@ -797,6 +797,7 @@ create table sales_order (
   id uuid primary key,
   tenant_id uuid not null references tenant (id),
   number text not null,
+  name text,
   customer_id uuid not null,
   location_id uuid not null,
   lead_id uuid,
@@ -1208,11 +1209,11 @@ create table knowledge_chunk (
   unique (tenant_id, id),
   unique (tenant_id, version_id, position)
 );
-create index on knowledge_chunk using hnsw (embedding vector_cosine_ops);
 create index on knowledge_chunk using gin (search);
-select apply_tenant_policy('knowledge_chunk');
+select apply_tenant_policy('knowledge_chunk', false);
+grant delete on knowledge_chunk to app_runtime;
 
-alter table knowledge_document add foreign key (tenant_id, current_version_id) references knowledge_document_version (tenant_id, id);
+-- knowledge_document.current_version_id has no foreign key: the deletion of a company deletes tables in the order of their references.
 alter table knowledge_document_version add foreign key (tenant_id, document_id) references knowledge_document (tenant_id, id);
 alter table knowledge_document_version add foreign key (tenant_id, file_id) references file_object (tenant_id, id);
 alter table knowledge_document_version add foreign key (tenant_id, uploaded_by) references membership (tenant_id, id);

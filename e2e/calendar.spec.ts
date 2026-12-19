@@ -101,6 +101,24 @@ test("the week has a row per employee, and day, view and filter stay in the addr
   await expect(page.getByRole("row", { name: /Alex Adams/ }).getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
 });
 
+// #275: at 1280 px and wider the seven days share the card; narrower, the card scrolls and a fade says so.
+for (const [width, fits] of [[1920, true], [1440, true], [1280, true], [800, false]] as const) {
+  test(`the week at ${width} px ${fits ? "fits its card" : "scrolls, with a fade at the edge"}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "Owner", `/t/alpha/calendar?day=${nextWeekday()}&view=week`);
+    const table = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: /^Sun/ }) });
+    await expect(table).toBeVisible();
+    const overflow = await table.evaluate((element) => element.parentElement!.scrollWidth - element.parentElement!.clientWidth);
+    if (fits) {
+      expect(overflow).toBeLessThanOrEqual(1);
+      await expect(page.locator("[data-scroll-hint]")).toHaveCount(0);
+    } else {
+      expect(overflow).toBeGreaterThan(1);
+      await expect(page.locator("[data-scroll-hint]")).toBeVisible();
+    }
+  });
+}
+
 test.describe("in another time zone", () => {
   test.use({ timezoneId: "Europe/Berlin" });
   test("the calendar names the zone of its times", async ({ page }) => {
@@ -508,4 +526,47 @@ test("a member limited to one location sees only that location's visits", async 
   await expect(column(page, "Casey Baker")).toBeVisible();
   await expect(column(page, "Casey Baker").getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /Kim Moss/ })).toHaveCount(0);
+});
+
+// #254: the history of an order shows a move of its visit in the calendar. The visit of Casey Baker exists for this test.
+test("a move in the calendar shows in the history of the order, with who made it", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=${encodeURIComponent("Casey Baker")}`);
+  await column(page, "Casey Baker")
+    .getByRole("button", { name: /Kim Moss · Camera check/ })
+    .click();
+  const visit = panel(page, "Kim Moss");
+  await visit.getByRole("button", { name: "Move" }).click();
+  await visit.getByLabel("Start").fill("10:00");
+  await visit.getByRole("button", { name: "Move" }).click();
+  await expect(page.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+  await visit.getByRole("link", { name: /Open order SO-\d+/ }).click();
+  await expect(page.getByRole("heading", { name: /^Order SO-\d+$/, level: 1 })).toBeVisible();
+  const history = page.locator("main").getByRole("region", { name: "History" });
+  // Newest first: the move just made, by the owner.
+  const newest = history.getByRole("listitem").first();
+  await expect(newest).toContainText("Visit moved");
+  await expect(newest).toContainText("Dana Brooks · ");
+});
+
+// #284: a toast shows above the open panel, and closing it leaves the panel open. The visit of Casey Cruz on the next
+// weekday exists for this test only.
+test("a toast shows above the open visit panel, and its Close leaves the panel open", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=${encodeURIComponent("Casey Cruz")}`);
+  await column(page, "Casey Cruz")
+    .getByRole("button", { name: /Rachel Cole/ })
+    .click();
+  const visit = panel(page, "Rachel Cole");
+  await visit.getByRole("button", { name: "Move" }).click();
+  // Another time than the one it has, also when a try before moved it.
+  const start = (await visit.getByLabel("Start").inputValue()) === "11:00" ? "12:00" : "11:00";
+  await visit.getByLabel("Start").fill(start);
+  await visit.getByRole("button", { name: "Move" }).click();
+  const toast = page.getByRole("status").getByText("The visit was moved.");
+  await expect(toast).toBeVisible();
+  // A normal click, not a forced one: it fails while the panel covers the toast.
+  await page.getByRole("status").getByRole("button", { name: "Close" }).click({ timeout: 3_000 });
+  await expect(toast).toHaveCount(0);
+  await expect(visit).toBeVisible();
 });

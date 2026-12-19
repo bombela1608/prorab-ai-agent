@@ -20,6 +20,14 @@ fragment InvoiceRow on Invoice {
     amount
     currency
   }
+  # The location sets the time zone of the due date (#156).
+  order {
+    id
+    location {
+      id
+      timeZone
+    }
+  }
 }
 
 fragment InvoiceFields on Invoice {
@@ -57,10 +65,12 @@ fragment InvoiceFields on Invoice {
   order {
     id
     number
+    name
     status
     location {
       id
       name
+      timeZone
       address {
         line1
         line2
@@ -129,6 +139,7 @@ fragment InvoiceFields on Invoice {
       currency
     }
     receivedOn
+    note
     allocations {
       invoice {
         id
@@ -165,6 +176,14 @@ query InvoiceCounts {
   tenant {
     timeZone
   }
+  # An invoice without an order is due in the zone of the oldest location (#156).
+  locations(first: 100) {
+    nodes {
+      id
+      createdAt
+      timeZone
+    }
+  }
   overdue: invoices(overdue: true, first: 1) {
     totalCount
   }
@@ -192,6 +211,7 @@ query InvoicePage($id: ID!) {
       id
       name
       createdAt
+      timeZone
       address {
         line1
         line2

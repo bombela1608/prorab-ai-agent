@@ -77,6 +77,14 @@ export function mvpMachines(): Map<string, Machine> {
   return cache;
 }
 
+let pilotCache: Map<string, Machine> | undefined;
+
+/** The workflows of docs/state-machines.md with these from "Pilot transitions", such as `conversation` for the mock. */
+export function pilotMachines(pilot: readonly string[] = ["conversation"]): Map<string, Machine> {
+  pilotCache ??= parseMachines(readFileSync(join(process.cwd(), "docs/state-machines.md"), "utf8"), new Set(pilot));
+  return pilotCache;
+}
+
 /** The next status for an event, from the first matching row, or null if the event is not allowed now. */
 export function nextStatus(machine: Machine, status: string, event: string): string | null {
   return machine.rows.find((row) => row.from === status && row.event === event)?.to ?? null;

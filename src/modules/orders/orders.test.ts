@@ -352,3 +352,34 @@ describe("notes of an order", () => {
     expect((await run(NOTES, { subject }, specialist)).data!.notes.totalCount).toBe(0);
   });
 });
+
+// #236, decided by the owner on 2026-12-19: an order can have a name of the job.
+describe("the name of the job", () => {
+  const NAMED = "id version name";
+  const create = `mutation($input: SalesOrderInput!) { orderCreate(input: $input) { salesOrder { ${NAMED} } errors { code reason field } } }`;
+  const update = `mutation($id: ID!, $input: SalesOrderInput!) { orderUpdate(id: $id, input: $input) { salesOrder { ${NAMED} } errors { code reason field } } }`;
+
+  it("is saved trimmed, kept when an update leaves it out, cleared when empty, and found by the search", async () => {
+    const itemId = await service("Named job", 1000);
+    const customerId = await customer("Named customer");
+    const lines = [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }];
+    const made = (await run(create, { input: { customerId, locationId, lines, name: "  Kitchen faucet replacement " } })).data!.orderCreate;
+    expect(made.errors).toEqual([]);
+    expect(made.salesOrder.name).toBe("Kitchen faucet replacement");
+
+    const found = await run(ORDERS, { filter: { search: "faucet repl" } });
+    expect(found.data!.orders.nodes.map((node: { id: string }) => node.id)).toEqual([made.salesOrder.id]);
+
+    const kept = await run(update, { id: made.salesOrder.id, input: { customerId, locationId, lines } });
+    expect(kept.data!.orderUpdate.salesOrder.name).toBe("Kitchen faucet replacement");
+    const cleared = await run(update, { id: made.salesOrder.id, input: { customerId, locationId, lines, name: "  " } });
+    expect(cleared.data!.orderUpdate.salesOrder.name).toBeNull();
+  });
+
+  it("refuses a name longer than 200 characters", async () => {
+    const itemId = await service("Long job", 1000);
+    const customerId = await customer("Long customer");
+    const answer = await run(create, { input: { customerId, locationId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }], name: "x".repeat(201) } });
+    expect(answer.data!.orderCreate.errors).toEqual([{ code: "VALIDATION", reason: "too_long", field: ["input", "name"] }]);
+  });
+});

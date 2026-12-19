@@ -47,6 +47,7 @@
       "inbox": "Inbox",
       "calendar": "Calendar",
       "myVisits": "My visits",
+      "tasks": "Tasks",
       "leads": "Leads",
       "orders": "Orders",
       "customers": "Customers",
@@ -62,7 +63,37 @@
       "tax": "Tax"
     },
     "personMenuPrefix": "Menu of",
-    "navCount": "{count} waiting"
+    "navCount": "{count} waiting",
+    "notifications": "Notifications"
+  },
+  "search": {
+    "open": "Search",
+    "title": "Search",
+    "label": "Find a customer, order, invoice or page",
+    "hint": "Type a name, phone, email or number.",
+    "tooShort": "Type at least {count} characters to find records.",
+    "searching": "Searching…",
+    "found": "{count} found",
+    "results": "Results",
+    "nothingTitle": "Nothing found for “{text}”",
+    "nothingHint": "Check the spelling, or search by the last digits of a phone or by a number such as INV-104.",
+    "failed": "The search did not work.",
+    "recent": "Last opened",
+    "pages": "Pages",
+    "groups": {
+      "CUSTOMER": "Customers",
+      "LEAD": "Leads",
+      "SALES_ORDER": "Orders",
+      "INVOICE": "Invoices",
+      "CONVERSATION": "Conversations"
+    },
+    "kinds": {
+      "CUSTOMER": "Customer",
+      "LEAD": "Lead",
+      "SALES_ORDER": "Order",
+      "INVOICE": "Invoice",
+      "CONVERSATION": "Conversation"
+    }
   },
   "errors": {
     "pageFailed": "This page could not be loaded.",
@@ -71,6 +102,7 @@
     "offlineHint": "Try again when you are back online.",
     "notFound": "This no longer exists, or you have no access.",
     "backToList": "Back to the list",
+    "backToDashboard": "Back to the dashboard",
     "forbidden": "You have no permission for this. Ask an owner or admin.",
     "readOnly": "This company is read-only, so nothing can be changed.",
     "rateLimited": "Too many requests. Wait a minute and try again.",
@@ -87,6 +119,7 @@
     "useTheirs": "Use the saved version",
     "required": "Fill this in.",
     "invalid": "This value is not valid.",
+    "email": "Enter an email address, such as name@example.com.",
     "too_long": "This is too long.",
     "country_mismatch": "The address must be in the country of the company.",
     "taken": "This is already in use.",
@@ -136,6 +169,7 @@
     "stage_needed": "This is the last stage for this status.",
     "email_missing": "Enter an email address. The customer has none.",
     "file_not_ready": "The file is not uploaded yet.",
+    "file_deleted": "The file of this document is deleted. Upload it again.",
     "export_running": "Another export is still running. Wait until it finishes.",
     "plan_too_small": "The company uses more than this plan allows.",
     "last_factor": "The last second factor of an owner or admin must stay.",
@@ -174,6 +208,7 @@
     "overlap": "These hours overlap other hours of the same day.",
     "date_taken": "This date already has special hours.",
     "owner_only": "Only an owner can make, change or remove an owner.",
+    "role_beyond_rights": "You can give only a role with rights that you have yourself.",
     "employee_linked": "This employee already has a login.",
     "other_email": "This invitation is for another email.",
     "email_unverified": "Confirm your email first.",
@@ -649,7 +684,9 @@
       "questionsBoth": "Questions? Call {phone} or write to {email}.",
       "questionsPhone": "Questions? Call {phone}.",
       "questionsEmail": "Questions? Write to {email}.",
-      "questionsNone": "If you have a question about it, please contact {company}:"
+      "questionsNone": "If you have a question about it, please contact {company}:",
+      "subjectJob": "Invoice {number} for {job} from {company}",
+      "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
     }
   },
   "leads": {
@@ -803,7 +840,8 @@
       "timeline": "History",
       "orders": "Orders",
       "invoices": "Invoices",
-      "notes": "Notes"
+      "notes": "Notes",
+      "tasks": "Tasks"
     },
     "noHistory": "Nothing has happened yet.",
     "noOrders": "No orders yet.",
@@ -820,6 +858,8 @@
     "title": "Orders",
     "orderTitle": "Order",
     "heading": "Order {number}",
+    "headingNamed": "Order {number}: {name}",
+    "job": "Job",
     "createInvoice": "Create invoice",
     "backToList": "All orders",
     "views": "Views of the orders",
@@ -869,6 +909,19 @@
     "noMoney": "No invoice or payment yet.",
     "payment": "Payment of {amount}",
     "history": "History",
+    "visitEvent": {
+      "confirmed": "Visit confirmed",
+      "hold_expired": "Held time ended",
+      "rescheduled": "Visit moved",
+      "reassigned": "Visit given to other employees",
+      "departed": "On the way to the visit",
+      "arrived": "Arrived at the visit",
+      "started": "Visit started",
+      "finished": "Visit finished",
+      "return_needed": "Visit needs a return",
+      "customer_absent": "Customer was not there",
+      "cancelled": "Visit cancelled"
+    },
     "expires": "This request is cancelled on {time} if no visit is confirmed.",
     "cancelledBecause": "Cancelled: {reason}",
     "visitRunning": "A visit is running. It must end first, with finish or return needed, before the order can be cancelled.",
@@ -913,6 +966,8 @@
   "newOrder": {
     "title": "New order",
     "customer": "Customer",
+    "name": "Job name",
+    "nameHint": "Such as Kitchen faucet replacement. Shown on the invoice.",
     "customerPlaceholder": "Search name, phone or email",
     "newCustomer": "New customer",
     "newCustomerNamed": "New customer “{name}”",
@@ -1215,6 +1270,7 @@
     "issued": "Issued",
     "due": "Due",
     "billTo": "Bill to",
+    "job": "Job",
     "description": "Description",
     "quantity": "Qty",
     "unitPrice": "Unit price",
@@ -1338,6 +1394,7 @@
     "lineTotal": "Total",
     "order": "Order {number}",
     "openOrder": "Open order {number}",
+    "job": "Job",
     "issueAndSend": "Issue and send",
     "issue": "Issue",
     "issueTitle": "Issue invoice to {customer}",
@@ -1418,6 +1475,7 @@
     "getsOf": "Gets of {number}",
     "forOrder": "For order {number}: there is no invoice yet, so the money is kept for the order.",
     "noOpen": "This customer has no open invoice.",
+    "invoicesFailed": "The open invoices could not be loaded. Close this and try again.",
     "partsDiffer": "The parts add up to {sum}, not to the payment.",
     "tooHigh": "The amount is more than what is open.",
     "recordAmount": "Record {amount}",
@@ -1541,6 +1599,90 @@
     "visitor": "A visitor",
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
-    }
+    },
+    "bell": "Notifications",
+    "bellUnread": "Notifications, {count} unread",
+    "new": "new",
+    "empty": "Nothing waits for you.",
+    "failed": "The notifications could not be loaded.",
+    "showMore": "Show more",
+    "settings": "Settings",
+    "meta": "{kind} · {age}",
+    "kinds": {
+      "CUSTOMER": "Customer",
+      "LEAD": "Lead",
+      "QUOTE": "Quote",
+      "SALES_ORDER": "Order",
+      "APPOINTMENT": "Visit",
+      "INVOICE": "Invoice",
+      "PAYMENT": "Payment",
+      "CONVERSATION": "Conversation"
+    },
+    "open": "Open",
+    "tabTitle": "({count}) {title}",
+    "pageTitle": "Notifications",
+    "pageIntro": "Choose how you hear about each topic. Each switch saves at once.",
+    "topicColumn": "Topic",
+    "inApp": "On the page",
+    "switchLabel": "{topic}: {channel}",
+    "saved": "Saved.",
+    "noTopics": "Your role gets no notifications.",
+    "loadFailed": "Your notification settings could not be loaded.",
+    "sound": "Sound for waiting conversations",
+    "soundHint": "Plays on this device when a conversation starts to wait for a person. It is off at the start.",
+    "topics": {
+      "conversation_waiting": "A conversation waits for a person",
+      "online_booking": "A customer changes a booking online",
+      "lead_new": "A new lead comes from the chat",
+      "approval_needed": "A quote waits for approval",
+      "quote_answered": "A customer answers your quote",
+      "payment_problem": "A payment needs attention",
+      "message_failed": "A message to a customer fails",
+      "knowledge_failed": "A document for the assistant cannot be read",
+      "chat_spike": "The chat reaches its hourly limit",
+      "task_assigned": "Someone gives you a task"
+    },
+    "emailChannel": "Email"
+  },
+  "tasks": {
+    "title": "Tasks",
+    "viewsLabel": "Views of tasks",
+    "views": {
+      "mine": "Mine",
+      "all": "All",
+      "done": "Done"
+    },
+    "empty": {
+      "mine": "Nothing waits for you.",
+      "all": "No open tasks.",
+      "done": "No finished tasks yet."
+    },
+    "noneHere": "No open tasks.",
+    "new": "New task",
+    "newTitle": "New task",
+    "editTitle": "Change task",
+    "add": "Add task",
+    "task": "Task",
+    "about": "About",
+    "due": "Due",
+    "dueHint": "Date and time in the time zone of the company.",
+    "for": "For",
+    "forYou": "The task is for you.",
+    "me": "Me ({name})",
+    "noOne": "No one",
+    "noOneHint": "A task for no one is seen by everyone who may open its record.",
+    "action": "Done",
+    "finishLabel": "Finish: {title}",
+    "finished": "Finished: {title}",
+    "reopen": "Open again",
+    "reopenLabel": "Open again: {title}",
+    "reopened": "Open again: {title}",
+    "added": "Task added: {title}",
+    "saved": "Task saved: {title}",
+    "late": "late",
+    "dueToday": "Today, {time}",
+    "dueTomorrow": "Tomorrow, {time}",
+    "dueYesterday": "Yesterday, {time}",
+    "dueOn": "{day}, {time}"
   }
 }

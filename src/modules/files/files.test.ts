@@ -4,6 +4,7 @@ import { fileStore, FileNotFoundError } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { deleteUnkeptFiles } from "./cleaning";
+import { DOCX } from "./rules";
 import { deleteCheckedUpload, FILE_CHECKED } from "./events";
 
 // MVP-B8, files and attachments, through the staff GraphQL endpoint as the pages use it. The file store is the fake one
@@ -89,6 +90,11 @@ describe("attachments", () => {
     const row = await owner.fileObject.findUniqueOrThrow({ where: { id: fileId } });
     expect(row.scanState).toBe("pending");
     expect(await owner.attachment.count({ where: { fileId } })).toBe(0);
+  });
+
+  it("refuse a text or Word file, which only documents for AI take", async () => {
+    const fileId = await upload("notes.txt", "text/plain", new TextEncoder().encode("Opening hours"));
+    expect(strip((await attach(fileId)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
   });
 
   it("refuse a file whose size is not the declared one, and one that is not uploaded", async () => {
@@ -219,12 +225,12 @@ describe("attachments", () => {
 });
 
 describe("uploads", () => {
-  it("allow PDF, JPEG, PNG and HEIC up to 25 MB", async () => {
-    const refusedType = await run(UPLOAD, { name: "notes.txt", mimeType: "text/plain", size: "10" });
+  it("allow PDF, JPEG, PNG and HEIC, and documents for AI, up to 25 MB", async () => {
+    const refusedType = await run(UPLOAD, { name: "photos.zip", mimeType: "application/zip", size: "10" });
     expect(strip(refusedType.data!.uploadCreate.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
     const tooBig = await run(UPLOAD, { name: "huge.pdf", mimeType: "application/pdf", size: String(25 * 1024 * 1024 + 1) });
     expect(strip(tooBig.data!.uploadCreate.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
-    for (const mimeType of ["application/pdf", "image/jpeg", "image/png", "image/heic"]) {
+    for (const mimeType of ["application/pdf", "image/jpeg", "image/png", "image/heic", DOCX, "text/plain", "text/markdown"]) {
       expect((await run(UPLOAD, { name: "file", mimeType, size: String(25 * 1024 * 1024) })).data!.uploadCreate.errors).toEqual([]);
     }
   });

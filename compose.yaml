@@ -40,6 +40,27 @@ services:
       - "127.0.0.1:1025:1025"
       - "127.0.0.1:8025:8025"
 
+  # Vectors of texts for the knowledge of AI (PILOT-B2): BGE-M3 at a fixed revision, the same as online. The first start
+  # downloads more than 2 GB into the volume, and the container uses about 2 GB of memory, so it starts only with
+  # `docker compose --profile embeddings up --detach`. Without it, search uses words only and documents fail.
+  # The image exists for amd64 only; on an ARM computer Docker emulates it, which is slower.
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+    platform: linux/amd64
+    profiles: ["embeddings"]
+    # With the standard values the container needs more than 6 GB of memory at the start and is stopped.
+    command:
+      - --model-id=BAAI/bge-m3
+      - --revision=5617a9f61b028005a4858fdac845db406aefb181
+      - --max-batch-tokens=1024
+      - --max-client-batch-size=16
+      - --auto-truncate
+    ports:
+      - "127.0.0.1:8081:80"
+    volumes:
+      - embeddings-data:/data
+
 volumes:
   postgres-data:
   files-data:
+  embeddings-data:

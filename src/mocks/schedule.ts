@@ -7,7 +7,9 @@ import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { minutesInDay, openHours, type BusinessHours } from "@/ui/calendar-layout";
 import { nextWeekday, OPEN_VISITS } from "./orders";
+import type { MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
+import { rememberVisitChange } from "./visit-history";
 
 // The mock of the calendar (MVP-F7): visits of a period, time off, and moving, giving and reporting the steps of a
 // visit, with the rules of MVP-B7 that a person meets there. See docs/milestones/mvp/backend.md#mvp-b7-booking.
@@ -25,6 +27,8 @@ export interface ScheduleDeps {
   ownEmployeeId?: (context: GraphQLContext, permission: string) => string | null | undefined;
   /** The locations the person is limited to, or null for every location (#182). */
   locationIdsOf?: (context: GraphQLContext) => readonly string[] | null;
+  /** Who acts, for the history of the order of a visit. */
+  actorOf: (context: GraphQLContext) => MockActor;
 }
 
 const MINUTE_MS = 60_000;
@@ -171,6 +175,7 @@ export function scheduleResolvers(deps: ScheduleDeps) {
       const next = deps.transitionTo(visit, event);
       if (!next)
         return { appointment: visit, errors: [error("INVALID_TRANSITION", null, `The event ${event} is not allowed in the status ${String(visit.status).toLowerCase()}.`)] };
+      rememberVisitChange(store, visit, String(visit.status), event, next, deps.actorOf(context), event === "return_needed" || event === "customer_absent" ? String(args.reason ?? "") : null);
       bump(visit, { status: next });
       const order = store.get("SalesOrder", idOf(visit.order) ?? "");
       if (order && event === "started" && order.status === "CONFIRMED") bump(order, { status: "IN_PROGRESS" });
@@ -252,6 +257,7 @@ export function scheduleResolvers(deps: ScheduleDeps) {
       }
       const refused = refusal(store, visit, startsAt, endsAt, employeeIds);
       if (refused) return { appointment: visit, errors: [refused] };
+      rememberVisitChange(store, visit, String(visit.status), "rescheduled", "SCHEDULED", deps.actorOf(context));
       bump(visit, { status: "SCHEDULED", startsAt, endsAt, assignees: employeeIds.map((id) => ref("Employee", id)) });
       return { appointment: visit, errors: [] };
     },
@@ -266,6 +272,7 @@ export function scheduleResolvers(deps: ScheduleDeps) {
       }
       const refused = refusal(store, visit, String(visit.startsAt), String(visit.endsAt), employeeIds);
       if (refused) return { appointment: visit, errors: [refused] };
+      rememberVisitChange(store, visit, String(visit.status), "reassigned", String(visit.status), deps.actorOf(context));
       bump(visit, { assignees: employeeIds.map((id) => ref("Employee", id)) });
       return { appointment: visit, errors: [] };
     },
@@ -275,10 +282,11 @@ export function scheduleResolvers(deps: ScheduleDeps) {
       if (wrongReason) return { appointment: null, errors: [wrongReason] };
       const loaded = load(context, args, "schedule.manage");
       if (loaded.refused) return loaded.refused;
-      const { visit } = loaded;
+      const { store, visit } = loaded;
       if (!deps.transitionTo(visit, "cancelled")) {
         return { appointment: visit, errors: [error("INVALID_TRANSITION", null, `A visit in the status ${String(visit.status).toLowerCase()} cannot be cancelled.`)] };
       }
+      rememberVisitChange(store, visit, String(visit.status), "cancelled", "CANCELLED", deps.actorOf(context), String(args.reason ?? ""));
       bump(visit, { status: "CANCELLED", holdExpiresAt: null });
       return { appointment: visit, errors: [] };
     },

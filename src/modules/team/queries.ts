@@ -6,7 +6,7 @@ import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { INVITATION_EXPIRED } from "@/platform/transitions";
 import { withTenant } from "@/platform/tenancy";
-import { MEMBER_EVENTS } from "./rules";
+import { MEMBER_EVENTS, reachesMember } from "./rules";
 
 // Reads of members, roles and employees for docs/api/graphql/staff/01-mvp.graphql. Each returns plain objects in the
 // shape of the schema, so the fields resolve by name.
@@ -45,11 +45,36 @@ function membershipOf(row: MembershipRow, context: RequestContext, ends: Readonl
     role: roleOf(row.role),
     locations: row.allLocations ? [] : row.locations.map((entry) => entry.location),
     status: row.status.toUpperCase(),
-    allowedEvents: context.can("member.manage") ? MEMBER_EVENTS[row.status] ?? [] : [],
+    allowedEvents: mayChange(context, row) ? (MEMBER_EVENTS[row.status] ?? []) : [],
     invitationExpiresAt: row.status === "invited" ? (ends.get(row.id) ?? null) : null,
   };
   membership.employee = employee && employeeOf(employee, membership as ReturnType<typeof membershipOf>);
   return membership;
+}
+
+/**
+ * May the person send the events of this member? The same rules as the commands (#128): the range of member.manage by
+ * reachesMember, and only an owner acts on an owner. So no action is offered that the server would refuse as unknown.
+ */
+function mayChange(context: RequestContext, row: MembershipRow): boolean {
+  if (!context.can("member.manage")) return false;
+  if (row.isOwner && context.access && !context.access.isOwner) return false;
+  const locations = row.allLocations ? ("all" as const) : row.locations.map((entry) => entry.locationId);
+  return reachesMember(scopeFilter(context, "member.manage"), { membershipId: row.id, employeeId: null, locations });
+}
+
+/**
+ * The members a person sees in the range of member.read (#128, decided by team in owner's absence): a range of OWN
+ * shows only themselves, and a person limited to locations sees the members who share one of their locations,
+ * members of every location included.
+ */
+function membersInRange(context: RequestContext): Prisma.MembershipWhereInput {
+  if (!context.can("member.read")) return {};
+  const filter = scopeFilter(context, "member.read");
+  const conditions: Prisma.MembershipWhereInput[] = [];
+  if (filter.scope === "OWN") conditions.push({ id: filter.membershipId ?? "00000000-0000-0000-0000-000000000000" });
+  if (filter.locationIds !== null) conditions.push({ OR: [{ allLocations: true }, { locations: { some: { locationId: { in: [...filter.locationIds] } } } }] });
+  return { AND: conditions };
 }
 
 /** When the open invitations of these members end: the time of the newest invitation timer of each. */
@@ -90,13 +115,17 @@ export async function readMe(context: RequestContext) {
   scopeFilter(context, "self.read");
   const membershipId = context.access?.membershipId;
   if (!membershipId) throw new AppError("NOT_FOUND", "No membership in this company.");
-  return readMembership(context, membershipId);
+  return membershipById(context, membershipId, {});
 }
 
-/** One membership, or NOT_FOUND. */
+/** One membership in the range of member.read, or NOT_FOUND. */
 export async function readMembership(context: RequestContext, id: string) {
+  return membershipById(context, id, membersInRange(context));
+}
+
+async function membershipById(context: RequestContext, id: string, range: Prisma.MembershipWhereInput) {
   const found = await withTenant(context.tenantId, async (tx) => {
-    const row = await tx.membership.findUnique({ where: { id }, include: MEMBERSHIP_INCLUDE });
+    const row = await tx.membership.findFirst({ where: { AND: [{ id }, range] }, include: MEMBERSHIP_INCLUDE });
     return row && { row, ends: await invitationEnds(tx, [row]) };
   });
   if (!found) throw new AppError("NOT_FOUND", "No member has this id.");
@@ -110,6 +139,7 @@ export async function readMembers(context: RequestContext, args: Record<string, 
   const after = cursor(args.after);
   const search = typeof args.search === "string" ? args.search.trim() : "";
   const where: Prisma.MembershipWhereInput = {
+    ...membersInRange(context),
     status: typeof args.status === "string" ? args.status.toLowerCase() : { not: "removed" },
     ...(search
       ? {

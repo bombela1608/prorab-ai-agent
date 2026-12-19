@@ -132,6 +132,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `stage_needed` | It is the last stage for this status |
 | `GUARD_FAILED` | `email_missing` | No address is given and the customer has none |
 | `GUARD_FAILED` | `file_not_ready` | The file is not uploaded |
+| `GUARD_FAILED` | `file_deleted` | The file of a document for AI is deleted, so it cannot be read again |
 | `CONFLICT` | `export_running` | Another export of the company has not finished |
 | `GUARD_FAILED` | `plan_too_small` | The use is above a limit of the chosen plan |
 | `GUARD_FAILED` | `last_factor`, `last_sign_in` | The last second factor of an owner or admin, or the last way to sign in, must stay |
@@ -144,6 +145,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `subscription_running` | A contract cannot start while the company pays for a plan |
 | `FORBIDDEN` | `confirm_identity` | The person must confirm who they are, then the same request works |
 | `FORBIDDEN` | `support_view` | Support can look but not change |
+| `FORBIDDEN` | `role_beyond_rights` | A person limited to locations gives only a role within their own rights: no permission they lack, no scope wider than theirs (#128) |
 | `LIMIT_REACHED` | `staff_users`, `integrations`, `lead_sources`, `workflow_editor` | The plan does not allow more of this feature |
 | `READ_ONLY` | `read_only`, `suspended`, `closing` | Status of the company |
 | `READ_ONLY` | `demo` | The demo company cannot be changed |

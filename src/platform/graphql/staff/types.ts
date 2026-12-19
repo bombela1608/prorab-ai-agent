@@ -550,6 +550,7 @@ LocationPayloadRef.implement({ fields: (t) => ({
 
 TransitionRef.implement({ fields: (t) => ({
     id: t.field({ type: "ID", nullable: false, resolve: get("id") }),
+    subjectType: t.field({ type: SubjectTypeRef, nullable: false, description: "The record that changed: the subject, or for an order also one of its visits (APPOINTMENT).", resolve: get("subjectType") }),
     from: t.field({ type: "String", nullable: true, resolve: get("from") }),
     event: t.field({ type: "String", nullable: false, resolve: get("event") }),
     to: t.field({ type: "String", nullable: false, resolve: get("to") }),
@@ -1049,6 +1050,7 @@ SalesOrderRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     updatedAt: t.field({ type: "DateTime", nullable: false, resolve: get("updatedAt") }),
     version: t.field({ type: "Int", nullable: false, resolve: get("version") }),
     number: t.field({ type: "String", nullable: false, resolve: get("number") }),
+    name: t.field({ type: "String", nullable: true, description: "Name of the job, such as Kitchen faucet replacement.", resolve: get("name") }),
     status: t.field({ type: SalesOrderStatusRef, nullable: false, resolve: get("status") }),
     allowedEvents: t.field({ type: ["String"], nullable: { list: false, items: false }, description: "Events this person can send now, by status and permission. Guards are checked when the event is sent.", resolve: get("allowedEvents") }),
     customer: t.field({ type: CustomerRef, nullable: false, resolve: get("customer") }),
@@ -1094,6 +1096,7 @@ OrderLineInputRef.implement({ fields: (t) => ({
   }) });
 
 SalesOrderInputRef.implement({ fields: (t) => ({
+    name: t.field({ type: "String", required: false, description: "Name of the job, at most 200 characters. Empty or null clears it; left out in orderUpdate, it stays." }),
     customerId: t.field({ type: "ID", required: true, }),
     addressId: t.field({ type: "ID", required: false, }),
     locationId: t.field({ type: "ID", required: true, }),
@@ -1256,6 +1259,7 @@ PaymentRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     collectedBy: t.field({ type: EmployeeRef, nullable: true, resolve: get("collectedBy") }),
     receipt: t.field({ type: FileRef, nullable: true, resolve: get("receipt") }),
     failureReason: t.field({ type: "String", nullable: true, resolve: get("failureReason") }),
+    note: t.field({ type: "String", nullable: true, description: "What the person who recorded it wrote, such as the check number.", resolve: get("note") }),
   }) });
 
 PaymentAllocationRef.implement({ fields: (t) => ({

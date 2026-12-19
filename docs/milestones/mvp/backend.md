@@ -245,6 +245,7 @@ Operations: `history`
 - `transition` locks the record, finds the row, checks the guard, and saves status, history and event in one transaction.
 - `created(context, record)` does the same for a new record: it saves the history with an empty `from` and the event `<table>.created`. Every command that creates a record with a status calls it.
 - No row for this status: `INVALID_TRANSITION`. Guard not met: `GUARD_FAILED`, with a key for the text.
+- The history of an order also holds the changes of its visits, such as a move in the calendar, "On my way" and "Arrived". `subjectType` tells them apart. Whoever may read the order reads them (#254, decided by team in owner's absence, owner may revisit).
 - The same `event_id` again returns the earlier result and changes nothing.
 - Events are named `<table>.<event>`, such as `sales_order.confirmed`.
 - The worker takes events and due timers every second with `FOR UPDATE SKIP LOCKED`, so several workers can run.
@@ -327,7 +328,8 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - Only services can be ordered in the MVP. Each line has the fulfilment `appointment`.
 - `orderCustomerCancel` and `orderCancel` are always free of charge in the MVP.
 - `onboarding` counts steps from the saved data: address and opening hours saved, one service, tax saved, one employee or invitation besides the owner. A location with an address counts for the first step, also the address given at creation (#234).
-- Search finds parts of words in name, phone, email and order number.
+- Search finds parts of words in name, phone, email and order number, and in the job name of an order.
+- An order can have an optional job name, such as "Kitchen faucet replacement", of at most 200 characters (`ORDER_NAME_MAX`). It is shown in the order list, in the heading of the order, on the invoice page and PDF, and in the subject and text of the invoice email. Empty clears it; left out in `orderUpdate`, it stays. Owner's decision of 2026-12-19 (issue #236).
 
 **Not here:** quotes, tasks, import, merging, hold and rework of orders (pilot), tags, own stages and fields, bundles (v1.0), stock (later).
 
