@@ -61,7 +61,8 @@ export function RemoveDialog({
     return { from: new Date(now).toISOString(), to: new Date(now + OPEN_WORK_DAYS * DAY_MS).toISOString() };
   });
   const employeeIds = useMemo(() => [member.employee?.id, target?.employee?.id].filter((id): id is string => Boolean(id)), [member.employee?.id, target?.employee?.id]);
-  const [{ data, error, fetching }] = useQuery({ query: OpenWorkDocument, variables: { period, employeeIds, ownerId: member.id }, pause: employeeIds.length === 0 });
+  // Runs also without employees: the leads depend only on the owner, and no employee ids match no visit.
+  const [{ data, error, fetching }] = useQuery({ query: OpenWorkDocument, variables: { period, employeeIds, ownerId: member.id } });
 
   const visits = visitsOf(data, member, target);
   const leads = (data?.leads.nodes ?? []).filter((lead) => lead.owner?.id === member.id);
