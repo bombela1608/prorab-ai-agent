@@ -130,6 +130,34 @@ test("an invited person without a login reaches the company with one form, linke
   await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("Active");
 });
 
+test("when joining fails after the login was made, one button joins, without signing up again", async ({ page, browser }) => {
+  await signIn(page, "Owner", "/t/alpha/team/members");
+  const email = uniqueEmail("retry");
+  await invited(page, email, "Operations");
+  const context = await browser.newContext();
+  const person = await context.newPage();
+  await openInvitation(person, email);
+  // The login is made, then the first try to join fails, as with a lost connection.
+  let failed = false;
+  await person.route("**/account/graphql", (route) => {
+    if (!failed && route.request().postDataJSON()?.operationName === "InvitationAccept") {
+      failed = true;
+      return route.fulfill({ status: 503, body: "" });
+    }
+    return route.continue();
+  });
+  await person.getByLabel("Full name").fill(`Rae ${Date.now().toString(36)}`);
+  await person.getByLabel("Password").fill("a long enough password");
+  await person.getByRole("checkbox").check();
+  await person.getByRole("button", { name: "Create login and join" }).click();
+  const join = person.getByRole("button", { name: /^Join / });
+  await expect(join).toBeVisible();
+  await expect(person.getByLabel("Password")).toHaveCount(0);
+  await join.click();
+  await person.waitForURL(/\/t\/alpha/);
+  await context.close();
+});
+
 test("another signed-in login is told the invitation is for another email, and can switch", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/team/members");
   const email = uniqueEmail("rosa");

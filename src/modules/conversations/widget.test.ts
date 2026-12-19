@@ -102,6 +102,19 @@ beforeAll(async () => {
   beta = await companyWithWidget("Bert Beta");
 });
 
+const MINUTE_MS = 60_000;
+/** Time a test of a limit per minute needs to stay inside one clock minute. */
+const MINUTE_LEFT_MS = 10_000;
+
+/**
+ * Waits for the next minute when little of this one is left. Limits per minute count in windows of a clock minute, and
+ * requests that straddle its turn split into two windows: the eleventh message passed once on CI.
+ */
+async function insideOneMinute() {
+  const left = MINUTE_MS - (Date.now() % MINUTE_MS);
+  if (left < MINUTE_LEFT_MS) await new Promise((resolve) => setTimeout(resolve, left + 100));
+}
+
 describe("a widget session", () => {
   it("is answered only on widget.<platform>, and only for a known key of a switched-on widget", async () => {
     expect((await startWidgetSession(request("/widget/sessions", { body: { public_key: alpha.key }, host: "http://localhost:3000" }))).status).toBe(404);
@@ -184,6 +197,7 @@ describe("messages", () => {
   });
 
   it("allows 10 messages a minute per visitor, then answers 429 with Retry-After", async () => {
+    await insideOneMinute();
     const token = await tokenOf(alpha);
     for (let index = 0; index < MESSAGES_PER_VISITOR_MINUTE; index++) expect((await say(token, `Message ${index}`)).status).toBe(201);
     const answer = await sendWidgetMessage(request("/widget/messages", { token, body: { client_id: newId(), body: "One more" } }));
@@ -294,6 +308,7 @@ describe("limits of sessions", () => {
   }, PROOF_TEST_MS);
 
   it("takes nothing from the messages of the company for a visitor above their limit", async () => {
+    await insideOneMinute();
     const company = await companyWithWidget("Vera Visitor");
     const token = await tokenOf(company);
     for (let index = 0; index < MESSAGES_PER_VISITOR_MINUTE; index++) expect((await say(token, `Message ${index}`)).status).toBe(201);
