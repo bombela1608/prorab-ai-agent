@@ -41,7 +41,17 @@ export async function expectNoAxeErrors(page: Page) {
   // During a navigation Next replaces the title, and axe in that moment sees none (#93; setup.spec failed so on CI). A
   // page that really has no title still fails below, after the wait.
   await expect.poll(() => page.title(), { timeout: TITLE_WAIT_MS }).not.toBe("").catch(() => undefined);
+  // axe measures targets where they are now. After a step that scrolled the page, such as a click on a card low on a
+  // long board, a link or button can sit under the sticky header, and target-size calls it obscured (#191). At the top
+  // nothing is under the header, so the result no longer depends on what earlier steps or tests did. The test then
+  // goes on where it was.
+  const scrolled = await page.evaluate(() => {
+    const at = { x: window.scrollX, y: window.scrollY };
+    window.scrollTo(0, 0);
+    return at;
+  });
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await page.evaluate(({ x, y }) => window.scrollTo(x, y), scrolled);
   // The target says where; the start of the HTML says what, which a failure in CI needs without a trace.
   // The reason axe gives says why, which a rule such as target-size needs: the node alone does not tell (#191).
   const why = (summary: string | undefined) => (summary ?? "").split("\n").slice(1).join(" ").trim();
