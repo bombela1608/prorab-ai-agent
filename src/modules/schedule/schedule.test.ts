@@ -291,6 +291,56 @@ describe("time off and free times of a long period", () => {
     expect(await kinds(hugo)).toEqual(["sick"]);
   });
 
+  it("show the kind only of employees in the range of shift.manage of the reader", async () => {
+    const sid = await employee("Sid Sickleave");
+    await run(TIME_OFF_SAVE, { employeeId: sid, kind: "sick", startsAt: at(22, "00:00"), endsAt: at(23, "00:00") });
+    const period = { from: at(22, "00:00"), to: at(23, "00:00") };
+    const helen = await createLogin(owner, "Helen Hr");
+    await addMember(owner, company.id, helen, "hr");
+    // HR reads every schedule, but manages shifts only of its own employee in this test.
+    const role = await owner.role.findFirstOrThrow({ where: { tenantId: company.id, key: "hr" } });
+    const narrowed = await owner.rolePermission.updateMany({ where: { tenantId: company.id, roleId: role.id, permission: "shift.manage" }, data: { scope: "own" } });
+    expect(narrowed.count).toBe(1);
+    try {
+      const kinds = ((await staff(company.slug, helen.cookie, TIME_OFF, { period })).data!.timeOff as { kind: string }[]).map((entry) => entry.kind);
+      expect(kinds).toEqual(["absent"]);
+    } finally {
+      await owner.rolePermission.updateMany({ where: { tenantId: company.id, roleId: role.id, permission: "shift.manage" }, data: { scope: "all" } });
+    }
+  });
+
+  it("of free times show only the employees in the range of the reader, as the visits do", async () => {
+    await employee("Ola Others");
+    const sven = await createLogin(owner, "Sven Specialist");
+    const { employeeId } = await addMember(owner, company.id, sven, "specialist");
+    const slots = (await staff(company.slug, sven.cookie, SLOTS, { search: { catalogItemIds: [serviceId], period: { from: at(24, "08:00"), to: at(24, "12:00") } } })).data!.slots as {
+      employees: { id: string }[];
+    }[];
+    expect(slots.length).toBeGreaterThan(0);
+    expect(new Set(slots.flatMap((slot) => slot.employees.map((person) => person.id)))).toEqual(new Set([employeeId]));
+  });
+
+  it("of a follow-up show the earlier visit only if the reader may see it", async () => {
+    const otis = await employee("Otis Other");
+    const { orderId, visits } = await scheduled([otis], [at(30, "09:00")]);
+    const sara = await createLogin(owner, "Sara Specialist");
+    const { employeeId } = await addMember(owner, company.id, sara, "specialist");
+    const followUp = (await hold([employeeId], at(31, "09:00"), 60, { orderId, followUpOfId: visits[0] })).appointment!.id;
+    const query = "query($id: ID!) { appointment(id: $id) { id followUpOf { id } } }";
+    expect((await run(query, { id: followUp })).data!.appointment.followUpOf).toEqual({ id: visits[0] });
+    // The specialist sees their own visit, but not the earlier one of another employee.
+    expect((await staff(company.slug, sara.cookie, query, { id: visits[0] })).data!.appointment).toBeNull();
+    expect((await staff(company.slug, sara.cookie, query, { id: followUp })).data!.appointment).toEqual({ id: followUp, followUpOf: null });
+  });
+
+  it("of free times leave out an employee after their last day", async () => {
+    const lea = await employee("Lea Leaving");
+    // Her last day is in 10 days; the search is for day 20.
+    await owner.employee.update({ where: { id: lea }, data: { leftOn: new Date(`${at(10, "12:00").slice(0, 10)}T00:00:00Z`) } });
+    const slots = (await run(SLOTS, { search: { catalogItemIds: [serviceId], employeeId: lea, period: { from: at(20, "08:00"), to: at(20, "12:00") } } })).data!.slots;
+    expect(slots).toEqual([]);
+  });
+
   it("refuse a period of more than 62 days, because the lists have no pages", async () => {
     const longest = { from: at(1, "00:00"), to: new Date(Date.parse(at(1, "00:00")) + 62 * DAY_MS).toISOString() };
     const longer = { from: longest.from, to: plus(longest.to, 1) };
