@@ -1125,6 +1125,7 @@
       "moving": "{name}: {time}, {resource}.",
       "dropped": "{name} dropped at {time}, {resource}.",
       "cancelled": "Moving {name} was cancelled.",
+      "preview": "{time} · {resource}",
       "saving": "Saving…"
     },
     "moveRefused": "The visit was not moved: {reason}"
