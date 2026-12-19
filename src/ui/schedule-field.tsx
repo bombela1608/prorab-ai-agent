@@ -184,9 +184,7 @@ export function ScheduleField({ name, label, hint }: ScheduleFieldProps) {
   const form = useFormContext<FieldValues>();
   const state = useFormState();
   // Errors of the server inside the hours, such as businessHours.weekly.tue.1.from, then show at their interval.
-  useEffect(() => {
-    state?.registerLabel(name, label);
-  }, [state, name, label]);
+  useEffect(() => state?.registerLabel(name, label), [state, name, label]);
   const copyMonday = () => {
     const monday = form.getValues(`${name}.weekly.mon`) as { from: string; to: string }[];
     for (const weekday of COPY_TARGETS) form.setValue(`${name}.weekly.${weekday}`, monday.map((interval) => ({ ...interval })), { shouldDirty: true });

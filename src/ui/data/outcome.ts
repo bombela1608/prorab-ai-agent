@@ -2,6 +2,9 @@ import { reasonText, t } from "../messages";
 
 // What a change can end in, and what the person sees for it. See "Changing data" in docs/ui/README.md.
 
+/** The reason of CONFLICT when an idempotency key comes again with other input, as src/platform/commands answers. */
+export const KEY_REUSED = "key_reused";
+
 /** An expected failure from `errors` of a payload. */
 export interface UserErrorShape {
   code: string;
@@ -67,8 +70,8 @@ function knownField(name: string | null, known: ReadonlySet<string>): name is st
 }
 
 export type Failure =
-  /** Messages at the fields; the form shows them there. */
-  | { kind: "fields"; errors: { name: string; text: string }[] }
+  /** Messages at the fields; the form shows them there. `others` are the texts of errors that no field of the form shows (#172). */
+  | { kind: "fields"; errors: { name: string; text: string }[]; others?: string[] }
   /** `version_old`: both values and a choice. */
   | { kind: "conflict"; current: unknown }
   /** A text. `reload` asks to load the record again; `retry` offers to try again with the same key. */
@@ -108,15 +111,22 @@ export function describeFailure(outcome: Exclude<Outcome<unknown>, { kind: "ok" 
   }
 
   const [first] = outcome.errors;
-  const fields = outcome.errors
-    .filter((error) => error.code === "VALIDATION" && knownField(fieldName(error.field), knownFields))
-    .map((error) => ({ name: fieldName(error.field)!, text: reasonText(error.reason, error.message, detailValues(error.details)) }));
-  if (fields.length > 0) return { kind: "fields", errors: fields };
+  const atField = (error: UserErrorShape) => error.code === "VALIDATION" && knownField(fieldName(error.field), knownFields);
+  const textOf = (error: UserErrorShape) => reasonText(error.reason, error.message, detailValues(error.details));
+  const fields = outcome.errors.filter(atField).map((error) => ({ name: fieldName(error.field)!, text: textOf(error) }));
+  if (fields.length > 0) {
+    // The other errors of the same answer are shown with them, not only after the next save (#172).
+    const others = [...new Set(outcome.errors.filter((error) => !atField(error)).map(textOf))];
+    return others.length > 0 ? { kind: "fields", errors: fields, others } : { kind: "fields", errors: fields };
+  }
 
   const text = reasonText(first.reason, first.message, detailValues(first.details));
   switch (first.code) {
     case "CONFLICT":
-      return first.reason === "version_old" && outcome.current ? { kind: "conflict", current: outcome.current } : { kind: "message", text };
+      if (first.reason === "version_old" && outcome.current) return { kind: "conflict", current: outcome.current };
+      // The key of this attempt saved other values before, whose answer was lost: the record is loaded again (#172).
+      if (first.reason === KEY_REUSED) return { kind: "message", text, reload: true };
+      return { kind: "message", text };
     case "INVALID_TRANSITION":
     case "GUARD_FAILED":
       return { kind: "message", text, reload: true };
