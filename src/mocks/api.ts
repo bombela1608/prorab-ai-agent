@@ -399,6 +399,17 @@ const teamDeps: TeamDeps = {
   roleNode,
   roleOf: (context) => (context.session as MockSession).role,
   loginOf: (context) => loginOf(sessionOf(context, "account")),
+  filterOf: (context, permission) => {
+    const session = context.session as MockSession;
+    const employee = ownEmployee(session, storeOf(session.tenantId).all("Employee"));
+    const self = (employee?.membership as MockRecord | null)?.id ?? membersOf(teamDeps, session.tenantId).find((member) => member.email === loginOf(session).email)?.id;
+    return {
+      scope: roleByName(session.role).permissions.find((entry) => entry.permission === permission)?.scope ?? "ALL",
+      membershipId: self === undefined ? null : String(self),
+      employeeId: employee ? String(employee.id) : null,
+      locationIds: session.locationIds,
+    };
+  },
 };
 const team = teamResolvers(teamDeps);
 const setup = setupResolvers({ storeOf, tenantOf: teamDeps.tenantOf, connection, membersOf: (tenantId) => membersOf(teamDeps, tenantId) });
@@ -699,8 +710,8 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     const record = parent as Record<string, unknown>;
     const store = context.session ? storeOf(context.session.tenantId) : null;
     // The team mock gives the events of a membership itself, as MVP-B4 lists them.
-    if (field.name === "allowedEvents" && record.__typename === "Membership" && Array.isArray(record.allowedEvents) && record.allowedEvents.length > 0) {
-      return record.allowedEvents;
+    if (field.name === "allowedEvents" && record.__typename === "Membership" && typeof record.status === "string" && context.session) {
+      return team.eventsOf(record as MockRecord, context);
     }
     if (field.name === "allowedEvents" && record.__typename === "Conversation" && typeof record.status === "string") return conversationEvents(record.status, context.session);
     if (field.name === "allowedEvents" && typeof record.__typename === "string" && typeof record.status === "string") {

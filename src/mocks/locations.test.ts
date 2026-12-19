@@ -85,6 +85,27 @@ describe("a member limited to locations", () => {
     expect(atNorth).toEqual(everyone);
   });
 
+  it("sees the members of every location and of their own, and changes only those of their own", async () => {
+    const store = storeOf(TENANTS[0].id);
+    const at = (name: string) => [{ __ref: "Location", id: store.all("Location").find((location) => location.name === name)!.id }];
+    const member = (fullName: string) => store.all("Employee").find((employee) => employee.fullName === fullName)!.membership as { id: string; locations: unknown[] };
+    member("Dina Roy").locations = at("North");
+    member("Lee Chan").locations = at("South");
+    const query = "query { members(first: 100) { nodes { id name allowedEvents } } }";
+    type Members = { members: { nodes: { id: string; name: string; allowedEvents: string[] }[] } };
+    const everyone = (await run<Members>(query, {}, null)).members.nodes;
+    const atSouth = (await run<Members>(query, {}, ["South"])).members.nodes;
+    expect(everyone.find((node) => node.name === "Dina Roy")!.allowedEvents).not.toEqual([]);
+    expect(atSouth.map((node) => node.name)).toEqual(everyone.map((node) => node.name).filter((name) => name !== "Dina Roy"));
+    expect(atSouth.filter((node) => node.allowedEvents.length > 0).map((node) => node.name)).toEqual(["Lee Chan"]);
+    const suspended = await run<{ memberSuspend: { errors: { code: string }[] } }>(
+      "mutation($id: ID!) { memberSuspend(id: $id) { errors { code } } }",
+      { id: member("Dina Roy").id },
+      ["South"],
+    );
+    expect(suspended.memberSuspend.errors.map((error) => error.code)).toEqual(["NOT_FOUND"]);
+  });
+
   it("is signed in by /mock/session with ?locations, and an unknown name is refused", async () => {
     const form = (fields: Record<string, string>) => {
       const body = new FormData();
