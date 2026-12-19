@@ -54,7 +54,8 @@ const styles = StyleSheet.create({
   strong: { fontFamily: "Helvetica-Bold" },
 });
 
-const addressLines = (address: Address | null) =>
+/** The lines of an address: street, second line, and city with region and postal code. The email of an invoice uses them too. */
+export const addressLines = (address: Address | null) =>
   address ? [address.line1, address.line2, [address.city, address.region, address.postalCode].filter(Boolean).join(" ")].filter((line): line is string => Boolean(line)) : [];
 
 function Cell({ index, children, head = false }: { index: number; children: string; head?: boolean }) {

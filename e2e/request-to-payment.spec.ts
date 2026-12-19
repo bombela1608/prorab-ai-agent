@@ -265,6 +265,7 @@ test("an invoice without an email is issued without sending, and its PDF can be 
   const dialog = office.getByRole("dialog", { name: /^Issue invoice to / });
   await expect(dialog.getByText("The customer has no email. The invoice is issued without sending, and you can download the PDF.")).toBeVisible();
   await dialog.getByRole("button", { name: "Issue", exact: true }).click();
+  await expect(office.getByRole("status").getByText(/^Invoice INV-\d+ was issued\.$/)).toBeVisible();
   await expect(office.getByText("Not sent: the customer has no email.")).toBeVisible();
   // The worker makes the PDF after the invoice is issued; the page shows it when it is loaded again.
   await expect.poll(async () => (await office.reload(), await office.getByRole("link", { name: "Download PDF" }).count()), { timeout: SENDING_MS }).toBe(1);
