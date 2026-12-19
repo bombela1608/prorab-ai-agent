@@ -31,4 +31,16 @@ describe("proxy", () => {
     const proxy = await proxyWith(S3_SETTINGS);
     expect(policyOf(proxy(new NextRequest("http://localhost/account/sign-in")))).toBeNull();
   });
+
+  // #179: one host check before every request.
+  it("answers 404 for a page on the widget host, and for the chat on the application host", async () => {
+    const proxy = await proxyWith(S3_SETTINGS);
+    const on = (host: string, path: string) => proxy(new NextRequest(`http://${host}${path}`, { headers: { host } })).status;
+    expect(on("widget.localhost:3000", "/account/sign-in")).toBe(404);
+    expect(on("widget.localhost:3000", "/t/alpha/orders")).toBe(404);
+    expect(on("widget.localhost:3000", "/frame")).toBe(200);
+    expect(on("localhost:3000", "/frame")).toBe(404);
+    expect(on("localhost:3000", "/widget.js")).toBe(404);
+    expect(on("10.0.1.23:3000", "/health")).toBe(200);
+  });
 });

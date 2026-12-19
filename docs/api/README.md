@@ -172,7 +172,7 @@ Breaking changes create `/v2`. `/v1` then stays for at least 12 months.
 
 The [widget paths](openapi.yaml) are used only by our own chat. They follow the REST conventions with one difference: `client_id` in the body takes the place of `Idempotency-Key`.
 
-The paths answer only on the hostname `widget.<platform>`. `GET /widget/messages` with `cursor` returns the messages after that one, oldest first, so the browser loads what it missed after a lost connection.
+The paths answer only on the hostname `widget.<platform>`, and that host answers nothing else: there, pages, GraphQL and `/health` are 404, while the application host answers 404 for `/widget*`, `/frame` and `/chat/` (`hostServes` in `src/platform/hosts.ts`, called by `src/proxy.ts`). `GET /widget/messages` with `cursor` returns the messages after that one, oldest first, so the browser loads what it missed after a lost connection.
 
 `GET /widget/stream` sends server-sent events. Each names one message. The browser then loads it with `GET /widget/messages`. A comment line every 15 seconds keeps the stream open.
 
