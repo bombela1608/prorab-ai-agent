@@ -1537,6 +1537,7 @@
       "chat_spike": "The chat reached its hourly limit",
       "task_assigned": "New task: {title}"
     },
+    "visitor": "A visitor",
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
     }
