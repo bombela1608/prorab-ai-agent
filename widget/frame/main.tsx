@@ -26,7 +26,18 @@ function frameStorage(): Storage | null {
 
 const tell = (message: Body<FrameMessage>) => window.parent.postMessage({ source: SOURCE, ...message }, "*");
 
-const chat = new Chat({ publicKey: body.key ?? "", locale, transport: body.mock === "1" ? createMockTransport() : httpTransport, storage: frameStorage() });
+/** The website that shows the chat: Chrome and Safari name it in ancestorOrigins, other browsers in the referrer. */
+function pageOrigin(): string | null {
+  const ancestor = (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins?.[0];
+  if (ancestor) return ancestor;
+  try {
+    return document.referrer ? new URL(document.referrer).origin : null;
+  } catch {
+    return null;
+  }
+}
+
+const chat = new Chat({ publicKey: body.key ?? "", locale, transport: body.mock === "1" ? createMockTransport() : httpTransport, storage: frameStorage(), pageOrigin: pageOrigin() });
 
 let lastPhase = chat.current.phase;
 let lastUnread = 0;

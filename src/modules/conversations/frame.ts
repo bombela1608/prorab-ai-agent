@@ -47,6 +47,24 @@ async function widgetOf(key: string | null): Promise<{ allowedOrigins: string[];
  * so the page shows no button and no error.
  * Cost: one read of the widget per page view, kept by the browser for 5 minutes.
  */
+const built = new Map<string, Promise<string>>();
+
+/**
+ * A file of the build of the chat. A production server reads each once, because every page view of every website with
+ * the widget asks for them; `npm run dev` reads them each time, so a new build shows at once.
+ */
+function builtFile(path: string): Promise<string> {
+  if (process.env.NODE_ENV !== "production") return readFile(path, "utf8");
+  let file = built.get(path);
+  if (!file) {
+    file = readFile(path, "utf8");
+    built.set(path, file);
+    // A failed read is tried again by the next request.
+    file.catch(() => built.delete(path));
+  }
+  return file;
+}
+
 export async function widgetScript(request: Request): Promise<Response> {
   const refused = hostRefusal(request);
   if (refused) return refused;
@@ -56,13 +74,13 @@ export async function widgetScript(request: Request): Promise<Response> {
   const key = new URL(request.url).searchParams.get("key")!;
   const settings = { frameUrl: `${widgetOrigin()}/frame`, key, color: widget.color ?? DEFAULT_COLOR };
   // The build gives `var ProrabChat = …`. Inside a function it stays out of the globals of the page.
-  const loader = await readFile(LOADER, "utf8");
+  const loader = await builtFile(LOADER);
   return new Response(`(function(){${loader}\nProrabChat.start(${JSON.stringify(settings)});})();\n`, { headers });
 }
 
 /** The script and style of the chat page, from the manifest of its build. */
 async function frameAssets(): Promise<{ script: string; styles: string[] }> {
-  const manifest = JSON.parse(await readFile(MANIFEST, "utf8")) as Record<string, { file: string; css?: string[] }>;
+  const manifest = JSON.parse(await builtFile(MANIFEST)) as Record<string, { file: string; css?: string[] }>;
   const entry = manifest[FRAME_ENTRY];
   return { script: `${CHAT_ASSETS}${entry.file}`, styles: (entry.css ?? []).map((file) => `${CHAT_ASSETS}${file}`) };
 }

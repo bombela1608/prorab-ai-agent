@@ -151,6 +151,8 @@ const startInput = z.object({
   resume_token: z.string().nullish(),
   locale: z.enum(["en", "es"]).nullish(),
   proof: z.object({ challenge: z.string(), nonce: z.string() }).nullish(),
+  /** The website that shows the chat, as the frame knows it. The frame itself calls from the widget host. */
+  page_origin: z.string().nullish(),
 });
 
 /**
@@ -195,8 +197,10 @@ export async function startWidgetSession(request: Request, now: Date = new Date(
     onlyPerson = await aboveCompanyLimit(widget, byCompany, SESSIONS_PER_COMPANY_HOUR, now);
   }
   const { token, visitorId } = visitorToken(widget.id, now, resumed && resumed.channelId === widget.id ? resumed.visitorId : undefined);
-  const origin = request.headers.get("origin");
-  if (origin && widget.allowedOrigins.includes(origin)) {
+  // The chat frame calls from the widget host and names the page it is on; a website could also call itself. Only an
+  // allowed website counts. Either may be faked, but it changes nothing but this mark.
+  const origin = [request.headers.get("origin"), input.page_origin].find((candidate) => candidate && widget.allowedOrigins.includes(candidate));
+  if (origin) {
     await asSystem((tx) => tx.channelAccount.update({ where: { id: widget.id }, data: { lastSeenAt: now } }));
   }
   const conversation = resumed
