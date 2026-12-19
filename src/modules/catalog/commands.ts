@@ -4,6 +4,7 @@ import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { dateInZone } from "@/platform/time/zones";
 import { SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "./rules";
+import { quantityProblem } from "./pricing";
 
 // Commands of services, prices and tax: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
 // the resolver reads the record after the change.
@@ -20,6 +21,8 @@ const BASE_MIN_QUANTITY = "1";
 const id = z.uuid();
 const version = z.number().int().nullish();
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+/** A day that exists in the calendar, as YYYY-MM-DD: "2024-02-31" has the form but no day. */
+const realDate = (text: string) => ISO_DATE.test(text) && new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) === text;
 const RATE = new RegExp(`^0(\\.\\d{1,${RATE_DECIMALS}})?$`);
 
 const money = z.object({ amount: z.bigint(), currency: z.string() });
@@ -157,13 +160,20 @@ export const savePriceList = defineCommand({
     else if ((await tx.priceList.count({ where: { name, id: listId ? { not: listId } : undefined } })) > 0) errors.push(invalid(["input", "name"], "Another price list has this name.", "taken"));
     if (input.currency !== company.currency) errors.push(invalid(["input", "currency"], "Prices are in the currency of the company.", "wrong_currency"));
     for (const [field, value] of [["validFrom", input.validFrom], ["validTo", input.validTo]] as const) {
-      if (value != null && !ISO_DATE.test(value)) errors.push(invalid(["input", field], "Enter a date."));
+      if (value != null && !realDate(value)) errors.push(invalid(["input", field], "Enter a date."));
     }
     if (input.validFrom && input.validTo && input.validTo < input.validFrom) errors.push(invalid(["input", "validTo"], "The last day is before the first."));
     if (input.locationId && (await tx.location.count({ where: { id: input.locationId } })) === 0) errors.push(invalid(["input", "locationId"], "The location does not exist."));
     const itemIds = [...new Set(input.prices.map((price) => price.itemId))];
     if ((await tx.catalogItem.count({ where: { id: { in: itemIds } } })) !== itemIds.length) errors.push(invalid(["input", "prices"], "A service does not exist."));
+    // One price per service and smallest quantity: the database keeps no second one.
+    const pairs = new Set<string>();
     input.prices.forEach((price, index) => {
+      const minQuantity = price.minQuantity?.trim() || BASE_MIN_QUANTITY;
+      if (quantityProblem(minQuantity)) errors.push(invalid(["input", "prices", String(index), "minQuantity"], "The quantity must be a number above zero."));
+      const pair = `${price.itemId}|${Number(minQuantity)}`;
+      if (pairs.has(pair)) errors.push(invalid(["input", "prices", String(index)], "This service has a price from this quantity already.", "taken"));
+      pairs.add(pair);
       if (price.amount.amount < BigInt(0)) errors.push(invalid(["input", "prices", String(index), "amount"], "The price cannot be negative."));
       if (price.amount.currency !== company.currency) errors.push(invalid(["input", "prices", String(index), "amount"], "The price must be in the currency of the company.", "wrong_currency"));
     });
@@ -185,6 +195,12 @@ export const savePriceList = defineCommand({
       const current = await tx.priceList.findUnique({ where: { id: listId } });
       if (!current) return refused(notFound("price list"));
       if (seen != null && seen !== current.version) return versionOld(current, "price list");
+      // Standard holds the price of every service that is offered (saveCatalogItem keeps it so): none may drop out.
+      if (current.isDefault) {
+        const listed = new Set(input.prices.map((price) => price.itemId));
+        const services = await tx.catalogItem.findMany({ where: { kind: "service", archivedAt: null }, select: { id: true } });
+        if (services.some((service) => !listed.has(service.id))) return refusedWith(current, invalid(["input", "prices"], "Standard needs a price of every service.", "required"));
+      }
       await tx.priceList.update({ where: { id: listId }, data: { ...data, version: { increment: 1 } } });
       await tx.price.deleteMany({ where: { priceListId: listId } });
       savedId = listId;
@@ -196,7 +212,7 @@ export const savePriceList = defineCommand({
         priceListId: savedId,
         catalogItemId: price.itemId,
         amount: price.amount.amount,
-        minQuantity: price.minQuantity ?? BASE_MIN_QUANTITY,
+        minQuantity: price.minQuantity?.trim() || BASE_MIN_QUANTITY,
         createdAt: now,
         updatedAt: now,
       })),
@@ -220,7 +236,7 @@ export const saveTaxRate = defineCommand({
     if (!jurisdiction) errors.push(invalid(["jurisdiction"], "Enter the jurisdiction.", "required"));
     if (!taxCategory) errors.push(invalid(["taxCategory"], "Enter the tax category.", "required"));
     if (!RATE.test(input.rate) || Number(input.rate) * TAX_PERCENT_LIMIT >= TAX_PERCENT_LIMIT) errors.push(invalid(["rate"], "The rate must be from 0 to below 1, with up to 6 decimals."));
-    if (!ISO_DATE.test(input.validFrom)) errors.push(invalid(["validFrom"], "Enter the first day."));
+    if (!realDate(input.validFrom)) errors.push(invalid(["validFrom"], "Enter the first day."));
     if (errors.length > 0) return refused(...errors);
 
     const data = { jurisdiction, taxCategory, rate: input.rate, validFrom: new Date(input.validFrom), updatedAt: now };
@@ -230,6 +246,9 @@ export const saveTaxRate = defineCommand({
     if (input.id && !current) return refused(notFound("tax rate"));
     if (current) {
       if (input.id && input.version != null && input.version !== current.version) return versionOld(current, "tax rate");
+      // A changed first day must not be that of another rate of the same jurisdiction and category.
+      const other = await tx.taxRate.findUnique({ where: { tenantId_jurisdiction_taxCategory_validFrom: { tenantId, jurisdiction, taxCategory, validFrom: data.validFrom } } });
+      if (other && other.id !== current.id) return refused(invalid(["validFrom"], "Another rate starts on this day.", "taken"));
       await tx.taxRate.update({ where: { id: current.id }, data: { ...data, version: { increment: 1 } } });
       return ok({ id: current.id });
     }
