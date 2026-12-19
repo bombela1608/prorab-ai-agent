@@ -93,6 +93,7 @@ model Tenant {
   attachments         Attachment[]
   notifications       Notification[]
   notificationPrefs   NotificationPreference[]
+  tasks               Task[]
 
   @@map("tenant")
 }
@@ -400,6 +401,7 @@ model Membership {
   assignedConversations Conversation[]
   acceptedHandoffs      Handoff[]
   notificationPrefs     NotificationPreference[]
+  assignedTasks         Task[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -1262,4 +1264,30 @@ model NotificationPreference {
 
   @@unique([tenantId, id])
   @@map("notification_preference")
+}
+
+/// PILOT-B10: a to-do linked to a record. See docs/data-model/04-crm.md#task.
+model Task {
+  id                   String      @id @db.Uuid
+  tenantId             String      @map("tenant_id") @db.Uuid
+  subjectType          String?     @map("subject_type")
+  subjectId            String?     @map("subject_id") @db.Uuid
+  title                String
+  assigneeMembershipId String?     @map("assignee_membership_id") @db.Uuid
+  dueAt                DateTime?   @map("due_at") @db.Timestamptz
+  doneAt               DateTime?   @map("done_at") @db.Timestamptz
+  createdByType        String      @map("created_by_type")
+  createdById          String?     @map("created_by_id") @db.Uuid
+  dedupKey             String?     @map("dedup_key")
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version              Int         @default(1)
+  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  assignee             Membership? @relation(fields: [tenantId, assigneeMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, dedupKey])
+  @@index([tenantId, assigneeMembershipId, doneAt, dueAt])
+  @@index([tenantId, subjectType, subjectId])
+  @@map("task")
 }

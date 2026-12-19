@@ -2,6 +2,7 @@ import { customersInRange, leadsInRange } from "@/modules/crm";
 import { invoicesInRange, oldestLocationId } from "@/modules/finance";
 import { ordersInRange } from "@/modules/orders";
 import { visitsInRange } from "@/modules/schedule";
+import { tasksInRange } from "@/modules/tasks/queries";
 import type { Transaction } from "@/platform/db";
 import type { ScopeFilter } from "@/platform/permissions";
 
@@ -21,6 +22,7 @@ export const SUBJECTS: Readonly<Record<string, Visible>> = {
   invoice: async (tx, filter, ids) => tx.invoice.findMany({ where: { AND: [{ id: { in: ids } }, invoicesInRange(filter, await oldestLocationId(tx))] }, select }),
   // A conversation has no owner or location: whoever may read conversations sees each of them.
   conversation: (tx, _filter, ids) => tx.conversation.findMany({ where: { id: { in: ids } }, select }),
+  task: (tx, filter, ids) => tx.task.findMany({ where: { AND: [{ id: { in: ids } }, tasksInRange(filter)] }, select }),
 };
 
 /** The ids of the records of one table that are in the range of the filter. A table that is not listed is a defect. */
