@@ -46,7 +46,9 @@ describe("issuing", () => {
       location: null,
       address: null,
       payments: [
-        { id: "p1", status: "SUCCEEDED", unallocated: usd(5_000) },
+        { id: "p1", status: "SUCCEEDED", unallocated: usd(3_000) },
+        // Money of a partly refunded payment still counts, as on the server; a failed one does not.
+        { id: "p3", status: "PARTIALLY_REFUNDED", unallocated: usd(2_000) },
         { id: "p2", status: "FAILED", unallocated: usd(900) },
       ],
     };
@@ -86,7 +88,9 @@ describe("issuing", () => {
         ],
       },
       { id: "p2", status: "FAILED", allocations: [{ invoice: { id: "i1" }, amount: usd(1_000) }] },
+      // A disputed payment is still on the invoice until the dispute ends, as the server counts it.
+      { id: "p3", status: "DISPUTED", allocations: [{ invoice: { id: "i1" }, amount: usd(700) }] },
     ];
-    expect(paidOn(invoice({ payments } as unknown as Partial<Invoice>))).toBe(BigInt(3_000));
+    expect(paidOn(invoice({ payments } as unknown as Partial<Invoice>))).toBe(BigInt(3_700));
   });
 });
