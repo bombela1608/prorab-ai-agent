@@ -229,6 +229,7 @@ describe("sign-up to an active company", () => {
 
 describe("creating a company", () => {
   it("allows 10 attempts per login in an hour", async () => {
+    await insideOneWindow(HOUR_MS);
     const { cookie } = await verifiedLogin("many-companies");
     for (let attempt = 1; attempt <= 10; attempt += 1) {
       expect((await account(cookie, WORKSPACE, { input: workspaceInput("admin") })).data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
@@ -396,6 +397,7 @@ describe("a known email", () => {
 
 describe("sign-in", () => {
   it("answers the same for an unknown email and a wrong password, and limits wrong attempts per email and IP", async () => {
+    await insideOneWindow(SIGN_IN_WINDOW_MINUTES * MINUTE_MS);
     const { email } = await verifiedLogin("limit");
     const ip = randomIp();
     const unknown = await post(signIn, "/auth/sign-in", { email: uniqueEmail("nobody"), password: PASSWORD }, { ip });
@@ -411,6 +413,7 @@ describe("sign-in", () => {
   });
 
   it("limits wrong attempts per email from all addresses together at 50", async () => {
+    await insideOneWindow(SIGN_IN_WINDOW_MINUTES * MINUTE_MS);
     const { email } = await verifiedLogin("spread");
     for (let attempt = 1; attempt <= 50; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" })).status).toBe(400);
     expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).status).toBe(429);
@@ -465,6 +468,7 @@ describe("limits per IP", () => {
   });
 
   it("allow 20 requests for a reset link and 20 for a new verification link per address in an hour", async () => {
+    await insideOneWindow(HOUR_MS);
     for (const [handler, path] of [[forgotPassword, "/auth/password/forgot"], [resendVerification, "/auth/verify-email/resend"]] as const) {
       const ip = randomIp();
       for (let n = 1; n <= 20; n += 1) expect((await post(handler, path, { email: uniqueEmail(`ask${n}`) }, { ip })).status).toBe(202);
@@ -475,6 +479,7 @@ describe("limits per IP", () => {
   });
 
   it("count requests without an address under one shared key, so a missing address skips no limit", async () => {
+    await insideOneWindow(HOUR_MS);
     const body = (n: number) => ({ email: uniqueEmail(`noip${n}`), password: PASSWORD, full_name: "Nobody Known", terms_version: TERMS_VERSION });
     for (let n = 1; n <= 20; n += 1) expect((await post(signUp, "/auth/sign-up", body(n), { ip: null })).status).toBe(201);
     expect((await post(signUp, "/auth/sign-up", body(21), { ip: null })).status).toBe(429);
@@ -548,6 +553,7 @@ describe("passwords", () => {
 
 describe("wrong current passwords", () => {
   it("are limited to 5 per login in 15 minutes when the password is changed", async () => {
+    await insideOneWindow(SIGN_IN_WINDOW_MINUTES * MINUTE_MS);
     const { cookie } = await verifiedLogin("guess-change");
     const CHANGE = `mutation($current: String, $new: String!) { passwordChange(current: $current, new: $new) { errors { code reason field details } } }`;
     for (let attempt = 1; attempt <= 5; attempt += 1) {
@@ -598,6 +604,7 @@ describe("emails that anyone can cause", () => {
   });
 
   it("allow 5 email changes per login in an hour", async () => {
+    await insideOneWindow(HOUR_MS);
     const { cookie } = await verifiedLogin("mover");
     const CHANGE = `mutation($e: String!, $current: String) { emailChange(newEmail: $e, current: $current) { errors { code reason } } }`;
     for (let attempt = 1; attempt <= 5; attempt += 1) {
