@@ -3,15 +3,16 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { addDays } from "@/ui/calendar-layout";
-import { mockSession, mockStaffSchema, resetMock } from "./api";
+import { mockSession, mockStaffSchema, resetMock, storeOf } from "./api";
 import { nextWeekday } from "./orders";
+import type { RoleName } from "./roles";
 
 // MVP-F7: the calendar mock keeps the rules of MVP-B7 that a person meets when moving a visit.
 
 const ZONE = "America/Los_Angeles";
 
-async function run<Data>(query: string, variables: Record<string, unknown> = {}) {
-  const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session: mockSession("alpha", "Owner"), idempotencyKey: null };
+async function run<Data>(query: string, variables: Record<string, unknown> = {}, role: RoleName = "Owner") {
+  const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session: mockSession("alpha", role), idempotencyKey: null };
   const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue });
   if (result.errors) throw result.errors[0];
   return JSON.parse(JSON.stringify(result.data)) as Data;
@@ -100,5 +101,86 @@ describe("schedule mock", () => {
     const message = await next;
     expect(message.value?.data?.scheduleChanged).toEqual({ id: visit.id, startsAt: at("15:00") });
     await stream.return(undefined);
+  });
+});
+
+// #182: where the mock answered differently from the server (src/modules/schedule), the pages were not tested as they run.
+describe("schedule mock, as the server answers", () => {
+  beforeEach(() => resetMock());
+
+  const DAY_MS = 86_400_000;
+  const weeks = (from: number, to: number) => ({ from: new Date(Date.now() + from * DAY_MS).toISOString(), to: new Date(Date.now() + to * DAY_MS).toISOString() });
+  const TIME_OFF = "query($period: DateTimeRange!) { timeOff(period: $period) { kind employee { fullName } } }";
+  type Error = { code: string; reason: string | null; field?: string[] | null };
+
+  it("shows a specialist only the visits of their own employee", async () => {
+    const period = weeks(-30, 30);
+    const all = (await run<{ appointments: { nodes: Visit[] } }>(VISITS, { period })).appointments.nodes;
+    const own = (await run<{ appointments: { nodes: Visit[] } }>(VISITS, { period }, "Specialist")).appointments.nodes;
+    expect(own.length).toBeGreaterThan(0);
+    expect(own.length).toBeLessThan(all.length);
+    expect(own.every((visit) => visit.assignees.some((employee) => employee.fullName === "Dina Roy"))).toBe(true);
+  });
+
+  it("shows the kind of time off only to a reader with shift.manage, and a specialist only their own", async () => {
+    const period = weeks(-1, 30);
+    const kinds = async (role: RoleName) => (await run<{ timeOff: { kind: string; employee: { fullName: string } }[] }>(TIME_OFF, { period }, role)).timeOff;
+    expect((await kinds("Owner")).map((entry) => entry.kind).sort()).toEqual(["other", "sick", "vacation"]);
+    expect((await kinds("Operations")).map((entry) => entry.kind)).toEqual(["absent", "absent", "absent"]);
+    expect(await kinds("Specialist")).toEqual([{ kind: "absent", employee: { fullName: "Dina Roy" } }]);
+  });
+
+  it("leaves out rejected time off, and refuses a period over 62 days", async () => {
+    const period = weeks(-1, 30);
+    for (const entry of storeOf(mockSession("alpha", "Owner")!.tenantId).all("TimeOff")) entry.decision = "rejected";
+    expect((await run<{ timeOff: unknown[] }>(TIME_OFF, { period })).timeOff).toEqual([]);
+    await expect(run(TIME_OFF, { period: weeks(0, 63) })).rejects.toMatchObject({ originalError: { code: "VALIDATION" } });
+  });
+
+  it("answers an unknown employee with a field error, after the kind and the times", async () => {
+    const SAVE =
+      "mutation($employeeId: ID!, $kind: String!, $startsAt: DateTime!, $endsAt: DateTime!) { timeOffSave(employeeId: $employeeId, kind: $kind, startsAt: $startsAt, endsAt: $endsAt) { errors { code reason field } } }";
+    const { at } = await day();
+    const unknown = "01960000-0000-7000-8000-00000000ffff";
+    const save = async (kind: string, from: string, to: string) => (await run<{ timeOffSave: { errors: Error[] } }>(SAVE, { employeeId: unknown, kind, startsAt: at(from), endsAt: at(to) })).timeOffSave.errors;
+    expect(await save("sick", "08:00", "18:00")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["employeeId"] }]);
+    expect(await save("holiday", "08:00", "18:00")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["kind"] }]);
+    expect(await save("sick", "18:00", "08:00")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["endsAt"] }]);
+    const { visits } = await day();
+    const moved = await run<{ appointmentReschedule: { errors: Error[] } }>(
+      "mutation($id: ID!, $startsAt: DateTime!, $endsAt: DateTime!, $employeeIds: [ID!]) { appointmentReschedule(id: $id, startsAt: $startsAt, endsAt: $endsAt, employeeIds: $employeeIds) { errors { code reason field } } }",
+      { id: visits[0].id, startsAt: at("15:00"), endsAt: at("16:00"), employeeIds: [unknown] },
+    );
+    expect(moved.appointmentReschedule.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "employeeIds"] }]);
+  });
+
+  it("checks the reason before the status, and refuses one that is too long", async () => {
+    const CANCEL = "mutation($id: ID!, $reason: String!) { appointmentCancel(id: $id, reason: $reason) { errors { code reason } } }";
+    const cancel = async (id: string, reason: string) => (await run<{ appointmentCancel: { errors: Error[] } }>(CANCEL, { id, reason })).appointmentCancel.errors;
+    const { visits } = await day();
+    const store = storeOf(mockSession("alpha", "Owner")!.tenantId);
+    store.get("Appointment", visits[0].id)!.status = "COMPLETED";
+    expect(await cancel(visits[0].id, " ")).toEqual([{ code: "VALIDATION", reason: "required" }]);
+    expect(await cancel(visits[1].id, "x".repeat(2001))).toEqual([{ code: "VALIDATION", reason: "too_long" }]);
+    const ABSENT = "mutation($id: ID!, $occurredAt: DateTime!, $reason: String!) { appointmentCustomerAbsent(id: $id, occurredAt: $occurredAt, reason: $reason) { errors { code reason } } }";
+    const absent = await run<{ appointmentCustomerAbsent: { errors: Error[] } }>(ABSENT, { id: visits[0].id, occurredAt: new Date().toISOString(), reason: "" });
+    expect(absent.appointmentCustomerAbsent.errors).toEqual([{ code: "VALIDATION", reason: "required" }]);
+  });
+
+  it("completes an order when the follow-up of a visit that needed a return is finished", async () => {
+    const store = storeOf(mockSession("alpha", "Owner")!.tenantId);
+    const order = store.all("SalesOrder")[0];
+    const visit = (fields: Record<string, unknown>) =>
+      store.put({ __typename: "Appointment", id: crypto.randomUUID(), version: 1, kind: "ON_PREMISES", order: { __ref: "SalesOrder", id: order.id }, assignees: [], startsAt: new Date(Date.now() - 3_600_000).toISOString(), endsAt: new Date().toISOString(), followUpOf: null, ...fields });
+    const returned = visit({ status: "INCOMPLETE" });
+    const other = visit({ status: "IN_PROGRESS" });
+    const followUp = visit({ status: "IN_PROGRESS", followUpOf: { __ref: "Appointment", id: returned.id } });
+    Object.assign(order, { status: "IN_PROGRESS", appointments: [returned, other, followUp].map((entry) => ({ __ref: "Appointment", id: entry.id })) });
+    const FINISH = "mutation($id: ID!, $occurredAt: DateTime!) { appointmentFinish(id: $id, occurredAt: $occurredAt) { errors { code } } }";
+    const finish = async (id: string) => expect((await run<{ appointmentFinish: { errors: Error[] } }>(FINISH, { id, occurredAt: new Date().toISOString() })).appointmentFinish.errors).toEqual([]);
+    await finish(other.id);
+    expect(order.status).toBe("IN_PROGRESS");
+    await finish(followUp.id);
+    expect(order.status).toBe("COMPLETED");
   });
 });
