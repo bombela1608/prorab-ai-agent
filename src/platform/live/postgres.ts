@@ -18,20 +18,44 @@ export function liveEnvelope(tenantId: string, topic: string, message: LiveMessa
   return JSON.stringify(envelope);
 }
 
+/** The name of the listening connection in pg_stat_activity. */
+const APPLICATION_NAME = "prorab-live";
+/** Wait before listening again after the connection was lost, so a database that restarts is not asked every moment. */
+export const RECONNECT_MS = 2_000;
+
 /**
  * Live updates through PostgreSQL LISTEN and NOTIFY.
+ * A lost listening connection, as after a failover or an idle timeout, is logged and opened again: messages sent in
+ * between are lost, which pages already allow for (they load again on focus). It never stops the process.
  * Cost: one held connection per process for listening, and one short query for each message sent.
  */
-export function createPostgresLiveUpdates(databaseUrl: string): LiveUpdates {
+export function createPostgresLiveUpdates(databaseUrl: string, options: { applicationName?: string } = {}): LiveUpdates {
   const pool = new Pool({ connectionString: databaseUrl, max: 2 });
+  // An idle connection of the pool that the database ends would otherwise throw in the process.
+  pool.on("error", (error) => log.warn("A connection for live updates was lost", { error: error.message }));
   const listeners = new Map<string, Set<(message: LiveMessage) => void>>();
   let listener: Promise<Client> | undefined;
+  let closed = false;
 
   const keyOf = (tenantId: string, topic: string) => `${tenantId}|${topic}`;
 
+  const lost = (client: Client, error?: Error) => {
+    if (closed || !listener) return;
+    log.warn("The connection for live updates was lost; listening again", { error: error?.message ?? "ended" });
+    listener = undefined;
+    client.removeAllListeners();
+    client.on("error", () => undefined);
+    void client.end().catch(() => undefined);
+    setTimeout(() => {
+      if (!closed && listeners.size > 0) connect().catch((reason: unknown) => lost(client, reason instanceof Error ? reason : new Error(String(reason))));
+    }, RECONNECT_MS).unref();
+  };
+
   const connect = () => {
     listener ??= (async () => {
-      const client = new Client({ connectionString: databaseUrl });
+      const client = new Client({ connectionString: databaseUrl, application_name: options.applicationName ?? APPLICATION_NAME });
+      client.on("error", (error) => lost(client, error));
+      client.on("end", () => lost(client));
       await client.connect();
       client.on("notification", (notification) => {
         if (notification.channel !== CHANNEL || !notification.payload) return;
@@ -45,6 +69,10 @@ export function createPostgresLiveUpdates(databaseUrl: string): LiveUpdates {
       await client.query(`LISTEN ${CHANNEL}`);
       return client;
     })();
+    // A failed connect may be tried again by the next listen.
+    listener.catch(() => {
+      listener = undefined;
+    });
     return listener;
   };
 
@@ -66,6 +94,7 @@ export function createPostgresLiveUpdates(databaseUrl: string): LiveUpdates {
     },
 
     async close() {
+      closed = true;
       listeners.clear();
       if (listener) await (await listener).end();
       listener = undefined;

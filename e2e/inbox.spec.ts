@@ -109,10 +109,34 @@ test("spam asks first and closes the conversation", async ({ page }) => {
   await expect(page.getByText("chat · Closed")).toBeVisible();
 });
 
+test("the keys of the inbox do nothing while a dialog asks a question", async ({ page }) => {
+  const id = await fresh(page, "withAi");
+  await open(page, `${INBOX}/${id}?view=all`);
+  await page.getByRole("button", { name: "Spam" }).click();
+  const dialog = page.getByRole("dialog", { name: "Mark as spam?" });
+  await expect(dialog).toBeVisible();
+  for (const key of ["j", "t", "r"]) await page.keyboard.press(key);
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/inbox/${id}`));
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // Nothing happened: the conversation can still be marked as spam.
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Spam" })).toBeVisible();
+});
+
 test("a visitor without a customer becomes one, filled in from the visitor", async ({ page }) => {
   await open(page, `${INBOX}/${await fresh(page, "colleague")}?view=all`);
   await page.getByRole("button", { name: "New customer from this visitor" }).click();
   await expect(page.getByRole("complementary").getByRole("link", { name: "Owen Brooks" })).toBeVisible();
+});
+
+test("New lead opens the form filled in from the visitor, and leaves the board of leads as it is", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "colleague")}?view=all`);
+  await page.getByRole("complementary").getByRole("link", { name: "New lead" }).click();
+  const drawer = page.getByRole("dialog", { name: "New lead" });
+  await expect(drawer.getByLabel("Name")).toHaveValue("Owen Brooks");
+  // The fields of the form never become a filter of the board behind it. The open form hides the board from roles.
+  await expect(page.locator("article").filter({ hasText: "Sam Ortiz" })).toBeVisible();
 });
 
 test("the reply text is kept on this device until it is sent", async ({ page }) => {

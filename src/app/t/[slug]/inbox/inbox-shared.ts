@@ -78,3 +78,17 @@ export function returnToAiBlock(row: Pick<InboxRow, "channel">, aiAvailable: boo
   if (row.channel.kind !== "WEB") return "channel";
   return aiAvailable ? null : "off";
 }
+
+/** Keys of the inbox (docs/ui/screens.md): J opens the next conversation, T takes this one, R resolves it. */
+export const INBOX_KEYS = { next: "j", take: "t", resolve: "r" } as const;
+
+/**
+ * Should a key of the inbox act? Not while the person types into a field, and not while a dialog is open, such as the
+ * question before spam: there a key belongs to the dialog.
+ */
+export function inboxKeyActs(event: KeyboardEvent): boolean {
+  if (event.metaKey || event.ctrlKey || event.altKey) return false;
+  const target = event.target;
+  if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return false;
+  return document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') === null;
+}

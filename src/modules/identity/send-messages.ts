@@ -1,6 +1,6 @@
 import { config } from "@/platform/config";
 import { emailSender, type Email, type EmailSender } from "@/platform/email";
-import { CLAIM_LEASE_MS, RETRY_DELAYS_MS } from "@/platform/events/postgres";
+import { RETRY_DELAYS_MS } from "@/platform/events/postgres";
 import { log } from "@/platform/log";
 import { asSystem } from "@/platform/tenancy";
 import { t, type MessageKey } from "@/ui/messages";
@@ -8,6 +8,12 @@ import { hasLink, LINKS, type MessagePayload, type Template } from "./messages";
 import { INVITATION_DAYS } from "@/modules/team/rules";
 import { RESET_LINK_HOURS, VERIFY_LINK_HOURS } from "./rules";
 import { hashToken, newToken } from "./secrets";
+
+/**
+ * How long a worker holds an account email it is sending. Sending one email takes seconds and the hold is not renewed,
+ * so after a dead worker another sends it within a minute. Not the hold of events, which jobs renew while they run.
+ */
+export const ACCOUNT_MESSAGE_LEASE_MS = 60_000;
 
 // The worker sends the emails of account_message, with the repeats of MVP-B5. A link gets its token only here, and
 // the token row has the id of the email, so the link of a changed email finds its new address in the payload.
@@ -49,7 +55,7 @@ export function renderEmail(template: Template, to: string, values: { link?: str
 }
 
 async function claim(now: Date): Promise<Row[]> {
-  const lease = new Date(now.getTime() + CLAIM_LEASE_MS);
+  const lease = new Date(now.getTime() + ACCOUNT_MESSAGE_LEASE_MS);
   return asSystem(
     (tx) => tx.$queryRaw<Row[]>`
       update account_message set next_attempt_at = ${lease}

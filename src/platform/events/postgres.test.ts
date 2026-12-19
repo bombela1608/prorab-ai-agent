@@ -104,10 +104,13 @@ describe("postgres event bus", () => {
     await drain(bus, now);
     for (const delay of RETRY_DELAYS_MS) {
       const row = await outbox(event.id);
-      expect(row.nextAttemptAt?.getTime()).toBe(now.getTime() + delay);
+      // The delay counts from the end of the failed job, which took a few milliseconds.
+      const next = row.nextAttemptAt!.getTime();
+      expect(next - now.getTime()).toBeGreaterThanOrEqual(delay);
+      expect(next - now.getTime()).toBeLessThan(delay + 5_000);
       // Not before its time.
-      await drain(bus, new Date(now.getTime() + delay - 1));
-      now = new Date(now.getTime() + delay);
+      await drain(bus, new Date(next - 1));
+      now = new Date(next);
       await drain(bus, now);
     }
     const row = await outbox(event.id);
@@ -121,6 +124,20 @@ describe("postgres event bus", () => {
     expect(await retryFailedEvent(event.id)).toBe(true);
     expect(await outbox(event.id)).toMatchObject({ failedAt: null, attempts: 0, nextAttemptAt: null });
     expect(await retryFailedEvent(newId())).toBe(false);
+  });
+
+  it("counts the delay of a repeat from the end of a long job, not from its start", async () => {
+    const bus = createPostgresEventBus();
+    const event = eventOf(`test.${newId()}`);
+    const jobMs = 1_500;
+    bus.on(event.type, async () => {
+      await new Promise((resolve) => setTimeout(resolve, jobMs));
+      throw new Error("fails after a while");
+    });
+    await withTenant(company.id, (tx) => bus.publish(tx, event));
+    const now = new Date();
+    await drain(bus, now);
+    expect((await outbox(event.id)).nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(now.getTime() + jobMs + RETRY_DELAYS_MS[0]);
   });
 
   // Done when 3.

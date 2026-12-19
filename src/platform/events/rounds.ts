@@ -16,7 +16,7 @@ export interface Rounds {
  * The loop of the worker. Each round starts waiting events in the free places of their groups, without waiting for
  * them, and then does `other` work, such as due timers. So a slow job never delays a timer.
  * `other` returns true if it did something. After a round without work the loop pauses IDLE_PAUSE_MS or until a wake.
- * A failed round is logged and reported, and the next round tries again. `clock` gives the time of each round.
+ * A failed part of a round is logged and reported, the other part still runs, and the next round tries again. `clock` gives the time of each round.
  */
 export function startRounds(bus: EventBus, other: (now: Date) => Promise<boolean>, clock: () => Date = () => new Date()): Rounds {
   let stopping = false;
@@ -33,15 +33,16 @@ export function startRounds(bus: EventBus, other: (now: Date) => Promise<boolean
     while (!stopping) {
       let busy = false;
       woken = false;
-      try {
-        const now = clock();
-        const started = await bus.start(now, { onFinished: wake });
-        const didOther = await other(now);
-        busy = started > 0 || didOther;
-      } catch (error) {
-        // A failed round, such as a lost database connection, is tried again after the pause.
-        log.error("Worker round failed", errorFields(error));
-        errorReporter().report(error);
+      const now = clock();
+      // Events and the other work fail apart: a failing claim of events never stops the timers, nor the other way.
+      // A failed part, such as a lost database connection, is tried again in the next round, after the pause.
+      for (const part of [() => bus.start(now, { onFinished: wake }).then((started) => started > 0), () => other(now)]) {
+        try {
+          if (await part()) busy = true;
+        } catch (error) {
+          log.error("Worker round failed", errorFields(error));
+          errorReporter().report(error);
+        }
       }
       if (stopping) break;
       if (busy || woken) continue;
