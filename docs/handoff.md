@@ -8,7 +8,7 @@ The state of [MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online) on 2026
 - The name servers of `prorabagent.com` point to Route 53. The website `prorabagent.com` and `www` still run on Vercel through records in the zone.
 - SES: the domain `prorabagent.com` in `us-east-1` is verified, DKIM too. SES still runs in the sandbox.
 - `npm run release` and `npm run release:database` exist and ran once.
-- Version `84e0c687cf7a` (`main` up to #108) is online at `https://app.prorabagent.com` since 2026-12-19 08:24 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
+- Version `2919187e01a2` (`main` up to #120) is online at `https://app.prorabagent.com` since 2026-12-19 09:50 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
 - Uploads work online since #89, and each release checks them again the way a browser uploads: the CSP of a company page names the bucket, the bucket answers the CORS preflight of `https://app.prorabagent.com`, and a signed `PUT` from that origin stores the file.
 - `docs/operations.md` describes release, going back, alarms, repeating a failed event and restoring a backup.
 
@@ -52,6 +52,19 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #111: a passing failure removed the chat button, and the widget was never marked as seen;
   - #113: sessions of a purged company, and changes to a closing company.
 
+  Later the same night, reviews of the MVP modules, each fault again with a test that failed first:
+  - #117: finance, the due date of a changed draft and the lock order of a payment;
+  - #120 and #122: schedule, the range of each reader, and no free times after an employee's last day;
+  - #123: CRM, four faults of leads and customers;
+  - #125: orders, five faults;
+  - #127 and #129: team, ways around the location range of members, and tests of inviting again;
+  - #130: account emails held for their whole batch, and a sent email stays sent;
+  - #131: catalog, faulty prices and tax rates refused with a field error;
+  - #133: the purge stops for a legal hold also after the company entered `purging`;
+  - #135: files, the upload of a checked file is deleted only after its attachment commits;
+  - #136: the idempotency hash sees DateTime arguments, and two owners cannot take each other out at once;
+  - #138: a session cookie that cannot be decoded means no session, not a 500.
+
   What needs a decision went into issues, listed below.
 - The mock makes its examples again after midnight in the zone of the company (#115). The e2e job that ran across midnight in Los Angeles failed all of `work.spec` on `main`.
 - Each release was checked after it went online: `/health`, an upload through CSP, CORS and a signed `PUT`, and all alarms OK. A failed check would go back to the previous image with the release workflow.
@@ -69,7 +82,15 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #107: wakes of the worker and knowledge jobs across workers;
   - #109: refreshes of the inbox;
   - #112: unread AI answers and feedback of the chat;
-  - #114: access while a company is purged, and the cost of the purge.
+  - #114: access while a company is purged, and the cost of the purge;
+  - #118: finance;
+  - #121: schedule;
+  - #124: CRM;
+  - #126: orders;
+  - #128: rules of the team;
+  - #132: catalog;
+  - #134: company: terms after a purge, a country change and issued invoices, the lists of kept tables;
+  - #137: platform: a timer whose effect refuses, repeated event ids, smaller conventions.
 
 ## What needs AWS access
 
