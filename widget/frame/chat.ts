@@ -43,13 +43,26 @@ export interface ChatOptions {
   /** The storage of the frame, or null if the browser refuses it. Then the conversation lasts until the page is left. */
   storage: Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
   now?: () => number;
-  /** Waits before the stream connects again after it was lost. */
+  /** The website that shows the chat, if the frame knows it. */
+  pageOrigin?: string | null;
+  /** Waits before the session or the stream is tried again. */
   wait?: (ms: number) => Promise<void>;
 }
 
 /** How long the chat waits before it connects the stream again: 1, 2, 4 … up to 30 seconds. */
 const RECONNECT_MS = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000];
+/**
+ * How long the chat waits before it opens the session again after a lost connection, a limit or a fault of the server:
+ * 5 s, 15 s, then every minute. Only a widget that does not exist or is switched off hides the button.
+ */
+export const START_RETRY_MS = [5_000, 15_000, 60_000];
 const TOKEN_PREFIX = "prorab-chat:";
+
+const SECOND_MS = 1_000;
+/** The wait above a limit when the server names none: the shortest window of the limits, a minute. */
+const LIMIT_WAIT_S = 60;
+/** A failure that may pass: no connection, a limit, or a fault of the server. */
+const passing = (error: unknown) => error instanceof OfflineError || (error instanceof ApiError && (error.status === 429 || error.status >= 500));
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const newClientId = () => crypto.randomUUID();
@@ -120,18 +133,30 @@ export class Chat {
 
   /** Starts or resumes the session, loads the conversation and listens for new messages. */
   async start(): Promise<void> {
-    try {
-      await this.openSession(this.stored());
-    } catch {
-      this.set({ phase: "unavailable" });
-      return;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await this.openSession(this.stored());
+        break;
+      } catch (error) {
+        if (!passing(error)) {
+          this.set({ phase: "unavailable" });
+          return;
+        }
+        const retryAfter = error instanceof ApiError ? error.retryAfter : null;
+        await this.wait(retryAfter ? retryAfter * SECOND_MS : START_RETRY_MS[Math.min(attempt, START_RETRY_MS.length - 1)]);
+      }
     }
     await this.loadLatest();
     void this.listen();
   }
 
   private async openSession(resumeToken: string | null): Promise<void> {
-    const input = { public_key: this.options.publicKey, locale: this.options.locale, ...(resumeToken ? { resume_token: resumeToken } : {}) };
+    const input = {
+      public_key: this.options.publicKey,
+      locale: this.options.locale,
+      ...(this.options.pageOrigin ? { page_origin: this.options.pageOrigin } : {}),
+      ...(resumeToken ? { resume_token: resumeToken } : {}),
+    };
     let session;
     try {
       session = await this.options.transport.start(input);
@@ -257,7 +282,7 @@ export class Chat {
       const messages = this.state.messages.filter((message) => message.id !== clientId);
       const change: Partial<ChatState> = { messages, failed: { clientId, body: text }, answerPending: false };
       if (error instanceof ApiError && error.status === 429) {
-        change.limitUntil = this.now() + (error.retryAfter ?? 60) * 1000;
+        change.limitUntil = this.now() + (error.retryAfter ?? LIMIT_WAIT_S) * SECOND_MS;
         if (error.reason === "person_only") change.onlyPerson = true;
       }
       if (error instanceof OfflineError) change.offline = true;
