@@ -76,7 +76,7 @@ export const addAttachment = defineCommand({
 
     await tx.$executeRaw`select 1 from file_object where id = ${fileId}::uuid for update`;
     const file = await tx.fileObject.findFirst({ where: { id: fileId, deletedAt: null } });
-    if (!file || file.scanState === "rejected" || !(await mayUseFile(scope, file))) return refused({ code: "NOT_FOUND", message: "No file has this id.", field: ["fileId"] });
+    if (!file || file.scanState === "rejected" || !(await mayUseFile(scope, file))) return refused(invalid(["fileId"], "No file has this id."));
     if (file.scanState === "pending") {
       const notMatching = refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
       let start: Uint8Array;
