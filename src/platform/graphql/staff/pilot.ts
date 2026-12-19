@@ -5,6 +5,7 @@ import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
 import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
 import { get, notBuilt, notBuiltSubscription } from "../resolvers";
+import { notificationResolvers } from "@/modules/notifications/graphql";
 
 export const ConversationStatusRef = builder.enumType("ConversationStatus", { values: {
     RECEIVED: { value: "RECEIVED", },
@@ -964,13 +965,13 @@ ConsentPayloadRef.implement({ fields: (t) => ({
   }) });
 
 builder.queryFields((t) => ({
-    notificationPreferences: t.field({ type: [NotificationPreferenceRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notBuilt("notificationPreferences") }),
+    notificationPreferences: t.field({ type: [NotificationPreferenceRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notificationResolvers.notificationPreferences as never }),
     consents: t.field({ type: [ConsentRef], nullable: { list: false, items: false }, args: { customerId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("consents") }),
     customerMessages: t.field({ type: [CustomerMessageRef], nullable: { list: false, items: false }, description: "Messages about one visit, order, invoice or customer, newest first, at most 50.", args: { subject: t.arg({ type: SubjectInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("customerMessages") }),
 }));
 
 builder.mutationFields((t) => ({
-    notificationPreferenceSet: t.field({ type: NotificationPreferencePayloadRef, nullable: false, args: { topic: t.arg({ type: "String", required: true, }), channels: t.arg({ type: [NotificationChannelRef], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "self.manage" } } }, resolve: notBuilt("notificationPreferenceSet") }),
+    notificationPreferenceSet: t.field({ type: NotificationPreferencePayloadRef, nullable: false, args: { topic: t.arg({ type: "String", required: true, }), channels: t.arg({ type: [NotificationChannelRef], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "self.manage" } } }, resolve: notificationResolvers.notificationPreferenceSet as never }),
     consentSet: t.field({ type: ConsentPayloadRef, nullable: false, args: { customerId: t.arg({ type: "ID", required: true, }), purpose: t.arg({ type: "String", required: true, }), channel: t.arg({ type: ChannelKindRef, required: false, }), granted: t.arg({ type: "Boolean", required: true, }), evidence: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: notBuilt("consentSet") }),
     smsNumberRequest: t.field({ type: ChannelAccountPayloadRef, nullable: false, args: { areaCode: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "channel.manage" } } }, resolve: notBuilt("smsNumberRequest") }),
     emailChannelSave: t.field({ type: ChannelAccountPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), localPart: t.arg({ type: "String", required: true, }), name: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "channel.manage" } } }, resolve: notBuilt("emailChannelSave") }),
