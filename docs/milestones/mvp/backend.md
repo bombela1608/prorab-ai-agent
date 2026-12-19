@@ -96,8 +96,8 @@ Operations: `tenant`, `settings`, `tenantSettingSet`, `locations`, `locationSave
 
 **Decided**
 - Two database roles besides the owner: `app_runtime` for work inside a company, `app_system` for finding companies and reading the queue.
-- The address of a location can be empty only until the owner saves it the first time. `locationSave` always needs it.
-- The settings of the MVP are a list in code with a type for each key: only `onboarding.closed`, true or false. Another key returns `VALIDATION`.
+- The address of a location can be empty only until the owner saves it the first time. `locationSave` always needs it. Companies created since 2026-12-19 have it from `workspaceCreate`; older ones may still be without it.
+- The settings of the MVP are a list in code with a type for each key: `onboarding.closed`, true or false, and `company.contact`, the optional phone (at most 30 characters) and email (at most 254) of the company that invoices, their PDF and the emails to customers show (#243). Another key returns `VALIDATION`.
 - A company cannot change its name, country or currency itself. Our support does it on request. The currency can change only while the company has no prices, no leads with a value, no orders, no invoices and no payments. Support then also changes the currency of the price list "Standard". After that a new company must be created, because amounts are never converted.
 - The last location cannot be archived. It returns `GUARD_FAILED`.
 
@@ -141,7 +141,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 - Changing the password ends all other sessions. Resetting it ends all sessions.
 - Operations that ask for the current password allow 5 wrong ones per login in 15 minutes. Then they return `RATE_LIMITED` with `too_many_attempts`. A correct password sets the count to zero.
 - `emailChange` needs the current password in `current` when the login has one. So a stolen session alone cannot move the login to another address. A new email becomes active after the button behind its link is pressed. The old address is told.
-- `workspaceCreate` creates in one transaction: company, six roles with their permissions, membership of the owner, employee, location "Main" without an address, with Monday to Friday 09:00 to 17:00. Then the company becomes `active`.
+- `workspaceCreate` creates in one transaction: company, six roles with their permissions, membership of the owner, employee, location "Main" with the address given at creation, with Monday to Friday 09:00 to 17:00. Then the company becomes `active`. The address is required, and its country is the country of the company; otherwise `VALIDATION` on its field. The owner decided this on 2026-12-19 (#234), so the first invoice does not stop on a missing address.
 - Creating a company also stores the acceptance of the terms for this company. An older version of the terms returns `VALIDATION`.
 - Emails to a login wait in `account_message`. The worker sends them with the repeats of MVP-B5.
 
@@ -258,7 +258,7 @@ Operations: `history`
 | Timer | Started by | Sends |
 |---|---|---|
 | Invitation | Invited, or invited again | `membership.invitation_expired` after 7 days |
-| Order not confirmed | Order created | `sales_order.request_expired` after 48 hours |
+| Order not confirmed | Order created by a customer (#237) | `sales_order.request_expired` after 48 hours |
 | Hold of a time | Time held, or hold renewed | `appointment.hold_expired` after 10 minutes |
 | Invoice due | Invoice issued | `invoice.due_date_passed` at the due time. In the MVP it only writes history |
 
@@ -314,7 +314,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - The tax rate is the one valid today in the time zone of the location. A new rate is a new row with its first day. Existing lines keep their rate.
 - A line copies name, price and tax rate of the service. `orderUpdate` can change lines until the order is `completed`.
 - Order numbers are `SO-1`, `SO-2`, and so on per company.
-- An order that is `requested` for 48 hours is cancelled by a timer. `expiresAt` shows when.
+- An order that is `requested` for 48 hours is cancelled by a timer. `expiresAt` shows when. Only a request of a customer expires; an order a member enters waits until its visit is planned or it is cancelled (decided by the team in the owner's absence on 2026-12-19, #237; the owner may revisit).
 - `customerTimeline` joins, newest first: created leads and orders, changes of their status, visits, issued invoices, payments and notes. Each person sees only entries in their range.
 - Balance of a customer = balances of their issued invoices − money taken for orders and not yet on an invoice. `lifetimeValue` = payments that are not returned.
 
@@ -327,7 +327,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - `catalogItemSave` with `price` writes the price into the list "Standard".
 - Only services can be ordered in the MVP. Each line has the fulfilment `appointment`.
 - `orderCustomerCancel` and `orderCancel` are always free of charge in the MVP.
-- `onboarding` counts steps from the saved data: address and opening hours saved, one service, tax saved, one employee or invitation besides the owner.
+- `onboarding` counts steps from the saved data: address and opening hours saved, one service, tax saved, one employee or invitation besides the owner. A location with an address counts for the first step, also the address given at creation (#234).
 - Search finds parts of words in name, phone, email and order number.
 
 **Not here:** quotes, tasks, import, merging, hold and rework of orders (pilot), tags, own stages and fields, bundles (v1.0), stock (later).
@@ -418,6 +418,7 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 - When an order becomes `completed`, a draft invoice is created with the lines that are not on another invoice. Void invoices do not count. A person checks and issues it.
 - An order with a total of zero gets no invoice and is `closed` at once.
 - `invoiceSave` without an `id` makes a draft by hand: for an order, such as after a void invoice, or for a customer alone. Its lines are services or free text with a price. Free text gets the tax rate of the company.
+- An order can be billed by hand from its confirmation on, before its visit is finished: `confirmed`, `in_progress`, `on_hold` or `completed`. Owner's decision of 2026-12-19 (#235), for a deposit, a phone job or materials. A `requested` or `closed` order returns `VALIDATION` with `invalid` on `orderId`. When the order is completed later, its draft takes only the lines that are left, and with none left it gets no draft.
 - A line of an invoice names its order line in `orderLineId`. An order line is billed when it is on an invoice that is not void, drafts included. It is always billed as a whole, also if the quantity on the invoice was changed. A line that is already billed returns `VALIDATION` with `taken`, and a line of another order returns `invalid`.
 - A line that is taken off a draft is open again, and the order is not closed. Work that is given away stays on the invoice with a discount.
 - Issuing gives the next number, `INV-1`, `INV-2`, and so on, and freezes the invoice. It needs a total above zero and an address of the location. An invoice without an order uses the oldest location.

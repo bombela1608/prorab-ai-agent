@@ -14,6 +14,7 @@ import { readOnboarding } from "@/modules/company/onboarding";
 import { allowed } from "../session";
 import { get, notBuilt, typeName } from "../resolvers";
 import { history } from "@/platform/transitions/history";
+import { notificationResolvers } from "@/modules/notifications/graphql";
 
 export const NodeRef = builder.interfaceRef<Record<string, unknown>>("Node");
 export const PageInfoRef = builder.objectRef<Record<string, unknown>>("PageInfo");
@@ -357,7 +358,7 @@ builder.queryType({ fields: (t) => ({
     employees: t.field({ type: EmployeeConnectionRef, nullable: false, args: { search: t.arg({ type: "String", required: false, }), locationId: t.arg({ type: "ID", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "employee.read" } } }, resolve: teamResolvers.employees }),
     onboarding: t.field({ type: [OnboardingStepRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: (_parent, _args, context) => readOnboarding(allowed(context, "tenant.read")) }),
     attachments: t.field({ type: AttachmentConnectionRef, nullable: false, args: { subject: t.arg({ type: SubjectInputRef, required: true, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "file.read" } } }, resolve: fileResolvers.attachments }),
-    notifications: t.field({ type: NotificationConnectionRef, nullable: false, args: { unreadOnly: t.arg({ type: "Boolean", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notBuilt("notifications") }),
+    notifications: t.field({ type: NotificationConnectionRef, nullable: false, args: { unreadOnly: t.arg({ type: "Boolean", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notificationResolvers.notifications as never }),
     customers: t.field({ type: CustomerConnectionRef, nullable: false, args: { filter: t.arg({ type: CustomerFilterRef, required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: crmResolvers.customers }),
     customer: t.field({ type: CustomerRef, nullable: true, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: crmResolvers.customer }),
     customerTimeline: t.field({ type: TimelineItemConnectionRef, nullable: false, args: { customerId: t.arg({ type: "ID", required: true, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: crmResolvers.customerTimeline }),
@@ -398,7 +399,7 @@ builder.mutationType({ fields: (t) => ({
     uploadCreate: t.field({ type: UploadTicketPayloadRef, nullable: false, args: { name: t.arg({ type: "String", required: true, }), mimeType: t.arg({ type: "String", required: true, }), size: t.arg({ type: "BigInt", required: true, }) }, extensions: { directives: { auth: { permission: "file.manage" } } }, resolve: fileResolvers.uploadCreate }),
     attachmentAdd: t.field({ type: AttachmentPayloadRef, nullable: false, args: { subject: t.arg({ type: SubjectInputRef, required: true, }), fileId: t.arg({ type: "ID", required: true, }), visibility: t.arg({ type: VisibilityRef, required: true, }) }, extensions: { directives: { auth: { permission: "file.manage" } } }, resolve: fileResolvers.attachmentAdd }),
     attachmentRemove: t.field({ type: DeletePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "file.manage" } } }, resolve: fileResolvers.attachmentRemove }),
-    notificationRead: t.field({ type: NotificationPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "self.manage" } } }, resolve: notBuilt("notificationRead") }),
+    notificationRead: t.field({ type: NotificationPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "self.manage" } } }, resolve: notificationResolvers.notificationRead as never }),
     customerSave: t.field({ type: CustomerPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: CustomerInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: crmResolvers.customerSave }),
     customerArchive: t.field({ type: CustomerPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: crmResolvers.customerArchive }),
     leadSave: t.field({ type: LeadPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: LeadInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "lead.manage" } } }, resolve: crmResolvers.leadSave }),
@@ -800,6 +801,7 @@ LeadInputRef.implement({ fields: (t) => ({
     estimatedValue: t.field({ type: MoneyInputRef, required: false, }),
     ownerId: t.field({ type: "ID", required: false, }),
     custom: t.field({ type: "JSON", required: false, }),
+    conversationId: t.field({ type: "ID", required: false, description: "The conversation the lead comes from. Only on create; a change keeps the link. A conversation has at most one lead: a second gives CONFLICT conversation_has_lead.", }),
   }) });
 
 LeadFilterRef.implement({ fields: (t) => ({

@@ -13,24 +13,21 @@ import {
   type InboxCustomersQuery,
 } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
-import { newKey, useRunChange } from "@/ui/data/client";
+import { goToSignIn, newKey, useRunChange } from "@/ui/data/client";
+import type { Outcome } from "@/ui/data/outcome";
 import { formatMoment, formatMoney } from "@/ui/format";
-import { reasonText, t, type MessageKey } from "@/ui/messages";
+import { t, type MessageKey } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 import { customerHref } from "../customers/customer-paths";
 import { leadHref, leadsHref } from "../leads/lead-shared";
 import { NEW_LEAD_FILL, NEW_LEAD_PARAM } from "../leads/new-lead-button";
 import { newOrderHref, orderHref } from "../orders/order-paths";
-import { conversationHref, personOf, type InboxViewName } from "./inbox-shared";
+import { conversationHref, inboxFailure, leadSourceKind, nextVisitOf, personOf, type InboxViewName } from "./inbox-shared";
 
 // The customer beside a conversation (PILOT-F2): their next visit, balance, orders, the lead of the conversation and
 // their other conversations; or, for a visitor, linking to a customer or making one from the visitor.
 
 type Conversation = NonNullable<InboxConversationQuery["conversation"]>;
-/** Statuses of a visit that still lies ahead: held, scheduled, or on the way. */
-const PLANNED_VISITS = new Set(["HELD", "SCHEDULED", "EN_ROUTE"]);
-/** The kind of lead source that the widget makes ("Website chat"), so a lead from the inbox gets it. */
-const CHAT_SOURCE_KIND = "chat";
 /** The reason of customerSave when a phone or email belongs to a customer already; the refusal carries that customer. */
 const CUSTOMER_KNOWN = "customer_known";
 
@@ -38,6 +35,8 @@ export interface CustomerPanelProps {
   slug: string;
   view: InboxViewName;
   timeZone: string;
+  /** The moment of the page, for the next visit: the same on server and browser. */
+  now: number;
   conversation: Conversation;
   customer: InboxCustomerQuery | null;
   canReply: boolean;
@@ -55,15 +54,15 @@ function Row({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
-export function CustomerPanel({ slug, view, timeZone, conversation, customer, canReply, canOrder, canLead, canCustomer }: CustomerPanelProps) {
+export function CustomerPanel({ slug, view, timeZone, now, conversation, customer, canReply, canOrder, canLead, canCustomer }: CustomerPanelProps) {
   const newOrder = newOrderHref(slug, { customer: customer?.customer?.id });
-  const nextVisit = customer?.orders.nodes
-    .flatMap((order) => order.appointments)
-    .filter((visit) => PLANNED_VISITS.has(visit.status))
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+  const nextVisit = customer ? nextVisitOf(customer.upcoming.nodes, now) : undefined;
   const others = customer?.conversations.nodes.filter((other) => other.id !== conversation.id) ?? [];
   const summary = conversation.summary ?? conversation.intent;
-  const lead = new URLSearchParams({ [NEW_LEAD_PARAM]: "1", [NEW_LEAD_FILL.sourceKind]: CHAT_SOURCE_KIND });
+  const lead = new URLSearchParams({ [NEW_LEAD_PARAM]: "1" });
+  // The source of the channel the conversation came by, such as Website chat or Phone for an SMS (#164).
+  const sourceKind = leadSourceKind(conversation.channel.kind);
+  if (sourceKind) lead.set(NEW_LEAD_FILL.sourceKind, sourceKind);
   const name = customer?.customer?.displayName ?? conversation.visitorName;
   if (name) lead.set(NEW_LEAD_FILL.name, name);
   if (conversation.visitorPhone) lead.set(NEW_LEAD_FILL.phone, conversation.visitorPhone);
@@ -71,6 +70,8 @@ export function CustomerPanel({ slug, view, timeZone, conversation, customer, ca
   if (summary) lead.set(NEW_LEAD_FILL.need, summary);
   // The lead belongs to the known customer of the conversation.
   if (customer?.customer?.id) lead.set(NEW_LEAD_FILL.customerId, customer.customer.id);
+  // ... and to the conversation, which then links to it instead of offering "New lead" again (#164).
+  lead.set(NEW_LEAD_FILL.conversationId, conversation.id);
 
   return (
     <aside aria-labelledby="customer-title" className="space-y-4 rounded-card border border-border bg-surface p-4">
@@ -166,12 +167,19 @@ function LinkCustomer({ conversation }: { conversation: Conversation }) {
   const [found, setFound] = useState<Found[] | null>(null);
   const [pending, setPending] = useState(false);
 
+  // An ended session opens sign-in; a refusal says its reason with details, as everywhere (#164).
+  const fail = (outcome: Exclude<Outcome<unknown>, { kind: "ok" }>) => {
+    const failure = inboxFailure(outcome);
+    if (failure.kind === "signIn") return goToSignIn();
+    toast({ tone: "danger", message: failure.text });
+    if (failure.reload) router.refresh();
+  };
+
   const link = async (customerId: string) => {
     setPending(true);
     const outcome = await run(InboxLinkCustomerDocument, { id: conversation.id, customerId, version: conversation.version }, "conversationLinkCustomer", newKey());
     setPending(false);
-    if (outcome.kind === "refused") return toast({ tone: "danger", message: reasonText(outcome.errors[0].reason, outcome.errors[0].message) });
-    if (outcome.kind !== "ok") return toast({ tone: "danger", message: t(outcome.kind === "offline" ? "errors.offline" : "errors.internal") });
+    if (outcome.kind !== "ok") return fail(outcome);
     toast({ tone: "success", message: t("inbox.saved") });
     router.refresh();
   };
@@ -192,8 +200,7 @@ function LinkCustomer({ conversation }: { conversation: Conversation }) {
     // The phone or email belongs to a customer already: the visitor is that customer.
     const known = outcome.kind === "refused" && outcome.errors[0].reason === CUSTOMER_KNOWN ? (outcome.current as { id?: string } | null)?.id : undefined;
     if (known) return link(known);
-    if (outcome.kind === "refused") return toast({ tone: "danger", message: reasonText(outcome.errors[0].reason, outcome.errors[0].message) });
-    if (outcome.kind !== "ok") return toast({ tone: "danger", message: t(outcome.kind === "offline" ? "errors.offline" : "errors.internal") });
+    if (outcome.kind !== "ok") return fail(outcome);
     await link((outcome.value as { id: string }).id);
   };
 

@@ -1,4 +1,6 @@
 import { closestCenter, KeyboardCode, pointerWithin, type ClientRect, type CollisionDetection, type KeyboardCoordinateGetter, type Modifier } from "@dnd-kit/core";
+import { dateInZone } from "@/platform/time/zones";
+import { instantOf, minutesInDay, MINUTES_PER_DAY, STEP_MINUTES } from "./calendar-layout";
 
 // Dragging in the calendar with the pointer and the keyboard: the time snaps to steps of 15 minutes, and the arrows
 // move a step in time or to the next column or cell. See "Done when" 1 of MVP-F7.
@@ -75,4 +77,33 @@ export function arrowMoves(view: "day" | "week", step: () => number, onStep: (st
     const to = centerOf(target);
     return { x: currentCoordinates.x + (to.x - from.x), y: currentCoordinates.y + (view === "day" ? 0 : to.y - from.y) };
   };
+}
+
+const MS_PER_DAY = 86_400_000;
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / MS_PER_DAY);
+
+/** Minutes from the local midnight of `date` to an instant: below 0 for an instant of an earlier day, past 1440 for a later one. */
+function minutesFrom(instant: string, date: string, zone: string): number {
+  const own = dateInZone(new Date(instant), zone);
+  return minutesInDay(instant, own, zone) + daysBetween(date, own) * MINUTES_PER_DAY;
+}
+
+/**
+ * Where a dragged event lands: its start counted from the date of the column or cell it was picked up from, put on the
+ * date it is dropped on, and moved by whole steps. Steps stop at the edges of that day, so a drag never reaches a day
+ * the view does not show; a start already outside the day stays where it is.
+ */
+export function landingTimes(event: { startsAt: string; endsAt: string }, picked: string, dropped: string, steps: number, zone: string): { startsAt: string; endsAt: string } {
+  const start = minutesFrom(event.startsAt, picked, zone);
+  const lowest = Math.min(start, 0);
+  const highest = Math.max(start, MINUTES_PER_DAY - STEP_MINUTES);
+  const minutes = Math.min(highest, Math.max(lowest, start + steps * STEP_MINUTES));
+  const startsAt = instantOf(dropped, minutes, zone);
+  const endsAt = new Date(Date.parse(startsAt) + Date.parse(event.endsAt) - Date.parse(event.startsAt)).toISOString();
+  return { startsAt, endsAt };
+}
+
+/** True if a move ends where the event is: the same resource and the same instant, however it is written. */
+export function samePlace(move: { startsAt: string; fromResourceId: string; toResourceId: string }, event: { startsAt: string }): boolean {
+  return move.toResourceId === move.fromResourceId && Date.parse(move.startsAt) === Date.parse(event.startsAt);
 }

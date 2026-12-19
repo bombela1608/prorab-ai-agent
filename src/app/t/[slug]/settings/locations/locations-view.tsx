@@ -4,6 +4,7 @@ import { MapPin, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { LocationFieldsFragment } from "@/generated/graphql/staff";
+import type { CompanyContact } from "@/modules/company/contact";
 import { Callout } from "@/ui/callout";
 import { cn } from "@/ui/cn";
 import { EmptyState } from "@/ui/empty-state";
@@ -11,6 +12,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { SplitView } from "@/ui/split-view";
 import { BackToStart } from "../../back-to-start";
+import { ContactForm } from "./contact-form";
 import { LocationForm } from "./location-form";
 import { LOCATION_PARAM, NEW } from "./location-paths";
 
@@ -28,6 +30,7 @@ export function LocationsView({
   country,
   zone,
   nextVisits,
+  contact,
 }: {
   locations: LocationFieldsFragment[];
   selected: LocationFieldsFragment | null;
@@ -36,6 +39,8 @@ export function LocationsView({
   country: string;
   zone: string;
   nextVisits: string[];
+  /** The phone and email of the company; null without the permission to change them. */
+  contact: CompanyContact | null;
 }) {
   const pathname = usePathname();
   const params = useSearchParams();
@@ -95,6 +100,7 @@ export function LocationsView({
           {t("locations.firstTime")}
         </Callout>
       )}
+      {contact && <ContactForm contact={contact} />}
       <SplitView list={list} detail={detail} selected={chosen} />
     </>
   );

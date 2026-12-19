@@ -10,7 +10,7 @@ import { StatusBadge } from "@/ui/status-badge";
 import { useScheduleRefresh } from "./live-refresh";
 import { SyncStatus, useKeptPages } from "./sync-status";
 import { useSteps } from "./use-steps";
-import { addressText, customerOf, groupVisits, placeOf, servicesOf, withWaiting, type WorkVisit } from "./work-model";
+import { addressText, customerOf, groupVisits, placeOf, servicesOf, visitCount, withWaiting, type WorkVisit } from "./work-model";
 import { workVisitHref } from "./work-paths";
 
 function VisitCard({ slug, visit, zone }: { slug: string; visit: WorkVisit; zone: string }) {
@@ -86,7 +86,7 @@ export function WorkList({
       {days.map((day) => (
         <section key={day.date} aria-labelledby={`day-${day.date}`} className="mb-6">
           <h2 id={`day-${day.date}`} className="mb-2 text-lg font-semibold">
-            {dayTitle(day.date)} · {t("work.count", { count: day.visits.length })}
+            {dayTitle(day.date)} · {visitCount(day.visits.length)}
           </h2>
           <ul className="flex flex-col gap-2">
             {day.visits.map((visit) => (

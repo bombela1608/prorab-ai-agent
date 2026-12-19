@@ -121,9 +121,20 @@ describe("tax", () => {
 describe("closing the start list", () => {
   it("is stored under onboarding.closed and refuses other keys", async () => {
     await run('mutation { tenantSettingSet(key: "onboarding.closed", value: true) { errors { code } } }');
-    expect((await run("{ settings { key value } }")).settings).toEqual([{ key: "onboarding.closed", value: true }]);
+    expect((await run("{ settings { key value } }")).settings).toContainEqual({ key: "onboarding.closed", value: true });
     const other = (await run('mutation { tenantSettingSet(key: "theme", value: 1) { errors { code reason field } } }')).tenantSettingSet as { errors: unknown[] };
     expect(other.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["key"] }]);
+  });
+});
+
+// #243: the phone and email of the company, one setting, checked as on the server.
+describe("the phone and email of the company", () => {
+  it("are empty at first, stored trimmed, and refused when not valid", async () => {
+    const SET = "mutation($value: JSON!) { tenantSettingSet(key: \"company.contact\", value: $value) { tenantSetting { value } errors { code field } } }";
+    expect((await run("{ settings { key value } }")).settings).toContainEqual({ key: "company.contact", value: { phone: "", email: "" } });
+    expect((await run(SET, { value: { phone: "call", email: "" } })).tenantSettingSet).toEqual({ tenantSetting: null, errors: [{ code: "VALIDATION", field: ["value"] }] });
+    await run(SET, { value: { phone: " (617) 555-0101 ", email: "hi@beta.example" } });
+    expect((await run("{ settings { key value } }")).settings).toContainEqual({ key: "company.contact", value: { phone: "(617) 555-0101", email: "hi@beta.example" } });
   });
 });
 
@@ -136,5 +147,49 @@ describe("today's visits", () => {
     expect(visits.map((visit) => visit.startsAt)).toEqual([...visits.map((visit) => visit.startsAt)].sort());
     const none = (await run("query($p: DateTimeRange!) { appointments(period: $p) { nodes { id } } }", { p: { from: "2020-01-01T00:00:00Z", to: "2020-01-02T00:00:00Z" } }, "alpha")).appointments as { nodes: unknown[] };
     expect(none.nodes).toEqual([]);
+  });
+});
+
+// #182: where the mock answered differently from the server (src/modules/company, catalog), the pages were not tested
+// as they run.
+describe("as the server answers", () => {
+  const SAVE_SKU =
+    "mutation($id: ID, $input: CatalogItemInput!) { catalogItemSave(id: $id, input: $input) { catalogItem { id } errors { code reason field } } }";
+  const ITEMS = "query($search: String) { catalogItems(search: $search) { nodes { name } } }";
+  const ROLES = "{ roles { id name } }";
+  const INVITE = "mutation($email: String!, $roleId: ID!) { memberInvite(email: $email, roleId: $roleId) { errors { code } } }";
+
+  it("lists locations newest first", async () => {
+    await run(SAVE_LOCATION, { input: { ...location(), name: "Zed Street" } });
+    const nodes = ((await run(LOCATIONS)).locations as { nodes: { name: string }[] }).nodes;
+    expect(nodes.map((node) => node.name)).toEqual(["Zed Street", "Main"]);
+  });
+
+  it("refuses the name of an archived location", async () => {
+    const south = ((await run(SAVE_LOCATION, { input: { ...location(), name: "South" } })).locationSave as { location: { id: string } }).location;
+    await run(ARCHIVE_LOCATION, { id: south.id });
+    const again = (await run(SAVE_LOCATION, { input: { ...location(), name: "South" } })).locationSave as { errors: unknown[] };
+    expect(again.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "name"] }]);
+  });
+
+  it("refuses a taken SKU and a price in another currency with the reasons of the server", async () => {
+    const first = (await run(SAVE_SKU, { input: { ...service, sku: "WIN-1" } })).catalogItemSave as { catalogItem: { id: string }; errors: unknown[] };
+    expect(first.errors).toEqual([]);
+    const taken = (await run(SAVE_SKU, { input: { ...service, name: "Other", sku: " WIN-1 " } })).catalogItemSave as { errors: unknown[] };
+    expect(taken.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "sku"] }]);
+    expect(((await run(SAVE_SKU, { id: first.catalogItem.id, input: { ...service, sku: "WIN-1" } })).catalogItemSave as { errors: unknown[] }).errors).toEqual([]);
+    const euro = (await run(SAVE_SKU, { input: { ...service, price: { amount: "100", currency: "EUR" } } })).catalogItemSave as { errors: unknown[] };
+    expect(euro.errors).toEqual([{ code: "VALIDATION", reason: "wrong_currency", field: ["input", "price"] }]);
+  });
+
+  it("finds a service by its SKU", async () => {
+    await run(SAVE_SKU, { input: { ...service, sku: "WIN-1" } });
+    expect(((await run(ITEMS, { search: "win-1" })).catalogItems as { nodes: unknown[] }).nodes).toEqual([{ name: "Window cleaning" }]);
+  });
+
+  it("counts an invitation as the team step", async () => {
+    const roleId = ((await run(ROLES)).roles as { id: string; name: string }[]).find((role) => role.name === "Specialist")!.id;
+    expect(((await run(INVITE, { email: "ivy@beta.example", roleId })).memberInvite as { errors: unknown[] }).errors).toEqual([]);
+    expect((await steps()).team).toBe(true);
   });
 });

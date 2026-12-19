@@ -1,7 +1,7 @@
 // Prepares the company of e2e/visit.spec.ts with the code of the app (see roles-company.ts for why it runs in tsx):
 // an office owner, a specialist for each scenario with a login and an employee, a service, a customer and visits made
 // through the real commands. Open all day, in a zone where it is midday (see test/midday-zone.ts), so the tests do not depend on the hour they run at. Prints JSON.
-import { dateInZone, zonedToUtc } from "../../src/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "../../src/platform/time/zones";
 import { middayZone } from "../../test/midday-zone";
 
 process.loadEnvFile(".env.local");
@@ -93,7 +93,7 @@ async function main() {
   const now = Date.now();
   // Quarter hours from now, so the times read well; a few days ahead at fixed local times.
   const soon = (minutes: number) => new Date(Math.ceil((now + minutes * MINUTE_MS) / (15 * MINUTE_MS)) * 15 * MINUTE_MS);
-  const day = (days: number, time: string) => zonedToUtc(dateInZone(new Date(now + days * DAY_MS), ZONE), time, ZONE);
+  const day = (days: number, time: string) => zonedToUtcOrThrow(dateInZone(new Date(now + days * DAY_MS), ZONE), time, ZONE);
 
   const visits = {
     phone: await visit(people.phone.employeeId, soon(15)),

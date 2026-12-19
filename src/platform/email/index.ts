@@ -25,6 +25,8 @@ export interface EmailAttachment {
 export interface EmailSender {
   /** Sends one email. Returns the id that the email service gave it. */
   send(email: Email): Promise<{ messageId: string }>;
+  /** Ends the connections that the sender keeps open between emails. The worker calls it when it stops. */
+  close(): Promise<void>;
 }
 
 /**

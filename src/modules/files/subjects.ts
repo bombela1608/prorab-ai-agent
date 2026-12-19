@@ -1,6 +1,6 @@
 import { customersInRange, leadsInRange } from "@/modules/crm";
 import { invoicesInRange, oldestLocationId } from "@/modules/finance";
-import { ordersInRange } from "@/modules/orders";
+import { ordersInRange } from "@/modules/orders/queries";
 import { visitsInRange } from "@/modules/schedule";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";

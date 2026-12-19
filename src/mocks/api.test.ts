@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
+import { config } from "@/platform/config";
 import { MOCK_ERROR_HEADER, mockAccountSchema, mockSession, mockStaffSchema, resetMock } from "./api";
 import { parsePermissionTable, type RoleName } from "./roles";
 
@@ -97,5 +98,23 @@ describe("mock API", () => {
     expect(JSON.parse(JSON.stringify(result.data))).toEqual({
       account: { memberships: [{ tenantSlug: "alpha", roleName: "HR" }, { tenantSlug: "beta", roleName: "Owner" }] },
     });
+  });
+});
+
+describe("uploads of the mock", () => {
+  const UPLOAD = 'mutation { uploadCreate(name: "meter.png", mimeType: "image/png", size: 16) { uploadTicket { uploadUrl } errors { code } } }';
+  const upload = async (url: string) => {
+    const contextValue: GraphQLContext = { requestId: "test", request: new Request(url), session: mockSession("alpha", "Owner"), idempotencyKey: null };
+    const result = await execute({ schema: mockStaffSchema, document: parse(UPLOAD), contextValue });
+    return (result.data as { uploadCreate: { uploadTicket: { uploadUrl: string } } }).uploadCreate.uploadTicket.uploadUrl;
+  };
+
+  // #230: a dev server on another port than APP_URL refused every upload with "No connection".
+  it("give an upload link on the server that took the request", async () => {
+    expect(await upload("http://localhost:3294/t/alpha/graphql")).toMatch(/^http:\/\/localhost:3294\/mock\/files\/[^/]+$/);
+  });
+
+  it("fall back to APP_URL for a request made in the same process", async () => {
+    expect(await upload("http://internal/t/alpha/graphql")).toMatch(new RegExp(`^${config().APP_URL}/mock/files/`));
   });
 });

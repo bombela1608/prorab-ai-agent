@@ -39,14 +39,15 @@ beforeAll(async () => {
 });
 
 describe("a new company", () => {
-  it("has the price list Standard, a tax rate of 0% from today, and no step done but none", async () => {
+  it("has the price list Standard, a tax rate of 0% from today, and only the step of the address done", async () => {
     const lists = await run(LISTS);
     expect(lists.data!.priceLists.nodes).toEqual([{ name: "Standard", currency: "USD", prices: [] }]);
     const rates = await run(RATES);
     expect(rates.data!.taxRates).toEqual([{ id: expect.any(String), rate: "0", validFrom: today(), jurisdiction: "US", taxCategory: "standard" }]);
     const steps = await run(ONBOARDING);
     expect(steps.data!.onboarding).toEqual([
-      { key: "location", done: false, url: `/t/${company.slug}/settings/locations`, title: "Address and opening hours" },
+      // The address was given when the company was created (#234).
+      { key: "location", done: true, url: `/t/${company.slug}/settings/locations`, title: "Address and opening hours" },
       { key: "services", done: false, url: `/t/${company.slug}/services`, title: "Services and prices" },
       { key: "tax", done: false, url: `/t/${company.slug}/settings/tax`, title: "Tax" },
       { key: "team", done: false, url: `/t/${company.slug}/team/employees`, title: "Team" },

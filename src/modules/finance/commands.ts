@@ -142,6 +142,9 @@ async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number |
   return { invoice };
 }
 
+/** Statuses of an order that a draft by hand can bill. A closed order has nothing left to bill. */
+const INVOICEABLE_ORDER_STATUSES = new Set(["confirmed", "in_progress", "on_hold", "completed"]);
+
 /** A due date must lie ahead, for a new invoice and when a draft gets another one. */
 const pastDueDate = () => invalid(["input", "dueAt"], "The due date must be in the future.");
 
@@ -188,6 +191,8 @@ export const saveInvoice = defineCommand({
       const orders = scope.can("order.read") ? ordersInRange(scopeFilter(scope, "order.read")) : { id: { in: [] as string[] } };
       const order = await tx.salesOrder.findFirst({ where: { AND: [{ id: input.orderId }, orders] } });
       if (!order || order.customerId !== input.customerId || order.status === "cancelled") errors.push(invalid(["input", "orderId"], "The order is not one of this customer."));
+      // An order is billed from its confirmation on, also before its visit is finished (#235). A request is not agreed yet.
+      else if (!INVOICEABLE_ORDER_STATUSES.has(order.status)) errors.push(invalid(["input", "orderId"], "The order cannot be billed in its status: it is not confirmed yet, or it is closed."));
     }
     if (input.dueAt && input.dueAt <= now) errors.push(pastDueDate());
     if (errors.length > 0) return refused(...errors);

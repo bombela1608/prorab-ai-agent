@@ -102,6 +102,14 @@ The first release creates the services without tasks, runs step 4, then starts t
 
 If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
 
+A release of a merge first waits until CI passed on the same commit (job `wait-ci`), and asks for approval only then. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
+
+The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks.
+
+### A stack without outputs
+
+If the first create of a stack fails, CloudFormation removes what it made and leaves the stack in the state `ROLLBACK_COMPLETE`, without outputs. A release then stops and names the state. Such a stack cannot be updated: find the cause in the events of the stack, delete the stack in the CloudFormation console, and release again. Deleting a stack is the owner's step.
+
 ### Access of GitHub to AWS
 
 There are no AWS keys in GitHub. Each run gets a short token from GitHub, and AWS trades it for the role `prorab-github-release` of the stack `ProrabGitHub` (`infra/github.ts`). The role trusts only jobs of the environment `production` of this repository. That environment allows only the branch `main` and needs the owner's approval.
@@ -132,6 +140,8 @@ A migration works with the old and the new version, so going back changes only t
 2. In Actions, workflow `Release`, choose Run workflow on `main` and enter the commit in "Commit to go back to": its full SHA as GitHub shows it, or at least its first 12 characters. Approve the run as above.
 
 From a computer: `npm run release -- --back <commit>`.
+
+Going back has its own queue in GitHub, so a merge that starts a release never cancels a waiting rollback. If a release runs at the same moment, CloudFormation refuses the second update of the stack and that run fails; run it again when the first one is done.
 
 ## When an alarm comes
 

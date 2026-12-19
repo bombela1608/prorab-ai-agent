@@ -8,12 +8,13 @@ import { registerConversationHandlers } from "./live";
 import { proofSolved, solveProof, VISITOR_SESSION_DAYS } from "./tokens";
 import {
   askForPerson,
-  chatFrameHeader,
   CHAT_SPIKE_EVENT,
+  frameAncestors,
   listWidgetMessages,
   MESSAGES_PER_VISITOR_MINUTE,
   PROOF_ABOVE_COMPANY_HOUR,
   PROOF_ABOVE_IP_HOUR,
+  publicWidget,
   saveWidgetContact,
   sendWidgetMessage,
   SESSIONS_PER_COMPANY_HOUR,
@@ -393,7 +394,8 @@ describe("the stream", () => {
 
 describe("the chat page", () => {
   it("may be shown in a frame only by the allowed websites of its widget", async () => {
-    expect(await chatFrameHeader(alpha.key)).toBe("frame-ancestors https://www.example.com");
-    expect(await chatFrameHeader("wk_unknown")).toBeNull();
+    expect(frameAncestors((await publicWidget(alpha.key))!.allowedOrigins)).toBe("frame-ancestors https://www.example.com");
+    expect(frameAncestors([])).toBe("frame-ancestors 'none'");
+    expect(await publicWidget("wk_unknown")).toBeNull();
   });
 });

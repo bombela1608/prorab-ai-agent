@@ -12,8 +12,19 @@ import type { MockRecord, Store } from "./store";
 type Args = Record<string, unknown>;
 type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
 
-/** The address that takes and gives the content of a mock file. Links are whole addresses, as the URL scalar wants. */
-export const mockFileUrl = (fileId: string) => `${config().APP_URL}/mock/files/${fileId}`;
+/** The host of the requests a page makes in the same process, which no browser can reach. */
+const INTERNAL_HOST = "internal";
+
+/**
+ * The address that takes and gives the content of a mock file. Links are whole addresses, as the URL scalar wants.
+ * They point at the server that took the request, so a dev server on another port than APP_URL still takes the upload
+ * (#230); a request made in the same process falls back to APP_URL.
+ */
+export function mockFileUrl(request: Request, fileId: string): string {
+  const url = new URL(request.url);
+  const origin = url.hostname === INTERNAL_HOST ? config().APP_URL : url.origin;
+  return `${origin}/mock/files/${fileId}`;
+}
 /** How long an upload link of the mock works, as UPLOAD_LINK_MINUTES of the file store. */
 const UPLOAD_MINUTES = 15;
 const MINUTE_MS = 60_000;
@@ -67,7 +78,7 @@ export function fileResolvers(deps: FileDeps): { Mutation: Record<string, Resolv
         return {
           uploadTicket: {
             fileId: id,
-            uploadUrl: mockFileUrl(id),
+            uploadUrl: mockFileUrl(context.request, id),
             headers: { "Content-Type": mimeType },
             expiresAt: new Date(Date.now() + UPLOAD_MINUTES * MINUTE_MS).toISOString(),
           },
@@ -89,7 +100,7 @@ export function fileResolvers(deps: FileDeps): { Mutation: Record<string, Resolv
           if (String(stored.content.length) !== file.size || !isFileType(type) || !contentMatches(type, stored.content)) {
             return { attachment: null, errors: [error("GUARD_FAILED", "file_refused", "The content does not match the type of the file.", ["fileId"])] };
           }
-          Object.assign(file, { scanState: "CLEAN", downloadUrl: mockFileUrl(file.id) });
+          Object.assign(file, { scanState: "CLEAN", downloadUrl: mockFileUrl(context.request, file.id) });
           pending.delete(file.id);
         }
         const attachment: MockRecord = store.put({

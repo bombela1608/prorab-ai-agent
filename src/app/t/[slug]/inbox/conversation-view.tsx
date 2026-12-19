@@ -5,7 +5,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useClient } from "urql";
 import {
   InboxAcceptDocument,
-  InboxConversationUpdatedDocument,
   InboxMessageAddedDocument,
   InboxMessagesDocument,
   InboxNoteDocument,
@@ -18,14 +17,15 @@ import {
 } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
-import { newKey, useRunChange } from "@/ui/data/client";
+import { goToSignIn, newKey, useRunChange } from "@/ui/data/client";
 import { useLive } from "@/ui/data/live";
 import type { Outcome } from "@/ui/data/outcome";
-import { reasonText, t, type MessageKey } from "@/ui/messages";
+import { t, type MessageKey } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 import { keepDraft, readDraft } from "./drafts";
 import { Composer, MessageList, NoteField, type InboxMessage } from "./inbox-parts";
-import { INBOX_KEYS, inboxKeyActs, personOf, replyState, returnToAiBlock, type InboxViewName } from "./inbox-shared";
+import { useLiveRow } from "./inbox-live";
+import { conversationActions, INBOX_KEYS, inboxFailure, inboxKeyActs, newerRow, personOf, replyState, returnToAiBlock, type InboxViewName } from "./inbox-shared";
 
 // One conversation of the inbox (PILOT-F2): its messages live, the reply and the internal note, and its actions.
 
@@ -62,7 +62,9 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   const client = useClient();
   const run = useRunChange();
   const toast = useToast();
-  const [row, setRow] = useState<InboxRowFragment>(conversation);
+  const [ownRow, setRow] = useState<InboxRowFragment>(conversation);
+  // The list hears live changes and shares them; only a newer version replaces what this page has (#164).
+  const row = newerRow(ownRow, useLiveRow(conversation.id));
   const [messages, setMessages] = useState<InboxMessage[]>(() => merged([], firstPage.nodes));
   const [older, setOlder] = useState(firstPage.pageInfo);
   const [unseen, setUnseen] = useState(0);
@@ -103,6 +105,8 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   const state = replyState(row, memberId);
   const person = personOf(row, t("inbox.visitor"));
   const blocked = returnToAiBlock(row, aiAvailable);
+  // What the member may do now, as the server allows it (#164).
+  const actions = conversationActions(row, memberId);
 
   const scrollToEnd = useCallback(() => {
     const box = scroller.current;
@@ -116,14 +120,14 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   const failed = useCallback(
     (outcome: Outcome<unknown>) => {
       if (outcome.kind === "ok") return false;
-      if (outcome.kind === "refused") {
-        const [error] = outcome.errors;
-        // A colleague took it meanwhile: show who has it now.
-        if (error.reason === "taken_by_other" || error.reason === "version_old") router.refresh();
-        toast({ tone: "danger", message: reasonText(error.reason, error.message) });
-      } else {
-        toast({ tone: "danger", message: outcome.kind === "offline" ? t("errors.offline") : t("errors.internal") });
+      const failure = inboxFailure(outcome);
+      if (failure.kind === "signIn") {
+        goToSignIn();
+        return true;
       }
+      // A colleague took it meanwhile, for example: show who has it now.
+      if (failure.reload) router.refresh();
+      toast({ tone: "danger", message: failure.text });
       return true;
     },
     [router, toast],
@@ -220,14 +224,6 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
     ),
     reload,
   );
-  useLive(
-    InboxConversationUpdatedDocument,
-    useMemo(() => ({}), []),
-    useCallback((data) => {
-      if (data.conversationUpdated.id === row.id) setRow(data.conversationUpdated);
-    }, [row.id]),
-    useCallback(() => router.refresh(), [router]),
-  );
 
   const loadOlder = useCallback(async () => {
     if (!older.hasNextPage) return;
@@ -243,20 +239,19 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
     const onKey = (event: KeyboardEvent) => {
       if (!inboxKeyActs(event) || pending) return;
       const key = event.key.toLowerCase();
-      if (key === INBOX_KEYS.take && canReply && (state.kind === "free" || state.kind === "ai" || state.kind === "colleague")) {
+      if (key === INBOX_KEYS.take && canReply && actions.take) {
         event.preventDefault();
         void take();
       }
-      if (key === INBOX_KEYS.resolve && canReply && (row.status === "HUMAN_QUEUED" || row.status === "HUMAN_ACTIVE")) {
+      if (key === INBOX_KEYS.resolve && canReply && actions.resolve) {
         event.preventDefault();
         void resolve();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canReply, state.kind, row.status, pending, take, resolve]);
+  }, [canReply, actions.take, actions.resolve, pending, take, resolve]);
 
-  const canResolve = row.status === "HUMAN_QUEUED" || row.status === "HUMAN_ACTIVE";
   const finished = row.status === "RESOLVED" || row.status === "CLOSED";
 
   return (
@@ -272,12 +267,12 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
         </div>
         {canReply && !finished && (
           <div className="flex flex-wrap gap-2">
-            {(state.kind === "free" || state.kind === "ai") && (
+            {actions.take && (state.kind === "free" || state.kind === "ai") && (
               <Button tone="primary" onClick={() => void take()} pending={pending === "take"}>
                 {t("inbox.take")}
               </Button>
             )}
-            {state.kind === "mine" && (
+            {actions.returnToAi && (
               <Button
                 onClick={() => void change("ai")}
                 pending={pending === "ai"}
@@ -286,14 +281,16 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
                 {t("inbox.returnToAi")}
               </Button>
             )}
-            {canResolve && (
+            {actions.resolve && (
               <Button onClick={() => void resolve()} pending={pending === "resolve"}>
                 {t("inbox.resolve")}
               </Button>
             )}
-            <Button tone="danger" onClick={() => setAskSpam(true)} pending={pending === "spam"}>
-              {t("inbox.spam")}
-            </Button>
+            {actions.spam && (
+              <Button tone="danger" onClick={() => setAskSpam(true)} pending={pending === "spam"}>
+                {t("inbox.spam")}
+              </Button>
+            )}
           </div>
         )}
       </header>
