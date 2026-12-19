@@ -60,7 +60,7 @@ The marketing page and the sign-in page get "Try the demo". The menu gets Inbox,
 
 As a visitor of the company's website, I ask a question and book without calling.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the script `/widget.js`, the page `/frame` with the allowed websites as `frame-ancestors`, MessageList, Composer, AiBadge, the booking card, the step for a person, Spanish texts, and the mock with written answers. Open: the booking card works only with the mock until PILOT-B3 sends proposals; the checks by hand of done when 1 (screen reader), 2 (WordPress), 3 (Lighthouse) and 4 (Firefox, Safari), as in [operations](../../operations.md#checking-the-chat-widget) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B1](backend.md#pilot-b1-conversations), [PILOT-B3](backend.md#pilot-b3-ai-assistant), the paths under `/widget` in [openapi.yaml](../../api/openapi.yaml); wireframes [chat](../../wireframes/widget.svg), [booking](../../wireframes/ai-booking.svg), [person](../../wireframes/widget-person.svg)
 
@@ -101,7 +101,7 @@ Operations: REST `/widget/sessions`, `/widget/messages`, `/widget/stream`, `/wid
 
 As an owner, I read conversations and take over when needed.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: `/inbox` with Waiting, Mine, With AI and All, and the count in the menu; `/inbox/[id]` with live messages, the reply, the internal note, taking over, resolve, spam, linking or making a customer, "New order" and "New lead" filled from the conversation, drafts on the device, and the keys J, T and R. Open: the sources and steps behind the AI badge come with PILOT-B3 (`aiRuns`); the next visit is read from the orders of the customer, and leads of a customer only as the lead of the conversation, because the API filters neither by customer · **Needs:** MVP-I5
 
 **Read first:** [conversation workflow](../../state-machines.md#conversation), [PILOT-B1](backend.md#pilot-b1-conversations); wireframe [inbox](../../wireframes/inbox.svg)
 

@@ -1,0 +1,149 @@
+# The inbox of PILOT-F2: conversations of the company, one conversation with its messages, and the customer beside it.
+
+fragment InboxRow on Conversation {
+  id
+  version
+  status
+  allowedEvents
+  visitorName
+  visitorPhone
+  visitorEmail
+  waitingSince
+  lastMessageAt
+  intent
+  summary
+  channel { id kind }
+  customer { id displayName }
+  assignee { id name }
+}
+
+fragment InboxMessage on Message {
+  id
+  createdAt
+  author { type id name }
+  body
+  kind
+  channel
+  isInternal
+  delivery
+  deliveryError
+}
+
+# One view of the list: Waiting, Mine, With AI or All.
+query InboxList($filter: ConversationFilter, $sort: ListSort!, $after: String) {
+  conversations(filter: $filter, sort: $sort, first: 50, after: $after) {
+    nodes { ...InboxRow }
+    pageInfo { hasNextPage endCursor }
+    totalCount
+  }
+}
+
+# The number in the menu: conversations that wait for a person.
+query InboxWaitingCount {
+  conversations(filter: { status: [HUMAN_QUEUED] }, first: 1) {
+    totalCount
+  }
+}
+
+# One conversation with its newest messages.
+query InboxConversation($id: ID!) {
+  tenant { timeZone }
+  conversation(id: $id) {
+    ...InboxRow
+    senderUnverified
+    lead { id status need }
+    previous { id }
+  }
+  messages(conversationId: $id, first: 50) {
+    nodes { ...InboxMessage }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+# Messages after a lost connection or a live update.
+query InboxMessages($id: ID!, $after: String) {
+  messages(conversationId: $id, first: 50, after: $after) {
+    nodes { ...InboxMessage }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+# The customer beside the conversation: contacts, balance, orders with their visits, and other conversations.
+query InboxCustomer($customerId: ID!) {
+  customer(id: $customerId) {
+    id
+    displayName
+    contacts { id kind value isPrimary }
+    balance { amount currency }
+  }
+  orders(filter: { customerId: $customerId }, first: 20) {
+    nodes { id number status total { amount currency } appointments { id status startsAt } }
+  }
+  conversations(filter: { customerId: $customerId }, first: 10) {
+    nodes { id status lastMessageAt channel { kind } }
+  }
+}
+
+# Customers to link a visitor to.
+query InboxCustomers($search: String) {
+  customers(filter: { search: $search }, first: 10) {
+    nodes { id displayName contacts { kind value } }
+  }
+}
+
+mutation InboxAccept($id: ID!, $version: Int) {
+  conversationAccept(id: $id, version: $version) {
+    conversation { ...InboxRow }
+    errors { code reason message field details }
+  }
+}
+
+mutation InboxSend($conversationId: ID!, $body: String!) {
+  messageSend(conversationId: $conversationId, body: $body) {
+    message { ...InboxMessage }
+    errors { code reason message field details }
+  }
+}
+
+mutation InboxNote($conversationId: ID!, $body: String!) {
+  messageAddInternal(conversationId: $conversationId, body: $body) {
+    message { ...InboxMessage }
+    errors { code reason message field details }
+  }
+}
+
+mutation InboxReturnToAi($id: ID!, $version: Int) {
+  conversationReturnToAi(id: $id, version: $version) {
+    conversation { ...InboxRow }
+    errors { code reason message field details }
+  }
+}
+
+mutation InboxResolve($id: ID!, $version: Int) {
+  conversationResolve(id: $id, version: $version) {
+    conversation { ...InboxRow }
+    errors { code reason message field details }
+  }
+}
+
+mutation InboxSpam($id: ID!, $version: Int) {
+  conversationSpam(id: $id, version: $version) {
+    conversation { ...InboxRow }
+    errors { code reason message field details }
+  }
+}
+
+mutation InboxLinkCustomer($id: ID!, $customerId: ID!, $version: Int) {
+  conversationLinkCustomer(id: $id, customerId: $customerId, version: $version) {
+    conversation { ...InboxRow }
+    errors { code reason message field details }
+  }
+}
+
+subscription InboxConversationUpdated {
+  conversationUpdated { ...InboxRow }
+}
+
+subscription InboxMessageAdded($conversationId: ID!) {
+  messageAdded(conversationId: $conversationId) { ...InboxMessage }
+}

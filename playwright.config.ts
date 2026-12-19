@@ -5,7 +5,7 @@ const MOCK_PORT = 3000;
 const REAL_PORT = 3001;
 const REAL_URL = `http://localhost:${REAL_PORT}`;
 /** The specs of the integration stories (MVP-I2 onwards). They use only the real server. */
-const INTEGRATION = /(onboarding|roles|visit|request-to-payment)\.spec\.ts$/;
+const INTEGRATION = /(onboarding|roles|visit|request-to-payment|widget|inbox-live)\.spec\.ts$/;
 /** What the real server and its worker need besides .env.local: no mock, and links that lead to the real server. */
 const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL };
 

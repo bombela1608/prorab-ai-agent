@@ -2,8 +2,11 @@ import type { NextConfig } from "next";
 import { fileStoreOrigin } from "./src/platform/config";
 import { securityHeaders } from "./src/platform/pages/security-headers";
 
-/** Every path of the app, for the headers that all answers carry. */
-const ALL_PATHS = "/:path*";
+/**
+ * Every path but the chat page, for the headers that all answers carry. /frame sends its own Content-Security-Policy,
+ * whose frame-ancestors name the websites of the widget (src/modules/conversations/frame.ts).
+ */
+const ALL_PATHS_BUT_FRAME = "/:path((?!frame$).*)";
 
 const nextConfig: NextConfig = {
   // Argon2id is a native module: Node loads it at run time, the bundler leaves it alone.
@@ -21,7 +24,7 @@ const nextConfig: NextConfig = {
     return [
       // The build writes these headers into its output, so the FILES_* settings of the build decide the file store origin.
       {
-        source: ALL_PATHS,
+        source: ALL_PATHS_BUT_FRAME,
         headers: securityHeaders({ fileStoreOrigin: fileStoreOrigin(), development: process.env.NODE_ENV === "development" }),
       },
       // The service worker of the specialist's pages lives at the root but keeps only /t/{slug}/work (MVP-F8).

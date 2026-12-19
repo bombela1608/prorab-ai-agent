@@ -252,3 +252,25 @@ RDS keeps a daily backup and the changes in between for 7 days. A restore create
 | Date | Size of the database | Time to available |
 |---|---|---|
 | Not measured yet | | |
+
+## Checking the chat widget
+
+The chat widget of [PILOT-F1](milestones/pilot/frontend.md#pilot-f1-chat-widget) runs on `widget.<platform>`. CI tests it only in Chrome (`e2e/widget.spec.ts`), and checks that `widget.js` is at most 30 KB compressed (`npm run widget:build`). Do the checks below by hand before the first company uses the chat, and after each change of `widget/`.
+
+A company adds the chat with one line in its pages, with the key of its widget:
+
+```html
+<script src="https://widget.prorabagent.com/widget.js?key=<key>" defer></script>
+```
+
+Locally, `npm run dev` with `MOCK_API=1` answers the key `wk_mock` with written answers. Open `http://widget.localhost:3000/frame?key=wk_mock` to see the chat alone.
+
+1. Firefox and Safari: on an allowed website, send a message, reload the page, and open the chat again. The conversation must continue.
+2. Firefox and Safari: on a website that is not allowed, open the chat. The browser must show no chat, and its console names `frame-ancestors`.
+3. WordPress: add the line above with a Custom HTML block. The button must appear, and the chat must open.
+4. Screen reader (VoiceOver or NVDA): open the chat and receive an answer. The reader must read the new message aloud.
+5. Lighthouse: test a plain page without the line and with it, in the Performance category on Mobile. The score may change by at most 2 points.
+
+| Date | Version | Firefox | Safari | WordPress | Screen reader | Lighthouse without / with |
+|---|---|---|---|---|---|---|
+| Not checked yet | | | | | | |
