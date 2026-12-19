@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "urql";
-import { TaskCompleteDocument, TaskPeopleDocument, TaskSaveDocument } from "@/generated/graphql/staff";
+import { TaskCompleteDocument, TaskEmployeesDocument, TaskMeDocument, TaskMembersDocument, TaskSaveDocument } from "@/generated/graphql/staff";
 import { goToSignIn, newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure, type Outcome } from "@/ui/data/outcome";
 import { useCan } from "@/ui/data/shell";
@@ -123,7 +123,8 @@ export function useTaskActions({ upsert, hide }: { upsert: (task: TaskRow) => vo
 
 /**
  * Whom the person can give tasks to, loaded when the form opens: members for those who may read them, else employees
- * with a membership. Cost: one operation, `TaskPeople`, each time the form opens.
+ * with a membership. Cost: two operations at the same time, `TaskMe` and `TaskMembers` or `TaskEmployees`, each time
+ * the form opens.
  */
 export function useTaskPeople(open: boolean): Person[] | null | "loading" {
   const client = useClient();
@@ -133,13 +134,15 @@ export function useTaskPeople(open: boolean): Person[] | null | "loading" {
   useEffect(() => {
     if (!open || people) return;
     let current = true;
-    void client
-      .query(TaskPeopleDocument, { members, employees }, { requestPolicy: "network-only" })
-      .toPromise()
-      .then((result) => {
-        // Without the list the form still makes tasks for the person, who is then not asked.
-        if (current) setPeople({ value: result.data ? peopleOf(result.data) : null });
-      });
+    const ask = { requestPolicy: "network-only" } as const;
+    void Promise.all([
+      client.query(TaskMeDocument, {}, ask).toPromise(),
+      members ? client.query(TaskMembersDocument, {}, ask).toPromise() : null,
+      employees ? client.query(TaskEmployeesDocument, {}, ask).toPromise() : null,
+    ]).then(([me, memberList, employeeList]) => {
+      // Without the person the form still makes tasks for them, who is then not asked; without a list, only "Me".
+      if (current) setPeople({ value: me.data ? peopleOf({ ...me.data, members: memberList?.data?.members, employees: employeeList?.data?.employees }) : null });
+    });
     return () => {
       current = false;
     };

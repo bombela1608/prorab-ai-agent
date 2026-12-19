@@ -1,4 +1,4 @@
-import type { TaskInput, TaskPeopleQuery, TaskRowFragment } from "@/generated/graphql/staff";
+import type { TaskEmployeesQuery, TaskInput, TaskMembersQuery, TaskMeQuery, TaskRowFragment } from "@/generated/graphql/staff";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { formatDay } from "@/ui/format";
 import { t } from "@/ui/messages";
@@ -66,7 +66,7 @@ export interface Person {
  * Whom the person may give a task to: themselves first, then the other active members. Null if the range of
  * task.manage is "own": the server then gives every task of theirs to themselves.
  */
-export function peopleOf(data: TaskPeopleQuery): Person[] | null {
+export function peopleOf(data: TaskMeQuery & { members?: TaskMembersQuery["members"]; employees?: TaskEmployeesQuery["employees"] }): Person[] | null {
   const manage = data.me.role.permissions.find((entry) => entry.permission === "task.manage");
   if (!manage || manage.scope === "OWN") return null;
   const others = [

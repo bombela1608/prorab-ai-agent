@@ -26,12 +26,18 @@ query RecordTasks($subject: SubjectInput!) {
   }
 }
 
-# Who a task can be given to: members for those who may read them, else employees with an active membership.
-# The range of task.manage tells whether the person may give tasks to others at all.
-query TaskPeople($members: Boolean!, $employees: Boolean!) {
+# Who a task can be given to. The range of task.manage tells whether the person may give tasks to others at all;
+# then the active members for those who may read them, else employees with an active membership.
+query TaskMe {
   me { id name role { permissions { permission scope } } }
-  members(status: ACTIVE, first: 100) @include(if: $members) { nodes { id name } }
-  employees(first: 100) @include(if: $employees) { nodes { id membership { id name status } } }
+}
+
+query TaskMembers {
+  members(status: ACTIVE, first: 100) { nodes { id name } }
+}
+
+query TaskEmployees {
+  employees(first: 100) { nodes { id membership { id name status } } }
 }
 
 mutation TaskSave($id: ID, $input: TaskInput!, $version: Int) {
