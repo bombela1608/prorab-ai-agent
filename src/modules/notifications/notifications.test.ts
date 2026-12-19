@@ -7,6 +7,7 @@ import { RETRY_DELAYS_MS } from "@/platform/events/postgres";
 import { newId } from "@/platform/ids";
 import { ROLE_NAMES, roleKey, systemRoles, type RoleName } from "@/platform/permissions/roles";
 import { withTenant } from "@/platform/tenancy";
+import { CONVERSATION, CREATED_EVENT } from "@/platform/transitions";
 import { addMember, contextOf, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { deleteOldNotifications, NOTIFICATION_KEPT_DAYS } from "./cleaning";
 import { EMAIL_BATCH_MINUTES, notify, withdrawEmails, WITHDRAWN, type Notice } from "./notify";
@@ -57,10 +58,15 @@ async function lead(ownerId: string) {
   return answer.data!.leadSave.lead as { id: string; version: number };
 }
 
-/** A conversation as a starting point, straight in the database. */
+/** A conversation as a starting point, straight in the database with its created step, as the transitions test checks. */
 async function conversation() {
   const id = newId();
-  await owner.conversation.create({ data: { id, tenantId: company.id, audience: "customer", lastMessageAt: new Date() } });
+  await owner.$transaction([
+    owner.conversation.create({ data: { id, tenantId: company.id, audience: "customer", lastMessageAt: new Date() } }),
+    owner.stateTransition.create({
+      data: { id: newId(), tenantId: company.id, entityType: CONVERSATION.machine, entityId: id, event: CREATED_EVENT, toState: CONVERSATION.initial, actorType: "system", eventId: newId(), occurredAt: new Date() },
+    }),
+  ]);
   return id;
 }
 
