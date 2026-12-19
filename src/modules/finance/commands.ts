@@ -8,7 +8,7 @@ import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/pl
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
-import { dateInZone } from "@/platform/time/zones";
+import { dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platform/transitions";
 import { allocate, createInvoice, numberInvoice, hasUnpaidInvoice, locationOfInvoice, orderBalance, refreshBalance, unallocated, writeInvoiceLines, type InvoiceLineData } from "./billing";
 import { invoicesInRange, oldestLocationId, ordersInRange, paymentsInRange } from "./queries";
@@ -142,6 +142,9 @@ async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number |
   return { invoice };
 }
 
+/** Statuses of an order that a draft by hand can bill. A closed order has nothing left to bill. */
+const INVOICEABLE_ORDER_STATUSES = new Set(["confirmed", "in_progress", "on_hold", "completed"]);
+
 /** A due date must lie ahead, for a new invoice and when a draft gets another one. */
 const pastDueDate = () => invalid(["input", "dueAt"], "The due date must be in the future.");
 
@@ -188,6 +191,8 @@ export const saveInvoice = defineCommand({
       const orders = scope.can("order.read") ? ordersInRange(scopeFilter(scope, "order.read")) : { id: { in: [] as string[] } };
       const order = await tx.salesOrder.findFirst({ where: { AND: [{ id: input.orderId }, orders] } });
       if (!order || order.customerId !== input.customerId || order.status === "cancelled") errors.push(invalid(["input", "orderId"], "The order is not one of this customer."));
+      // An order is billed from its confirmation on, also before its visit is finished (#235). A request is not agreed yet.
+      else if (!INVOICEABLE_ORDER_STATUSES.has(order.status)) errors.push(invalid(["input", "orderId"], "The order cannot be billed in its status: it is not confirmed yet, or it is closed."));
     }
     if (input.dueAt && input.dueAt <= now) errors.push(pastDueDate());
     if (errors.length > 0) return refused(...errors);
@@ -248,11 +253,6 @@ export const sendInvoiceAgain = defineCommand({
 });
 
 /** True for a date of the calendar in the form YYYY-MM-DD: 2026-02-30 is false. */
-function isCalendarDate(text: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
-  const date = new Date(`${text}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
-}
 
 const paymentInput = z.object({
   customerId: id,

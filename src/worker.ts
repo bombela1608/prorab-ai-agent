@@ -1,6 +1,7 @@
 // Background process: events, timers and AI from later stories. Started with `npm run worker`.
 import { clean } from "@/platform/cleaning";
 import { loadConfig, ConfigError } from "@/platform/config";
+import { emailSender } from "@/platform/email";
 import { eventBus } from "@/platform/events";
 import type { PostgresEventBus } from "@/platform/events/postgres";
 import { startRounds } from "@/platform/events/rounds";
@@ -14,6 +15,7 @@ import { deleteUnkeptFiles, registerFileHandlers } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
 import { registerKnowledgeHandlers } from "@/modules/knowledge/processing";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
+import { deleteOldNotifications, registerNotificationHandlers, sendNotificationEmails } from "@/modules/notifications";
 import { registerScheduleHandlers } from "@/modules/schedule";
 import { registerTeamHandlers } from "@/modules/team";
 
@@ -26,17 +28,29 @@ export const QUEUE_REPORT_MS = 60_000;
 /** How often expired rows, handled events, finished timers and unkept files are deleted. */
 export const CLEANING_MS = 60 * 60_000;
 
+/**
+ * How often the emails of notices are sent. Each round reads every company, so it does not run every round; the
+ * earliest email, conversation_waiting, waits 5 minutes anyway.
+ */
+export const NOTIFICATION_EMAILS_MS = 30_000;
+
 let lastReport = 0;
 let lastCleaning = 0;
+let lastNotificationEmails = 0;
 
 /**
- * Work of one round besides events: due timers, emails to logins, and now and then the report and the cleaning.
+ * Work of one round besides events: due timers, emails to logins, and now and then the emails of notices, the report
+ * and the cleaning.
  * Returns true if it did something. Events run in their groups, see startRounds.
  */
 async function otherWork(now: Date): Promise<boolean> {
   const bus = eventBus();
   const fired = await fireDueTimers(now);
-  const mailed = await sendAccountMessages(now);
+  let mailed = await sendAccountMessages(now);
+  if (now.getTime() - lastNotificationEmails >= NOTIFICATION_EMAILS_MS) {
+    lastNotificationEmails = now.getTime();
+    mailed += await sendNotificationEmails(now);
+  }
   if (now.getTime() - lastReport >= QUEUE_REPORT_MS && "oldestWaitingMs" in bus) {
     lastReport = now.getTime();
     // 0 when nothing waits: the alarm of infra/stack.ts reads a missing value as a stopped worker.
@@ -44,7 +58,7 @@ async function otherWork(now: Date): Promise<boolean> {
   }
   if (now.getTime() - lastCleaning >= CLEANING_MS) {
     lastCleaning = now.getTime();
-    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now), conversations: await deleteOldConversations(now) });
+    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now), conversations: await deleteOldConversations(now), notifications: await deleteOldNotifications(now) });
   }
   return fired + mailed > 0;
 }
@@ -56,7 +70,7 @@ async function main() {
     // Without the file the environment alone is used, as in CI and online.
   }
   try {
-    loadConfig();
+    loadConfig(process.env, "worker");
   } catch (error) {
     if (error instanceof ConfigError) {
       console.error(error.message);
@@ -71,6 +85,7 @@ async function main() {
   registerFileHandlers(eventBus());
   registerConversationHandlers(eventBus());
   registerKnowledgeHandlers(eventBus());
+  registerNotificationHandlers(eventBus());
   const rounds = startRounds(eventBus(), otherWork);
 
   // Without the wake messages the worker still reads the table every IDLE_PAUSE_MS.
@@ -94,6 +109,10 @@ async function main() {
     await liveUpdates()
       .close()
       .catch((error: unknown) => log.warn("Live updates did not close", errorFields(error)));
+    // Open connections of the email pool would keep the process alive after the stop.
+    await emailSender()
+      .close()
+      .catch((error: unknown) => log.warn("The email sender did not close", errorFields(error)));
     log.info("Worker stopped");
   };
   process.on("SIGTERM", () => void stop("SIGTERM"));

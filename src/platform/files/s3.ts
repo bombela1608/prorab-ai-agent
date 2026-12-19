@@ -38,10 +38,24 @@ function client(settings: S3Settings): S3Client {
   });
 }
 
+/** The HTTP status of a range that starts after the end of the file. */
+const RANGE_NOT_SATISFIABLE = 416;
+
 /** File store on S3, or on any service with the S3 interface, such as RustFS. */
 export function createS3FileStore(settings: S3Settings): FileStore {
   const s3 = client(settings);
   const bucket = settings.bucket;
+
+  async function size(key: string): Promise<number> {
+    try {
+      const answer = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
+      return answer.ContentLength ?? 0;
+    } catch (error) {
+      // HeadObject has no body, so a missing file comes as NotFound, not NoSuchKey.
+      if (error instanceof NotFound) throw new FileNotFoundError(key, { cause: error });
+      throw error;
+    }
+  }
 
   return {
     async uploadLink({ key, contentType, size, now }) {
@@ -81,23 +95,21 @@ export function createS3FileStore(settings: S3Settings): FileStore {
       }
     },
 
-    async size(key) {
-      try {
-        const answer = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-        return answer.ContentLength ?? 0;
-      } catch (error) {
-        // HeadObject has no body, so a missing file comes as NotFound, not NoSuchKey.
-        if (error instanceof NotFound) throw new FileNotFoundError(key, { cause: error });
-        throw error;
-      }
-    },
+    size,
 
     async readStart(key, length) {
+      // A range must hold at least one byte: `bytes=0--1` is not one. The size still tells a missing file.
+      if (length <= 0) {
+        await size(key);
+        return new Uint8Array();
+      }
       try {
         const answer = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key, Range: `bytes=0-${length - 1}` }));
         return await answer.Body!.transformToByteArray();
       } catch (error) {
         if (error instanceof NoSuchKey) throw new FileNotFoundError(key, { cause: error });
+        // An empty file has no first byte, so S3 refuses every range with 416, where the other files return what they have.
+        if ((error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === RANGE_NOT_SATISFIABLE) return new Uint8Array();
         throw error;
       }
     },

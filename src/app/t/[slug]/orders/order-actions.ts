@@ -50,3 +50,12 @@ export function cancelChoices(order: Order, can: (permission: string) => boolean
     company: events.has("declined") ? ("declined" as const) : events.has("business_cancelled") && can("order.cancel") ? ("business_cancelled" as const) : null,
   };
 }
+
+/**
+ * What the invoices of an order bill: the sum of those that are not void, or null without any. The invoice bills what
+ * was done, which may differ from what was ordered (#252).
+ */
+export function invoicedTotal(invoices: readonly { status: string; total: { amount: string } }[]): bigint | null {
+  const counted = invoices.filter((invoice) => invoice.status !== "VOID");
+  return counted.length > 0 ? counted.reduce((sum, invoice) => sum + BigInt(invoice.total.amount), BigInt(0)) : null;
+}

@@ -8,7 +8,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { created, LEAD, transition, type TransitionData } from "@/platform/transitions";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
-import { UNPAID_STATUSES } from "@/modules/finance/rules";
+import { PENDING_STATUSES } from "@/modules/finance/rules";
 
 // Commands of customers, leads and notes: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
 // the resolver reads it after the change.
@@ -201,11 +201,14 @@ export const archiveCustomer = defineCommand({
 /** An order in one of these statuses is over: every other status keeps its customer in use, a completed order too. */
 const ENDED_ORDER_STATUSES = ["closed", "cancelled"];
 
-/** Open orders and unpaid invoices keep a customer in use (MVP-B6, with the invoices of MVP-B8). */
+/**
+ * Open orders and invoices still to issue or to pay keep a customer in use (MVP-B6, with the invoices of MVP-B8). A
+ * draft counts too: archived, its customer could still get it issued.
+ */
 async function customerInUse(scope: CommandScope, customerId: string): Promise<boolean> {
   const [orders, invoices] = await Promise.all([
     scope.tx.salesOrder.count({ where: { customerId, status: { notIn: ENDED_ORDER_STATUSES } } }),
-    scope.tx.invoice.count({ where: { customerId, status: { in: UNPAID_STATUSES } } }),
+    scope.tx.invoice.count({ where: { customerId, status: { in: PENDING_STATUSES } } }),
   ]);
   return orders + invoices > 0;
 }
@@ -276,6 +279,7 @@ const leadInput = z.object({
   estimatedValue: money.nullish(),
   ownerId: id.nullish(),
   custom: z.record(z.string(), z.unknown()).nullish(),
+  conversationId: id.nullish(),
 });
 
 /** The lead of a change in the person's range, locked, with its version checked. */
@@ -292,6 +296,8 @@ const isRefusal = (value: unknown): value is CommandResult<never> => typeof valu
 /**
  * Creates or changes a lead. It needs a name, a phone or an email; phones are stored as E.164, emails in lower case.
  * A new lead starts in the first stage of the default pipeline. Its status changes only through events.
+ * A new lead may come from a conversation the person may read; a conversation has at most one lead, so a second gives
+ * CONFLICT `conversation_has_lead` with the first (#164). A change keeps the link.
  */
 export const saveLead = defineCommand({
   name: "lead.save",
@@ -321,7 +327,21 @@ export const saveLead = defineCommand({
     if (input.customerId && input.customerId !== linked && (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0)) {
       errors.push(invalid(["input", "customerId"], "The customer does not exist."));
     }
+    // The conversation of a new lead: one of customers, read by conversation.read, which has no narrower range.
+    const conversationId = !leadId && input.conversationId ? input.conversationId : null;
+    if (conversationId && (!scope.can("conversation.read") || (await tx.conversation.count({ where: { id: conversationId, audience: "customer" } })) === 0)) {
+      errors.push(invalid(["input", "conversationId"], "The conversation does not exist."));
+    }
     if (errors.length > 0) return refused(...errors);
+    if (conversationId) {
+      // Locked, so two leads made from one conversation at the same time find each other.
+      await tx.$executeRaw`select 1 from conversation where id = ${conversationId}::uuid for update`;
+      const existing = await tx.lead.findFirst({ where: { conversationId }, select: { id: true } });
+      if (existing) {
+        // The payload reads the lead within the person's range, so a lead of others stays hidden.
+        return refusedWith(existing, { code: "CONFLICT", reason: "conversation_has_lead", message: "This conversation has a lead already.", field: ["input", "conversationId"] });
+      }
+    }
 
     const data = {
       sourceId: input.sourceId,
@@ -347,7 +367,7 @@ export const saveLead = defineCommand({
     const first = await tx.pipelineStage.findFirst({ where: { pipeline: { isDefault: true } }, orderBy: { position: "asc" } });
     if (!first) throw new Error("The company has no default pipeline.");
     const createdId = newId();
-    await tx.lead.create({ data: { id: createdId, tenantId, ...data, stageId: first.id, status: LEAD.initial, currency, ownerMembershipId: owner, createdAt: now } });
+    await tx.lead.create({ data: { id: createdId, tenantId, ...data, conversationId, stageId: first.id, status: LEAD.initial, currency, ownerMembershipId: owner, createdAt: now } });
     await created(scope, { workflow: LEAD, id: createdId });
     return ok({ id: createdId });
   },

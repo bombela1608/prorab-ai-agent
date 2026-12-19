@@ -17,6 +17,7 @@ export function createFakeEmailSender(): FakeEmailSender {
     failNext(count = 1) {
       failures = count;
     },
+    async close() {},
     async send(email) {
       if (failures > 0) {
         failures -= 1;

@@ -430,5 +430,5 @@ Branch `fix/security-review` does the items above. These parts remain:
 - [ ] **C-14** Remove the override of `minimatch` for `graphql-config` when a version of it accepts a fixed `minimatch`.
 - [x] **S-17** The new checks on lines and totals fail on a database that already holds lines that break them. Check existing data before the migration runs online. Done: the migration ran online on 2026-12-18 without a failing row (issue #62).
 - [ ] `attachmentAdd` answers `NOT_FOUND` for a file outside the range. The range rule in `api/README.md` asks for `VALIDATION invalid`.
-- [ ] `docs/tools/src` is further behind the published documents. Repair the generators before the next full run.
-- [ ] `next dev` and `next build` of version 16.5 rewrite the Next.js block of `AGENTS.md`. Decide whether to commit the new block or turn it off with `experimental.agentUpgrade: false`.
+- [x] `docs/tools/src` was further behind the published documents. The generators were removed (#64); the published files are the source.
+- [x] `next dev` and `next build` of version 16.5 rewrite the Next.js block of `AGENTS.md`. Decided by the owner on 2026-12-19 (#65): `experimental.agentUpgrade: false` turns off the block of upgrade reminders. `agentRules` stays on, because turning it off deletes the Next.js block, and `git checkout -- AGENTS.md` before a commit keeps the file as committed.

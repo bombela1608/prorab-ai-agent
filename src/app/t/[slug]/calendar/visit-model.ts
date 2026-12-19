@@ -1,6 +1,7 @@
 import type { CalendarVisitFragment } from "@/generated/graphql/staff";
-import { zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { overlaps } from "@/ui/calendar-layout";
+import { formatDate } from "@/ui/format";
 import { t } from "@/ui/messages";
 
 export type Visit = CalendarVisitFragment;
@@ -18,6 +19,15 @@ export const STEPS = ["departed", "arrived", "started", "finished", "return_need
 export type Step = (typeof STEPS)[number];
 /** Steps that need a reason; "finished" takes an optional note. See MVP-B7. */
 export const REASON_STEPS: ReadonlySet<Step> = new Set(["return_needed", "customer_absent"]);
+
+/**
+ * The planned day of a visit, such as "December 22, 2026", when it is not today in the time zone; null on its day.
+ * Starting a visit on another day asks first (#238): crews come early or late, but a start days away is mostly a
+ * wrong tap. The server allows it, and the times of the steps are the actual ones.
+ */
+export function otherPlannedDay(visit: { startsAt: string }, zone: string, now: Date): string | null {
+  return dateInZone(new Date(visit.startsAt), zone) === dateInZone(now, zone) ? null : formatDate(visit.startsAt, zone);
+}
 
 /** A step may be reported this long after it happened. See MVP-B7. */
 export const STEP_LATE_HOURS = 24;
@@ -48,14 +58,16 @@ export function awayDuring(visit: Visit, timeOff: TimeOffEntry[]): { id: string;
 }
 
 /**
- * The moment of a reported step: now, or a local date and time of the location. Null with the text of the problem
- * if that time is more than 5 minutes ahead or more than 24 hours ago.
+ * The moment of a reported step: now, or a local date and time of the location. The text of the problem instead if
+ * that time is not complete or does not exist, or is more than 5 minutes ahead or more than 24 hours ago.
  */
 export function occurredAt(choice: { when: "now" | "earlier"; at: string }, zone: string, now: number): { value: string } | { problem: string } {
   if (choice.when === "now") return { value: new Date(now).toISOString() };
   const [date, time] = choice.at.split("T");
   if (!date || !time) return { problem: t("errors.required") };
-  const instant = zonedToUtc(date, time.slice(0, 5), zone).getTime();
+  const local = zonedToUtc(date, time.slice(0, 5), zone);
+  if (!local) return { problem: t("errors.invalid") };
+  const instant = local.getTime();
   if (instant > now + STEP_AHEAD_MINUTES * MINUTE_MS) return { problem: t("calendar.inFuture") };
   if (instant < now - STEP_LATE_HOURS * HOUR_MS) return { problem: t("calendar.tooOld") };
   return { value: new Date(instant).toISOString() };

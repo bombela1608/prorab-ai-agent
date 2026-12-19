@@ -1,6 +1,6 @@
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
-import type { EventHandler, HandlerOptions } from "./index";
+import type { DomainEvent, EventHandler, HandlerOptions } from "./index";
 
 /**
  * Handlers that may run at the same time in one worker, per group of jobs. Each group takes and runs its own events, so
@@ -19,6 +19,34 @@ export const JOB_GROUP_LIMITS = {
 
 export type JobGroup = keyof typeof JOB_GROUP_LIMITS;
 
+const MINUTE_MS = 60_000;
+
+/**
+ * Longest run of the handlers of one event, per group. A handler that hangs, such as on a dead socket, ends with
+ * HandlerTimeoutError when its time is over: its place is free again and the event is tried again later. Its promise
+ * cannot be stopped, so its work may still finish; handlers accept an event twice.
+ */
+export const JOB_GROUP_TIME_LIMITS_MS: Record<JobGroup, number> = {
+  /** An answer of AI has 30 seconds and 6 steps; the rest is room for saving it. */
+  ai: 2 * MINUTE_MS,
+  /**
+   * The longest: reading a file takes up to 2 minutes, 1,000 passages take about 8 minutes in the embedding container,
+   * and its repeats wait about 5 minutes.
+   */
+  knowledge: 30 * MINUTE_MS,
+  /** One email or SMTP message with its attachment. */
+  send: 2 * MINUTE_MS,
+  default: 5 * MINUTE_MS,
+};
+
+/** The handlers of an event ran longer than the time limit of their group. The message names no data of the event. */
+export class HandlerTimeoutError extends Error {
+  constructor(group: JobGroup, ms: number) {
+    super(`The handlers of a job of the group ${group} ran longer than ${ms} ms.`);
+    this.name = "HandlerTimeoutError";
+  }
+}
+
 const GROUPS = Object.keys(JOB_GROUP_LIMITS) as JobGroup[];
 
 const DEFAULT_GROUP: JobGroup = "default";
@@ -35,7 +63,7 @@ export class JobGroupError extends Error {
  * The handlers of an event bus and the jobs that run now, per group. Both adapters use it, so the limits work the same.
  * A job is all handlers of one event.
  */
-export function createJobGroups() {
+export function createJobGroups(timeLimitsMs: Partial<Record<JobGroup, number>> = {}) {
   const handlers = new Map<string, EventHandler[]>();
   const groupOfType = new Map<string, JobGroup>();
   const running = new Map<JobGroup, number>(GROUPS.map((group) => [group, 0]));
@@ -54,6 +82,27 @@ export function createJobGroups() {
 
     handlersOf: (type: string) => handlers.get(type) ?? [],
 
+    /**
+     * Runs all handlers of the event, one after the other, within the time limit of its group. Rejects with the error of
+     * a handler, or with HandlerTimeoutError.
+     */
+    async runHandlers(event: DomainEvent): Promise<void> {
+      const group = groupOfType.get(event.type) ?? DEFAULT_GROUP;
+      const limit = timeLimitsMs[group] ?? JOB_GROUP_TIME_LIMITS_MS[group];
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new HandlerTimeoutError(group, limit)), limit);
+      });
+      const handlersOfEvent = async () => {
+        for (const handler of handlers.get(event.type) ?? []) await handler(event);
+      };
+      try {
+        await Promise.race([handlersOfEvent(), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
     groupOf: (type: string) => groupOfType.get(type) ?? DEFAULT_GROUP,
 
     /** The event types of a group. For the default group: the types of all other groups, which it leaves out. */
@@ -69,7 +118,7 @@ export function createJobGroups() {
      * Runs a job in a place of its group and calls `onFinished` after it. The job settles its own result; an error
      * that escapes it, such as a lost database connection, is logged and reported. Returns true if the job succeeded.
      */
-    run(group: JobGroup, job: () => Promise<boolean>, onFinished?: () => void): Promise<boolean> {
+    run(group: JobGroup, job: () => Promise<boolean>, onFinished?: (group: JobGroup) => void): Promise<boolean> {
       running.set(group, running.get(group)! + 1);
       const done = job()
         .catch((error: unknown) => {
@@ -80,7 +129,7 @@ export function createJobGroups() {
         .finally(() => {
           running.set(group, running.get(group)! - 1);
           jobs.delete(done);
-          onFinished?.();
+          onFinished?.(group);
         });
       jobs.add(done);
       return done;

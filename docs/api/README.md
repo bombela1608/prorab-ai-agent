@@ -102,6 +102,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `CONFLICT` | `customer_known` | Phone or email belongs to another customer. The payload has this customer, if the person may see them |
 | `CONFLICT` | `already_member` | The email is already invited or a member |
 | `CONFLICT` | `taken_by_other` | Another member has this conversation. The payload has it |
+| `CONFLICT` | `conversation_has_lead` | The conversation of a new lead has a lead already. The payload has that lead, if the person may see it |
 | `CONFLICT` | `import_running` | Another import of the company has not finished |
 | `CONFLICT` | `signed_in` | The browser has a session of a real login. The demo does not replace it |
 | `INVALID_TRANSITION` | — | The event is not allowed in the current status. The payload has the current record |
@@ -172,7 +173,7 @@ Breaking changes create `/v2`. `/v1` then stays for at least 12 months.
 
 The [widget paths](openapi.yaml) are used only by our own chat. They follow the REST conventions with one difference: `client_id` in the body takes the place of `Idempotency-Key`.
 
-The paths answer only on the hostname `widget.<platform>`. `GET /widget/messages` with `cursor` returns the messages after that one, oldest first, so the browser loads what it missed after a lost connection.
+The paths answer only on the hostname `widget.<platform>`, and that host answers nothing else: there, pages, GraphQL and `/health` are 404, while the application host answers 404 for `/widget*`, `/frame` and `/chat/` (`hostServes` in `src/platform/hosts.ts`, called by `src/proxy.ts`). `GET /widget/messages` with `cursor` returns the messages after that one, oldest first, so the browser loads what it missed after a lost connection.
 
 `GET /widget/stream` sends server-sent events. Each names one message. The browser then loads it with `GET /widget/messages`. A comment line every 15 seconds keeps the stream open.
 

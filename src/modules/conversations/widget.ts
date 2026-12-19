@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { clientIp } from "@/platform/auth/request";
 import { defineCommand, executeCommand, ok, type Command, type CommandResult } from "@/platform/commands";
-import { config } from "@/platform/config";
 import type { UserError } from "@/platform/errors";
 import { eventBus } from "@/platform/events";
+import { requestHost, widgetHost } from "@/platform/hosts";
 import { isUuid, newId } from "@/platform/ids";
 import { liveUpdates } from "@/platform/live";
 import { log } from "@/platform/log";
@@ -43,12 +43,6 @@ export const CHAT_SPIKE_EVENT = "channel_account.chat_spike";
 
 const PROBLEM_TYPE = "application/problem+json";
 const BEARER = /^Bearer (.+)$/;
-
-/** The hostname of the widget: widget.<platform>, where the application is at app.<platform>. */
-export function widgetHost(): string {
-  const app = new URL(config().APP_URL);
-  return `widget.${app.host.replace(/^app\./, "")}`;
-}
 
 function problem(status: number, code: string, title: string, extra: Record<string, unknown> = {}, retryAfter?: number): Response {
   return new Response(JSON.stringify({ type: "about:blank", title, status, code, ...extra }), {
@@ -96,14 +90,6 @@ async function widgetBy(where: { publicKey: string } | { id: string }): Promise<
   );
   if (!row || !WORKING.includes(row.tenant.status)) return null;
   return { id: row.id, tenantId: row.tenantId, allowedOrigins: row.allowedOrigins, settings: (row.settings ?? {}) as Widget["settings"], companyName: row.tenant.legalName };
-}
-
-/**
- * The host that the browser asked for. Next.js builds `request.url` from the host the server listens on, not from the
- * request, so the Host header decides; the load balancer passes it on unchanged.
- */
-export function requestHost(request: Request): string {
-  return request.headers.get("host") ?? new URL(request.url).host;
 }
 
 /** The checks of every widget path: the hostname and the keys. Null when the request may go on. */
@@ -248,7 +234,8 @@ const VISIBLE = { isInternal: false } as const;
 
 /**
  * GET /widget/messages: the messages of the visitor's latest conversation. With `cursor`, those after that message,
- * so the browser loads what it missed after a lost connection; without it, the latest ones. Oldest first.
+ * so the browser loads what it missed after a lost connection, or all of the latest conversation when the cursor is of
+ * an earlier one; without it, the latest ones. Oldest first.
  */
 export async function listWidgetMessages(request: Request, now: Date = new Date()): Promise<Response> {
   const visitor = await visitorOf(request, now);
@@ -264,9 +251,10 @@ export async function listWidgetMessages(request: Request, now: Date = new Date(
     const where = { conversationId: conversation.id, ...VISIBLE };
     if (cursor) {
       const after = await tx.message.findFirst({ where: { ...where, id: cursor }, select: { createdAt: true, id: true } });
-      if (!after) return { rows: [], more: false };
+      // A cursor that is not in this conversation is one of an earlier conversation, which closed while the page was
+      // open: everything of the new one was missed, so it comes from its start. The browser merges messages by id.
       const rows = await tx.message.findMany({
-        where: { ...where, OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] },
+        where: after ? { ...where, OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] } : where,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: limit + 1,
       });
@@ -398,18 +386,19 @@ export function laterPhase(request: Request): Response {
   return hostRefusal(request) ?? problem(501, "NOT_IMPLEMENTED", "This part of the chat comes in a later story.");
 }
 
-/**
- * The header that lets only the allowed websites of a widget show its chat in a frame (PILOT-B1). Null for an unknown or
- * switched-off key, which gets 404. The chat page of PILOT-F1 answers with it.
- */
-export async function chatFrameHeader(publicKey: string): Promise<string | null> {
-  const widget = await publicWidget(publicKey);
-  return widget ? frameAncestors(widget.allowedOrigins) : null;
-}
-
 /** The directive that lets only these websites show the chat in a frame. */
 export function frameAncestors(allowedOrigins: string[]): string {
   return `frame-ancestors ${allowedOrigins.length > 0 ? allowedOrigins.join(" ") : "'none'"}`;
+}
+
+/**
+ * The websites a key was ever allowed on, also when its widget is switched off or its company stopped: the page that
+ * tells the button to go away may show only there. An unknown key has none.
+ * Cost: one read of the widget.
+ */
+export async function keyOrigins(publicKey: string): Promise<string[]> {
+  const row = await asSystem((tx) => tx.channelAccount.findFirst({ where: { publicKey, kind: WEB }, select: { allowedOrigins: true } }));
+  return row?.allowedOrigins ?? [];
 }
 
 /**

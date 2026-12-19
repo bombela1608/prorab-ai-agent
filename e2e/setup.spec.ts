@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DANA, expectNoAxeErrors, scrollsSideways, signIn, signInWithPassword } from "./helpers";
+import { DANA, expectNoAxeErrors, fillCompanyAddress, scrollsSideways, signIn, signInWithPassword } from "./helpers";
 
 // MVP-F3: the company setup, with the mock API (MOCK_API=1). Each test that saves starts with a company of its own,
 // so the steps begin open; alpha is the example company whose setup is done.
@@ -14,6 +14,7 @@ async function newCompany(page: Page): Promise<string> {
   await page.getByLabel("Company name").fill(name);
   await expect(page.getByText(/is free\.$/)).toBeVisible();
   await page.getByLabel("Industry").selectOption("service_and_maintenance");
+  await fillCompanyAddress(page);
   await page.getByRole("button", { name: "Create company" }).click();
   await page.waitForURL(/\/t\/setup-co-\d+$/);
   await page.waitForLoadState("networkidle");
@@ -27,17 +28,17 @@ test("an owner goes through the four steps of the setup and then sees today's vi
   test.setTimeout(120_000);
   const slug = await newCompany(page);
   await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible();
-  await expect(steps(page).getByRole("listitem")).toHaveText([/Address and opening hours, current step/, /Services and prices, not done yet/, /Tax, not done yet/, /Team, not done yet/]);
+  // The address was given when the company was created, so the first step is done already.
+  await expect(steps(page).getByRole("listitem")).toHaveText([/Address and opening hours, done/, /Services and prices, current step/, /Tax, not done yet/, /Team, not done yet/]);
   await expectNoAxeErrors(page);
 
-  // 1. Address and opening hours. The only location opens at once.
-  await page.getByRole("link", { name: "Continue with the address" }).click();
-  await expect(page.getByText("Enter the address of your company and the hours you work.")).toBeVisible();
+  // 1. Address and opening hours. The only location opens at once, with the address of the company form.
+  await steps(page).getByRole("link", { name: /Address and opening hours/ }).click();
+  // The first-time hint asks for an address, which the company has already, so it does not show.
+  await expect(page.getByText("Enter the address of your company and the hours you work.")).toHaveCount(0);
   await expect(page.getByLabel("Name")).toHaveValue("Main");
-  await page.getByLabel("Street and number").fill("1 Pine St");
-  await page.getByLabel("City").fill("Boston");
-  await page.getByLabel("State or region").fill("MA");
-  await page.getByLabel("Postal code").fill("02101");
+  await expect(page.getByLabel("Street and number")).toHaveValue("1 Pine St");
+  await expect(page.getByLabel("Postal code")).toHaveValue("02101");
   // A new company is open Monday to Friday 09:00 to 17:00. The owner changes Monday and copies it to the other weekdays.
   const monday = page.getByRole("group", { name: "Monday" });
   await expect(monday.getByLabel("Monday, hours 1: From")).toHaveValue("09:00");
@@ -94,6 +95,40 @@ test("an owner goes through the four steps of the setup and then sees today's vi
   await expect(page.getByRole("heading", { name: /^Today, / })).toBeVisible();
   await expect(page.getByText("No visits today")).toBeVisible();
   await expectNoAxeErrors(page);
+});
+
+// #243: the phone and email of the company are optional at creation and change with the locations.
+test("the phone and email of the company are asked for at creation and changed in Locations", async ({ page }) => {
+  await page.goto("/account/sign-in");
+  await signInWithPassword(page, DANA.email, DANA.password);
+  await page.waitForURL((url) => !url.pathname.startsWith("/account/sign-in"));
+  await page.goto("/account/companies/new");
+  await page.getByLabel("Company name").fill(`Contact Co ${Date.now()}`);
+  await expect(page.getByText(/is free\.$/)).toBeVisible();
+  await page.getByLabel("Industry").selectOption("service_and_maintenance");
+  await fillCompanyAddress(page);
+  const contact = page.getByRole("group", { name: "Company phone and email" });
+  await contact.getByLabel("Phone").fill("call Dana");
+  await page.getByRole("button", { name: "Create company" }).click();
+  await expect(contact.getByText("Use digits, spaces and + - ( ), like (312) 555-0100.")).toBeVisible();
+  await contact.getByLabel("Phone").fill("(617) 555-0101");
+  await page.getByRole("button", { name: "Create company" }).click();
+  await page.waitForURL(/\/t\/contact-co-\d+$/);
+  const slug = new URL(page.url()).pathname.split("/")[2];
+
+  await page.goto(`/t/${slug}/settings/locations`);
+  const section = page.getByRole("region", { name: "Company phone and email" });
+  await expect(section.getByLabel("Phone")).toHaveValue("(617) 555-0101");
+  await expect(section.getByLabel("Email")).toHaveValue("");
+  await section.getByLabel("Email").fill("office@");
+  await section.getByRole("button", { name: "Update phone and email" }).click();
+  await expect(section.getByText("Enter an email like office@example.com.")).toBeVisible();
+  await section.getByLabel("Email").fill("office@contact.example");
+  await section.getByRole("button", { name: "Update phone and email" }).click();
+  await expect(page.getByText("The phone and email are saved.")).toBeVisible();
+  await expectNoAxeErrors(page);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Company phone and email" }).getByLabel("Email")).toHaveValue("office@contact.example");
 });
 
 test("opening hours refuse overlapping hours and hours past midnight at the field", async ({ page }) => {

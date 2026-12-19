@@ -10,6 +10,7 @@ import { Resolver } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
 import { IMAGE_TAG_LENGTH, imageTagOf } from "./image-tag";
+import { imageExists as readImageExists, RELEASE_TASK_MARK, waitForStop, type TaskState } from "./release-task";
 import { readStackOutputs, type Outputs } from "./stack-outputs";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
@@ -52,12 +53,7 @@ function deploy(stack: string, context: Record<string, string> = {}) {
 }
 
 function imageExists(repository: string, tag: string): boolean {
-  try {
-    aws(["ecr", "describe-images", "--repository-name", repository.split("/").pop()!, "--image-ids", `imageTag=${tag}`]);
-    return true;
-  } catch {
-    return false;
-  }
+  return readImageExists(() => aws(["ecr", "describe-images", "--repository-name", repository.split("/").pop()!, "--image-ids", `imageTag=${tag}`]));
 }
 
 function pushImage(repository: string, tag: string) {
@@ -86,19 +82,24 @@ function releaseTaskWith(main: Outputs, image: string, tag: string): string {
 }
 
 /** Runs the database part of a release in the network of the database and waits for its end. */
-function prepareDatabase(main: Outputs, taskDefinition: string) {
+async function prepareDatabase(main: Outputs, taskDefinition: string) {
+  // A release task that outlasted the wait of an earlier release may still be migrating: a second one beside it would not be safe.
+  const { taskArns } = JSON.parse(aws(["ecs", "list-tasks", "--cluster", main.ClusterName, "--started-by", RELEASE_TASK_MARK, "--desired-status", "RUNNING"])) as { taskArns: string[] };
+  if (taskArns.length > 0) throw new Error(`A release task still runs (${taskArns.join(", ")}). Wait until it stops, then release again.`);
   const network = { awsvpcConfiguration: { subnets: main.ReleaseSubnets.split(","), securityGroups: [main.ReleaseSecurityGroup], assignPublicIp: "ENABLED" } };
   const overrides = { containerOverrides: [{ name: RELEASE_CONTAINER, command: DATABASE_COMMAND }] };
   const started = JSON.parse(
-    aws(["ecs", "run-task", "--cluster", main.ClusterName, "--launch-type", "FARGATE", "--task-definition", taskDefinition, "--network-configuration", JSON.stringify(network), "--overrides", JSON.stringify(overrides)]),
+    aws(["ecs", "run-task", "--cluster", main.ClusterName, "--launch-type", "FARGATE", "--started-by", RELEASE_TASK_MARK, "--task-definition", taskDefinition, "--network-configuration", JSON.stringify(network), "--overrides", JSON.stringify(overrides)]),
   ) as { tasks: { taskArn: string }[] };
   const task = started.tasks[0]?.taskArn;
   if (!task) throw new Error("The release task did not start.");
   console.log("Migrations are running…");
-  aws(["ecs", "wait", "tasks-stopped", "--cluster", main.ClusterName, "--tasks", task]);
-  const { tasks } = JSON.parse(aws(["ecs", "describe-tasks", "--cluster", main.ClusterName, "--tasks", task])) as { tasks: { containers: { exitCode?: number }[]; stoppedReason?: string }[] };
-  const exitCode = tasks[0].containers[0]?.exitCode;
-  if (exitCode !== 0) throw new Error(`The migrations failed (exit code ${exitCode ?? "none"}: ${tasks[0].stoppedReason ?? ""}). See the Release log group in CloudWatch. The old version keeps running.`);
+  const describe = (): TaskState => {
+    const { tasks } = JSON.parse(aws(["ecs", "describe-tasks", "--cluster", main.ClusterName, "--tasks", task])) as { tasks: { lastStatus: string; containers: { exitCode?: number }[]; stoppedReason?: string }[] };
+    return { lastStatus: tasks[0].lastStatus, exitCode: tasks[0].containers[0]?.exitCode, stoppedReason: tasks[0].stoppedReason };
+  };
+  const stopped = await waitForStop(describe, (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  if (stopped.exitCode !== 0) throw new Error(`The migrations failed (exit code ${stopped.exitCode ?? "none"}: ${stopped.stoppedReason ?? ""}). See the Release log group in CloudWatch. The old version keeps running.`);
 }
 
 /**
@@ -151,9 +152,9 @@ async function main() {
     // First release: the services exist without tasks until the database has its tables and the login of the application.
     deploy(MAIN_STACK, { alarmEmail, imageTag: tag, running: "false" });
     main = stackOutputs(MAIN_STACK)!;
-    prepareDatabase(main, main.ReleaseTaskDefinition);
+    await prepareDatabase(main, main.ReleaseTaskDefinition);
   } else {
-    prepareDatabase(main, releaseTaskWith(main, `${base.Repository}:${tag}`, tag));
+    await prepareDatabase(main, releaseTaskWith(main, `${base.Repository}:${tag}`, tag));
   }
   deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
   console.log(`Version ${tag} is online. The sign-up code is in the secret ${main.SignUpCodeSecret}.`);

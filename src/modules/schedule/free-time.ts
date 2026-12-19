@@ -1,5 +1,5 @@
 import { openIntervalsOn, type BusinessHours } from "@/modules/company/business-hours";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { SLOT_STEP_MINUTES } from "./rules";
 
 // Free time of employees = opening hours of the location − time off − visits and valid holds. The whole duration must
@@ -29,7 +29,7 @@ const nextDate = (date: string) => new Date(Date.parse(`${date}T12:00:00Z`) + DA
 
 /** The instant of minutes since midnight of a local date; 1440 is the midnight that ends the day. */
 function instantOf(date: string, minutes: number, zone: string): Date {
-  return minutes >= MINUTES_PER_DAY ? zonedToUtc(nextDate(date), clock(minutes - MINUTES_PER_DAY), zone) : zonedToUtc(date, clock(minutes), zone);
+  return minutes >= MINUTES_PER_DAY ? zonedToUtcOrThrow(nextDate(date), clock(minutes - MINUTES_PER_DAY), zone) : zonedToUtcOrThrow(date, clock(minutes), zone);
 }
 
 /** The wall clock of an instant in a zone is the time it was made from: false for a time the clock skips. */
