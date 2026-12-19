@@ -83,6 +83,72 @@ test("the page of a customer has one history, orders, invoices and notes", async
   await expectNoAxeErrors(page);
 });
 
+test("a note field is empty after a save, also when the customer has more notes than one page shows", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  const name = unique("Nora Notes");
+  await addCustomer(page, name, phone());
+  await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+  const id = page.url().split("/").at(-1)!;
+  // 50 notes fill the first page of the list, so adding one does not change its length.
+  await page.evaluate(async (customerId) => {
+    for (let index = 0; index < 50; index += 1) {
+      await fetch("/t/alpha/graphql", {
+        method: "POST",
+        headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+        body: JSON.stringify({
+          query: "mutation($subject: SubjectInput!, $body: String!) { noteAdd(subject: $subject, body: $body) { note { id } } }",
+          variables: { subject: { type: "CUSTOMER", id: customerId }, body: `Old note ${index}` },
+        }),
+      });
+    }
+  }, id);
+  await page.goto(`/t/alpha/customers/${id}?tab=notes`);
+  const note = unique("Gate code");
+  await page.getByLabel("Note", { exact: true }).fill(note);
+  await page.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByText(note)).toBeVisible();
+  await expect(page.getByLabel("Note", { exact: true })).toHaveValue("");
+});
+
+test("editing a customer keeps the contacts the form does not show, and the names of contacts", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  const name = unique("Mira Messenger");
+  const number = `+1415556${String(Math.floor(Math.random() * 1e4)).padStart(4, "0")}`;
+  // A messenger contact and a contact with a name come from conversations and imports, not from this form.
+  const send = (query: string, variables: Record<string, unknown>) =>
+    page.evaluate(
+      async ([text, values]) =>
+        (
+          await fetch("/t/alpha/graphql", {
+            method: "POST",
+            headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+            body: JSON.stringify({ query: text, variables: values }),
+          })
+        ).json(),
+      [query, variables] as const,
+    );
+  const contacts = [
+    { kind: "PHONE", value: number, name: "Office manager", isPrimary: true },
+    { kind: "MESSENGER", value: "wa:mira", name: null, isPrimary: true },
+  ];
+  const created = await send("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } errors { code } } }", { input: { kind: "PERSON", displayName: name, contacts } });
+  const id = created.data.customerSave.customer.id as string;
+
+  await page.goto(`/t/alpha/customers/${id}`);
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const drawer = page.getByRole("dialog", { name: `Edit ${name}` });
+  await drawer.getByLabel("Name", { exact: true }).fill(`${name} Jr`);
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("status").getByText(`${name} Jr is saved.`)).toBeVisible();
+
+  const read = await send("query($id: ID!) { customer(id: $id) { contacts { kind value name } } }", { id });
+  expect(read.data.customer.contacts).toEqual([
+    { kind: "PHONE", value: number, name: "Office manager" },
+    { kind: "MESSENGER", value: "wa:mira", name: null },
+  ]);
+});
+
 test("a customer without open orders is archived and leaves the list", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/customers");
   const name = unique("Leaving");

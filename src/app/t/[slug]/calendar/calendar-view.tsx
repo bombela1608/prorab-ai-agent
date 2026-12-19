@@ -138,7 +138,14 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
   const wide = useWide();
   const run = useRunChange();
   const toast = useToast();
-  const [saved, setSaved] = useState<Map<string, Visit>>(() => new Map());
+  // Visits as the panel saved them, each with the visits that were loaded then. A saved visit that the page does not
+  // have shows only until the next load: after it, it has moved away or was cancelled, and a copy would be a ghost.
+  const [savedWith, setSavedWith] = useState<Map<string, { visit: Visit; loaded: Visit[] }>>(() => new Map());
+  const saved = useMemo(() => new Map([...savedWith].map(([id, entry]) => [id, entry.visit])), [savedWith]);
+  const loadedNow = useRef(loaded);
+  useEffect(() => {
+    loadedNow.current = loaded;
+  }, [loaded]);
   // Moves that are being saved show at their new place at once, and go back if refused.
   const [moving, setMoving] = useState<Map<string, Visit>>(() => new Map());
   const [openId, setOpenId] = useState<string | null>(null);
@@ -157,10 +164,10 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
   const stable = useMemo(() => pool.stable(loaded), [pool, loaded]);
   const visits = useMemo(() => {
     const all = new Map(stable.map((visit) => [visit.id, newer(visit, saved.get(visit.id))]));
-    for (const visit of saved.values()) if (!all.has(visit.id)) all.set(visit.id, visit);
+    for (const { visit, loaded: then } of savedWith.values()) if (!all.has(visit.id) && then === loaded) all.set(visit.id, visit);
     for (const visit of moving.values()) all.set(visit.id, visit);
     return [...all.values()].filter((visit) => visit.status !== "CANCELLED").sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-  }, [stable, saved, moving]);
+  }, [stable, saved, savedWith, loaded, moving]);
   const open = openId ? (visits.find((visit) => visit.id === openId) ?? saved.get(openId) ?? null) : null;
 
   // One event per copy of a visit, made once: a move or a reload changes only the events of the visits that changed,
@@ -224,7 +231,7 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
   );
   const changed = useCallback(
     (visit: Visit) => {
-      setSaved((current) => new Map(current).set(visit.id, visit));
+      setSavedWith((current) => new Map(current).set(visit.id, { visit, loaded: loadedNow.current }));
       router.refresh();
     },
     [router],

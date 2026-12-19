@@ -14,7 +14,7 @@ async function run(query: string, variables: Record<string, unknown> = {}, slug 
 const STEPS = "{ onboarding { key done } }";
 const steps = async (slug = "beta") => Object.fromEntries(((await run(STEPS, {}, slug)).onboarding as { key: string; done: boolean }[]).map((step) => [step.key, step.done]));
 
-const LOCATIONS = "{ locations { nodes { id name version address { city } timeZone businessHours } } }";
+const LOCATIONS = "{ locations { nodes { id name version address { city } timeZone businessHours archivedAt } } }";
 const SAVE_LOCATION =
   "mutation($id: ID, $input: LocationInput!, $version: Int) { locationSave(id: $id, input: $input, version: $version) { location { id name version } errors { code reason field } } }";
 const ARCHIVE_LOCATION = "mutation($id: ID!) { locationArchive(id: $id) { location { id archivedAt } errors { code reason } } }";
@@ -80,10 +80,12 @@ describe("locations", () => {
     expect(result.errors).toEqual([{ code: "GUARD_FAILED", reason: "last_location" }]);
   });
 
-  it("archive one of two, which then leaves the list", async () => {
+  it("archive one of two, which then stays in the list with its archive time, as on the server", async () => {
     const second = ((await run(SAVE_LOCATION, { input: { ...location(), name: "South" } })).locationSave as { location: { id: string } }).location;
     expect(((await run(ARCHIVE_LOCATION, { id: second.id })).locationArchive as { errors: unknown[] }).errors).toEqual([]);
-    expect(((await run(LOCATIONS)).locations as { nodes: unknown[] }).nodes).toHaveLength(1);
+    const nodes = ((await run(LOCATIONS)).locations as { nodes: { id: string; archivedAt: string | null }[] }).nodes;
+    expect(nodes.filter((node) => !node.archivedAt)).toHaveLength(1);
+    expect(nodes.find((node) => node.id === second.id)?.archivedAt).not.toBeNull();
   });
 });
 
