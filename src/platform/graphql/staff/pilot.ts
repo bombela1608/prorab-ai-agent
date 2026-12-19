@@ -477,11 +477,12 @@ TaskRef.implement({ interfaces: [NodeRef], fields: (t) => ({
   }) });
 
 TaskInputRef.implement({ fields: (t) => ({
-    subject: t.field({ type: SubjectInputRef, required: false, }),
+    subject: t.field({ type: SubjectInputRef, required: false, description: "The record of the task. Null or left out keeps the record of a changed task, also one the person may not read.", }),
     title: t.field({ type: "String", required: true, }),
     assigneeId: t.field({ type: "ID", required: false, }),
     dueAt: t.field({ type: "DateTime", required: false, }),
     done: t.field({ type: "Boolean", required: false, description: "False opens a finished task again. True returns VALIDATION, because taskComplete finishes a task.", }),
+    subjectClear: t.field({ type: "Boolean", required: false, description: "Null or left out keeps the record of a changed task. True takes the record away; it cannot go with subject.", }),
   }) });
 
 TagRef.implement({ interfaces: [NodeRef], fields: (t) => ({

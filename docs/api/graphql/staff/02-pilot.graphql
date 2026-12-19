@@ -388,12 +388,15 @@ type Task implements Node {
 }
 
 input TaskInput {
+  "The record of the task. Null or left out keeps the record of a changed task, also one the person may not read."
   subject: SubjectInput
   title: String!
   assigneeId: ID
   dueAt: DateTime
   "False opens a finished task again. True returns VALIDATION, because taskComplete finishes a task."
   done: Boolean
+  "Null or left out keeps the record of a changed task. True takes the record away; it cannot go with subject."
+  subjectClear: Boolean
 }
 
 type Tag implements Node {

@@ -720,6 +720,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 - A task has a title, and can have a person, a due time and a record. A task without a person is seen by everyone who may read its record.
 - Tasks that the system makes carry the title in the language of the company. Each is made once for its cause.
 - A finished task can be opened again by the same person with `taskSave` and `done: false`.
+- When a task is changed, a `subject` that is left out or null keeps its record, also one the person may not read; `subjectClear: true` takes the record away. A record the task already has is not checked again. Decided by the team in the owner's absence, owner may revisit (#225).
 - Removing a member with `reassignToId` also gives their open tasks to that member.
 - `search` finds customers, leads, orders, quotes, invoices, and conversations by name, phone, email and number. It returns at most 5 of each kind, and only what is in the range of the person.
 
