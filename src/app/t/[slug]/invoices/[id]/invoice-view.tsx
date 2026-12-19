@@ -12,7 +12,7 @@ import { useRunChange } from "@/ui/data/client";
 import { Dialog } from "@/ui/dialog";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
-import { formatAddress, formatMoney } from "@/ui/format";
+import { formatAddress, formatCalendarDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
@@ -414,7 +414,7 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
                 <span>{money(payment.allocations.find((part) => part.invoice.id === invoice.id)?.amount.amount ?? payment.amount.amount)}</span>
                 <span className="text-text-muted">{t(`invoices.method.${payment.method}`)}</span>
                 <StatusBadge machine="payment" state={payment.status} />
-                <span className="text-text-muted">{payment.receivedOn}</span>
+                <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
                 {can.refund && payment.allowedEvents.includes("payment_returned") && <TakeBack payment={payment} onDone={done(t("payments.takenBack"))} />}
               </li>
             ))}
