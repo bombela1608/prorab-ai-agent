@@ -1,3 +1,4 @@
+import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
 import { MINUTES_PER_HOUR } from "@/modules/catalog/rules";
 import { t } from "./messages";
 
@@ -78,4 +79,22 @@ export function formatAge(value: string, now: number = Date.now()): string {
 export function formatAddress(address: { line1: string; line2?: string | null; city: string; region?: string | null; postalCode?: string | null }): string {
   const regionAndCode = [address.region, address.postalCode].filter(Boolean).join(" ");
   return [address.line1, address.line2, address.city, regionAndCode].filter(Boolean).join(", ");
+}
+
+/** The country of a phone shown without a country code: the product serves US companies first. */
+const PHONE_DISPLAY_COUNTRY: CountryCode = "US";
+
+/**
+ * A phone as people read it: "(206) 555-0100" for a US number, "+44 20 7183 8750" for another country, and as it was
+ * typed when it cannot be read. The stored value stays as it is (#240).
+ */
+export function formatPhone(value: string, country: CountryCode = PHONE_DISPLAY_COUNTRY): string {
+  const phone = parsePhoneNumberFromString(value.trim(), country);
+  if (!phone || !phone.isPossible()) return value;
+  return phone.country === country ? phone.formatNational() : phone.formatInternational();
+}
+
+/** The text of a contact of a customer: a phone formatted, any other kind as it is. */
+export function contactText(contact: { kind: string; value: string }): string {
+  return contact.kind === "PHONE" ? formatPhone(contact.value) : contact.value;
 }

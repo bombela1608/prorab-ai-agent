@@ -10,7 +10,7 @@ import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
 import { useCan, useReadOnly, useShell } from "@/ui/data/shell";
 import { Form, type Attempt } from "@/ui/form";
-import { formatAge, formatMoment } from "@/ui/format";
+import { formatAge, formatMoment, formatPhone } from "@/ui/format";
 import { hasPage } from "@/ui/menu";
 import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -195,7 +195,7 @@ export function LeadView({ slug, title, data, now }: { slug: string; title: stri
             ) : (
               <dl className="grid gap-2 sm:grid-cols-[10rem_1fr]">
                 {[
-                  [t("leads.phone"), lead.contactPhone],
+                  [t("leads.phone"), lead.contactPhone && formatPhone(lead.contactPhone)],
                   [t("leads.email"), lead.contactEmail],
                   [t("leads.source"), lead.source.name],
                   [t("leads.need"), lead.need],

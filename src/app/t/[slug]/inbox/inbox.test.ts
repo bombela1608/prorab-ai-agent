@@ -63,6 +63,7 @@ describe("views", () => {
     expect(personOf({ ...none, visitorEmail: "a@b.example" }, "Visitor")).toBe("a@b.example");
     expect(personOf({ ...none, customer: { id: "1", displayName: "Hill Cafe" }, visitorName: "Ann" }, "Visitor")).toBe("Hill Cafe");
     expect(personOf(none, "Visitor")).toBe("Visitor");
+    expect(personOf({ ...none, visitorPhone: "+14155550134", visitorEmail: "a@b.example" }, "Visitor")).toBe("(415) 555-0134");
     expect(firstName("  Ben  Ortiz ")).toBe("Ben");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencySymbol, formatAddress, formatAge, formatCalendarDate, formatDate, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
+import { currencySymbol, formatAddress, formatAge, formatCalendarDate, formatDate, formatDuration, formatMoney, formatPhone, contactText, moneyText, parseMoney } from "./format";
 
 describe("money", () => {
   it("reads what a person types as cents", () => {
@@ -56,5 +56,26 @@ describe("addresses", () => {
   it("keeps the state and the ZIP code", () => {
     expect(formatAddress({ line1: "12 Pine St", line2: "Apt 4", city: "Seattle", region: "WA", postalCode: "98101" })).toBe("12 Pine St, Apt 4, Seattle, WA 98101");
     expect(formatAddress({ line1: "12 Pine St", city: "Seattle" })).toBe("12 Pine St, Seattle");
+  });
+});
+
+describe("phones (#240)", () => {
+  it("shows a US number in the national form, however it was typed", () => {
+    expect(formatPhone("+12065550100")).toBe("(206) 555-0100");
+    expect(formatPhone("2065550100")).toBe("(206) 555-0100");
+    expect(formatPhone("206.555.0100")).toBe("(206) 555-0100");
+  });
+
+  it("shows a number of another country in the international form", () => {
+    expect(formatPhone("+442071838750")).toBe("+44 20 7183 8750");
+  });
+
+  it("shows what it cannot read as it was typed", () => {
+    expect(formatPhone("ext 12")).toBe("ext 12");
+  });
+
+  it("formats only the phones among contacts", () => {
+    expect(contactText({ kind: "PHONE", value: "+12065550100" })).toBe("(206) 555-0100");
+    expect(contactText({ kind: "EMAIL", value: "a@example.com" })).toBe("a@example.com");
   });
 });

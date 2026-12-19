@@ -1,4 +1,5 @@
 import type { ConversationFilter, InboxRowFragment, ListSort } from "@/generated/graphql/staff";
+import { formatPhone } from "@/ui/format";
 
 // Views, links and rules of the inbox of PILOT-F2 that the pages and the client components share.
 
@@ -42,7 +43,7 @@ export const conversationHref = (slug: string, id: string, view: InboxViewName =
 
 /** The name of the person in a conversation: the customer, the visitor's name, a phone or email, or "Visitor". */
 export function personOf(row: Pick<InboxRow, "customer" | "visitorName" | "visitorPhone" | "visitorEmail">, fallback: string): string {
-  return row.customer?.displayName ?? row.visitorName ?? row.visitorPhone ?? row.visitorEmail ?? fallback;
+  return row.customer?.displayName ?? row.visitorName ?? (row.visitorPhone && formatPhone(row.visitorPhone)) ?? row.visitorEmail ?? fallback;
 }
 
 /** Who may write into a conversation now, as the server decides it (PILOT-B1). */

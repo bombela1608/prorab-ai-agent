@@ -14,7 +14,7 @@ import { RecordPayment } from "../../payments/record-payment";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure } from "@/ui/data/outcome";
 import { useCan, useReadOnly, useShell } from "@/ui/data/shell";
-import { formatAddress, formatDay, formatMoment, formatMoney } from "@/ui/format";
+import { contactText, formatAddress, formatDay, formatMoment, formatMoney } from "@/ui/format";
 import { hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -173,7 +173,7 @@ export function CustomerView({
                 {customer.contacts.map((contact) => (
                   <li key={contact.id}>
                     <a href={contact.kind === "PHONE" ? `tel:${contact.value}` : contact.kind === "EMAIL" ? `mailto:${contact.value}` : undefined} className="font-medium text-brand underline">
-                      {contact.value}
+                      {contactText(contact)}
                     </a>
                     <p className="text-sm text-text-muted">{[t(`customers.kind.${contact.kind}`), contact.isPrimary ? t("customers.primary") : null].filter(Boolean).join(" · ")}</p>
                   </li>
