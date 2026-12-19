@@ -1,0 +1,11 @@
+# The page of notifications (PILOT-F9): the topics of the person and the channels of each.
+query NotificationPreferences {
+  notificationPreferences { topic channels }
+}
+
+mutation NotificationPreferenceSet($topic: String!, $channels: [NotificationChannel!]!) {
+  notificationPreferenceSet(topic: $topic, channels: $channels) {
+    notificationPreference { topic channels }
+    errors { code reason message field }
+  }
+}

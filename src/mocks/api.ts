@@ -46,6 +46,7 @@ import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
 import { addMockConversation, conversationEvents, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
+import { notificationRecords, notificationResolvers } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { searchResolvers } from "./search";
@@ -113,7 +114,7 @@ function alphaRecords(): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) } });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer) };
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }) };
 }
 
 /** Brings back the example records. Tests call it between cases. */
@@ -426,6 +427,7 @@ const conversations = conversationResolvers({
 
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
+const notifications = notificationResolvers({ storeOf, connection, isOwner: (context) => (context.session as MockSession).role === "Owner" });
 const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
 
 const files = fileResolvers({
@@ -446,6 +448,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...schedule.Query,
     ...invoices.Query,
     ...conversations.Query,
+    ...notifications.Query,
     ...search.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
@@ -489,6 +492,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...files.Mutation,
     ...invoices.Mutation,
     ...conversations.Mutation,
+    ...notifications.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);

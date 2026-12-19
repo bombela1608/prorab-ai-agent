@@ -7,17 +7,22 @@ import { GraphQLProvider } from "@/ui/data/client";
 import { ShellProvider } from "@/ui/data/shell";
 import { staffMenu } from "@/ui/menu";
 import { ToastProvider } from "@/ui/toast";
+import { notificationSettingsHref } from "./me/notifications/notification-paths";
+import { ShellNotifications } from "./shell-notifications";
 import { ShellSearch } from "./shell-search";
 import { countOrNothing } from "./menu-counts";
 import { shellOf, staffOf } from "./shell-data";
 
 /** Who may read the inbox, as the operations of PILOT-B1 require. */
 const INBOX_PERMISSION = "conversation.read";
+/** Who answers customers, and so hears of conversations that wait (PILOT-F9). */
+const REPLY_PERMISSION = "conversation.reply";
 
 /**
  * Frame of every page of a company. `me` is loaded once here; useCan reads the permissions from it.
  * Cost: two operations per page load, `Shell` and `ShellAccount`, and `InboxWaitingCount` for those who read conversations,
- * all three at the same time. The start page shares `Shell` and the session through ./shell-data.
+ * all three at the same time. The start page shares `Shell` and the session through ./shell-data. The bell asks for
+ * notices from the browser; see ShellNotifications.
  */
 export default async function CompanyLayout({ children, params }: { children: ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -47,6 +52,8 @@ export default async function CompanyLayout({ children, params }: { children: Re
             member={{ name: shell.me.name, email: shell.me.email }}
             companies={companies}
             search={<ShellSearch menu={menu} />}
+            notifications={<ShellNotifications waiting={waiting} answersCustomers={has.has(REPLY_PERMISSION)} />}
+            notificationSettingsHref={notificationSettingsHref(slug)}
           >
             {children}
           </AppShell>

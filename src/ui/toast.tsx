@@ -12,6 +12,8 @@ export interface ToastInput {
   /** Takes the change back, when that is possible. */
   undo?: () => void;
   undoLabel?: string;
+  /** Another next step, such as opening the record the message is about. */
+  action?: { label: string; run: () => void };
 }
 
 interface ToastItem extends ToastInput {
@@ -67,6 +69,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 }}
               >
                 {item.undoLabel ?? t("common.undo")}
+              </button>
+            )}
+            {item.action && (
+              <button
+                type="button"
+                className="rounded-control px-2 py-1 font-medium text-brand hover:bg-brand-soft"
+                onClick={() => {
+                  item.action?.run();
+                  dismiss(item.id);
+                }}
+              >
+                {item.action.label}
               </button>
             )}
             <button type="button" onClick={() => dismiss(item.id)} className="rounded-control p-1 text-text-muted hover:bg-surface-muted" aria-label={t("common.close")}>
