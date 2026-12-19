@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, type UserConfig } from "vite";
+import { CHAT_ASSETS } from "./paths.mjs";
 
 // The build of the chat widget (PILOT-F1). `WIDGET_PART=loader` builds the button script into widget/dist/loader.js,
 // which the server sends as /widget.js. Otherwise it builds the chat page into public/chat, which /frame loads.
@@ -12,9 +13,6 @@ const preact = [
   { find: /^react-dom\/client$/, replacement: "preact/compat/client" },
   { find: /^react(-dom)?$/, replacement: "preact/compat" },
 ];
-
-/** The address under which Next.js serves public/chat. */
-export const CHAT_ASSETS = "/chat/";
 
 export default defineConfig((): UserConfig =>
   process.env.WIDGET_PART === "loader"

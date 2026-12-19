@@ -7,6 +7,9 @@ import { endSessionOfToken } from "@/modules/identity/sessions";
 import { clearSessionCookie, sameOrigin } from "@/platform/auth/routes";
 import { SIGN_IN_PATH } from "@/platform/pages/return-to";
 
+/** After a form, the browser follows with a GET. */
+const SEE_OTHER = 303;
+
 /** Ends the session: 204 for the API, or back to sign-in for the form of the person's menu. */
 export async function POST(request: Request) {
   if (mockEnabled()) {
@@ -17,7 +20,9 @@ export async function POST(request: Request) {
     if (token) await endSessionOfToken(token);
   }
   const fromPage = (request.headers.get("accept") ?? "").includes("text/html");
-  const response = fromPage ? NextResponse.redirect(new URL(SIGN_IN_PATH, request.url), 303) : new NextResponse(null, { status: 204 });
+  // A relative Location: the browser stays on the host it is on. request.url is the address the server listens on behind
+  // the load balancer (https://localhost:3000 on prod), and form-action 'self' blocked the redirect there (#249).
+  const response = fromPage ? new NextResponse(null, { status: SEE_OTHER, headers: { location: SIGN_IN_PATH } }) : new NextResponse(null, { status: 204 });
   response.cookies.delete(MOCK_SESSION_COOKIE);
   clearSessionCookie(response);
   return response;

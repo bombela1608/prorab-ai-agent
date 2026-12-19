@@ -44,10 +44,24 @@ export const CHAT_SPIKE_EVENT = "channel_account.chat_spike";
 const PROBLEM_TYPE = "application/problem+json";
 const BEARER = /^Bearer (.+)$/;
 
-/** The hostname of the widget: widget.<platform>, where the application is at app.<platform>. */
+/**
+ * The address of the platform: APP_URL without `app.`, such as https://prorabagent.com for https://app.prorabagent.com.
+ * The widget host and the hosts whose links the chat may show come from it.
+ */
+export function platformUrl(appUrl: string = config().APP_URL): URL {
+  const url = new URL(appUrl);
+  url.hostname = url.hostname.replace(/^app\./, "");
+  return url;
+}
+
+/** The host of the widget with its port: widget.<platform>, where the application is at app.<platform>. */
 export function widgetHost(): string {
-  const app = new URL(config().APP_URL);
-  return `widget.${app.host.replace(/^app\./, "")}`;
+  return `widget.${platformUrl().host}`;
+}
+
+/** The origin of the widget host, such as https://widget.prorabagent.com. */
+export function widgetOrigin(): string {
+  return `${platformUrl().protocol}//${widgetHost()}`;
 }
 
 function problem(status: number, code: string, title: string, extra: Record<string, unknown> = {}, retryAfter?: number): Response {
@@ -400,18 +414,19 @@ export function laterPhase(request: Request): Response {
   return hostRefusal(request) ?? problem(501, "NOT_IMPLEMENTED", "This part of the chat comes in a later story.");
 }
 
-/**
- * The header that lets only the allowed websites of a widget show its chat in a frame (PILOT-B1). Null for an unknown or
- * switched-off key, which gets 404. The chat page of PILOT-F1 answers with it.
- */
-export async function chatFrameHeader(publicKey: string): Promise<string | null> {
-  const widget = await publicWidget(publicKey);
-  return widget ? frameAncestors(widget.allowedOrigins) : null;
-}
-
 /** The directive that lets only these websites show the chat in a frame. */
 export function frameAncestors(allowedOrigins: string[]): string {
   return `frame-ancestors ${allowedOrigins.length > 0 ? allowedOrigins.join(" ") : "'none'"}`;
+}
+
+/**
+ * The websites a key was ever allowed on, also when its widget is switched off or its company stopped: the page that
+ * tells the button to go away may show only there. An unknown key has none.
+ * Cost: one read of the widget.
+ */
+export async function keyOrigins(publicKey: string): Promise<string[]> {
+  const row = await asSystem((tx) => tx.channelAccount.findFirst({ where: { publicKey, kind: WEB }, select: { allowedOrigins: true } }));
+  return row?.allowedOrigins ?? [];
 }
 
 /**
