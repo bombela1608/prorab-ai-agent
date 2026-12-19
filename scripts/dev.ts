@@ -20,7 +20,16 @@ run("npx", ["tsx", "scripts/create-bucket.ts"]);
 
 const child = spawn(
   "npx",
-  ["concurrently", "--kill-others", "--names", "app,worker,codegen", "next dev", "tsx watch src/worker.ts", "graphql-codegen --config codegen.ts --watch"],
+  [
+    "concurrently",
+    "--kill-others",
+    "--names",
+    "app,worker,codegen,widget",
+    "next dev",
+    "tsx watch src/worker.ts",
+    "graphql-codegen --config codegen.ts --watch",
+    "tsx scripts/build-widget.ts --watch",
+  ],
   { stdio: "inherit" },
 );
 child.on("exit", (code) => process.exit(code ?? 0));

@@ -14,7 +14,7 @@ Start with the [milestones page](../README.md): order, decisions for all stories
 
 As a developer, I store every message and know who has to answer next.
 
-**Status:** In progress. Built: the schema of the pilot (#72), the worker (#74), the conversations with the staff operations (#75), and the widget endpoints with tokens, limits and the stream. Open: the browser test of done when 2 with the chat page of PILOT-F1, and `widget.<platform>` with `WIDGET_TOKEN_KEYS` online (PILOT-I4) · **Needs:** MVP-I5
+**Status:** In progress. Built: the schema of the pilot (#72), the worker (#74), the conversations with the staff operations (#75), and the widget endpoints with tokens, limits and the stream. Open: done when 2 in Firefox and Safari, checked by hand as in [operations](../../operations.md#checking-the-chat-widget) (Chrome runs in `e2e/widget.spec.ts`), and `widget.<platform>` with `WIDGET_TOKEN_KEYS` online (PILOT-I4) · **Needs:** MVP-I5
 
 **Read first:** [conversation workflow](../../state-machines.md#conversation), the paths under `/widget` in [openapi.yaml](../../api/openapi.yaml), [finding the company](../../multi-tenancy.md#finding-the-company)
 
