@@ -183,6 +183,11 @@ query InvoicePage($id: ID!) {
     currency
     legalName
   }
+  # The phone and email of the company (#243) for the document.
+  settings {
+    key
+    value
+  }
   locations(first: 100) {
     nodes {
       id

@@ -121,9 +121,20 @@ describe("tax", () => {
 describe("closing the start list", () => {
   it("is stored under onboarding.closed and refuses other keys", async () => {
     await run('mutation { tenantSettingSet(key: "onboarding.closed", value: true) { errors { code } } }');
-    expect((await run("{ settings { key value } }")).settings).toEqual([{ key: "onboarding.closed", value: true }]);
+    expect((await run("{ settings { key value } }")).settings).toContainEqual({ key: "onboarding.closed", value: true });
     const other = (await run('mutation { tenantSettingSet(key: "theme", value: 1) { errors { code reason field } } }')).tenantSettingSet as { errors: unknown[] };
     expect(other.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["key"] }]);
+  });
+});
+
+// #243: the phone and email of the company, one setting, checked as on the server.
+describe("the phone and email of the company", () => {
+  it("are empty at first, stored trimmed, and refused when not valid", async () => {
+    const SET = "mutation($value: JSON!) { tenantSettingSet(key: \"company.contact\", value: $value) { tenantSetting { value } errors { code field } } }";
+    expect((await run("{ settings { key value } }")).settings).toContainEqual({ key: "company.contact", value: { phone: "", email: "" } });
+    expect((await run(SET, { value: { phone: "call", email: "" } })).tenantSettingSet).toEqual({ tenantSetting: null, errors: [{ code: "VALIDATION", field: ["value"] }] });
+    await run(SET, { value: { phone: " (617) 555-0101 ", email: "hi@beta.example" } });
+    expect((await run("{ settings { key value } }")).settings).toContainEqual({ key: "company.contact", value: { phone: "(617) 555-0101", email: "hi@beta.example" } });
   });
 });
 

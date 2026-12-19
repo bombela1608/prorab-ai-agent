@@ -294,9 +294,10 @@ Push, SMS, email or in-app notice. Tenant-owned.
 | `sent_at` | timestamptz | yes | — | — |
 | `failed_at` | timestamptz | yes | — | — |
 | `error` | text | yes | — | Why it was not sent or not delivered |
+| `attempts` | integer | no | `0` | Failed sends so far |
 | `read_at` | timestamptz | yes | — | — |
 
-Rules: unique (`tenant_id`, `dedup_key`, `recipient_id`, `channel`); index (`tenant_id`, `recipient_id`, `created_at`).
+Rules: unique (`tenant_id`, `dedup_key`, `recipient_id`, `channel`); index (`tenant_id`, `recipient_id`, `created_at`); index (`tenant_id`, `send_after`) where `channel = 'email' and sent_at is null and failed_at is null`.
 
 **PILOT-B8** enables the channel `sms` for customers.
 

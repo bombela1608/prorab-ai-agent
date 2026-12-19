@@ -5,6 +5,7 @@ import type { FakeEmailSender } from "@/platform/email/fake";
 import { fileStore } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { companyLines } from "./pdf";
 import { INVOICE_SEND_REQUESTED, sendInvoice } from "./sending";
 
 // MVP-B8, the PDF of an invoice and its email. The worker's handler gets the events of this company directly, as the
@@ -78,6 +79,8 @@ describe("an issued invoice", () => {
     const [email] = sentTo(address);
     expect(email.subject).toBe(`Invoice ${invoice.number} from Company ${company.slug}`);
     expect(email.text).toContain("$250.00");
+    // #239: without a phone or email of the company (#243), the email ends with its name and the address of its location.
+    expect(email.text).toContain(`please contact Company ${company.slug}:\n\nCompany ${company.slug}\n1 Main St\nSeattle WA 98101`);
     expect(email.attachments).toHaveLength(1);
     const pdf = email.attachments![0];
     expect(pdf).toMatchObject({ fileName: `${invoice.number}.pdf`, contentType: "application/pdf" });
@@ -103,6 +106,9 @@ describe("an issued invoice", () => {
     });
     expect(created.data!.orderCreate.errors).toEqual([]);
     const orderId = created.data!.orderCreate.salesOrder.id as string;
+    // Only a confirmed order can be billed (#235). Confirming needs a planned visit, which this test of the email does
+    // not need, so the order is set to confirmed directly.
+    await owner.salesOrder.update({ where: { id: orderId }, data: { status: "confirmed" } });
     const save = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ description: "Faucet swap", quantity: "1", unitPrice: { amount: "25000", currency: "USD" } }] } });
     expect(save.data!.invoiceSave.errors).toEqual([]);
     const answer = await run(ISSUE, { id: save.data!.invoiceSave.invoice.id });
@@ -113,6 +119,8 @@ describe("an issued invoice", () => {
     const [email] = sentTo(address);
     expect(email.subject).toBe(`Invoice ${invoice.number} for Kitchen faucet replacement from Company ${company.slug}`);
     expect(email.text).toContain(`invoice ${invoice.number} from Company ${company.slug} for Kitchen faucet replacement.`);
+    // It ends as every invoice email does, with how to reach the company and its address (#239, #243).
+    expect(email.text).toContain(`please contact Company ${company.slug}:\n\nCompany ${company.slug}\n1 Main St\nSeattle WA 98101`);
   });
 
   it("without an email of the customer is issued, has its PDF, and nothing is sent", async () => {
@@ -176,5 +184,33 @@ describe("invoiceSend", () => {
     const invoice = await issued(withoutEmail);
     expect(strip((await run(SEND, { id: invoice.id })).data!.invoiceSend.errors)).toEqual([{ code: "GUARD_FAILED", reason: "email_missing" }]);
     expect(strip((await run(SEND, { id: invoice.id, email: "not an email" })).data!.invoiceSend.errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+  });
+});
+
+// #243: the phone and email of the company, when it gave them, show in the email and on the PDF.
+describe("the phone and email of the company", () => {
+  it("are named in the email after the questions, with the name and address still at the end", async () => {
+    const where = { tenantId: company.id, key: "company.contact" };
+    await owner.tenantSetting.create({ data: { id: crypto.randomUUID(), ...where, value: { phone: "(206) 555-0142", email: "office@ivy.example" } } });
+    try {
+      const address = `questions-${Date.now()}@customer.example`;
+      const invoice = await issued(await customer(address));
+      await deliver(invoice.id, "invoice.issued");
+      const [email] = sentTo(address);
+      expect(email.text).toContain(`Questions? Call (206) 555-0142 or write to office@ivy.example.\n\nCompany ${company.slug}\n1 Main St\nSeattle WA 98101`);
+      expect(email.text).not.toContain("please contact");
+      await owner.tenantSetting.updateMany({ where, data: { value: { phone: "(206) 555-0142", email: "" } } });
+      const phoneOnly = `phone-${Date.now()}@customer.example`;
+      await deliver((await issued(await customer(phoneOnly))).id, "invoice.issued");
+      expect(sentTo(phoneOnly)[0].text).toContain("Questions? Call (206) 555-0142.\n\n");
+    } finally {
+      await owner.tenantSetting.deleteMany({ where });
+    }
+  });
+
+  it("follow the address on the PDF, and are left out when not given", () => {
+    const address = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode: "98101" };
+    expect(companyLines({ name: "Ivy", address, phone: "(206) 555-0142", email: "office@ivy.example" })).toEqual(["1 Main St", "Seattle WA 98101", "(206) 555-0142", "office@ivy.example"]);
+    expect(companyLines({ name: "Ivy", address, phone: "", email: "" })).toEqual(["1 Main St", "Seattle WA 98101"]);
   });
 });

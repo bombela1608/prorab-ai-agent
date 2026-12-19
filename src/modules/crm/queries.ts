@@ -6,8 +6,9 @@ import { AppError } from "@/platform/errors";
 import { checkFilterIds, isUuid } from "@/platform/ids";
 import { inRange, scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
-import { LEAD } from "@/platform/transitions";
-import { t } from "@/ui/messages";
+import { CREATED_EVENT, HOLD_EXPIRED, LEAD } from "@/platform/transitions";
+import { formatMoney } from "@/ui/format";
+import { t, type MessageKey } from "@/ui/messages";
 import { searchDigits } from "./rules";
 
 // Reads of customers, leads, sources, pipelines, notes and the timeline for docs/api/graphql/staff/01-mvp.graphql, in
@@ -70,6 +71,26 @@ export function linkOrders(links: OrderLinks): void {
   orderLinks = links;
 }
 
+/**
+ * What the finance module gives to the timeline of a customer: the range of invoices and payments. Finance imports this
+ * module, so it registers here when it loads, as orders do.
+ */
+export interface FinanceLinks {
+  invoicesInRange: (filter: ScopeFilter, oldest: string | null) => Prisma.InvoiceWhereInput;
+  paymentsInRange: (filter: ScopeFilter, oldest: string | null) => Prisma.PaymentWhereInput;
+  oldestLocationId: (tx: Transaction) => Promise<string | null>;
+}
+
+let financeLinks: FinanceLinks | null = null;
+
+/** Called once by src/modules/finance. */
+export function linkFinance(links: FinanceLinks): void {
+  financeLinks = links;
+}
+
+/** The status of a payment that holds money; a payment that is taken back is `failed`. */
+const PAYMENT_KEPT = "succeeded";
+
 /** Leads in the range of a filter: "own" are those the person owns. */
 export function leadsInRange(filter: ScopeFilter): Prisma.LeadWhereInput {
   return filter.scope === "OWN" ? { ownerMembershipId: filter.membershipId ?? NO_ONE } : {};
@@ -80,17 +101,38 @@ async function customersOf(tx: Transaction, context: RequestContext, rows: Custo
   const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
   const owners = await membershipsByIds(tx, context, rows.map((row) => row.ownerMembershipId));
   const balances = await owedBy(tx, rows.map((row) => row.id));
-  return rows.map((row) => customerShape(row, currency, owners, balances.get(row.id) ?? BigInt(0)));
+  const paid = await paidBy(tx, rows.map((row) => row.id));
+  return rows.map((row) => customerShape(row, currency, owners, balances.get(row.id) ?? BigInt(0), paid.get(row.id) ?? BigInt(0)));
 }
 
-/** What each customer owes: the balances of their issued invoices that wait for money (MVP-B8, F9). One read. */
+/** What each customer has paid: their payments that are not taken back (lifetimeValue of MVP-B6). One read. */
+async function paidBy(tx: Transaction, customerIds: string[]): Promise<Map<string, bigint>> {
+  if (customerIds.length === 0) return new Map();
+  const paid = await tx.payment.groupBy({ by: ["customerId"], where: { customerId: { in: customerIds }, status: PAYMENT_KEPT }, _sum: { amount: true } });
+  return new Map(paid.map((entry) => [entry.customerId, entry._sum.amount ?? BigInt(0)]));
+}
+
+/**
+ * What each customer owes (MVP-B6): the balances of their issued invoices that wait for money, less the money taken for
+ * their orders that is not on an invoice yet, such as cash taken at a visit (#244). Below zero the company holds money
+ * of the customer. Two reads.
+ */
 async function owedBy(tx: Transaction, customerIds: string[]): Promise<Map<string, bigint>> {
   if (customerIds.length === 0) return new Map();
   const owed = await tx.invoice.groupBy({ by: ["customerId"], where: { customerId: { in: customerIds }, status: { in: ["open", "partially_paid"] } }, _sum: { balance: true } });
-  return new Map(owed.map((entry) => [entry.customerId, entry._sum.balance ?? BigInt(0)]));
+  const result = new Map(owed.map((entry) => [entry.customerId, entry._sum.balance ?? BigInt(0)]));
+  const taken = await tx.payment.findMany({
+    where: { customerId: { in: customerIds }, orderId: { not: null }, status: PAYMENT_KEPT },
+    select: { customerId: true, amount: true, allocations: { where: { reversedAt: null }, select: { amount: true } } },
+  });
+  for (const payment of taken) {
+    const open = payment.allocations.reduce((left, part) => left - part.amount, payment.amount);
+    if (open > BigInt(0)) result.set(payment.customerId, (result.get(payment.customerId) ?? BigInt(0)) - open);
+  }
+  return result;
 }
 
-function customerShape(row: CustomerRow, currency: string, owners: Map<string, unknown>, balance: bigint) {
+function customerShape(row: CustomerRow, currency: string, owners: Map<string, unknown>, balance: bigint, paid: bigint) {
   return {
     ...row,
     kind: row.kind.toUpperCase(),
@@ -98,13 +140,12 @@ function customerShape(row: CustomerRow, currency: string, owners: Map<string, u
     addresses: row.addresses,
     owner: row.ownerMembershipId ? (owners.get(row.ownerMembershipId) ?? null) : null,
     balance: money(balance, currency),
-    // Comes with the reports of the pilot.
-    lifetimeValue: money(BigInt(0), currency),
+    lifetimeValue: money(paid, currency),
   };
 }
 
 /** The search of customers: parts of the name, the phone or the email. */
-function customerSearch(search: string): Prisma.CustomerWhereInput {
+export function customerSearch(search: string): Prisma.CustomerWhereInput {
   const digits = searchDigits(search);
   return {
     OR: [
@@ -183,7 +224,9 @@ export async function leadsOf(tx: Transaction, context: RequestContext, all: Lea
   const canManage = context.can("lead.manage");
   const won = rows.filter((row) => row.status === "won").map((row) => row.id);
   const orders = options.orders ?? (orderLinks && won.length > 0 && context.can("order.read") ? await orderLinks.wonBy(tx, context, won) : new Map());
-  const balances = await owedBy(tx, rows.flatMap((row) => (row.customer ? [row.customer.id] : [])));
+  const customerIds = rows.flatMap((row) => (row.customer ? [row.customer.id] : []));
+  const balances = await owedBy(tx, customerIds);
+  const paid = await paidBy(tx, customerIds);
   return rows.map((row) => {
     const events = canManage ? [...new Set(LEAD.rows.filter((entry) => entry.from === row.status && LEAD_OPERATION_EVENTS.has(entry.event)).map((entry) => entry.event))] : [];
     return {
@@ -192,7 +235,7 @@ export async function leadsOf(tx: Transaction, context: RequestContext, all: Lea
       allowedEvents: events,
       stage: stageShape(row.stage, counts),
       source: row.source,
-      customer: row.customer ? customerShape(row.customer, currency, owners, balances.get(row.customer.id) ?? BigInt(0)) : null,
+      customer: row.customer ? customerShape(row.customer, currency, owners, balances.get(row.customer.id) ?? BigInt(0), paid.get(row.customer.id) ?? BigInt(0)) : null,
       owner: row.ownerMembershipId ? (owners.get(row.ownerMembershipId) ?? null) : null,
       estimatedValue: row.estimatedValue === null ? null : money(row.estimatedValue, row.currency),
       order: orders.get(row.id) ?? null,
@@ -201,7 +244,7 @@ export async function leadsOf(tx: Transaction, context: RequestContext, all: Lea
 }
 
 /** The search of leads: parts of the name, the phone, the email or the need. */
-function leadSearch(search: string): Prisma.LeadWhereInput {
+export function leadSearch(search: string): Prisma.LeadWhereInput {
   const digits = searchDigits(search);
   return {
     OR: [
@@ -326,6 +369,54 @@ export async function readNotes(context: RequestContext, args: { subject: { type
   });
 }
 
+/** Events of an invoice that are not on the timeline: its draft, a draft thrown away, and the due date passing. */
+const INVOICE_HIDDEN_EVENTS = [CREATED_EVENT, "discarded", "due_date_passed"] as const;
+const INVOICE_ISSUED = "issued";
+const PAYMENT_RECEIVED = "recorded_offline";
+const PAYMENT_RETURNED = "payment_returned";
+
+/** An entry of an invoice or a payment on the timeline of a customer. */
+function moneyEntry(row: { id: string; entityType: string; entityId: string; event: string; toState: string; occurredAt: Date }, label: string, actor: TimelineEntry["actor"]): TimelineEntry {
+  const invoice = row.entityType === "invoice";
+  const status = t(`status.${invoice ? "invoice" : "payment"}.${row.toState.toUpperCase()}` as never);
+  let title: string;
+  if (invoice) title = row.event === INVOICE_ISSUED ? t("timeline.invoiceIssued", { number: label }) : t("timeline.invoiceStatus", { number: label, status });
+  else if (row.event === PAYMENT_RECEIVED) title = t("timeline.paymentReceived", { amount: label });
+  else if (row.event === PAYMENT_RETURNED) title = t("timeline.paymentReturned", { amount: label });
+  else title = t("timeline.paymentStatus", { amount: label, status });
+  return {
+    id: row.id,
+    kind: `${invoice ? "invoice" : "payment"}.${row.event === INVOICE_ISSUED ? "issued" : "status"}`,
+    title,
+    subject: { type: invoice ? "INVOICE" : "PAYMENT", id: row.entityId, label },
+    actor,
+    occurredAt: row.occurredAt,
+  };
+}
+
+/**
+ * Visit events that are not on the timeline: a hold is not a booking yet, and a change of who comes says nothing to the
+ * customer's story (#244).
+ */
+const VISIT_HIDDEN_EVENTS = [CREATED_EVENT, HOLD_EXPIRED, "reassigned"] as const;
+const VISIT_HELD = "held";
+const VISIT_CANCELLED = "cancelled";
+const VISIT_TITLES: Record<string, MessageKey> = { confirmed: "timeline.visitBooked", rescheduled: "timeline.visitMoved" };
+
+/** An entry of a visit on the timeline of a customer, named by its order. */
+function visitEntry(row: { id: string; entityId: string; event: string; toState: string; occurredAt: Date }, order: string, actor: TimelineEntry["actor"]): TimelineEntry {
+  const titled = VISIT_TITLES[row.event];
+  const status = t(`status.appointment.${row.toState.toUpperCase()}` as never);
+  return {
+    id: row.id,
+    kind: `visit.${titled ? row.event : "status"}`,
+    title: titled ? t(titled, { number: order }) : t("timeline.visitStatus", { number: order, status }),
+    subject: { type: "APPOINTMENT", id: row.entityId, label: order },
+    actor,
+    occurredAt: row.occurredAt,
+  };
+}
+
 interface TimelineEntry {
   id: string;
   kind: string;
@@ -336,9 +427,10 @@ interface TimelineEntry {
 }
 
 /**
- * `customerTimeline`, newest first: created leads and orders, changes of their status, and notes on the customer and its
- * leads. Each person sees only entries in their range. Visits, invoices and payments follow with MVP-B7 and B8.
- * Cost: one transaction with five reads; the entries of one customer are few, so they are joined in memory.
+ * `customerTimeline`, newest first: created leads and orders, changes of their status, the visits of those orders,
+ * issued invoices and their changes, payments, and notes on the customer and its leads. Each person sees only entries in
+ * their range. Cost: one transaction with up to nine reads; the entries of one customer are few, so they are joined in
+ * memory.
  */
 export async function readTimeline(context: RequestContext, args: { customerId: string; first?: number | null; after?: string | null }) {
   scopeFilter(context, "customer.read");
@@ -355,21 +447,51 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
       orderLinks && context.can("order.read")
         ? await tx.salesOrder.findMany({ where: { AND: [{ customerId: args.customerId }, orderLinks.ordersInRange(scopeFilter(context, "order.read"))] }, select: { id: true, number: true } })
         : [];
+    // The visits of the orders in range, for those who see the calendar (#244).
+    const visits = context.can("schedule.read") && orders.length > 0
+      ? await tx.appointment.findMany({ where: { orderId: { in: orders.map((order) => order.id) } }, select: { id: true, orderId: true } })
+      : [];
+    const finance = financeLinks;
+    const oldest = finance && (context.can("invoice.read") || context.can("payment.read")) ? await finance.oldestLocationId(tx) : null;
+    const invoices =
+      finance && context.can("invoice.read")
+        ? await tx.invoice.findMany({ where: { AND: [{ customerId: args.customerId }, finance.invoicesInRange(scopeFilter(context, "invoice.read"), oldest)] }, select: { id: true, number: true } })
+        : [];
+    const payments =
+      finance && context.can("payment.read")
+        ? await tx.payment.findMany({ where: { AND: [{ customerId: args.customerId }, finance.paymentsInRange(scopeFilter(context, "payment.read"), oldest)] }, select: { id: true, amount: true, currency: true } })
+        : [];
     const labels = new Map<string, string>([
       [args.customerId, customer],
+      ...invoices.map((invoice) => [invoice.id, invoice.number ?? ""] as [string, string]),
+      ...payments.map((payment) => [payment.id, formatMoney(payment.amount, payment.currency)] as [string, string]),
       ...leads.map((lead) => [lead.id, lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? ""] as [string, string]),
       ...orders.map((order) => [order.id, order.number] as [string, string]),
     ]);
+    const orderOfVisit = new Map(visits.map((visit) => [visit.id, labels.get(visit.orderId ?? "") ?? ""]));
     const transitions = await tx.stateTransition.findMany({
-      where: { OR: [{ entityType: "lead", entityId: { in: leads.map((lead) => lead.id) } }, { entityType: "sales_order", entityId: { in: orders.map((order) => order.id) } }] },
+      where: {
+        OR: [
+          { entityType: "lead", entityId: { in: leads.map((lead) => lead.id) } },
+          { entityType: "sales_order", entityId: { in: orders.map((order) => order.id) } },
+          // A draft is not on the timeline: an invoice joins it when it is issued.
+          { entityType: "invoice", entityId: { in: invoices.map((invoice) => invoice.id) }, event: { notIn: [...INVOICE_HIDDEN_EVENTS] } },
+          { entityType: "payment", entityId: { in: payments.map((payment) => payment.id) }, event: { not: CREATED_EVENT } },
+          { entityType: "appointment", entityId: { in: visits.map((visit) => visit.id) }, event: { notIn: [...VISIT_HIDDEN_EVENTS] }, NOT: { fromState: VISIT_HELD, toState: VISIT_CANCELLED } },
+        ],
+      },
     });
     const notes = context.can("note.read")
       ? await tx.note.findMany({ where: { OR: [{ subjectType: "customer", subjectId: args.customerId }, { subjectType: "lead", subjectId: { in: leads.map((lead) => lead.id) } }] } })
       : [];
     const names = await memberNames(tx, [...transitions.map((row) => row.actorId), ...notes.map((note) => note.authorMembershipId)]);
     const actor = (type: string, id: string | null) => ({ type: type.toUpperCase(), id, name: (id && names.get(id)) ?? t(`timeline.actor.${type}` as never) });
+    const isMoney = (row: { entityType: string }) => row.entityType === "invoice" || row.entityType === "payment";
+    const isVisit = (row: { entityType: string }) => row.entityType === "appointment";
     const entries: TimelineEntry[] = [
-      ...transitions.map((row) => {
+      ...transitions.filter(isMoney).map((row) => moneyEntry(row, labels.get(row.entityId) ?? "", actor(row.actorType, row.actorId))),
+      ...transitions.filter(isVisit).map((row) => visitEntry(row, orderOfVisit.get(row.entityId) ?? "", actor(row.actorType, row.actorId))),
+      ...transitions.filter((row) => !isMoney(row) && !isVisit(row)).map((row) => {
         const order = row.entityType === "sales_order";
         const label = labels.get(row.entityId) ?? "";
         const status = t(`status.${order ? "salesOrder" : "lead"}.${row.toState.toUpperCase()}` as never);

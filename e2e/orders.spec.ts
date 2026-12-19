@@ -119,3 +119,23 @@ test("a specialist sees only the orders they made, and Finance cannot plan", asy
   await openOrder(page, "SO-5", "Finance");
   await expect(main(page).getByRole("button", { name: "Plan visit", exact: true })).toHaveCount(0);
 });
+
+// #235, owner's decision 2026-12-19: an order is billed from its page before its visit is finished.
+test("a confirmed order is billed before its visit is finished, and then offers no second invoice", async ({ page }) => {
+  await openOrder(page, "SO-1");
+  await expect(main(page).getByRole("link", { name: "Create invoice" })).toHaveCount(0);
+
+  await openOrder(page, "SO-4");
+  await main(page).getByRole("link", { name: "Create invoice" }).click();
+  await expect(page.getByRole("heading", { name: "New invoice", level: 1 })).toBeVisible();
+  await expect(page.getByText(/^Camera check · 1 · /)).toBeVisible();
+  await expect(page.getByText(/^Drain cleaning · 1 · /)).toBeVisible();
+  await page.getByRole("button", { name: "Create draft" }).click();
+  await expect(page.getByRole("heading", { name: "Draft invoice", level: 1 })).toBeVisible();
+  await expectNoAxeErrors(page);
+
+  await openOrder(page, "SO-4");
+  await expect(main(page).getByText("Confirmed").first()).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "Invoices and payments" }).getByRole("link", { name: "Draft" })).toBeVisible();
+  await expect(main(page).getByRole("link", { name: "Create invoice" })).toHaveCount(0);
+});

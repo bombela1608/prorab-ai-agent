@@ -91,6 +91,8 @@ model Tenant {
   paymentAllocations  PaymentAllocation[]
   fileObjects         FileObject[]
   attachments         Attachment[]
+  notifications       Notification[]
+  notificationPrefs   NotificationPreference[]
 
   @@map("tenant")
 }
@@ -374,21 +376,21 @@ model RolePermission {
 
 /// A login's place in one company. See docs/data-model/02-identity-and-access.md#membership.
 model Membership {
-  id                    String               @id @db.Uuid
-  tenantId              String               @map("tenant_id") @db.Uuid
-  userId                String?              @map("user_id") @db.Uuid
+  id                    String                   @id @db.Uuid
+  tenantId              String                   @map("tenant_id") @db.Uuid
+  userId                String?                  @map("user_id") @db.Uuid
   email                 String
-  roleId                String               @map("role_id") @db.Uuid
-  status                String               @default("invited")
-  isOwner               Boolean              @default(false) @map("is_owner")
-  allLocations          Boolean              @default(true) @map("all_locations")
-  lastSeenAt            DateTime?            @map("last_seen_at") @db.Timestamptz
-  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt             DateTime             @default(now()) @map("updated_at") @db.Timestamptz
-  version               Int                  @default(1)
-  tenant                Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user                  AppUser?             @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role                  Role                 @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  roleId                String                   @map("role_id") @db.Uuid
+  status                String                   @default("invited")
+  isOwner               Boolean                  @default(false) @map("is_owner")
+  allLocations          Boolean                  @default(true) @map("all_locations")
+  lastSeenAt            DateTime?                @map("last_seen_at") @db.Timestamptz
+  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime                 @default(now()) @map("updated_at") @db.Timestamptz
+  version               Int                      @default(1)
+  tenant                Tenant                   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user                  AppUser?                 @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role                  Role                     @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   employees             Employee[]
   locations             MembershipLocation[]
   ownedCustomers        Customer[]
@@ -397,6 +399,7 @@ model Membership {
   approvedTimeOff       TimeOff[]
   assignedConversations Conversation[]
   acceptedHandoffs      Handoff[]
+  notificationPrefs     NotificationPreference[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -557,24 +560,24 @@ model TaxRate {
 
 /// Person or company being served. See docs/data-model/04-crm.md#customer.
 model Customer {
-  id                String            @id @db.Uuid
-  tenantId          String            @map("tenant_id") @db.Uuid
-  kind              String            @default("person")
-  displayName       String            @map("display_name")
-  ownerMembershipId String?           @map("owner_membership_id") @db.Uuid
-  preferredChannel  String?           @map("preferred_channel")
+  id                String                   @id @db.Uuid
+  tenantId          String                   @map("tenant_id") @db.Uuid
+  kind              String                   @default("person")
+  displayName       String                   @map("display_name")
+  ownerMembershipId String?                  @map("owner_membership_id") @db.Uuid
+  preferredChannel  String?                  @map("preferred_channel")
   locale            String?
-  custom            Json              @default("{}")
-  mergedIntoId      String?           @map("merged_into_id") @db.Uuid
-  anonymisedAt      DateTime?         @map("anonymised_at") @db.Timestamptz
-  archivedAt        DateTime?         @map("archived_at") @db.Timestamptz
-  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime          @default(now()) @map("updated_at") @db.Timestamptz
-  version           Int               @default(1)
-  tenant            Tenant            @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  owner             Membership?       @relation(fields: [tenantId, ownerMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  mergedInto        Customer?         @relation("CustomerMerge", fields: [tenantId, mergedIntoId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  mergedFrom        Customer[]        @relation("CustomerMerge")
+  custom            Json                     @default("{}")
+  mergedIntoId      String?                  @map("merged_into_id") @db.Uuid
+  anonymisedAt      DateTime?                @map("anonymised_at") @db.Timestamptz
+  archivedAt        DateTime?                @map("archived_at") @db.Timestamptz
+  createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime                 @default(now()) @map("updated_at") @db.Timestamptz
+  version           Int                      @default(1)
+  tenant            Tenant                   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  owner             Membership?              @relation(fields: [tenantId, ownerMembershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  mergedInto        Customer?                @relation("CustomerMerge", fields: [tenantId, mergedIntoId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  mergedFrom        Customer[]               @relation("CustomerMerge")
   contacts          CustomerContact[]
   addresses         CustomerAddress[]
   leads             Lead[]
@@ -583,6 +586,7 @@ model Customer {
   invoices          Invoice[]
   payments          Payment[]
   conversations     Conversation[]
+  notificationPrefs NotificationPreference[]
 
   @@unique([tenantId, id])
   @@index([tenantId, displayName])
@@ -1209,4 +1213,54 @@ model Handoff {
 
   @@unique([tenantId, id])
   @@map("handoff")
+}
+
+/// PILOT-B10: notices for members on the page and by email. See docs/data-model/12-automation-and-integrations.md.
+model Notification {
+  id            String    @id @db.Uuid
+  tenantId      String    @map("tenant_id") @db.Uuid
+  recipientType String    @map("recipient_type")
+  recipientId   String    @map("recipient_id") @db.Uuid
+  topic         String
+  channel       String
+  template      String
+  payload       Json      @default("{}")
+  subjectType   String?   @map("subject_type")
+  subjectId     String?   @map("subject_id") @db.Uuid
+  dedupKey      String    @map("dedup_key")
+  sendAfter     DateTime? @map("send_after") @db.Timestamptz
+  sendingAt     DateTime? @map("sending_at") @db.Timestamptz
+  sentAt        DateTime? @map("sent_at") @db.Timestamptz
+  failedAt      DateTime? @map("failed_at") @db.Timestamptz
+  error         String?
+  attempts      Int       @default(0)
+  readAt        DateTime? @map("read_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int       @default(1)
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, dedupKey, recipientId, channel])
+  @@index([tenantId, recipientId, createdAt])
+  @@map("notification")
+}
+
+/// PILOT-B10: the channels a member chose for a topic.
+model NotificationPreference {
+  id           String      @id @db.Uuid
+  tenantId     String      @map("tenant_id") @db.Uuid
+  membershipId String?     @map("membership_id") @db.Uuid
+  customerId   String?     @map("customer_id") @db.Uuid
+  topic        String
+  channels     String[]
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int         @default(1)
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  membership   Membership? @relation(fields: [tenantId, membershipId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  customer     Customer?   @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@map("notification_preference")
 }

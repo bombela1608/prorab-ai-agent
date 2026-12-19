@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { movedAssignees } from "./calendar-view";
 import { calendarHref, calendarState, matching, worksOn } from "./calendar-paths";
-import { awayDuring, canMove, occurredAt, stepsOf, type Visit } from "./visit-model";
+import { awayDuring, canMove, occurredAt, otherPlannedDay, stepsOf, type Visit } from "./visit-model";
 
 const ZONE = "America/Los_Angeles";
 const NOW = Date.parse("2026-12-17T20:00:00Z"); // 12:00 in Los Angeles
@@ -73,5 +73,12 @@ describe("calendar", () => {
     const move = { id: "v", startsAt: two.startsAt, endsAt: two.endsAt };
     expect(movedAssignees(two, { ...move, fromResourceId: "e2", toResourceId: "e3" }, team).map((employee) => employee.id)).toEqual(["e1", "e3"]);
     expect(movedAssignees(two, { ...move, fromResourceId: "e2", toResourceId: "e1" }, team).map((employee) => employee.id)).toEqual(["e1"]);
+  });
+
+  // #238: a start on another day asks first, with the planned day in the time zone of the location.
+  it("names the planned day of a visit that is not today, and nothing on its day", () => {
+    expect(otherPlannedDay({ startsAt: "2026-12-17T23:30:00Z" }, ZONE, new Date(NOW))).toBeNull();
+    expect(otherPlannedDay({ startsAt: "2026-12-18T09:00:00Z" }, ZONE, new Date(NOW))).toBe("December 18, 2026");
+    expect(otherPlannedDay({ startsAt: "2026-12-16T20:00:00Z" }, ZONE, new Date(NOW))).toBe("December 16, 2026");
   });
 });

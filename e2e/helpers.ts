@@ -20,6 +20,14 @@ export async function reactStarted(page: Page) {
   await Promise.race([page.waitForLoadState("networkidle"), page.locator("html[data-live]").waitFor({ state: "attached" })]);
 }
 
+/** Fills the address of a new company, which its first location gets (owner's decision on #234). */
+export async function fillCompanyAddress(page: Page) {
+  await page.getByLabel("Street and number").fill("1 Pine St");
+  await page.getByLabel("City").fill("Boston");
+  await page.getByLabel("State or region").fill("MA");
+  await page.getByLabel("Postal code").fill("02101");
+}
+
 export const DANA = { email: "dana@alpha.example", password: "alpha-example-password" };
 
 /** Fills the sign-in form that is open and sends it. */

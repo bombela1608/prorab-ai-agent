@@ -502,6 +502,7 @@ create table notification (
   sent_at timestamptz,
   failed_at timestamptz,
   error text,
+  attempts integer not null default 0,
   read_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -510,6 +511,7 @@ create table notification (
   unique (tenant_id, dedup_key, recipient_id, channel)
 );
 create index on notification (tenant_id, recipient_id, created_at);
+create index on notification (tenant_id, send_after) where channel = 'email' and sent_at is null and failed_at is null;
 select apply_tenant_policy('notification');
 
 create table file_object (

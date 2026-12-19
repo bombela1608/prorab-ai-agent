@@ -32,8 +32,6 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** A held time is kept this long. See "Values" in docs/milestones/README.md. */
 export const HOLD_MINUTES = 10;
-/** An order that stays requested this long is cancelled. See "Values" in docs/milestones/README.md. */
-const UNCONFIRMED_HOURS = 48;
 /** Free times are offered in steps of this many minutes, at most this many in one answer. */
 const SLOT_STEP_MINUTES = 15;
 const SLOT_LIMIT = 50;
@@ -373,6 +371,8 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   extraInvoice(second, "OPEN", true, BigInt((second.total as { amount: string }).amount), 20);
   const unbilled = order({ customer: rachel, status: "COMPLETED", lines: [camera], hoursAgo: 30 });
   unbilled.balance = unbilled.total;
+  // For the page of a specialist (#238): a visit of Dina Roy on the next weekday that only its test starts, a day early.
+  visit(order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(weekday, "15:00"), minutes: 60, employee: dina });
   // Lines on an invoice that is not void are billed.
   const billed = new Set(invoices.filter((entry) => entry.status !== "VOID").flatMap((entry) => (entry.lines as { orderLineId: string }[]).map((line) => line.orderLineId)));
   for (const owner of orders) for (const line of owner.lines as MockRecord[]) line.isBilled = billed.has(line.id);
@@ -597,7 +597,8 @@ export function orderResolvers(deps: OrderDeps) {
         lines: result.lines,
         holdReason: null,
         cancelReason: null,
-        expiresAt: new Date(Date.now() + UNCONFIRMED_HOURS * HOUR_MS).toISOString(),
+        // An order a member enters does not expire (#237).
+        expiresAt: null,
         requestedFrom: null,
         requestedTo: null,
         total: money(result.priced.total),

@@ -36,7 +36,7 @@ It is read in the same way. The items [needed from the owner](pilot/integration.
 
 | Step | Backend | Frontend | Integration | Status |
 |---|---|---|---|---|
-| 1 | [B1 Conversations](pilot/backend.md#pilot-b1-conversations), [B2 Knowledge](pilot/backend.md#pilot-b2-knowledge), [B10 Tasks, notifications](pilot/backend.md#pilot-b10-tasks-notifications-and-search) | [F1 Chat](pilot/frontend.md#pilot-f1-chat-widget), [F2 Inbox](pilot/frontend.md#pilot-f2-inbox), [F3 AI settings](pilot/frontend.md#pilot-f3-ai-settings-and-knowledge), [F9 Tasks, search](pilot/frontend.md#pilot-f9-tasks-notifications-and-search) | [I4 Safe changes](pilot/integration.md#pilot-i4-safe-changes) | B1, F1, F2 in progress |
+| 1 | [B1 Conversations](pilot/backend.md#pilot-b1-conversations), [B2 Knowledge](pilot/backend.md#pilot-b2-knowledge), [B10 Tasks, notifications](pilot/backend.md#pilot-b10-tasks-notifications-and-search) | [F1 Chat](pilot/frontend.md#pilot-f1-chat-widget), [F2 Inbox](pilot/frontend.md#pilot-f2-inbox), [F3 AI settings](pilot/frontend.md#pilot-f3-ai-settings-and-knowledge), [F9 Tasks, search](pilot/frontend.md#pilot-f9-tasks-notifications-and-search) | [I4 Safe changes](pilot/integration.md#pilot-i4-safe-changes) | B1, B10, F1, F2 in progress |
 | 2 | [B3 AI](pilot/backend.md#pilot-b3-ai-assistant), [B4 Quotes](pilot/backend.md#pilot-b4-quotes), [B9 Import](pilot/backend.md#pilot-b9-import-and-clean-records) | [F4 Quotes](pilot/frontend.md#pilot-f4-quotes), [F7 Dashboard, import](pilot/frontend.md#pilot-f7-dashboard-import-and-messages), [F10 Demo](pilot/frontend.md#pilot-f10-demo) | | Not started |
 | 3 | [B5 Card payments](pilot/backend.md#pilot-b5-card-payments), [B6 Scheduling](pilot/backend.md#pilot-b6-scheduling-in-real-life) | [F5 Payments](pilot/frontend.md#pilot-f5-online-payments), [F8 Planning](pilot/frontend.md#pilot-f8-planning-in-the-office) | [I1 Chat booking](pilot/integration.md#pilot-i1-a-visit-through-the-chat) | Not started |
 | 4 | [B7 Customer access](pilot/backend.md#pilot-b7-customer-access), then [B8 SMS and email](pilot/backend.md#pilot-b8-sms-and-email) | [F6 Portal](pilot/frontend.md#pilot-f6-customer-portal) | [I2 Quote to payment](pilot/integration.md#pilot-i2-from-quote-to-card-payment) | Not started |
@@ -99,7 +99,7 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Password | 12 to 128 characters |
 | Hold of a time | 10 minutes |
 | Step of free times | 15 minutes |
-| Unconfirmed order | Cancelled after 48 hours |
+| Unconfirmed order of a customer | Cancelled after 48 hours; one a member enters does not expire (#237) |
 | Step reported late | Up to 24 hours ago, up to 5 minutes ahead |
 | Start of a new visit | Not more than 15 minutes ago |
 | Free times in one answer | 50 |
