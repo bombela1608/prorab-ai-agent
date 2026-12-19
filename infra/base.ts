@@ -32,6 +32,11 @@ const DKIM_KEYS = [1, 2, 3] as const;
 export interface BaseProps extends cdk.StackProps {
   /** The domain of the platform, `<platform>` in the documents. */
   domain: string;
+  /**
+   * The values that Vercel asks for in `_vercel.<domain>` to let the project of the website use the root and www, when the
+   * domain belongs to another Vercel account (docs/operations.md#the-website).
+   */
+  websiteVerification?: string[];
 }
 
 export class BaseStack extends cdk.Stack {
@@ -49,6 +54,9 @@ export class BaseStack extends cdk.Stack {
 
     new route53.ARecord(this, "Website", { zone, target: route53.RecordTarget.fromIpAddresses(VERCEL_ROOT_ADDRESS) });
     new route53.CnameRecord(this, "WebsiteWww", { zone, recordName: "www", domainName: VERCEL_WWW_TARGET });
+    if (props.websiteVerification?.length) {
+      new route53.TxtRecord(this, "WebsiteVerification", { zone, recordName: `_vercel.${props.domain}`, values: props.websiteVerification });
+    }
     new route53.CaaRecord(this, "CertificateAuthorities", {
       zone,
       values: CERTIFICATE_AUTHORITIES.map((value) => ({ flag: 0, tag: route53.CaaTag.ISSUE, value })),

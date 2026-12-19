@@ -11,7 +11,9 @@ const value = (name: string) => app.node.tryGetContext(name) as string | undefin
 // The domain is in infra/cdk.json; the others come from `npm run release`.
 const domain = value("domain");
 if (!domain) throw new Error("infra/cdk.json has no domain.");
-const base = new BaseStack(app, BASE_STACK, { env, domain });
+// The values that Vercel gave the website project for the domain, also in infra/cdk.json.
+const websiteVerification = app.node.tryGetContext("websiteVerification") as string[] | undefined;
+const base = new BaseStack(app, BASE_STACK, { env, domain, websiteVerification });
 // Deployed by hand: npx cdk deploy ProrabGitHub (docs/operations.md). The release deploys only the other two.
 new GitHubReleaseStack(app, GITHUB_STACK, { env });
 

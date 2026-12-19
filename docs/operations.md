@@ -68,6 +68,18 @@ Vercel also answers every other name of the domain (`*.prorabagent.com`). After 
 5. Check that the website still opens at `https://prorabagent.com` and `https://www.prorabagent.com`.
 6. In the Vercel project of the website, open Domains. Both names must show a valid configuration. If Vercel asks for a different A record, change `VERCEL_ROOT_ADDRESS` in `infra/base.ts` and release again.
 
+## The website
+
+The website `prorabagent.com` and `www.prorabagent.com` is the Vercel project `prorab-site` (repo `bombela1608/prorab-site`), in the Vercel team of the login `bombela1608`. The domain itself is in the Vercel team `prorab-ai` of the login `eugene-5162`, and its DNS is in Route 53. Only `app.prorabagent.com` is on AWS.
+
+Because the domain is in another Vercel team, Vercel asks the project to prove it may use the domain. `infra/cdk.json` holds the values in `websiteVerification`, and `ProrabBase` publishes them as TXT `_vercel.prorabagent.com`.
+
+1. If Vercel shows new values for the domain in the project `prorab-site`, copy them to `websiteVerification` in `infra/cdk.json`.
+2. Release, so `ProrabBase` publishes them.
+3. In Vercel, project `prorab-site`, Settings, Domains: both names must show a valid configuration.
+
+The old address `prorab-ai.com` redirects to `prorabagent.com`. The mail address of the website stays on `prorab-ai.com` until `prorabagent.com` receives mail.
+
 ## Release
 
 A person approves every release. The workflow `Release` (`.github/workflows/release.yml`) runs `npm run release` on GitHub, so no computer of ours is needed.
