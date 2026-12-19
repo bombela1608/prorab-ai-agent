@@ -124,16 +124,20 @@ test.describe("the chat on the website of a company", () => {
   });
 
   test("the button of a script kept from before the widget was switched off goes away on the first click (#179)", async ({ page }) => {
-    // The browser keeps /widget.js for 5 minutes, so a page can still start the button of a key that no longer works.
-    // The frame is asked for with the key of a switched-off widget of this website: only its own websites may frame the
-    // page that tells the button to go away (#218).
-    const off = JSON.parse(execFileSync("npx", ["tsx", "e2e/setup/widget-company.ts", "off", setup.slug, setup.cookie], { encoding: "utf8" }).trim().split("\n").at(-1)!) as { key: string };
-    await page.route((url) => url.origin === WIDGET && url.pathname === "/frame", (route) => route.continue({ url: route.request().url().replace(setup.key, off.key) }));
+    // The browser keeps /widget.js for 5 minutes, so a page can still start the button of a widget switched off since.
+    // Only its own websites may frame the page that tells the button to go away (#218).
     await website(page, ALLOWED);
     await page.goto(`${ALLOWED}/`);
-    await chatButton(page).click();
-    await expect(chatButton(page)).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.locator("iframe")).toHaveCount(0);
+    await expect(chatButton(page)).toBeVisible();
+    const toggle = (state: "off" | "on") => execFileSync("npx", ["tsx", "e2e/setup/widget-company.ts", state, setup.key], { encoding: "utf8" });
+    toggle("off");
+    try {
+      await chatButton(page).click();
+      await expect(chatButton(page)).toHaveCount(0, { timeout: 15_000 });
+      await expect(page.locator("iframe")).toHaveCount(0);
+    } finally {
+      toggle("on");
+    }
   });
 
   test("on a phone the chat fills the screen, and the back button closes it", async ({ browser }) => {
