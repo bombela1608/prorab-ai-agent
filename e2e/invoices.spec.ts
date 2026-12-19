@@ -115,8 +115,24 @@ test("a new invoice starts from a finished order with nothing billed, and its dr
     .getByRole("link", { name: /Rachel Cole/ })
     .click();
   await expect(page.getByText(/^Camera check · 1 · /)).toBeVisible();
-  await page.getByRole("button", { name: "Create draft" }).click();
+  // A second click while the draft opens makes no second draft, which would bill the same lines twice.
+  const saves: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && (request.postDataJSON() as { operationName?: string } | null)?.operationName === "InvoiceSave") saves.push(request.headers()["idempotency-key"]);
+  });
+  // The page of the draft loads slowly, as on a phone.
+  await page.route(/\/t\/alpha\/invoices\/(?!new)[^/?]+/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await route.continue();
+  });
+  const create = page.getByRole("button", { name: "Create draft" });
+  const saved = page.waitForResponse((response) => response.request().postDataJSON()?.operationName === "InvoiceSave");
+  await create.click();
+  await saved;
+  await create.click({ force: true });
   await expect(page.getByRole("heading", { name: "Draft invoice", level: 1 })).toBeVisible();
+  expect(saves).toHaveLength(1);
+  await page.unrouteAll();
 
   await page.getByRole("button", { name: "Edit lines" }).click();
   await page.getByLabel("Quantity").or(page.getByLabel("Qty")).first().fill("2");
