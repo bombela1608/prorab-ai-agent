@@ -70,7 +70,10 @@ async function employeeProblem(scope: CommandScope, input: { employeeIds: readon
   const { tx } = scope;
   const location = await tx.location.findFirst({ where: { id: input.locationId, archivedAt: null } });
   if (!location) return invalid(["input", "locationId"], "The location does not exist.");
-  const employees = await tx.employee.findMany({ where: { id: { in: [...input.employeeIds] } }, select: { id: true, leftOn: true } });
+  // Only employees in the person's range who can work at this location, as free times offer them; another one is
+  // answered as unknown, so an id reveals nothing.
+  const reachable = employeesInRange(scopeFilter(scope, "schedule.manage"), [input.locationId]);
+  const employees = await tx.employee.findMany({ where: { AND: [{ id: { in: [...input.employeeIds] } }, reachable] }, select: { id: true, leftOn: true } });
   if (employees.length !== new Set(input.employeeIds).size) return invalid(["input", "employeeIds"], "An employee does not exist.");
   // The day of the location: an employee works to the end of their last day there, not to midnight UTC.
   const day = dateInZone(input.startsAt, location.timeZone);

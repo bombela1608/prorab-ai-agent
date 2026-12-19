@@ -227,6 +227,13 @@ describe("a member limited to one location", () => {
     expect(await owner.timeOff.count({ where: { id: southOff } })).toBe(1);
     // An employee without a member works everywhere, so HR at Main reaches them.
     expect(fields(await asHana(TIME_OFF_SAVE, { employeeId: await employee("Free Fred"), ...off }), "timeOffSave")).toEqual([]);
+
+    // Otto books at South, but not an employee who works only at Main: free times never offer them to him.
+    const mia = await createLogin(owner, "Mia Mainonly");
+    const mainWorker = (await addMember(owner, company.id, mia, "specialist", { locationIds: [locationId] })).employeeId;
+    const atSouthWith = (ids: string[]) => ({ ...input(ids, at(15, "10:00"), 60), locationId: south.id });
+    expect(fields(await asOtto(HOLD, { input: atSouthWith([mainWorker]) }), "appointmentHold")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "employeeIds"] }]);
+    expect(fields(await asOtto(HOLD, { input: atSouthWith([southWorker]) }), "appointmentHold")).toEqual([]);
   });
 });
 
