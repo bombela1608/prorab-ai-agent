@@ -10,7 +10,7 @@ import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
 import { useReadOnly, useShell } from "@/ui/data/shell";
 import { useToast } from "@/ui/toast";
-import { formatAddress, formatMoment, formatMoney } from "@/ui/format";
+import { formatAddress, formatCalendarDate, formatMoment, formatMoney } from "@/ui/format";
 import { hasPage } from "@/ui/menu";
 import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -232,7 +232,8 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
                     <Link href={invoiceHref(slug, invoice.id)} className="text-brand underline">
                       {invoice.number ?? t("customers.draft")}
                     </Link>
-                    <StatusBadge machine="invoice" state={invoice.status} />
+                    {/* A draft has no number, so its link already says "Draft". */}
+                    {invoice.number && <StatusBadge machine="invoice" state={invoice.status} />}
                     <span className="text-text-muted">{formatMoney(invoice.total.amount, invoice.total.currency)}</span>
                   </li>
                 ))}
@@ -240,7 +241,7 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
                   <li key={payment.id} className="flex flex-wrap items-center gap-2">
                     <span>{t("orders.payment", { amount: formatMoney(payment.amount.amount, payment.amount.currency) })}</span>
                     <StatusBadge machine="payment" state={payment.status} />
-                    <span className="text-text-muted">{payment.receivedOn}</span>
+                    <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
                   </li>
                 ))}
               </ul>
