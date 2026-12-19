@@ -14,6 +14,8 @@ export interface ToastInput {
   undoLabel?: string;
   /** Another next step, such as opening the record the message is about. */
   action?: { label: string; run: () => void };
+  /** How long the toast stays, in ms, when an undo has a fixed time, such as finishing a task. */
+  ms?: number;
 }
 
 interface ToastItem extends ToastInput {
@@ -41,7 +43,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (toast: ToastInput) => {
       const id = next.current++;
       setItems((current) => [...current.slice(-2), { ...toast, id }]);
-      window.setTimeout(() => dismiss(id), TOAST_MS);
+      window.setTimeout(() => dismiss(id), toast.ms ?? TOAST_MS);
     },
     [dismiss],
   );

@@ -1,0 +1,55 @@
+# Tasks of PILOT-F9: the page /tasks and the tasks of a record (PILOT-B10).
+fragment TaskRow on Task {
+  id
+  version
+  title
+  subject { type id label }
+  assignee { id name }
+  dueAt
+  doneAt
+  createdAt
+}
+
+# One view of the page: Mine with the id of the person, All, or Done. The page reads the person from Shell first.
+query TasksPage($assigneeId: ID, $done: Boolean!, $after: String) {
+  tasks(assigneeId: $assigneeId, done: $done, first: 50, after: $after) {
+    nodes { ...TaskRow }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+# The open tasks of a lead, customer, order or invoice.
+query RecordTasks($subject: SubjectInput!) {
+  tasks(subject: $subject, done: false, first: 50) {
+    nodes { ...TaskRow }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+# Who a task can be given to. The range of task.manage tells whether the person may give tasks to others at all;
+# then the active members for those who may read them, else employees with an active membership.
+query TaskMe {
+  me { id name role { permissions { permission scope } } }
+}
+
+query TaskMembers {
+  members(status: ACTIVE, first: 100) { nodes { id name } }
+}
+
+query TaskEmployees {
+  employees(first: 100) { nodes { id membership { id name status } } }
+}
+
+mutation TaskSave($id: ID, $input: TaskInput!, $version: Int) {
+  taskSave(id: $id, input: $input, version: $version) {
+    task { ...TaskRow }
+    errors { code reason message field details }
+  }
+}
+
+mutation TaskComplete($id: ID!, $version: Int) {
+  taskComplete(id: $id, version: $version) {
+    task { ...TaskRow }
+    errors { code reason message field details }
+  }
+}

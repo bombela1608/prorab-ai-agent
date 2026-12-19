@@ -47,6 +47,7 @@
       "inbox": "Inbox",
       "calendar": "Calendar",
       "myVisits": "My visits",
+      "tasks": "Tasks",
       "leads": "Leads",
       "orders": "Orders",
       "customers": "Customers",
@@ -837,7 +838,8 @@
       "timeline": "History",
       "orders": "Orders",
       "invoices": "Invoices",
-      "notes": "Notes"
+      "notes": "Notes",
+      "tasks": "Tasks"
     },
     "noHistory": "Nothing has happened yet.",
     "noOrders": "No orders yet.",
@@ -1639,5 +1641,46 @@
       "task_assigned": "Someone gives you a task"
     },
     "emailChannel": "Email"
+  },
+  "tasks": {
+    "title": "Tasks",
+    "viewsLabel": "Views of tasks",
+    "views": {
+      "mine": "Mine",
+      "all": "All",
+      "done": "Done"
+    },
+    "empty": {
+      "mine": "Nothing waits for you.",
+      "all": "No open tasks.",
+      "done": "No finished tasks yet."
+    },
+    "noneHere": "No open tasks.",
+    "new": "New task",
+    "newTitle": "New task",
+    "editTitle": "Change task",
+    "add": "Add task",
+    "task": "Task",
+    "about": "About",
+    "due": "Due",
+    "dueHint": "Date and time in the time zone of the company.",
+    "for": "For",
+    "forYou": "The task is for you.",
+    "me": "Me ({name})",
+    "noOne": "No one",
+    "noOneHint": "A task for no one is seen by everyone who may open its record.",
+    "action": "Done",
+    "finishLabel": "Finish: {title}",
+    "finished": "Finished: {title}",
+    "reopen": "Open again",
+    "reopenLabel": "Open again: {title}",
+    "reopened": "Open again: {title}",
+    "added": "Task added: {title}",
+    "saved": "Task saved: {title}",
+    "late": "late",
+    "dueToday": "Today, {time}",
+    "dueTomorrow": "Tomorrow, {time}",
+    "dueYesterday": "Yesterday, {time}",
+    "dueOn": "{day}, {time}"
   }
 }

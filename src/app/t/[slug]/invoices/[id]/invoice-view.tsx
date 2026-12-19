@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-import { InvoiceDiscardDocument, InvoiceIssueDocument, InvoiceSendDocument, InvoiceVoidDocument, type InvoicePageQuery } from "@/generated/graphql/staff";
+import { InvoiceDiscardDocument, InvoiceIssueDocument, InvoiceSendDocument, InvoiceVoidDocument, type InvoicePageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -21,6 +21,7 @@ import { useToast } from "@/ui/toast";
 import { contactLines, DUE_DAYS, dueOnIssue, dueText, invoiceZone, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
 import { newInvoiceHref } from "../invoice-paths";
 import { RecordPayment, TakeBack } from "../../payments/record-payment";
+import { RecordTasks } from "../../tasks/record-tasks";
 import { DraftEditor } from "./draft-editor";
 
 /** Longest reason. See "Texts" in docs/milestones/README.md#values. */
@@ -216,7 +217,22 @@ function VoidDialog({ invoice, onClose, onVoided }: { invoice: Invoice; onClose:
 /** One invoice with its document, money and sending, and the steps its status allows for this person. */
 type OrderFile = { id: string; file: { id: string; name: string; mimeType: string; downloadUrl?: string | null } };
 
-export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string; data: InvoicePageQuery; can: Can; now: number; files?: OrderFile[] }) {
+export function InvoiceView({
+  slug,
+  data,
+  can,
+  now,
+  files = [],
+  tasks = null,
+}: {
+  slug: string;
+  data: InvoicePageQuery;
+  can: Can;
+  now: number;
+  files?: OrderFile[];
+  /** The open tasks of the invoice, or null for a person who may not read tasks. */
+  tasks?: RecordTasksQuery["tasks"] | null;
+}) {
   const invoice = data.invoice!;
   const router = useRouter();
   const run = useRunChange();
@@ -457,6 +473,15 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
           </ul>
         )}
       </section>
+
+      {tasks && (
+        <section aria-labelledby="invoice-tasks">
+          <h2 id="invoice-tasks" className="mb-2 text-lg font-semibold">
+            {t("tasks.title")}
+          </h2>
+          <RecordTasks slug={slug} subject={{ type: "INVOICE", id: invoice.id }} initial={tasks} zone={zone} now={now} />
+        </section>
+      )}
 
       {dialog === "issue" && <IssueDialog slug={slug} data={data} invoice={invoice} now={now} onClose={() => setDialog(null)} onIssued={(number) => issuedToast(number)} />}
       {dialog === "send" && <SendDialog invoice={invoice} onClose={() => setDialog(null)} onSent={(to) => done(t("invoices.sent", { email: to }))()} />}

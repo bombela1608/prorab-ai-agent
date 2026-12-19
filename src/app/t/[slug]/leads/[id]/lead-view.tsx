@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "urql";
-import { KnownCustomerDocument, LeadReopenDocument, LeadSaveDocument, type LeadPageQuery } from "@/generated/graphql/staff";
+import { KnownCustomerDocument, LeadReopenDocument, LeadSaveDocument, type LeadPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
@@ -17,6 +17,7 @@ import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { NotesPanel } from "../../notes/notes-panel";
+import { RecordTasks } from "../../tasks/record-tasks";
 import { newOrderHref } from "../../orders/order-paths";
 import { DisqualifyDialog, LoseDialog } from "../lead-dialogs";
 import { LeadFields, leadSchema, leadValues, leadValuesInput, type LeadValues } from "../lead-form";
@@ -42,7 +43,7 @@ function historyTitle(event: string): string {
   return hasMessage(key) ? t(key) : event;
 }
 
-export function LeadView({ slug, title, data, now }: { slug: string; title: string; data: LeadPageQuery; now: number }) {
+export function LeadView({ slug, title, data, tasks, now }: { slug: string; title: string; data: LeadPageQuery; tasks: RecordTasksQuery["tasks"] | null; now: number }) {
   const lead = data.lead!;
   const router = useRouter();
   const run = useRunChange();
@@ -214,6 +215,14 @@ export function LeadView({ slug, title, data, now }: { slug: string; title: stri
             </h2>
             <NotesPanel subject={{ type: "LEAD", id: lead.id }} notes={data.notes.nodes} timeZone={data.tenant.timeZone} onAdded={reload} />
           </section>
+          {tasks && (
+            <section aria-labelledby="lead-tasks" className="flex flex-col gap-3">
+              <h2 id="lead-tasks" className="text-lg font-semibold">
+                {t("tasks.title")}
+              </h2>
+              <RecordTasks slug={slug} subject={{ type: "LEAD", id: lead.id }} initial={tasks} zone={data.tenant.timeZone} now={now} />
+            </section>
+          )}
         </div>
         <aside className="flex flex-col gap-6">
           <section aria-labelledby="lead-stage">
