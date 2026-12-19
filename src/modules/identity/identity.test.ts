@@ -12,7 +12,7 @@ import { createDatabase } from "@/platform/db";
 import { createSmtpEmailSender } from "@/platform/email/smtp";
 import { accountGraphQL } from "@/platform/graphql/endpoints";
 import { newId } from "@/platform/ids";
-import { SESSION_COOKIE } from "./rules";
+import { SESSION_COOKIE, SIGN_IN_WINDOW_MINUTES } from "./rules";
 import * as passwords from "./secrets";
 import { sendAccountMessages } from "./send-messages";
 import { sessionOfToken } from "./sessions";
@@ -137,6 +137,18 @@ async function verifiedLogin(name: string, password = PASSWORD) {
 const WORKSPACE = `mutation($input: WorkspaceInput!) { workspaceCreate(input: $input) { workspace { slug name url } errors { code reason field } } }`;
 const workspaceInput = (slug: string) => ({ legalName: "Bright Home Services", slug, industry: "service_and_maintenance", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION });
 const uniqueSlug = () => `bright-${newId().slice(-12)}`;
+
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+/** Time a test of a limit needs to stay inside one window of it. */
+const WINDOW_LEFT_MS = 10_000;
+
+/** Waits for the next window of a limit when little of this one is left (see insideOneMinute in widget.test.ts). */
+async function insideOneWindow(windowMs: number) {
+  const left = windowMs - (Date.now() % windowMs);
+  if (left < WINDOW_LEFT_MS) await new Promise((resolve) => setTimeout(resolve, left + 100));
+}
 
 describe("sign-up to an active company", () => {
   it("works through HTTP, with the link read from Mailpit", async () => {
@@ -437,6 +449,9 @@ describe("sign-in", () => {
 
 describe("limits per IP", () => {
   it("allow 50 wrong sign-ins and 20 sign-ups per address of the load balancer", async () => {
+    // Limits count in fixed windows: attempts that straddle the turn of one split, and the 51st passed once on CI.
+    await insideOneWindow(SIGN_IN_WINDOW_MINUTES * MINUTE_MS);
+    await insideOneWindow(HOUR_MS);
     const ip = `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
     for (let attempt = 1; attempt <= 50; attempt += 1) await post(signIn, "/auth/sign-in", { email: uniqueEmail(`ip${attempt}`), password: "not the password" }, { ip });
     expect((await post(signIn, "/auth/sign-in", { email: uniqueEmail("ip-last"), password: "not the password" }, { ip })).status).toBe(429);
