@@ -1,5 +1,7 @@
 import { TERMS_VERSION } from "@/app/terms/version";
 import { CURRENCIES, COUNTRIES, INDUSTRIES, slugProblem } from "@/modules/company/lists";
+import { contactProblems } from "@/modules/company/contact";
+import { addressProblems, cleanAddress, type AddressValues } from "@/modules/company/first-address";
 import {
   FULL_NAME_MAX_LENGTH,
   PASSWORD_MAX_LENGTH,
@@ -441,6 +443,9 @@ export interface WorkspaceInput {
   currency: string;
   acceptedTermsVersion: string;
   invitationCode?: string | null;
+  address: AddressValues;
+  phone?: string | null;
+  email?: string | null;
 }
 
 /** True for a time zone that Intl knows, such as America/Chicago or UTC. */
@@ -469,7 +474,10 @@ export function createWorkspace(login: MockLogin, input: WorkspaceInput): { tena
   if (input.acceptedTermsVersion !== TERMS_VERSION) add("acceptedTermsVersion", "terms_old", "The terms have changed. Load the page again.");
   const code = signUpCode();
   if (code && input.invitationCode?.trim() !== code) add("invitationCode", input.invitationCode?.trim() ? "invalid" : "required", "The invitation code is wrong.");
+  for (const found of addressProblems(input.address, input.country)) errors.push({ code: "VALIDATION", reason: found.reason, message: found.message, field: ["input", "address", found.part] });
+  for (const found of contactProblems({ phone: input.phone ?? "", email: input.email ?? "" })) add(found.part, found.reason, found.message);
   if (errors.length > 0) return { tenant: null, errors };
+  const contact = { phone: input.phone?.trim() ?? "", email: input.email?.trim() ?? "" };
 
   const tenant: MockTenant = {
     id: newId(),
@@ -481,6 +489,8 @@ export function createWorkspace(login: MockLogin, input: WorkspaceInput): { tena
     timeZone: input.timeZone,
     currency: input.currency,
     locale: "en-US",
+    firstAddress: { ...cleanAddress(input.address) },
+    contact: contact.phone || contact.email ? contact : null,
   };
   authState().tenants.push(tenant);
   login.memberships.push({ tenantId: tenant.id, role: "Owner" });

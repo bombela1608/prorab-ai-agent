@@ -19,7 +19,7 @@ import { staffSchema } from "@/platform/graphql/staff/schema";
 import { mockSession, mockStaffSchema, resetMock, storeOf } from "./api";
 import { MOCK_NOW, TENANTS } from "./fixtures";
 import type { RoleName } from "./roles";
-import { Catalog } from "./store";
+import { allowedEvents, Catalog } from "./store";
 
 // MVP-I1: the mock answers every operation of the staff schema, with the MVP transitions of docs/state-machines.md.
 
@@ -115,6 +115,20 @@ describe("mock contract", () => {
     }
     expect(catalog.machineOfType.size).toBeGreaterThanOrEqual(5);
     expect(missing).toEqual([]);
+  });
+});
+
+// #253: "On my way" is offered only where appointmentDepart allows it, as in src/modules/schedule.
+describe("steps of a visit in the mock", () => {
+  it("offer 'on my way' for a visit at an address, and not for one at the location", () => {
+    const catalog = new Catalog(staffSchema);
+    const store = storeOf(TENANTS[0].id);
+    const anyone = { can: () => true } as unknown as Parameters<typeof allowedEvents>[2];
+    const scheduled = (kind: string) => store.all("Appointment").find((visit) => visit.status === "SCHEDULED" && visit.kind === kind)!;
+    expect(allowedEvents(catalog, scheduled("ON_SITE"), anyone)).toContain("departed");
+    const atLocation = allowedEvents(catalog, scheduled("ON_PREMISES"), anyone);
+    expect(atLocation).toContain("started");
+    expect(atLocation).not.toContain("departed");
   });
 });
 

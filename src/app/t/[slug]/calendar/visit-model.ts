@@ -1,6 +1,7 @@
 import type { CalendarVisitFragment } from "@/generated/graphql/staff";
-import { zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { overlaps } from "@/ui/calendar-layout";
+import { formatDate } from "@/ui/format";
 import { t } from "@/ui/messages";
 
 export type Visit = CalendarVisitFragment;
@@ -18,6 +19,15 @@ export const STEPS = ["departed", "arrived", "started", "finished", "return_need
 export type Step = (typeof STEPS)[number];
 /** Steps that need a reason; "finished" takes an optional note. See MVP-B7. */
 export const REASON_STEPS: ReadonlySet<Step> = new Set(["return_needed", "customer_absent"]);
+
+/**
+ * The planned day of a visit, such as "December 22, 2026", when it is not today in the time zone; null on its day.
+ * Starting a visit on another day asks first (#238): crews come early or late, but a start days away is mostly a
+ * wrong tap. The server allows it, and the times of the steps are the actual ones.
+ */
+export function otherPlannedDay(visit: { startsAt: string }, zone: string, now: Date): string | null {
+  return dateInZone(new Date(visit.startsAt), zone) === dateInZone(now, zone) ? null : formatDate(visit.startsAt, zone);
+}
 
 /** A step may be reported this long after it happened. See MVP-B7. */
 export const STEP_LATE_HOURS = 24;

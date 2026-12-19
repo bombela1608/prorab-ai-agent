@@ -96,11 +96,15 @@ export function LineItemsEditor({
               </label>
               <input id={`${base}-discount`} inputMode="decimal" value={line.discount} onChange={(event) => set(line.key, { discount: event.target.value })} className="min-h-control rounded-control border border-border-input bg-surface px-3" />
             </div>
-            <p className="min-h-control content-center text-right font-medium" aria-live="polite">
-              <span className="sr-only">{t("lines.total")} </span>
-              {totals[line.key] ? formatMoney(totals[line.key], currency) : "—"}
-            </p>
-            <Button tone="quiet" aria-label={t("lines.remove", { number: index + 1 })} icon={<Trash2 aria-hidden size={16} />} onClick={() => onChange(lines.filter((entry) => entry.key !== line.key))} />
+            {/* On a phone the total and the remove button share the cell beside the discount; wider, each has its column (#276). */}
+            <div className="flex items-center justify-end gap-2 sm:contents">
+              <p className="min-h-control content-center text-right font-medium" aria-live="polite">
+                <span className="sr-only">{t("lines.total")} </span>
+                {/* Nothing until the line has a total: quieter than a dash on a narrow screen (#276). */}
+                {totals[line.key] ? formatMoney(totals[line.key], currency) : null}
+              </p>
+              <Button tone="quiet" aria-label={t("lines.remove", { number: index + 1 })} icon={<Trash2 aria-hidden size={16} />} onClick={() => onChange(lines.filter((entry) => entry.key !== line.key))} />
+            </div>
             {errors[line.key] && <p className="col-span-full text-sm font-medium text-danger">{errors[line.key]}</p>}
           </div>
         );
