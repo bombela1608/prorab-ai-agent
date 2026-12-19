@@ -8,6 +8,8 @@ import { useClient } from "urql";
 import { z } from "zod";
 import { SlugAvailableDocument, WorkspaceCreateDocument } from "@/generated/graphql/account";
 import { COUNTRIES, CURRENCIES, INDUSTRIES, slugProblem, SUGGESTED_COUNTRY, SUGGESTED_CURRENCY, suggestSlug } from "@/modules/company/lists";
+import { contactFields } from "@/modules/company/contact";
+import { LOCATION_NAME_MAX } from "@/modules/company/location-input";
 import { FULL_NAME_MAX_LENGTH } from "@/modules/identity/rules";
 import { useRunChange } from "@/ui/data/client";
 import { SelectField, TextField } from "@/ui/fields";
@@ -16,6 +18,11 @@ import { t, type MessageKey } from "@/ui/messages";
 
 /** How long after the last key the address is checked. */
 const SLUG_CHECK_DELAY_MS = 400;
+
+const addressPart = (required: boolean) => {
+  const text = z.string().trim().max(LOCATION_NAME_MAX, t("errors.too_long"));
+  return required ? text.min(1, t("errors.required")) : text;
+};
 
 const schema = z.object({
   legalName: z.string().trim().min(1, t("errors.required")).max(FULL_NAME_MAX_LENGTH, t("errors.too_long")),
@@ -28,11 +35,22 @@ const schema = z.object({
   timeZone: z.string().min(1, t("errors.required")),
   currency: z.string().min(1, t("errors.required")),
   invitationCode: z.string(),
+  // The address of the first location (owner's decision on #234): its country is the country above.
+  address: z.object({
+    line1: addressPart(true),
+    line2: addressPart(false),
+    city: addressPart(true),
+    region: addressPart(true),
+    postalCode: addressPart(true),
+  }),
+  // The phone and email of the company for its customers, both optional (#243).
+  ...contactFields,
 });
 
 type Values = z.infer<typeof schema>;
 
 const noChanges = () => () => {};
+const NO_ADDRESS = { line1: "", line2: "", city: "", region: "", postalCode: "" };
 
 /** Country and time zone from the browser, when it tells them. */
 function browserDefaults(): Pick<Values, "country" | "timeZone"> {
@@ -56,7 +74,7 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
   // The browser's country and time zone are known only in the browser, so the form starts there and not on the server.
   const inBrowser = useSyncExternalStore(noChanges, () => true, () => false);
   const defaults = useMemo<Values | null>(
-    () => (inBrowser ? { legalName: "", slug: "", industry: "", currency: SUGGESTED_CURRENCY, invitationCode: "", ...browserDefaults() } : null),
+    () => (inBrowser ? { legalName: "", slug: "", industry: "", currency: SUGGESTED_CURRENCY, invitationCode: "", address: NO_ADDRESS, phone: "", email: "", ...browserDefaults() } : null),
     [inBrowser],
   );
   const countries = useMemo(() => countryOptions(), []);
@@ -75,6 +93,9 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
             currency: values.currency,
             acceptedTermsVersion: termsVersion,
             invitationCode: codeNeeded ? values.invitationCode.trim() : null,
+            address: { ...values.address, line2: values.address.line2 || null, country: values.country },
+            phone: values.phone.trim() || null,
+            email: values.email.trim() || null,
           },
         },
         "workspaceCreate",
@@ -106,6 +127,23 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
       <SelectField name="country" label={t("account.newCompany.country")} options={countries} required />
       <SelectField name="timeZone" label={t("account.newCompany.timeZone")} options={zones} emptyLabel="" required />
       <SelectField name="currency" label={t("account.newCompany.currency")} options={CURRENCIES.map((code) => ({ value: code, label: code }))} required />
+      <fieldset className="flex flex-col gap-4">
+        <legend className="mb-1 text-base font-semibold text-text">{t("account.newCompany.address")}</legend>
+        <p className="text-sm text-text-muted">{t("account.newCompany.addressHint")}</p>
+        <TextField name="address.line1" label={t("fields.address.line1")} autoComplete="address-line1" required />
+        <TextField name="address.line2" label={t("fields.address.line2")} autoComplete="address-line2" />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField name="address.city" label={t("fields.address.city")} autoComplete="address-level2" required />
+          <TextField name="address.region" label={t("fields.address.region")} autoComplete="address-level1" required />
+        </div>
+        <TextField name="address.postalCode" label={t("fields.address.postalCode")} autoComplete="postal-code" required />
+      </fieldset>
+      <fieldset className="flex flex-col gap-4">
+        <legend className="mb-1 text-base font-semibold text-text">{t("companyContact.title")}</legend>
+        <p className="text-sm text-text-muted">{t("companyContact.hint")}</p>
+        <TextField name="phone" label={t("companyContact.phone")} type="tel" autoComplete="tel" />
+        <TextField name="email" label={t("companyContact.email")} type="email" autoComplete="email" />
+      </fieldset>
       {codeNeeded && <TextField name="invitationCode" label={t("account.newCompany.invitationCode")} hint={t("account.newCompany.invitationCodeHint")} autoComplete="off" required />}
       <p className="text-sm text-text-muted">{t("account.newCompany.fixed")}</p>
       <p className="text-sm text-text-muted">

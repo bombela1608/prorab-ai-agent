@@ -6,13 +6,13 @@ import { DataTable, type Column } from "@/ui/data-table";
 import { EmptyState } from "@/ui/empty-state";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
+import { visitTime } from "./today-model";
 
 type Visit = TodayQuery["appointments"]["nodes"][number];
 
-function columns(zone: string): Column<Visit>[] {
-  const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+function columns(date: string, zone: string): Column<Visit>[] {
   return [
-    { key: "time", header: t("start.columnTime"), cell: (visit) => `${time.format(new Date(visit.startsAt))}–${time.format(new Date(visit.endsAt))}`, primary: true },
+    { key: "time", header: t("start.columnTime"), cell: (visit) => visitTime(visit, date, zone), primary: true },
     { key: "customer", header: t("start.columnCustomer"), cell: (visit) => visit.order?.customer.displayName ?? t("start.nobody") },
     {
       key: "service",
@@ -24,14 +24,17 @@ function columns(zone: string): Column<Visit>[] {
   ];
 }
 
-/** Today's visits of the company, in the time zone of the company. */
-export function TodayVisits({ visits, zone, caption }: { visits: Visit[]; zone: string; caption: string }) {
+/** Today's visits of the company, in the time zone of the company. `total` counts also those not loaded. */
+export function TodayVisits({ visits, total, date, zone, caption }: { visits: Visit[]; total: number; date: string; zone: string; caption: string }) {
   return (
-    <DataTable
-      caption={caption}
-      columns={columns(zone)}
-      rows={visits}
-      empty={<EmptyState icon={<CalendarDays size={32} />} title={t("start.noVisits")} description={t("start.noVisitsHint")} />}
-    />
+    <>
+      <DataTable
+        caption={caption}
+        columns={columns(date, zone)}
+        rows={visits}
+        empty={<EmptyState icon={<CalendarDays size={32} />} title={t("start.noVisits")} description={t("start.noVisitsHint")} />}
+      />
+      {total > visits.length && <p className="mt-2 text-sm text-text-muted">{t("start.moreVisits", { shown: visits.length, total })}</p>}
+    </>
   );
 }

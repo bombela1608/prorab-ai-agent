@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type DragEvent, type ReactNode } from "react";
+import { useId, useState, type DragEvent, type ReactNode } from "react";
 import { cn } from "./cn";
 import { t } from "./messages";
 
@@ -37,6 +37,8 @@ const DRAG_TYPE = "application/x-board-item";
 export function Board<Item>({ label, columns, itemId, renderItem, onMove }: BoardProps<Item>) {
   const [dragged, setDragged] = useState<{ item: Item; from: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
+  // Ids of the column headings are unique on the page, also with two boards on it.
+  const boardId = useId();
 
   const end = () => {
     setDragged(null);
@@ -57,7 +59,7 @@ export function Board<Item>({ label, columns, itemId, renderItem, onMove }: Boar
       {columns.map((column) => {
         const refusal = dragged && dragged.from !== column.id ? (column.refuse?.(dragged.item) ?? null) : null;
         const target = dragged !== null && dragged.from !== column.id;
-        const headingId = `board-column-${column.id}`;
+        const headingId = `${boardId}-column-${column.id}`;
         return (
           <div
             key={column.id}
@@ -96,11 +98,16 @@ export function Board<Item>({ label, columns, itemId, renderItem, onMove }: Boar
                 <li
                   key={itemId(item)}
                   draggable={Boolean(onMove)}
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData(DRAG_TYPE, itemId(item));
-                    event.dataTransfer.effectAllowed = "move";
-                    setDragged({ item, from: column.id });
-                  }}
+                  // Without onMove nothing can be dragged; a link dragged inside a card still sends dragstart here.
+                  onDragStart={
+                    onMove
+                      ? (event) => {
+                          event.dataTransfer.setData(DRAG_TYPE, itemId(item));
+                          event.dataTransfer.effectAllowed = "move";
+                          setDragged({ item, from: column.id });
+                        }
+                      : undefined
+                  }
                   onDragEnd={end}
                   className={cn(onMove ? "cursor-grab" : null, dragged && itemId(dragged.item) === itemId(item) ? "opacity-50" : null)}
                 >

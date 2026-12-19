@@ -8,12 +8,13 @@ import { registerConversationHandlers } from "./live";
 import { proofSolved, solveProof, VISITOR_SESSION_DAYS } from "./tokens";
 import {
   askForPerson,
-  chatFrameHeader,
   CHAT_SPIKE_EVENT,
+  frameAncestors,
   listWidgetMessages,
   MESSAGES_PER_VISITOR_MINUTE,
   PROOF_ABOVE_COMPANY_HOUR,
   PROOF_ABOVE_IP_HOUR,
+  publicWidget,
   saveWidgetContact,
   sendWidgetMessage,
   SESSIONS_PER_COMPANY_HOUR,
@@ -102,6 +103,19 @@ beforeAll(async () => {
   beta = await companyWithWidget("Bert Beta");
 });
 
+const MINUTE_MS = 60_000;
+/** Time a test of a limit per minute needs to stay inside one clock minute. */
+const MINUTE_LEFT_MS = 10_000;
+
+/**
+ * Waits for the next minute when little of this one is left. Limits per minute count in windows of a clock minute, and
+ * requests that straddle its turn split into two windows: the eleventh message passed once on CI.
+ */
+async function insideOneMinute() {
+  const left = MINUTE_MS - (Date.now() % MINUTE_MS);
+  if (left < MINUTE_LEFT_MS) await new Promise((resolve) => setTimeout(resolve, left + 100));
+}
+
 describe("a widget session", () => {
   it("is answered only on widget.<platform>, and only for a known key of a switched-on widget", async () => {
     expect((await startWidgetSession(request("/widget/sessions", { body: { public_key: alpha.key }, host: "http://localhost:3000" }))).status).toBe(404);
@@ -162,6 +176,18 @@ describe("messages", () => {
     expect((await messagesOf(token)).body.data).toHaveLength(1);
   });
 
+  it("loads the new conversation after a closed one, also with a cursor of the old one", async () => {
+    const token = await tokenOf(alpha);
+    const old = await say(token, "First question");
+    const oldConversation = (await owner.message.findUniqueOrThrow({ where: { id: old.body.id } })).conversationId;
+    // The conversation closed meanwhile (resolved, then its reopen window passed); the visitor writes again.
+    await owner.conversation.update({ where: { id: oldConversation }, data: { status: "closed" } });
+    const fresh = await say(token, "A new question");
+    expect((await owner.message.findUniqueOrThrow({ where: { id: fresh.body.id } })).conversationId).not.toBe(oldConversation);
+    // The page still holds the last message of the old conversation as its cursor.
+    expect((await messagesOf(token, old.body.id)).body.data.map((message) => message.body)).toContain("A new question");
+  });
+
   it("refuses an empty or too long message", async () => {
     const token = await tokenOf(alpha);
     expect((await say(token, "   ")).status).toBe(400);
@@ -184,6 +210,7 @@ describe("messages", () => {
   });
 
   it("allows 10 messages a minute per visitor, then answers 429 with Retry-After", async () => {
+    await insideOneMinute();
     const token = await tokenOf(alpha);
     for (let index = 0; index < MESSAGES_PER_VISITOR_MINUTE; index++) expect((await say(token, `Message ${index}`)).status).toBe(201);
     const answer = await sendWidgetMessage(request("/widget/messages", { token, body: { client_id: newId(), body: "One more" } }));
@@ -294,6 +321,7 @@ describe("limits of sessions", () => {
   }, PROOF_TEST_MS);
 
   it("takes nothing from the messages of the company for a visitor above their limit", async () => {
+    await insideOneMinute();
     const company = await companyWithWidget("Vera Visitor");
     const token = await tokenOf(company);
     for (let index = 0; index < MESSAGES_PER_VISITOR_MINUTE; index++) expect((await say(token, `Message ${index}`)).status).toBe(201);
@@ -366,7 +394,8 @@ describe("the stream", () => {
 
 describe("the chat page", () => {
   it("may be shown in a frame only by the allowed websites of its widget", async () => {
-    expect(await chatFrameHeader(alpha.key)).toBe("frame-ancestors https://www.example.com");
-    expect(await chatFrameHeader("wk_unknown")).toBeNull();
+    expect(frameAncestors((await publicWidget(alpha.key))!.allowedOrigins)).toBe("frame-ancestors https://www.example.com");
+    expect(frameAncestors([])).toBe("frame-ancestors 'none'");
+    expect(await publicWidget("wk_unknown")).toBeNull();
   });
 });

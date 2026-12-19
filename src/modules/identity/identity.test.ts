@@ -12,7 +12,7 @@ import { createDatabase } from "@/platform/db";
 import { createSmtpEmailSender } from "@/platform/email/smtp";
 import { accountGraphQL } from "@/platform/graphql/endpoints";
 import { newId } from "@/platform/ids";
-import { SESSION_COOKIE } from "./rules";
+import { SESSION_COOKIE, SIGN_IN_WINDOW_MINUTES } from "./rules";
 import * as passwords from "./secrets";
 import { sendAccountMessages } from "./send-messages";
 import { sessionOfToken } from "./sessions";
@@ -135,8 +135,21 @@ async function verifiedLogin(name: string, password = PASSWORD) {
 }
 
 const WORKSPACE = `mutation($input: WorkspaceInput!) { workspaceCreate(input: $input) { workspace { slug name url } errors { code reason field } } }`;
-const workspaceInput = (slug: string) => ({ legalName: "Bright Home Services", slug, industry: "service_and_maintenance", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION });
+const ADDRESS = { line1: "12 Main St", line2: "", city: "Chicago", region: "IL", postalCode: "60601", country: "US" };
+const workspaceInput = (slug: string) => ({ legalName: "Bright Home Services", slug, industry: "service_and_maintenance", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION, address: ADDRESS });
 const uniqueSlug = () => `bright-${newId().slice(-12)}`;
+
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+/** Time a test of a limit needs to stay inside one window of it. */
+const WINDOW_LEFT_MS = 10_000;
+
+/** Waits for the next window of a limit when little of this one is left (see insideOneMinute in widget.test.ts). */
+async function insideOneWindow(windowMs: number) {
+  const left = windowMs - (Date.now() % windowMs);
+  if (left < WINDOW_LEFT_MS) await new Promise((resolve) => setTimeout(resolve, left + 100));
+}
 
 describe("sign-up to an active company", () => {
   it("works through HTTP, with the link read from Mailpit", async () => {
@@ -184,7 +197,8 @@ describe("sign-up to an active company", () => {
     expect(membership).toMatchObject({ email, status: "active", isOwner: true, roleId: roles.find((role) => role.key === "owner")!.id });
     expect(await owner.employee.findMany({ where: { tenantId: tenant.id } })).toEqual([expect.objectContaining({ fullName: "Anna Lopez", membershipId: membership.id })]);
     const [location] = await owner.location.findMany({ where: { tenantId: tenant.id } });
-    expect(location).toMatchObject({ name: "Main", address: null, timeZone: "America/Chicago" });
+    // The address is asked for at creation (owner's decision on #234, 2026-12-19), so the first invoice does not stop on it.
+    expect(location).toMatchObject({ name: "Main", address: { line1: "12 Main St", line2: null, city: "Chicago", region: "IL", postalCode: "60601", country: "US" }, timeZone: "America/Chicago" });
     expect((location.businessHours as { weekly: Record<string, unknown[]> }).weekly.mon).toEqual([{ from: "09:00", to: "17:00" }]);
     expect((location.businessHours as { weekly: Record<string, unknown[]> }).weekly.sat).toEqual([]);
     const terms = await owner.termsAcceptance.findMany({ where: { user: { email } } });
@@ -206,17 +220,54 @@ describe("sign-up to an active company", () => {
     expect((await account(second, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
   });
 
-  it("refuses an older version of the terms and a taken or reserved address", async () => {
+  it("sends the menu's sign-out to sign-in on the host the browser is on, not the address the server listens on (#249)", async () => {
+    const { cookie } = await verifiedLogin("signout-page");
+    // Behind the load balancer the server sees its own address; a redirect there was blocked by form-action 'self'.
+    const request = new Request("https://localhost:3000/auth/sign-out", { method: "POST", headers: { accept: "text/html", cookie: `${SESSION_COOKIE}=${cookie}` } });
+    const answer = await signOut(request);
+    expect(answer.status).toBe(303);
+    expect(answer.headers.get("location")).toBe("/account/sign-in");
+    expect((await account(cookie, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+  });
+
+  it("refuses a missing or foreign location address, an older version of the terms and a taken or reserved address", async () => {
     const { cookie } = await verifiedLogin("terms");
     const old = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), acceptedTermsVersion: "2020-01" } });
     expect(old.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "terms_old", field: ["input", "acceptedTermsVersion"] }]);
+    const noAddress = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), address: { ...ADDRESS, line1: " ", postalCode: "" } } });
+    expect(noAddress.data?.workspaceCreate.errors).toEqual([
+      { code: "VALIDATION", reason: "required", field: ["input", "address", "line1"] },
+      { code: "VALIDATION", reason: "required", field: ["input", "address", "postalCode"] },
+    ]);
+    const abroad = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), address: { ...ADDRESS, country: "CA" } } });
+    expect(abroad.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "country_mismatch", field: ["input", "address", "country"] }]);
     const reserved = await account(cookie, WORKSPACE, { input: workspaceInput("admin") });
     expect(reserved.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
+  });
+
+  // #243: the phone and email of the company are optional at creation and become its settings.
+  it("keeps the phone and email given at creation as settings of the company, and refuses wrong ones", async () => {
+    const { cookie } = await verifiedLogin("contact");
+    const wrong = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), phone: "ask Anna", email: "anna@" } });
+    expect(wrong.data?.workspaceCreate.errors).toEqual([
+      { code: "VALIDATION", reason: "invalid", field: ["input", "phone"] },
+      { code: "VALIDATION", reason: "invalid", field: ["input", "email"] },
+    ]);
+    const slug = uniqueSlug();
+    const made = await account(cookie, WORKSPACE, { input: { ...workspaceInput(slug), phone: " (312) 555-0100 ", email: "office@bright.example" } });
+    expect(made.data?.workspaceCreate.errors).toEqual([]);
+    const tenant = await owner.tenant.findUniqueOrThrow({ where: { slug } });
+    const settings = await owner.tenantSetting.findMany({ where: { tenantId: tenant.id }, select: { key: true, value: true }, orderBy: { key: "asc" } });
+    expect(settings).toEqual([{ key: "company.contact", value: { phone: "(312) 555-0100", email: "office@bright.example" } }]);
+    const none = uniqueSlug();
+    expect((await account(cookie, WORKSPACE, { input: workspaceInput(none) })).data?.workspaceCreate.errors).toEqual([]);
+    expect(await owner.tenantSetting.count({ where: { tenant: { slug: none } } })).toBe(0);
   });
 });
 
 describe("creating a company", () => {
   it("allows 10 attempts per login in an hour", async () => {
+    await insideOneWindow(HOUR_MS);
     const { cookie } = await verifiedLogin("many-companies");
     for (let attempt = 1; attempt <= 10; attempt += 1) {
       expect((await account(cookie, WORKSPACE, { input: workspaceInput("admin") })).data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
@@ -384,6 +435,7 @@ describe("a known email", () => {
 
 describe("sign-in", () => {
   it("answers the same for an unknown email and a wrong password, and limits wrong attempts per email and IP", async () => {
+    await insideOneWindow(SIGN_IN_WINDOW_MINUTES * MINUTE_MS);
     const { email } = await verifiedLogin("limit");
     const ip = randomIp();
     const unknown = await post(signIn, "/auth/sign-in", { email: uniqueEmail("nobody"), password: PASSWORD }, { ip });
@@ -399,6 +451,7 @@ describe("sign-in", () => {
   });
 
   it("limits wrong attempts per email from all addresses together at 50", async () => {
+    await insideOneWindow(SIGN_IN_WINDOW_MINUTES * MINUTE_MS);
     const { email } = await verifiedLogin("spread");
     for (let attempt = 1; attempt <= 50; attempt += 1) expect((await post(signIn, "/auth/sign-in", { email, password: "not the password" })).status).toBe(400);
     expect((await post(signIn, "/auth/sign-in", { email, password: PASSWORD })).status).toBe(429);
@@ -437,6 +490,9 @@ describe("sign-in", () => {
 
 describe("limits per IP", () => {
   it("allow 50 wrong sign-ins and 20 sign-ups per address of the load balancer", async () => {
+    // Limits count in fixed windows: attempts that straddle the turn of one split, and the 51st passed once on CI.
+    await insideOneWindow(SIGN_IN_WINDOW_MINUTES * MINUTE_MS);
+    await insideOneWindow(HOUR_MS);
     const ip = `203.0.113.${Math.floor(Math.random() * 250) + 1}`;
     for (let attempt = 1; attempt <= 50; attempt += 1) await post(signIn, "/auth/sign-in", { email: uniqueEmail(`ip${attempt}`), password: "not the password" }, { ip });
     expect((await post(signIn, "/auth/sign-in", { email: uniqueEmail("ip-last"), password: "not the password" }, { ip })).status).toBe(429);
@@ -450,6 +506,7 @@ describe("limits per IP", () => {
   });
 
   it("allow 20 requests for a reset link and 20 for a new verification link per address in an hour", async () => {
+    await insideOneWindow(HOUR_MS);
     for (const [handler, path] of [[forgotPassword, "/auth/password/forgot"], [resendVerification, "/auth/verify-email/resend"]] as const) {
       const ip = randomIp();
       for (let n = 1; n <= 20; n += 1) expect((await post(handler, path, { email: uniqueEmail(`ask${n}`) }, { ip })).status).toBe(202);
@@ -460,6 +517,7 @@ describe("limits per IP", () => {
   });
 
   it("count requests without an address under one shared key, so a missing address skips no limit", async () => {
+    await insideOneWindow(HOUR_MS);
     const body = (n: number) => ({ email: uniqueEmail(`noip${n}`), password: PASSWORD, full_name: "Nobody Known", terms_version: TERMS_VERSION });
     for (let n = 1; n <= 20; n += 1) expect((await post(signUp, "/auth/sign-up", body(n), { ip: null })).status).toBe(201);
     expect((await post(signUp, "/auth/sign-up", body(21), { ip: null })).status).toBe(429);
@@ -533,6 +591,7 @@ describe("passwords", () => {
 
 describe("wrong current passwords", () => {
   it("are limited to 5 per login in 15 minutes when the password is changed", async () => {
+    await insideOneWindow(SIGN_IN_WINDOW_MINUTES * MINUTE_MS);
     const { cookie } = await verifiedLogin("guess-change");
     const CHANGE = `mutation($current: String, $new: String!) { passwordChange(current: $current, new: $new) { errors { code reason field details } } }`;
     for (let attempt = 1; attempt <= 5; attempt += 1) {
@@ -583,6 +642,7 @@ describe("emails that anyone can cause", () => {
   });
 
   it("allow 5 email changes per login in an hour", async () => {
+    await insideOneWindow(HOUR_MS);
     const { cookie } = await verifiedLogin("mover");
     const CHANGE = `mutation($e: String!, $current: String) { emailChange(newEmail: $e, current: $current) { errors { code reason } } }`;
     for (let attempt = 1; attempt <= 5; attempt += 1) {

@@ -29,7 +29,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 **Behaviour**
 
 *Visitor*
-- A widget key works only on the websites the owner allowed. The chat page answers with the header `Content-Security-Policy: frame-ancestors` and the list of this key, so the browser refuses every other website. An unknown or switched-off key gets `404`.
+- A widget key works only on the websites the owner allowed. The chat page answers with the header `Content-Security-Policy: frame-ancestors` and the list of this key, so the browser refuses every other website. An unknown or switched-off key gets `404`, with a page that only tells the button on the website to go away.
 - `POST /widget/sessions` gives a visitor a token for their own conversation and nothing else. The token is signed, valid for 30 days, and names the channel and a random visitor id. The database keeps only the hash of the visitor id.
 - Opening the chat stores nothing. The conversation is created with the first message.
 - Each message carries `client_id`, a UUID made by the browser. The same `client_id` again returns the stored message.
@@ -55,6 +55,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 *Worker*
 - Jobs run in groups with their own limits: `ai` 10 at the same time, `knowledge` 1, `send` 5, all others 5. A long AI answer or a large document never delays a timer or a message.
 - A job that calls an outside service first claims its row for 2 minutes and renews the claim while it runs. It holds no transaction meanwhile. When the claim ends without a result, another worker takes the job.
+- A job that runs too long ends with an error and is tried again later: `ai` and `send` after 2 minutes, `knowledge` after 30, all others after 5. So a hung connection never holds a place.
 - A new event wakes the worker through `LiveUpdates`. Reading the table every second stays as the safety net.
 
 **Decided**
@@ -687,7 +688,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 
 As a developer, I tell the right member that something waits for them.
 
-**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), without the trigram index of "Decided", which row security keeps from use (#205); quotes join with B4. Open: notifications and tasks, the answer to #205 · **Needs:** MVP-I5
+**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), without the trigram index of "Decided", which row security keeps from use (#205); quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Open: calls of `notify` and of tasks of the system from the stories of the other topics, the answer to #205 · **Needs:** MVP-I5
 
 **Read first:** [`task`](../../data-model/04-crm.md#task), [`notification`](../../data-model/12-automation-and-integrations.md#notification), [permissions](../../api/permissions.md)
 
@@ -720,6 +721,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 - A task has a title, and can have a person, a due time and a record. A task without a person is seen by everyone who may read its record.
 - Tasks that the system makes carry the title in the language of the company. Each is made once for its cause.
 - A finished task can be opened again by the same person with `taskSave` and `done: false`.
+- When a task is changed, a `subject` that is left out or null keeps its record, also one the person may not read; `subjectClear: true` takes the record away. A record the task already has is not checked again. Decided by the team in the owner's absence, owner may revisit (#225).
 - Removing a member with `reassignToId` also gives their open tasks to that member.
 - `search` finds customers, leads, orders, quotes, invoices, and conversations by name, phone, email and number. It returns at most 5 of each kind, and only what is in the range of the person.
 

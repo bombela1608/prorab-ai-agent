@@ -16,7 +16,7 @@ import { invoiceHref, newInvoiceHref } from "../invoice-paths";
 
 type Order = NonNullable<NewInvoiceOrderQuery["order"]>;
 
-/** Starts a draft: from a finished order with its lines that are not billed, or for a customer with one service. */
+/** Starts a draft: from an order with its lines that are not billed, or for a customer with one service. */
 export function NewInvoice({ slug, setting, order, customerId }: { slug: string; setting: NewInvoiceSettingQuery; order: Order | null; customerId: string | null }) {
   const router = useRouter();
   const client = useClient();

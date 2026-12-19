@@ -21,6 +21,12 @@ describe("time off", () => {
     expect(spanOf({ fromDate: "2026-12-19", toDate: "2026-12-18", allDay: true, fromTime: "", toTime: "" }, ZONE)).toBeNull();
   });
 
+  it("has no span for a time or date that is not filled in or not real", () => {
+    expect(spanOf({ fromDate: "2026-12-18", toDate: "2026-12-18", allDay: false, fromTime: "", toTime: "18:00" }, ZONE)).toBeNull();
+    expect(spanOf({ fromDate: "2026-12-18", toDate: "2026-12-18", allDay: false, fromTime: "15:00", toTime: "1" }, ZONE)).toBeNull();
+    expect(spanOf({ fromDate: "2026-02-27", toDate: "2026-02-30", allDay: true, fromTime: "", toTime: "" }, ZONE)).toBeNull();
+  });
+
   it("gives the form back the values that were saved", () => {
     expect(valuesOf(entry("2026-12-18T08:00:00.000Z", "2026-12-20T08:00:00.000Z"), ZONE, "2026-12-17")).toMatchObject({
       fromDate: "2026-12-18",

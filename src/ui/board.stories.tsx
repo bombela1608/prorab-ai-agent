@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, waitFor } from "storybook/test";
 import { Board, type BoardColumn } from "./board";
 
 interface Card {
@@ -28,5 +29,27 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-export const ReadOnly: Story = { args: { onMove: undefined } };
+/** A read-only board does not start a drag, also when something inside a card, such as a link, is dragged. */
+export const ReadOnly: Story = {
+  args: { onMove: undefined },
+  play: async ({ canvas, canvasElement }) => {
+    canvas.getByText("Maria Perez").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer() }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(canvasElement.querySelectorAll("[data-drop]")).toHaveLength(0);
+  },
+};
+/** Two boards on one page name their columns with ids of their own. */
+export const TwoBoards: Story = {
+  render: (args) => (
+    <>
+      <Board {...args} />
+      <Board {...args} label="Leads by stage, again" />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelectorAll("h2")).toHaveLength(6));
+    const ids = [...canvasElement.querySelectorAll("h2")].map((heading) => heading.id);
+    await expect(new Set(ids).size).toBe(ids.length);
+  },
+};
 export const Phone: Story = { globals: { viewport: { value: "phone" } } };

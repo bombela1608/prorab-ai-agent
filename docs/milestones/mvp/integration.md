@@ -104,7 +104,7 @@ As an owner, I take one request all the way to the money.
 
 As a developer, I put the tested MVP online and can take a release back.
 
-**Status:** In progress. Online since 2026-12-18: version `a67c0b32a590` at `app.prorabagent.com`. "Done when" 1 to 5 are open. See [handoff](../../handoff.md) · **Needs:** I2, I4
+**Status:** In progress. Online since 2026-12-18: version `a67c0b32a590` at `app.prorabagent.com`. "Done when" 1: the job to a paid invoice was done by hand on 2026-12-19 (see below); inviting a colleague is still to check. "Done when" 2 to 5 are open. See [handoff](../../handoff.md) · **Needs:** I2, I4
 
 **Read first:** [hosting](../../tech-stack.md#hosting), [architecture](../../architecture.md#online)
 
@@ -134,12 +134,14 @@ As a developer, I put the tested MVP online and can take a release back.
 **Decided**
 - Region `us-east-1`. One environment. Staging comes in the pilot.
 - A person approves every release. A merge to `main` starts the release workflow, which waits for that approval (changed by the owner on 2026-12-18; before, a person started every release by hand).
-- Sign-up online needs the code from `SIGN_UP_CODE`.
+- The paid invoice of "Done when" 1 is a payment recorded by hand (cash, check or bank transfer). Online card payment, with the payment link and the public invoice page, comes after the MVP in PILOT-B5 and PILOT-F5 (owner, 2026-12-19).
+- Sign-up online needed the code from `SIGN_UP_CODE` until the owner opened it on 2026-12-19 (`SIGN_UP_OPEN` in `infra/stack.ts`). The code stays stored for closing it again.
 
 **Not here:** second zone, CDN, firewall for web traffic, gradual release (v1.0 and later).
 
 **Done when**
 1. An invited owner signs up, invites a colleague and takes a real job to a paid invoice. Done by hand.
+   - 2026-12-19, by the owner on `app.prorabagent.com`, company Prorab LLC: sign-up, a customer, order SO-1 of $1,500, the visit started and finished, the draft invoice, INV-1 issued and sent by email with its PDF, a cash payment recorded by hand, INV-1 paid and SO-1 closed. Faults found on the way: #233 to #240. Open: inviting a colleague.
 2. A version that fails to start does not interrupt the site.
 3. A backup was restored into a new database, and the time it took is in `docs/operations.md`.
 4. Emails to Gmail and Outlook arrive in the inbox.
