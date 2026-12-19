@@ -93,6 +93,39 @@ export class NotPurgingError extends Error {
   }
 }
 
+/** Thrown when the purge is started for a company under a legal hold. Nothing is deleted. */
+export class LegalHoldError extends Error {
+  constructor(tenantId: string) {
+    super(`The company ${tenantId} is under a legal hold; nothing is deleted.`);
+    this.name = "LegalHoldError";
+  }
+}
+
+/** The purge login cannot be used here: no address for it, or it cannot connect. */
+export class PurgeLoginError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "PurgeLoginError";
+  }
+}
+
+/**
+ * Throws PurgeLoginError unless the purge login connects. Support runs it before a company enters `purging`, which
+ * cannot be undone, so no company waits there for a purge that cannot run. Cost: one connection and `select 1`.
+ */
+export async function checkPurgeLogin(): Promise<void> {
+  const url = config().PURGE_DATABASE_URL;
+  if (!url) throw new PurgeLoginError("PURGE_DATABASE_URL is not set. Only the release task has the purge login.");
+  const database = createDatabase(url);
+  try {
+    await database.$queryRaw`select 1`;
+  } catch (error) {
+    throw new PurgeLoginError("The purge login cannot connect. The release after the one that added it makes the login.", { cause: error });
+  } finally {
+    await database.$disconnect();
+  }
+}
+
 /**
  * Deletes the files, the one-time links and the rows of a company in `purging`. Each table is its own transaction, so a
  * stop in the middle leaves a company that a second run finishes. The rows are deleted with the purge login, which
@@ -110,6 +143,10 @@ export async function purgeCompany(tenantId: string, options: { purgeDatabase?: 
       return rows[0]?.status ?? null;
     });
     if (status !== "purging") throw new NotPurgingError(tenantId, status);
+    // A legal hold placed after the company entered purging, or before a run that is started again, stops it here too:
+    // the guard of window_elapsed checked it only once. The purge login cannot read the column; the app login can.
+    const held = await asSystem((tx) => tx.tenant.findUnique({ where: { id: tenantId }, select: { legalHold: true } }), { database: options.database });
+    if (held?.legalHold) throw new LegalHoldError(tenantId);
 
     // Keys of files start with the id of the company (src/modules/files, src/modules/finance/sending.ts).
     const files = await fileStore().deleteFolder(tenantId);
