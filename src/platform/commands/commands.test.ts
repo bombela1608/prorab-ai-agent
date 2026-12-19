@@ -14,7 +14,7 @@ const owner = createDatabase(inject("ownerDatabaseUrl"));
 let companyIds: string[] = [];
 
 beforeAll(async () => {
-  companyIds = await Promise.all(Array.from({ length: 12 }, async () => (await createCompany(database)).id));
+  companyIds = await Promise.all(Array.from({ length: 13 }, async () => (await createCompany(database)).id));
 });
 
 afterAll(async () => {
@@ -92,6 +92,16 @@ describe("executeCommand", () => {
     const key = newId();
     await executeCommand(rename, ctx, { name: "East" }, { idempotencyKey: key, database });
     const other = await executeCommand(rename, ctx, { name: "West" }, { idempotencyKey: key, database });
+    expect(other).toEqual({ ok: false, errors: [expect.objectContaining({ code: "CONFLICT", reason: "key_reused" })] });
+  });
+
+  it("returns CONFLICT with key_reused for the same key with another time", async () => {
+    // The DateTime scalar gives a Date, which has no own fields: the hash must still see the time.
+    const move = defineCommand({ name: "sample.move", permission: "sample.manage", input: z.object({ at: z.date() }), run: async (_scope, input) => ok({ at: input.at }) });
+    const ctx = context();
+    const key = newId();
+    await executeCommand(move, ctx, { at: new Date("2026-03-02T10:00:00Z") }, { idempotencyKey: key, database });
+    const other = await executeCommand(move, ctx, { at: new Date("2026-03-02T14:00:00Z") }, { idempotencyKey: key, database });
     expect(other).toEqual({ ok: false, errors: [expect.objectContaining({ code: "CONFLICT", reason: "key_reused" })] });
   });
 
