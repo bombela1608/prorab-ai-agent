@@ -129,7 +129,7 @@ When GitHub cannot run, release from a computer that is set up as in [before the
 A migration works with the old and the new version, so going back changes only the image.
 
 1. Find the commit of the version to go back to. The repository keeps the last 30 images.
-2. In Actions, workflow `Release`, choose Run workflow on `main` and enter the commit in "Commit to go back to". Approve the run as above.
+2. In Actions, workflow `Release`, choose Run workflow on `main` and enter the commit in "Commit to go back to": its full SHA as GitHub shows it, or at least its first 12 characters. Approve the run as above.
 
 From a computer: `npm run release -- --back <commit>`.
 

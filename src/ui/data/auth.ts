@@ -28,8 +28,11 @@ export async function postAuth(path: string, body: Record<string, unknown>, fiel
     return { kind: "offline" };
   }
   if (response.ok) {
-    const answer = response.status === 200 || response.status === 201 ? ((await response.json()) as { status: SignInStatus }) : null;
-    return { kind: "ok", value: answer?.status ?? null };
+    if (response.status !== 200 && response.status !== 201) return { kind: "ok", value: null };
+    // A proxy or a captive portal can answer 200 with a page of its own: that is no answer of ours.
+    const answer = (await response.json().catch(() => null)) as { status?: SignInStatus } | null;
+    if (!answer || typeof answer !== "object") return { kind: "failed", code: "INTERNAL", message: "", requestId: null };
+    return { kind: "ok", value: answer.status ?? null };
   }
   const problem = ((await response.json().catch(() => ({}))) ?? {}) as Problem;
   if (response.status === 429) {

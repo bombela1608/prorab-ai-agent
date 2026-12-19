@@ -17,6 +17,8 @@ export interface LeadFill {
   contactEmail?: string | null;
   need?: string | null;
   sourceKind?: string | null;
+  /** The known customer the lead belongs to, such as the customer of a conversation. */
+  customerId?: string | null;
 }
 
 /** A new lead: a name, a phone or an email, and the source, suggested as Phone. It starts in the first stage. */
@@ -36,9 +38,11 @@ export function NewLeadDrawer({ sources, currency, fill, onClose, onSaved }: { s
       sourceId: source?.id ?? empty.sourceId,
     };
   }, [sources, fill]);
+  const customerId = fill?.customerId ?? null;
   const submit = useCallback(
-    (values: LeadValues, attempt: Attempt) => run(LeadSaveDocument, { id: null, version: null, input: leadValuesInput(values, currency) }, "leadSave", attempt.key),
-    [run, currency],
+    (values: LeadValues, attempt: Attempt) =>
+      run(LeadSaveDocument, { id: null, version: null, input: { ...leadValuesInput(values, currency), ...(customerId ? { customerId } : {}) } }, "leadSave", attempt.key),
+    [run, currency, customerId],
   );
   return (
     <Drawer open onClose={onClose} dirty={dirty} title={t("leads.newLead")}>

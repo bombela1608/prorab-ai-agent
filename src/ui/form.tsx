@@ -130,7 +130,13 @@ export function Form<Values extends FieldValues>({
     async (values: Values) => {
       setPending(true);
       setFailure(null);
-      const outcome = await submit(values, { key, version: versionRef.current });
+      let outcome: Outcome<unknown>;
+      try {
+        outcome = await submit(values, { key, version: versionRef.current });
+      } catch {
+        // A submit that throws is a fault of ours; the button must not stay busy for ever.
+        outcome = { kind: "failed", code: "INTERNAL", message: "", requestId: null };
+      }
       setPending(false);
       if (outcome.kind === "ok") {
         setKey(newKey());
