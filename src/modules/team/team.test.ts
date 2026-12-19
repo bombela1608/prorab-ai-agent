@@ -404,6 +404,14 @@ describe("a member limited to locations", () => {
       ]),
     );
 
+    // Inviting again, withdrawing an invitation and restoring go through the same check.
+    await owner.membership.update({ where: { id: southId }, data: { status: "invited" } });
+    expect((await asAda(REINVITE, { id: southId, roleId: roles.operations })).data?.memberReinvite.errors).toEqual(notFound);
+    expect((await asAda(REVOKE, { id: southId })).data?.memberInvitationRevoke.errors).toEqual(notFound);
+    await owner.membership.update({ where: { id: southId }, data: { status: "suspended" } });
+    expect((await asAda(RESTORE, { id: southId })).data?.memberRestore.errors).toEqual(notFound);
+    expect((await owner.membership.findUniqueOrThrow({ where: { id: southId } })).status).toBe("suspended");
+
     // A member of their own location they still change.
     expect((await asAda(SUSPEND, { id: mainId })).data?.memberSuspend.errors).toEqual([]);
   });
