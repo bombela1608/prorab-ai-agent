@@ -30,6 +30,13 @@ function cursor(after: unknown): string | null {
   return after;
 }
 
+/** An id of a filter, checked: the column is a UUID, and the database refuses anything else as an internal error. */
+function filterId(value: string | null | undefined, what: string): string | null {
+  if (!value) return null;
+  if (!isUuid(value)) throw new AppError("VALIDATION", `The id of the ${what} is not valid.`);
+  return value;
+}
+
 type ChannelRow = Prisma.ChannelAccountGetPayload<object>;
 type ConversationRow = Prisma.ConversationGetPayload<{ include: { channel: true; handoffs: true } }>;
 type MessageRow = Prisma.MessageGetPayload<object>;
@@ -103,14 +110,16 @@ export async function readConversations(context: RequestContext, args: Record<st
   const first = pageSize(args.first);
   const after = cursor(args.after);
   const input = (args.filter ?? {}) as ConversationFilter;
+  const assigneeId = filterId(input.assigneeId, "member");
+  const customerId = filterId(input.customerId, "customer");
   const where: Prisma.ConversationWhereInput = {
     AND: [
       { audience: "customer" },
       input.status?.length ? { status: { in: input.status.map((status) => status.toLowerCase()) } } : {},
-      input.assigneeId ? { assigneeMembershipId: input.assigneeId } : {},
+      assigneeId ? { assigneeMembershipId: assigneeId } : {},
       input.unassigned ? { assigneeMembershipId: null } : {},
       input.channel ? { channel: { kind: input.channel.toLowerCase() } } : {},
-      input.customerId ? { customerId: input.customerId } : {},
+      customerId ? { customerId } : {},
     ],
   };
   const orderBy: Prisma.ConversationOrderByWithRelationInput[] =

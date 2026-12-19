@@ -141,7 +141,9 @@ function SlugField() {
     const timer = setTimeout(async () => {
       setCheck({ slug, state: "checking" });
       const result = await client.query(SlugAvailableDocument, { slug }, { requestPolicy: "network-only" }).toPromise();
-      if (current && result.data) setCheck({ slug, state: result.data.slugAvailable ? "free" : "taken" });
+      if (!current) return;
+      // A failed check says nothing rather than "Checking" for ever: creating the company checks the address again.
+      setCheck(result.data ? { slug, state: result.data.slugAvailable ? "free" : "taken" } : null);
     }, SLUG_CHECK_DELAY_MS);
     return () => {
       current = false;

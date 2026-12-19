@@ -49,6 +49,12 @@ export function MembersView({ initial, search, choices }: { initial: MembersQuer
   const { hasNextPage, loadMore, loadingMore, error, upsert } = connection;
   // The list shows no removed members, as the server does; one removed or withdrawn here leaves it at once.
   const nodes = useMemo(() => connection.nodes.filter((member) => member.status !== "REMOVED"), [connection.nodes]);
+  // The members of the company, not only those of the search or the pages loaded: a row changed here replaces its copy.
+  const everyone = useMemo(() => {
+    const byId = new Map(choices.active.nodes.map((member) => [member.id, member as Member]));
+    for (const member of connection.nodes) byId.set(member.id, member);
+    return [...byId.values()];
+  }, [choices.active.nodes, connection.nodes]);
   const [roleOf, setRoleOf] = useState<Member | null>(null);
   const [removing, setRemoving] = useState<Member | null>(null);
   const zone = choices.tenant.timeZone;
@@ -66,7 +72,7 @@ export function MembersView({ initial, search, choices }: { initial: MembersQuer
   function actions(member: Member) {
     if (!canManage) return null;
     const events = new Set(member.allowedEvents);
-    const lastOwner = isLastOwner(member, nodes) ? t("members.lastOwner") : undefined;
+    const lastOwner = isLastOwner(member, everyone) ? t("members.lastOwner") : undefined;
     const vars = { id: member.id, version: member.version };
     return (
       <div className="flex flex-wrap gap-2" role="group" aria-label={t("members.actionsFor", { name: member.name })}>
@@ -206,7 +212,7 @@ export function MembersView({ initial, search, choices }: { initial: MembersQuer
       {removing && (
         <RemoveDialog
           member={removing}
-          others={nodes.filter((other) => other.id !== removing.id && other.status === "ACTIVE")}
+          others={everyone.filter((other) => other.id !== removing.id && other.status === "ACTIVE")}
           zone={zone}
           slug={shell.slug}
           onClose={() => setRemoving(null)}

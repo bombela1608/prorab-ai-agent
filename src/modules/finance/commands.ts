@@ -142,12 +142,13 @@ async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number |
   return { invoice };
 }
 
+/** A due date must lie ahead, for a new invoice and when a draft gets another one. */
+const pastDueDate = () => invalid(["input", "dueAt"], "The due date must be in the future.");
+
 /**
  * Saves a draft. Without an id it makes a new one by hand: for an order, such as after a void invoice, or for a customer
  * alone. The customer, order and kind of a draft stay. An issued invoice cannot change.
  */
-/** A due date must lie ahead, for a new invoice and for a draft that changes. */
-const pastDueDate = () => invalid(["input", "dueAt"], "The due date must be in the future.");
 
 export const saveInvoice = defineCommand({
   name: "invoice.save",
@@ -165,7 +166,9 @@ export const saveInvoice = defineCommand({
       if (input.customerId !== invoice.customerId || (input.orderId ?? null) !== invoice.orderId || kind !== invoice.kind) {
         return refusedWith({ id: invoiceId }, invalid(["input"], "The customer, order and kind of an invoice cannot change."));
       }
-      if (input.dueAt && input.dueAt <= now) return refusedWith({ id: invoiceId }, pastDueDate());
+      // Only a new date must lie ahead: one that passed while the draft waited stays, so its lines can still change.
+      const dueChanged = (input.dueAt?.getTime() ?? null) !== (invoice.dueAt?.getTime() ?? null);
+      if (dueChanged && input.dueAt && input.dueAt <= now) return refusedWith({ id: invoiceId }, pastDueDate());
       const checked = await invoiceLines(scope, invoice.orderId, invoiceId, input.lines, currency);
       if (checked.errors) return refusedWith({ id: invoiceId }, ...checked.errors);
       await writeInvoiceLines(scope, invoiceId, checked.lines);
@@ -282,7 +285,8 @@ export const recordOfflinePayment = defineCommand({
     if (input.allocations.length > 0 && input.orderId) errors.push(invalid(["input", "orderId"], "Money goes on invoices or on an order, not both."));
     const sum = input.allocations.reduce((all, entry) => all + entry.amount.amount, ZERO);
     if (input.allocations.length > 0 && sum !== input.amount.amount) errors.push(invalid(["input", "allocations"], "The amounts on the invoices must add up to the payment."));
-    if (new Set(input.allocations.map((entry) => entry.invoiceId)).size !== input.allocations.length) errors.push(invalid(["input", "allocations"], "An invoice is named twice."));
+    // Ids in capitals name the same row in the database, so they are compared in lower case.
+    if (new Set(input.allocations.map((entry) => entry.invoiceId.toLowerCase())).size !== input.allocations.length) errors.push(invalid(["input", "allocations"], "An invoice is named twice."));
     if (errors.length > 0) return refused(...errors);
 
     // The invoices or the order are locked, so two payments at once cannot both take the same balance.

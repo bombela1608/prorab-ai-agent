@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       back:
-        description: "Commit to go back to (empty: release this commit)"
+        description: "Commit to go back to: its SHA, at least 12 characters (empty: release this commit)"
         required: false
         default: ""
 
