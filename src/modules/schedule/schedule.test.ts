@@ -348,6 +348,16 @@ describe("time off and free times of a long period", () => {
     expect(slots).toEqual([]);
   });
 
+  it("keep the whole last day of an employee in the zone of the location, for free times and booking", async () => {
+    const lee = await employee("Lee Lastday");
+    await owner.employee.update({ where: { id: lee }, data: { leftOn: new Date(`${at(11, "12:00").slice(0, 10)}T00:00:00Z`) } });
+    // 20:00 in Chicago on the last day is 02:00 UTC on the next day; it is still the last day there.
+    const evening = (await run(SLOTS, { search: { catalogItemIds: [serviceId], employeeId: lee, period: { from: at(11, "18:00"), to: at(11, "23:00") } } })).data!.slots;
+    expect(evening.length).toBeGreaterThan(0);
+    expect((await hold([lee], at(11, "20:00"), 60)).errors).toEqual([]);
+    expect((await hold([lee], at(12, "10:00"), 60)).errors).toEqual([{ code: "GUARD_FAILED", reason: "employee_left" }]);
+  });
+
   it("refuse a period of more than 62 days, because the lists have no pages", async () => {
     const longest = { from: at(1, "00:00"), to: new Date(Date.parse(at(1, "00:00")) + 62 * DAY_MS).toISOString() };
     const longer = { from: longest.from, to: plus(longest.to, 1) };
