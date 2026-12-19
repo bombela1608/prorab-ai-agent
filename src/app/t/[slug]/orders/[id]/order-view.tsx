@@ -15,7 +15,7 @@ import { hasPage } from "@/ui/menu";
 import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
-import { invoiceHref } from "../../invoices/invoice-paths";
+import { invoiceHref, newInvoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
 import { Steps, type Step } from "@/ui/steps";
 import { NotesPanel } from "../../notes/notes-panel";
@@ -28,6 +28,10 @@ type File = OrderFilesQuery["attachments"]["nodes"][number];
 
 /** The way of an order through its workflow. A cancelled order shows where it stopped. */
 const FLOW = ["REQUESTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CLOSED"];
+/** Statuses in which a draft invoice can be made from the order. */
+const INVOICEABLE = ["CONFIRMED", "IN_PROGRESS", "ON_HOLD", "COMPLETED"];
+/** A link that looks like a secondary button, as "Record payment" next to it. */
+const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
 /** Pictures that browsers show. Others, such as HEIC from phones, are offered as files to download. */
 const SHOWN_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
@@ -75,6 +79,9 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
   // "Record payment", the same dialog as on the invoice and the customer (MVP-F9).
   const [paying, setPaying] = useState(false);
   const toast = useToast();
+  // An order is billed from its confirmation on, also before its visit is finished (#235). The completed order gets its
+  // draft for the rest by itself; this is for a deposit, a phone job or materials, and for a new draft after a void one.
+  const canInvoice = can("invoice.manage") && INVOICEABLE.includes(order.status) && order.lines.some((line) => !line.isBilled);
   const canPay = can("payment.collect") && !["CANCELLED", "CLOSED", "REQUESTED"].includes(order.status) && BigInt(order.balance.amount) > BigInt(0);
   const { main, menu } = orderActions(order, can);
   const base = `/t/${encodeURIComponent(slug)}`;
@@ -218,10 +225,15 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
             <h2 id="order-money" className="mb-2 text-lg font-semibold">
               {t("orders.money")}
             </h2>
-            {canPay && (
-              <Button className="mb-3" onClick={() => setPaying(true)}>
-                {t("payments.record")}
-              </Button>
+            {(canInvoice || canPay) && (
+              <div className="mb-3 flex flex-wrap gap-2">
+                {canInvoice && (
+                  <Link href={newInvoiceHref(slug, { order: order.id })} className={LINK_BUTTON}>
+                    {t("orders.createInvoice")}
+                  </Link>
+                )}
+                {canPay && <Button onClick={() => setPaying(true)}>{t("payments.record")}</Button>}
+              </div>
             )}
             {order.invoices.length === 0 && order.payments.length === 0 ? (
               <p className="text-text-muted">{t("orders.noMoney")}</p>

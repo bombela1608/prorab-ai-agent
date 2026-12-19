@@ -22,7 +22,7 @@ fragment OrderFields on SalesOrder {
   customer { id displayName }
   address { id label address { line1 line2 city region postalCode } }
   location { id name timeZone }
-  lines { id description quantity fulfilledQuantity total { amount currency } catalogItem { id durationMinutes } }
+  lines { id description quantity fulfilledQuantity isBilled total { amount currency } catalogItem { id durationMinutes } }
   appointments { id version status kind startsAt endsAt holdExpiresAt assignees { id fullName } followUpOf { id } }
   invoices { id number status total { amount currency } balance { amount currency } }
   payments { id status method amount { amount currency } receivedOn }

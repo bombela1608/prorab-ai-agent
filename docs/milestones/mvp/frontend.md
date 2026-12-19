@@ -347,6 +347,7 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 **Behaviour**
 - The list has the views Drafts, Open, Overdue, Paid and All, and opens with Overdue if there are any, otherwise with Open.
 - "New invoice" starts from a customer, or from a completed order that has something left to bill. These orders come from the filter `unbilled`, and their lines that are not billed are filled in.
+- The order page has "Create invoice" from the confirmation of the order on, also before its visit is finished, while a line is not billed and the person may manage invoices. It opens "New invoice" for this order (MVP-B8, owner's decision of 2026-12-19, #235).
 - A draft can be edited. "Issue and send" shows the final document, drawn by the page from the draft and `pricing`, because the PDF is made after the issue. It also shows the number of days until it is due, and the email address. It says that this cannot be undone. Money that was taken before is shown with the balance that is left.
 - If the location has no address, the dialog says so and links to it.
 - The page shows that the PDF is being made, when and where it was sent, or that sending failed. "Send again" asks for the address.
