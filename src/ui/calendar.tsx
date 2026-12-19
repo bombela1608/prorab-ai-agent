@@ -15,12 +15,18 @@ import {
   type Translate,
 } from "@dnd-kit/core";
 import { AlertTriangle } from "lucide-react";
-import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { dateInZone } from "@/platform/time/zones";
 import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, landing, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
 import { closedHours, instantOf, lanesOf, minutesInDay, openHours, shownHours, STEP_MINUTES, timeOfMinutes, MINUTES_PER_HOUR, type BusinessHours } from "./calendar-layout";
 import { cn } from "./cn";
 import { t } from "./messages";
+
+/**
+ * The least width of the week table: an employee column and seven days of about 100 px, which still show a time and a
+ * name. It fits the card from a 1280 px screen; below that the card scrolls (#275).
+ */
+const WEEK_MIN_WIDTH = "56rem";
 
 // Day view with a column per resource and week view with a row per resource, where events are dragged with the
 // pointer or the keyboard. See docs/ui/components.md#calendar.
@@ -391,7 +397,7 @@ function WeekCell({
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: keyOf(resource.id, date), data: { resourceId: resource.id, date } satisfies Spot });
   return (
-    <td ref={setNodeRef} className={cn("w-40 border-l border-border p-1 align-top", closed && "bg-surface-muted", isOver && "bg-brand-soft")}>
+    <td ref={setNodeRef} className={cn("border-l border-border p-1 align-top", closed && "bg-surface-muted", isOver && "bg-brand-soft")}>
       {closed && visits.length === 0 && <span className="text-text-muted">{t("calendar.closed")}</span>}
       {away.map((block) => (
         <p key={block.id} className="mb-1 rounded-control bg-warning-soft px-1 text-warning">
@@ -409,21 +415,46 @@ function WeekCell({
   );
 }
 
+/** True while a box has more content to its right than it shows, so a fade can say that it scrolls. */
+function useMoreToTheRight() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const measure = () => setMore(box.scrollLeft + box.clientWidth < box.scrollWidth - 1);
+    measure();
+    box.addEventListener("scroll", measure, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => {
+      box.removeEventListener("scroll", measure);
+      observer.disconnect();
+    };
+  }, []);
+  return { ref, more };
+}
+
 function WeekGrid({ dates, zone, hours, resources, events, blocks, caption, onOpen }: CalendarProps) {
   const eventsOf = useMemo(() => byResource(events, (event) => event.resourceIds), [events]);
   const blocksOf = useMemo(() => byResource(blocks, (block) => [block.resourceId]), [blocks]);
   const onDate = (startsAt: string, endsAt: string, date: string) => minutesInDay(startsAt, date, zone) < minutesInDay(endsAt, date, zone);
+  const { ref, more } = useMoreToTheRight();
+  // The seven days share the width of the card (#275), so a week fits from a 1280 px screen. Below its least width the
+  // card scrolls sideways, and a fade at its right edge shows that more days are there.
   return (
-    <div className="max-h-screen overflow-auto rounded-card border border-border bg-surface">
-      <table className="w-full min-w-max border-collapse text-sm">
+    <div className="relative">
+      <div ref={ref} className="max-h-screen overflow-auto rounded-card border border-border bg-surface">
+        <table className="w-full min-w-[var(--week-min-width)] table-fixed border-collapse text-sm" style={{ "--week-min-width": WEEK_MIN_WIDTH } as CSSProperties}>
         <caption className="sr-only">{caption}</caption>
         <thead className="sticky top-0 z-10 bg-surface">
           <tr>
-            <th scope="col" className="p-2 text-left text-text-muted">
+            <th scope="col" className="w-36 p-2 text-left text-text-muted">
               {t("calendar.employee")}
             </th>
             {dates.map((date) => (
-              <th key={date} scope="col" className="border-l border-border p-2 text-left">
+              <th key={date} scope="col" className="truncate border-l border-border p-2 text-left">
                 {dayLabel(date)}
               </th>
             ))}
@@ -450,7 +481,9 @@ function WeekGrid({ dates, zone, hours, resources, events, blocks, caption, onOp
             </tr>
           ))}
         </tbody>
-      </table>
+        </table>
+      </div>
+      {more && <div aria-hidden data-scroll-hint className="pointer-events-none absolute inset-y-0 right-0 w-8 rounded-r-card bg-gradient-to-l from-surface to-transparent" />}
     </div>
   );
 }
