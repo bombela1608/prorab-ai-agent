@@ -65,7 +65,6 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #136: the idempotency hash sees DateTime arguments, and two owners cannot take each other out at once;
   - #138: a session cookie that cannot be decoded means no session, not a 500;
   - #140: live updates keep trying after a failed reconnect;
-  - #141: a Date that the calendar does not have is refused;
   - #143: a reset link is checked before Argon2id, and reset links end when the password changes;
   - #145: the widget tests that solve proofs of work get time for an unlucky proof (a flaky test);
   - #147: `EventWaits` counts only due events, and a handler that kills the worker ends after its tries;
@@ -78,7 +77,16 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #158: a failed check of visits in new time off says so; the remove dialog shows the leads of a member without an employee;
   - #160: editing a customer keeps messenger contacts and contact names;
   - #162: a visit moved to another day in its panel leaves the calendar day;
-  - #163 and #165: a two-line need fills a new lead whole, and a lead from the inbox belongs to the customer.
+  - #163 and #165: a two-line need fills a new lead whole, and a lead from the inbox belongs to the customer;
+  - #166: archived locations leave the location settings (the mock hid them, the server does not);
+  - #168 and #170: a failed check of a company address stops saying Checking; joining after sign-up offers one button when the join failed;
+  - #171: a check field with one box keeps a list, so a company with one employee can move a visit;
+  - #173: sign out works when the storage of the browser fails;
+  - #175: the note field empties after each save, also with a full page of notes;
+  - #176: the hourly cleaning goes on when one company fails;
+  - #178: two flaky e2e waits (axe before a title, the first open of an invoice).
+
+  #141 (refusing impossible dates in the `Date` scalar) was closed: the commands already answer such a day with a field error, which the scalar would have turned into a top-level error.
 
   What needs a decision went into issues, listed below.
 - The mock makes its examples again after midnight in the zone of the company (#115). The e2e job that ran across midnight in Los Angeles failed all of `work.spec` on `main`.
@@ -116,7 +124,13 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #156: invoice and payment pages: the location and due date of the preview, more than 50 open invoices;
   - #159: team pages: lists built from a search, fixed list sizes;
   - #161: calendar and customer pages;
-  - #164: inbox and leads pages: Load more lost on each message, a lead not linked to its conversation.
+  - #164: inbox and leads pages: Load more lost on each message, a lead not linked to its conversation;
+  - #167: settings and services pages: a product opens as a service, a future tax rate shows as current;
+  - #169: account pages: sign-up after an expired invitation, an expired email-change link;
+  - #172: shared UI: one idempotency key after a lost answer, passwords in the sign-in draft;
+  - #174: company shell: a failing menu badge breaks every page, the inbox badge goes stale;
+  - #177: platform config, with security settings for the owner: the example widget key passes in production, duplicate key ids, the purge login in the app;
+  - #179: widget routes, with one security decision: the whole app answers on the widget host.
 
 ## What needs AWS access
 
