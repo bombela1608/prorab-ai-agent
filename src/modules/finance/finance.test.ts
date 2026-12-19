@@ -323,6 +323,11 @@ describe("payments", () => {
     const { orderId } = await startedOrder();
     expect((await pay(1_000, [], { customerId: other, orderId })).errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "orderId"] }]);
 
+    // One invoice named twice, once in capitals: the same row, so it is refused as named twice.
+    expect((await pay(1_000, [{ invoiceId, amount: 500 }, { invoiceId: invoiceId.toUpperCase(), amount: 500 }])).errors).toEqual([
+      { code: "VALIDATION", reason: "invalid", field: ["input", "allocations"] },
+    ]);
+
     // Two days ahead is after today in every time zone.
     const later = new Date(Date.now() + 2 * DAY_MS).toISOString().slice(0, 10);
     expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: later })).errors).toEqual([{ code: "VALIDATION", reason: "time_future", field: ["input", "receivedOn"] }]);
