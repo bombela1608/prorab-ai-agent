@@ -536,3 +536,25 @@ test("a move in the calendar shows in the history of the order, with who made it
   await expect(newest).toContainText("Visit moved");
   await expect(newest).toContainText("Dana Brooks · ");
 });
+
+// #284: a toast shows above the open panel, and closing it leaves the panel open. The visit of Casey Cruz on the next
+// weekday exists for this test only.
+test("a toast shows above the open visit panel, and its Close leaves the panel open", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=${encodeURIComponent("Casey Cruz")}`);
+  await column(page, "Casey Cruz")
+    .getByRole("button", { name: /Rachel Cole/ })
+    .click();
+  const visit = panel(page, "Rachel Cole");
+  await visit.getByRole("button", { name: "Move" }).click();
+  // Another time than the one it has, also when a try before moved it.
+  const start = (await visit.getByLabel("Start").inputValue()) === "11:00" ? "12:00" : "11:00";
+  await visit.getByLabel("Start").fill(start);
+  await visit.getByRole("button", { name: "Move" }).click();
+  const toast = page.getByRole("status").getByText("The visit was moved.");
+  await expect(toast).toBeVisible();
+  // A normal click, not a forced one: it fails while the panel covers the toast.
+  await page.getByRole("status").getByRole("button", { name: "Close" }).click({ timeout: 3_000 });
+  await expect(toast).toHaveCount(0);
+  await expect(visit).toBeVisible();
+});
