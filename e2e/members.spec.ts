@@ -149,6 +149,28 @@ test("the last owner cannot be suspended or removed, and says why", async ({ pag
   await expect(owner.getByText("The last owner must stay. Make another person owner first.").first()).toBeAttached();
 });
 
+test("with a second owner, a search for one owner does not take them for the last one", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/team/members");
+  const setRole = async (name: string, role: string) => {
+    await page.getByRole("row", { name: new RegExp(name) }).getByRole("button", { name: "Change role" }).click();
+    const drawer = page.getByRole("dialog", { name: `Role of ${name}` });
+    await drawer.getByLabel("Role").selectOption({ label: role });
+    await drawer.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByRole("status").getByText(`${name} is now ${role}.`)).toBeVisible();
+  };
+  await setRole("Rita Gomez", "Owner");
+  try {
+    // The search shows Dana alone; the other owner is not on the screen, but still there.
+    await page.getByLabel("Search members").fill("Dana");
+    const dana = page.getByRole("row", { name: /Dana Brooks/ });
+    await expect(page.getByRole("row", { name: /Rita Gomez/ })).toHaveCount(0);
+    await expect(dana.getByRole("button", { name: "Suspend" })).toBeEnabled();
+  } finally {
+    await page.getByLabel("Search members").fill("");
+    await setRole("Rita Gomez", "Operations");
+  }
+});
+
 test("removing a person names their open visits and who takes them over", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/team/members");
   await page.getByRole("row", { name: /Dina Roy/ }).getByRole("button", { name: "Remove" }).click();
