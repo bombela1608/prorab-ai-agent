@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ConfigError, fileStoreOrigin, loadConfig } from "./index";
+import { ConfigError, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig } from "./index";
 
 const example = Object.fromEntries(
   readFileSync(".env.example", "utf8")
@@ -9,9 +9,9 @@ const example = Object.fromEntries(
     .map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]),
 );
 
-function errorOf(env: Record<string, string | undefined>): ConfigError {
+function errorOf(env: Record<string, string | undefined>, role?: Parameters<typeof loadConfig>[1]): ConfigError {
   try {
-    loadConfig(env);
+    loadConfig(env, role);
   } catch (error) {
     if (error instanceof ConfigError) return error;
     throw error;
@@ -76,9 +76,62 @@ describe("loadConfig", () => {
       expect(loadConfig({ ...production, APP_URL: "http://127.0.0.1:3001" }).APP_URL).toBe("http://127.0.0.1:3001");
     });
 
+    // #177, decided by the owner 2026-12-19: the built image (its APP_VERSION is never "local") refuses settings that
+    // only belong on this computer or in the release task. The production build of the end-to-end tests keeps them.
+    describe("in the built image (#177)", () => {
+      const KEY = `prod-1:${"k".repeat(43)}`;
+      const image = { ...production, APP_VERSION: "abc123", WIDGET_TOKEN_KEYS: KEY, PURGE_DATABASE_URL: undefined };
+
+      it("accepts its own widget key, no purge login and a public APP_URL", () => {
+        expect(loadConfig(image, "app")).toMatchObject({ APP_VERSION: "abc123" });
+        expect(loadConfig(image, "worker")).toMatchObject({ APP_VERSION: "abc123" });
+      });
+
+      it("refuses the widget key of .env.example, which anyone can read", () => {
+        expect(example.WIDGET_TOKEN_KEYS).toContain(EXAMPLE_WIDGET_SECRET);
+        const error = errorOf({ ...image, WIDGET_TOKEN_KEYS: `${KEY},${example.WIDGET_TOKEN_KEYS}` });
+        expect(error.settings).toEqual(["WIDGET_TOKEN_KEYS"]);
+        expect(error.message).toContain("WIDGET_TOKEN_KEYS must not hold the key of .env.example");
+      });
+
+      it("refuses the purge login in the application and the worker; the release task may hold it", () => {
+        const purge = { ...image, PURGE_DATABASE_URL: "postgresql://prorab_purge:secret@db:5432/prorab" };
+        for (const role of ["app", "worker"] as const) {
+          const error = errorOf(purge, role);
+          expect(error.settings).toEqual(["PURGE_DATABASE_URL"]);
+          expect(error.message).toContain("PURGE_DATABASE_URL must not reach the");
+        }
+        expect(loadConfig(purge, "task").PURGE_DATABASE_URL).toBe(purge.PURGE_DATABASE_URL);
+      });
+
+      it("refuses an APP_URL on this computer", () => {
+        for (const url of ["http://localhost:3000", "https://127.0.0.1"]) {
+          const error = errorOf({ ...image, APP_URL: url });
+          expect(error.settings).toEqual(["APP_URL"]);
+          expect(error.message).toContain("APP_URL must not be on this computer");
+        }
+      });
+    });
+
+    it("keeps the settings of .env.example in the production build of the end-to-end tests", () => {
+      expect(loadConfig({ ...example, NODE_ENV: "production", APP_URL: "http://localhost:3001" }, "app")).toMatchObject({ APP_VERSION: "local" });
+    });
+
     it("accepts fake adapters and http outside production", () => {
       expect(loadConfig({ ...example, NODE_ENV: "test", APP_URL: "http://app.example.com", EMAIL_ADAPTER: "fake" })).toMatchObject({ EMAIL_ADAPTER: "fake" });
     });
+  });
+});
+
+describe("WIDGET_TOKEN_KEYS (#177)", () => {
+  it("refuses one key id twice: a token is checked only with the first key of its id", () => {
+    const error = errorOf({ ...example, WIDGET_TOKEN_KEYS: `a-1:${"x".repeat(43)},a-1:${"y".repeat(43)}` });
+    expect(error.settings).toEqual(["WIDGET_TOKEN_KEYS"]);
+    expect(error.message).toContain("WIDGET_TOKEN_KEYS has the key id a-1 twice");
+  });
+
+  it("refuses a secret shorter than 32 bytes", () => {
+    expect(errorOf({ ...example, WIDGET_TOKEN_KEYS: `a-1:${"x".repeat(42)}` }).settings).toEqual(["WIDGET_TOKEN_KEYS"]);
   });
 });
 
