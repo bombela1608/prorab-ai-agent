@@ -83,6 +83,22 @@ export function fileStoreContract(name: string, harness: () => FileStoreHarness)
       await expect(harness().store.read(key)).rejects.toBeInstanceOf(FileNotFoundError);
       await expect(harness().store.size(key)).rejects.toBeInstanceOf(FileNotFoundError);
       await expect(harness().store.readStart(key, 7)).rejects.toBeInstanceOf(FileNotFoundError);
+      await expect(harness().store.copy({ from: key, to: `tenant-a/${newId()}` })).rejects.toBeInstanceOf(FileNotFoundError);
+    });
+
+    it("copies a file to a key that a later upload to the old key does not change", async () => {
+      const key = `tenant-a/files/${newId()}`;
+      const copy = `tenant-a/checked/${newId()}`;
+      await upload(key);
+      const { store, send } = harness();
+      await store.copy({ from: key, to: copy });
+      expect(await store.read(copy)).toEqual(content);
+      // The upload link of the old key still works: content sent with it reaches only the old key.
+      const other = new TextEncoder().encode("Invoice 9999");
+      const link = await store.uploadLink({ key, contentType: "application/pdf", size: other.length, now: new Date() });
+      expect((await send(link.url, { method: "PUT", body: other, headers: link.headers })).ok).toBe(true);
+      expect(await store.read(key)).toEqual(other);
+      expect(await store.read(copy)).toEqual(content);
     });
 
     it("deletes a file, and deleting it again is no error", async () => {

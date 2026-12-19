@@ -55,6 +55,12 @@ export function createFakeFileStore(): FakeFileStore {
       return stored(key).content.slice(0, length);
     },
 
+    async copy({ from, to }) {
+      const file = files.get(from);
+      if (!file) throw new FileNotFoundError(from);
+      files.set(to, { content: file.content.slice(), contentType: file.contentType });
+    },
+
     async delete(key) {
       files.delete(key);
     },
