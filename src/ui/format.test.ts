@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencySymbol, formatAge, formatDate, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
+import { currencySymbol, formatAddress, formatAge, formatCalendarDate, formatDate, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
 
 describe("money", () => {
   it("reads what a person types as cents", () => {
@@ -42,5 +42,19 @@ describe("age", () => {
 describe("formatDate", () => {
   it("gives the day with its year in the time zone of the company", () => {
     expect(formatDate("2026-12-18T05:00:00Z", "America/Chicago")).toBe("December 17, 2026");
+  });
+});
+
+describe("calendar days", () => {
+  it("shows a day without a time as words, the same day in every zone", () => {
+    expect(formatCalendarDate("2026-12-19")).toBe("December 19, 2026");
+    expect(formatCalendarDate("2026-01-01")).toBe("January 1, 2026");
+  });
+});
+
+describe("addresses", () => {
+  it("keeps the state and the ZIP code", () => {
+    expect(formatAddress({ line1: "12 Pine St", line2: "Apt 4", city: "Seattle", region: "WA", postalCode: "98101" })).toBe("12 Pine St, Apt 4, Seattle, WA 98101");
+    expect(formatAddress({ line1: "12 Pine St", city: "Seattle" })).toBe("12 Pine St, Seattle");
   });
 });
