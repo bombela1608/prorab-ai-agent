@@ -102,6 +102,7 @@
     "time_taken": "Someone on the team is not free at this time.",
     "customer_known": "This phone or email belongs to another customer.",
     "taken_by_other": "Another team member is already answering this conversation.",
+    "conversation_has_lead": "This conversation has a lead already.",
     "import_running": "Another import is still running. Wait until it finishes.",
     "signed_in": "You are signed in with your own login. Sign out first to open the demo.",
     "need_missing": "Add what the lead needs first.",
@@ -1160,6 +1161,7 @@
       "moving": "{name}: {time}, {resource}.",
       "dropped": "{name} dropped at {time}, {resource}.",
       "cancelled": "Moving {name} was cancelled.",
+      "preview": "{time} · {resource}",
       "saving": "Saving…"
     },
     "moveRefused": "The visit was not moved: {reason}"
@@ -1543,6 +1545,7 @@
       "chat_spike": "The chat reached its hourly limit",
       "task_assigned": "New task: {title}"
     },
+    "visitor": "A visitor",
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
     }

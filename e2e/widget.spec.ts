@@ -140,6 +140,15 @@ test.describe("the chat on the website of a company", () => {
     }
   });
 
+  // #179: the widget host answers only the paths of the widget, and the application host none of them.
+  test("the widget host answers only the chat, and the application host not the chat", async ({ page }) => {
+    expect((await page.goto(`${WIDGET}/account/sign-in`))?.status()).toBe(404);
+    expect((await page.goto(`${WIDGET}/t/${setup.slug}`))?.status()).toBe(404);
+    expect((await page.goto(`${WIDGET}/frame?key=${setup.key}`))?.status()).toBe(200);
+    expect((await page.goto(`${REAL}/frame?key=${setup.key}`))?.status()).toBe(404);
+    expect((await page.goto(`${REAL}/health`))?.status()).toBe(200);
+  });
+
   test("on a phone the chat fills the screen, and the back button closes it", async ({ browser }) => {
     const context = await browser.newContext({ viewport: PHONE, baseURL: REAL, permissions: LOCAL_NETWORK });
     const page = await context.newPage();

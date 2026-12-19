@@ -581,6 +581,13 @@ export function leadResolvers(deps: LeadDeps) {
           : {}),
       };
       const now = nowIso();
+      // A new lead from a conversation: at most one per conversation, as the server keeps it (#164).
+      const conversation = !args.id && input.conversationId ? store.get("Conversation", String(input.conversationId)) : null;
+      if (!args.id && input.conversationId) {
+        if (!conversation || !session.can("conversation.read")) return refused(null, "VALIDATION", "invalid", "The conversation does not exist.", ["input", "conversationId"]);
+        const existing = store.deref(conversation.lead) as MockRecord | null;
+        if (existing) return refused(existing, "CONFLICT", "conversation_has_lead", "This conversation has a lead already.", ["input", "conversationId"]);
+      }
       if (!args.id) {
         const actor = deps.actorOf(context);
         const owner = deps.ownOnly(context, "lead.manage") ? { __typename: "Membership", id: actor.id, name: actor.name } : null;
@@ -596,7 +603,9 @@ export function leadResolvers(deps: LeadDeps) {
           firstResponseDueAt: null,
           custom: {},
           ...fields,
+          conversation: conversation ? ref("Conversation", conversation.id) : null,
         });
+        if (conversation) conversation.lead = ref("Lead", lead.id);
         return { lead, errors: [] };
       }
       const loaded = load(context, args);

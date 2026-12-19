@@ -800,6 +800,7 @@ LeadInputRef.implement({ fields: (t) => ({
     estimatedValue: t.field({ type: MoneyInputRef, required: false, }),
     ownerId: t.field({ type: "ID", required: false, }),
     custom: t.field({ type: "JSON", required: false, }),
+    conversationId: t.field({ type: "ID", required: false, description: "The conversation the lead comes from. Only on create; a change keeps the link. A conversation has at most one lead: a second gives CONFLICT conversation_has_lead.", }),
   }) });
 
 LeadFilterRef.implement({ fields: (t) => ({

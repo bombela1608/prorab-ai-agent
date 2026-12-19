@@ -1,10 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { fileStoreOrigin } from "@/platform/config";
+import { hostServes, requestHost } from "@/platform/hosts";
 import { RETURN_TO_HEADER } from "@/platform/pages/return-to";
 import { contentSecurityPolicy, CSP_HEADER } from "@/platform/pages/security-headers";
 
 /** The pages of a company: they upload to the file store and show its pictures. */
 const COMPANY_PATH = /^\/t\//;
+/** The pages that get their own address in RETURN_TO_HEADER: those of a company and of the account. */
+const RETURN_PATH = /^\/(t|account)(\/|$)/;
+const NOT_FOUND = 404;
 
 let companyPolicy: string | undefined;
 
@@ -18,18 +22,19 @@ function companyPagePolicy(): string {
 }
 
 /**
- * Tells the pages of a company and of the account their own address, so that an ended session can lead back to it after sign-in.
- * It checks nothing: every page checks the session itself. The pages of a company also get their Content-Security-Policy here.
- * Cost: no query and no call; the policy is made once.
+ * Runs before every request. The widget host answers only the paths of the widget, and every other host none of them:
+ * anything else is 404 (#179). The pages of a company and of the account learn their own address, so that an ended
+ * session can lead back to it after sign-in; the pages of a company also get their Content-Security-Policy here. It
+ * checks no session: every page checks it itself.
+ * Cost: no query and no call; a few string comparisons, and the policy is made once.
  */
 export function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  if (!hostServes(requestHost(request), pathname)) return new NextResponse(null, { status: NOT_FOUND });
+  if (!RETURN_PATH.test(pathname)) return NextResponse.next();
   const headers = new Headers(request.headers);
-  headers.set(RETURN_TO_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  headers.set(RETURN_TO_HEADER, `${pathname}${search}`);
   const response = NextResponse.next({ request: { headers } });
-  if (COMPANY_PATH.test(request.nextUrl.pathname)) response.headers.set(CSP_HEADER, companyPagePolicy());
+  if (COMPANY_PATH.test(pathname)) response.headers.set(CSP_HEADER, companyPagePolicy());
   return response;
 }
-
-export const config = {
-  matcher: ["/t/:path*", "/account/:path*"],
-};
