@@ -8,6 +8,7 @@ import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { APPOINTMENT } from "@/platform/transitions";
+import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { freeSlots, type Busy } from "./free-time";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION } from "./rules";
 
@@ -308,12 +309,13 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       ? await tx.location.findFirst({ where: { id: search.locationId, archivedAt: null } })
       : await tx.location.findFirst({ where: { archivedAt: null }, orderBy: { createdAt: "asc" } });
     if (!location || (filter.locationIds !== null && !filter.locationIds.includes(location.id))) return [];
-    const today = new Date(context.now);
+    // Days are days of the location: an employee works to the end of their last day there, not to midnight UTC.
+    const today = dateInZone(context.now, location.timeZone);
     const employees = await tx.employee.findMany({
       where: {
         AND: [
           search.employeeId ? { id: search.employeeId } : {},
-          { OR: [{ leftOn: null }, { leftOn: { gte: new Date(today.toISOString().slice(0, 10)) } }] },
+          { OR: [{ leftOn: null }, { leftOn: { gte: new Date(`${today}T00:00:00Z`) } }] },
           employeesInRange(filter, [location.id]),
         ],
       },
@@ -329,7 +331,10 @@ export async function readSlots(context: RequestContext, args: Record<string, un
     });
     // After the last day an employee has no time, from the next day on, as booking checks it (employee_left).
     for (const employee of employees) {
-      if (employee.leftOn) busy.push({ employeeId: employee.id, from: employee.leftOn.getTime() + DAY_MS, to: Number.POSITIVE_INFINITY });
+      if (employee.leftOn) {
+        const dayAfter = new Date(employee.leftOn.getTime() + DAY_MS).toISOString().slice(0, 10);
+        busy.push({ employeeId: employee.id, from: zonedToUtc(dayAfter, "00:00", location.timeZone).getTime(), to: Number.POSITIVE_INFINITY });
+      }
     }
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,

@@ -47,7 +47,7 @@ function IssueDialog({
   const run = useRunChange();
   const preview = issuePreview(invoice);
   const email = mainEmail(invoice.customer);
-  const location = locationOf(invoice, data.locations.nodes[0] ?? null) as Location;
+  const location = locationOf(invoice, data.locations.nodes) as Location;
   const money = (cents: bigint) => formatMoney(cents, data.tenant.currency);
   return (
     <Dialog
