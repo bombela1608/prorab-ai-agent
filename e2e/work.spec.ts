@@ -43,9 +43,14 @@ test("a specialist starts on My visits and reports a whole visit with one large 
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 
-  await step(page, "On my way", "On the way");
+  // A double tap, as on a phone in a hurry, keeps and sends one step: a second one would be refused and stop the rest.
+  const sent = sentSteps(page);
+  await page.getByRole("button", { name: "On my way", exact: true }).dblclick();
+  await expect(page.getByRole("status").getByText("On my way: saved.").first()).toBeVisible();
+  await expect(page.getByText("On the way", { exact: true }).first()).toBeVisible();
   await step(page, "Arrived", "Arrived");
   await step(page, "Start", "In progress");
+  await expect.poll(() => sent.map((entry) => entry.name)).toEqual(["WorkDepart", "WorkArrive", "WorkStart"]);
 
   const finish = page.getByRole("button", { name: "Finish", exact: true });
   await expectTouchable(finish);
