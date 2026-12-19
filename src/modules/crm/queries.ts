@@ -274,7 +274,7 @@ export const NOTE_SUBJECTS = {
   SALES_ORDER: { read: "order.read", manage: "order.manage" },
 } as const;
 export type NoteSubjectType = keyof typeof NOTE_SUBJECTS;
-export const isNoteSubject = (type: string): type is NoteSubjectType => type in NOTE_SUBJECTS;
+export const isNoteSubject = (type: string): type is NoteSubjectType => Object.hasOwn(NOTE_SUBJECTS, type);
 
 /**
  * The label of a subject that the person reaches with the permission, or null if it is unknown, outside their range,
@@ -395,7 +395,10 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
         occurredAt: note.createdAt,
       })),
     ].sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || (a.id < b.id ? 1 : -1));
-    const start = after ? entries.findIndex((entry) => entry.id === after) + 1 : 0;
+    const index = after ? entries.findIndex((entry) => entry.id === after) : -1;
+    // An unknown cursor would start again at the first page, and a client paging on would loop over the same entries.
+    if (after && index === -1) throw new AppError("VALIDATION", "The cursor is not valid.");
+    const start = index + 1;
     const nodes = entries.slice(start, start + first);
     return { nodes, pageInfo: { hasNextPage: start + first < entries.length, endCursor: nodes.at(-1)?.id ?? null }, totalCount: entries.length };
   });
