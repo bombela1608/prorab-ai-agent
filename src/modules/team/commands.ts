@@ -262,7 +262,7 @@ export const restoreMember = statusCommand("member.restore", "access_restored", 
 
 /**
  * Removes a member. The employee stays with their past work. `reassignToId` must be another active member, who takes
- * over the open leads, and the open visits at times when they are free; the other visits stay.
+ * over the open leads, the open tasks, and the open visits at times when they are free; the other visits stay.
  */
 export const removeMember = defineCommand({
   name: "member.remove",
@@ -281,19 +281,27 @@ export const removeMember = defineCommand({
     const refusal = fromTransition(await transition(scope, { workflow: MEMBERSHIP, id: membership.id }, "member_removed", { version: input.version }));
     if (refusal) return refusal;
     let handedOver: { moved: string[]; stayed: string[] } = { moved: [], stayed: [] };
+    let tasksMoved = 0;
     if (input.reassignToId) {
       // Open leads go to the one who takes over; open visits too, where that person is free then (MVP-B6, B7, I3).
       await scope.tx.lead.updateMany({ where: { ownerMembershipId: membership.id, status: { in: OPEN_LEAD_STATUSES } }, data: { ownerMembershipId: input.reassignToId, updatedAt: scope.now } });
       const from = await scope.tx.employee.findFirst({ where: { membershipId: membership.id }, select: { id: true } });
       const to = await scope.tx.employee.findFirst({ where: { membershipId: input.reassignToId }, select: { id: true } });
       if (from && to) handedOver = await handOverVisits(scope, from.id, to.id);
+      // Open tasks too (PILOT-B10); finished ones stay with their person.
+      tasksMoved = (
+        await scope.tx.task.updateMany({
+          where: { assigneeMembershipId: membership.id, doneAt: null },
+          data: { assigneeMembershipId: input.reassignToId, updatedAt: scope.now, version: { increment: 1 } },
+        })
+      ).count;
     }
     await audit(scope, {
       action: "member.removed",
       entityType: "membership",
       entityId: membership.id,
       before: { status: membership.status },
-      after: { reassignToId: input.reassignToId ?? null, visitsMoved: handedOver.moved, visitsStayed: handedOver.stayed },
+      after: { reassignToId: input.reassignToId ?? null, visitsMoved: handedOver.moved, visitsStayed: handedOver.stayed, tasksMoved },
     });
     return ok({ id: membership.id });
   },
