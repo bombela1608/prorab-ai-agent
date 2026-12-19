@@ -289,6 +289,24 @@ describe("members", () => {
     ]);
   });
 
+  it("keep one owner when two owners take each other out at the same time", async () => {
+    const { slug, founder, founderMembershipId, id: tenantId } = await company();
+    const bo = await createLogin(owner, "Bo Both");
+    const second = await addMember(owner, tenantId, bo, "owner");
+    const activeOwners = () => owner.membership.count({ where: { tenantId, isOwner: true, status: "active" } });
+    // Each count saw the other owner as active, so both could pass. A race shows in some rounds, not each.
+    for (let round = 0; round < 10; round += 1) {
+      const [first, other] = await Promise.all([
+        staff(slug, founder.cookie, SUSPEND, { id: second.membershipId }),
+        staff(slug, bo.cookie, SUSPEND, { id: founderMembershipId }),
+      ]);
+      expect([first.data?.memberSuspend.errors, other.data?.memberSuspend.errors].filter((errors) => errors?.length === 0)).toHaveLength(1);
+      expect(await activeOwners()).toBe(1);
+      const [stays, suspended] = first.data?.memberSuspend.errors.length === 0 ? [founder, second.membershipId] : [bo, founderMembershipId];
+      expect((await staff(slug, stays.cookie, RESTORE, { id: suspended })).data?.memberRestore.errors).toEqual([]);
+    }
+  });
+
   it("come back with the role of the new invitation; a removed owner is no owner until an owner says so", async () => {
     const { slug, founder, roles, id: tenantId } = await company();
     const bo = await createLogin(owner, "Bo Second");

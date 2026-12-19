@@ -4,7 +4,7 @@ import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResu
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { inRange, scopeFilter } from "@/platform/permissions";
-import { created, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, startTimer, transition } from "@/platform/transitions";
+import { created, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, otherActiveOwners, startTimer, transition } from "@/platform/transitions";
 import { emailProblem, normalEmail } from "@/modules/identity/rules";
 import { handOverVisits } from "@/modules/schedule/commands";
 import { INVITATION_DAYS, OWNER_ROLE_KEY } from "./rules";
@@ -222,7 +222,7 @@ export const setMemberRole = defineCommand({
     const isOwner = role.key === OWNER_ROLE_KEY;
     if (isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
     if (membership.isOwner && !isOwner && membership.status === "active") {
-      const others = await tx.membership.count({ where: { isOwner: true, status: "active", id: { not: membership.id } } });
+      const others = await otherActiveOwners(scope, membership.id);
       if (others === 0) return refused({ code: "GUARD_FAILED", reason: "last_owner", message: "The last owner keeps the owner role." });
     }
     const locations = await checkedLocations(scope, input.locationIds);
