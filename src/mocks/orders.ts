@@ -4,7 +4,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { AppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
@@ -115,7 +115,7 @@ function busyDay(employees: { id: string; fullName: string }[], location: { id: 
   const first = [...employees].sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id)).slice(0, BUSY_EMPLOYEES);
   return first.flatMap((employee) =>
     Array.from({ length: BUSY_VISITS_EACH }, (_, index) => {
-      const startsAt = zonedToUtc(date, `${String(BUSY_START_HOUR + index).padStart(2, "0")}:00`, location.timeZone);
+      const startsAt = zonedToUtcOrThrow(date, `${String(BUSY_START_HOUR + index).padStart(2, "0")}:00`, location.timeZone);
       return {
         __typename: "Appointment",
         id: newId(),
@@ -142,7 +142,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   const zone = location.timeZone;
   const today = dateInZone(new Date(), zone);
   const day = (offset: number) => new Date(Date.parse(`${today}T12:00:00Z`) + offset * 24 * HOUR_MS).toISOString().slice(0, 10);
-  const at = (offset: number, time: string) => zonedToUtc(day(offset), time, zone);
+  const at = (offset: number, time: string) => zonedToUtcOrThrow(day(offset), time, zone);
   const now = Date.now();
   const [ac, camera, drain] = [0, 1, 2].map((index) => services[index]);
   const dina = input.employees.find((employee) => employee.fullName === "Dina Roy")!;

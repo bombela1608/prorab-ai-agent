@@ -1,5 +1,5 @@
 import { openIntervalsOn } from "@/modules/company/business-hours";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 
 // Where things go in the calendar: minutes of the local day, lanes of overlapping visits, closed hours and days.
 // Positions use the wall clock of the location, so a day when the clock changes still shows 09:00 at 09:00.
@@ -56,7 +56,7 @@ export function isDate(value: unknown): value is string {
 
 /** The instants where the local dates start and end, for a query of the visits of these dates. */
 export function periodOf(dates: string[], zone: string): { from: string; to: string } {
-  return { from: zonedToUtc(dates[0], "00:00", zone).toISOString(), to: zonedToUtc(addDays(dates.at(-1)!, 1), "00:00", zone).toISOString() };
+  return { from: zonedToUtcOrThrow(dates[0], "00:00", zone).toISOString(), to: zonedToUtcOrThrow(addDays(dates.at(-1)!, 1), "00:00", zone).toISOString() };
 }
 
 const clockFormats = new Map<string, Intl.DateTimeFormat>();
@@ -92,7 +92,7 @@ function wallMinutes(instant: string, date: string, zone: string): number {
 /** The instant of minutes since the local midnight of `date`. */
 export function instantOf(date: string, minutes: number, zone: string): string {
   const day = Math.floor(minutes / MINUTES_PER_DAY);
-  return zonedToUtc(addDays(date, day), timeOfMinutes(minutes - day * MINUTES_PER_DAY), zone).toISOString();
+  return zonedToUtcOrThrow(addDays(date, day), timeOfMinutes(minutes - day * MINUTES_PER_DAY), zone).toISOString();
 }
 
 /** Minutes rounded to the nearest step. */

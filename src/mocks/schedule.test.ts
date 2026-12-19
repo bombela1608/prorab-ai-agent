@@ -1,7 +1,7 @@
 import { execute, parse, subscribe } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { addDays } from "@/ui/calendar-layout";
 import { mockSession, mockStaffSchema, resetMock } from "./api";
 import { nextWeekday } from "./orders";
@@ -32,10 +32,10 @@ const MOVE =
 
 async function day() {
   const date = addDays(dateInZone(new Date(), ZONE), nextWeekday(dateInZone(new Date(), ZONE)));
-  const period = { from: zonedToUtc(date, "00:00", ZONE).toISOString(), to: zonedToUtc(addDays(date, 1), "00:00", ZONE).toISOString() };
+  const period = { from: zonedToUtcOrThrow(date, "00:00", ZONE).toISOString(), to: zonedToUtcOrThrow(addDays(date, 1), "00:00", ZONE).toISOString() };
   const { appointments } = await run<{ appointments: { nodes: Visit[] } }>(VISITS, { period });
   const byName = (name: string) => appointments.nodes.flatMap((visit) => visit.assignees).find((employee) => employee.fullName === name)!.id;
-  const at = (time: string) => zonedToUtc(date, time, ZONE).toISOString();
+  const at = (time: string) => zonedToUtcOrThrow(date, time, ZONE).toISOString();
   return { visits: appointments.nodes, byName, at, period };
 }
 

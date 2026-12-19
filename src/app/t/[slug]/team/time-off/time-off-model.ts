@@ -1,7 +1,7 @@
 import type { TimeOffRowFragment } from "@/generated/graphql/staff";
 import { LIST_PERIOD_MAX_DAYS } from "@/modules/schedule/rules";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
-import { addDays, minutesInDay, timeOfMinutes } from "@/ui/calendar-layout";
+import { dateInZone, zonedToUtc, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { addDays, isDate, minutesInDay, timeOfMinutes } from "@/ui/calendar-layout";
 import { formatDay, formatMoment } from "@/ui/format";
 
 // Time off in the form: whole days from one date to another, or some hours of one day, in the zone of the location.
@@ -60,16 +60,21 @@ export function valuesOf(entry: TimeOffRow | null, zone: string, today: string, 
   };
 }
 
-/** The instants of the values: whole days end at the midnight after the last day. Null if the end is not after the start. */
+/**
+ * The instants of the values: whole days end at the midnight after the last day. Null if a date or time it needs is not
+ * filled in or does not exist, or if the end is not after the start.
+ */
 export function spanOf(values: Pick<TimeOffValues, "fromDate" | "toDate" | "allDay" | "fromTime" | "toTime">, zone: string): { startsAt: string; endsAt: string } | null {
   const startsAt = zonedToUtc(values.fromDate, values.allDay ? MIDNIGHT : values.fromTime, zone);
-  const endsAt = values.allDay ? zonedToUtc(addDays(values.toDate, 1), MIDNIGHT, zone) : zonedToUtc(values.toDate, values.toTime, zone);
+  // addDays would turn a day that does not exist, as February 30, into one that does, so the last day is checked first.
+  const endsAt = values.allDay ? (isDate(values.toDate) ? zonedToUtc(addDays(values.toDate, 1), MIDNIGHT, zone) : null) : zonedToUtc(values.toDate, values.toTime, zone);
+  if (!startsAt || !endsAt) return null;
   return endsAt > startsAt ? { startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString() } : null;
 }
 
 /** The start and end as people read them: days for whole days, else day and time. */
 export function shownSpan(entry: { startsAt: string; endsAt: string }, zone: string): { from: string; to: string } {
-  if (isWholeDays(entry, zone)) return { from: formatDay(entry.startsAt, zone), to: formatDay(zonedToUtc(lastDay(entry, zone), "12:00", zone).toISOString(), zone) };
+  if (isWholeDays(entry, zone)) return { from: formatDay(entry.startsAt, zone), to: formatDay(zonedToUtcOrThrow(lastDay(entry, zone), "12:00", zone).toISOString(), zone) };
   return { from: formatMoment(entry.startsAt, zone), to: formatMoment(entry.endsAt, zone) };
 }
 
@@ -78,7 +83,7 @@ export function shownSpan(entry: { startsAt: string; endsAt: string }, zone: str
  * the year is split into parts that follow each other.
  */
 export function listPeriods(when: string | null, today: string, zone: string): { from: string; to: string }[] {
-  const start = (date: string) => zonedToUtc(date, MIDNIGHT, zone).toISOString();
+  const start = (date: string) => zonedToUtcOrThrow(date, MIDNIGHT, zone).toISOString();
   const first = when === PAST ? addDays(today, -LIST_DAYS) : today;
   const last = when === PAST ? today : addDays(today, LIST_DAYS);
   const periods = [];
