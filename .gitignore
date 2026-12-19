@@ -62,3 +62,7 @@ skills-lock.json
 # Storybook
 /storybook-static/
 infra/cdk.out
+
+# The chat widget, built by npm run widget:build (PILOT-F1)
+/public/chat/
+/widget/dist/
