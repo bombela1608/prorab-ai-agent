@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ShellAccountDocument } from "@/generated/graphql/account";
-import { ShellDocument } from "@/generated/graphql/staff";
+import { InboxWaitingCountDocument, ShellDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { AppShell } from "@/ui/app-shell";
 import { GraphQLProvider } from "@/ui/data/client";
@@ -8,9 +8,12 @@ import { ShellProvider } from "@/ui/data/shell";
 import { staffMenu } from "@/ui/menu";
 import { ToastProvider } from "@/ui/toast";
 
+/** Who may read the inbox, as the operations of PILOT-B1 require. */
+const INBOX_PERMISSION = "conversation.read";
+
 /**
  * Frame of every page of a company. `me` is loaded once here; useCan reads the permissions from it.
- * Cost: two operations per page load, `Shell` and `ShellAccount`.
+ * Cost: two operations per page load, `Shell` and `ShellAccount`, and `InboxWaitingCount` for those who read conversations.
  */
 export default async function CompanyLayout({ children, params }: { children: ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -21,6 +24,8 @@ export default async function CompanyLayout({ children, params }: { children: Re
   ]);
   const permissions = shell.me.role.permissions.map((entry) => entry.permission);
   const has = new Set(permissions);
+  // The menu shows how many conversations wait for a person (PILOT-F2).
+  const waiting = has.has(INBOX_PERMISSION) ? (await runOperation(context, InboxWaitingCountDocument, {})).conversations.totalCount ?? 0 : 0;
   const companies = account.account.memberships
     .filter((membership) => membership.status === "ACTIVE")
     .map((membership) => ({ slug: membership.tenantSlug, name: membership.tenantName }));
@@ -30,7 +35,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
       <GraphQLProvider slug={slug}>
         <ToastProvider>
           <AppShell
-            menu={staffMenu(slug, (permission) => has.has(permission))}
+            menu={staffMenu(slug, (permission) => has.has(permission), { inbox: waiting })}
             tenant={{ name: shell.tenant.legalName, slug: shell.tenant.slug, status: shell.tenant.status }}
             member={{ name: shell.me.name, email: shell.me.email }}
             companies={companies}

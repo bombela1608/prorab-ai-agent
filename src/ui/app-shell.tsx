@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ClipboardList,
   FileText,
+  Inbox,
   LayoutDashboard,
   Menu as MenuIcon,
   Settings,
@@ -32,6 +33,7 @@ import { t } from "./messages";
 
 const ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
+  inbox: Inbox,
   calendar: Calendar,
   myVisits: Wrench,
   leads: Target,
@@ -55,7 +57,7 @@ export interface AppShellProps {
 
 function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () => void }) {
   const currentLink = currentHref(menu, usePathname() ?? "");
-  const link = (href: string, text: string, icon?: LucideIcon, nested = false) => {
+  const link = (href: string, text: string, icon?: LucideIcon, nested = false, count?: number) => {
     const Icon = icon;
     const current = href === currentLink;
     return (
@@ -71,6 +73,14 @@ function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () =
       >
         {Icon && <Icon aria-hidden size={20} className="shrink-0" />}
         {text}
+        {count ? (
+          <>
+            <span aria-hidden className="ml-auto rounded-full bg-brand px-2 text-sm font-semibold text-on-brand">
+              {count}
+            </span>
+            <span className="sr-only">{t("shell.navCount", { count })}</span>
+          </>
+        ) : null}
       </Link>
     );
   };
@@ -95,7 +105,7 @@ function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () =
                 </ul>
               </>
             ) : (
-              link(group.href, group.label, ICONS[group.key])
+              link(group.href, group.label, ICONS[group.key], false, group.count)
             )}
           </li>
         ))}
