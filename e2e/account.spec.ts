@@ -111,6 +111,20 @@ test("an answer of sign-in that is not ours shows an error instead of a button b
   await expect(page.getByRole("button", { name: "Sign in" })).not.toHaveAttribute("aria-busy", "true");
 });
 
+test("a check of the address that fails does not say Checking for ever", async ({ page }) => {
+  await newLogin(page, "check-fails");
+  await page.route("**/account/graphql", (route) =>
+    route.request().postDataJSON()?.operationName === "SlugAvailable" ? route.fulfill({ status: 503, body: "" }) : route.continue(),
+  );
+  const asked = page.waitForResponse((response) => response.request().postDataJSON()?.operationName === "SlugAvailable" && response.request().postDataJSON()?.variables?.slug === "gamma-glass");
+  await page.getByLabel("Company name").fill("Gamma Glass");
+  await page.getByLabel("Web address").fill("gamma-glass");
+  await asked;
+  // The check failed, and the line goes away: Create checks the address again.
+  await expect(page.getByText("Checking gamma-glass…")).toHaveCount(0);
+  await expect(page.getByText(/gamma-glass is (free|taken)\./)).toHaveCount(0);
+});
+
 test("a wrong sign-in says the same for unknown emails and waits after too many attempts", async ({ page }) => {
   const email = uniqueEmail("nobody");
   await page.goto("/account/sign-in");
