@@ -3,9 +3,11 @@ import { defineCommand, ok, refused, refusedWith, type CommandResult, type Comma
 import type { UserError } from "@/platform/errors";
 import { eventBus } from "@/platform/events";
 import { newId } from "@/platform/ids";
+import { scopeFilter } from "@/platform/permissions";
 import { CONVERSATION, transition } from "@/platform/transitions";
 import { allowedOrigin, isColor, MESSAGE_MAX, newWidgetKey, WEB, WIDGET_GREETING_MAX, WIDGET_NAME_MAX, WIDGETS_PER_COMPANY } from "./rules";
 import { chatSource } from "./workflow";
+import { customersInRange } from "@/modules/crm";
 
 // Commands of channels, conversations and messages: PILOT-B1 in docs/milestones/pilot/backend.md. Each returns the id of
 // its record; the resolver reads it after the change.
@@ -206,7 +208,7 @@ export const returnConversationToAi = conversationEventCommand("conversation.ret
 export const resolveConversation = conversationEventCommand("conversation.resolve", "staff_resolved");
 export const markConversationSpam = conversationEventCommand("conversation.spam", "marked_spam");
 
-/** Links the conversation to a customer of the company. */
+/** Links the conversation to a customer of the company in the range of the member. */
 export const linkConversationCustomer = defineCommand({
   name: "conversation.linkCustomer",
   permission: "conversation.reply",
@@ -217,7 +219,9 @@ export const linkConversationCustomer = defineCommand({
     if (seen != null && seen !== conversation.version) {
       return refusedWith({ id: conversation.id }, { code: "CONFLICT", reason: "version_old", message: "The conversation was changed in the meantime." });
     }
-    const customer = await scope.tx.customer.findFirst({ where: { id: customerId, archivedAt: null, mergedIntoId: null }, select: { id: true } });
+    // Only a customer that the member may read, in their range, as the list of customers shows it.
+    const range = scope.can("customer.read") ? customersInRange(scopeFilter(scope, "customer.read")) : null;
+    const customer = range && (await scope.tx.customer.findFirst({ where: { AND: [{ id: customerId, archivedAt: null, mergedIntoId: null }, range] }, select: { id: true } }));
     if (!customer) return refusedWith({ id: conversation.id }, { ...notFound("customer"), field: ["customerId"] });
     await scope.tx.conversation.update({ where: { id: conversation.id }, data: { customerId: customer.id, version: { increment: 1 }, updatedAt: scope.now } });
     return ok({ id: conversation.id });

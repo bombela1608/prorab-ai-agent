@@ -7,6 +7,8 @@ import { fireDueTimers } from "@/platform/transitions/timers";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { deleteOldConversations } from "./retention";
 import { REOPEN_WINDOW_HOURS } from "./rules";
+import { CRM_NAME_MAX } from "@/modules/crm/rules";
+import { resolveConversation } from "./commands";
 import { receiveVisitorMessage, requestPerson, saveVisitorContact, visitorContext } from "./visitor";
 
 // PILOT-B1, part conversations: the widget of a company, what a visitor writes, and the inbox of the staff through the
@@ -164,6 +166,66 @@ describe("the inbox", () => {
     const customerId = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Chat Customer" } })).data!.customerSave.customer.id;
     expect((await run(LINK, { id: conversationId, customerId })).data!.conversationLinkCustomer).toEqual({ conversation: { customer: { id: customerId } }, errors: [] });
     expect((await run(LINK, { id: conversationId, customerId: newId() })).data!.conversationLinkCustomer.errors).toEqual([{ code: "NOT_FOUND", reason: null, field: ["customerId"] }]);
+  });
+
+  it("links only a customer in the range of the member, as customers lists them", async () => {
+    const { conversationId } = await write(newVisitor(), "Hi again");
+    const othersCustomer = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Founder's Customer" } })).data!.customerSave.customer.id;
+    // Operations sees only its own customers in this company for this test.
+    const role = await owner.role.findFirstOrThrow({ where: { tenantId: company.id, key: "operations" } });
+    const narrowed = await owner.rolePermission.updateMany({ where: { tenantId: company.id, roleId: role.id, permission: "customer.read" }, data: { scope: "own" } });
+    expect(narrowed.count).toBe(1);
+    try {
+      expect((await run(LINK, { id: conversationId, customerId: othersCustomer }, colleague)).data!.conversationLinkCustomer.errors).toEqual([{ code: "NOT_FOUND", reason: null, field: ["customerId"] }]);
+    } finally {
+      await owner.rolePermission.updateMany({ where: { tenantId: company.id, roleId: role.id, permission: "customer.read" }, data: { scope: "all" } });
+    }
+    expect((await owner.conversation.findUniqueOrThrow({ where: { id: conversationId } })).customerId).toBeNull();
+  });
+});
+
+describe("a conversation resolved twice", () => {
+  it("is closed by the window of the last resolve, not by the timer of an earlier one", async () => {
+    const hour = 3_600_000;
+    const visitor = newVisitor();
+    const start = Date.now();
+    const { conversationId } = await write(visitor, "Need help", newId(), new Date(start));
+    const membershipId = (await owner.membership.findFirstOrThrow({ where: { tenantId: company.id, userId: founder.userId } })).id;
+    const asMember = (now: Date) => ({ ...visitorContext(company.id, newId(), now), actor: { type: "member" as const, id: membershipId }, can: () => true });
+    const resolve = (now: Date) => executeCommand(resolveConversation, asMember(now), { id: conversationId }, { idempotencyKey: newId() });
+    expect((await resolve(new Date(start))).ok).toBe(true);
+    // The visitor asks for a person without a message, and the conversation is resolved again 70 hours after the first.
+    expect((await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: visitor }, new Date(start + 60 * hour))).ok).toBe(true);
+    expect((await resolve(new Date(start + 70 * hour))).ok).toBe(true);
+
+    await fireDueTimers(new Date(start + (REOPEN_WINDOW_HOURS + 1) * hour), { tenantId: company.id });
+    expect((await owner.conversation.findUniqueOrThrow({ where: { id: conversationId } })).status).toBe("resolved");
+    await fireDueTimers(new Date(start + (70 + REOPEN_WINDOW_HOURS + 1) * hour), { tenantId: company.id });
+    expect((await owner.conversation.findUniqueOrThrow({ where: { id: conversationId } })).status).toBe("closed");
+  });
+});
+
+describe("the same message sent twice at once", () => {
+  it("is stored once in one conversation, and the other request is told it repeats", async () => {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const visitor = newVisitor();
+      const clientId = newId();
+      const results = await Promise.all([0, 1, 2].map(() => visitorDoes(receiveVisitorMessage, { channelId: widgetId, visitorHash: visitor, clientId, body: "First words" })));
+      expect(results.map((result) => result.ok)).toEqual([true, true, true]);
+      expect(results.filter((result) => result.ok && !(result.value as { repeated: boolean }).repeated)).toHaveLength(1);
+      expect(await owner.conversation.count({ where: { visitorTokenHash: visitor } })).toBe(1);
+      expect(await owner.message.count({ where: { clientId } })).toBe(1);
+    }
+  });
+});
+
+describe("the contact of a visitor", () => {
+  it("refuses a name longer than the name of a lead may be, since the lead takes it", async () => {
+    const visitor = newVisitor();
+    await write(visitor, "Hi");
+    const tooLong = await visitorDoes(saveVisitorContact, { channelId: widgetId, visitorHash: visitor, name: "N".repeat(CRM_NAME_MAX + 1) });
+    expect(tooLong).toMatchObject({ ok: false, errors: [{ code: "VALIDATION", reason: "too_long", field: ["name"] }] });
+    expect((await visitorDoes(saveVisitorContact, { channelId: widgetId, visitorHash: visitor, name: "N".repeat(CRM_NAME_MAX) })).ok).toBe(true);
   });
 });
 

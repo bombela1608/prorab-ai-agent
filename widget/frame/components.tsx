@@ -4,6 +4,9 @@ import type { ShownMessage } from "./chat";
 import { messageParts } from "./links";
 import { dateTime, money, text, type Locale } from "./text";
 
+/** Longest name of a visitor: it becomes the contact name of a lead, CRM_NAME_MAX in src/modules/crm/rules.ts. */
+const NAME_MAX = 200;
+
 // The parts of the chat window (PILOT-F1, docs/ui/components.md). They are written against the React API; the build of
 // the widget gives them Preact through preact/compat, and Storybook shows them with React.
 
@@ -221,7 +224,7 @@ export function ProposalCard({ proposal, locale, onConfirm, onOtherTimes }: Prop
       {proposal.missing.includes("name") ? (
         <label>
           {text(locale, "name")}
-          <input required autoComplete="name" value={name} onInput={(event) => setName((event.target as HTMLInputElement).value)} />
+          <input required autoComplete="name" maxLength={NAME_MAX} value={name} onInput={(event) => setName((event.target as HTMLInputElement).value)} />
         </label>
       ) : null}
       {proposal.missing.includes("phone") ? (
@@ -272,7 +275,7 @@ export function PersonStep({ person, companyName, locale, onSave, onSkip }: Pers
       <strong>{text(locale, "reachYou")}</strong>
       <label>
         {text(locale, "name")}
-        <input autoComplete="name" value={name} onInput={(event) => setName((event.target as HTMLInputElement).value)} />
+        <input autoComplete="name" maxLength={NAME_MAX} value={name} onInput={(event) => setName((event.target as HTMLInputElement).value)} />
       </label>
       <label>
         {text(locale, "phoneOrEmail")}
