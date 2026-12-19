@@ -3,8 +3,9 @@
 import { MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, type ReactNode } from "react";
-import { InboxConversationUpdatedDocument, InboxListDocument, type InboxListQuery } from "@/generated/graphql/staff";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useClient } from "urql";
+import { InboxConversationUpdatedDocument, InboxListDocument, InboxWaitingCountDocument, type InboxConversationUpdatedSubscription, type InboxListQuery } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { useConnection } from "@/ui/data/client";
@@ -14,9 +15,11 @@ import { formatAge } from "@/ui/format";
 import { t, type MessageKey } from "@/ui/messages";
 import { SplitView } from "@/ui/split-view";
 import { Tabs } from "@/ui/tabs";
-import { conversationHref, INBOX_KEYS, inboxHref, inboxKeyActs, personOf, VIEWS, viewQuery, type InboxRow, type InboxViewName } from "./inbox-shared";
+import { LiveRowsProvider } from "./inbox-live";
+import { conversationHref, INBOX_KEYS, inboxHref, inboxKeyActs, liveListChange, personOf, VIEWS, viewQuery, type InboxRow, type InboxViewName } from "./inbox-shared";
 
-// The list of the inbox (PILOT-F2) beside the chosen conversation. A change of any conversation loads the list again.
+// The list of the inbox (PILOT-F2) beside the chosen conversation. A live change of a conversation updates its row in
+// place and is shared with the open conversation; only a lost connection loads the page again (#164).
 
 export interface InboxViewProps {
   slug: string;
@@ -33,10 +36,41 @@ export function InboxView({ slug, view, memberId, initial, waiting, selectedId, 
   const router = useRouter();
   const query = useMemo(() => viewQuery(view, memberId), [view, memberId]);
   const pick = useCallback((result: InboxListQuery) => result.conversations, []);
-  const { nodes, hasNextPage, loadMore, loadingMore } = useConnection(InboxListDocument, initial, query, pick);
+  const { nodes, hasNextPage, loadMore, loadingMore, upsert } = useConnection(InboxListDocument, initial, query, pick);
+  const client = useClient();
+  const [live, setLive] = useState<ReadonlyMap<string, InboxRow>>(new Map());
+  // The number for the tab: the page's until a live change counts again.
+  const [counted, setCounted] = useState({ base: waiting, value: waiting });
+  const waitingNow = counted.base === waiting ? counted.value : waiting;
+  const shown = useRef(nodes);
+  useEffect(() => {
+    shown.current = nodes;
+  }, [nodes]);
 
+  const onChange = useCallback(
+    (data: InboxConversationUpdatedSubscription) => {
+      const incoming = data.conversationUpdated;
+      setLive((current) => {
+        const had = current.get(incoming.id);
+        if (had && had.version >= incoming.version) return current;
+        return new Map(current).set(incoming.id, incoming);
+      });
+      const change = liveListChange(shown.current, incoming, view, memberId);
+      if (change.kind === "upsert") upsert(incoming);
+      if (change.countChanged) {
+        void client
+          .query(InboxWaitingCountDocument, {}, { requestPolicy: "network-only" })
+          .toPromise()
+          .then((result) => {
+            const total = result.data?.conversations.totalCount;
+            if (typeof total === "number") setCounted({ base: waiting, value: total });
+          });
+      }
+    },
+    [client, view, memberId, upsert, waiting],
+  );
   const refresh = useCallback(() => router.refresh(), [router]);
-  useLive(InboxConversationUpdatedDocument, useMemo(() => ({}), []), refresh, refresh);
+  useLive(InboxConversationUpdatedDocument, useMemo(() => ({}), []), onChange, refresh);
 
   // J opens the next conversation of the list, when no field has the focus.
   useEffect(() => {
@@ -57,7 +91,7 @@ export function InboxView({ slug, view, memberId, initial, waiting, selectedId, 
       <Tabs
         label={t("inbox.viewsLabel")}
         value={view}
-        items={VIEWS.map((key) => ({ key, label: t(`inbox.views.${key}` as MessageKey), href: inboxHref(slug, key), count: key === "waiting" ? waiting : null }))}
+        items={VIEWS.map((key) => ({ key, label: t(`inbox.views.${key}` as MessageKey), href: inboxHref(slug, key), count: key === "waiting" ? waitingNow : null }))}
       />
       {nodes.length === 0 ? (
         <EmptyState icon={<MessagesSquare size={32} />} title={t(`inbox.empty.${view}` as MessageKey)} />
@@ -91,5 +125,9 @@ export function InboxView({ slug, view, memberId, initial, waiting, selectedId, 
     </div>
   );
 
-  return <SplitView list={list} detail={detail} selected={selectedId !== null} />;
+  return (
+    <LiveRowsProvider value={live}>
+      <SplitView list={list} detail={detail} selected={selectedId !== null} />
+    </LiveRowsProvider>
+  );
 }
