@@ -32,7 +32,7 @@ describe("contentSecurityPolicy", () => {
 
 describe("securityHeaders", () => {
   it("sends HSTS, nosniff and a referrer policy", () => {
-    const headers = Object.fromEntries(securityHeaders({ development: false }).map((header) => [header.key, header.value]));
+    const headers = Object.fromEntries(securityHeaders().map((header) => [header.key, header.value]));
     expect(headers["Strict-Transport-Security"]).toMatch(/^max-age=\d+; includeSubDomains$/);
     expect(headers["X-Content-Type-Options"]).toBe("nosniff");
     expect(headers["Referrer-Policy"]).toBe("strict-origin-when-cross-origin");
