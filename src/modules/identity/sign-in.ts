@@ -64,11 +64,19 @@ const isUniqueViolation = (error: unknown) => (error as { code?: string } | null
 const tooMany = (retryAfter: number): AuthAnswer => ({ status: 429, code: "RATE_LIMITED", title: "Too many attempts.", retryAfter });
 
 /** Stores the password of a login: the identity `password` with the login's own id as subject. */
-async function setPassword(tx: Transaction, userId: string, secretHash: string, now: Date): Promise<void> {
+/**
+ * Sets the password of a login, and ends its open links for a new password: one sent before the change would
+ * otherwise still replace the new password, for whoever reads the mailbox. Cost: one upsert and one update.
+ */
+export async function setPassword(tx: Transaction, userId: string, secretHash: string, now: Date): Promise<void> {
   await tx.authIdentity.upsert({
     where: { provider_subject: { provider: "password", subject: userId } },
     create: { id: newId(), userId, provider: "password", subject: userId, secretHash, createdAt: now, updatedAt: now },
     update: { secretHash, updatedAt: now, version: { increment: 1 } },
+  });
+  await tx.authToken.updateMany({
+    where: { purpose: "reset_password", subjectType: "app_user", subjectId: userId, usedAt: null, expiresAt: { gt: now } },
+    data: { expiresAt: now, updatedAt: now },
   });
 }
 
@@ -308,10 +316,15 @@ export async function forgotPassword(body: Record<string, unknown>, request: Aut
   return accepted();
 }
 
-/** POST /auth/password/reset. Sets the password, ends all sessions, tells the address, and signs in on this device. */
+/**
+ * POST /auth/password/reset. Sets the password, ends all sessions, tells the address, and signs in on this device.
+ * Cost: one read of the link, then one Argon2id hash and one transaction only for a link that works.
+ */
 export async function resetPassword(body: Record<string, unknown>, request: AuthRequest, now: Date = new Date()): Promise<AuthAnswer> {
   const problem = passwordProblem(body.password);
   if (problem) return invalid("The password has errors.", [fieldProblem("password", problem)]);
+  // Argon2id costs 19 MiB and real time, and this address has no limit per IP: a link that does not work costs one read.
+  if (!(await asSystem((tx) => openLink(tx, text(body.token), "reset_password", now)))) return linkInvalid();
   const secretHash = await hashPassword(body.password as string);
   return asSystem(async (tx) => {
     const link = await takeLink(tx, text(body.token), "reset_password", now);
