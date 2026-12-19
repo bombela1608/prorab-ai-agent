@@ -2,7 +2,7 @@ import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
 import { asSystem } from "@/platform/tenancy";
 import { createJobGroups, type JobGroup } from "./groups";
-import type { DomainEvent, EventBus } from "./index";
+import type { DomainEvent, EventBus, StartOptions } from "./index";
 import { LIVE_CHANNEL, wakePayload } from "./wake";
 
 // The postgres adapter of EventBus: events are rows of outbox_event, written in the transaction of the change and
@@ -61,10 +61,21 @@ export interface PostgresEventBus extends EventBus {
 export interface PostgresEventBusOptions {
   /** How often a running job renews its hold. Tests make it short. Default: CLAIM_RENEW_MS. */
   renewEveryMs?: number;
+  /** Time limits of the handlers per group. Tests make them short. Default: JOB_GROUP_TIME_LIMITS_MS. */
+  timeLimitsMs?: Partial<Record<JobGroup, number>>;
+}
+
+/**
+ * What `last_error` keeps of an error: its name and code, as errorFields gives them to the log. The message stays out,
+ * because a handler may put an email address or a name in it; the error reporter gets the whole error.
+ */
+export function lastErrorOf(error: unknown): string {
+  const { errorName, errorCode } = errorFields(error);
+  return errorCode ? `${errorName} (${errorCode})` : errorName;
 }
 
 export function createPostgresEventBus(options: PostgresEventBusOptions = {}): PostgresEventBus {
-  const groups = createJobGroups();
+  const groups = createJobGroups(options.timeLimitsMs);
   const renewEveryMs = options.renewEveryMs ?? CLAIM_RENEW_MS;
 
   async function settle(row: OutboxRow, now: Date, error: unknown | null) {
@@ -74,7 +85,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     }
     // The claim counted this try already.
     const attempts = row.attempts;
-    const message = error instanceof Error ? error.message : String(error);
+    const message = lastErrorOf(error);
     if (attempts > RETRY_DELAYS_MS.length) {
       await asSystem(
         (tx) =>
@@ -133,31 +144,36 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     const started = Date.now();
     // The clock of the round moved on by the real time of the job: holds and retries count from there.
     const current = () => new Date(now.getTime() + (Date.now() - started));
-    let renewing: Promise<unknown> = Promise.resolve();
+    // Every renewal on its way: a slow one may still run when a later one has ended.
+    const renewals = new Set<Promise<unknown>>();
     const renew = setInterval(() => {
       const until = new Date(current().getTime() + CLAIM_LEASE_MS);
-      renewing = asSystem(
+      const renewal = asSystem(
         (tx) => tx.$executeRaw`update outbox_event set next_attempt_at = ${until} where id = ${row.id}::uuid and published_at is null and failed_at is null`,
-      ).catch((error: unknown) => log.warn("The hold of an event was not renewed", { eventId: row.id, ...errorFields(error) }));
+      )
+        .catch((error: unknown) => log.warn("The hold of an event was not renewed", { eventId: row.id, ...errorFields(error) }))
+        .finally(() => renewals.delete(renewal));
+      renewals.add(renewal);
     }, renewEveryMs);
     let failure: { error: unknown } | null = null;
     try {
-      for (const handler of groups.handlersOf(row.event_type)) await handler(event);
+      await groups.runHandlers(event);
     } catch (error) {
       failure = { error };
     } finally {
       clearInterval(renew);
     }
-    // A renewal already on its way must not land after the result and move a retry by a whole hold.
-    await renewing;
+    // No renewal may land after the result and move a retry by a whole hold.
+    await Promise.all(renewals);
     await settle(row, current(), failure ? failure.error : null);
     return failure === null;
   }
 
   /** Claims events for the free places of every group and starts their jobs. */
-  async function start(now: Date, onFinished?: () => void): Promise<Promise<boolean>[]> {
+  async function start(now: Date, options: StartOptions = {}): Promise<Promise<boolean>[]> {
+    const { onFinished } = options;
     const jobs: Promise<boolean>[] = [];
-    for (const group of groups.groups) {
+    for (const group of options.groups ?? groups.groups) {
       const free = groups.free(group);
       if (free <= 0) continue;
       for (const row of await claim(group, free, now)) jobs.push(groups.run(group, () => handle(row, now), onFinished));
@@ -188,7 +204,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
      * its result and one per renewal.
      */
     async start(now, startOptions = {}) {
-      return (await start(now, startOptions.onFinished)).length;
+      return (await start(now, startOptions)).length;
     },
 
     idle: groups.idle,

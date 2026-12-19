@@ -67,6 +67,16 @@ describe("a new company", () => {
   });
 });
 
+describe("filters of the lists", () => {
+  it("answer an id that is not an id with VALIDATION, not with an internal error", async () => {
+    const customers = await run("query($filter: CustomerFilter) { customers(filter: $filter) { totalCount } }", { filter: { ownerId: "abc" } });
+    expect(customers.errors?.[0].extensions?.code).toBe("VALIDATION");
+    for (const filter of [{ stageId: "abc" }, { ownerId: "abc" }, { sourceId: "abc" }]) {
+      expect((await run("query($filter: LeadFilter) { leads(filter: $filter) { totalCount } }", { filter })).errors?.[0].extensions?.code).toBe("VALIDATION");
+    }
+  });
+});
+
 describe("customers", () => {
   it("keep phones as E.164 and emails in lower case, and a known phone gives the other customer", async () => {
     const number = phone();

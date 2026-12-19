@@ -11,9 +11,32 @@ const FAKE_ADAPTER = "fake";
 const PRODUCTION = "production";
 /**
  * Hosts on which production accepts an http APP_URL. Such an address never leaves this computer;
- * the end-to-end tests run the production build on it.
+ * the end-to-end tests run the production build on it. Frozen, so no reader can widen it (#177).
  */
-export const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+export const LOOPBACK_HOSTS: readonly string[] = Object.freeze(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * The APP_VERSION of a build on this computer, such as the production build of the end-to-end tests. The image always
+ * has another one: the Dockerfile sets it, and a release sets the Git commit. See `isImage`.
+ */
+const LOCAL_VERSION = "local";
+
+/**
+ * The secret of the widget key in .env.example. Anyone can read it, so the image refuses it (#177). The test of the
+ * settings checks that .env.example still holds it.
+ */
+export const EXAMPLE_WIDGET_SECRET = "bG9jYWwgd2lkZ2V0IGtleSwgbmV2ZXIgdXNlZCBvbmxpbmUgISEhISE";
+
+/** Characters of a 32-byte secret in base64url without padding: the shortest widget key secret. */
+const WIDGET_SECRET_MIN_CHARS = 43;
+const WIDGET_KEY = `[a-z0-9-]+:[A-Za-z0-9_-]{${WIDGET_SECRET_MIN_CHARS},}`;
+
+/**
+ * The process that reads the settings. Only the release task (`task`) may hold the purge login; the application and the
+ * worker check it at start.
+ */
+export type ProcessRole = "app" | "worker" | "task";
+const ROLE_NAMES: Record<Exclude<ProcessRole, "task">, string> = { app: "application", worker: "worker" };
 
 const boolean = z.enum(["true", "false"]).transform((value) => value === "true");
 
@@ -60,7 +83,7 @@ const schema = z
      */
     WIDGET_TOKEN_KEYS: z
       .string()
-      .regex(/^[a-z0-9-]+:[A-Za-z0-9_-]{43,}(,[a-z0-9-]+:[A-Za-z0-9_-]{43,})*$/, "must be id:secret pairs, each secret 32 bytes or more in base64url")
+      .regex(new RegExp(`^${WIDGET_KEY}(,${WIDGET_KEY})*$`), "must be id:secret pairs, each secret 32 bytes or more in base64url")
       .optional(),
   })
   .superRefine((config, issues) => {
@@ -77,6 +100,19 @@ const schema = z
       require("SMTP_HOST", "EMAIL_ADAPTER is smtp");
       require("SMTP_PORT", "EMAIL_ADAPTER is smtp");
     }
+    // A token is checked only with the first key of its id, so a reused id would end every session of the other key.
+    const ids = (config.WIDGET_TOKEN_KEYS ?? "").split(",").filter(Boolean).map((pair) => pair.slice(0, pair.indexOf(":")));
+    for (const repeated of new Set(ids.filter((value, index) => ids.indexOf(value) !== index))) {
+      issues.addIssue({ code: "custom", path: ["WIDGET_TOKEN_KEYS"], message: `has the key id ${repeated} twice` });
+    }
+    if (isImage(config)) {
+      if ((config.WIDGET_TOKEN_KEYS ?? "").split(",").some((pair) => pair.slice(pair.indexOf(":") + 1) === EXAMPLE_WIDGET_SECRET)) {
+        issues.addIssue({ code: "custom", path: ["WIDGET_TOKEN_KEYS"], message: "must not hold the key of .env.example" });
+      }
+      if (LOOPBACK_HOSTS.includes(new URL(config.APP_URL).hostname)) {
+        issues.addIssue({ code: "custom", path: ["APP_URL"], message: "must not be on this computer" });
+      }
+    }
     if (config.NODE_ENV === PRODUCTION) {
       for (const name of ADAPTER_SETTINGS) {
         if (config[name] === FAKE_ADAPTER) issues.addIssue({ code: "custom", path: [name], message: `must not be ${FAKE_ADAPTER} in production` });
@@ -90,6 +126,20 @@ const schema = z
 
 export type Config = z.infer<typeof schema>;
 
+/**
+ * True for the built image in production: the application, the worker and the release task online (#177). A
+ * production build on this computer, as in the end-to-end tests, keeps the values of .env.example.
+ */
+function isImage(settings: { NODE_ENV?: string; APP_VERSION: string }): boolean {
+  return settings.NODE_ENV === PRODUCTION && settings.APP_VERSION !== LOCAL_VERSION;
+}
+
+/** What the role of the process forbids, as problems for ConfigError. */
+function roleProblems(settings: Config, role: ProcessRole): { setting: string; problem: string }[] {
+  if (role === "task" || !isImage(settings) || settings.PURGE_DATABASE_URL === undefined) return [];
+  return [{ setting: "PURGE_DATABASE_URL", problem: `must not reach the ${ROLE_NAMES[role]}: only the release task holds the purge login` }];
+}
+
 /** Thrown when a setting is missing or wrong. The message names each setting. */
 export class ConfigError extends Error {
   readonly settings: string[];
@@ -101,8 +151,11 @@ export class ConfigError extends Error {
   }
 }
 
-/** Reads and checks all settings. Throws ConfigError that names every wrong setting. */
-export function loadConfig(env: Record<string, string | undefined> = process.env): Config {
+/**
+ * Reads and checks all settings. Throws ConfigError that names every wrong setting. `role` is the process that starts:
+ * the application and the worker pass theirs, so the image refuses the purge login there.
+ */
+export function loadConfig(env: Record<string, string | undefined> = process.env, role: ProcessRole = "task"): Config {
   // An empty value counts as a missing one, so `NAME=` in a file does not hide a mistake.
   const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ""));
   const result = schema.safeParse(present);
@@ -114,6 +167,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       })),
     );
   }
+  const forbidden = roleProblems(result.data, role);
+  if (forbidden.length > 0) throw new ConfigError(forbidden);
   return result.data;
 }
 

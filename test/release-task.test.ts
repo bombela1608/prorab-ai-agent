@@ -1,0 +1,42 @@
+import { describe, expect, it } from "vitest";
+import { imageExists, MIGRATION_POLL_SECONDS, MIGRATION_WAIT_MINUTES, waitForStop, type TaskState } from "../scripts/release-task";
+
+const failing = (stderr: string) => () => {
+  throw Object.assign(new Error("Command failed: aws ecr describe-images"), { stderr });
+};
+
+describe("imageExists", () => {
+  it("finds an image that ECR describes", () => {
+    expect(imageExists(() => "{}")).toBe(true);
+  });
+
+  it("knows an image is missing only when ECR says so", () => {
+    expect(imageExists(failing("An error occurred (ImageNotFoundException) when calling the DescribeImages operation"))).toBe(false);
+  });
+
+  it("stops on any other failure, so a denied call neither rebuilds the image nor refuses a rollback", () => {
+    expect(() => imageExists(failing("An error occurred (AccessDeniedException) when calling the DescribeImages operation"))).toThrow(/could not be read/);
+    expect(() => imageExists(failing("An error occurred (ThrottlingException) when calling the DescribeImages operation"))).toThrow(/could not be read/);
+  });
+});
+
+describe("waitForStop", () => {
+  const clock = () => {
+    let time = 0;
+    return { now: () => time, sleep: async (ms: number) => void (time += ms) };
+  };
+
+  it("waits past the 10 minutes of `aws ecs wait` until the task stops", async () => {
+    const { now, sleep } = clock();
+    const stopsAt = 20 * 60_000;
+    const describe = (): TaskState => (now() >= stopsAt ? { lastStatus: "STOPPED", exitCode: 0 } : { lastStatus: "RUNNING" });
+    await expect(waitForStop(describe, sleep, now)).resolves.toEqual({ lastStatus: "STOPPED", exitCode: 0 });
+    expect(now()).toBeLessThan(stopsAt + MIGRATION_POLL_SECONDS * 1000 + 1);
+  });
+
+  it("says the task still runs when it outlasts the wait", async () => {
+    const { now, sleep } = clock();
+    await expect(waitForStop(() => ({ lastStatus: "RUNNING" }), sleep, now)).rejects.toThrow(/still run/);
+    expect(now()).toBeGreaterThanOrEqual(MIGRATION_WAIT_MINUTES * 60_000);
+  });
+});

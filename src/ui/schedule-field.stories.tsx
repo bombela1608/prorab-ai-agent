@@ -24,7 +24,14 @@ const meta = { component: Schedule, args: { value: OPEN } } satisfies Meta<typeo
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+/** The heading and the hint below it do not overlap (#257). */
+export const Default: Story = {
+  play: async ({ canvas }) => {
+    const heading = canvas.getByText("Opening hours").getBoundingClientRect();
+    const hint = canvas.getByText("Visits can be booked only within these hours.").getBoundingClientRect();
+    await expect(hint.top).toBeGreaterThanOrEqual(heading.bottom);
+  },
+};
 export const ClosedEveryDay: Story = { args: { value: CLOSED_EVERY_DAY } };
 /** Overlapping hours are refused at the field when it is left. */
 export const Overlap: Story = {

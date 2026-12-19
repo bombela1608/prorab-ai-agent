@@ -9,6 +9,7 @@ import { Callout } from "@/ui/callout";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { useCan, useShell } from "@/ui/data/shell";
 import { EntityPicker, type EntityOption } from "@/ui/entity-picker";
+import { grossOf } from "@/modules/catalog/pricing";
 import { formatAddress, formatMoment, formatMoney, parseMoney } from "@/ui/format";
 import { LineItemsEditor, type LineDraft } from "@/ui/line-items-editor";
 import { t } from "@/ui/messages";
@@ -19,8 +20,6 @@ import { failureText, SlotPicker, useMinutesLeft, type Hold } from "../slot-pick
 
 /** The total follows a change after this pause, in ms. */
 const PRICING_DELAY_MS = 300;
-/** An order that is not confirmed is cancelled after this many hours. See "Values" in docs/milestones/README.md. */
-const UNCONFIRMED_HOURS = 48;
 const QUANTITY = /^\d+(\.\d{1,4})?$/;
 
 interface PickedCustomer extends EntityOption {
@@ -127,6 +126,16 @@ export function NewOrderForm({
     if (priced && priced.pricing.lines.length === complete.length) complete.forEach((entry, index) => (byKey[entry.key] = priced.pricing.lines[index].total.amount));
     return byKey;
   }, [priced, complete]);
+  // A discount above quantity × price: the server refuses it, so the line says why instead of losing its total (#250).
+  const lineErrors = useMemo(() => {
+    const byKey: Record<string, string> = {};
+    for (const entry of complete) {
+      const discount = entry.input!.discount ? BigInt(entry.input!.discount.amount) : null;
+      const unit = entry.input!.unitPrice?.amount ?? services.find((item) => item.id === entry.input!.catalogItemId)?.basePrice?.amount ?? null;
+      if (discount !== null && unit !== null && discount > grossOf(entry.input!.quantity, BigInt(unit))) byKey[entry.key] = t("lines.discountTooHigh");
+    }
+    return byKey;
+  }, [complete, services]);
   const itemIds = useMemo(() => [...new Set(complete.map((entry) => entry.input!.catalogItemId))], [complete]);
   // Each line counts once, whatever its quantity (MVP-B7).
   const suggested = itemIds.reduce((sum, id) => sum + (services.find((item) => item.id === id)?.durationMinutes ?? 0), 0);
@@ -196,7 +205,7 @@ export function NewOrderForm({
     } else {
       toast({
         tone: "success",
-        message: order.expiresAt ? t("newOrder.requested", { number: order.number, time: formatMoment(order.expiresAt, zone) }) : t("newOrder.requestedPlain", { number: order.number, hours: UNCONFIRMED_HOURS }),
+        message: order.expiresAt ? t("newOrder.requested", { number: order.number, time: formatMoment(order.expiresAt, zone) }) : t("newOrder.requestedPlain", { number: order.number }),
       });
     }
     progress.current = freshProgress();
@@ -267,7 +276,7 @@ export function NewOrderForm({
           choices={services.map((item) => ({ id: item.id, name: item.name, price: item.basePrice?.amount ?? null }))}
           currency={currency}
           totals={totals}
-          errors={{}}
+          errors={lineErrors}
           onChange={setLines}
           newKey={lineKey}
         />
@@ -296,7 +305,7 @@ export function NewOrderForm({
               {t("newOrder.withoutTime")}
             </label>
             {withoutTime ? (
-              <p className="text-text-muted">{t("newOrder.withoutTimeHint", { hours: UNCONFIRMED_HOURS })}</p>
+              <p className="text-text-muted">{t("newOrder.withoutTimeHint")}</p>
             ) : location ? (
               <SlotPicker zone={zone} itemIds={itemIds} suggestedMinutes={suggested} locationId={location.id} addressId={addressId || null} orderId={null} hold={hold} onHold={setHold} start={start} />
             ) : null}

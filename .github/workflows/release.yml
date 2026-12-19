@@ -18,12 +18,43 @@ permissions:
   id-token: write
 
 # One release at a time. A release that has started always finishes; of the waiting ones, only the newest runs.
+# Going back has its own group, so a merge that queues a release never cancels a waiting rollback. If both run at once,
+# CloudFormation refuses the second update of the stack, and that run fails and says so.
 concurrency:
-  group: release
+  group: ${{ inputs.back && 'release-back' || 'release' }}
   cancel-in-progress: false
 
 jobs:
+  # A release of a merge waits until CI passed on that same commit, as the image skips the type check (Dockerfile).
+  # Going back starts an image that was released before, so it does not wait.
+  wait-ci:
+    if: ${{ !inputs.back }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+    timeout-minutes: 45
+    steps:
+      - name: Wait for CI of this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Every 30 seconds for up to 40 minutes; CI takes about 15.
+          TRIES: 80
+          PAUSE_SECONDS: 30
+        run: |
+          for try in $(seq "$TRIES"); do
+            state=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --commit "$GITHUB_SHA" --event push --json status,conclusion --jq '.[0] | "\(.status) \(.conclusion)"')
+            case "$state" in
+              "completed success") echo "CI passed on $GITHUB_SHA."; exit 0 ;;
+              completed*) echo "CI of $GITHUB_SHA ended: $state. The release stops."; exit 1 ;;
+            esac
+            sleep "$PAUSE_SECONDS"
+          done
+          echo "CI of $GITHUB_SHA did not finish in time. The release stops."; exit 1
+
   release:
+    needs: wait-ci
+    # Runs after a green wait-ci, or without it when going back (wait-ci skipped).
+    if: ${{ !cancelled() && (needs.wait-ci.result == 'success' || needs.wait-ci.result == 'skipped') }}
     # The tasks of ECS run on ARM; this runner builds linux/arm64 natively, without emulation.
     runs-on: ubuntu-24.04-arm
     # Branch main only, and the approval of the owner. The role in AWS trusts only jobs of this environment.
@@ -40,6 +71,7 @@ jobs:
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ vars.AWS_RELEASE_ROLE_ARN }}
+          # REGION of infra/names.ts; test/release-workflow.test.ts keeps the two the same.
           aws-region: us-east-1
       # The input goes through the environment, never into the script, so it cannot run as a command.
       - run: npm run release -- ${BACK:+--back "$BACK"}

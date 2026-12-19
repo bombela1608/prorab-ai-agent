@@ -135,7 +135,8 @@ async function verifiedLogin(name: string, password = PASSWORD) {
 }
 
 const WORKSPACE = `mutation($input: WorkspaceInput!) { workspaceCreate(input: $input) { workspace { slug name url } errors { code reason field } } }`;
-const workspaceInput = (slug: string) => ({ legalName: "Bright Home Services", slug, industry: "service_and_maintenance", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION });
+const ADDRESS = { line1: "12 Main St", line2: "", city: "Chicago", region: "IL", postalCode: "60601", country: "US" };
+const workspaceInput = (slug: string) => ({ legalName: "Bright Home Services", slug, industry: "service_and_maintenance", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION, address: ADDRESS });
 const uniqueSlug = () => `bright-${newId().slice(-12)}`;
 
 
@@ -196,7 +197,8 @@ describe("sign-up to an active company", () => {
     expect(membership).toMatchObject({ email, status: "active", isOwner: true, roleId: roles.find((role) => role.key === "owner")!.id });
     expect(await owner.employee.findMany({ where: { tenantId: tenant.id } })).toEqual([expect.objectContaining({ fullName: "Anna Lopez", membershipId: membership.id })]);
     const [location] = await owner.location.findMany({ where: { tenantId: tenant.id } });
-    expect(location).toMatchObject({ name: "Main", address: null, timeZone: "America/Chicago" });
+    // The address is asked for at creation (owner's decision on #234, 2026-12-19), so the first invoice does not stop on it.
+    expect(location).toMatchObject({ name: "Main", address: { line1: "12 Main St", line2: null, city: "Chicago", region: "IL", postalCode: "60601", country: "US" }, timeZone: "America/Chicago" });
     expect((location.businessHours as { weekly: Record<string, unknown[]> }).weekly.mon).toEqual([{ from: "09:00", to: "17:00" }]);
     expect((location.businessHours as { weekly: Record<string, unknown[]> }).weekly.sat).toEqual([]);
     const terms = await owner.termsAcceptance.findMany({ where: { user: { email } } });
@@ -218,12 +220,48 @@ describe("sign-up to an active company", () => {
     expect((await account(second, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
   });
 
-  it("refuses an older version of the terms and a taken or reserved address", async () => {
+  it("sends the menu's sign-out to sign-in on the host the browser is on, not the address the server listens on (#249)", async () => {
+    const { cookie } = await verifiedLogin("signout-page");
+    // Behind the load balancer the server sees its own address; a redirect there was blocked by form-action 'self'.
+    const request = new Request("https://localhost:3000/auth/sign-out", { method: "POST", headers: { accept: "text/html", cookie: `${SESSION_COOKIE}=${cookie}` } });
+    const answer = await signOut(request);
+    expect(answer.status).toBe(303);
+    expect(answer.headers.get("location")).toBe("/account/sign-in");
+    expect((await account(cookie, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+  });
+
+  it("refuses a missing or foreign location address, an older version of the terms and a taken or reserved address", async () => {
     const { cookie } = await verifiedLogin("terms");
     const old = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), acceptedTermsVersion: "2020-01" } });
     expect(old.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "terms_old", field: ["input", "acceptedTermsVersion"] }]);
+    const noAddress = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), address: { ...ADDRESS, line1: " ", postalCode: "" } } });
+    expect(noAddress.data?.workspaceCreate.errors).toEqual([
+      { code: "VALIDATION", reason: "required", field: ["input", "address", "line1"] },
+      { code: "VALIDATION", reason: "required", field: ["input", "address", "postalCode"] },
+    ]);
+    const abroad = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), address: { ...ADDRESS, country: "CA" } } });
+    expect(abroad.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "country_mismatch", field: ["input", "address", "country"] }]);
     const reserved = await account(cookie, WORKSPACE, { input: workspaceInput("admin") });
     expect(reserved.data?.workspaceCreate.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
+  });
+
+  // #243: the phone and email of the company are optional at creation and become its settings.
+  it("keeps the phone and email given at creation as settings of the company, and refuses wrong ones", async () => {
+    const { cookie } = await verifiedLogin("contact");
+    const wrong = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), phone: "ask Anna", email: "anna@" } });
+    expect(wrong.data?.workspaceCreate.errors).toEqual([
+      { code: "VALIDATION", reason: "invalid", field: ["input", "phone"] },
+      { code: "VALIDATION", reason: "invalid", field: ["input", "email"] },
+    ]);
+    const slug = uniqueSlug();
+    const made = await account(cookie, WORKSPACE, { input: { ...workspaceInput(slug), phone: " (312) 555-0100 ", email: "office@bright.example" } });
+    expect(made.data?.workspaceCreate.errors).toEqual([]);
+    const tenant = await owner.tenant.findUniqueOrThrow({ where: { slug } });
+    const settings = await owner.tenantSetting.findMany({ where: { tenantId: tenant.id }, select: { key: true, value: true }, orderBy: { key: "asc" } });
+    expect(settings).toEqual([{ key: "company.contact", value: { phone: "(312) 555-0100", email: "office@bright.example" } }]);
+    const none = uniqueSlug();
+    expect((await account(cookie, WORKSPACE, { input: workspaceInput(none) })).data?.workspaceCreate.errors).toEqual([]);
+    expect(await owner.tenantSetting.count({ where: { tenant: { slug: none } } })).toBe(0);
   });
 });
 

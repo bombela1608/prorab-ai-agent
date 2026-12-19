@@ -20,6 +20,14 @@ export async function reactStarted(page: Page) {
   await Promise.race([page.waitForLoadState("networkidle"), page.locator("html[data-live]").waitFor({ state: "attached" })]);
 }
 
+/** Fills the address of a new company, which its first location gets (owner's decision on #234). */
+export async function fillCompanyAddress(page: Page) {
+  await page.getByLabel("Street and number").fill("1 Pine St");
+  await page.getByLabel("City").fill("Boston");
+  await page.getByLabel("State or region").fill("MA");
+  await page.getByLabel("Postal code").fill("02101");
+}
+
 export const DANA = { email: "dana@alpha.example", password: "alpha-example-password" };
 
 /** Fills the sign-in form that is open and sends it. */
@@ -41,7 +49,17 @@ export async function expectNoAxeErrors(page: Page) {
   // During a navigation Next replaces the title, and axe in that moment sees none (#93; setup.spec failed so on CI). A
   // page that really has no title still fails below, after the wait.
   await expect.poll(() => page.title(), { timeout: TITLE_WAIT_MS }).not.toBe("").catch(() => undefined);
+  // axe measures targets where they are now. After a step that scrolled the page, such as a click on a card low on a
+  // long board, a link or button can sit under the sticky header, and target-size calls it obscured (#191). At the top
+  // nothing is under the header, so the result no longer depends on what earlier steps or tests did. The test then
+  // goes on where it was.
+  const scrolled = await page.evaluate(() => {
+    const at = { x: window.scrollX, y: window.scrollY };
+    window.scrollTo(0, 0);
+    return at;
+  });
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  await page.evaluate(({ x, y }) => window.scrollTo(x, y), scrolled);
   // The target says where; the start of the HTML says what, which a failure in CI needs without a trace.
   // The reason axe gives says why, which a rule such as target-size needs: the node alone does not tell (#191).
   const why = (summary: string | undefined) => (summary ?? "").split("\n").slice(1).join(" ").trim();

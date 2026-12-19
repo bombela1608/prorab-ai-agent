@@ -49,7 +49,7 @@ import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { notificationRecords, notificationResolvers } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
-import { teamResolvers } from "./team";
+import { membersOf, teamResolvers, type TeamDeps } from "./team";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 
 // The mock API of MVP-I1: every operation of the staff schema answers without a database, from example records of
@@ -357,15 +357,16 @@ function genericMutation(field: GraphQLField<unknown, unknown>): Resolver {
   };
 }
 
-const setup = setupResolvers({ storeOf, tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!, connection });
-const team = teamResolvers({
+const teamDeps: TeamDeps = {
   storeOf,
   tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!,
   connection,
   roleNode,
   roleOf: (context) => (context.session as MockSession).role,
   loginOf: (context) => loginOf(sessionOf(context, "account")),
-});
+};
+const team = teamResolvers(teamDeps);
+const setup = setupResolvers({ storeOf, tenantOf: teamDeps.tenantOf, connection, membersOf: (tenantId) => membersOf(teamDeps, tenantId) });
 
 const leads = leadResolvers({
   storeOf,

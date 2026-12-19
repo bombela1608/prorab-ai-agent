@@ -194,8 +194,9 @@ export function ScheduleField({ name, label, hint }: ScheduleFieldProps) {
   };
   return (
     <fieldset className="flex flex-col gap-4">
-      <legend className="text-base font-semibold text-text">{label}</legend>
-      {hint && <p className="-mt-2 text-sm text-text-muted">{hint}</p>}
+      {/* A legend is no flex item, so the gap of the fieldset does not reach it: its own margin keeps the hint below it (#257). */}
+      <legend className="mb-1 text-base font-semibold text-text">{label}</legend>
+      {hint && <p className="text-sm text-text-muted">{hint}</p>}
       <div className="flex flex-col divide-y divide-border">
         {WEEKDAYS.map((weekday) => {
           const dayLabel = t(`fields.schedule.weekdays.${weekday}`);

@@ -1,4 +1,6 @@
-import type { ConversationFilter, InboxRowFragment, ListSort } from "@/generated/graphql/staff";
+import type { ChannelKind, ConversationFilter, InboxRowFragment, ListSort } from "@/generated/graphql/staff";
+import { describeFailure, type Outcome } from "@/ui/data/outcome";
+import { reasonText, t } from "@/ui/messages";
 
 // Views, links and rules of the inbox of PILOT-F2 that the pages and the client components share.
 
@@ -91,4 +93,75 @@ export function inboxKeyActs(event: KeyboardEvent): boolean {
   const target = event.target;
   if (target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return false;
   return document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') === null;
+}
+
+/** Does a view show this row? The same filter as viewQuery, checked in the browser for a live change (#164). */
+export function inView(row: Pick<InboxRow, "status" | "assignee">, view: InboxViewName, memberId: string): boolean {
+  const { filter } = viewQuery(view, memberId);
+  if (!filter) return true;
+  if (filter.status && !filter.status.includes(row.status)) return false;
+  return !filter.assigneeId || row.assignee?.id === filter.assigneeId;
+}
+
+/**
+ * What a live change of a conversation does to the list (#164). A row it has is replaced in its place, but only by a
+ * newer version: pushes can arrive out of order. A row it lacks is added when the view shows it. The list is not loaded
+ * again, so rows of Load more stay. `countChanged` says the number of waiting conversations may have changed.
+ */
+export function liveListChange(rows: readonly InboxRow[], incoming: InboxRow, view: InboxViewName, memberId: string): { kind: "upsert" | "ignore"; countChanged: boolean } {
+  const known = rows.find((row) => row.id === incoming.id);
+  if (known && known.version >= incoming.version) return { kind: "ignore", countChanged: false };
+  const countChanged = !known || known.status !== incoming.status;
+  return { kind: known || inView(incoming, view, memberId) ? "upsert" : "ignore", countChanged };
+}
+
+/** The newer of two versions of a conversation, such as the one of the page and one pushed live. */
+export function newerRow<Row extends Pick<InboxRow, "version">>(current: Row, other: Row | null | undefined): Row {
+  return other && other.version > current.version ? other : current;
+}
+
+/**
+ * The actions a member has on a conversation now, from the events the server allows (#164). Taking is not offered for
+ * what the member has already, although the workflow lets an assignee accept again.
+ */
+export function conversationActions(row: Pick<InboxRow, "allowedEvents" | "status" | "assignee">, memberId: string) {
+  const allows = (event: string) => row.allowedEvents.includes(event);
+  const mine = replyState(row, memberId).kind === "mine";
+  return { take: allows("staff_accepted") && !mine, resolve: allows("staff_resolved"), returnToAi: mine && allows("returned_to_ai"), spam: allows("marked_spam") };
+}
+
+/** The kind of lead source of each channel (#164). Channels without a source of their own leave the suggestion as it is. */
+const SOURCE_OF_CHANNEL: Partial<Record<ChannelKind, string>> = { WEB: "chat", PHONE: "phone", SMS: "phone", WHATSAPP: "phone", EMAIL: "email" };
+
+export function leadSourceKind(channel: ChannelKind): string | null {
+  return SOURCE_OF_CHANNEL[channel] ?? null;
+}
+
+/** Statuses of a visit that still lies ahead: held, scheduled, or on the way. */
+const PLANNED_VISITS = new Set(["HELD", "SCHEDULED", "EN_ROUTE"]);
+
+/** The earliest planned visit that starts after `now`, of all the orders (#164). */
+export function nextVisitOf<Visit extends { status: string; startsAt: string }>(orders: readonly { appointments: readonly Visit[] }[], now: number): Visit | undefined {
+  return orders
+    .flatMap((order) => order.appointments)
+    .filter((visit) => PLANNED_VISITS.has(visit.status) && Date.parse(visit.startsAt) >= now)
+    .sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
+}
+
+/** Reasons after which the conversation is shown again as it is now: someone else changed it. */
+const RELOAD_REASONS = new Set(["taken_by_other", "version_old"]);
+
+/**
+ * What a failed change of the inbox shows (#164): sign-in for an ended session, else the text of describeFailure with the
+ * details of its reason, and whether to load the conversation again.
+ */
+export function inboxFailure(outcome: Exclude<Outcome<unknown>, { kind: "ok" }>): { kind: "signIn" } | { kind: "message"; text: string; reload: boolean } {
+  const failure = describeFailure(outcome);
+  if (failure.kind === "signIn") return failure;
+  const reason = outcome.kind === "refused" ? outcome.errors[0]?.reason : null;
+  const reload = (reason != null && RELOAD_REASONS.has(reason)) || (failure.kind === "message" && Boolean(failure.reload || failure.notFound));
+  if (failure.kind === "message") return { kind: "message", text: failure.text, reload };
+  if (failure.kind === "conflict") return { kind: "message", text: t("errors.version_old"), reload: true };
+  const [first] = failure.errors;
+  return { kind: "message", text: first?.text ?? reasonText(reason, t("errors.internal")), reload };
 }

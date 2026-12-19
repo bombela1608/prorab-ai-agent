@@ -39,14 +39,15 @@ beforeAll(async () => {
 });
 
 describe("a new company", () => {
-  it("has the price list Standard, a tax rate of 0% from today, and no step done but none", async () => {
+  it("has the price list Standard, a tax rate of 0% from today, and only the step of the address done", async () => {
     const lists = await run(LISTS);
     expect(lists.data!.priceLists.nodes).toEqual([{ name: "Standard", currency: "USD", prices: [] }]);
     const rates = await run(RATES);
     expect(rates.data!.taxRates).toEqual([{ id: expect.any(String), rate: "0", validFrom: today(), jurisdiction: "US", taxCategory: "standard" }]);
     const steps = await run(ONBOARDING);
     expect(steps.data!.onboarding).toEqual([
-      { key: "location", done: false, url: `/t/${company.slug}/settings/locations`, title: "Address and opening hours" },
+      // The address was given when the company was created (#234).
+      { key: "location", done: true, url: `/t/${company.slug}/settings/locations`, title: "Address and opening hours" },
       { key: "services", done: false, url: `/t/${company.slug}/services`, title: "Services and prices" },
       { key: "tax", done: false, url: `/t/${company.slug}/settings/tax`, title: "Tax" },
       { key: "team", done: false, url: `/t/${company.slug}/team/employees`, title: "Team" },
@@ -140,10 +141,12 @@ describe("tax", () => {
     const moved = await run(TAX, { id: first.id, rate: "0.05", validFrom: day(60) });
     expect(moved.errors).toBeUndefined();
     expect(moved.data!.taxRateSave.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["validFrom"] }]);
-    const impossible = await run(TAX, { rate: "0.05", validFrom: "2027-02-31" });
-    expect(impossible.data?.taxRateSave.errors ?? impossible.errors?.[0].extensions?.code).toEqual(
-      impossible.data ? [{ code: "VALIDATION", reason: "invalid", field: ["validFrom"] }] : "BAD_USER_INPUT",
-    );
+    // Days that the calendar does not have, also a month 13 or 0 that a Date cannot hold at all: a field error each.
+    for (const validFrom of ["2027-02-31", "2027-13-01", "2027-00-10"]) {
+      const impossible = await run(TAX, { rate: "0.05", validFrom });
+      expect(impossible.errors, validFrom).toBeUndefined();
+      expect(impossible.data!.taxRateSave.errors, validFrom).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["validFrom"] }]);
+    }
   });
 });
 

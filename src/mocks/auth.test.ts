@@ -16,7 +16,7 @@ import {
   resetMockAuth,
   startSession,
 } from "./auth";
-import { MOCK_ACCOUNT } from "./fixtures";
+import { MOCK_ACCOUNT, newCompanyRecords } from "./fixtures";
 
 const PASSWORD = "a long enough password";
 const DEVICE = "Chrome, Mac";
@@ -32,7 +32,8 @@ function lastLink(to: string): string {
   return mail.link.split("/").at(-1)!;
 }
 
-const workspace = { legalName: "Bright Home", slug: "bright-home", industry: "other", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION };
+const ADDRESS = { line1: "12 Main St", line2: "", city: "Chicago", region: "IL", postalCode: "60601", country: "US" };
+const workspace = { legalName: "Bright Home", slug: "bright-home", industry: "other", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION, address: ADDRESS };
 
 beforeEach(() => {
   resetMockAuth();
@@ -140,6 +141,30 @@ describe("mock account", () => {
     expect(login.memberships.at(-1)).toMatchObject({ role: "Owner" });
     expect(createWorkspace(login, workspace).errors).toEqual([expect.objectContaining({ reason: "taken", field: ["input", "slug"] })]);
     expect(createWorkspace(login, { ...workspace, slug: "www" }).errors).toEqual([expect.objectContaining({ reason: "taken" })]);
+  });
+
+  it("gives the first location the address of the form, and refuses a missing or foreign one", () => {
+    const login = loginByEmail(MOCK_ACCOUNT.email)!;
+    expect(createWorkspace(login, { ...workspace, slug: "no-street", address: { ...ADDRESS, line1: "" } }).errors).toEqual([
+      expect.objectContaining({ reason: "required", field: ["input", "address", "line1"] }),
+    ]);
+    expect(createWorkspace(login, { ...workspace, slug: "abroad", address: { ...ADDRESS, country: "CA" } }).errors).toEqual([
+      expect.objectContaining({ reason: "country_mismatch", field: ["input", "address", "country"] }),
+    ]);
+    const { tenant } = createWorkspace(login, workspace);
+    const [location] = newCompanyRecords(tenant!, "2026-12-19").Location;
+    expect(location).toMatchObject({ name: "Main", address: { line1: "12 Main St", line2: null, city: "Chicago", region: "IL", postalCode: "60601", country: "US" } });
+  });
+
+  // #243: the phone and email are optional at creation, checked as on the server.
+  it("keeps the phone and email given at creation, and refuses wrong ones", () => {
+    const login = loginByEmail(MOCK_ACCOUNT.email)!;
+    expect(createWorkspace(login, { ...workspace, slug: "wrong-contact", phone: "ask Anna", email: "anna@" }).errors).toEqual([
+      expect.objectContaining({ reason: "invalid", field: ["input", "phone"] }),
+      expect.objectContaining({ reason: "invalid", field: ["input", "email"] }),
+    ]);
+    expect(createWorkspace(login, { ...workspace, slug: "with-contact", phone: " (312) 555-0100 ", email: "" }).tenant?.contact).toEqual({ phone: "(312) 555-0100", email: "" });
+    expect(createWorkspace(login, workspace).tenant?.contact).toBeNull();
   });
 
   it("needs the invitation code while sign-up is closed", () => {

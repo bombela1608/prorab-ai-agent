@@ -19,4 +19,14 @@ describe("readStackOutputs", () => {
     expect(() => readStackOutputs("Prorab", failing("An error occurred (Throttling) when calling the DescribeStacks operation: Rate exceeded"))).toThrow(/could not be read/);
     expect(() => readStackOutputs("Prorab", failing("Could not connect to the endpoint URL"))).toThrow(/could not be read/);
   });
+
+  it("stops on a stack whose first create went back, instead of reading it as no outputs", () => {
+    const answer = JSON.stringify({ Stacks: [{ StackStatus: "ROLLBACK_COMPLETE" }] });
+    expect(() => readStackOutputs("Prorab", () => answer)).toThrow(/ROLLBACK_COMPLETE/);
+  });
+
+  it("reads a stack whose update went back: it keeps its outputs", () => {
+    const answer = JSON.stringify({ Stacks: [{ StackStatus: "UPDATE_ROLLBACK_COMPLETE", Outputs: [{ OutputKey: "Repository", OutputValue: "repo" }] }] });
+    expect(readStackOutputs("Prorab", () => answer)).toEqual({ Repository: "repo" });
+  });
 });

@@ -1,12 +1,13 @@
 # The start page: the steps of the setup for owner and admin, then today's visits.
 query Start {
   tenant { timeZone }
-  onboarding { key done }
+  onboarding { key done url }
   settings { key value }
 }
 
-query Today($period: DateTimeRange!) {
-  appointments(period: $period, first: 50) {
+query Today($period: DateTimeRange!, $first: Int!) {
+  appointments(period: $period, first: $first) {
+    totalCount
     nodes {
       id
       startsAt

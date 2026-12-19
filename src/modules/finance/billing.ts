@@ -3,7 +3,7 @@ import type { CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 // The workflows call these functions as guards and effects; the transitions are used only inside the functions.
 import { created, INVOICE, mustTransition, SALES_ORDER } from "@/platform/transitions";
 import { COUNTING_PAYMENT_STATUSES, INVOICE_DUE_DAYS, INVOICE_NUMBERS, ISSUED_STATUSES, PENDING_STATUSES, UNPAID_STATUSES } from "./rules";
@@ -161,7 +161,7 @@ export async function numberInvoice(scope: CommandScope, invoiceId: string): Pro
   const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { orderId: true, dueAt: true } });
   const location = await locationOfInvoice(tx, invoice.orderId);
   const lastDay = addDays(dateInZone(now, location.timeZone), INVOICE_DUE_DAYS);
-  const dueAt = invoice.dueAt ?? new Date(zonedToUtc(addDays(lastDay, 1), "00:00", location.timeZone).getTime() - 1);
+  const dueAt = invoice.dueAt ?? new Date(zonedToUtcOrThrow(addDays(lastDay, 1), "00:00", location.timeZone).getTime() - 1);
   await tx.invoice.update({ where: { id: invoiceId }, data: { number: await nextNumber(scope, INVOICE_NUMBERS), issuedAt: now, dueAt } });
 }
 

@@ -32,6 +32,9 @@ function cursor(after: unknown): string | null {
 /** The subject types of the GraphQL schema are the table names in capitals. */
 const subjectTypeOf = (table: string) => table.toUpperCase();
 
+/** Tables that a notice can name but Subject of the schema cannot: the page opens tasks from their own list. */
+const UNSHOWN_SUBJECTS: ReadonlySet<string> = new Set(["task"]);
+
 /** The title of a notice, from the message files, with the values it was made with. */
 export function titleOf(topic: string, payload: unknown): string {
   return t(`notifications.titles.${topic}` as MessageKey, (payload ?? {}) as Record<string, string | number>);
@@ -46,7 +49,7 @@ function shape(row: Row) {
     version: row.version,
     title: titleOf(row.topic, payload),
     body: null,
-    subject: row.subjectType && row.subjectId ? { type: subjectTypeOf(row.subjectType), id: row.subjectId, label: String(payload[SUBJECT_LABEL] ?? "") } : null,
+    subject: row.subjectType && row.subjectId && !UNSHOWN_SUBJECTS.has(row.subjectType) ? { type: subjectTypeOf(row.subjectType), id: row.subjectId, label: String(payload[SUBJECT_LABEL] ?? "") } : null,
     readAt: row.readAt,
   };
 }

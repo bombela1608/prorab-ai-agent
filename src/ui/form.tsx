@@ -8,7 +8,7 @@ import type { z } from "zod";
 import { Button } from "./button";
 import { Callout } from "./callout";
 import { goToSignIn, newKey } from "./data/client";
-import { describeFailure, type Failure, type Outcome } from "./data/outcome";
+import { describeFailure, type Failure, type Outcome, type UserErrorShape } from "./data/outcome";
 import { useReadOnly } from "./data/shell";
 import { t } from "./messages";
 
@@ -62,6 +62,11 @@ export interface FormProps<Values extends FieldValues> {
   submitLabel?: string;
   /** Buttons before the save button, such as Cancel. */
   secondaryActions?: ReactNode;
+  /**
+   * True for a refusal that the page shows itself, such as a known customer with a link to them. The form then adds no
+   * message of its own, so the person does not read the same thing twice (#256).
+   */
+  shownByPage?: (errors: UserErrorShape[]) => boolean;
   children: ReactNode;
 }
 
@@ -86,15 +91,17 @@ export function Form<Values extends FieldValues>({
   onDirtyChange,
   submitLabel = t("common.save"),
   secondaryActions,
+  shownByPage,
   children,
 }: FormProps<Values>) {
   const methods = useForm<Values>({
     resolver: zodResolver(schema as never) as unknown as Resolver<Values>,
     defaultValues: defaultValues as DefaultValues<Values>,
     // Fields check themselves when left, once something was typed (see useField). An untouched empty field is
-    // reported on save, so an error appearing on blur never moves the save button away from the pointer.
+    // reported on save, so an error appearing on blur never moves the save button away from the pointer. Also after a
+    // failed save nothing else checks: with "onBlur", adding a row to a list checked the new, empty row at once (#256).
     mode: "onSubmit",
-    reValidateMode: "onBlur",
+    reValidateMode: "onSubmit",
     shouldFocusError: true,
   });
   const readOnly = useReadOnly();
@@ -130,12 +137,23 @@ export function Form<Values extends FieldValues>({
     async (values: Values) => {
       setPending(true);
       setFailure(null);
-      const outcome = await submit(values, { key, version: versionRef.current });
+      let outcome: Outcome<unknown>;
+      try {
+        outcome = await submit(values, { key, version: versionRef.current });
+      } catch {
+        // A submit that throws is a fault of ours; the button must not stay busy for ever.
+        outcome = { kind: "failed", code: "INTERNAL", message: "", requestId: null };
+      }
       setPending(false);
       if (outcome.kind === "ok") {
         setKey(newKey());
         methods.reset(values);
         onSaved?.(outcome.value);
+        return;
+      }
+      if (outcome.kind === "refused" && shownByPage?.(outcome.errors)) {
+        setConflict(null);
+        setFailure(null);
         return;
       }
       const described = describeFailure(outcome, new Set(labels.current.keys()));
@@ -169,7 +187,7 @@ export function Form<Values extends FieldValues>({
       }
       setFailure(described);
     },
-    [submit, key, methods, onSaved, onReload, id, toValues],
+    [submit, key, methods, onSaved, onReload, id, toValues, shownByPage],
   );
 
   const onSubmit = useCallback(

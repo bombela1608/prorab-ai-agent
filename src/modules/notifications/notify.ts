@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
+import { eventBus } from "@/platform/events";
 import { newId } from "@/platform/ids";
 import type { ScopeFilter, StaffAccess } from "@/platform/permissions";
 import { accessOf, MEMBER_ACCESS } from "@/modules/team/access";
@@ -19,6 +20,9 @@ const MINUTE_MS = 60_000;
 export const IN_APP = "in_app";
 export const EMAIL = "email";
 export const STAFF_CHANNELS = [IN_APP, EMAIL] as const;
+
+/** The event of new notices on the page; its handler tells the open pages of their members. */
+export const NOTIFICATION_CREATED = "notification.created";
 
 /** The key of the payload that holds the name of the record, as the page shows it in the notice. */
 export const SUBJECT_LABEL = "subjectLabel";
@@ -91,7 +95,8 @@ export function channelsOf(topic: TopicName, chosen: readonly string[] | undefin
 /**
  * Tells the members of a topic about a record, on the page and by email as each chose. The person who caused it is not
  * told. Returns the number of members told. The same cause again adds nothing.
- * Cost: the members, one range query per member, their choices, one insert per channel, one query for recent emails.
+ * Cost: the members, one range query per member, their choices, one insert per channel, one read of the new notices,
+ * one event when there are some, one query for recent emails.
  */
 export async function notify(tx: Transaction, context: RequestContext, notice: Notice): Promise<number> {
   const entry: Topic = TOPICS[notice.topic];
@@ -118,10 +123,20 @@ export async function notify(tx: Transaction, context: RequestContext, notice: N
     dedupKey: `${notice.topic}:${notice.cause}`,
   };
   const wants = (channel: string) => ids.filter((id) => channelsOf(notice.topic, chosen.get(id)).includes(channel));
-  await tx.notification.createMany({
-    data: wants(IN_APP).map((recipientId) => ({ ...base, id: newId(), recipientId, channel: IN_APP, sentAt: now, createdAt: now, updatedAt: now })),
-    skipDuplicates: true,
-  });
+  const onPage = wants(IN_APP).map((recipientId) => ({ ...base, id: newId(), recipientId, channel: IN_APP, sentAt: now, createdAt: now, updatedAt: now }));
+  await tx.notification.createMany({ data: onPage, skipDuplicates: true });
+  // Only the notices made now go to the open pages: a cause handled again finds its rows and announces nothing.
+  const made = await tx.notification.findMany({ where: { id: { in: onPage.map((row) => row.id) } }, select: { id: true, recipientId: true } });
+  if (made.length > 0) {
+    await eventBus().publish(tx, {
+      id: newId(),
+      type: NOTIFICATION_CREATED,
+      tenantId: context.tenantId,
+      occurredAt: now,
+      entity: { type: "notification", id: made[0].id },
+      data: { notices: made.map((row) => ({ id: row.id, membershipId: row.recipientId })) },
+    });
+  }
   // One email per record and topic in EMAIL_BATCH_MINUTES: a member who got one lately is not mailed again.
   const mailed = new Set(
     (
