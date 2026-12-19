@@ -1,5 +1,5 @@
 import type { GraphQLFieldResolver } from "graphql";
-import { contentMatches, FILE_MAX_BYTES, isFileType } from "@/modules/files/rules";
+import { contentMatches, FILE_MAX_BYTES, isFileType, UPLOAD_TYPES } from "@/modules/files/rules";
 import { config } from "@/platform/config";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
@@ -60,7 +60,7 @@ export function fileResolvers(deps: FileDeps): { Mutation: Record<string, Resolv
         const session = allowed(context, "file.manage");
         const mimeType = String(args.mimeType);
         const size = Number(args.size);
-        if (!isFileType(mimeType) || size <= 0 || size > FILE_MAX_BYTES) return { uploadTicket: null, errors: [error("GUARD_FAILED", "file_refused", "The file is not allowed.")] };
+        if (!UPLOAD_TYPES.includes(mimeType) || size <= 0 || size > FILE_MAX_BYTES) return { uploadTicket: null, errors: [error("GUARD_FAILED", "file_refused", "The file is not allowed.")] };
         const id = newId();
         deps.storeOf(session.tenantId).put({
           __typename: "File",
@@ -90,6 +90,8 @@ export function fileResolvers(deps: FileDeps): { Mutation: Record<string, Resolv
         const store = deps.storeOf(session.tenantId);
         const file = store.get("File", String(args.fileId));
         if (!file) return { attachment: null, errors: [error("VALIDATION", "invalid", "No file has this id.", ["fileId"])] };
+        // Word, text and Markdown files are for documents for AI only (#210).
+        if (!isFileType(String(file.mimeType))) return { attachment: null, errors: [error("GUARD_FAILED", "file_refused", "Only PDF and pictures can be attached to a record.", ["fileId"])] };
         const subject = args.subject as { type: string; id: string };
         const record = subject.type === "SALES_ORDER" ? store.get("SalesOrder", subject.id) : null;
         if (!record) return { attachment: null, errors: [error("NOT_FOUND", null, "No record has this id.", ["subject", "id"])] };
