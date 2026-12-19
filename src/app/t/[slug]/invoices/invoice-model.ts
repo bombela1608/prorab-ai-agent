@@ -19,7 +19,8 @@ export const INVOICE_VIEWS = {
 } satisfies Record<string, { status?: InvoiceStatus[]; overdue?: boolean }>;
 export type InvoiceView = keyof typeof INVOICE_VIEWS;
 export const VIEW_PARAM = "view";
-export const isInvoiceView = (value: unknown): value is InvoiceView => typeof value === "string" && value in INVOICE_VIEWS;
+// Own keys only: `in` is also true for names of every object, such as ?view=toString (#156).
+export const isInvoiceView = (value: unknown): value is InvoiceView => typeof value === "string" && Object.hasOwn(INVOICE_VIEWS, value);
 
 /** The list opens with Overdue if there are any, otherwise with Open. */
 export function firstView(overdue: number): InvoiceView {
@@ -41,7 +42,7 @@ export function dueText(invoice: { dueAt?: string | null; isOverdue: boolean }, 
   return t("invoices.late", { date: dayText(due), days: late });
 }
 
-/** The day an invoice issued now is due, in the time zone of the company. */
+/** The day an invoice issued now is due, in the time zone of its location (invoiceZone), as the server sets it. */
 export function dueOnIssue(zone: string, now: number): string {
   const today = dateInZone(new Date(now), zone);
   return dayText(new Date(Date.parse(`${today}T12:00:00Z`) + DUE_DAYS * DAY_MS).toISOString().slice(0, 10));
@@ -86,8 +87,25 @@ type LocationChoice = { id: string; name: string; createdAt: string; address?: u
  */
 export function locationOf(invoice: Invoice, locations: readonly LocationChoice[]) {
   if (invoice.order?.location) return invoice.order.location;
-  const oldest = [...locations].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
-  return oldest ?? null;
+  return oldestOf(locations);
+}
+
+/** The location the server takes for an invoice without an order: created first, then by id. */
+function oldestOf<Location extends { id: string; createdAt: string }>(locations: readonly Location[]): Location | null {
+  return [...locations].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0] ?? null;
+}
+
+/**
+ * The time zone of an invoice: that of its location, as `locationOf` finds it. The server sets the due date at the end of
+ * a day there, so its date and lateness are read there too (#156). `fallback`, the company's zone, is for no location.
+ */
+export function invoiceZone(
+  invoice: { order?: { location?: { timeZone: string } | null } | null },
+  locations: readonly { id: string; createdAt: string; timeZone: string }[],
+  fallback: string,
+): string {
+  if (invoice.order) return invoice.order.location?.timeZone ?? fallback;
+  return oldestOf(locations)?.timeZone ?? fallback;
 }
 
 /** The phone and email of the company for the document, in this order, when it gave them (#243). */

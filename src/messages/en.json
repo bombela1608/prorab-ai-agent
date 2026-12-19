@@ -1440,6 +1440,7 @@
     "getsOf": "Gets of {number}",
     "forOrder": "For order {number}: there is no invoice yet, so the money is kept for the order.",
     "noOpen": "This customer has no open invoice.",
+    "invoicesFailed": "The open invoices could not be loaded. Close this and try again.",
     "partsDiffer": "The parts add up to {sum}, not to the payment.",
     "tooHigh": "The amount is more than what is open.",
     "recordAmount": "Record {amount}",

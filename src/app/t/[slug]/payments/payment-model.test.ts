@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { payOrder, spread, type OpenInvoice } from "./payment-model";
+import { allPages, payOrder, spread, type OpenInvoice } from "./payment-model";
 
 const invoice = (id: string, dueAt: string, balance: number): OpenInvoice => ({ id, number: id, dueAt, balance: BigInt(balance) });
 
@@ -28,5 +28,27 @@ describe("a payment over open invoices", () => {
 
   it("gives nothing to later invoices when a smaller amount is enough", () => {
     expect([...spread(BigInt(1_000), payOrder(invoices)).parts.values()]).toEqual([BigInt(1_000), BigInt(0), BigInt(0)]);
+  });
+});
+
+describe("the open invoices of a customer (#156)", () => {
+  it("are all loaded, page by page, so the oldest due gets money first also beyond the first page", async () => {
+    const pages: Record<string, { nodes: number[]; pageInfo: { hasNextPage: boolean; endCursor: string | null } }> = {
+      start: { nodes: [1, 2], pageInfo: { hasNextPage: true, endCursor: "a" } },
+      a: { nodes: [3], pageInfo: { hasNextPage: true, endCursor: "b" } },
+      b: { nodes: [4], pageInfo: { hasNextPage: false, endCursor: null } },
+    };
+    expect(await allPages(async (after) => pages[after ?? "start"])).toEqual([1, 2, 3, 4]);
+  });
+
+  it("gives nothing when a page fails, rather than a part that looks whole", async () => {
+    expect(await allPages(async (after) => (after ? null : { nodes: [1], pageInfo: { hasNextPage: true, endCursor: "a" } }))).toBeNull();
+  });
+
+  it("stops after the most pages it may load", async () => {
+    let calls = 0;
+    const endless = async () => ({ nodes: [calls++], pageInfo: { hasNextPage: true, endCursor: "x" } });
+    expect(await allPages(endless, 3)).toBeNull();
+    expect(calls).toBe(3);
   });
 });
