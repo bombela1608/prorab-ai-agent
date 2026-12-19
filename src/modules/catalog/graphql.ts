@@ -3,7 +3,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { withTenant } from "@/platform/tenancy";
 import { archiveCatalogItem, saveCatalogItem, savePriceList, saveTaxRate } from "./commands";
-import { readCatalogItem, readCatalogItems, readPriceLists, readPricing, readTaxRates, taxRateOf, type LineInput } from "./queries";
+import { readCatalogItem, readCatalogItems, readPriceList, readPriceLists, readPricing, readTaxRates, taxRateOf, type LineInput } from "./queries";
 
 type Args = Record<string, unknown>;
 
@@ -39,10 +39,7 @@ export const catalogResolvers = {
     return { catalogItem: record, errors };
   },
   async priceListSave(_parent: unknown, args: Args, context: GraphQLContext) {
-    const { record, errors } = await change(savePriceList as Command<unknown, { id: string }>, context, args, async (id) => {
-      const lists = await readPriceLists(allowed(context, "catalog.read"), { first: 100 });
-      return lists.nodes.find((list) => list.id === id) ?? null;
-    });
+    const { record, errors } = await change(savePriceList as Command<unknown, { id: string }>, context, args, (id) => readPriceList(allowed(context, "catalog.read"), id));
     return { priceList: record, errors };
   },
   async taxRateSave(_parent: unknown, args: Args, context: GraphQLContext) {

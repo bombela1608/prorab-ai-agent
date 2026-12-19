@@ -240,7 +240,7 @@ What the purge deletes:
 | Logins of the people | Stay. They may belong to other companies. V1-B6 deletes logins that belong to no company |
 | Backups | Keep the company for 7 days |
 
-If the purge stops, run it again. It continues where it stopped. If rows are left, the purge ends with `GUARD_FAILED (purge_incomplete)` and the count of each table.
+Before it changes anything, the purge needs a reason and checks that the purge login connects, because a company in `purging` cannot go back. A legal hold stops the purge also when it was placed after the company entered `purging`: nothing is deleted, and the purge says so. If the purge stops, run it again. It continues where it stopped. If rows are left, the purge ends with `GUARD_FAILED (purge_incomplete)` and the count of each table.
 
 ## Restoring a backup
 
