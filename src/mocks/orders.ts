@@ -254,6 +254,8 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   visit(order({ customer: jane, status: "CONFIRMED", lines: [camera], hoursAgo: 27 }), { status: "SCHEDULED", startsAt: at(weekday, "15:00"), minutes: 30, employee: blairCruz });
   // For live changes: a visit of Casey Baker that only the test of two browsers moves.
   visit(order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 28 }), { status: "SCHEDULED", startsAt: at(weekday, "09:00"), minutes: 30, employee: person("Casey Baker") });
+  // For a toast over the open panel (#284): a visit of Casey Cruz that only that test moves.
+  visit(order({ customer: rachel, status: "CONFIRMED", lines: [camera], hoursAgo: 29 }), { status: "SCHEDULED", startsAt: at(weekday, "09:00"), minutes: 30, employee: person("Casey Cruz") });
   visits.push(...busyDay(input.employees, location, today));
 
   // The finished order: an open invoice, a deposit taken before it, and photos from the phone.

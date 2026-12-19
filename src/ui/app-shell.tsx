@@ -30,6 +30,7 @@ import { useOptionalShell } from "./data/shell";
 import { cn } from "./cn";
 import { currentHref, type MenuGroup } from "./menu";
 import { t } from "./messages";
+import { keepOpenOnToast } from "./toast";
 
 const ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -160,6 +161,7 @@ export function AppShell({ menu, tenant, member, companies, children }: AppShell
             <Radix.Overlay className="fixed inset-0 z-40 bg-text/40 lg:hidden" />
             <Radix.Content
               aria-describedby={undefined}
+              onInteractOutside={keepOpenOnToast}
               className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-surface p-4 shadow-overlay lg:hidden"
             >
               <div className="flex items-center justify-between">
