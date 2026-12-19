@@ -58,6 +58,24 @@ test("the week has a row per employee, and day, view and filter stay in the addr
   await expect(page.getByRole("row", { name: /Alex Adams/ }).getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
 });
 
+// #275: at 1280 px and wider the seven days share the card; narrower, the card scrolls and a fade says so.
+for (const [width, fits] of [[1920, true], [1440, true], [1280, true], [1000, false]] as const) {
+  test(`the week at ${width} px ${fits ? "fits its card" : "scrolls, with a fade at the edge"}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "Owner", `/t/alpha/calendar?day=${nextWeekday()}&view=week`);
+    const table = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: /^Sun/ }) });
+    await expect(table).toBeVisible();
+    const overflow = await table.evaluate((element) => element.parentElement!.scrollWidth - element.parentElement!.clientWidth);
+    if (fits) {
+      expect(overflow).toBeLessThanOrEqual(1);
+      await expect(page.locator("[data-scroll-hint]")).toHaveCount(0);
+    } else {
+      expect(overflow).toBeGreaterThan(1);
+      await expect(page.locator("[data-scroll-hint]")).toBeVisible();
+    }
+  });
+}
+
 test.describe("in another time zone", () => {
   test.use({ timezoneId: "Europe/Berlin" });
   test("the calendar names the zone of its times", async ({ page }) => {
