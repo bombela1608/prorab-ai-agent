@@ -44,6 +44,7 @@
     "readOnly": "This company is read-only. You can look at everything, but not change it.",
     "nav": {
       "dashboard": "Dashboard",
+      "inbox": "Inbox",
       "calendar": "Calendar",
       "myVisits": "My visits",
       "leads": "Leads",
@@ -60,7 +61,8 @@
       "locations": "Locations",
       "tax": "Tax"
     },
-    "personMenuPrefix": "Menu of"
+    "personMenuPrefix": "Menu of",
+    "navCount": "{count} waiting"
   },
   "errors": {
     "pageFailed": "This page could not be loaded.",
@@ -1394,5 +1396,93 @@
     "empty": "No payments yet.",
     "emptyHint": "Payments recorded on invoices, orders and customers are listed here.",
     "recordedToast": "The payment was recorded."
+  },
+  "inbox": {
+    "title": "Inbox",
+    "views": {
+      "waiting": "Waiting",
+      "mine": "Mine",
+      "ai": "With AI",
+      "all": "All"
+    },
+    "viewsLabel": "Conversations",
+    "empty": {
+      "waiting": "Nobody is waiting for an answer.",
+      "mine": "You have no open conversations.",
+      "ai": "AI answers no conversation now.",
+      "all": "No conversations yet. They start when a visitor writes in the chat of your website."
+    },
+    "choose": "Choose a conversation.",
+    "visitor": "Visitor",
+    "waitingFor": "waiting {time}",
+    "status": {
+      "RECEIVED": "New",
+      "AI_ACTIVE": "AI answering",
+      "HUMAN_QUEUED": "Waiting",
+      "WAITING_CUSTOMER": "Waiting for customer",
+      "RESOLVED": "Resolved",
+      "HUMAN_ACTIVE": "With {name}",
+      "CLOSED": "Closed"
+    },
+    "channel": {
+      "WEB": "chat",
+      "PHONE": "phone",
+      "SMS": "SMS",
+      "EMAIL": "email",
+      "WHATSAPP": "WhatsApp",
+      "FACEBOOK": "Facebook"
+    },
+    "delivery": {
+      "WRITING": "Writing…",
+      "PENDING": "Sending",
+      "SENT": "Sent",
+      "DELIVERED": "Delivered",
+      "FAILED": "Not delivered: {reason}",
+      "DROPPED": "Stopped"
+    },
+    "aiBadge": "AI",
+    "aiBadgeLabel": "Written by AI. Its sources and steps come with the AI assistant.",
+    "internal": "Internal note",
+    "you": "You",
+    "reply": "Reply",
+    "replyPlaceholder": "Write a message",
+    "send": "Send",
+    "note": "Internal note",
+    "notePlaceholder": "Only your team sees this note. Enter adds a line.",
+    "addNote": "Add note",
+    "take": "Take conversation",
+    "takeOver": "Take over from {name}",
+    "takenBy": "{name} answers this conversation.",
+    "takeFromAiTitle": "Take over from AI?",
+    "takeFromAiBody": "AI stops at once. An answer it is writing is dropped, also for the visitor. Your text stays in the field.",
+    "takeFromAiConfirm": "Take over and send",
+    "returnToAi": "Return to AI",
+    "returnToAiOff": "AI does not answer for your company yet.",
+    "returnToAiChannel": "AI answers only in the chat, not by SMS or email.",
+    "resolve": "Resolve",
+    "spam": "Spam",
+    "spamTitle": "Mark as spam?",
+    "spamBody": "The conversation closes. Later messages of this sender are refused.",
+    "spamConfirm": "Mark as spam",
+    "newMessages": "{count} new messages",
+    "loadOlder": "Load older messages",
+    "customer": "Customer",
+    "noCustomer": "Not linked to a customer.",
+    "linkCustomer": "Link to customer",
+    "searchCustomer": "Search customers",
+    "newCustomer": "New customer from this visitor",
+    "link": "Link",
+    "nextVisit": "Next visit",
+    "noVisit": "No visit planned",
+    "balance": "Balance",
+    "orders": "Orders",
+    "lead": "Lead",
+    "otherConversations": "Other conversations",
+    "summary": "AI summary",
+    "noSummary": "No summary yet.",
+    "newOrder": "New order",
+    "newLead": "New lead",
+    "shortcuts": "Keys: J next conversation, T take, R resolve.",
+    "saved": "Saved"
   }
 }

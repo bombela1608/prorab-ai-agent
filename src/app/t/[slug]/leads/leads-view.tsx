@@ -17,8 +17,8 @@ import { Tabs } from "@/ui/tabs";
 import type { SourceChoice } from "./lead-form";
 import { leadHref, leadName, leadsHref, LIST_VIEW, SEARCH_PARAM, SOURCE_PARAM, STAGE_PARAM, VIEW_PARAM, type LeadCard, type StageChoice } from "./lead-shared";
 import { LeadsBoard, type ColumnPage } from "./leads-board";
-import { NEW_LEAD_PARAM } from "./new-lead-button";
-import { NewLeadDrawer } from "./new-lead-drawer";
+import { NEW_LEAD_FILL, NEW_LEAD_PARAM } from "./new-lead-button";
+import { NewLeadDrawer, type LeadFill } from "./new-lead-drawer";
 
 /** Board or list of the leads, with the same filters: source and text. */
 export function LeadsView({
@@ -71,10 +71,16 @@ export function LeadsView({
   );
   const filters = useUrlFilters(definitions);
   const creating = params.get(NEW_LEAD_PARAM) !== null;
+  const fillQuery = Object.values(NEW_LEAD_FILL).map((name) => params.get(name) ?? "").join("\n");
+  const fill = useMemo(() => {
+    const [contactName, contactPhone, contactEmail, need, sourceKind] = fillQuery.split("\n").map((value) => value || null);
+    return { contactName, contactPhone, contactEmail, need, sourceKind };
+  }, [fillQuery]);
 
   const withoutNew = () => {
     const next = new URLSearchParams(params.toString());
     next.delete(NEW_LEAD_PARAM);
+    for (const name of Object.values(NEW_LEAD_FILL)) next.delete(name);
     const query = next.toString();
     return query ? `${pathname}?${query}` : pathname;
   };
@@ -108,6 +114,7 @@ export function LeadsView({
           filter={filter}
           now={now}
           creating={creating}
+          fill={fill}
           onCreated={() => window.history.replaceState(null, "", withoutNew())}
           onCreateClose={() => window.history.pushState(null, "", withoutNew())}
           sources={sources}
@@ -124,6 +131,7 @@ export function LeadsView({
           pending={filters.pending}
           clear={filters.clear}
           creating={creating}
+          fill={fill}
           onClose={() => window.history.pushState(null, "", withoutNew())}
           openLead={(id) => router.push(leadHref(slug, id))}
           sources={sources}
@@ -145,6 +153,7 @@ function LeadsList({
   pending,
   clear,
   creating,
+  fill,
   onClose,
   openLead,
   sources,
@@ -159,6 +168,7 @@ function LeadsList({
   pending: boolean;
   clear: () => void;
   creating: boolean;
+  fill?: LeadFill;
   onClose: () => void;
   openLead: (id: string) => void;
   sources: SourceChoice[];
@@ -219,7 +229,15 @@ function LeadsList({
         empty={<EmptyState icon={<Inbox size={32} />} title={t("leads.empty")} description={t("leads.emptyHint")} />}
         noResults={<EmptyState title={t("leads.noResults")} action={<Button onClick={clear}>{t("common.clearFilters")}</Button>} />}
       />
-      {creating && <NewLeadDrawer sources={sources} currency={currency} onClose={onClose} onSaved={(lead) => openLead(lead.id)} />}
+      {creating && (
+        <NewLeadDrawer
+          sources={sources}
+          currency={currency}
+          fill={fill}
+          onClose={onClose}
+          onSaved={(lead) => openLead(lead.id)}
+        />
+      )}
     </>
   );
 }
