@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, OfflineError, type MessagePage, type Transport, type WidgetMessage } from "./api";
-import { Chat } from "./chat";
+import { Chat, START_RETRY_MS } from "./chat";
 import { messageParts } from "./links";
 import { sha256Words, solveProof, zeroBits } from "./proof";
 
@@ -76,6 +76,25 @@ describe("starting the chat", () => {
     const { proof } = start.mock.calls[1][0];
     expect(createHash("sha256").update(`abc${proof!.nonce}`).digest()[0]).toBe(0);
     expect(chat.current.phase).toBe("ready");
+  });
+
+  it("tries again after a lost connection, a limit or a fault of the server, and keeps the button", async () => {
+    const start = vi
+      .fn<Transport["start"]>()
+      .mockRejectedValueOnce(new OfflineError())
+      .mockRejectedValueOnce(new ApiError(429, "RATE_LIMITED", null, 42, null))
+      .mockRejectedValueOnce(new ApiError(503, "INTERNAL", null, null, null))
+      .mockImplementation(transport().start);
+    const waits: number[] = [];
+    const api = transport({ start });
+    const chat = new Chat({ publicKey: "wk_test", locale: "en", transport: api, storage: memoryStorage(), wait: async (ms) => void waits.push(ms) });
+    const phases: string[] = [];
+    chat.subscribe((state) => phases.push(state.phase));
+    await chat.start();
+    expect(chat.current.phase).toBe("ready");
+    expect(phases).not.toContain("unavailable");
+    // Retry-After of the limit counts; otherwise the waits of START_RETRY_MS.
+    expect(waits.slice(0, 3)).toEqual([START_RETRY_MS[0], 42_000, START_RETRY_MS[2]]);
   });
 
   it("is unavailable when the key is unknown, so the button stays hidden", async () => {

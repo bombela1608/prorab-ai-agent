@@ -127,6 +127,15 @@ describe("a widget session", () => {
     expect((await owner.channelAccount.findUniqueOrThrow({ where: { id: alpha.widgetId } })).lastSeenAt).not.toBeNull();
   });
 
+  it("marks the widget as seen from the page that the chat frame names, as the frame sends from the widget host", async () => {
+    const company = await companyWithWidget("Pia Page");
+    const seen = async () => (await owner.channelAccount.findUniqueOrThrow({ where: { id: company.widgetId } })).lastSeenAt;
+    await startWidgetSession(request("/widget/sessions", { body: { public_key: company.key, page_origin: "https://evil.example" }, origin: WIDGET }));
+    expect(await seen()).toBeNull();
+    await startWidgetSession(request("/widget/sessions", { body: { public_key: company.key, page_origin: "https://www.example.com" }, origin: WIDGET }));
+    expect(await seen()).not.toBeNull();
+  });
+
   it("resumes with an earlier token: the same visitor and conversation", async () => {
     const token = await tokenOf(alpha);
     const { body } = await say(token, "Hello again");

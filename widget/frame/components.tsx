@@ -6,6 +6,8 @@ import { dateTime, money, text, type Locale } from "./text";
 
 /** Longest name of a visitor: it becomes the contact name of a lead, CRM_NAME_MAX in src/modules/crm/rules.ts. */
 const NAME_MAX = 200;
+/** Longest message of a visitor, MESSAGE_MAX in src/modules/conversations/rules.ts. */
+const MESSAGE_MAX = 2_000;
 
 // The parts of the chat window (PILOT-F1, docs/ui/components.md). They are written against the React API; the build of
 // the widget gives them Preact through preact/compat, and Storybook shows them with React.
@@ -130,7 +132,7 @@ export function Composer({ locale, onSend, failed, onRetry, onEdit, offline, lim
         <textarea
           id={id}
           rows={2}
-          maxLength={2000}
+          maxLength={MESSAGE_MAX}
           placeholder={text(locale, "placeholder")}
           value={value}
           onInput={(event) => {
