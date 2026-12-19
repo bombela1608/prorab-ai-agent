@@ -10,7 +10,7 @@ fragment CalendarVisit on Appointment {
   endsAt
   holdExpiresAt
   order { id number customer { id displayName } lines { description catalogItem { id name } } }
-  address { label accessNotes address { line1 line2 city } }
+  address { label accessNotes address { line1 line2 city region postalCode } }
   assignees { id fullName }
 }
 
