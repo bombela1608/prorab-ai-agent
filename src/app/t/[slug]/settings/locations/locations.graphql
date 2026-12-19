@@ -8,7 +8,7 @@ fragment LocationFields on Location {
 }
 
 query Locations {
-  locations(first: 50) { nodes { ...LocationFields } }
+  locations(first: 50) { nodes { ...LocationFields archivedAt } }
   tenant { country timeZone }
 }
 

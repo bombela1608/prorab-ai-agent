@@ -69,6 +69,8 @@ export function CustomerPanel({ slug, view, timeZone, conversation, customer, ca
   if (conversation.visitorPhone) lead.set(NEW_LEAD_FILL.phone, conversation.visitorPhone);
   if (conversation.visitorEmail) lead.set(NEW_LEAD_FILL.email, conversation.visitorEmail);
   if (summary) lead.set(NEW_LEAD_FILL.need, summary);
+  // The lead belongs to the known customer of the conversation.
+  if (customer?.customer?.id) lead.set(NEW_LEAD_FILL.customerId, customer.customer.id);
 
   return (
     <aside aria-labelledby="customer-title" className="space-y-4 rounded-card border border-border bg-surface p-4">

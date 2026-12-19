@@ -30,6 +30,8 @@ const kindText = (kind: string) => (hasMessage(`timeOff.kind.${kind}`) ? t(`time
 interface Inside {
   name: string;
   visits: { id: string; startsAt: string }[];
+  /** The check of the visits failed: the page cannot say that there are none. */
+  unknown?: boolean;
 }
 
 export function TimeOffView({
@@ -90,7 +92,8 @@ export function TimeOffView({
     const result = await client
       .query(TimeOffVisitsDocument, { period: { from: entry.startsAt, to: entry.endsAt }, employeeIds: [entry.employee.id] }, { requestPolicy: "network-only" })
       .toPromise();
-    setInside({ name: entry.employee.fullName, visits: result.data?.appointments.nodes ?? [] });
+    if (result.error || !result.data) setInside({ name: entry.employee.fullName, visits: [], unknown: true });
+    else setInside({ name: entry.employee.fullName, visits: result.data.appointments.nodes });
   };
 
   const remove = async () => {
@@ -136,13 +139,15 @@ export function TimeOffView({
   return (
     <>
       {inside && (
-        <Callout tone={inside.visits.length > 0 ? "warning" : "success"} className="mb-4" live>
+        <Callout tone={inside.unknown || inside.visits.length > 0 ? "warning" : "success"} className="mb-4" live>
           <p>
-            {inside.visits.length === 0
-              ? t("timeOff.noVisitsInside", { name: inside.name })
-              : inside.visits.length === 1
-                ? t("timeOff.visitInside", { name: inside.name, times })
-                : t("timeOff.visitsInside", { name: inside.name, count: inside.visits.length, times })}
+            {inside.unknown
+              ? t("timeOff.visitsUnknown", { name: inside.name })
+              : inside.visits.length === 0
+                ? t("timeOff.noVisitsInside", { name: inside.name })
+                : inside.visits.length === 1
+                  ? t("timeOff.visitInside", { name: inside.name, times })
+                  : t("timeOff.visitsInside", { name: inside.name, count: inside.visits.length, times })}
           </p>
           {inside.visits.length > 0 && (
             <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
