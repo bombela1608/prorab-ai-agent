@@ -8,8 +8,8 @@ The state of [MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online) on 2026
 - The name servers of `prorabagent.com` point to Route 53. The website `prorabagent.com` and `www` still run on Vercel through records in the zone.
 - SES: the domain `prorabagent.com` in `us-east-1` is verified, DKIM too. SES still runs in the sandbox.
 - `npm run release` and `npm run release:database` exist and ran once.
-- Version `006b926c5a43` (`main` with #78 to #97) is online at `https://app.prorabagent.com` since 2026-12-19 06:05 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
-- Uploads work online since that version (#89). Checked the way a browser uploads: the CSP of a company page names the bucket, the bucket answers the CORS preflight of `https://app.prorabagent.com`, and a signed `PUT` from that origin stores the file.
+- Version `01c5b7289b8c` (`main` up to #94) is online at `https://app.prorabagent.com` since 2026-12-19 06:58 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
+- Uploads work online since #89, and each release checks them again the way a browser uploads: the CSP of a company page names the bucket, the bucket answers the CORS preflight of `https://app.prorabagent.com`, and a signed `PUT` from that origin stores the file.
 - `docs/operations.md` describes release, going back, alarms, repeating a failed event and restoring a backup.
 
 SES production access was refused on 2026-12-18 because the request had no use case. On 2026-12-19 the owner answered the support case 179757942200800 with the use case; the answer of AWS comes by email. Until then SES sends only to verified addresses, which blocks items 1 and 4 below.
@@ -41,11 +41,15 @@ The owner allowed merges with green checks and releases of `main` overnight. The
 
 - A release that waits for approval holds the group `release`, so a newer one stays pending. Before approving, cancel the older waiting runs, then approve the newest run on a `main` whose CI is green.
 - #62 is closed: the migration `line_amounts` ran online without a failing row.
-- `e2e/customers.spec.ts` waits for the tab History before axe checks the page (#94).
+- `e2e/customers.spec.ts` waits for the tab History before axe checks the page. Waiting for it showed a bug: the history of a customer did not show a new note until a reload. Fixed in #94.
+- The alarms `SiteDown` and `WorkerStopped` count a missing value as 0 (#99), because CloudWatch judged missing values late. The alarms are deployed and OK.
+- `identity.test.ts` holds the older sign-up email only while no other test file has it (#100).
+- Each release was checked after it went online: `/health`, an upload through CSP, CORS and a signed `PUT`, and all alarms OK. A failed check would go back to the previous image with the release workflow.
 
 ## Waiting for the owner
 
 - SES production access: the answer of AWS to the support case. Then items 1 and 4 of MVP-I5.
+- Stopping the site once more shows how soon `SiteDown` comes with #99, about 3 minutes expected. It stops the site, so it waits for the owner.
 - #57: a nonce in the CSP makes every page render on each request.
 - #64: repair or remove the generators in `docs/tools`.
 - #65: how Next.js may change `AGENTS.md`.
