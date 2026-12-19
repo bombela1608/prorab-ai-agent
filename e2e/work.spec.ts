@@ -2,7 +2,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { expectNoAxeErrors, mockErrorOnce, scrollsSideways, signIn } from "./helpers";
 
 // MVP-F8, the page of a specialist, on the mock. Dina Roy is the specialist of alpha; her visits of today at 00:05,
-// 00:10, 09:30, 15:00 and 17:00, and of the next weekday at 16:00 and 17:00, exist for these tests only (src/mocks/orders.ts).
+// 00:10, 09:30, 15:00 and 17:00, and of the next weekday at 15:00, 16:00 and 17:00, exist for these tests only
+// (src/mocks/orders.ts).
 
 /** The smallest phone that the story names, and a large finger: 48 px. */
 const PHONE = { width: 360, height: 740 };
@@ -33,7 +34,7 @@ test("a specialist starts on My visits and reports a whole visit with one large 
   await signIn(page, "Specialist", "/t/alpha");
   await expect(page).toHaveURL(/\/t\/alpha\/work$/);
   await expect(page.getByRole("heading", { name: "My visits", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /^Today · \d+ visits$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Today · (1 visit|\d+ visits)$/ })).toBeVisible();
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 
@@ -117,6 +118,27 @@ test("a visit given to someone else by the office says so on the open page", asy
 
 /** A small PNG: the signature and the start of its first chunk. */
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+
+// #238: a start on another day than the planned one asks first; the step then has the time of the confirmation.
+test("starting a visit before its day asks first, and nothing is sent until the person confirms", async ({ page }) => {
+  await signIn(page, "Specialist", "/t/alpha/work");
+  await visitLink(page, /15:00 · Camera check.*Kim Moss/).click();
+  await expect(page.getByRole("heading", { name: "Camera check", level: 1 })).toBeVisible();
+  const sent = sentSteps(page);
+  await page.getByRole("button", { name: "More steps" }).click();
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  const ask = page.getByRole("dialog", { name: "Start on another day?" });
+  await expect(ask.getByText(/^This visit is planned for \w+ \d+, \d{4}\. Start it now\?$/)).toBeVisible();
+  await expectNoAxeErrors(page);
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  expect(sent).toEqual([]);
+
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await page.getByRole("dialog", { name: "Start on another day?" }).getByRole("button", { name: "Start now" }).click();
+  await expect(page.getByRole("status").getByText("Start: saved.")).toBeVisible();
+  await expect.poll(() => sent.map((entry) => entry.name)).toEqual(["WorkStart"]);
+});
 
 // MVP-F8: photos and notes go on the order, and cash is recorded for the order, from the start of the visit on.
 test("after the start a specialist adds a photo, a note and the cash taken", async ({ page }) => {

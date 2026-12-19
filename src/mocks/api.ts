@@ -367,7 +367,6 @@ function genericMutation(field: GraphQLField<unknown, unknown>): Resolver {
   };
 }
 
-const setup = setupResolvers({ storeOf, tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!, connection });
 const teamDeps: TeamDeps = {
   storeOf,
   tenantOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!,
@@ -377,6 +376,7 @@ const teamDeps: TeamDeps = {
   loginOf: (context) => loginOf(sessionOf(context, "account")),
 };
 const team = teamResolvers(teamDeps);
+const setup = setupResolvers({ storeOf, tenantOf: teamDeps.tenantOf, connection, membersOf: (tenantId) => membersOf(teamDeps, tenantId) });
 
 const leads = leadResolvers({
   storeOf,

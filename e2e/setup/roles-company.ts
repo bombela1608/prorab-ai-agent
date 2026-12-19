@@ -13,6 +13,7 @@ import {
   Kind,
   parse,
   typeFromAST,
+  visit,
   type GraphQLInputType,
   type OperationDefinitionNode,
 } from "graphql";
@@ -76,10 +77,22 @@ async function main() {
   const stored = Object.entries((JSON.parse(readFileSync("src/generated/graphql/operations.json", "utf8")) as { staff: Record<string, string> }).staff).map(([hash, text]) => {
     const operation = parse(text).definitions.find((definition) => definition.kind === Kind.OPERATION_DEFINITION) as OperationDefinitionNode;
     const fields = operation.selectionSet.selections.flatMap((selection) => (selection.kind === Kind.FIELD ? [selection.name.value] : []));
+    // A field behind @include or @skip is selected, so the check of its permission runs (issue #270).
+    const selecting = new Map<string, boolean>();
+    visit(operation, {
+      Directive(directive) {
+        const condition = directive.arguments?.find((argument) => argument.name.value === "if")?.value;
+        if (condition?.kind !== Kind.VARIABLE) return;
+        if (directive.name.value === "include") selecting.set(condition.name.value, true);
+        if (directive.name.value === "skip") selecting.set(condition.name.value, false);
+      },
+    });
     const variables = Object.fromEntries(
-      (operation.variableDefinitions ?? []).flatMap((definition) =>
-        definition.type.kind === Kind.NON_NULL_TYPE ? [[definition.variable.name.value, sample(typeFromAST(staffSchema, definition.type) as GraphQLInputType)]] : [],
-      ),
+      (operation.variableDefinitions ?? []).flatMap((definition) => {
+        const name = definition.variable.name.value;
+        if (selecting.has(name)) return [[name, selecting.get(name)]];
+        return definition.type.kind === Kind.NON_NULL_TYPE ? [[name, sample(typeFromAST(staffSchema, definition.type) as GraphQLInputType)]] : [];
+      }),
     );
     return { hash, name: operation.name?.value ?? "", fields, variables };
   });

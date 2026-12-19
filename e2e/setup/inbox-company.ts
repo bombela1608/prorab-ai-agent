@@ -11,7 +11,7 @@ const WIDGET_SAVE = "mutation($input: WidgetInput!) { widgetSave(input: $input) 
 
 /** A request to a path of the widget, on its host, as the chat of a website sends it. */
 async function widgetRequest(path: string, body: unknown, token?: string): Promise<Request> {
-  const { widgetHost } = await import("@/modules/conversations/widget");
+  const { widgetHost } = await import("@/platform/hosts");
   const { config } = await import("@/platform/config");
   const url = `${new URL(config().APP_URL).protocol}//${widgetHost()}${path}`;
   return new Request(url, {

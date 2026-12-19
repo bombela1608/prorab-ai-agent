@@ -96,10 +96,33 @@ describe("tenant and settings", () => {
 
   it("lists the settings with their defaults and stores a new value", async () => {
     const client = staffClient(alpha);
-    expect((await client("{ settings { key value } }")).data?.settings).toEqual([{ key: "onboarding.closed", value: false }]);
+    expect((await client("{ settings { key value } }")).data?.settings).toEqual([
+      { key: "onboarding.closed", value: false },
+      { key: "company.contact", value: { phone: "", email: "" } },
+    ]);
     const set = await client('mutation { tenantSettingSet(key: "onboarding.closed", value: true) { tenantSetting { key value } errors { code } } }');
     expect(set.data?.tenantSettingSet).toEqual({ tenantSetting: { key: "onboarding.closed", value: true }, errors: [] });
-    expect((await client("{ settings { key value } }")).data?.settings).toEqual([{ key: "onboarding.closed", value: true }]);
+    expect((await client("{ settings { key value } }")).data?.settings).toContainEqual({ key: "onboarding.closed", value: true });
+  });
+
+  // #243: the phone and email of the company, both optional, shown to its customers.
+  it("stores the phone and email of the company trimmed, clears them with an empty text, and refuses a wrong or too long one", async () => {
+    const client = staffClient(beta);
+    const SET = "mutation($key: String!, $value: JSON!) { tenantSettingSet(key: $key, value: $value) { tenantSetting { key value } errors { code field } } }";
+    const key = "company.contact";
+    const saved = await client(SET, { key, value: { phone: " +1 (312) 555-0100 ", email: "office@bright.example" } });
+    expect(saved.data?.tenantSettingSet).toEqual({ tenantSetting: { key, value: { phone: "+1 (312) 555-0100", email: "office@bright.example" } }, errors: [] });
+    for (const value of [
+      { phone: "call me", email: "" },
+      { phone: "1".repeat(31), email: "" },
+      { phone: "", email: "office@" },
+      { phone: "", email: `${"a".repeat(250)}@b.co` },
+      { phone: "" },
+    ]) {
+      expect((await client(SET, { key, value })).data?.tenantSettingSet.errors, JSON.stringify(value)).toEqual([{ code: "VALIDATION", field: ["value"] }]);
+    }
+    expect((await client(SET, { key, value: { phone: "+1 (312) 555-0100", email: "" } })).data?.tenantSettingSet.errors).toEqual([]);
+    expect((await client("{ settings { key value } }")).data?.settings).toContainEqual({ key, value: { phone: "+1 (312) 555-0100", email: "" } });
   });
 
   it("refuses an unknown key and a value of the wrong type with VALIDATION", async () => {

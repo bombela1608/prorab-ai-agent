@@ -69,7 +69,8 @@ query InboxMessages($id: ID!, $after: String) {
 }
 
 # The customer beside the conversation: contacts, balance, orders with their visits, and other conversations.
-query InboxCustomer($customerId: ID!) {
+# `upcoming` are the orders with a visit from now on, for the next visit, whatever the age of the order (#164).
+query InboxCustomer($customerId: ID!, $ahead: DateTimeRange!) {
   customer(id: $customerId) {
     id
     displayName
@@ -77,7 +78,10 @@ query InboxCustomer($customerId: ID!) {
     balance { amount currency }
   }
   orders(filter: { customerId: $customerId }, first: 20) {
-    nodes { id number status total { amount currency } appointments { id status startsAt } }
+    nodes { id number status total { amount currency } }
+  }
+  upcoming: orders(filter: { customerId: $customerId, period: $ahead }, first: 20) {
+    nodes { id appointments { id status startsAt } }
   }
   conversations(filter: { customerId: $customerId }, first: 10) {
     nodes { id status lastMessageAt channel { kind } }

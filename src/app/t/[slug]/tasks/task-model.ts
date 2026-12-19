@@ -51,7 +51,8 @@ export function dueInput(dueAt: string | null, zone: string): string {
 /** The value of the form field as a moment, or null if it is empty or not a date and time. */
 export function dueAtOf(value: string, zone: string): string | null {
   const match = LOCAL_MOMENT.exec(value.trim());
-  return match ? zonedToUtc(match[1], match[2], zone).toISOString() : null;
+  // zonedToUtc is null for a date and time that do not exist, such as 2026-02-30 (#223).
+  return match ? (zonedToUtc(match[1], match[2], zone)?.toISOString() ?? null) : null;
 }
 
 /** True if the text of the form field is empty or a date and time. */

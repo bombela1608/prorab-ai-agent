@@ -161,6 +161,8 @@ export function allowedEvents(catalog: Catalog, record: MockRecord, session: Req
   if (!machine || typeof record.status !== "string") return [];
   return eventsFrom(machine, record.status.toLowerCase()).filter((event) => {
     const permission = catalog.eventPermission.get(`${machine.name}:${event}`);
+    // As src/modules/schedule: "On my way" is offered only for a visit at an address, as appointmentDepart allows (#253).
+    if (record.__typename === "Appointment" && event === "departed" && record.kind !== "ON_SITE") return false;
     // Events without an operation of their own, such as timers and provider messages, are not offered to people.
     return permission !== undefined && (session?.can(permission) ?? false);
   });

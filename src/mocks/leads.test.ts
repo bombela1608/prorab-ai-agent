@@ -62,6 +62,17 @@ describe("leads mock", () => {
     expect(stage("NEW").leadCount).toBe(3);
   });
 
+  it("makes at most one lead of a conversation, as the server does (#164)", async () => {
+    const { phone } = await board();
+    const { conversations } = await run<{ conversations: { nodes: { id: string; lead: { id: string } | null }[] } }>("{ conversations(first: 50) { nodes { id lead { id } } } }");
+    const free = conversations.nodes.find((node) => !node.lead)!;
+    const first = await run<{ leadSave: Payload }>(SAVE, { input: { sourceId: phone, contactName: "Ann", conversationId: free.id } });
+    expect(first.leadSave.errors).toEqual([]);
+    const second = await run<{ leadSave: Payload }>(SAVE, { input: { sourceId: phone, contactName: "Ann", conversationId: free.id } });
+    expect(second.leadSave.errors).toEqual([{ code: "CONFLICT", reason: "conversation_has_lead" }]);
+    expect(second.leadSave.lead?.id).toBe(first.leadSave.lead!.id);
+  });
+
   it("needs a name, a phone or an email for a new lead, which starts in the first stage", async () => {
     const { stage, phone } = await board();
     const empty = await run<{ leadSave: Payload }>(SAVE, { input: { sourceId: phone, need: "Fix the roof" } });

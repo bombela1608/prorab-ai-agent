@@ -136,6 +136,32 @@ describe("who sees a task", () => {
   });
 });
 
+// Issue #225: the person of a task may not read its record, so their page shows no record and sends none back.
+describe("the record of a changed task", () => {
+  it("stays when the person who cannot read it opens the task again or renames it, and goes only with subjectClear", async () => {
+    const samsLead = await lead(members.sam, "Kept Kim");
+    const task = await made(founder, { title: "Call Kim", assigneeId: members.sid, subject: { type: "LEAD", id: samsLead } });
+    const seenBySid = (await list(logins.sid)).find((node) => node.id === task.id)!;
+    expect(seenBySid.subject).toBeNull();
+    expect((await run(logins.sid, TASK_COMPLETE, { id: task.id })).data!.taskComplete.errors).toEqual([]);
+
+    expect((await save(logins.sid, { title: "Call Kim", subject: null, done: false }, { id: task.id })).errors).toEqual([]);
+    expect((await save(logins.sid, { title: "Call Kim today" }, { id: task.id })).errors).toEqual([]);
+    const kept = (await list(founder, { subject: { type: "LEAD", id: samsLead } })).find((node) => node.id === task.id)!;
+    expect(kept).toMatchObject({ title: "Call Kim today", doneAt: null, subject: { type: "LEAD", id: samsLead } });
+
+    // The record it already has is not checked again, so sending it back changes nothing.
+    expect((await save(logins.sid, { title: "Call Kim today", subject: { type: "LEAD", id: samsLead } }, { id: task.id })).errors).toEqual([]);
+
+    const both = await save(founder, { title: "Call Kim today", subject: { type: "LEAD", id: samsLead }, subjectClear: true }, { id: task.id });
+    expect(both.errors).toEqual([{ code: "VALIDATION", reason: "conflicting", field: ["input", "subjectClear"] }]);
+    const cleared = await save(founder, { title: "Call Kim today", subjectClear: true }, { id: task.id });
+    expect(cleared.errors).toEqual([]);
+    expect(cleared.task!.subject).toBeNull();
+    expect(await ids(founder, { subject: { type: "LEAD", id: samsLead } })).not.toContain(task.id);
+  });
+});
+
 describe("taskComplete", () => {
   it("finishes a task once, and taskSave with done: false opens it again", async () => {
     const task = await made(logins.sam, { title: "Finish and reopen" });

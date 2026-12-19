@@ -139,8 +139,9 @@ test("New lead opens the form filled in from the visitor, and leaves the board o
   await expect(page.locator("article").filter({ hasText: "Sam Ortiz" })).toBeVisible();
 });
 
-test("a lead made from a conversation with a customer belongs to that customer", async ({ page }) => {
-  await open(page, `${INBOX}/${await fresh(page, "colleague")}?view=all`);
+test("a lead made from a conversation with a customer belongs to that customer and to the conversation", async ({ page }) => {
+  const conversationId = await fresh(page, "colleague");
+  await open(page, `${INBOX}/${conversationId}?view=all`);
   await page.getByRole("button", { name: "New customer from this visitor" }).click();
   const customer = page.getByRole("complementary").getByRole("link", { name: "Owen Brooks" });
   await expect(customer).toBeVisible();
@@ -156,7 +157,8 @@ test("a lead made from a conversation with a customer belongs to that customer",
     return route.fulfill({ contentType: "application/json", body: JSON.stringify({ data: { leadSave: { lead: null, errors: [{ code: "VALIDATION", reason: "invalid", message: "Answered by the test.", field: null, details: null }] } } }) });
   });
   await drawer.getByRole("button", { name: "Save" }).click();
-  await expect.poll(() => sent).toMatchObject({ customerId });
+  // The conversation then has its lead, and the panel links to it instead of offering a second (#164).
+  await expect.poll(() => sent).toMatchObject({ customerId, conversationId });
 });
 
 test("the reply text is kept on this device until it is sent", async ({ page }) => {

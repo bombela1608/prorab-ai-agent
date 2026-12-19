@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { DANA, expectNoAxeErrors, scrollsSideways, signInWithPassword } from "./helpers";
+import { DANA, expectNoAxeErrors, fillCompanyAddress, scrollsSideways, signInWithPassword } from "./helpers";
 
 // MVP-F2: sign-up and sign-in, with the mock API (MOCK_API=1). Links come from the mailbox of the mock.
 
@@ -75,6 +75,10 @@ test("an owner creates a login and a company in two short forms", async ({ page 
   await expect(page.getByLabel("Web address")).toHaveValue(/^bright-home-\d+$/);
   await expect(page.getByText(/^bright-home-\d+ is free\.$/)).toBeVisible();
   await page.getByLabel("Industry").selectOption("service_and_maintenance");
+  // Creating the company asks for its address, and refuses it empty.
+  await page.getByRole("button", { name: "Create company" }).click();
+  await expect(page.getByLabel("Street and number")).toHaveAttribute("aria-invalid", "true");
+  await fillCompanyAddress(page);
   await page.getByRole("button", { name: "Create company" }).click();
   await expect(page).toHaveURL(/\/t\/bright-home-\d+(\/|$)/);
   await expect(page.getByText(name).first()).toBeVisible();
@@ -94,9 +98,22 @@ test("the company form shows a taken address and refuses it", async ({ page }) =
   await expect(page.getByText("www is kept for our own use.")).toBeVisible();
   await page.getByLabel("Web address").fill("alpha");
   await page.getByLabel("Industry").selectOption("retail");
+  await fillCompanyAddress(page);
   await page.getByRole("button", { name: "Create company" }).click();
   await expect(page.getByText("This is already in use.")).toBeVisible();
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
+});
+
+test("an answer of sign-in that is not ours shows an error instead of a button busy for ever", async ({ page }) => {
+  // A proxy or a captive portal answers 200 with a page of its own.
+  await page.route("**/auth/sign-in", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>Please log in to the Wi-Fi</body></html>" }));
+  await page.goto("/account/sign-in");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Email").fill("someone@example.com");
+  await page.getByLabel("Password").fill("a long enough password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Something went wrong", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).not.toHaveAttribute("aria-busy", "true");
 });
 
 test("a check of the address that fails does not say Checking for ever", async ({ page }) => {

@@ -1,5 +1,5 @@
 import { createJobGroups } from "./groups";
-import type { DomainEvent, EventBus } from "./index";
+import type { DomainEvent, EventBus, StartOptions } from "./index";
 
 // Time before a failed event is given again. Short, because the fake serves tests.
 const FAKE_RETRY_MS = 1;
@@ -17,7 +17,7 @@ export function createFakeEventBus(): FakeEventBus {
 
   async function handle(item: { event: DomainEvent }, now: Date): Promise<boolean> {
     try {
-      for (const handler of groups.handlersOf(item.event.type)) await handler(item.event);
+      await groups.runHandlers(item.event);
       return true;
     } catch {
       waiting.push({ event: item.event, notBefore: now.getTime() + FAKE_RETRY_MS });
@@ -25,9 +25,10 @@ export function createFakeEventBus(): FakeEventBus {
     }
   }
 
-  function start(now: Date, onFinished?: () => void): Promise<boolean>[] {
+  function start(now: Date, options: StartOptions = {}): Promise<boolean>[] {
+    const { onFinished } = options;
     const started: Promise<boolean>[] = [];
-    for (const group of groups.groups) {
+    for (const group of options.groups ?? groups.groups) {
       const due = waiting.filter((item) => item.notBefore <= now.getTime() && groups.groupOf(item.event.type) === group).slice(0, groups.free(group));
       for (const item of due) {
         waiting.splice(waiting.indexOf(item), 1);
@@ -45,7 +46,7 @@ export function createFakeEventBus(): FakeEventBus {
     },
     on: groups.on,
     async start(now, options = {}) {
-      return start(now, options.onFinished).length;
+      return start(now, options).length;
     },
     idle: groups.idle,
     async deliver(now) {

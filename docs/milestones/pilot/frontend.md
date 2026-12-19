@@ -60,7 +60,7 @@ The marketing page and the sign-in page get "Try the demo". The menu gets Inbox,
 
 As a visitor of the company's website, I ask a question and book without calling.
 
-**Status:** In progress. Built: the script `/widget.js`, the page `/frame` with the allowed websites as `frame-ancestors`, MessageList, Composer, AiBadge, the booking card, the step for a person, Spanish texts, and the mock with written answers. Open: the booking card works only with the mock until PILOT-B3 sends proposals; the checks by hand of done when 1 (screen reader), 2 (WordPress), 3 (Lighthouse) and 4 (Firefox, Safari), as in [operations](../../operations.md#checking-the-chat-widget) · **Needs:** MVP-I5
+**Status:** In progress. Built: the script `/widget.js`, the page `/frame` with the allowed websites as `frame-ancestors`, MessageList, Composer, AiBadge, the booking card, the step for a person, Spanish texts, the mock with written answers, and one host check in `src/proxy.ts`: widget.<platform> answers only the widget paths and the application host none of them (#179). Open: the booking card works only with the mock until PILOT-B3 sends proposals; the checks by hand of done when 1 (screen reader), 2 (WordPress), 3 (Lighthouse) and 4 (Firefox, Safari), as in [operations](../../operations.md#checking-the-chat-widget); during a rolling deploy the chat page can ask for files of the other version (#179) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B1](backend.md#pilot-b1-conversations), [PILOT-B3](backend.md#pilot-b3-ai-assistant), the paths under `/widget` in [openapi.yaml](../../api/openapi.yaml); wireframes [chat](../../wireframes/widget.svg), [booking](../../wireframes/ai-booking.svg), [person](../../wireframes/widget-person.svg)
 
@@ -116,7 +116,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 - It can be returned to AI or marked as resolved. Returning is disabled with the reason if AI is off or the customer writes by SMS or email.
 - New messages appear live. If the person has scrolled up, a button shows the number of new ones.
 - A visitor without a customer can be linked to one, or a new customer is filled in with the name, phone and email of the visitor.
-- "New order" and "New lead" open the form with the customer and the summary.
+- "New order" and "New lead" open the form with the customer and the summary. The new lead belongs to the conversation; a conversation has at most one lead, and once it has one the panel links to it instead of offering "New lead".
 - Each message shows its way, such as chat or SMS, and whether it was sent, delivered or failed, with the reason.
 - Spam asks first, and says that later messages of this sender are refused.
 

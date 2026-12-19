@@ -81,6 +81,9 @@ function inputOf(values: Values) {
   };
 }
 
+/** The phone or email belongs to another customer: the drawer says so with a link to them. */
+const isKnown = (errors: { reason?: string | null }[]) => errors.some((error) => error.reason === "customer_known");
+
 function ContactRows({ country }: { country: string }) {
   const { control } = useFormContext<Values>();
   const { fields, append, remove } = useFieldArray({ control, name: "contacts" });
@@ -163,7 +166,7 @@ export function CustomerDrawer({
     async (values: Values, attempt: Attempt): Promise<Outcome<unknown>> => {
       setKnown(null);
       const outcome = await run(CustomerSaveDocument, { id: customer?.id ?? null, version: customer ? attempt.version : null, input: inputOf(values) }, "customerSave", attempt.key);
-      if (outcome.kind === "refused" && outcome.errors.some((error) => error.reason === "customer_known")) {
+      if (outcome.kind === "refused" && isKnown(outcome.errors)) {
         const other = outcome.current as Customer | null;
         // A customer outside the person's range is not named.
         setKnown(other && other.id !== customer?.id ? { id: other.id, name: other.displayName } : "hidden");
@@ -200,6 +203,8 @@ export function CustomerDrawer({
         onDirtyChange={setDirty}
         onSaved={(saved) => onSaved(saved as Customer)}
         secondaryActions={<Button onClick={onClose}>{t("common.cancel")}</Button>}
+        // The callout above names the known customer; the form adds no second message.
+        shownByPage={isKnown}
       >
         <SelectField name="kind" label={t("customers.kindLabel")} options={(["PERSON", "COMPANY"] as const).map((kind) => ({ value: kind, label: t(`customers.kind.${kind}`) }))} required />
         <TextField name="displayName" label={t("customers.name")} required autoComplete="off" />

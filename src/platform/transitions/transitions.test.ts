@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createCompany } from "../../../test/companies";
 import { clean, EXPIRED_KEPT_MS, HANDLED_KEPT_MS } from "@/platform/cleaning";
+import { countAttempt, RATE_LIMIT_KEPT_MS } from "@/platform/rate-limit";
 import { executeCommand, defineCommand, ok, type CommandScope } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
 import { createDatabase } from "@/platform/db";
@@ -299,6 +300,39 @@ describe("cleaning", () => {
       failing.mockRestore();
     }
     expect(await withTenant(beta.id, (tx) => tx.idempotencyRecord.findUnique({ where: { id: record.id } }))).toBeNull();
+  });
+
+  it("deletes a backlog larger than one batch in one run", async () => {
+    const now = new Date();
+    const old = new Date(now.getTime() - EXPIRED_KEPT_MS - 60_000);
+    const smallBatch = 2;
+    await withTenant(alpha.id, (tx) =>
+      tx.idempotencyRecord.createMany({
+        data: Array.from({ length: smallBatch * 2 + 1 }, () => ({ id: newId(), tenantId: alpha.id, key: newId(), actorId: "test", requestHash: "h", expiresAt: old })),
+      }),
+    );
+    await clean(now, smallBatch);
+    expect(await withTenant(alpha.id, (tx) => tx.idempotencyRecord.count({ where: { expiresAt: { lt: new Date(now.getTime() - EXPIRED_KEPT_MS) } } }))).toBe(0);
+  });
+
+  it("deletes windows of rate limits a day after they start, not a week", async () => {
+    const now = new Date();
+    const keys = { old: `test:${newId()}`, recent: `test:${newId()}` };
+    await asSystem((tx) =>
+      tx.rateLimit.createMany({
+        data: [
+          { id: newId(), key: keys.old, windowStart: new Date(now.getTime() - RATE_LIMIT_KEPT_MS - 60_000), attempts: 1 },
+          { id: newId(), key: keys.recent, windowStart: new Date(now.getTime() - 60_000), attempts: 1 },
+        ],
+      }),
+    );
+    await clean(now);
+    const left = await asSystem((tx) => tx.rateLimit.findMany({ where: { key: { in: Object.values(keys) } }, select: { key: true } }));
+    expect(left.map((row) => row.key)).toEqual([keys.recent]);
+  });
+
+  it("refuses a rate limit whose window outlives the cleaning", async () => {
+    await expect(asSystem((tx) => countAttempt(tx, `test:${newId()}`, RATE_LIMIT_KEPT_MS + 1, new Date()))).rejects.toThrow(/outlives/);
   });
 
   it("deletes handled events and finished timers after 30 days, and keeps failed events", async () => {

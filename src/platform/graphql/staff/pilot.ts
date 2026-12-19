@@ -3,9 +3,11 @@
 // `npm run check` fails if this schema and the files in docs/api/graphql differ.
 import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
+import { searchResolvers } from "@/modules/search/graphql";
 import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
-import { get, notBuilt, notBuiltSubscription } from "../resolvers";
+import { get, notBuilt } from "../resolvers";
 import { notificationResolvers } from "@/modules/notifications/graphql";
+import { subscribeNotificationReceived } from "@/modules/notifications/live";
 import { taskResolvers } from "@/modules/tasks/graphql";
 
 export const ConversationStatusRef = builder.enumType("ConversationStatus", { values: {
@@ -292,7 +294,7 @@ builder.mutationFields((t) => ({
 }));
 
 builder.subscriptionFields((t) => ({
-    notificationReceived: t.field({ type: NotificationRef, nullable: false, extensions: { directives: { auth: { permission: "self.read" } } }, subscribe: notBuiltSubscription("notificationReceived"), resolve: (value) => value as never }),
+    notificationReceived: t.field({ type: NotificationRef, nullable: false, extensions: { directives: { auth: { permission: "self.read" } } }, subscribe: subscribeNotificationReceived as never, resolve: (value) => value as never }),
     conversationUpdated: t.field({ type: ConversationRef, nullable: false, extensions: { directives: { auth: { permission: "conversation.read" } } }, subscribe: subscribeConversationUpdated as never, resolve: (value) => value as never }),
     messageAdded: t.field({ type: MessageRef, nullable: false, args: { conversationId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "conversation.read" } } }, subscribe: subscribeMessageAdded as never, resolve: (value) => value as never }),
 }));
@@ -477,11 +479,12 @@ TaskRef.implement({ interfaces: [NodeRef], fields: (t) => ({
   }) });
 
 TaskInputRef.implement({ fields: (t) => ({
-    subject: t.field({ type: SubjectInputRef, required: false, }),
+    subject: t.field({ type: SubjectInputRef, required: false, description: "The record of the task. Null or left out keeps the record of a changed task, also one the person may not read.", }),
     title: t.field({ type: "String", required: true, }),
     assigneeId: t.field({ type: "ID", required: false, }),
     dueAt: t.field({ type: "DateTime", required: false, }),
     done: t.field({ type: "Boolean", required: false, description: "False opens a finished task again. True returns VALIDATION, because taskComplete finishes a task.", }),
+    subjectClear: t.field({ type: "Boolean", required: false, description: "Null or left out keeps the record of a changed task. True takes the record away; it cannot go with subject.", }),
   }) });
 
 TagRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -1058,7 +1061,7 @@ SearchResultRef.implement({ fields: (t) => ({
   }) });
 
 builder.queryFields((t) => ({
-    search: t.field({ type: [SearchResultRef], nullable: { list: false, items: false }, description: "At most 5 records of each kind, only from the range of the person.", args: { text: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notBuilt("search") }),
+    search: t.field({ type: [SearchResultRef], nullable: { list: false, items: false }, description: "At most 5 records of each kind, only from the range of the person.", args: { text: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: searchResolvers.search as never }),
     ownerDashboard: t.field({ type: OwnerDashboardRef, nullable: false, args: { period: t.arg({ type: DateRangeRef, required: true, }), locationId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "report.read" } } }, resolve: notBuilt("ownerDashboard") }),
 }));
 

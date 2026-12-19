@@ -1,13 +1,18 @@
 import type { WorkVisitFragment } from "@/generated/graphql/staff";
 import { dateInZone } from "@/platform/time/zones";
 import { t } from "@/ui/messages";
-import { REASON_STEPS, STEPS, type Step } from "../calendar/visit-model";
+import { otherPlannedDay, REASON_STEPS, STEPS, type Step } from "../calendar/visit-model";
 
 // What the page of a specialist shows and offers (MVP-F8). The rules of the steps are those of the appointment
 // workflow; the server sends the allowed ones in `allowedEvents`.
 
 export type WorkVisit = WorkVisitFragment;
-export { REASON_STEPS, type Step };
+export { otherPlannedDay, REASON_STEPS, type Step };
+
+/** The count of visits in the heading of a day: "1 visit", "2 visits" (#274). */
+export function visitCount(count: number): string {
+  return count === 1 ? t("work.countOne") : t("work.countMany", { count });
+}
 
 /** The way through a visit, in order. The large button shows the first one that is allowed. */
 const WAY: readonly Step[] = ["departed", "arrived", "started", "finished"];

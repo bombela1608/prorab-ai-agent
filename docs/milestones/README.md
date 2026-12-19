@@ -99,7 +99,7 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Password | 12 to 128 characters |
 | Hold of a time | 10 minutes |
 | Step of free times | 15 minutes |
-| Unconfirmed order | Cancelled after 48 hours |
+| Unconfirmed order of a customer | Cancelled after 48 hours; one a member enters does not expire (#237) |
 | Step reported late | Up to 24 hours ago, up to 5 minutes ahead |
 | Start of a new visit | Not more than 15 minutes ago |
 | Free times in one answer | 50 |

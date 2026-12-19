@@ -97,6 +97,10 @@ function syncLogin(tenantId: string, record: MockRecord): void {
   if (status(record) === "ACTIVE") login.memberships.push({ tenantId, role: roleName(record) });
 }
 
+/** CONFLICT when the page saw an older version of the member, as the server answers. */
+const stale = (record: MockRecord, args: Args) =>
+  typeof args.version === "number" && args.version !== record.version ? [error("CONFLICT", "version_old", "The member was changed in the meantime.")] : null;
+
 const isLastOwner = (members: MockRecord[], record: MockRecord) =>
   roleName(record) === OWNER && status(record) === "ACTIVE" && !members.some((other) => other !== record && roleName(other) === OWNER && status(other) === "ACTIVE");
 
@@ -140,6 +144,8 @@ export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>
     return (_parent, args, context) => {
       const { session, members, record, refusal } = target(context, args.id);
       if (refusal || !record) return payload(record, context, refusal ?? []);
+      const conflict = stale(record, args);
+      if (conflict) return payload(record, context, conflict);
       const row = rows[event];
       if (!row.from.includes(status(record))) return payload(record, context, [error("INVALID_TRANSITION", null, `The event ${event} is not allowed now.`)]);
       if (event !== "access_restored" && isLastOwner(members, record)) return payload(record, context, [error("GUARD_FAILED", "last_owner", "The last owner cannot leave the company.")]);
@@ -184,7 +190,11 @@ export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>
         const members = membersOf(deps, session.tenantId);
         const existing = members.find((member) => member.email === email);
         if (existing && status(existing) !== "REMOVED") {
-          return payload(null, context, [error("CONFLICT", "already_member", "This email is already invited or a member.", ["email"], { membershipId: existing.id })]);
+          return payload(null, context, [error("CONFLICT", "already_member", "This email is already invited or a member.", ["email"])]);
+        }
+        // A removed owner comes back only through an owner, as the server answers.
+        if (existing && roleName(existing) === OWNER && deps.roleOf(context) !== OWNER) {
+          return payload(null, context, [error("FORBIDDEN", "owner_only", "Only an owner can make, change or remove an owner.")]);
         }
         const store = deps.storeOf(session.tenantId);
         const employee = args.employeeId ? store.get("Employee", String(args.employeeId)) : null;
@@ -206,6 +216,8 @@ export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>
       memberReinvite: (_parent, args, context) => {
         const { session, record, refusal } = target(context, args.id);
         if (refusal || !record) return payload(record, context, refusal ?? []);
+        const conflict = stale(record, args);
+        if (conflict) return payload(record, context, conflict);
         if (status(record) !== "INVITED" && status(record) !== "REMOVED") return payload(record, context, [error("INVALID_TRANSITION", null, "Only an open or ended invitation can be sent again.")]);
         const role = roleById(args.roleId);
         if (!role) return payload(record, context, [error("VALIDATION", "invalid", "The role does not exist.", ["roleId"])]);
@@ -218,6 +230,8 @@ export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>
       memberInvitationRevoke: (_parent, args, context) => {
         const { record, refusal } = target(context, args.id);
         if (refusal || !record) return payload(record, context, refusal ?? []);
+        const conflict = stale(record, args);
+        if (conflict) return payload(record, context, conflict);
         if (status(record) !== "INVITED") return payload(record, context, [error("INVALID_TRANSITION", null, "Only an open invitation can be withdrawn.")]);
         mockEndInvitations(record.id);
         change(record, { status: "REMOVED", invitationExpiresAt: null });
@@ -226,6 +240,9 @@ export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>
       memberRoleSet: (_parent, args, context) => {
         const { session, members, record, refusal } = target(context, args.id);
         if (refusal || !record) return payload(record, context, refusal ?? []);
+        const conflict = stale(record, args);
+        if (conflict) return payload(record, context, conflict);
+        if (status(record) === "REMOVED") return payload(record, context, [error("INVALID_TRANSITION", null, "A removed member has no role to change.")]);
         const role = roleById(args.roleId);
         if (!role) return payload(record, context, [error("VALIDATION", "invalid", "The role does not exist.", ["roleId"])]);
         if (role.name === OWNER && deps.roleOf(context) !== OWNER) return payload(record, context, [error("FORBIDDEN", "owner_only", "Only an owner can make, change or remove an owner.")]);

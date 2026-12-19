@@ -12,12 +12,12 @@ import { useRunChange } from "@/ui/data/client";
 import { Dialog } from "@/ui/dialog";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
-import { formatAddress, formatMoney } from "@/ui/format";
+import { formatAddress, formatCalendarDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
-import { DUE_DAYS, dueOnIssue, dueText, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
+import { contactLines, DUE_DAYS, dueOnIssue, dueText, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
 import { newInvoiceHref } from "../invoice-paths";
 import { RecordPayment, TakeBack } from "../../payments/record-payment";
 import { RecordTasks } from "../../tasks/record-tasks";
@@ -43,10 +43,12 @@ function IssueDialog({
   invoice: Invoice;
   now: number;
   onClose: () => void;
-  onIssued: () => void;
+  onIssued: (number: string) => void;
 }) {
   const run = useRunChange();
   const preview = issuePreview(invoice);
+  // The discount column shows only when a line has one, as on the PDF (#251).
+  const previewDiscounts = preview.lines.some((line) => BigInt(line.discount?.amount ?? 0) > BigInt(0));
   const email = mainEmail(invoice.customer);
   const location = locationOf(invoice, data.locations.nodes) as Location;
   const money = (cents: bigint) => formatMoney(cents, data.tenant.currency);
@@ -59,7 +61,7 @@ function IssueDialog({
         <>
           <Button onClick={onClose}>{t("invoices.cancel")}</Button>
           {location?.address && (
-            <ActionButton tone="primary" run={(key) => run(InvoiceIssueDocument, { id: invoice.id, version: invoice.version }, "invoiceIssue", key)} onDone={onIssued}>
+            <ActionButton tone="primary" run={(key) => run(InvoiceIssueDocument, { id: invoice.id, version: invoice.version }, "invoiceIssue", key)} onDone={(record) => onIssued((record as { number?: string | null } | null)?.number ?? "")}>
               {email ? t("invoices.issueAndSend") : t("invoices.issue")}
             </ActionButton>
           )}
@@ -75,6 +77,11 @@ function IssueDialog({
           <div>
             <p className="font-semibold">{data.tenant.legalName}</p>
             <p className="text-text-muted">{formatAddress(location.address)}</p>
+            {contactLines(data.settings).map((line) => (
+              <p key={line} className="text-text-muted">
+                {line}
+              </p>
+            ))}
           </div>
           <table className="w-full text-left">
             <thead>
@@ -86,6 +93,11 @@ function IssueDialog({
                 <th scope="col" className="text-right">
                   {t("invoices.price")}
                 </th>
+                {previewDiscounts && (
+                  <th scope="col" className="text-right">
+                    {t("invoices.discount")}
+                  </th>
+                )}
                 <th scope="col" className="text-right">
                   {t("invoices.tax")}
                 </th>
@@ -100,6 +112,7 @@ function IssueDialog({
                   <td>{line.description}</td>
                   <td className="text-right">{line.quantity}</td>
                   <td className="text-right">{money(BigInt(line.unitPrice.amount))}</td>
+                  {previewDiscounts && <td className="text-right">{BigInt(line.discount?.amount ?? 0) > BigInt(0) ? `−${money(BigInt(line.discount!.amount))}` : ""}</td>}
                   <td className="text-right">{money(line.tax)}</td>
                   <td className="text-right">{money(line.gross)}</td>
                 </tr>
@@ -229,8 +242,15 @@ export function InvoiceView({
     toast({ tone: "success", message });
     reload();
   };
+  // The worker sends the email after the invoice is issued, to the main email of the customer, if it has one.
+  const issuedToast = (number: string) => {
+    const email = mainEmail(invoice.customer);
+    done(email ? t("invoices.issuedSentToast", { number, email }) : t("invoices.issuedToast", { number }))();
+  };
   const zone = data.tenant.timeZone;
   const money = (amount: string | bigint) => formatMoney(amount, invoice.total.currency);
+  // The discount column shows only when a line has one, as on the PDF (#251).
+  const lineDiscounts = invoice.lines.some((line) => BigInt(line.discount?.amount ?? 0) > BigInt(0));
   const day = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "long", day: "numeric", year: "numeric" }).format(new Date(value));
   const base = `/t/${encodeURIComponent(slug)}`;
   const isDraft = invoice.status === "DRAFT";
@@ -374,6 +394,11 @@ export function InvoiceView({
                 <th scope="col" className="text-right">
                   {t("invoices.price")}
                 </th>
+                {lineDiscounts && (
+                  <th scope="col" className="text-right">
+                    {t("invoices.discount")}
+                  </th>
+                )}
                 <th scope="col" className="text-right">
                   {t("invoices.lineTotal")}
                 </th>
@@ -385,6 +410,7 @@ export function InvoiceView({
                   <td className="py-2">{line.description}</td>
                   <td className="py-2 text-right">{line.quantity}</td>
                   <td className="py-2 text-right">{money(line.unitPrice.amount)}</td>
+                  {lineDiscounts && <td className="py-2 text-right">{BigInt(line.discount?.amount ?? 0) > BigInt(0) ? `−${money(line.discount!.amount)}` : ""}</td>}
                   <td className="py-2 text-right">{money(line.total.amount)}</td>
                 </tr>
               ))}
@@ -430,7 +456,7 @@ export function InvoiceView({
                 <span>{money(payment.allocations.find((part) => part.invoice.id === invoice.id)?.amount.amount ?? payment.amount.amount)}</span>
                 <span className="text-text-muted">{t(`invoices.method.${payment.method}`)}</span>
                 <StatusBadge machine="payment" state={payment.status} />
-                <span className="text-text-muted">{payment.receivedOn}</span>
+                <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
                 {can.refund && payment.allowedEvents.includes("payment_returned") && <TakeBack payment={payment} onDone={done(t("payments.takenBack"))} />}
               </li>
             ))}
@@ -447,7 +473,7 @@ export function InvoiceView({
         </section>
       )}
 
-      {dialog === "issue" && <IssueDialog slug={slug} data={data} invoice={invoice} now={now} onClose={() => setDialog(null)} onIssued={done(t("invoices.issuedToast"))} />}
+      {dialog === "issue" && <IssueDialog slug={slug} data={data} invoice={invoice} now={now} onClose={() => setDialog(null)} onIssued={(number) => issuedToast(number)} />}
       {dialog === "send" && <SendDialog invoice={invoice} onClose={() => setDialog(null)} onSent={(to) => done(t("invoices.sent", { email: to }))()} />}
       {dialog === "pay" && (
         <RecordPayment

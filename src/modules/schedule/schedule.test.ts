@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { HOLD_MINUTES } from "./rules";
@@ -43,7 +43,7 @@ let customerId: string;
 const run = (query: string, variables: Record<string, unknown> = {}, key?: string) => staff(company.slug, founder.cookie, query, variables, key);
 
 /** A local time of a day from today on, as an ISO instant. */
-const at = (days: number, time: string) => zonedToUtc(dateInZone(new Date(Date.now() + days * DAY_MS), ZONE), time, ZONE).toISOString();
+const at = (days: number, time: string) => zonedToUtcOrThrow(dateInZone(new Date(Date.now() + days * DAY_MS), ZONE), time, ZONE).toISOString();
 const plus = (instant: string, minutes: number) => new Date(Date.parse(instant) + minutes * MINUTE_MS).toISOString();
 
 async function employee(fullName: string) {
@@ -227,6 +227,13 @@ describe("a member limited to one location", () => {
     expect(await owner.timeOff.count({ where: { id: southOff } })).toBe(1);
     // An employee without a member works everywhere, so HR at Main reaches them.
     expect(fields(await asHana(TIME_OFF_SAVE, { employeeId: await employee("Free Fred"), ...off }), "timeOffSave")).toEqual([]);
+
+    // Otto books at South, but not an employee who works only at Main: free times never offer them to him.
+    const mia = await createLogin(owner, "Mia Mainonly");
+    const mainWorker = (await addMember(owner, company.id, mia, "specialist", { locationIds: [locationId] })).employeeId;
+    const atSouthWith = (ids: string[]) => ({ ...input(ids, at(15, "10:00"), 60), locationId: south.id });
+    expect(fields(await asOtto(HOLD, { input: atSouthWith([mainWorker]) }), "appointmentHold")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "employeeIds"] }]);
+    expect(fields(await asOtto(HOLD, { input: atSouthWith([southWorker]) }), "appointmentHold")).toEqual([]);
   });
 });
 
@@ -252,6 +259,7 @@ describe("visits and time off", () => {
 const RESCHEDULE = `mutation($id: ID!, $startsAt: DateTime!, $endsAt: DateTime!, $employeeIds: [ID!], $version: Int) { appointmentReschedule(id: $id, startsAt: $startsAt, endsAt: $endsAt, employeeIds: $employeeIds, version: $version) { appointment { ${VISIT} } errors { code reason } } }`;
 const REASSIGN = `mutation($id: ID!, $employeeIds: [ID!]!) { appointmentReassign(id: $id, employeeIds: $employeeIds) { appointment { ${VISIT} } errors { code reason } } }`;
 const CANCEL = `mutation($id: ID!, $reason: String!) { appointmentCancel(id: $id, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
+const DEPART = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentDepart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
 const START = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentStart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
 const FINISH = `mutation($id: ID!, $occurredAt: DateTime!, $note: String) { appointmentFinish(id: $id, occurredAt: $occurredAt, note: $note) { appointment { ${VISIT} } errors { code reason } } }`;
 const RETURN = `mutation($id: ID!, $occurredAt: DateTime!, $reason: String!) { appointmentReturnNeeded(id: $id, occurredAt: $occurredAt, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
@@ -341,6 +349,16 @@ describe("time off and free times of a long period", () => {
     expect(slots).toEqual([]);
   });
 
+  it("keep the whole last day of an employee in the zone of the location, for free times and booking", async () => {
+    const lee = await employee("Lee Lastday");
+    await owner.employee.update({ where: { id: lee }, data: { leftOn: new Date(`${at(11, "12:00").slice(0, 10)}T00:00:00Z`) } });
+    // 20:00 in Chicago on the last day is 02:00 UTC on the next day; it is still the last day there.
+    const evening = (await run(SLOTS, { search: { catalogItemIds: [serviceId], employeeId: lee, period: { from: at(11, "18:00"), to: at(11, "23:00") } } })).data!.slots;
+    expect(evening.length).toBeGreaterThan(0);
+    expect((await hold([lee], at(11, "20:00"), 60)).errors).toEqual([]);
+    expect((await hold([lee], at(12, "10:00"), 60)).errors).toEqual([{ code: "GUARD_FAILED", reason: "employee_left" }]);
+  });
+
   it("refuse a period of more than 62 days, because the lists have no pages", async () => {
     const longest = { from: at(1, "00:00"), to: new Date(Date.parse(at(1, "00:00")) + 62 * DAY_MS).toISOString() };
     const longer = { from: longest.from, to: plus(longest.to, 1) };
@@ -418,6 +436,17 @@ describe("the steps of a visit", () => {
     await run(START, { id: followUp.appointment!.id, occurredAt: now });
     await run(FINISH, { id: followUp.appointment!.id, occurredAt: now });
     expect((await run(ORDER, { id: orderId })).data!.order.status).toBe("COMPLETED");
+  });
+
+  // #253: "On my way" was offered for a visit at the location, and refused only when pressed.
+  it("offer 'on my way' only where the step is allowed: not for a visit at the location", async () => {
+    const vera = await employee("Vera Location");
+    const { visits } = await scheduled([vera], [at(19, "11:00")]);
+    const visit = (await run(VISITS, { period: { from: at(19, "00:00"), to: at(20, "00:00") }, employeeIds: [vera] })).data!.appointments.nodes[0];
+    expect(visit).toMatchObject({ id: visits[0], kind: "ON_PREMISES", status: "SCHEDULED" });
+    expect(visit.allowedEvents).toContain("started");
+    expect(visit.allowedEvents).not.toContain("departed");
+    expect(strip((await run(DEPART, { id: visits[0], occurredAt: new Date().toISOString() })).data!.appointmentDepart.errors)).toEqual([{ code: "GUARD_FAILED", reason: null }]);
   });
 
   it("take a time of the last 24 hours, and refuse 'customer absent' before the start", async () => {

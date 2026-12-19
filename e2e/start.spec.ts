@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-test("the marketing page opens", async ({ page }) => {
+test("the root of the app opens sign-in, not a marketing page", async ({ page }) => {
   await page.goto("/");
+  await expect(page).toHaveURL(/\/account\/sign-in$/);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
 });
 

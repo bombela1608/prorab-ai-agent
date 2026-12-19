@@ -183,6 +183,41 @@ describe("invoices of an order", () => {
     expect(shown.status).toBe("COMPLETED");
   });
 
+  // #235, owner's decision 2026-12-19: an order is billed from its page before its visit is finished.
+  it("are made by hand from an order before its visit is finished, and the draft at completion takes only the rest", async () => {
+    const { orderId, visitId, lineIds } = await startedOrder([PRICE, 5_000]);
+    const save = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId: lineIds[0], quantity: "1" }] } });
+    expect(save.data!.invoiceSave.errors).toEqual([]);
+    const early = save.data!.invoiceSave.invoice;
+    expect(early).toMatchObject({ status: "DRAFT", total: { amount: String(PRICE) }, order: { id: orderId, status: "IN_PROGRESS" } });
+    await finish(visitId);
+    const shown = await order(orderId);
+    expect(shown.invoices).toHaveLength(2);
+    const later = shown.invoices.find((invoice: { id: string }) => invoice.id !== early.id);
+    expect(later.lines.map((line: { orderLineId: string }) => line.orderLineId)).toEqual([lineIds[1]]);
+  });
+
+  it("make no empty draft at completion when every line is billed already, and the order closes once paid", async () => {
+    const { orderId, visitId, lineIds } = await startedOrder();
+    const save = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId: lineIds[0], quantity: "1" }] } });
+    const invoiceId = save.data!.invoiceSave.invoice.id as string;
+    await issue(invoiceId);
+    expect((await pay(PRICE, [{ invoiceId, amount: PRICE }])).errors).toEqual([]);
+    expect((await order(orderId)).status).toBe("IN_PROGRESS");
+    await finish(visitId);
+    const shown = await order(orderId);
+    expect(shown.invoices.map((invoice: { id: string }) => invoice.id)).toEqual([invoiceId]);
+    expect(shown.status).toBe("CLOSED");
+  });
+
+  it("refuse an order that is not confirmed yet", async () => {
+    const created = await run(ORDER_CREATE, { input: { customerId, locationId, lines: [{ catalogItemId: serviceId, quantity: "1", unitPrice: usd(PRICE), fulfilment: "APPOINTMENT" }] } });
+    const { id: orderId, lines } = created.data!.orderCreate.salesOrder;
+    expect((await order(orderId)).status).toBe("REQUESTED");
+    const save = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId: lines[0].id, quantity: "1" }] } });
+    expect(save.data!.invoiceSave.errors.map((error: { reason: string; field: string[] }) => [error.reason, error.field.join(".")])).toEqual([["invalid", "input.orderId"]]);
+  });
+
   it("are made by hand for a customer alone, with free text at the tax rate of the company", async () => {
     const save = await run(SAVE, { input: { customerId, kind: "STANDALONE", lines: [{ description: "Call-out fee", quantity: "2", unitPrice: usd(2_500) }] } });
     expect(save.data!.invoiceSave.errors).toEqual([]);
@@ -220,6 +255,14 @@ describe("invoices of an order", () => {
     const invoice = (await run(SAVE, { input: { customerId: owing, kind: "STANDALONE", lines } })).data!.invoiceSave.invoice;
     await issue(invoice.id);
     const archive = await run("mutation($id: ID!) { customerArchive(id: $id) { errors { code reason } } }", { id: owing });
+    expect(archive.data!.customerArchive.errors).toEqual([{ code: "GUARD_FAILED", reason: "customer_in_use" }]);
+  });
+
+  it("in draft keep their customer from being archived too, so a draft is never issued to an archived customer", async () => {
+    const drafted = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Dora Draft" } })).data!.customerSave.customer.id;
+    const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(2_500) }];
+    expect((await run(SAVE, { input: { customerId: drafted, kind: "STANDALONE", lines } })).data!.invoiceSave.errors).toEqual([]);
+    const archive = await run("mutation($id: ID!) { customerArchive(id: $id) { errors { code reason } } }", { id: drafted });
     expect(archive.data!.customerArchive.errors).toEqual([{ code: "GUARD_FAILED", reason: "customer_in_use" }]);
   });
 
@@ -388,6 +431,13 @@ describe("payments", () => {
 });
 
 // S-17 of the security review: the database keeps the signs of lines and totals, also when a command has a defect.
+describe("filters of the lists", () => {
+  it("answer an id that is not an id with VALIDATION, not with an internal error", async () => {
+    expect((await run("query { invoices(customerId: \"abc\") { totalCount } }")).errors?.[0].extensions?.code).toBe("VALIDATION");
+    expect((await run("query { payments(collectedById: \"abc\") { totalCount } }")).errors?.[0].extensions?.code).toBe("VALIDATION");
+  });
+});
+
 describe("the database", () => {
   it("refuses a line with no quantity, a negative price or a discount above its price, and a total below zero", async () => {
     const { invoiceId, lineIds } = await completedOrder();
@@ -594,5 +644,64 @@ describe("the balance of a customer", () => {
     expect(await balance()).toBe("6000");
     await run(RETURNED, { id: paid.data!.paymentRecordOffline.payment.id, reason: "Bounced" });
     expect(await balance()).toBe("10000");
+  });
+});
+
+// #233: the page of a customer shows what they paid and the invoices and payments in their history.
+describe("the customer of a paid invoice", () => {
+  const TIMELINE = "query($id: ID!) { customerTimeline(customerId: $id) { nodes { kind title subject { type id } } } }";
+
+  it("has the payments that are not taken back as lifetime value, and the invoice and payments on the timeline", async () => {
+    const other = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Carl Cash" } })).data!
+      .customerSave.customer.id as string;
+    const spent = async () => (await run("query($id: ID!) { customer(id: $id) { lifetimeValue { amount currency } } }", { id: other })).data!.customer.lifetimeValue;
+    const timeline = async () => (await run(TIMELINE, { id: other })).data!.customerTimeline.nodes.map((entry: { title: string }) => entry.title) as string[];
+    const draft = await run(SAVE, { input: { customerId: other, kind: "STANDALONE", lines: [{ description: "Repair", quantity: "1", unitPrice: usd(10_000) }] } });
+    const invoiceId = draft.data!.invoiceSave.invoice.id as string;
+    expect(await timeline()).toEqual([]);
+    const { number } = await issue(invoiceId);
+    const first = await run(RECORD, { input: { customerId: other, method: "CASH", amount: usd(4_000), allocations: [{ invoiceId, amount: usd(4_000) }] } });
+    await run(RECORD, { input: { customerId: other, method: "CASH", amount: usd(6_000), allocations: [{ invoiceId, amount: usd(6_000) }] } });
+    expect(await spent()).toEqual(usd(10_000));
+    expect(new Set(await timeline())).toEqual(
+      new Set([`Invoice ${number} issued`, `Invoice ${number}: Partly paid`, `Invoice ${number}: Paid`, "Payment of $40.00 received", "Payment of $60.00 received"]),
+    );
+    await run(RETURNED, { id: first.data!.paymentRecordOffline.payment.id, reason: "Bounced" });
+    expect(await spent()).toEqual(usd(6_000));
+    expect(await timeline()).toContain("Payment of $40.00 taken back");
+  });
+});
+
+// #244: money taken for an order lowers the customer's balance until it is on an invoice, and visits are on the timeline.
+describe("the customer of an order paid at the visit", () => {
+  it("owes less by the money taken before the invoice, and has the visits of the order on the timeline", async () => {
+    const shared = customerId;
+    customerId = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Vera Visit" } })).data!
+      .customerSave.customer.id;
+    try {
+      const balance = async () => (await run("query($id: ID!) { customer(id: $id) { balance { amount } } }", { id: customerId })).data!.customer.balance.amount as string;
+      const { orderId, visitId } = await startedOrder();
+      expect(await balance()).toBe("0");
+      expect((await pay(3_000, [], { orderId })).errors).toEqual([]);
+      // Nothing is issued yet, so the company holds $30.00 of the customer.
+      expect(await balance()).toBe("-3000");
+      await finish(visitId);
+      expect(await balance()).toBe("-3000");
+      await issue((await order(orderId)).invoices[0].id);
+      // The cash is now on the invoice: the customer owes the rest of it.
+      expect(await balance()).toBe(String(PRICE - 3_000));
+
+      const number = (await owner.salesOrder.findUniqueOrThrow({ where: { id: orderId } })).number;
+      const titles = (await run("query($id: ID!) { customerTimeline(customerId: $id) { nodes { kind title subject { type id } } } }", { id: customerId })).data!.customerTimeline.nodes as {
+        kind: string;
+        title: string;
+        subject: { type: string; id: string };
+      }[];
+      const visits = titles.filter((entry) => entry.subject.type === "APPOINTMENT");
+      expect(visits.map((entry) => entry.title)).toEqual([`Visit for order ${number}: Done`, `Visit for order ${number}: In progress`, `Visit for order ${number} booked`]);
+      expect(visits.every((entry) => entry.subject.id === visitId)).toBe(true);
+    } finally {
+      customerId = shared;
+    }
   });
 });
