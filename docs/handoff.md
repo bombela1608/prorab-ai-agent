@@ -19,10 +19,10 @@ Not yet in the running version: everything merged to `main` after this branch wa
 |---|---|---|
 | 1 | An invited owner signs up with the sign-up code, invites a colleague and takes a real job to a paid invoice, by hand | Only to read the code |
 | 2 | A version that fails to start does not interrupt the site: release a version that fails `/health` and check that the old one keeps running | Yes |
-| 3 | Restore a backup into a new database and write the time in [operations](operations.md#restoring-a-backup) | Yes |
+| 3 | Done 2026-12-19: a backup was restored into a new database in 9 minutes, `available` after 30; the times are in [operations](operations.md#restoring-a-backup). The test database was deleted | Yes |
 | 4 | Emails reach the inbox in Gmail and Outlook. First ask for SES production access in the SES console | Yes, and the owner |
-| 5 | Stop the site, then the worker, and check that each alarm comes | Yes |
-| 6 | The owner confirms the alarm subscription in the email from AWS Notifications | No, the owner's inbox |
+| 5 | Done 2026-12-19: the site was stopped at 02:20 UTC, and `SiteDown` came at 02:30 and its end at 02:34. The worker was stopped at 03:13, and `WorkerStopped` came at 03:24 and its end at 03:26. Each message reached the inbox. See [when an alarm comes](operations.md#when-an-alarm-comes) for the delays | Yes |
+| 6 | Done 2026-12-19: the owner confirmed the alarm subscription | No, the owner's inbox |
 | 7 | Done in #69: [changing a company](operations.md#changing-a-company) and [deleting a company](operations.md#deleting-a-company). After its merge, run the release twice: the first adds the secret of the purge login, the second makes the login (`release:database` says so) | No, only to run them |
 | 8 | Done 2026-12-18: #67 and #68 merged, #53 closed (all its commits are in `main`). The release of `be3662e` waits for the owner's approval in GitHub | No |
 
