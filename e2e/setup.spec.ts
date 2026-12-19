@@ -34,7 +34,8 @@ test("an owner goes through the four steps of the setup and then sees today's vi
 
   // 1. Address and opening hours. The only location opens at once, with the address of the company form.
   await steps(page).getByRole("link", { name: /Address and opening hours/ }).click();
-  await expect(page.getByText("Enter the address of your company and the hours you work.")).toBeVisible();
+  // The first-time hint asks for an address, which the company has already, so it does not show.
+  await expect(page.getByText("Enter the address of your company and the hours you work.")).toHaveCount(0);
   await expect(page.getByLabel("Name")).toHaveValue("Main");
   await expect(page.getByLabel("Street and number")).toHaveValue("1 Pine St");
   await expect(page.getByLabel("Postal code")).toHaveValue("02101");
