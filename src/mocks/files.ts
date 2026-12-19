@@ -78,7 +78,7 @@ export function fileResolvers(deps: FileDeps): { Mutation: Record<string, Resolv
         const session = allowed(context, "file.manage");
         const store = deps.storeOf(session.tenantId);
         const file = store.get("File", String(args.fileId));
-        if (!file) return { attachment: null, errors: [error("NOT_FOUND", null, "No file has this id.", ["fileId"])] };
+        if (!file) return { attachment: null, errors: [error("VALIDATION", "invalid", "No file has this id.", ["fileId"])] };
         const subject = args.subject as { type: string; id: string };
         const record = subject.type === "SALES_ORDER" ? store.get("SalesOrder", subject.id) : null;
         if (!record) return { attachment: null, errors: [error("NOT_FOUND", null, "No record has this id.", ["subject", "id"])] };
