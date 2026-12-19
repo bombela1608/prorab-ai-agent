@@ -18,7 +18,7 @@ Not yet in the running version: everything merged to `main` after this branch wa
 | # | Item | Needs AWS access |
 |---|---|---|
 | 1 | An invited owner signs up with the sign-up code, invites a colleague and takes a real job to a paid invoice, by hand | Only to read the code |
-| 2 | A version that fails to start does not interrupt the site: release a version that fails `/health` and check that the old one keeps running | Yes |
+| 2 | Done 2026-12-19: a copy of the running task definition whose `/health` answered 500 was set on the service `App` at 03:41 UTC. ECS started it three times, the load balancer found it unhealthy each time, and the circuit breaker rolled back to the running version at 04:07. `/health` of the site answered 200 all 304 times, every 5 seconds, from 03:41 to 04:08. The broken task definition was deregistered | Yes |
 | 3 | Done 2026-12-19: a backup was restored into a new database in 9 minutes, `available` after 30; the times are in [operations](operations.md#restoring-a-backup). The test database was deleted | Yes |
 | 4 | Emails reach the inbox in Gmail and Outlook. First ask for SES production access in the SES console | Yes, and the owner |
 | 5 | Done 2026-12-19: the site was stopped at 02:20 UTC, and `SiteDown` came at 02:30 and its end at 02:34. The worker was stopped at 03:13, and `WorkerStopped` came at 03:24 and its end at 03:26. Each message reached the inbox. See [when an alarm comes](operations.md#when-an-alarm-comes) for the delays | Yes |
