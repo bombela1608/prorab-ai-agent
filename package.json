@@ -93,6 +93,9 @@
   "overrides": {
     "@prisma/config": {
       "effect": "3.22.6"
+    },
+    "graphql-config": {
+      "minimatch": "11.0.18"
     }
   }
 }
