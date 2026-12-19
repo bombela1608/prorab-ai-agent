@@ -1,4 +1,5 @@
 import { addResolversToSchema } from "@graphql-tools/schema";
+import { cookieValue } from "@/platform/auth/request";
 import {
   getNamedType,
   isListType,
@@ -177,20 +178,10 @@ export function mockSessionOf(sessionId: string | null | undefined, slug: string
   return tenant && role ? companySession(tenant, role, login.id, session.id, requestId) : null;
 }
 
-/** The value of a cookie in a request. */
-export function cookieOf(request: Request, name: string): string | null {
-  const value = request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((part) => part.trim().split("="))
-    .find(([key]) => key === name)?.[1];
-  return value ? decodeURIComponent(value) : null;
-}
-
 /** Finds the mock session of a request to /t/{slug}/graphql or /account/graphql. Without the cookie nobody is signed in. */
 export async function mockAuthenticate(request: Request): Promise<RequestContext | null> {
   const parts = new URL(request.url).pathname.split("/");
-  return mockSessionOf(cookieOf(request, MOCK_SESSION_COOKIE), parts[1] === "t" ? decodeURIComponent(parts[2]) : null);
+  return mockSessionOf(cookieValue(request, MOCK_SESSION_COOKIE), parts[1] === "t" ? decodeURIComponent(parts[2]) : null);
 }
 
 /** Finds the company of /t/{slug}/graphql among the mock companies. */

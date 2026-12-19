@@ -25,15 +25,20 @@ export function NewInvoice({ slug, setting, order, customerId }: { slug: string;
   const [serviceId, setServiceId] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // One key for this form: a second click, or a retry after a lost answer, saves the same draft once.
+  const [key, setKey] = useState(newKey);
   const currency = setting.tenant.currency;
   const services = setting.catalogItems.nodes.filter((item) => !item.archivedAt);
 
   const create = async (input: InvoiceInput) => {
     setSaving(true);
     setProblem(null);
-    const outcome = await run(InvoiceSaveDocument, { input }, "invoiceSave", newKey());
-    setSaving(false);
+    const outcome = await run(InvoiceSaveDocument, { input }, "invoiceSave", key);
+    // The button stays busy until the draft opens, so a click meanwhile makes no second draft of the same lines.
     if (outcome.kind === "ok") return router.push(invoiceHref(slug, (outcome.value as { id: string }).id));
+    setSaving(false);
+    // A refused save stored nothing; the corrected input is another request.
+    if (outcome.kind === "refused") setKey(newKey());
     const failure = describeFailure(outcome);
     setProblem(failure.kind === "fields" ? failure.errors.map((error) => error.text).join(" ") : failure.kind === "message" ? failure.text : t("errors.unknown"));
   };

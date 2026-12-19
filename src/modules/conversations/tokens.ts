@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, hash, randomBytes, timingSafeEqual } from "node:crypto";
 import { config } from "@/platform/config";
 import { isUuid, newId } from "@/platform/ids";
 
@@ -125,6 +125,7 @@ export function proofExpiresAt(challenge: string): Date | null {
 /** Solves a challenge, as the browser does. Used by tests and by our own scripts. */
 export function solveProof(challenge: string, bits: number): string {
   for (let nonce = 0; ; nonce++) {
-    if (zeroBits(createHash("sha256").update(challenge + String(nonce)).digest()) >= bits) return String(nonce);
+    // The one-shot hash is about twice as fast as createHash, which matters for a million tries.
+    if (zeroBits(hash("sha256", challenge + String(nonce), "buffer")) >= bits) return String(nonce);
   }
 }
