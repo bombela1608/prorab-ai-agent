@@ -16,7 +16,7 @@ import { Button } from "@/ui/button";
 import { goToSignIn, newKey, useRunChange } from "@/ui/data/client";
 import type { Outcome } from "@/ui/data/outcome";
 import { contactText, formatMoment, formatMoney } from "@/ui/format";
-import { reasonText, t, type MessageKey } from "@/ui/messages";
+import { t, type MessageKey } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 import { customerHref } from "../customers/customer-paths";
 import { leadHref, leadsHref } from "../leads/lead-shared";
