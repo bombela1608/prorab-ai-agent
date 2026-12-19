@@ -550,6 +550,7 @@ LocationPayloadRef.implement({ fields: (t) => ({
 
 TransitionRef.implement({ fields: (t) => ({
     id: t.field({ type: "ID", nullable: false, resolve: get("id") }),
+    subjectType: t.field({ type: SubjectTypeRef, nullable: false, description: "The record that changed: the subject, or for an order also one of its visits (APPOINTMENT).", resolve: get("subjectType") }),
     from: t.field({ type: "String", nullable: true, resolve: get("from") }),
     event: t.field({ type: "String", nullable: false, resolve: get("event") }),
     to: t.field({ type: "String", nullable: false, resolve: get("to") }),

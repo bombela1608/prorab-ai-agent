@@ -76,6 +76,8 @@ extend type Mutation {
 
 type Transition {
   id: ID!
+  "The record that changed: the subject, or for an order also one of its visits (APPOINTMENT)."
+  subjectType: SubjectType!
   from: String
   event: String!
   to: String!

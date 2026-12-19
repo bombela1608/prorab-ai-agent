@@ -238,6 +238,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - "Without a time" saves the order as `requested`. The page says when it will be cancelled if no time is chosen.
 - A person who cannot plan visits, such as a specialist, sees no part for the time. Their order waits for the office.
 - The order page has one main button: the next allowed step. Other steps are in a menu.
+- The history of the order names the changes of its visits too, such as "Visit moved" and "On the way to the visit", with who made them and when.
 - Cancelling asks who cancels, the customer or the company, and for a reason. It lists the visits that will be cancelled, and the money that was taken. After the first visit has started, only "the company" can be chosen. While a visit is running, the button says that it must end first.
 - An order without an open visit offers "Plan visit" as its main button. It opens a drawer with the free times.
 - The order page shows the notes and photos from the phone, the payments, the invoices and the balance.

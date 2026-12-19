@@ -401,6 +401,10 @@ const customers = customerResolvers({
 const schedule = scheduleResolvers({
   storeOf,
   connection,
+  actorOf: (context) => {
+    const session = context.session as MockSession;
+    return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
+  },
   transitionTo: (record, event) => transitionTo(catalog, record, event),
   ownEmployeeId: (context, permission) => {
     const session = context.session as MockSession;

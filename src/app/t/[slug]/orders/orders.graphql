@@ -51,7 +51,7 @@ query OrderPage($id: ID!, $subject: SubjectInput!) {
   tenant { timeZone }
   order(id: $id) { ...OrderFields }
   notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
-  history(subject: $subject, first: 50) { nodes { id event to reason occurredAt actor { name } } }
+  history(subject: $subject, first: 50) { nodes { id subjectType event to reason occurredAt actor { name } } }
 }
 
 query OrderFiles($subject: SubjectInput!) {

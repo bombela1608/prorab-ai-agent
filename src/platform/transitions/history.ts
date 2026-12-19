@@ -29,6 +29,11 @@ type Args = { subject: { type: string; id: string }; first?: number | null; afte
 export interface HistorySubject {
   permission: string;
   reaches(tx: Transaction, filter: ScopeFilter, id: string): Promise<boolean>;
+  /**
+   * Records whose changes belong to the history of this one and are read with its permission, such as the visits of an
+   * order (#254). Their type is a subject type, as APPOINTMENT.
+   */
+  related?(tx: Transaction, id: string): Promise<{ type: string; ids: string[] }[]>;
 }
 
 const SUBJECTS = new Map<string, HistorySubject>();
@@ -45,7 +50,8 @@ export function addHistorySubject(type: string, subject: HistorySubject): void {
  * Resolver of `history`, with the names of the members who acted. The person needs the read permission of the subject
  * type, and the record must be in its range; otherwise the record has no history. Cost: one query of state_transition
  * by its index (tenant_id, entity_type, entity_id, created_at) and one of the names. A person with a range "own" or
- * limited to locations adds one read of the record, two for invoices and payments.
+ * limited to locations adds one read of the record, two for invoices and payments. An order adds one read of the ids of
+ * its visits, whose changes are part of its history.
  */
 export async function history(_parent: unknown, args: Args, context: GraphQLContext) {
   const session = allowed(context, "history.read");
@@ -61,8 +67,11 @@ export async function history(_parent: unknown, args: Args, context: GraphQLCont
   const result = await withTenant(session.tenantId, async (tx) => {
     const everything = filter.scope === "ALL" && filter.locationIds === null;
     if (!everything && !(await kind.reaches(tx, filter, subject.id))) return null;
+    const related = (await kind.related?.(tx, subject.id)) ?? [];
     const rows = await tx.stateTransition.findMany({
-      where: { entityType, entityId: subject.id },
+      where: {
+        OR: [{ entityType, entityId: subject.id }, ...related.filter((entry) => entry.ids.length > 0).map((entry) => ({ entityType: entry.type.toLowerCase(), entityId: { in: entry.ids } }))],
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: first + 1,
       ...(args.after ? { cursor: { id: args.after }, skip: 1 } : {}),
@@ -75,6 +84,7 @@ export async function history(_parent: unknown, args: Args, context: GraphQLCont
   const { rows, names } = result;
   const nodes = rows.slice(0, first).map((row) => ({
     id: row.id,
+    subjectType: row.entityType.toUpperCase(),
     from: row.fromState,
     event: row.event,
     to: row.toState,
