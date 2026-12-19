@@ -121,10 +121,10 @@ test("the phone and email of the company are asked for at creation and changed i
   await expect(section.getByLabel("Phone")).toHaveValue("(617) 555-0101");
   await expect(section.getByLabel("Email")).toHaveValue("");
   await section.getByLabel("Email").fill("office@");
-  await section.getByRole("button", { name: "Save phone and email" }).click();
+  await section.getByRole("button", { name: "Update phone and email" }).click();
   await expect(section.getByText("Enter an email like office@example.com.")).toBeVisible();
   await section.getByLabel("Email").fill("office@contact.example");
-  await section.getByRole("button", { name: "Save phone and email" }).click();
+  await section.getByRole("button", { name: "Update phone and email" }).click();
   await expect(page.getByText("The phone and email are saved.")).toBeVisible();
   await expectNoAxeErrors(page);
   await page.reload();

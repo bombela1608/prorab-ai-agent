@@ -559,7 +559,7 @@
     "email": "Email",
     "phoneInvalid": "Use digits, spaces and + - ( ), like (312) 555-0100.",
     "emailInvalid": "Enter an email like office@example.com.",
-    "save": "Save phone and email",
+    "save": "Update phone and email",
     "saved": "The phone and email are saved."
   },
   "services": {

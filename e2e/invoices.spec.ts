@@ -76,7 +76,7 @@ test("issuing shows the final document with tax, the address and the due date, t
   await signIn(page, "Owner", "/t/alpha/settings/locations");
   const contact = page.getByRole("region", { name: "Company phone and email" });
   await contact.getByLabel("Phone").fill("(206) 555-0142");
-  await contact.getByRole("button", { name: "Save phone and email" }).click();
+  await contact.getByRole("button", { name: "Update phone and email" }).click();
   await expect(page.getByText("The phone and email are saved.")).toBeVisible();
   await page.goto("/t/alpha/invoices?view=drafts");
   await openInvoice(page, "drafts", /Draft/);
