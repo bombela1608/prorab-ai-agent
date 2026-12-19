@@ -11,9 +11,9 @@ const FAKE_ADAPTER = "fake";
 const PRODUCTION = "production";
 /**
  * Hosts on which production accepts an http APP_URL. Such an address never leaves this computer;
- * the end-to-end tests run the production build on it.
+ * the end-to-end tests run the production build on it. Frozen, so no reader can widen it (#177).
  */
-export const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+export const LOOPBACK_HOSTS: readonly string[] = Object.freeze(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
  * The APP_VERSION of a build on this computer, such as the production build of the end-to-end tests. The image always
@@ -26,6 +26,10 @@ const LOCAL_VERSION = "local";
  * settings checks that .env.example still holds it.
  */
 export const EXAMPLE_WIDGET_SECRET = "bG9jYWwgd2lkZ2V0IGtleSwgbmV2ZXIgdXNlZCBvbmxpbmUgISEhISE";
+
+/** Characters of a 32-byte secret in base64url without padding: the shortest widget key secret. */
+const WIDGET_SECRET_MIN_CHARS = 43;
+const WIDGET_KEY = `[a-z0-9-]+:[A-Za-z0-9_-]{${WIDGET_SECRET_MIN_CHARS},}`;
 
 /**
  * The process that reads the settings. Only the release task (`task`) may hold the purge login; the application and the
@@ -79,7 +83,7 @@ const schema = z
      */
     WIDGET_TOKEN_KEYS: z
       .string()
-      .regex(/^[a-z0-9-]+:[A-Za-z0-9_-]{43,}(,[a-z0-9-]+:[A-Za-z0-9_-]{43,})*$/, "must be id:secret pairs, each secret 32 bytes or more in base64url")
+      .regex(new RegExp(`^${WIDGET_KEY}(,${WIDGET_KEY})*$`), "must be id:secret pairs, each secret 32 bytes or more in base64url")
       .optional(),
   })
   .superRefine((config, issues) => {

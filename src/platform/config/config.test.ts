@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ConfigError, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig } from "./index";
+import { ConfigError, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig, LOOPBACK_HOSTS } from "./index";
 
 const example = Object.fromEntries(
   readFileSync(".env.example", "utf8")
@@ -132,6 +132,12 @@ describe("WIDGET_TOKEN_KEYS (#177)", () => {
 
   it("refuses a secret shorter than 32 bytes", () => {
     expect(errorOf({ ...example, WIDGET_TOKEN_KEYS: `a-1:${"x".repeat(42)}` }).settings).toEqual(["WIDGET_TOKEN_KEYS"]);
+  });
+});
+
+describe("LOOPBACK_HOSTS (#177)", () => {
+  it("cannot be changed by the code that reads it", () => {
+    expect(Object.isFrozen(LOOPBACK_HOSTS)).toBe(true);
   });
 });
 
