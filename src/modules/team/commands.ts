@@ -3,12 +3,11 @@ import { audit } from "@/platform/audit";
 import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResult, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
-import { inRange, scopeFilter } from "@/platform/permissions";
+import { scopeFilter } from "@/platform/permissions";
 import { created, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, otherActiveOwners, startTimer, transition } from "@/platform/transitions";
 import { emailProblem, normalEmail } from "@/modules/identity/rules";
 import { handOverVisits } from "@/modules/schedule/commands";
-import { employeesInRange } from "./queries";
-import { INVITATION_DAYS, OWNER_ROLE_KEY } from "./rules";
+import { INVITATION_DAYS, OWNER_ROLE_KEY, reachesMember, roleWithinRights } from "./rules";
 
 /** Leads that are still being worked on; finished ones keep their owner. */
 const OPEN_LEAD_STATUSES = ["new", "contacted", "qualified"];
@@ -25,6 +24,15 @@ type MembershipRow = NonNullable<Awaited<ReturnType<CommandScope["tx"]["membersh
 
 const notFound = (what: string): UserError => ({ code: "NOT_FOUND", message: `No ${what} has this id.`, field: ["id"] });
 const onlyOwners: UserError = { code: "FORBIDDEN", reason: "owner_only", message: "Only an owner can make, change or remove an owner." };
+
+/** What an employee's range needs: their login and its locations. */
+const EMPLOYEE_REACH = { membership: { select: { id: true, status: true, allLocations: true, locations: { select: { locationId: true } } } } } as const;
+
+/** An employee as reachesMember sees it: one without a login has no locations. */
+function employeeReach(employee: { id: string; membership: { id: string; allLocations: boolean; locations: { locationId: string }[] } | null }) {
+  const member = employee.membership;
+  return { membershipId: member?.id ?? null, employeeId: employee.id, locations: member ? (member.allLocations ? ("all" as const) : member.locations.map((entry) => entry.locationId)) : null };
+}
 
 /** True if the person is an owner. The system and tests without StaffAccess count as owner. */
 const actsAsOwner = (scope: CommandScope) => scope.access?.isOwner ?? true;
@@ -69,27 +77,44 @@ async function startInvitationTimer(scope: CommandScope, membershipId: string): 
   await startTimer(scope, { workflow: MEMBERSHIP, id: membershipId }, INVITATION_EXPIRED, new Date(scope.now.getTime() + INVITATION_DAYS * DAY_MS));
 }
 
-/** The membership of a command by id, locked, with the owner rule. */
-async function memberFor(scope: CommandScope, id: string): Promise<MembershipRow | UserError> {
+/** The membership of a command by id, locked, with the owner rule, and its locations: [] for every location. */
+async function memberFor(scope: CommandScope, id: string): Promise<{ membership: MembershipRow; locationIds: string[] } | UserError> {
   await scope.tx.$executeRaw`select 1 from membership where id = ${id}::uuid for update`;
   const membership = await scope.tx.membership.findUnique({ where: { id } });
   if (!membership) return notFound("member");
-  if (!(await insideOwnLocations(scope, membership))) return notFound("member");
+  const locationIds = membership.allLocations ? [] : await locationsOf(scope, membership.id);
+  if (!inReach(scope, membership, locationIds)) return notFound("member");
   if (membership.isOwner && !actsAsOwner(scope)) return onlyOwners;
-  return membership;
+  return { membership, locationIds };
 }
 
 /**
- * A person limited to locations reaches only members whose locations are all among their own: a member of every
- * location, or of another location, is outside their range and "not found" (#56, review C-08). Cost: one query, and
- * only for a person with a limit.
+ * Is the member in the caller's range of member.manage? See reachesMember: a person limited to locations reaches only
+ * members whose locations are all among their own (#56, #128); a range of OWN reaches only themselves.
  */
-async function insideOwnLocations(scope: CommandScope, membership: MembershipRow): Promise<boolean> {
-  const own = scope.access?.locationIds ?? null;
-  if (own === null) return true;
-  if (membership.allLocations) return false;
-  const theirs = await locationsOf(scope, membership.id);
-  return theirs.length > 0 && theirs.every((locationId) => own.includes(locationId));
+function inReach(scope: CommandScope, membership: MembershipRow, locationIds: readonly string[]): boolean {
+  return reachesMember(scopeFilter(scope, "member.manage"), { membershipId: membership.id, employeeId: null, locations: membership.allLocations ? "all" : locationIds });
+}
+
+/** inReach for a member whose locations are not read yet. Cost: one query, and only for a member limited to locations. */
+async function inReachOf(scope: CommandScope, membership: MembershipRow): Promise<boolean> {
+  return inReach(scope, membership, membership.allLocations ? [] : await locationsOf(scope, membership.id));
+}
+
+/**
+ * The role a command gives, or the refusal. Only an owner gives the owner role, and a person limited to locations
+ * gives only a role within their own rights (#128): no permission they lack, no scope wider than theirs.
+ */
+async function roleToGive(scope: CommandScope, roleId: string): Promise<{ id: string; isOwner: boolean } | UserError> {
+  const role = await scope.tx.role.findUnique({ where: { id: roleId }, include: { permissions: { select: { permission: true, scope: true } } } });
+  if (!role) return { code: "VALIDATION", reason: "invalid", message: "The role does not exist.", field: ["roleId"] };
+  const isOwner = role.key === OWNER_ROLE_KEY;
+  if (isOwner && !actsAsOwner(scope)) return onlyOwners;
+  const access = scope.access;
+  if (access && access.locationIds !== null && !roleWithinRights(access.scopes, role.permissions)) {
+    return { code: "FORBIDDEN", reason: "role_beyond_rights", message: "This role has rights that you do not have.", field: ["roleId"] };
+  }
+  return { id: role.id, isOwner };
 }
 
 const isError = (value: unknown): value is UserError => typeof value === "object" && value !== null && "code" in value && "message" in value && !("id" in value);
@@ -107,25 +132,23 @@ export const inviteMember = defineCommand({
     const email = normalEmail(input.email);
     const problem = emailProblem(email);
     if (problem) return refused({ code: "VALIDATION", reason: problem, message: "Enter a valid email.", field: ["email"] });
-    const role = await tx.role.findUnique({ where: { id: input.roleId } });
-    if (!role) return refused({ code: "VALIDATION", reason: "invalid", message: "The role does not exist.", field: ["roleId"] });
-    const isOwner = role.key === OWNER_ROLE_KEY;
-    if (isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
+    const role = await roleToGive(scope, input.roleId);
+    if (isError(role)) return refused(role);
+    const { isOwner } = role;
     const locations = await checkedLocations(scope, input.locationIds);
     if (isError(locations)) return refused(locations);
 
     const existing = await tx.membership.findUnique({ where: { tenantId_email: { tenantId, email } } });
     // A removed member of other locations is not taken over by a person limited to their own: it answers as a member.
-    if (existing && (existing.status !== "removed" || !(await insideOwnLocations(scope, existing)))) {
+    if (existing && (existing.status !== "removed" || !(await inReachOf(scope, existing)))) {
       return refused({ code: "CONFLICT", reason: "already_member", message: "This email is already invited or a member.", field: ["email"] });
     }
     if (existing?.isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
 
     if (input.employeeId) {
       // Only an employee in the person's range of employee.manage, as employeeSave would change.
-      const employees = scope.can("employee.manage") ? employeesInRange(scopeFilter(scope, "employee.manage")) : { id: { in: [] as string[] } };
-      const employee = await tx.employee.findFirst({ where: { AND: [{ id: input.employeeId }, employees] }, include: { membership: { select: { id: true, status: true } } } });
-      if (!employee) return refused({ code: "VALIDATION", reason: "invalid", message: "The employee does not exist.", field: ["employeeId"] });
+      const employee = scope.can("employee.manage") ? await tx.employee.findUnique({ where: { id: input.employeeId }, include: EMPLOYEE_REACH }) : null;
+      if (!employee || !reachesMember(scopeFilter(scope, "employee.manage"), employeeReach(employee))) return refused({ code: "VALIDATION", reason: "invalid", message: "The employee does not exist.", field: ["employeeId"] });
       const linkedElsewhere = employee.membership && employee.membership.id !== existing?.id && employee.membership.status !== "removed";
       if (linkedElsewhere) return refused({ code: "CONFLICT", reason: "employee_linked", message: "The employee already has a login.", field: ["employeeId"] });
     }
@@ -166,12 +189,12 @@ export const reinviteMember = defineCommand({
   input: z.object({ id, roleId: id, version }),
   async run(scope, input) {
     const { tx, now } = scope;
-    const membership = await memberFor(scope, input.id);
-    if (isError(membership)) return refused(membership);
-    const role = await tx.role.findUnique({ where: { id: input.roleId } });
-    if (!role) return refused({ code: "VALIDATION", reason: "invalid", message: "The role does not exist.", field: ["roleId"] });
-    const isOwner = role.key === OWNER_ROLE_KEY;
-    if (isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
+    const found = await memberFor(scope, input.id);
+    if (isError(found)) return refused(found);
+    const { membership } = found;
+    const role = await roleToGive(scope, input.roleId);
+    if (isError(role)) return refused(role);
+    const { isOwner } = role;
     const ref = { workflow: MEMBERSHIP, id: membership.id };
     if (membership.status === "invited") {
       await mustTransition(scope, ref, "invitation_revoked", { version: input.version });
@@ -199,8 +222,9 @@ export const revokeInvitation = defineCommand({
   permission: "member.manage",
   input: z.object({ id, version }),
   async run(scope, input) {
-    const membership = await memberFor(scope, input.id);
-    if (isError(membership)) return refused(membership);
+    const found = await memberFor(scope, input.id);
+    if (isError(found)) return refused(found);
+    const { membership } = found;
     const refusal = fromTransition(await transition(scope, { workflow: MEMBERSHIP, id: membership.id }, "invitation_revoked", { version: input.version }));
     if (refusal) return refusal;
     await audit(scope, { action: "member.invitation_revoked", entityType: "membership", entityId: membership.id });
@@ -215,16 +239,16 @@ export const setMemberRole = defineCommand({
   input: z.object({ id, roleId: id, locationIds: z.array(id).nullish(), version }),
   async run(scope, input) {
     const { tx, now } = scope;
-    const membership = await memberFor(scope, input.id);
-    if (isError(membership)) return refused(membership);
+    const found = await memberFor(scope, input.id);
+    if (isError(found)) return refused(found);
+    const { membership } = found;
     if (input.version != null && input.version !== membership.version) {
       return refused({ code: "CONFLICT", reason: "version_old", message: "The member was changed in the meantime." });
     }
     if (membership.status === "removed") return refused({ code: "INVALID_TRANSITION", message: "A removed member has no role to change." });
-    const role = await tx.role.findUnique({ where: { id: input.roleId } });
-    if (!role) return refused({ code: "VALIDATION", reason: "invalid", message: "The role does not exist.", field: ["roleId"] });
-    const isOwner = role.key === OWNER_ROLE_KEY;
-    if (isOwner && !actsAsOwner(scope)) return refused(onlyOwners);
+    const role = await roleToGive(scope, input.roleId);
+    if (isError(role)) return refused(role);
+    const { isOwner } = role;
     if (membership.isOwner && !isOwner && membership.status === "active") {
       const others = await otherActiveOwners(scope, membership.id);
       if (others === 0) return refused({ code: "GUARD_FAILED", reason: "last_owner", message: "The last owner keeps the owner role." });
@@ -232,7 +256,7 @@ export const setMemberRole = defineCommand({
     const locations = await checkedLocations(scope, input.locationIds);
     if (isError(locations)) return refused(locations);
 
-    const before = { roleId: membership.roleId, locationIds: await locationsOf(scope, membership.id) };
+    const before = { roleId: membership.roleId, locationIds: found.locationIds };
     await tx.membership.update({ where: { id: membership.id }, data: { roleId: role.id, isOwner, allLocations: locations.length === 0, updatedAt: now, version: { increment: 1 } } });
     await setLocations(scope, membership.id, locations);
     await audit(scope, { action: "member.role_set", entityType: "membership", entityId: membership.id, before, after: { roleId: role.id, locationIds: locations } });
@@ -247,8 +271,9 @@ function statusCommand(name: string, event: string, action: string) {
     permission: "member.manage",
     input: z.object({ id, reason: z.string().nullish(), version }),
     async run(scope, input) {
-      const membership = await memberFor(scope, input.id);
-      if (isError(membership)) return refused(membership);
+      const found = await memberFor(scope, input.id);
+      if (isError(found)) return refused(found);
+      const { membership } = found;
       const refusal = fromTransition(await transition(scope, { workflow: MEMBERSHIP, id: membership.id }, event, { version: input.version, reason: input.reason ?? null }));
       if (refusal) return refusal;
       await audit(scope, { action, entityType: "membership", entityId: membership.id, before: { status: membership.status } });
@@ -269,12 +294,13 @@ export const removeMember = defineCommand({
   permission: "member.manage",
   input: z.object({ id, reassignToId: id.nullish(), version }),
   async run(scope, input) {
-    const membership = await memberFor(scope, input.id);
-    if (isError(membership)) return refused(membership);
+    const found = await memberFor(scope, input.id);
+    if (isError(found)) return refused(found);
+    const { membership } = found;
     if (input.reassignToId) {
       // Another active member within the caller's locations: open work never goes to a member they cannot reach.
       const other = await scope.tx.membership.findUnique({ where: { id: input.reassignToId } });
-      if (input.reassignToId === membership.id || other?.status !== "active" || !(await insideOwnLocations(scope, other))) {
+      if (input.reassignToId === membership.id || other?.status !== "active" || !(await inReachOf(scope, other))) {
         return refused({ code: "VALIDATION", reason: "invalid", message: "Choose another active member.", field: ["reassignToId"] });
       }
     }
@@ -339,12 +365,8 @@ export const saveEmployee = defineCommand({
       const created = await tx.employee.create({ data: { id: newId(), tenantId, ...fields, createdAt: now, updatedAt: now } });
       return ok({ id: created.id });
     }
-    const current = await tx.employee.findUnique({ where: { id: employeeId }, include: { membership: { select: { allLocations: true, locations: { select: { locationId: true } } } } } });
-    const reach = current && {
-      employees: [current.id],
-      locations: current.membership && !current.membership.allLocations ? current.membership.locations.map((entry) => entry.locationId) : null,
-    };
-    if (!current || !reach || !inRange(scopeFilter(scope, "employee.manage"), reach)) return refused(notFound("employee"));
+    const current = await tx.employee.findUnique({ where: { id: employeeId }, include: EMPLOYEE_REACH });
+    if (!current || !reachesMember(scopeFilter(scope, "employee.manage"), employeeReach(current))) return refused(notFound("employee"));
     if (seen != null && seen !== current.version) {
       return refusedWith({ id: current.id }, { code: "CONFLICT", reason: "version_old", message: "The employee was changed in the meantime." });
     }
