@@ -2,7 +2,7 @@
 
 import { FileText } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import { WorkAttachmentAddDocument, WorkNoteAddDocument, WorkPaymentRecordDocument, WorkUploadCreateDocument, type WorkOrderExtrasQuery } from "@/generated/graphql/staff";
 import { newKey, useRunChange } from "@/ui/data/client";
@@ -40,6 +40,8 @@ export function VisitExtras({ visit, extras }: { visit: WorkVisit; extras: Extra
   const order = visit.order!;
   const run = useRunChange();
   const router = useRouter();
+  // Each saved note starts its form again, empty; the number of notes would not change on a full page.
+  const [notesSaved, setNotesSaved] = useState(0);
   const toast = useToast();
 
   const noteSchema = useMemo(() => z.object({ body: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.too_long")) }), []);
@@ -141,14 +143,15 @@ export function VisitExtras({ visit, extras }: { visit: WorkVisit; extras: Extra
           </ul>
         )}
         <FileUpload label={t("work.addPhoto")} accept={PHOTO_TYPES} maxSize={FILE_MAX_BYTES} hint={t("work.photoHint")} upload={upload} />
-        {/* A new note starts empty: the form starts again when the saved note is in the list. */}
+        {/* A new note starts empty: the form starts again after each saved note. */}
         <Form
-          key={`note-${notes.length}`}
+          key={`note-${notesSaved}`}
           id={`work-note-${order.id}`}
           schema={noteSchema}
           defaultValues={{ body: "" }}
           submit={addNote}
           onSaved={() => {
+            setNotesSaved((count) => count + 1);
             toast({ tone: "success", message: t("work.noteSaved") });
             router.refresh();
           }}
