@@ -58,6 +58,7 @@ const DEFINITIONS: Definition[] = [
     children: [
       { key: "locations", path: "/settings/locations", permission: "location.manage", built: true },
       { key: "tax", path: "/settings/tax", permission: "catalog.manage", built: true },
+      { key: "knowledge", path: "/settings/knowledge", permission: "knowledge.read", built: true },
     ],
   },
 ];
