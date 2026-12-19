@@ -43,8 +43,9 @@ import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
+import { addMockConversation, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
-import { announce, liveResolvers } from "./live";
+import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { teamResolvers } from "./team";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
@@ -105,7 +106,7 @@ function alphaRecords(): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) } });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders };
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer) };
 }
 
 /** Brings back the example records. Tests call it between cases. */
@@ -411,6 +412,16 @@ const schedule = scheduleResolvers({
   },
 });
 
+const conversations = conversationResolvers({
+  storeOf,
+  connection,
+  actorOf: (context) => {
+    const session = context.session as MockSession;
+    return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
+  },
+  live: mockLive,
+});
+
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
 const files = fileResolvers({
@@ -430,6 +441,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...orders.Query,
     ...schedule.Query,
     ...invoices.Query,
+    ...conversations.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -471,6 +483,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...schedule.Mutation,
     ...files.Mutation,
     ...invoices.Mutation,
+    ...conversations.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);
@@ -701,5 +714,11 @@ function mockSchema(
   return addResolversToSchema({ schema, resolvers, updateResolversInPlace: false });
 }
 
-export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, liveResolvers({ storeOf }).Subscription);
+export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, { ...liveResolvers({ storeOf }).Subscription, ...conversations.Subscription });
 export const mockAccountSchema = mockSchema(accountSchema, accountResolvers, false);
+
+/** A new example conversation in alpha, for e2e specs of the inbox (POST /mock/conversations). Returns its id. */
+export function newMockConversation(kind: MockConversationKind): string {
+  const alpha = mockTenants().find((tenant) => tenant.slug === "alpha")!;
+  return addMockConversation(storeOf(alpha.id), kind);
+}

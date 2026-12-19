@@ -16,7 +16,7 @@ export const SCHEDULE_TOPIC = "schedule";
 const holder = globalThis as typeof globalThis & { __prorabMockLive?: LiveUpdates };
 
 /** One LiveUpdates for the mock, on globalThis, where the route handler and the pages find the same one. */
-function live(): LiveUpdates {
+export function live(): LiveUpdates {
   holder.__prorabMockLive ??= createFakeLiveUpdates();
   return holder.__prorabMockLive;
 }

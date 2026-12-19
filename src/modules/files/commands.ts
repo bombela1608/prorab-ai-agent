@@ -76,7 +76,7 @@ export const addAttachment = defineCommand({
 
     await tx.$executeRaw`select 1 from file_object where id = ${fileId}::uuid for update`;
     const file = await tx.fileObject.findFirst({ where: { id: fileId, deletedAt: null } });
-    if (!file || file.scanState === "rejected" || !(await mayUseFile(scope, file))) return refused({ code: "NOT_FOUND", message: "No file has this id.", field: ["fileId"] });
+    if (!file || file.scanState === "rejected" || !(await mayUseFile(scope, file))) return refused(invalid(["fileId"], "No file has this id."));
     const type = subject.type.toLowerCase();
     if ((await tx.attachment.count({ where: { subjectType: type, subjectId: subject.id, fileId } })) > 0) {
       return refused(invalid(["fileId"], "The file is already attached to this record.", "taken"));

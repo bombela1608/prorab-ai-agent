@@ -28,7 +28,8 @@ test("the menu shows only pages that exist and that the role may open", async ({
   await expect(menu.getByRole("link", { name: "Employees" })).toHaveAttribute("aria-current", "page");
   // Issue #26: only the page's own entry is current, not the dashboard, whose link is a part of every address.
   await expect(menu.locator('[aria-current="page"]')).toHaveCount(1);
-  await expect(menu.getByRole("link")).toHaveText(["Dashboard", "Calendar", "My visits", "Leads", "Orders", "Customers", "Services", "Invoices", "Payments", "Employees", "Members", "Time off", "Locations", "Tax"]);
+  // The entry of the inbox ends with the number of waiting conversations (PILOT-F2).
+  await expect(menu.getByRole("link")).toHaveText(["Dashboard", /^Inbox/, "Calendar", "My visits", "Leads", "Orders", "Customers", "Services", "Invoices", "Payments", "Employees", "Members", "Time off", "Locations", "Tax"]);
   await expect(menu.getByText("Team")).toBeVisible();
   await expect(menu.getByText("Settings")).toBeVisible();
 
