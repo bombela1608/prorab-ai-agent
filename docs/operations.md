@@ -139,9 +139,9 @@ Alarms go to `ALARM_EMAIL`. A second message comes when the alarm is over.
 
 | Alarm | Meaning | First step |
 |---|---|---|
-| `SiteDown` | No healthy application for 3 minutes. It comes about 10 minutes after the last task stops: the load balancer keeps a stopping task for 5 minutes first (checked 2026-12-19) | ECS console, service `App`, tab Events and Logs. Go back if the last release caused it |
+| `SiteDown` | No healthy application for 3 minutes. A missing value counts as no healthy application. Before that rule it came about 10 minutes after the stop (checked 2026-12-19), because CloudWatch judges missing values late | ECS console, service `App`, tab Events and Logs. Go back if the last release caused it |
 | `EventWaits` | An event has waited longer than 5 minutes | Worker logs. The worker is slow or stuck |
-| `WorkerStopped` | The worker has reported nothing for 5 minutes. It comes about 10 minutes after the worker stops, because CloudWatch judges missing values late (checked 2026-12-19) | ECS console, service `Worker`. Start a new task if it is not running |
+| `WorkerStopped` | The worker has reported nothing for 5 minutes. A missing value counts as no report. Before that rule it came about 10 minutes after the stop (checked 2026-12-19) | ECS console, service `Worker`. Start a new task if it is not running |
 | `EventFailed` | An event has finally failed | Find the id in the worker log `Event failed for good`, fix the cause, then repeat the event |
 
 ## Repeating a failed event
