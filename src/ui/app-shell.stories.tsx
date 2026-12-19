@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { AppShell } from "./app-shell";
 import { staffMenu } from "./menu";
 import { PageHeader } from "./page-header";
+import { SearchDialog } from "./search-dialog";
 
 const everything = () => true;
 
@@ -16,6 +17,7 @@ const meta = {
       { slug: "alpha", name: "Alpha Home Services LLC" },
       { slug: "beta", name: "Beta Cleaning Co" },
     ],
+    search: <SearchDialog find={async () => ({ kind: "ok", groups: [] })} pages={[]} recent={[]} minChars={2} />,
     children: <PageHeader title="Employees" />,
   },
 } satisfies Meta<typeof AppShell>;

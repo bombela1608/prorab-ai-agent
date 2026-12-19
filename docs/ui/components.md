@@ -8,9 +8,9 @@ Each component has a Storybook page with all states in light theme, in English a
 
 ### AppShell
 
-Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer.
+Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`.
 
-- Props: `nav`, `tenant`, `member`
+- Props: `nav`, `tenant`, `member`, `search`
 - States: trial and read-only banner
 
 ### DemoBanner

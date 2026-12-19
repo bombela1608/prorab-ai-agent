@@ -4,13 +4,12 @@ import { searchInvoices } from "@/modules/finance/search";
 import { searchOrders } from "@/modules/orders/search";
 import type { RequestContext } from "@/platform/context";
 import { withTenant } from "@/platform/tenancy";
-import type { Found, SearchPart } from "./parts";
+import { SEARCH_MIN_CHARS, type Found, type SearchPart } from "./parts";
 
 // `search` of PILOT-B10: customers, leads, orders, invoices and conversations by name, phone, email and number. Each
 // module gives its own part; quotes join with PILOT-B4.
 
-/** Shorter texts find too much to be of use. */
-export const SEARCH_MIN_CHARS = 2;
+export { SEARCH_MIN_CHARS };
 
 /** The kinds in the order of the answer, after the records whose number was given exactly. */
 const PARTS: readonly SearchPart[] = [searchCustomers, searchLeads, searchOrders, searchInvoices, searchConversations];

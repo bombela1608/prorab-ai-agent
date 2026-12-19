@@ -7,6 +7,7 @@ import { GraphQLProvider } from "@/ui/data/client";
 import { ShellProvider } from "@/ui/data/shell";
 import { staffMenu } from "@/ui/menu";
 import { ToastProvider } from "@/ui/toast";
+import { ShellSearch } from "./shell-search";
 
 /** Who may read the inbox, as the operations of PILOT-B1 require. */
 const INBOX_PERMISSION = "conversation.read";
@@ -29,6 +30,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
   const permissions = shell.me.role.permissions.map((entry) => entry.permission);
   const has = new Set(permissions);
   const waiting = waitingCount?.conversations.totalCount ?? 0;
+  const menu = staffMenu(slug, (permission) => has.has(permission), { inbox: waiting });
   const companies = account.account.memberships
     .filter((membership) => membership.status === "ACTIVE")
     .map((membership) => ({ slug: membership.tenantSlug, name: membership.tenantName }));
@@ -38,10 +40,11 @@ export default async function CompanyLayout({ children, params }: { children: Re
       <GraphQLProvider slug={slug}>
         <ToastProvider>
           <AppShell
-            menu={staffMenu(slug, (permission) => has.has(permission), { inbox: waiting })}
+            menu={menu}
             tenant={{ name: shell.tenant.legalName, slug: shell.tenant.slug, status: shell.tenant.status }}
             member={{ name: shell.me.name, email: shell.me.email }}
             companies={companies}
+            search={<ShellSearch menu={menu} />}
           >
             {children}
           </AppShell>

@@ -48,6 +48,7 @@ import { addMockConversation, conversationRecords, conversationResolvers, type M
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
+import { searchResolvers } from "./search";
 import { teamResolvers } from "./team";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 
@@ -420,6 +421,8 @@ const conversations = conversationResolvers({
 
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
+const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
+
 const files = fileResolvers({
   storeOf,
   actorOf: (context) => {
@@ -438,6 +441,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...schedule.Query,
     ...invoices.Query,
     ...conversations.Query,
+    ...search.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);

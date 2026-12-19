@@ -375,7 +375,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 As a member of the team, I see what waits for me and find every record.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the search in the top bar with the last 5 opened records (done when 1). Open: `/tasks`, `/me/notifications`, the bell, the message and sound for waiting conversations, the tasks of records (done when 2); they wait for their parts of PILOT-B10 · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B10](backend.md#pilot-b10-tasks-notifications-and-search); wireframes [tasks](../../wireframes/tasks.svg), [notifications](../../wireframes/notification-settings.svg), [bell](../../wireframes/notification-list.svg), [search](../../wireframes/search.svg)
 
