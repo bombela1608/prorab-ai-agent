@@ -20,6 +20,7 @@ import { customerHref } from "./customer-paths";
 export type Customer = CustomerFieldsFragment;
 
 const CONTACT_KINDS = ["PHONE", "EMAIL"] as const;
+type ContactKind = (typeof CONTACT_KINDS)[number] | "MESSENGER";
 
 const addressSchema = z.object({
   line1: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
@@ -37,7 +38,8 @@ function schemaOf(country: string) {
     displayName: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
     contacts: z.array(
       z
-        .object({ id: z.string(), kind: z.enum(CONTACT_KINDS), value: z.string().trim() })
+        // `name` is not shown, but kept: the save replaces every contact with what the form sends.
+        .object({ id: z.string(), kind: z.enum(CONTACT_KINDS), value: z.string().trim(), name: z.string() })
         .superRefine((contact, check) => {
           const problem =
             contact.kind === "PHONE" ? phoneProblem(contact.value, country) : contact.value && !z.email().safeParse(contact.value).success ? t("errors.invalid") : null;
@@ -45,24 +47,31 @@ function schemaOf(country: string) {
         }),
     ),
     addresses: z.array(z.object({ id: z.string(), label: z.string().trim().max(CRM_NAME_MAX, t("errors.too_long")), address: addressSchema, accessNotes: z.string().trim().max(CRM_TEXT_MAX, t("errors.too_long")) })),
+    /** Contacts that the form does not show, such as messengers from conversations. They are sent back unchanged. */
+    kept: z.array(z.object({ id: z.string(), kind: z.literal("MESSENGER"), value: z.string(), name: z.string(), isPrimary: z.boolean() })),
   });
 }
 
 type Values = z.infer<ReturnType<typeof schemaOf>>;
 
-/** The input of customerSave. Empty contacts are left out; the first of each kind is the primary one. */
+/**
+ * The input of customerSave. Empty contacts are left out; the first of each kind is the primary one. The save replaces
+ * every contact, so the contacts that the form does not show go back unchanged.
+ */
 function inputOf(values: Values) {
   const seen = new Set<string>();
+  const shown = values.contacts
+    .filter((contact) => contact.value.trim())
+    .map((contact) => {
+      const isPrimary = !seen.has(contact.kind);
+      seen.add(contact.kind);
+      return { ...(contact.id ? { id: contact.id } : {}), kind: contact.kind as ContactKind, value: contact.value.trim(), name: contact.name || null, isPrimary };
+    });
+  const kept = values.kept.map((contact) => ({ id: contact.id, kind: contact.kind as ContactKind, value: contact.value, name: contact.name || null, isPrimary: contact.isPrimary }));
   return {
     kind: values.kind,
     displayName: values.displayName.trim(),
-    contacts: values.contacts
-      .filter((contact) => contact.value.trim())
-      .map((contact) => {
-        const isPrimary = !seen.has(contact.kind);
-        seen.add(contact.kind);
-        return { ...(contact.id ? { id: contact.id } : {}), kind: contact.kind, value: contact.value.trim(), isPrimary };
-      }),
+    contacts: [...shown, ...kept],
     addresses: values.addresses.map((entry) => ({
       ...(entry.id ? { id: entry.id } : {}),
       label: entry.label.trim() || null,
@@ -91,7 +100,7 @@ function ContactRows({ country }: { country: string }) {
         </div>
       ))}
       <div>
-        <Button tone="quiet" icon={<Plus aria-hidden size={16} />} onClick={() => append({ id: "", kind: "PHONE", value: "" })}>
+        <Button tone="quiet" icon={<Plus aria-hidden size={16} />} onClick={() => append({ id: "", kind: "PHONE", value: "", name: "" })}>
           {t("customers.addContact")}
         </Button>
       </div>
@@ -214,11 +223,16 @@ export function customerValues(customer: Customer | null, prefill: CustomerPrefi
     kind: customer?.kind ?? "PERSON",
     displayName: customer?.displayName ?? prefill.displayName ?? "",
     contacts: customer
-      ? customer.contacts.filter((contact) => contact.kind !== "MESSENGER").map((contact) => ({ id: contact.id, kind: contact.kind as "PHONE" | "EMAIL", value: contact.value }))
+      ? customer.contacts
+          .filter((contact) => contact.kind !== "MESSENGER")
+          .map((contact) => ({ id: contact.id, kind: contact.kind as "PHONE" | "EMAIL", value: contact.value, name: contact.name ?? "" }))
       : [
-          { id: "", kind: "PHONE", value: prefill.phone ?? "" },
-          { id: "", kind: "EMAIL", value: prefill.email ?? "" },
+          { id: "", kind: "PHONE", value: prefill.phone ?? "", name: "" },
+          { id: "", kind: "EMAIL", value: prefill.email ?? "", name: "" },
         ],
+    kept: (customer?.contacts ?? [])
+      .filter((contact) => contact.kind === "MESSENGER")
+      .map((contact) => ({ id: contact.id, kind: "MESSENGER" as const, value: contact.value, name: contact.name ?? "", isPrimary: contact.isPrimary })),
     addresses: (customer?.addresses ?? []).map((entry) => ({
       id: entry.id,
       label: entry.label ?? "",
