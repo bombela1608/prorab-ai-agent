@@ -376,6 +376,33 @@ describe("a member limited to locations", () => {
     expect((await asAda(INVITE, { email: uniqueEmail("main"), roleId: roles.operations, locationIds: [main.id] })).data?.memberInvite.errors).toEqual([]);
   });
 
+  it("cannot reach a member or employee of other locations through a hand-over or an invitation either", async () => {
+    const { slug, id: tenantId, roles } = await company();
+    const main = await owner.location.findFirstOrThrow({ where: { tenantId } });
+    const south = await owner.location.create({ data: { id: newId(), tenantId, name: "South", timeZone: "America/Chicago", businessHours: {} } });
+    const ada = await createLogin(owner, "Ada Admin");
+    await addMember(owner, tenantId, ada, "admin", { locationIds: [main.id] });
+    const mia = await createLogin(owner, "Mia Main");
+    const { membershipId: miaId } = await addMember(owner, tenantId, mia, "specialist", { locationIds: [main.id] });
+    const sid = await createLogin(owner, "Sid South");
+    const { membershipId: sidId, employeeId: sidEmployee } = await addMember(owner, tenantId, sid, "specialist", { locationIds: [south.id] });
+    const asAda = (query: string, variables: Record<string, unknown>) => staff(slug, ada.cookie, query, variables);
+
+    // The open work of Mia cannot go to Sid of South.
+    expect((await asAda(REMOVE, { id: miaId, reassignToId: sidId })).data?.memberRemove.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["reassignToId"] }]);
+    expect((await owner.membership.findUniqueOrThrow({ where: { id: miaId } })).status).toBe("active");
+
+    // A removed member of South is not invited again by Ada, and keeps their locations.
+    await owner.membership.update({ where: { id: sidId }, data: { status: "removed" } });
+    const again = await asAda(INVITE, { email: sid.email, roleId: roles.operations, locationIds: [main.id] });
+    expect(again.data?.memberInvite.errors).toEqual([{ code: "CONFLICT", reason: "already_member", field: ["email"] }]);
+    expect((await owner.membershipLocation.findMany({ where: { membershipId: sidId } })).map((row) => row.locationId)).toEqual([south.id]);
+
+    // The employee of Sid is not linked to a new login by Ada.
+    const linked = await asAda(INVITE, { email: uniqueEmail("new"), roleId: roles.operations, locationIds: [main.id], employeeId: sidEmployee });
+    expect(linked.data?.memberInvite.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["employeeId"] }]);
+  });
+
   it("cannot change, suspend or remove a member of other locations (#56)", async () => {
     const { slug, id: tenantId, roles } = await company();
     const main = await owner.location.findFirstOrThrow({ where: { tenantId } });
@@ -403,6 +430,14 @@ describe("a member limited to locations", () => {
         ["active", true, []],
       ]),
     );
+
+    // Inviting again, withdrawing an invitation and restoring go through the same check.
+    await owner.membership.update({ where: { id: southId }, data: { status: "invited" } });
+    expect((await asAda(REINVITE, { id: southId, roleId: roles.operations })).data?.memberReinvite.errors).toEqual(notFound);
+    expect((await asAda(REVOKE, { id: southId })).data?.memberInvitationRevoke.errors).toEqual(notFound);
+    await owner.membership.update({ where: { id: southId }, data: { status: "suspended" } });
+    expect((await asAda(RESTORE, { id: southId })).data?.memberRestore.errors).toEqual(notFound);
+    expect((await owner.membership.findUniqueOrThrow({ where: { id: southId } })).status).toBe("suspended");
 
     // A member of their own location they still change.
     expect((await asAda(SUSPEND, { id: mainId })).data?.memberSuspend.errors).toEqual([]);

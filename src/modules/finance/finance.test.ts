@@ -203,6 +203,15 @@ describe("invoices of an order", () => {
     expect(changed.data!.invoiceSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "dueAt"] }]);
   });
 
+  it("unpaid keep their customer from being archived", async () => {
+    const owing = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Owen Owing" } })).data!.customerSave.customer.id;
+    const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(2_500) }];
+    const invoice = (await run(SAVE, { input: { customerId: owing, kind: "STANDALONE", lines } })).data!.invoiceSave.invoice;
+    await issue(invoice.id);
+    const archive = await run("mutation($id: ID!) { customerArchive(id: $id) { errors { code reason } } }", { id: owing });
+    expect(archive.data!.customerArchive.errors).toEqual([{ code: "GUARD_FAILED", reason: "customer_in_use" }]);
+  });
+
   it("need a total above zero and an address of the location to be issued", async () => {
     const zero = await run(SAVE, { input: { customerId, kind: "STANDALONE", lines: [{ description: "Free check", quantity: "1", unitPrice: usd(0) }] } });
     expect(strip((await run(ISSUE, { id: zero.data!.invoiceSave.invoice.id })).data!.invoiceIssue.errors)).toEqual([{ code: "GUARD_FAILED", reason: "total_not_positive" }]);

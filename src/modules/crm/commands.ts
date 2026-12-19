@@ -8,6 +8,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { created, LEAD, transition, type TransitionData } from "@/platform/transitions";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
+import { UNPAID_STATUSES } from "@/modules/finance/rules";
 
 // Commands of customers, leads and notes: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
 // the resolver reads it after the change.
@@ -180,7 +181,7 @@ export const saveCustomer = defineCommand({
 
 /**
  * Archives a customer. Archived customers are not in lists, search or choices; their page and documents stay.
- * Open orders refuse it with `customer_in_use`; MVP-B8 adds unpaid invoices.
+ * Open orders and unpaid invoices refuse it with `customer_in_use`.
  */
 export const archiveCustomer = defineCommand({
   name: "customer.archive",
@@ -197,11 +198,16 @@ export const archiveCustomer = defineCommand({
   },
 });
 
-/** Orders in these statuses keep a customer in use. MVP-B8 adds unpaid invoices. */
-const OPEN_ORDER_STATUSES = ["requested", "confirmed", "in_progress", "on_hold"];
+/** An order in one of these statuses is over: every other status keeps its customer in use, a completed order too. */
+const ENDED_ORDER_STATUSES = ["closed", "cancelled"];
 
+/** Open orders and unpaid invoices keep a customer in use (MVP-B6, with the invoices of MVP-B8). */
 async function customerInUse(scope: CommandScope, customerId: string): Promise<boolean> {
-  return (await scope.tx.salesOrder.count({ where: { customerId, status: { in: OPEN_ORDER_STATUSES } } })) > 0;
+  const [orders, invoices] = await Promise.all([
+    scope.tx.salesOrder.count({ where: { customerId, status: { notIn: ENDED_ORDER_STATUSES } } }),
+    scope.tx.invoice.count({ where: { customerId, status: { in: UNPAID_STATUSES } } }),
+  ]);
+  return orders + invoices > 0;
 }
 
 /**
@@ -308,7 +314,11 @@ export const saveLead = defineCommand({
     if (input.estimatedValue && input.estimatedValue.amount < BigInt(0)) errors.push(invalid(["input", "estimatedValue"], "The value cannot be negative."));
     if (input.estimatedValue && input.estimatedValue.currency !== currency) errors.push(invalid(["input", "estimatedValue"], "The value must be in the currency of the company.", "wrong_currency"));
     if ((await tx.leadSource.count({ where: { id: input.sourceId } })) === 0) errors.push(invalid(["input", "sourceId"], "The source does not exist."));
-    if (input.customerId && (await tx.customer.count({ where: { AND: [{ id: input.customerId }, customersInRange(scopeFilter(scope, "lead.manage"))] } })) === 0) {
+    // A new link needs a customer that the person may read and could choose: not archived, not merged into another.
+    // The customer a lead has already stays, also when it was archived since.
+    const linked = leadId ? (await tx.lead.findUnique({ where: { id: leadId }, select: { customerId: true } }))?.customerId : null;
+    const choosable = scope.can("customer.read") ? customersInRange(scopeFilter(scope, "customer.read")) : null;
+    if (input.customerId && input.customerId !== linked && (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0)) {
       errors.push(invalid(["input", "customerId"], "The customer does not exist."));
     }
     if (errors.length > 0) return refused(...errors);
@@ -411,7 +421,9 @@ export const disqualifyLead = leadEventCommand("lead.disqualify", "disqualified"
   const duplicateOfId = (input.duplicateOfId as string | null | undefined) ?? null;
   if (reason !== "duplicate") return null;
   if (!duplicateOfId || duplicateOfId === lead.id) return invalid(["duplicateOfId"], "Choose the other lead.", "required");
-  if ((await scope.tx.lead.count({ where: { id: duplicateOfId } })) === 0) return invalid(["duplicateOfId"], "The other lead does not exist.");
+  // Another lead that the person may read, and not one that is already a duplicate of this one, which would be a circle.
+  const other = await scope.tx.lead.findFirst({ where: { AND: [{ id: duplicateOfId }, leadsInRange(scopeFilter(scope, "lead.read"))] }, select: { duplicateOfId: true } });
+  if (!other || other.duplicateOfId === lead.id) return invalid(["duplicateOfId"], "The other lead does not exist.");
   await scope.tx.lead.update({ where: { id: lead.id }, data: { duplicateOfId } });
   return null;
 });
