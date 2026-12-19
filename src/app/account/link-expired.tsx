@@ -11,7 +11,7 @@ import { Form } from "@/ui/form";
 import { t } from "@/ui/messages";
 import { ACCOUNT_PATHS } from "./paths";
 
-const schema = z.object({ email: z.string().trim().min(1, t("errors.required")).email(t("errors.invalid")) });
+const schema = z.object({ email: z.string().trim().min(1, t("errors.required")).email(t("errors.email")) });
 type Values = z.infer<typeof schema>;
 
 /**

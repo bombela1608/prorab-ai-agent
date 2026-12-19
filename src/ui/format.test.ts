@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currencySymbol, formatAge, formatDate, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
+import { currencySymbol, formatAge, formatCalendarDay, formatDate, formatDuration, formatMoney, moneyText, parseMoney } from "./format";
 
 describe("money", () => {
   it("reads what a person types as cents", () => {
@@ -42,5 +42,11 @@ describe("age", () => {
 describe("formatDate", () => {
   it("gives the day with its year in the time zone of the company", () => {
     expect(formatDate("2026-12-18T05:00:00Z", "America/Chicago")).toBe("December 17, 2026");
+  });
+});
+
+describe("formatCalendarDay", () => {
+  it("gives a day without a time, such as a hire date, as it is in any time zone (#258)", () => {
+    expect(formatCalendarDay("2026-12-01")).toBe("Dec 1, 2026");
   });
 });

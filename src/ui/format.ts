@@ -49,6 +49,11 @@ export function formatDate(value: string, timeZone: string, locale = "en-US"): s
   return new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "long", day: "numeric" }).format(new Date(value));
 }
 
+/** A day without a time, such as a hire date "2026-12-01", as "Dec 1, 2026": the same in every time zone. */
+export function formatCalendarDay(day: string, locale = "en-US"): string {
+  return new Intl.DateTimeFormat(locale, { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" }).format(new Date(`${day.slice(0, 10)}T00:00:00Z`));
+}
+
 /** A moment such as "Jun 12, 10:00", in the time zone of the company. */
 export function formatMoment(value: string, timeZone: string, locale = "en-US"): string {
   return new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));

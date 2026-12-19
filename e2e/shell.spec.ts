@@ -42,6 +42,15 @@ test("the menu shows only pages that exist and that the role may open", async ({
   await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
 });
 
+test("an address that is no page keeps the menu and leads back to the dashboard (#258)", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha");
+  await page.goto("/t/alpha/dashboard");
+  await expect(page.getByText("This no longer exists, or you have no access.")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main menu" }).getByRole("link", { name: "Dashboard" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to the dashboard" }).click();
+  await expect(page).toHaveURL(/\/t\/alpha$/);
+});
+
 test("a role starts on its own first page, or on the start page while that is not built", async ({ page }) => {
   // HR starts on the calendar of MVP-F7.
   await signIn(page, "HR", "/t/alpha");

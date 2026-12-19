@@ -137,7 +137,7 @@ function IssueDialog({
 /** "Send again" asks for the address; the customer's main email is suggested. */
 function SendDialog({ invoice, onClose, onSent }: { invoice: Invoice; onClose: () => void; onSent: (email: string) => void }) {
   const run = useRunChange();
-  const schema = useMemo(() => z.object({ email: z.string().trim().email(t("errors.invalid")) }), []);
+  const schema = useMemo(() => z.object({ email: z.string().trim().email(t("errors.email")) }), []);
   // The worker sends the email and only then stores `sentTo`, so the message names the address that was typed in.
   const typed = useRef("");
   const submit = useCallback(
@@ -241,7 +241,8 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
                 {t("invoices.discard")}
               </ActionButton>
             )}
-            {isDraft && can.issue && allows("issued") && (
+            {/* Not while lines are being edited: it would issue the lines saved before (#258). */}
+            {isDraft && can.issue && allows("issued") && !editing && (
               <Button tone="primary" onClick={() => setDialog("issue")}>
                 {email ? t("invoices.issueAndSend") : t("invoices.issue")}
               </Button>

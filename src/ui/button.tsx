@@ -7,11 +7,12 @@ import { t } from "./messages";
 
 export type ButtonTone = "primary" | "secondary" | "quiet" | "danger";
 
+// Hover only on an enabled button: a disabled one that changed under the pointer looked clickable (#258).
 const TONES: Record<ButtonTone, string> = {
-  primary: "bg-brand text-on-brand hover:bg-brand-hover border border-transparent",
-  secondary: "bg-surface text-text border border-border-input hover:bg-surface-muted",
-  quiet: "bg-transparent text-brand border border-transparent hover:bg-brand-soft",
-  danger: "bg-danger text-on-brand border border-transparent hover:opacity-90",
+  primary: "bg-brand text-on-brand enabled:hover:bg-brand-hover border border-transparent",
+  secondary: "bg-surface text-text border border-border-input enabled:hover:bg-surface-muted",
+  quiet: "bg-transparent text-brand border border-transparent enabled:hover:bg-brand-soft",
+  danger: "bg-danger text-on-brand border border-transparent enabled:hover:opacity-90",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {

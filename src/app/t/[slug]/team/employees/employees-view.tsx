@@ -12,6 +12,7 @@ import { useConnection } from "@/ui/data/client";
 import { useCan, useShell } from "@/ui/data/shell";
 import { hasPage } from "@/ui/menu";
 import { EmptyState } from "@/ui/empty-state";
+import { formatCalendarDay } from "@/ui/format";
 import { FilterBar, searchFilter, useUrlFilters } from "@/ui/filter-bar";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
@@ -42,7 +43,7 @@ const columns = (inviteHref: ((row: EmployeeRow) => string) | null): Column<Empl
         </span>
       ),
   },
-  { key: "since", header: t("employees.columnSince"), cell: (row) => row.hiredOn?.slice(0, 4) ?? "—" },
+  { key: "since", header: t("employees.columnSince"), cell: (row) => (row.hiredOn ? formatCalendarDay(row.hiredOn) : "—") },
 ];
 
 /**

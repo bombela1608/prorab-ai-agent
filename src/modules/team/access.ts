@@ -3,17 +3,21 @@ import { canOf, type Scope, type StaffAccess } from "@/platform/permissions";
 import { findCompany, withTenant } from "@/platform/tenancy";
 import { cookieValue } from "@/platform/auth/request";
 import { accountContext } from "@/modules/identity/graphql";
-import { SESSION_COOKIE } from "@/modules/identity/rules";
+import { LAST_SEEN_STEP_MINUTES, SESSION_COOKIE } from "@/modules/identity/rules";
 import { sessionOfToken } from "@/modules/identity/sessions";
+
+const MS_PER_MINUTE = 60_000;
 
 // Who a signed-in login is inside one company. Role and membership are read on every request, without a cache, so
 // removing or suspending a member ends their access with the next request. See MVP-B4.
 
 /**
- * The access of a login in a company, or null if the login is not an active member there.
- * Cost: one company transaction with three short queries: the membership with its role ranges, its employee, its locations.
+ * The access of a login in a company, or null if the login is not an active member there. Saves when the member last
+ * opened the company, at most every LAST_SEEN_STEP_MINUTES, as the session does (#258).
+ * Cost: one company transaction with three short queries: the membership with its role ranges, its employee, its locations;
+ * and an update at most every few minutes.
  */
-export async function staffAccess(tenantId: string, userId: string): Promise<StaffAccess | null> {
+export async function staffAccess(tenantId: string, userId: string, now: Date = new Date()): Promise<StaffAccess | null> {
   return withTenant(tenantId, async (tx) => {
     const membership = await tx.membership.findFirst({
       where: { userId, status: "active" },
@@ -21,12 +25,17 @@ export async function staffAccess(tenantId: string, userId: string): Promise<Sta
         id: true,
         isOwner: true,
         allLocations: true,
+        lastSeenAt: true,
         role: { select: { permissions: { select: { permission: true, scope: true } } } },
         employees: { select: { id: true }, take: 1 },
         locations: { select: { locationId: true } },
       },
     });
     if (!membership) return null;
+    if (!membership.lastSeenAt || now.getTime() - membership.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MS_PER_MINUTE) {
+      // A note of use, like the session's: no command, no version, no history.
+      await tx.membership.update({ where: { id: membership.id }, data: { lastSeenAt: now } });
+    }
     return {
       userId,
       membershipId: membership.id,

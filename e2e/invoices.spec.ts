@@ -136,8 +136,11 @@ test("a new invoice starts from a finished order with nothing billed, and its dr
 
   await page.getByRole("button", { name: "Edit lines" }).click();
   await page.getByLabel("Quantity").or(page.getByLabel("Qty")).first().fill("2");
+  // While lines are being edited the draft cannot be issued: that would issue the lines saved before (#258).
+  await expect(page.getByRole("button", { name: "Issue and send" }).or(page.getByRole("button", { name: "Issue", exact: true }))).toHaveCount(0);
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("status").getByText("The draft was saved.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Issue and send" }).or(page.getByRole("button", { name: "Issue", exact: true }))).toHaveCount(1);
   await expect(page.getByRole("row", { name: /Camera check 2/ })).toBeVisible();
   expect(await scrollsSideways(page)).toBe(false);
 });

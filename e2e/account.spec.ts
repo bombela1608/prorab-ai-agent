@@ -239,7 +239,7 @@ test("my account changes name, email and password and signs out other devices", 
   await passwordForm.getByLabel("Current password").fill("not the password");
   await passwordForm.getByLabel("New password").fill("a newer long password");
   await passwordForm.getByRole("button", { name: "Change password" }).click();
-  await expect(page.getByText("This value is not valid.")).toBeVisible();
+  await expect(page.getByText("The current password is wrong.")).toBeVisible();
   await passwordForm.getByLabel("Current password").fill(PASSWORD);
   await passwordForm.getByRole("button", { name: "Change password" }).click();
   await expect(page.getByText("The password is changed. Other devices are signed out.")).toBeVisible();
