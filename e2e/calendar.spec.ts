@@ -311,7 +311,8 @@ function busyDay(): string {
   }
 }
 
-test("a day with 20 employees and 200 visits scrolls and drags without visible delay", async ({ page }) => {
+// The tag @speed runs it in the project "speed" of playwright.config.ts, after all other tests (#79).
+test("a day with 20 employees and 200 visits scrolls and drags without visible delay", { tag: "@speed" }, async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await signIn(page, "Owner", `/t/alpha/calendar?day=${busyDay()}`);
   const region = page.getByRole("region", { name: /Visits of/ });

@@ -6,6 +6,11 @@ const REAL_PORT = 3001;
 const REAL_URL = `http://localhost:${REAL_PORT}`;
 /** The specs of the integration stories (MVP-I2 onwards). They use only the real server. */
 const INTEGRATION = /(onboarding|roles|visit|request-to-payment|widget|inbox-live)\.spec\.ts$/;
+/**
+ * Tests that measure time. They run alone, after all other tests, so the other projects, the real server and its worker
+ * take no processor time from their frames (#79).
+ */
+const SPEED = /@speed/;
 /** What the real server and its worker need besides .env.local: no mock, and links that lead to the real server. */
 const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL };
 
@@ -15,14 +20,24 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: { trace: "retain-on-failure" },
+  // Compiles the first pages of the mock server before the first test asks for them (#44).
+  globalSetup: "./e2e/setup/warm-up.ts",
   // The first request to each page of a dev server compiles it.
   expect: { timeout: 10_000 },
   projects: [
     // The pages with the mock API (MOCK_API=1 in .env.example), which a production build never serves.
-    { name: "chromium", testIgnore: INTEGRATION, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${MOCK_PORT}` } },
+    { name: "chromium", testIgnore: INTEGRATION, grepInvert: SPEED, use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${MOCK_PORT}` } },
     // MVP-I2 and later: the whole path with the real server, the real database and emails from Mailpit.
     // One test at a time: they share Mailpit, whose chaos (MVP-I4) refuses every email while it is on.
     { name: "integration", testMatch: INTEGRATION, workers: 1, use: { ...devices["Desktop Chrome"], baseURL: REAL_URL } },
+    // Starts when both projects above are done, so the runner has nothing else to do.
+    {
+      name: "speed",
+      testIgnore: INTEGRATION,
+      grep: SPEED,
+      dependencies: ["chromium", "integration"],
+      use: { ...devices["Desktop Chrome"], baseURL: `http://localhost:${MOCK_PORT}` },
+    },
   ],
   // Locally a running `npm run dev` is used for the mock; the real server is built once, as in CI.
   webServer: [
