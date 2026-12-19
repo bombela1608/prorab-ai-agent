@@ -9,6 +9,7 @@ import { Callout } from "@/ui/callout";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { useCan, useShell } from "@/ui/data/shell";
 import { EntityPicker, type EntityOption } from "@/ui/entity-picker";
+import { grossOf } from "@/modules/catalog/pricing";
 import { formatAddress, formatMoment, formatMoney, parseMoney } from "@/ui/format";
 import { LineItemsEditor, type LineDraft } from "@/ui/line-items-editor";
 import { t } from "@/ui/messages";
@@ -125,6 +126,16 @@ export function NewOrderForm({
     if (priced && priced.pricing.lines.length === complete.length) complete.forEach((entry, index) => (byKey[entry.key] = priced.pricing.lines[index].total.amount));
     return byKey;
   }, [priced, complete]);
+  // A discount above quantity × price: the server refuses it, so the line says why instead of losing its total (#250).
+  const lineErrors = useMemo(() => {
+    const byKey: Record<string, string> = {};
+    for (const entry of complete) {
+      const discount = entry.input!.discount ? BigInt(entry.input!.discount.amount) : null;
+      const unit = entry.input!.unitPrice?.amount ?? services.find((item) => item.id === entry.input!.catalogItemId)?.basePrice?.amount ?? null;
+      if (discount !== null && unit !== null && discount > grossOf(entry.input!.quantity, BigInt(unit))) byKey[entry.key] = t("lines.discountTooHigh");
+    }
+    return byKey;
+  }, [complete, services]);
   const itemIds = useMemo(() => [...new Set(complete.map((entry) => entry.input!.catalogItemId))], [complete]);
   // Each line counts once, whatever its quantity (MVP-B7).
   const suggested = itemIds.reduce((sum, id) => sum + (services.find((item) => item.id === id)?.durationMinutes ?? 0), 0);
@@ -265,7 +276,7 @@ export function NewOrderForm({
           choices={services.map((item) => ({ id: item.id, name: item.name, price: item.basePrice?.amount ?? null }))}
           currency={currency}
           totals={totals}
-          errors={{}}
+          errors={lineErrors}
           onChange={setLines}
           newKey={lineKey}
         />

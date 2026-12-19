@@ -46,6 +46,16 @@ test("an order with a held time is created and confirmed, with the total from pr
   await expect(page.locator("main").getByText("Scheduled").first()).toBeVisible();
 });
 
+test("a discount above the price of its line says so on the line (#250)", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/orders/new");
+  await chooseCustomer(page, "Jane", /Jane Stone/);
+  await chooseService(page, "Drain cleaning");
+  await expect(page.getByText("$152.43")).toBeVisible();
+  // Drain cleaning costs $140.00.
+  await page.getByLabel("Discount").first().fill("200");
+  await expect(page.getByText("The discount is more than the line.")).toBeVisible();
+});
+
 test("a new customer is made without leaving the page, and an order without a time waits for its visit (#237)", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/orders/new");
   const name = unique("Zoe");

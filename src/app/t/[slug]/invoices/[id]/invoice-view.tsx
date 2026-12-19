@@ -46,6 +46,8 @@ function IssueDialog({
 }) {
   const run = useRunChange();
   const preview = issuePreview(invoice);
+  // The discount column shows only when a line has one, as on the PDF (#251).
+  const previewDiscounts = preview.lines.some((line) => BigInt(line.discount?.amount ?? 0) > BigInt(0));
   const email = mainEmail(invoice.customer);
   const location = locationOf(invoice, data.locations.nodes) as Location;
   const money = (cents: bigint) => formatMoney(cents, data.tenant.currency);
@@ -90,6 +92,11 @@ function IssueDialog({
                 <th scope="col" className="text-right">
                   {t("invoices.price")}
                 </th>
+                {previewDiscounts && (
+                  <th scope="col" className="text-right">
+                    {t("invoices.discount")}
+                  </th>
+                )}
                 <th scope="col" className="text-right">
                   {t("invoices.tax")}
                 </th>
@@ -104,6 +111,7 @@ function IssueDialog({
                   <td>{line.description}</td>
                   <td className="text-right">{line.quantity}</td>
                   <td className="text-right">{money(BigInt(line.unitPrice.amount))}</td>
+                  {previewDiscounts && <td className="text-right">{BigInt(line.discount?.amount ?? 0) > BigInt(0) ? `−${money(BigInt(line.discount!.amount))}` : ""}</td>}
                   <td className="text-right">{money(line.tax)}</td>
                   <td className="text-right">{money(line.gross)}</td>
                 </tr>
@@ -225,6 +233,8 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
   };
   const zone = data.tenant.timeZone;
   const money = (amount: string | bigint) => formatMoney(amount, invoice.total.currency);
+  // The discount column shows only when a line has one, as on the PDF (#251).
+  const lineDiscounts = invoice.lines.some((line) => BigInt(line.discount?.amount ?? 0) > BigInt(0));
   const day = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "long", day: "numeric", year: "numeric" }).format(new Date(value));
   const base = `/t/${encodeURIComponent(slug)}`;
   const isDraft = invoice.status === "DRAFT";
@@ -368,6 +378,11 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
                 <th scope="col" className="text-right">
                   {t("invoices.price")}
                 </th>
+                {lineDiscounts && (
+                  <th scope="col" className="text-right">
+                    {t("invoices.discount")}
+                  </th>
+                )}
                 <th scope="col" className="text-right">
                   {t("invoices.lineTotal")}
                 </th>
@@ -379,6 +394,7 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
                   <td className="py-2">{line.description}</td>
                   <td className="py-2 text-right">{line.quantity}</td>
                   <td className="py-2 text-right">{money(line.unitPrice.amount)}</td>
+                  {lineDiscounts && <td className="py-2 text-right">{BigInt(line.discount?.amount ?? 0) > BigInt(0) ? `−${money(line.discount!.amount)}` : ""}</td>}
                   <td className="py-2 text-right">{money(line.total.amount)}</td>
                 </tr>
               ))}

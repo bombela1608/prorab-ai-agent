@@ -839,6 +839,7 @@
     "status": "Status",
     "total": "Total",
     "balance": "Balance",
+    "invoiced": "Invoiced",
     "empty": "No orders here",
     "emptyHint": {
       "open": "Open orders show here until they are done or cancelled.",
@@ -1058,6 +1059,7 @@
     "quantity": "Qty",
     "price": "Price",
     "discount": "Discount",
+    "discountTooHigh": "The discount is more than the line.",
     "total": "Total",
     "remove": "Remove service {number}",
     "add": "Add service"
