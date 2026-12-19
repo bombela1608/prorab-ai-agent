@@ -283,6 +283,8 @@ describe("members", () => {
       errors: [],
     });
     const changes = await owner.auditLog.findMany({ where: { tenantId, action: "member.role_set" }, orderBy: { createdAt: "asc" } });
+    // Each entry keeps the id of its request, so support can find the request of a change and its logs.
+    expect(changes.map((entry) => entry.requestId)).not.toContain(null);
     expect(changes.map((entry) => [entry.entityId, entry.before, entry.after])).toEqual([
       [admin.membershipId, { roleId: roles.admin, locationIds: [] }, { roleId: roles.owner, locationIds: [] }],
       [founderMembershipId, { roleId: roles.owner, locationIds: [] }, { roleId: roles.admin, locationIds: [] }],
