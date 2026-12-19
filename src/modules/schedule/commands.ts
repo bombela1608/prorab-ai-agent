@@ -7,6 +7,7 @@ import { customersInRange } from "@/modules/crm/queries";
 import { employeesInRange } from "@/modules/team/queries";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { APPOINTMENT, created, HOLD_EXPIRED, mustTransition, startTimer, transition } from "@/platform/transitions";
+import { dateInZone } from "@/platform/time/zones";
 import { withinOpeningHours } from "./free-time";
 import { ordersInRange, visitsInRange } from "./queries";
 import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX } from "./rules";
@@ -69,9 +70,13 @@ async function employeeProblem(scope: CommandScope, input: { employeeIds: readon
   const { tx } = scope;
   const location = await tx.location.findFirst({ where: { id: input.locationId, archivedAt: null } });
   if (!location) return invalid(["input", "locationId"], "The location does not exist.");
-  const employees = await tx.employee.findMany({ where: { id: { in: [...input.employeeIds] } }, select: { id: true, leftOn: true } });
+  // Only employees in the person's range who can work at this location, as free times offer them; another one is
+  // answered as unknown, so an id reveals nothing.
+  const reachable = employeesInRange(scopeFilter(scope, "schedule.manage"), [input.locationId]);
+  const employees = await tx.employee.findMany({ where: { AND: [{ id: { in: [...input.employeeIds] } }, reachable] }, select: { id: true, leftOn: true } });
   if (employees.length !== new Set(input.employeeIds).size) return invalid(["input", "employeeIds"], "An employee does not exist.");
-  const day = input.startsAt.toISOString().slice(0, 10);
+  // The day of the location: an employee works to the end of their last day there, not to midnight UTC.
+  const day = dateInZone(input.startsAt, location.timeZone);
   if (employees.some((employee) => employee.leftOn && employee.leftOn.toISOString().slice(0, 10) < day)) return guard("employee_left", "The employee has left the company.");
   if (!withinOpeningHours(location.businessHours as BusinessHours, location.timeZone, input.startsAt, input.endsAt))
     return guard("outside_hours", "This time is outside the opening hours.");

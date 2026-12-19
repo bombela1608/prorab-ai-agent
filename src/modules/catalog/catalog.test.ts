@@ -140,10 +140,12 @@ describe("tax", () => {
     const moved = await run(TAX, { id: first.id, rate: "0.05", validFrom: day(60) });
     expect(moved.errors).toBeUndefined();
     expect(moved.data!.taxRateSave.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["validFrom"] }]);
-    const impossible = await run(TAX, { rate: "0.05", validFrom: "2027-02-31" });
-    expect(impossible.data?.taxRateSave.errors ?? impossible.errors?.[0].extensions?.code).toEqual(
-      impossible.data ? [{ code: "VALIDATION", reason: "invalid", field: ["validFrom"] }] : "BAD_USER_INPUT",
-    );
+    // Days that the calendar does not have, also a month 13 or 0 that a Date cannot hold at all: a field error each.
+    for (const validFrom of ["2027-02-31", "2027-13-01", "2027-00-10"]) {
+      const impossible = await run(TAX, { rate: "0.05", validFrom });
+      expect(impossible.errors, validFrom).toBeUndefined();
+      expect(impossible.data!.taxRateSave.errors, validFrom).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["validFrom"] }]);
+    }
   });
 });
 

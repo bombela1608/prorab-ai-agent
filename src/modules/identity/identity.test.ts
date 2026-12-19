@@ -218,6 +218,16 @@ describe("sign-up to an active company", () => {
     expect((await account(second, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
   });
 
+  it("sends the menu's sign-out to sign-in on the host the browser is on, not the address the server listens on (#249)", async () => {
+    const { cookie } = await verifiedLogin("signout-page");
+    // Behind the load balancer the server sees its own address; a redirect there was blocked by form-action 'self'.
+    const request = new Request("https://localhost:3000/auth/sign-out", { method: "POST", headers: { accept: "text/html", cookie: `${SESSION_COOKIE}=${cookie}` } });
+    const answer = await signOut(request);
+    expect(answer.status).toBe(303);
+    expect(answer.headers.get("location")).toBe("/account/sign-in");
+    expect((await account(cookie, "{ account { email } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+  });
+
   it("refuses an older version of the terms and a taken or reserved address", async () => {
     const { cookie } = await verifiedLogin("terms");
     const old = await account(cookie, WORKSPACE, { input: { ...workspaceInput(uniqueSlug()), acceptedTermsVersion: "2020-01" } });
