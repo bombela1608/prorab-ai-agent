@@ -23,7 +23,16 @@ export function PaymentsView({ initial, canTakeBack }: { initial: PaymentsQuery;
   const columns: Column<PaymentRowFragment>[] = [
     { key: "date", header: t("payments.date"), primary: true, cell: (payment) => formatCalendarDate(payment.receivedOn) },
     { key: "customer", header: t("payments.customer"), cell: (payment) => payment.customer.displayName },
-    { key: "method", header: t("payments.method"), cell: (payment) => t(`invoices.method.${payment.method}`) },
+    {
+      key: "method",
+      header: t("payments.method"),
+      cell: (payment) => (
+        <>
+          {t(`invoices.method.${payment.method}`)}
+          {payment.note && <span className="block text-sm text-text-muted">{payment.note}</span>}
+        </>
+      ),
+    },
     {
       key: "amount",
       header: t("payments.amount"),

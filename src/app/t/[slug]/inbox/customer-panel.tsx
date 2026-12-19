@@ -15,8 +15,8 @@ import {
 import { Button } from "@/ui/button";
 import { goToSignIn, newKey, useRunChange } from "@/ui/data/client";
 import type { Outcome } from "@/ui/data/outcome";
-import { formatMoment, formatMoney } from "@/ui/format";
-import { t, type MessageKey } from "@/ui/messages";
+import { contactText, formatMoment, formatMoney } from "@/ui/format";
+import { reasonText, t, type MessageKey } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 import { customerHref } from "../customers/customer-paths";
 import { leadHref, leadsHref } from "../leads/lead-shared";
@@ -86,7 +86,7 @@ export function CustomerPanel({ slug, view, timeZone, now, conversation, custome
             </Link>
             {customer.customer.contacts.map((contact) => (
               <p key={contact.id} className="text-sm text-text-muted">
-                {contact.value}
+                {contactText(contact)}
               </p>
             ))}
           </Row>
@@ -231,7 +231,7 @@ function LinkCustomer({ conversation }: { conversation: Conversation }) {
           {found.map((candidate) => (
             <li key={candidate.id} className="flex items-center justify-between gap-2">
               <span>
-                {candidate.displayName} <span className="text-sm text-text-muted">{candidate.contacts.map((contact) => contact.value).join(", ")}</span>
+                {candidate.displayName} <span className="text-sm text-text-muted">{candidate.contacts.map(contactText).join(", ")}</span>
               </span>
               <Button onClick={() => void link(candidate.id)} pending={pending}>
                 {t("inbox.link")}

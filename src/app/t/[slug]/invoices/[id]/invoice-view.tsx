@@ -467,6 +467,7 @@ export function InvoiceView({
                 <span className="text-text-muted">{t(`invoices.method.${payment.method}`)}</span>
                 <StatusBadge machine="payment" state={payment.status} />
                 <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
+                {payment.note && <span className="text-text-muted">{payment.note}</span>}
                 {can.refund && payment.allowedEvents.includes("payment_returned") && <TakeBack payment={payment} onDone={done(t("payments.takenBack"))} />}
               </li>
             ))}

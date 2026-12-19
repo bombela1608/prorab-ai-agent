@@ -1086,6 +1086,8 @@ type Payment implements Node {
   collectedBy: Employee
   receipt: File
   failureReason: String
+  "What the person who recorded it wrote, such as the check number."
+  note: String
 }
 
 type PaymentAllocation {

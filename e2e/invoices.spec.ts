@@ -195,8 +195,12 @@ test("recording a payment on an invoice suggests its balance and today, and the 
   await expect(dialog.getByLabel("Received on")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
   await dialog.getByLabel("Method").selectOption("CHECK");
   await dialog.getByLabel("Amount").fill("10.00");
+  const note = `Check ${Date.now()}`;
+  await dialog.getByLabel("Note (optional)").fill(note);
   await dialog.getByRole("button", { name: "Record $10.00" }).click();
   await expect(page.getByRole("status").getByText("The payment was recorded.")).toBeVisible();
+  // #240: the note shows on the payment after saving.
+  await expect(page.getByText(note)).toBeVisible();
   const cents = (text: string | null) => Math.round(Number(text!.replace(/[$,]/g, "")) * 100);
   const balance = balanceOf(page);
   await expect.poll(async () => cents(await balance.textContent())).toBe(cents(balanceBefore) - 1000);

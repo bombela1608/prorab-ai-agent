@@ -139,6 +139,7 @@ fragment InvoiceFields on Invoice {
       currency
     }
     receivedOn
+    note
     allocations {
       invoice {
         id

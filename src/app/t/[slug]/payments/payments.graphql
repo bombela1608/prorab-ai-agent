@@ -6,6 +6,7 @@ fragment PaymentRow on Payment {
   allowedEvents
   method
   receivedOn
+  note
   createdAt
   customer {
     id

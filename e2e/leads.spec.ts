@@ -66,7 +66,7 @@ test("a new lead needs a name, a phone or an email, and suggests Phone as its so
   await expect(drawer.getByText("Enter a name, a phone or an email.")).toBeVisible();
   await drawer.getByLabel("Phone").fill("+1 415 555 0161");
   await drawer.getByRole("button", { name: "Save" }).click();
-  await expect(column(page, "New").getByRole("link", { name: "+1 415 555 0161" }).first()).toBeVisible();
+  await expect(column(page, "New").getByRole("link", { name: "(415) 555-0161" }).first()).toBeVisible();
 });
 
 test("a lead moves by keyboard with the menu of its card", async ({ page }) => {
