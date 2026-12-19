@@ -99,6 +99,18 @@ test("the company form shows a taken address and refuses it", async ({ page }) =
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
 });
 
+test("an answer of sign-in that is not ours shows an error instead of a button busy for ever", async ({ page }) => {
+  // A proxy or a captive portal answers 200 with a page of its own.
+  await page.route("**/auth/sign-in", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>Please log in to the Wi-Fi</body></html>" }));
+  await page.goto("/account/sign-in");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Email").fill("someone@example.com");
+  await page.getByLabel("Password").fill("a long enough password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Something went wrong", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).not.toHaveAttribute("aria-busy", "true");
+});
+
 test("a wrong sign-in says the same for unknown emails and waits after too many attempts", async ({ page }) => {
   const email = uniqueEmail("nobody");
   await page.goto("/account/sign-in");
