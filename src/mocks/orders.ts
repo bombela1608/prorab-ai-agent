@@ -28,8 +28,6 @@ const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 /** A held time is kept this long. See "Values" in docs/milestones/README.md. */
 export const HOLD_MINUTES = 10;
-/** An order that stays requested this long is cancelled. See "Values" in docs/milestones/README.md. */
-const UNCONFIRMED_HOURS = 48;
 /** Free times are offered in steps of this many minutes, at most this many in one answer. */
 const SLOT_STEP_MINUTES = 15;
 const SLOT_LIMIT = 50;
@@ -590,7 +588,8 @@ export function orderResolvers(deps: OrderDeps) {
         lines: result.lines,
         holdReason: null,
         cancelReason: null,
-        expiresAt: new Date(Date.now() + UNCONFIRMED_HOURS * HOUR_MS).toISOString(),
+        // An order a member enters does not expire (#237).
+        expiresAt: null,
         requestedFrom: null,
         requestedTo: null,
         total: money(result.priced.total),

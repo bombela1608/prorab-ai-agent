@@ -19,8 +19,6 @@ import { failureText, SlotPicker, useMinutesLeft, type Hold } from "../slot-pick
 
 /** The total follows a change after this pause, in ms. */
 const PRICING_DELAY_MS = 300;
-/** An order that is not confirmed is cancelled after this many hours. See "Values" in docs/milestones/README.md. */
-const UNCONFIRMED_HOURS = 48;
 const QUANTITY = /^\d+(\.\d{1,4})?$/;
 
 interface PickedCustomer extends EntityOption {
@@ -196,7 +194,7 @@ export function NewOrderForm({
     } else {
       toast({
         tone: "success",
-        message: order.expiresAt ? t("newOrder.requested", { number: order.number, time: formatMoment(order.expiresAt, zone) }) : t("newOrder.requestedPlain", { number: order.number, hours: UNCONFIRMED_HOURS }),
+        message: order.expiresAt ? t("newOrder.requested", { number: order.number, time: formatMoment(order.expiresAt, zone) }) : t("newOrder.requestedPlain", { number: order.number }),
       });
     }
     progress.current = freshProgress();
@@ -296,7 +294,7 @@ export function NewOrderForm({
               {t("newOrder.withoutTime")}
             </label>
             {withoutTime ? (
-              <p className="text-text-muted">{t("newOrder.withoutTimeHint", { hours: UNCONFIRMED_HOURS })}</p>
+              <p className="text-text-muted">{t("newOrder.withoutTimeHint")}</p>
             ) : location ? (
               <SlotPicker zone={zone} itemIds={itemIds} suggestedMinutes={suggested} locationId={location.id} addressId={addressId || null} orderId={null} hold={hold} onHold={setHold} start={start} />
             ) : null}

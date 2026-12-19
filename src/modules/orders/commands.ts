@@ -150,7 +150,8 @@ export const createOrder = defineCommand({
     });
     await writeLines(scope, orderId, prices, 0);
     await created(scope, { workflow: SALES_ORDER, id: orderId });
-    await startTimer(scope, { workflow: SALES_ORDER, id: orderId }, REQUEST_EXPIRED, new Date(now.getTime() + UNCONFIRMED_ORDER_HOURS * HOUR_MS));
+    // Only a request of a customer expires (#237): an order a member enters waits until it is planned or cancelled.
+    if (scope.actor.type !== "member") await startTimer(scope, { workflow: SALES_ORDER, id: orderId }, REQUEST_EXPIRED, new Date(now.getTime() + UNCONFIRMED_ORDER_HOURS * HOUR_MS));
     if (lead) {
       // The order wins the lead, which takes its customer. If the order is cancelled later, the lead stays won.
       await tx.lead.update({ where: { id: lead.id }, data: { customerId: input.customerId } });

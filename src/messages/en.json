@@ -910,7 +910,7 @@
     "time": "Time",
     "officePlans": "The office plans the visit. The order waits for it.",
     "withoutTime": "Without a time",
-    "withoutTimeHint": "The order is saved as requested. It is cancelled after {hours} hours if no time is chosen.",
+    "withoutTimeHint": "The order is saved as requested. It waits until someone plans its visit.",
     "create": "Create order",
     "createAndConfirm": "Create and confirm",
     "tryAgain": "Try again",
@@ -918,7 +918,7 @@
     "openOrder": "Open order {number}",
     "confirmed": "Order {number} is confirmed.",
     "requested": "Order {number} is saved. It is cancelled on {time} if no time is chosen.",
-    "requestedPlain": "Order {number} is saved. It is cancelled after {hours} hours if no time is chosen."
+    "requestedPlain": "Order {number} is saved. It waits until someone plans its visit."
   },
   "notes": {
     "title": "Notes",

@@ -257,7 +257,7 @@ Operations: `history`
 | Timer | Started by | Sends |
 |---|---|---|
 | Invitation | Invited, or invited again | `membership.invitation_expired` after 7 days |
-| Order not confirmed | Order created | `sales_order.request_expired` after 48 hours |
+| Order not confirmed | Order created by a customer (#237) | `sales_order.request_expired` after 48 hours |
 | Hold of a time | Time held, or hold renewed | `appointment.hold_expired` after 10 minutes |
 | Invoice due | Invoice issued | `invoice.due_date_passed` at the due time. In the MVP it only writes history |
 
@@ -313,7 +313,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - The tax rate is the one valid today in the time zone of the location. A new rate is a new row with its first day. Existing lines keep their rate.
 - A line copies name, price and tax rate of the service. `orderUpdate` can change lines until the order is `completed`.
 - Order numbers are `SO-1`, `SO-2`, and so on per company.
-- An order that is `requested` for 48 hours is cancelled by a timer. `expiresAt` shows when.
+- An order that is `requested` for 48 hours is cancelled by a timer. `expiresAt` shows when. Only a request of a customer expires; an order a member enters waits until its visit is planned or it is cancelled (decided by the team in the owner's absence on 2026-12-19, #237; the owner may revisit).
 - `customerTimeline` joins, newest first: created leads and orders, changes of their status, visits, issued invoices, payments and notes. Each person sees only entries in their range.
 - Balance of a customer = balances of their issued invoices − money taken for orders and not yet on an invoice. `lifetimeValue` = payments that are not returned.
 
