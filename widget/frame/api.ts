@@ -84,6 +84,8 @@ export class OfflineError extends Error {
 
 export interface StartInput {
   public_key: string;
+  /** The website that shows the chat, so the company sees where its widget was last loaded. */
+  page_origin?: string | null;
   resume_token?: string;
   locale: "en" | "es";
   proof?: { challenge: string; nonce: string };

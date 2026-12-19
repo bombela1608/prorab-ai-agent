@@ -161,6 +161,8 @@ The values in angle brackets are outputs of the stack `Prorab`.
 
 A company cannot change its name, country or currency itself ([MVP-B2](milestones/mvp/backend.md)). Support does it when the owner asks.
 
+Only an active company changes. One that is closing, being deleted or deleted is refused with `GUARD_FAILED (company_closing)`.
+
 1. Check that the request comes from the owner of the company, from the email address of their login.
 2. Run the release task with the change command. Give only the values that change:
 
@@ -232,6 +234,7 @@ What the purge deletes:
 | Tables of the company | Every row, with the database login `prorab_purge` of the role `app_purge`. It can delete rows only of a company in `purging` |
 | Files | Every file under the folder of the company. Older versions stay for 7 days, like every deleted file |
 | Invitation links | Deleted |
+| Sessions in the company | Deleted, with the device and address of each |
 | Row of the company | Stays with its id, address and dates, without name. The address is never given to another company |
 | History of the closing | Stays: the status changes and audit entries of the closing and the purge |
 | Logins of the people | Stay. They may belong to other companies. V1-B6 deletes logins that belong to no company |
