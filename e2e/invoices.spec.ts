@@ -15,12 +15,16 @@ const balanceOf = (page: Page) =>
     .locator("xpath=following-sibling::dd")
     .first();
 
+/** How long the first open of an invoice may take, while the dev server compiles its page. */
+const INVOICE_OPEN_MS = 30_000;
+
 /** Opens an invoice of a view with the button of its row, once React runs. */
 async function openInvoice(page: Page, view: string, text: string | RegExp) {
   await page.goto(`/t/alpha/invoices?view=${view}`);
   await reactStarted(page);
   await row(page, text).first().getByRole("button").first().click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Invoice INV-\d+|Draft invoice)$/);
+  // The first open of an invoice compiles its page on a busy CI runner, which took longer than 10 s once.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Invoice INV-\d+|Draft invoice)$/, { timeout: INVOICE_OPEN_MS });
 }
 
 test("the list opens with the overdue invoices and has a view for each state", async ({ page }) => {
