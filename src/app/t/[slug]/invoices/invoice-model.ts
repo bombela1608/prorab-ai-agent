@@ -1,5 +1,6 @@
 import type { InvoiceFieldsFragment, InvoiceStatus } from "@/generated/graphql/staff";
 import { calculatePrice } from "@/modules/catalog/pricing";
+import { CONTACT_SETTING, contactOf } from "@/modules/company/contact";
 import { COUNTING_PAYMENT_STATUSES } from "@/modules/finance/rules";
 import { dateInZone } from "@/platform/time/zones";
 import { t } from "@/ui/messages";
@@ -105,6 +106,12 @@ export function invoiceZone(
 ): string {
   if (invoice.order) return invoice.order.location?.timeZone ?? fallback;
   return oldestOf(locations)?.timeZone ?? fallback;
+}
+
+/** The phone and email of the company for the document, in this order, when it gave them (#243). */
+export function contactLines(settings: readonly { key: string; value: unknown }[]): string[] {
+  const contact = contactOf(settings.find((setting) => setting.key === CONTACT_SETTING)?.value);
+  return [contact.phone, contact.email].filter(Boolean);
 }
 
 /** The sum of the payments on an invoice whose money counts, as on the server: not failed and not taken back. */

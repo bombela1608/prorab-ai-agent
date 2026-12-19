@@ -30,3 +30,15 @@ mutation LocationArchive($id: ID!, $version: Int) {
     errors { code reason message field details }
   }
 }
+
+# The phone and email of the company (#243), one setting.
+query CompanyContact {
+  settings { key value }
+}
+
+mutation CompanyContactSave($value: JSON!) {
+  tenantSettingSet(key: "company.contact", value: $value) {
+    tenantSetting { key value }
+    errors { code reason message field details }
+  }
+}

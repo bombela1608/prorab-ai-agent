@@ -28,7 +28,7 @@ import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { orderHref } from "../orders/order-paths";
-import { awayDuring, canMove, customerOf, occurredAt, REASON_STEPS, servicesOf, stepsOf, type Step, type TimeOffEntry, type Visit } from "./visit-model";
+import { awayDuring, canMove, customerOf, occurredAt, otherPlannedDay, REASON_STEPS, servicesOf, stepsOf, type Step, type TimeOffEntry, type Visit } from "./visit-model";
 
 /** Longest reason or note. See "Texts" in docs/milestones/README.md#values. */
 const TEXT_MAX = 2000;
@@ -178,6 +178,8 @@ function WhenField() {
 function StepForm({ visit, step, zone, onSaved, onBack }: { visit: Visit; step: Step; zone: string; onSaved: (visit: Visit) => void; onBack: () => void }) {
   const run = useRunChange();
   const needsReason = REASON_STEPS.has(step);
+  // A start on another day than the planned one says so on the form, which is the confirmation (#238).
+  const [plannedDay] = useState(() => (step === "started" ? otherPlannedDay(visit, zone, new Date()) : null));
   const schema = useMemo(
     () =>
       z
@@ -232,6 +234,7 @@ function StepForm({ visit, step, zone, onSaved, onBack }: { visit: Visit; step: 
       secondaryActions={<Button onClick={onBack}>{t("calendar.back")}</Button>}
     >
       <h3 className="font-semibold">{t(`calendar.step.${step}`)}</h3>
+      {plannedDay && <Callout tone="warning">{t("work.startOtherDay.text", { day: plannedDay })}</Callout>}
       <SelectField
         name="when"
         label={t("calendar.occurred")}

@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 import type { WorkOrderExtrasQuery } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
+import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { Dialog } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
 import { TextField } from "@/ui/fields";
@@ -19,7 +20,7 @@ import { useToast } from "@/ui/toast";
 import { useScheduleRefresh } from "../live-refresh";
 import { SyncStatus, useKeptPages } from "../sync-status";
 import { useSteps, type Steps } from "../use-steps";
-import { addressText, customerOf, mapsHref, nextStep, otherSteps, phoneHref, placeOf, REASON_STEPS, servicesOf, withWaiting, type Step, type WorkVisit } from "../work-model";
+import { addressText, customerOf, mapsHref, nextStep, otherPlannedDay, otherSteps, phoneHref, placeOf, REASON_STEPS, servicesOf, withWaiting, type Step, type WorkVisit } from "../work-model";
 import { workHref } from "../work-paths";
 import { VisitExtras } from "./visit-extras";
 
@@ -96,6 +97,8 @@ export function WorkVisitView({
   const toast = useToast();
   const [dialog, setDialog] = useState<DialogStep | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // The planned day of a visit that is started on another day: the start waits for a confirmation (#238).
+  const [askStart, setAskStart] = useState<string | null>(null);
   const label = loaded ? servicesOf(loaded) || customerOf(loaded) : null;
   const status = <SyncStatus steps={steps} loadedAt={loadedAt} zone={zone} labelOf={(visitId) => (visitId === loaded?.id ? label : null)} />;
 
@@ -117,10 +120,13 @@ export function WorkVisitView({
     setMenuOpen(false);
     toast({ tone: "success", message: t("work.reported", { step: t(`work.step.${step}`) }) });
   };
-  // The time of a step is the moment the button is pressed.
+  // The time of a step is the moment the button is pressed, or the moment a start on another day is confirmed.
+  const send = (step: Step) => void steps.add({ visitId: visit.id, step, occurredAt: new Date().toISOString(), text: null }).then(() => reported(step));
   const press = (step: Step) => {
     if (isDialogStep(step)) return setDialog(step);
-    void steps.add({ visitId: visit.id, step, occurredAt: new Date().toISOString(), text: null }).then(() => reported(step));
+    const plannedDay = step === "started" ? otherPlannedDay(visit, zone, new Date()) : null;
+    if (plannedDay) return setAskStart(plannedDay);
+    send(step);
   };
 
   const next = nextStep(visit);
@@ -190,6 +196,17 @@ export function WorkVisitView({
       ) : (
         visit.order && <p className="text-sm text-text-muted">{t("work.extrasLater")}</p>
       )}
+      <ConfirmDialog
+        open={askStart !== null}
+        onOpenChange={(open) => !open && setAskStart(null)}
+        title={t("work.startOtherDay.title")}
+        consequence={t("work.startOtherDay.text", { day: askStart ?? "" })}
+        confirmLabel={t("work.startOtherDay.confirm")}
+        onConfirm={() => {
+          setAskStart(null);
+          send("started");
+        }}
+      />
       {dialog && <StepDialog visit={visit} step={dialog} steps={steps} onClose={() => setDialog(null)} onSaved={() => reported(dialog)} />}
     </div>
   );

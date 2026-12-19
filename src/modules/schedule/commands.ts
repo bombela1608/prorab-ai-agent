@@ -10,7 +10,7 @@ import { APPOINTMENT, created, HOLD_EXPIRED, mustTransition, startTimer, transit
 import { dateInZone } from "@/platform/time/zones";
 import { withinOpeningHours } from "./free-time";
 import { ordersInRange, visitsInRange } from "./queries";
-import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX } from "./rules";
+import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX, visitStepRefusal } from "./rules";
 
 // Commands of visits and time off: MVP-B7 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
 // resolver reads it after the change.
@@ -414,9 +414,8 @@ function stepCommand(name: string, event: string, text: "none" | "note" | "reaso
       if (!found.visit) return found.refusal!;
       const { visit } = found;
       const employees = await tx.appointmentAssignment.count({ where: { appointmentId: visit.id } });
-      if (event === "departed" && (visit.kind !== "on_site" || employees === 0))
-        return refusedWith({ id: visit.id }, guard(null, "Only a visit at an address with an employee has this step."));
-      if (event === "started" && employees === 0) return refusedWith({ id: visit.id }, guard(null, "The visit has no employee."));
+      const refusal = visitStepRefusal(event, { kind: visit.kind, employees });
+      if (refusal) return refusedWith({ id: visit.id }, guard(null, refusal));
       if (event === "customer_absent" && occurredAt < visit.startsAt)
         return refusedWith({ id: visit.id }, guard("too_early", "The customer cannot be marked absent before the visit starts."));
       const result = await transition(scope, { workflow: APPOINTMENT, id: visit.id }, event, { version: input.version, occurredAt, reason: text === "reason" ? words : null });

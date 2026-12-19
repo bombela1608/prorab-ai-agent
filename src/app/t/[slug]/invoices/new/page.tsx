@@ -8,8 +8,8 @@ import { NewInvoice } from "./new-invoice";
 export const metadata: Metadata = { title: t("invoices.newInvoice") };
 
 /**
- * A new invoice: from a finished order that has something left to bill, with its open lines filled in, or for a
- * customer. Cost: `NewInvoiceSetting`, and `NewInvoiceOrder` for an order.
+ * A new invoice: from an order that has something left to bill, also before its visit is finished (#235), with its
+ * open lines filled in, or for a customer. Cost: `NewInvoiceSetting`, and `NewInvoiceOrder` for an order.
  */
 export default async function NewInvoicePage({
   params,

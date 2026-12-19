@@ -5,7 +5,10 @@ import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
 import { searchResolvers } from "@/modules/search/graphql";
 import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
-import { get, notBuilt, notBuiltSubscription } from "../resolvers";
+import { get, notBuilt } from "../resolvers";
+import { notificationResolvers } from "@/modules/notifications/graphql";
+import { subscribeNotificationReceived } from "@/modules/notifications/live";
+import { taskResolvers } from "@/modules/tasks/graphql";
 
 export const ConversationStatusRef = builder.enumType("ConversationStatus", { values: {
     RECEIVED: { value: "RECEIVED", },
@@ -291,7 +294,7 @@ builder.mutationFields((t) => ({
 }));
 
 builder.subscriptionFields((t) => ({
-    notificationReceived: t.field({ type: NotificationRef, nullable: false, extensions: { directives: { auth: { permission: "self.read" } } }, subscribe: notBuiltSubscription("notificationReceived"), resolve: (value) => value as never }),
+    notificationReceived: t.field({ type: NotificationRef, nullable: false, extensions: { directives: { auth: { permission: "self.read" } } }, subscribe: subscribeNotificationReceived as never, resolve: (value) => value as never }),
     conversationUpdated: t.field({ type: ConversationRef, nullable: false, extensions: { directives: { auth: { permission: "conversation.read" } } }, subscribe: subscribeConversationUpdated as never, resolve: (value) => value as never }),
     messageAdded: t.field({ type: MessageRef, nullable: false, args: { conversationId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "conversation.read" } } }, subscribe: subscribeMessageAdded as never, resolve: (value) => value as never }),
 }));
@@ -476,11 +479,12 @@ TaskRef.implement({ interfaces: [NodeRef], fields: (t) => ({
   }) });
 
 TaskInputRef.implement({ fields: (t) => ({
-    subject: t.field({ type: SubjectInputRef, required: false, }),
+    subject: t.field({ type: SubjectInputRef, required: false, description: "The record of the task. Null or left out keeps the record of a changed task, also one the person may not read.", }),
     title: t.field({ type: "String", required: true, }),
     assigneeId: t.field({ type: "ID", required: false, }),
     dueAt: t.field({ type: "DateTime", required: false, }),
     done: t.field({ type: "Boolean", required: false, description: "False opens a finished task again. True returns VALIDATION, because taskComplete finishes a task.", }),
+    subjectClear: t.field({ type: "Boolean", required: false, description: "Null or left out keeps the record of a changed task. True takes the record away; it cannot go with subject.", }),
   }) });
 
 TagRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -577,7 +581,7 @@ builder.objectFields(LeadRef, (t) => ({
 }));
 
 builder.queryFields((t) => ({
-    tasks: t.field({ type: TaskConnectionRef, nullable: false, args: { assigneeId: t.arg({ type: "ID", required: false, }), subject: t.arg({ type: SubjectInputRef, required: false, }), done: t.arg({ type: "Boolean", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "task.read" } } }, resolve: notBuilt("tasks") }),
+    tasks: t.field({ type: TaskConnectionRef, nullable: false, args: { assigneeId: t.arg({ type: "ID", required: false, }), subject: t.arg({ type: SubjectInputRef, required: false, }), done: t.arg({ type: "Boolean", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "task.read" } } }, resolve: taskResolvers.tasks as never }),
     tags: t.field({ type: [TagRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("tags") }),
     customFields: t.field({ type: [CustomFieldRef], nullable: { list: false, items: false }, args: { entityType: t.arg({ type: SubjectTypeRef, required: true, }) }, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: notBuilt("customFields") }),
     importJob: t.field({ type: ImportJobRef, nullable: true, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("importJob") }),
@@ -588,8 +592,8 @@ builder.mutationFields((t) => ({
     customerImport: t.field({ type: ImportJobPayloadRef, nullable: false, args: { fileId: t.arg({ type: "ID", required: true, }), mapping: t.arg({ type: "JSON", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: notBuilt("customerImport") }),
     leadSourceSave: t.field({ type: LeadSourcePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), kind: t.arg({ type: "String", required: true, }), name: t.arg({ type: "String", required: true, }), active: t.arg({ type: "Boolean", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("leadSourceSave") }),
     pipelineSave: t.field({ type: PipelinePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), stages: t.arg({ type: [PipelineStageInputRef], required: { list: true, items: true }, }), moves: t.arg({ type: [StageMoveInputRef], required: { list: false, items: true }, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("pipelineSave") }),
-    taskSave: t.field({ type: TaskPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: TaskInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "task.manage" } } }, resolve: notBuilt("taskSave") }),
-    taskComplete: t.field({ type: TaskPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "task.manage" } } }, resolve: notBuilt("taskComplete") }),
+    taskSave: t.field({ type: TaskPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: TaskInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "task.manage" } } }, resolve: taskResolvers.taskSave as never }),
+    taskComplete: t.field({ type: TaskPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "task.manage" } } }, resolve: taskResolvers.taskComplete as never }),
     tagSave: t.field({ type: TagPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), color: t.arg({ type: "String", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: notBuilt("tagSave") }),
     customFieldSave: t.field({ type: CustomFieldPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), input: t.arg({ type: CustomFieldInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("customFieldSave") }),
 }));
@@ -965,13 +969,13 @@ ConsentPayloadRef.implement({ fields: (t) => ({
   }) });
 
 builder.queryFields((t) => ({
-    notificationPreferences: t.field({ type: [NotificationPreferenceRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notBuilt("notificationPreferences") }),
+    notificationPreferences: t.field({ type: [NotificationPreferenceRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notificationResolvers.notificationPreferences as never }),
     consents: t.field({ type: [ConsentRef], nullable: { list: false, items: false }, args: { customerId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("consents") }),
     customerMessages: t.field({ type: [CustomerMessageRef], nullable: { list: false, items: false }, description: "Messages about one visit, order, invoice or customer, newest first, at most 50.", args: { subject: t.arg({ type: SubjectInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("customerMessages") }),
 }));
 
 builder.mutationFields((t) => ({
-    notificationPreferenceSet: t.field({ type: NotificationPreferencePayloadRef, nullable: false, args: { topic: t.arg({ type: "String", required: true, }), channels: t.arg({ type: [NotificationChannelRef], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "self.manage" } } }, resolve: notBuilt("notificationPreferenceSet") }),
+    notificationPreferenceSet: t.field({ type: NotificationPreferencePayloadRef, nullable: false, args: { topic: t.arg({ type: "String", required: true, }), channels: t.arg({ type: [NotificationChannelRef], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "self.manage" } } }, resolve: notificationResolvers.notificationPreferenceSet as never }),
     consentSet: t.field({ type: ConsentPayloadRef, nullable: false, args: { customerId: t.arg({ type: "ID", required: true, }), purpose: t.arg({ type: "String", required: true, }), channel: t.arg({ type: ChannelKindRef, required: false, }), granted: t.arg({ type: "Boolean", required: true, }), evidence: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: notBuilt("consentSet") }),
     smsNumberRequest: t.field({ type: ChannelAccountPayloadRef, nullable: false, args: { areaCode: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "channel.manage" } } }, resolve: notBuilt("smsNumberRequest") }),
     emailChannelSave: t.field({ type: ChannelAccountPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), localPart: t.arg({ type: "String", required: true, }), name: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "channel.manage" } } }, resolve: notBuilt("emailChannelSave") }),
