@@ -372,6 +372,13 @@ describe("payments", () => {
 });
 
 // S-17 of the security review: the database keeps the signs of lines and totals, also when a command has a defect.
+describe("filters of the lists", () => {
+  it("answer an id that is not an id with VALIDATION, not with an internal error", async () => {
+    expect((await run("query { invoices(customerId: \"abc\") { totalCount } }")).errors?.[0].extensions?.code).toBe("VALIDATION");
+    expect((await run("query { payments(collectedById: \"abc\") { totalCount } }")).errors?.[0].extensions?.code).toBe("VALIDATION");
+  });
+});
+
 describe("the database", () => {
   it("refuses a line with no quantity, a negative price or a discount above its price, and a total below zero", async () => {
     const { invoiceId, lineIds } = await completedOrder();
