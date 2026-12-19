@@ -9,6 +9,7 @@ import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
+import { useCan } from "@/ui/data/shell";
 import { Dialog } from "@/ui/dialog";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
@@ -17,7 +18,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
-import { DUE_DAYS, dueOnIssue, dueText, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
+import { DUE_DAYS, dueOnIssue, dueText, invoiceZone, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
 import { newInvoiceHref } from "../invoice-paths";
 import { RecordPayment, TakeBack } from "../../payments/record-payment";
 import { DraftEditor } from "./draft-editor";
@@ -49,6 +50,8 @@ function IssueDialog({
   const email = mainEmail(invoice.customer);
   const location = locationOf(invoice, data.locations.nodes) as Location;
   const money = (cents: bigint) => formatMoney(cents, data.tenant.currency);
+  // Only who may change locations is sent to their settings (#156).
+  const canFixAddress = useCan("location.manage");
   return (
     <Dialog
       open
@@ -66,7 +69,7 @@ function IssueDialog({
       }
     >
       {!location?.address ? (
-        <Callout tone="warning" action={<Link href={`/t/${encodeURIComponent(slug)}/settings/locations`}>{t("invoices.addAddress")}</Link>}>
+        <Callout tone="warning" action={canFixAddress ? <Link href={`/t/${encodeURIComponent(slug)}/settings/locations`}>{t("invoices.addAddress")}</Link> : undefined}>
           {t("invoices.addressMissing", { location: location?.name ?? "" })}
         </Callout>
       ) : (
@@ -125,7 +128,7 @@ function IssueDialog({
             <p>{t("invoices.noEmail")}</p>
           )}
           <p>
-            {t("invoices.dueIn", { days: DUE_DAYS })}: <span className="font-semibold">{dueOnIssue(data.tenant.timeZone, now)}</span>
+            {t("invoices.dueIn", { days: DUE_DAYS })}: <span className="font-semibold">{dueOnIssue(invoiceZone(invoice, data.locations.nodes, data.tenant.timeZone), now)}</span>
           </p>
           <Callout tone="warning">{t("invoices.cannotUndo")}</Callout>
         </div>
@@ -289,7 +292,7 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
         {invoice.dueAt && (
           <div>
             <dt className="text-sm text-text-muted">{t("invoices.due")}</dt>
-            <dd>{dueText(invoice, zone, now)}</dd>
+            <dd>{dueText(invoice, invoiceZone(invoice, data.locations.nodes, zone), now)}</dd>
           </div>
         )}
         {invoice.order && (

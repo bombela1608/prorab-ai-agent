@@ -44,6 +44,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
         initial={first.invoices}
         counts={{ overdue, open: counts.open.totalCount ?? 0, drafts: counts.drafts.totalCount ?? 0 }}
         zone={counts.tenant.timeZone}
+        locations={counts.locations.nodes}
         now={new Date().getTime()}
       />
     </>

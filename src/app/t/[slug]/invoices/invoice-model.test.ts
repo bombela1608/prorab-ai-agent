@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueOnIssue, dueText, firstView, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "./invoice-model";
+import { dueOnIssue, dueText, firstView, invoiceZone, isInvoiceView, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "./invoice-model";
 
 const ZONE = "America/Chicago";
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
@@ -92,5 +92,34 @@ describe("issuing", () => {
       { id: "p3", status: "DISPUTED", allocations: [{ invoice: { id: "i1" }, amount: usd(700) }] },
     ];
     expect(paidOn(invoice({ payments } as unknown as Partial<Invoice>))).toBe(BigInt(3_700));
+  });
+});
+
+// #156: findings of the review of the invoice pages.
+
+describe("the time zone of an invoice (#156)", () => {
+  const locations = [
+    { id: "b", createdAt: "2026-02-01T00:00:00Z", timeZone: "America/New_York" },
+    { id: "a", createdAt: "2026-01-01T00:00:00Z", timeZone: "America/Los_Angeles" },
+  ];
+  it("is the zone of its order's location, else of the oldest location, as the server sets the due date", () => {
+    expect(invoiceZone({ order: { location: { timeZone: "Europe/Berlin" } } }, locations, ZONE)).toBe("Europe/Berlin");
+    expect(invoiceZone({ order: null }, locations, ZONE)).toBe("America/Los_Angeles");
+    expect(invoiceZone({ order: null }, [], ZONE)).toBe(ZONE);
+  });
+
+  it("shows the due date the server set at the end of a day in that zone", () => {
+    // The end of December 30 in Los Angeles is already December 31 in New York.
+    const dueAt = "2026-12-31T07:59:59.999Z";
+    const zone = invoiceZone({ order: null }, locations, "America/New_York");
+    expect(dueText({ dueAt, isOverdue: false }, zone, Date.parse("2026-12-17T18:00:00Z"))).toBe("December 30, 2026");
+  });
+});
+
+describe("the view of the list (#156)", () => {
+  it("is one of the views, not a name every object has", () => {
+    expect(isInvoiceView("open")).toBe(true);
+    expect(isInvoiceView("toString")).toBe(false);
+    expect(isInvoiceView("constructor")).toBe(false);
   });
 });
