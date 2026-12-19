@@ -426,7 +426,8 @@ Branch `fix/security-review` does the items above. These parts remain:
 - [ ] **C-13** The headers allow framing nowhere. The chat widget of the pilot needs its own `frame-ancestors` rule.
 - [x] **C-13** `next build` writes the file store address into the CSP. A build without the `FILES_*` settings blocks uploads. Fixed for issue #59: the pages of a company get their CSP from `src/proxy.ts` with the settings of the running server.
 - [ ] **C-14** `package.json` overrides `effect` for `@prisma/config`, because no stable Prisma has the fixed version. Remove the override when Prisma ships it.
-- [ ] **C-14** Development packages still have 13 advisories: `brace-expansion`, `browserslist`, `js-yaml`, `minimatch`, `semver`.
+- [x] **C-14** Development packages still have 13 advisories: `brace-expansion`, `browserslist`, `js-yaml`, `minimatch`, `semver`. Fixed for issue #61: each updated in the lock file, and `minimatch` 11.0.18 is an override for `graphql-config` 6.0.0, whose latest version still asks for 10. `npm audit` reports none.
+- [ ] **C-14** Remove the override of `minimatch` for `graphql-config` when a version of it accepts a fixed `minimatch`.
 - [ ] **S-17** The new checks on lines and totals fail on a database that already holds lines that break them. Check existing data before the migration runs online.
 - [ ] `attachmentAdd` answers `NOT_FOUND` for a file outside the range. The range rule in `api/README.md` asks for `VALIDATION invalid`.
 - [ ] `docs/tools/src` is further behind the published documents. Repair the generators before the next full run.
