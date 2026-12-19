@@ -7,7 +7,7 @@ import { PaymentsDocument, type PaymentRowFragment, type PaymentsQuery } from "@
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
-import { formatMoney } from "@/ui/format";
+import { formatCalendarDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { TakeBack } from "./record-payment";
@@ -19,10 +19,9 @@ export function PaymentsView({ initial, canTakeBack }: { initial: PaymentsQuery;
   const router = useRouter();
   const pick = useCallback((result: PaymentsQuery) => result.payments, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(PaymentsDocument, initial.payments, NO_VARIABLES, pick);
-  const day = (date: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }).format(new Date(`${date}T12:00:00Z`));
 
   const columns: Column<PaymentRowFragment>[] = [
-    { key: "date", header: t("payments.date"), primary: true, cell: (payment) => day(payment.receivedOn) },
+    { key: "date", header: t("payments.date"), primary: true, cell: (payment) => formatCalendarDate(payment.receivedOn) },
     { key: "customer", header: t("payments.customer"), cell: (payment) => payment.customer.displayName },
     { key: "method", header: t("payments.method"), cell: (payment) => t(`invoices.method.${payment.method}`) },
     {
