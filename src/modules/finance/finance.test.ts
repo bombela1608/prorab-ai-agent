@@ -636,3 +636,37 @@ describe("the customer of a paid invoice", () => {
     expect(await timeline()).toContain("Payment of $40.00 taken back");
   });
 });
+
+// #244: money taken for an order lowers the customer's balance until it is on an invoice, and visits are on the timeline.
+describe("the customer of an order paid at the visit", () => {
+  it("owes less by the money taken before the invoice, and has the visits of the order on the timeline", async () => {
+    const shared = customerId;
+    customerId = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Vera Visit" } })).data!
+      .customerSave.customer.id;
+    try {
+      const balance = async () => (await run("query($id: ID!) { customer(id: $id) { balance { amount } } }", { id: customerId })).data!.customer.balance.amount as string;
+      const { orderId, visitId } = await startedOrder();
+      expect(await balance()).toBe("0");
+      expect((await pay(3_000, [], { orderId })).errors).toEqual([]);
+      // Nothing is issued yet, so the company holds $30.00 of the customer.
+      expect(await balance()).toBe("-3000");
+      await finish(visitId);
+      expect(await balance()).toBe("-3000");
+      await issue((await order(orderId)).invoices[0].id);
+      // The cash is now on the invoice: the customer owes the rest of it.
+      expect(await balance()).toBe(String(PRICE - 3_000));
+
+      const number = (await owner.salesOrder.findUniqueOrThrow({ where: { id: orderId } })).number;
+      const titles = (await run("query($id: ID!) { customerTimeline(customerId: $id) { nodes { kind title subject { type id } } } }", { id: customerId })).data!.customerTimeline.nodes as {
+        kind: string;
+        title: string;
+        subject: { type: string; id: string };
+      }[];
+      const visits = titles.filter((entry) => entry.subject.type === "APPOINTMENT");
+      expect(visits.map((entry) => entry.title)).toEqual([`Visit for order ${number}: Done`, `Visit for order ${number}: In progress`, `Visit for order ${number} booked`]);
+      expect(visits.every((entry) => entry.subject.id === visitId)).toBe(true);
+    } finally {
+      customerId = shared;
+    }
+  });
+});

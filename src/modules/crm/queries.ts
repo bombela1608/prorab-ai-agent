@@ -6,9 +6,9 @@ import { AppError } from "@/platform/errors";
 import { checkFilterIds, isUuid } from "@/platform/ids";
 import { inRange, scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
-import { CREATED_EVENT, LEAD } from "@/platform/transitions";
+import { CREATED_EVENT, HOLD_EXPIRED, LEAD } from "@/platform/transitions";
 import { formatMoney } from "@/ui/format";
-import { t } from "@/ui/messages";
+import { t, type MessageKey } from "@/ui/messages";
 import { searchDigits } from "./rules";
 
 // Reads of customers, leads, sources, pipelines, notes and the timeline for docs/api/graphql/staff/01-mvp.graphql, in
@@ -112,11 +112,24 @@ async function paidBy(tx: Transaction, customerIds: string[]): Promise<Map<strin
   return new Map(paid.map((entry) => [entry.customerId, entry._sum.amount ?? BigInt(0)]));
 }
 
-/** What each customer owes: the balances of their issued invoices that wait for money (MVP-B8, F9). One read. */
+/**
+ * What each customer owes (MVP-B6): the balances of their issued invoices that wait for money, less the money taken for
+ * their orders that is not on an invoice yet, such as cash taken at a visit (#244). Below zero the company holds money
+ * of the customer. Two reads.
+ */
 async function owedBy(tx: Transaction, customerIds: string[]): Promise<Map<string, bigint>> {
   if (customerIds.length === 0) return new Map();
   const owed = await tx.invoice.groupBy({ by: ["customerId"], where: { customerId: { in: customerIds }, status: { in: ["open", "partially_paid"] } }, _sum: { balance: true } });
-  return new Map(owed.map((entry) => [entry.customerId, entry._sum.balance ?? BigInt(0)]));
+  const result = new Map(owed.map((entry) => [entry.customerId, entry._sum.balance ?? BigInt(0)]));
+  const taken = await tx.payment.findMany({
+    where: { customerId: { in: customerIds }, orderId: { not: null }, status: PAYMENT_KEPT },
+    select: { customerId: true, amount: true, allocations: { where: { reversedAt: null }, select: { amount: true } } },
+  });
+  for (const payment of taken) {
+    const open = payment.allocations.reduce((left, part) => left - part.amount, payment.amount);
+    if (open > BigInt(0)) result.set(payment.customerId, (result.get(payment.customerId) ?? BigInt(0)) - open);
+  }
+  return result;
 }
 
 function customerShape(row: CustomerRow, currency: string, owners: Map<string, unknown>, balance: bigint, paid: bigint) {
@@ -381,6 +394,29 @@ function moneyEntry(row: { id: string; entityType: string; entityId: string; eve
   };
 }
 
+/**
+ * Visit events that are not on the timeline: a hold is not a booking yet, and a change of who comes says nothing to the
+ * customer's story (#244).
+ */
+const VISIT_HIDDEN_EVENTS = [CREATED_EVENT, HOLD_EXPIRED, "reassigned"] as const;
+const VISIT_HELD = "held";
+const VISIT_CANCELLED = "cancelled";
+const VISIT_TITLES: Record<string, MessageKey> = { confirmed: "timeline.visitBooked", rescheduled: "timeline.visitMoved" };
+
+/** An entry of a visit on the timeline of a customer, named by its order. */
+function visitEntry(row: { id: string; entityId: string; event: string; toState: string; occurredAt: Date }, order: string, actor: TimelineEntry["actor"]): TimelineEntry {
+  const titled = VISIT_TITLES[row.event];
+  const status = t(`status.appointment.${row.toState.toUpperCase()}` as never);
+  return {
+    id: row.id,
+    kind: `visit.${titled ? row.event : "status"}`,
+    title: titled ? t(titled, { number: order }) : t("timeline.visitStatus", { number: order, status }),
+    subject: { type: "APPOINTMENT", id: row.entityId, label: order },
+    actor,
+    occurredAt: row.occurredAt,
+  };
+}
+
 interface TimelineEntry {
   id: string;
   kind: string;
@@ -391,9 +427,9 @@ interface TimelineEntry {
 }
 
 /**
- * `customerTimeline`, newest first: created leads and orders, changes of their status, issued invoices and their changes,
- * payments, and notes on the customer and its leads. Each person sees only entries in their range. Visits are not
- * joined yet. Cost: one transaction with up to eight reads; the entries of one customer are few, so they are joined in
+ * `customerTimeline`, newest first: created leads and orders, changes of their status, the visits of those orders,
+ * issued invoices and their changes, payments, and notes on the customer and its leads. Each person sees only entries in
+ * their range. Cost: one transaction with up to nine reads; the entries of one customer are few, so they are joined in
  * memory.
  */
 export async function readTimeline(context: RequestContext, args: { customerId: string; first?: number | null; after?: string | null }) {
@@ -411,6 +447,10 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
       orderLinks && context.can("order.read")
         ? await tx.salesOrder.findMany({ where: { AND: [{ customerId: args.customerId }, orderLinks.ordersInRange(scopeFilter(context, "order.read"))] }, select: { id: true, number: true } })
         : [];
+    // The visits of the orders in range, for those who see the calendar (#244).
+    const visits = context.can("schedule.read") && orders.length > 0
+      ? await tx.appointment.findMany({ where: { orderId: { in: orders.map((order) => order.id) } }, select: { id: true, orderId: true } })
+      : [];
     const finance = financeLinks;
     const oldest = finance && (context.can("invoice.read") || context.can("payment.read")) ? await finance.oldestLocationId(tx) : null;
     const invoices =
@@ -428,6 +468,7 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
       ...leads.map((lead) => [lead.id, lead.contactName ?? lead.contactPhone ?? lead.contactEmail ?? ""] as [string, string]),
       ...orders.map((order) => [order.id, order.number] as [string, string]),
     ]);
+    const orderOfVisit = new Map(visits.map((visit) => [visit.id, labels.get(visit.orderId ?? "") ?? ""]));
     const transitions = await tx.stateTransition.findMany({
       where: {
         OR: [
@@ -436,6 +477,7 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
           // A draft is not on the timeline: an invoice joins it when it is issued.
           { entityType: "invoice", entityId: { in: invoices.map((invoice) => invoice.id) }, event: { notIn: [...INVOICE_HIDDEN_EVENTS] } },
           { entityType: "payment", entityId: { in: payments.map((payment) => payment.id) }, event: { not: CREATED_EVENT } },
+          { entityType: "appointment", entityId: { in: visits.map((visit) => visit.id) }, event: { notIn: [...VISIT_HIDDEN_EVENTS] }, NOT: { fromState: VISIT_HELD, toState: VISIT_CANCELLED } },
         ],
       },
     });
@@ -445,9 +487,11 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
     const names = await memberNames(tx, [...transitions.map((row) => row.actorId), ...notes.map((note) => note.authorMembershipId)]);
     const actor = (type: string, id: string | null) => ({ type: type.toUpperCase(), id, name: (id && names.get(id)) ?? t(`timeline.actor.${type}` as never) });
     const isMoney = (row: { entityType: string }) => row.entityType === "invoice" || row.entityType === "payment";
+    const isVisit = (row: { entityType: string }) => row.entityType === "appointment";
     const entries: TimelineEntry[] = [
       ...transitions.filter(isMoney).map((row) => moneyEntry(row, labels.get(row.entityId) ?? "", actor(row.actorType, row.actorId))),
-      ...transitions.filter((row) => !isMoney(row)).map((row) => {
+      ...transitions.filter(isVisit).map((row) => visitEntry(row, orderOfVisit.get(row.entityId) ?? "", actor(row.actorType, row.actorId))),
+      ...transitions.filter((row) => !isMoney(row) && !isVisit(row)).map((row) => {
         const order = row.entityType === "sales_order";
         const label = labels.get(row.entityId) ?? "";
         const status = t(`status.${order ? "salesOrder" : "lead"}.${row.toState.toUpperCase()}` as never);

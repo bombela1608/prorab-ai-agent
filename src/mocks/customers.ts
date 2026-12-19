@@ -1,6 +1,7 @@
 import type { GraphQLFieldResolver } from "graphql";
 import { normalContact, searchDigits } from "@/modules/crm/rules";
 import { formatMoney } from "@/ui/format";
+import { t, type MessageKey } from "@/ui/messages";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
@@ -134,6 +135,26 @@ export function customerResolvers(deps: CustomerDeps) {
             return (about.type === "CUSTOMER" && about.id === customer.id) || (about.type === "LEAD" && leads.some((lead) => lead.id === about.id));
           })
           .map((note) => ({ __typename: "TimelineItem", id: note.id, kind: "note", title: note.body, subject: note.subject, actor: note.author, occurredAt: note.createdAt })),
+        // As the server (#244): the visits of the orders, once booked and once more when their status moved on.
+        ...store
+          .all("Appointment")
+          .filter((visit) => visit.status !== "HELD" && orders.some((order) => order.id === idOf(visit.order)))
+          .flatMap((visit) => {
+            const number = String(orders.find((order) => order.id === idOf(visit.order))!.number);
+            const entry = (suffix: string, kind: string, title: string, occurredAt: unknown) => ({
+              __typename: "TimelineItem",
+              id: `${visit.id}-${suffix}`,
+              kind,
+              title,
+              subject: subject("APPOINTMENT", visit.id, number),
+              actor: { __typename: "Actor", type: "MEMBER", id: null, name: "Rita Gomez" },
+              occurredAt,
+            });
+            const booked = entry("booked", "visit.confirmed", t("timeline.visitBooked", { number }), visit.createdAt);
+            if (visit.status === "SCHEDULED") return [booked];
+            const status = t(`status.appointment.${String(visit.status)}` as MessageKey);
+            return [booked, entry("status", "visit.status", t("timeline.visitStatus", { number, status }), visit.updatedAt)];
+          }),
         // As the server (#233): issued invoices and payments, with the person of the mock as the actor.
         ...store
           .all("Invoice")

@@ -107,7 +107,12 @@ export function settleBalances(store: Store): void {
     const owed = invoices
       .filter((invoice) => idOf(invoice.customer) === customer.id && UNPAID.includes(String(invoice.status)))
       .reduce((sum, invoice) => sum + cents(invoice.balance), ZERO);
-    customer.balance = money(owed);
+    // As the server (#244): less the money taken for orders that is not on an invoice yet.
+    const taken = store
+      .all("Payment")
+      .filter((payment) => idOf(payment.customer) === customer.id && idOf(payment.order) && payment.status === "SUCCEEDED")
+      .reduce((sum, payment) => sum + cents(payment.unallocated), ZERO);
+    customer.balance = money(owed - taken);
   }
 }
 

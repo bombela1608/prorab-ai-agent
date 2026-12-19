@@ -944,7 +944,10 @@
     "invoiceStatus": "Invoice {number}: {status}",
     "paymentReceived": "Payment of {amount} received",
     "paymentReturned": "Payment of {amount} taken back",
-    "paymentStatus": "Payment of {amount}: {status}"
+    "paymentStatus": "Payment of {amount}: {status}",
+    "visitBooked": "Visit for order {number} booked",
+    "visitMoved": "Visit for order {number} moved",
+    "visitStatus": "Visit for order {number}: {status}"
   },
   "members": {
     "title": "Team members",
