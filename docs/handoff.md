@@ -93,7 +93,11 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #190: the widget tests of a limit per minute stay inside one clock minute (a flaky test);
   - #192: the last owner and who takes over are judged from all members, not the search;
   - #193: sign-in shows an error when a proxy answers instead of us;
-  - #194 and #195: bookings stay within the range of the person and the location; the last day of an employee ends in the location's zone.
+  - #194 and #195: bookings stay within the range of the person and the location; the last day of an employee ends in the location's zone;
+  - #197 and #198: new order lines get ids of the server; filter ids of orders, customers, leads, invoices and payments that are not ids answer VALIDATION;
+  - #199: a customer with a draft invoice cannot be archived;
+  - #200: a tax or price date with month 13 is a field error, in one shared date check (it corrects #131);
+  - #201: the employees search test types again until the address follows (a flaky test).
 
   #141 (refusing impossible dates in the `Date` scalar) was closed: the commands already answer such a day with a field error, which the scalar would have turned into a top-level error.
 
@@ -157,7 +161,8 @@ Decisions that the reviews of 2026-12-19 left, each with its issue. The faults t
   - #179: widget routes, with one security decision: the whole app answers on the widget host;
   - #182: answers of the mock that differ from the server and hide faults of the pages;
   - #184: the release workflow and script: a rollback cancelled by a push, the migration waiter;
-  - #191: a flaky axe check on the board of leads.
+  - #191: flaky e2e tests, with a likely common cause: a first keystroke before the page itself has hydrated;
+  - #196: calendar, board and drawer components: a visit across midnight, keyboard drags past midnight.
 
 ## What needs AWS access
 
