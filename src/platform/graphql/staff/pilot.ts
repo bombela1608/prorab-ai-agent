@@ -3,6 +3,7 @@
 // `npm run check` fails if this schema and the files in docs/api/graphql differ.
 import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
+import { knowledgeResolvers } from "@/modules/knowledge";
 import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
 import { get, notBuilt, notBuiltSubscription } from "../resolvers";
 
@@ -338,16 +339,16 @@ KnowledgeVersionPayloadRef.implement({ fields: (t) => ({
   }) });
 
 builder.queryFields((t) => ({
-    knowledgeDocuments: t.field({ type: KnowledgeDocumentConnectionRef, nullable: false, args: { search: t.arg({ type: "String", required: false, }), audience: t.arg({ type: AudienceRef, required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "knowledge.read" } } }, resolve: notBuilt("knowledgeDocuments") }),
-    knowledgeSearch: t.field({ type: [CitationRef], nullable: { list: false, items: false }, args: { query: t.arg({ type: "String", required: true, }), audience: t.arg({ type: AudienceRef, required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.read" } } }, resolve: notBuilt("knowledgeSearch") }),
+    knowledgeDocuments: t.field({ type: KnowledgeDocumentConnectionRef, nullable: false, args: { search: t.arg({ type: "String", required: false, }), audience: t.arg({ type: AudienceRef, required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "knowledge.read" } } }, resolve: knowledgeResolvers.knowledgeDocuments as never }),
+    knowledgeSearch: t.field({ type: [CitationRef], nullable: { list: false, items: false }, args: { query: t.arg({ type: "String", required: true, }), audience: t.arg({ type: AudienceRef, required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.read" } } }, resolve: knowledgeResolvers.knowledgeSearch as never }),
 }));
 
 builder.mutationFields((t) => ({
-    knowledgeUpload: t.field({ type: KnowledgeDocumentPayloadRef, nullable: false, args: { documentId: t.arg({ type: "ID", required: false, }), title: t.arg({ type: "String", required: true, }), audience: t.arg({ type: AudienceRef, required: true, }), fileId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.manage" } } }, resolve: notBuilt("knowledgeUpload") }),
+    knowledgeUpload: t.field({ type: KnowledgeDocumentPayloadRef, nullable: false, args: { documentId: t.arg({ type: "ID", required: false, }), title: t.arg({ type: "String", required: true, }), audience: t.arg({ type: AudienceRef, required: true, }), fileId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.manage" } } }, resolve: knowledgeResolvers.knowledgeUpload as never }),
     knowledgeApprove: t.field({ type: KnowledgeVersionPayloadRef, nullable: false, args: { versionId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.manage" }, transition: { machine: "knowledge_document_version", event: "approved" } } }, resolve: notBuilt("knowledgeApprove") }),
     knowledgeReject: t.field({ type: KnowledgeVersionPayloadRef, nullable: false, args: { versionId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.manage" }, transition: { machine: "knowledge_document_version", event: "rejected" } } }, resolve: notBuilt("knowledgeReject") }),
-    knowledgeWithdraw: t.field({ type: KnowledgeVersionPayloadRef, nullable: false, args: { versionId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.manage" }, transition: { machine: "knowledge_document_version", event: "withdrawn" } } }, resolve: notBuilt("knowledgeWithdraw") }),
-    knowledgeRetry: t.field({ type: KnowledgeVersionPayloadRef, nullable: false, args: { versionId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.manage" }, transition: { machine: "knowledge_document_version", event: "retried" } } }, resolve: notBuilt("knowledgeRetry") }),
+    knowledgeWithdraw: t.field({ type: KnowledgeVersionPayloadRef, nullable: false, args: { versionId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.manage" }, transition: { machine: "knowledge_document_version", event: "withdrawn" } } }, resolve: knowledgeResolvers.knowledgeWithdraw as never }),
+    knowledgeRetry: t.field({ type: KnowledgeVersionPayloadRef, nullable: false, args: { versionId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "knowledge.manage" }, transition: { machine: "knowledge_document_version", event: "retried" } } }, resolve: knowledgeResolvers.knowledgeRetry as never }),
 }));
 
 AiAgentRef.implement({ interfaces: [NodeRef], fields: (t) => ({
