@@ -75,6 +75,10 @@ test("the page of a customer has one history, orders, invoices and notes", async
   await page.getByRole("button", { name: "Add note" }).click();
   await expect(page.getByText(note)).toBeVisible();
   await views.getByRole("link", { name: /History/ }).click();
+  // The note shows on the tab Notes too: wait until History itself has loaded, or axe looks at a page in the middle of
+  // the navigation, whose title is being replaced (#93).
+  await expect(page).not.toHaveURL(/tab=/);
+  await expect(page.getByText("Lead created")).toBeVisible();
   await expect(page.getByText(note)).toBeVisible();
   await expectNoAxeErrors(page);
 });

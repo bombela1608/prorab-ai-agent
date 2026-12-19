@@ -199,18 +199,24 @@ describe("alarms", () => {
     template.hasResourceProperties("AWS::SNS::Subscription", { Protocol: "email", Endpoint: "alarms@example.com" });
   });
 
+  /** The alarm counts a missing value as 0, so it comes after its own minutes: CloudWatch judges missing values late. */
+  const zeroWhenMissing = (properties: Record<string, unknown>, metricName: string, statistic: string) => {
+    const metrics = properties.Metrics as { Expression?: string; ReturnData?: boolean; MetricStat?: { Metric: { MetricName: string }; Stat: string } }[];
+    expect(metrics.find((entry) => entry.ReturnData !== false)?.Expression).toBe("FILL(m, 0)");
+    expect(metrics.find((entry) => entry.MetricStat)?.MetricStat).toMatchObject({ Metric: { MetricName: metricName }, Stat: statistic });
+  };
+
   it("come when the site has not answered for 3 minutes", () => {
-    expect(alarm(/site has not answered/)).toMatchObject({ MetricName: "HealthyHostCount", EvaluationPeriods: SITE_DOWN_MINUTES, Threshold: 1, TreatMissingData: "breaching" });
+    const site = alarm(/site has not answered/);
+    expect(site).toMatchObject({ EvaluationPeriods: SITE_DOWN_MINUTES, Threshold: 1, TreatMissingData: "breaching" });
+    zeroWhenMissing(site, "HealthyHostCount", "Minimum");
   });
 
   it("come when an event waits longer than 5 minutes, or when the worker reports nothing for as long", () => {
     expect(alarm(/event has waited/)).toMatchObject({ MetricName: "OldestEventWaitingMs", Threshold: EVENT_WAIT_MS, ComparisonOperator: "GreaterThanThreshold" });
-    expect(alarm(/worker has reported nothing/)).toMatchObject({
-      MetricName: "OldestEventWaitingMs",
-      Statistic: "SampleCount",
-      EvaluationPeriods: 5,
-      TreatMissingData: "breaching",
-    });
+    const worker = alarm(/worker has reported nothing/);
+    expect(worker).toMatchObject({ EvaluationPeriods: 5, TreatMissingData: "breaching" });
+    zeroWhenMissing(worker, "OldestEventWaitingMs", "SampleCount");
     template.hasResourceProperties("AWS::Logs::MetricFilter", {
       FilterPattern: '{ $.message = "Event queue" }',
       MetricTransformations: [Match.objectLike({ MetricValue: "$.oldestWaitingMs" })],
