@@ -248,7 +248,8 @@ const VISIBLE = { isInternal: false } as const;
 
 /**
  * GET /widget/messages: the messages of the visitor's latest conversation. With `cursor`, those after that message,
- * so the browser loads what it missed after a lost connection; without it, the latest ones. Oldest first.
+ * so the browser loads what it missed after a lost connection, or all of the latest conversation when the cursor is of
+ * an earlier one; without it, the latest ones. Oldest first.
  */
 export async function listWidgetMessages(request: Request, now: Date = new Date()): Promise<Response> {
   const visitor = await visitorOf(request, now);
@@ -264,9 +265,10 @@ export async function listWidgetMessages(request: Request, now: Date = new Date(
     const where = { conversationId: conversation.id, ...VISIBLE };
     if (cursor) {
       const after = await tx.message.findFirst({ where: { ...where, id: cursor }, select: { createdAt: true, id: true } });
-      if (!after) return { rows: [], more: false };
+      // A cursor that is not in this conversation is one of an earlier conversation, which closed while the page was
+      // open: everything of the new one was missed, so it comes from its start. The browser merges messages by id.
       const rows = await tx.message.findMany({
-        where: { ...where, OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] },
+        where: after ? { ...where, OR: [{ createdAt: { gt: after.createdAt } }, { createdAt: after.createdAt, id: { gt: after.id } }] } : where,
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: limit + 1,
       });

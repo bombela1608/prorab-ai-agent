@@ -23,6 +23,12 @@ import type { Construct } from "constructs";
 import { fileURLToPath } from "node:url";
 import { REPOSITORY_NAME } from "./base";
 
+/**
+ * Sign-up online without the code of MVP-I5. The owner opened it on 2026-12-19: a code the owner hands out by hand was a
+ * bad start for new owners. A new owner still needs a verified email. False closes it again with the stored code.
+ */
+export const SIGN_UP_OPEN = true;
+
 export interface ProrabProps extends cdk.StackProps {
   /** The domain of the platform, `<platform>` in the documents. The application is at app.<domain>. */
   domain: string;
@@ -131,8 +137,9 @@ export class ProrabStack extends cdk.Stack {
       description: `Password of the ${PURGE_LOGIN} login; the release task sets it in PostgreSQL and the purge uses it.`,
       generateSecretString: { secretStringTemplate: JSON.stringify({ username: PURGE_LOGIN }), generateStringKey: "password", excludePunctuation: true },
     });
+    // The code stays in Secrets Manager while sign-up is open, so closing it again only sets SIGN_UP_OPEN to false.
     const signUpCode = new secrets.Secret(this, "SignUpCode", {
-      description: "SIGN_UP_CODE: sign-up online needs it (MVP-I5).",
+      description: "SIGN_UP_CODE: sign-up online needs it while SIGN_UP_OPEN is false (MVP-I5).",
       generateSecretString: { excludePunctuation: true, passwordLength: 24 },
     });
 
@@ -179,7 +186,7 @@ export class ProrabStack extends cdk.Stack {
       DATABASE_APP_PASSWORD: ecs.Secret.fromSecretsManager(appLogin, "password"),
       SMTP_USER: ecs.Secret.fromSecretsManager(smtp, "username"),
       SMTP_PASSWORD: ecs.Secret.fromSecretsManager(smtp, "password"),
-      SIGN_UP_CODE: ecs.Secret.fromSecretsManager(signUpCode),
+      ...(SIGN_UP_OPEN ? {} : { SIGN_UP_CODE: ecs.Secret.fromSecretsManager(signUpCode) }),
     };
     const runtime = { cpuArchitecture: ecs.CpuArchitecture.ARM64, operatingSystemFamily: ecs.OperatingSystemFamily.LINUX };
     const logGroup = (name: string) => new logs.LogGroup(this, `${name}Logs`, { retention: LOG_RETENTION, removalPolicy: cdk.RemovalPolicy.DESTROY });
