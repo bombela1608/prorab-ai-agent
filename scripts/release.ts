@@ -9,6 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { Resolver } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
+import { IMAGE_TAG_LENGTH, imageTagOf } from "./image-tag";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
 const DOMAIN = (JSON.parse(readFileSync("infra/cdk.json", "utf8")) as { context: { domain: string } }).context.domain;
@@ -119,7 +120,7 @@ async function nameServersMoved(base: Outputs): Promise<boolean> {
 
 function commit(): string {
   if (output("git", ["status", "--porcelain"])) throw new Error("Commit or stash your changes first: the image is named after the commit.");
-  return output("git", ["rev-parse", "--short=12", "HEAD"]);
+  return output("git", ["rev-parse", `--short=${IMAGE_TAG_LENGTH}`, "HEAD"]);
 }
 
 async function main() {
@@ -129,9 +130,12 @@ async function main() {
   console.log(`Account ${JSON.parse(aws(["sts", "get-caller-identity"])).Account}, region ${REGION}.`);
 
   if (back !== -1) {
-    const tag = process.argv[back + 1];
+    // The full SHA that GitHub shows works too: the image is named after its first IMAGE_TAG_LENGTH characters.
+    const tag = imageTagOf(process.argv[back + 1]);
     const base = stackOutputs(BASE_STACK);
-    if (!tag || !base || !imageExists(base.Repository, tag)) throw new Error("Give a commit whose image is in the repository: npm run release -- --back <commit>.");
+    if (!tag || !base || !imageExists(base.Repository, tag)) {
+      throw new Error(`Give a commit whose image is in the repository, at least ${IMAGE_TAG_LENGTH} characters of it: npm run release -- --back <commit>.`);
+    }
     deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
     console.log(`Version ${tag} runs again.`);
     return;
