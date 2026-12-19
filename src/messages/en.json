@@ -632,7 +632,7 @@
     },
     "invoice": {
       "subject": "Invoice {number} from {company}",
-      "body": "Hello {name},\n\nattached is invoice {number} from {company}. The amount due is {balance}, by {due}.\n\nIf you have a question about it, please contact {company}."
+      "body": "Hello {name},\n\nattached is invoice {number} from {company}. The amount due is {balance}, by {due}.\n\nIf you have a question about it, please contact {company}:\n\n{company}\n{address}"
     }
   },
   "leads": {
@@ -1355,7 +1355,8 @@
       "CARD": "Card",
       "WALLET": "Wallet"
     },
-    "issuedToast": "The invoice was issued.",
+    "issuedToast": "Invoice {number} was issued.",
+    "issuedSentToast": "Invoice {number} was issued and is being sent to {email}.",
     "totalBeforeTax": "Total before tax",
     "photos": "Photos of the order"
   },

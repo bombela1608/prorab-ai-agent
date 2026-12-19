@@ -82,7 +82,7 @@ test("issuing shows the final document with tax, the address and the due date, t
   await expect(dialog.getByText("The invoice gets its number and can no longer be changed or deleted.")).toBeVisible();
   await expectNoAxeErrors(page);
   await dialog.getByRole("button", { name: "Issue and send" }).click();
-  await expect(page.getByRole("status").getByText("The invoice was issued.")).toBeVisible();
+  await expect(page.getByRole("status").getByText(/^Invoice INV-\d+ was issued and is being sent to .+@.+\.$/)).toBeVisible();
   await expect(page.getByRole("heading", { name: /^Invoice INV-\d+$/, level: 1 })).toBeVisible();
   await expect(page.getByText(/^Sent to .+@.+ on /)).toBeVisible();
   await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible();

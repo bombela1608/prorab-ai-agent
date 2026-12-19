@@ -42,7 +42,7 @@ function IssueDialog({
   invoice: Invoice;
   now: number;
   onClose: () => void;
-  onIssued: () => void;
+  onIssued: (number: string) => void;
 }) {
   const run = useRunChange();
   const preview = issuePreview(invoice);
@@ -58,7 +58,7 @@ function IssueDialog({
         <>
           <Button onClick={onClose}>{t("invoices.cancel")}</Button>
           {location?.address && (
-            <ActionButton tone="primary" run={(key) => run(InvoiceIssueDocument, { id: invoice.id, version: invoice.version }, "invoiceIssue", key)} onDone={onIssued}>
+            <ActionButton tone="primary" run={(key) => run(InvoiceIssueDocument, { id: invoice.id, version: invoice.version }, "invoiceIssue", key)} onDone={(record) => onIssued((record as { number?: string | null } | null)?.number ?? "")}>
               {email ? t("invoices.issueAndSend") : t("invoices.issue")}
             </ActionButton>
           )}
@@ -212,6 +212,11 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
     setDialog(null);
     toast({ tone: "success", message });
     reload();
+  };
+  // The worker sends the email after the invoice is issued, to the main email of the customer, if it has one.
+  const issuedToast = (number: string) => {
+    const email = mainEmail(invoice.customer);
+    done(email ? t("invoices.issuedSentToast", { number, email }) : t("invoices.issuedToast", { number }))();
   };
   const zone = data.tenant.timeZone;
   const money = (amount: string | bigint) => formatMoney(amount, invoice.total.currency);
@@ -422,7 +427,7 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
         )}
       </section>
 
-      {dialog === "issue" && <IssueDialog slug={slug} data={data} invoice={invoice} now={now} onClose={() => setDialog(null)} onIssued={done(t("invoices.issuedToast"))} />}
+      {dialog === "issue" && <IssueDialog slug={slug} data={data} invoice={invoice} now={now} onClose={() => setDialog(null)} onIssued={(number) => issuedToast(number)} />}
       {dialog === "send" && <SendDialog invoice={invoice} onClose={() => setDialog(null)} onSent={(to) => done(t("invoices.sent", { email: to }))()} />}
       {dialog === "pay" && (
         <RecordPayment

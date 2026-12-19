@@ -78,6 +78,8 @@ describe("an issued invoice", () => {
     const [email] = sentTo(address);
     expect(email.subject).toBe(`Invoice ${invoice.number} from Company ${company.slug}`);
     expect(email.text).toContain("$250.00");
+    // #239: the company has no phone or email yet (#243), so the email ends with its name and the address of its location.
+    expect(email.text).toContain(`please contact Company ${company.slug}:\n\nCompany ${company.slug}\n1 Main St\nSeattle WA 98101`);
     expect(email.attachments).toHaveLength(1);
     const pdf = email.attachments![0];
     expect(pdf).toMatchObject({ fileName: `${invoice.number}.pdf`, contentType: "application/pdf" });
