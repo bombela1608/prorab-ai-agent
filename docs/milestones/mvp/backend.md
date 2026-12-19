@@ -245,6 +245,7 @@ Operations: `history`
 - `transition` locks the record, finds the row, checks the guard, and saves status, history and event in one transaction.
 - `created(context, record)` does the same for a new record: it saves the history with an empty `from` and the event `<table>.created`. Every command that creates a record with a status calls it.
 - No row for this status: `INVALID_TRANSITION`. Guard not met: `GUARD_FAILED`, with a key for the text.
+- The history of an order also holds the changes of its visits, such as a move in the calendar, "On my way" and "Arrived". `subjectType` tells them apart. Whoever may read the order reads them (#254, decided by team in owner's absence, owner may revisit).
 - The same `event_id` again returns the earlier result and changes nothing.
 - Events are named `<table>.<event>`, such as `sales_order.confirmed`.
 - The worker takes events and due timers every second with `FOR UPDATE SKIP LOCKED`, so several workers can run.

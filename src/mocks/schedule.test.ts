@@ -102,3 +102,24 @@ describe("schedule mock", () => {
     await stream.return(undefined);
   });
 });
+
+// #254: the history of an order shows a move of its visit, once, with who made it.
+describe("the history of an order in the mock", () => {
+  beforeEach(() => resetMock());
+
+  it("shows a move of its visit once, with who made it", async () => {
+    const { visits, at } = await day();
+    const visit = visits.find((entry) => entry.assignees.some((employee) => employee.fullName === "Casey Baker"))!;
+    const { appointments } = await run<{ appointments: { nodes: { id: string; order: { id: string } }[] } }>(
+      "query($period: DateTimeRange!) { appointments(period: $period, first: 500) { nodes { id order { id } } } }",
+      { period: { from: at("00:00"), to: at("23:59") } },
+    );
+    const orderId = appointments.nodes.find((entry) => entry.id === visit.id)!.order.id;
+    await run(MOVE, { id: visit.id, startsAt: at("10:00"), endsAt: at("11:00") });
+    const { history } = await run<{ history: { nodes: { subjectType: string; event: string; actor: { name: string } }[] } }>(
+      "query($subject: SubjectInput!) { history(subject: $subject) { nodes { subjectType event actor { name } } } }",
+      { subject: { type: "SALES_ORDER", id: orderId } },
+    );
+    expect(history.nodes).toEqual([{ subjectType: "APPOINTMENT", event: "rescheduled", actor: { name: "Dana Brooks" } }]);
+  });
+});

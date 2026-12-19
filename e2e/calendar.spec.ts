@@ -436,3 +436,24 @@ test("a move in another browser appears at once, also after a lost connection", 
   await expect(column(page, "Casey Baker").getByRole("button", { name: /14:00–14:30 · Kim Moss/ })).toBeVisible();
   await other.close();
 });
+
+// #254: the history of an order shows a move of its visit in the calendar. The visit of Casey Baker exists for this test.
+test("a move in the calendar shows in the history of the order, with who made it", async ({ page }) => {
+  const day = nextWeekday();
+  await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=${encodeURIComponent("Casey Baker")}`);
+  await column(page, "Casey Baker")
+    .getByRole("button", { name: /Kim Moss · Camera check/ })
+    .click();
+  const visit = panel(page, "Kim Moss");
+  await visit.getByRole("button", { name: "Move" }).click();
+  await visit.getByLabel("Start").fill("10:00");
+  await visit.getByRole("button", { name: "Move" }).click();
+  await expect(page.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+  await visit.getByRole("link", { name: /Open order SO-\d+/ }).click();
+  await expect(page.getByRole("heading", { name: /^Order SO-\d+$/, level: 1 })).toBeVisible();
+  const history = page.locator("main").getByRole("region", { name: "History" });
+  // Newest first: the move just made, by the owner.
+  const newest = history.getByRole("listitem").first();
+  await expect(newest).toContainText("Visit moved");
+  await expect(newest).toContainText("Dana Brooks · ");
+});

@@ -252,7 +252,8 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
             </h2>
             <ol className="flex flex-col gap-2">
               {events.map((entry) => {
-                const key = `status.salesOrder.${entry.to.toUpperCase()}`;
+                // A change of a visit of the order, such as a move or "On my way", names its event (#254).
+                const key = entry.subjectType === "APPOINTMENT" ? `orders.visitEvent.${entry.event}` : `status.salesOrder.${entry.to.toUpperCase()}`;
                 return (
                   <li key={entry.id}>
                     <p className="font-medium">{hasMessage(key) ? t(key) : entry.to}</p>
