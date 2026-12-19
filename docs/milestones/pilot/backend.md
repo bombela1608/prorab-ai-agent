@@ -687,7 +687,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 
 As a developer, I tell the right member that something waits for them.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4); quotes join with B4. Open: notifications and tasks · **Needs:** MVP-I5
 
 **Read first:** [`task`](../../data-model/04-crm.md#task), [`notification`](../../data-model/12-automation-and-integrations.md#notification), [permissions](../../api/permissions.md)
 
@@ -726,7 +726,8 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 **Decided**
 - Notifications are deleted after 90 days, in the cleaning of [MVP-B5](../mvp/backend.md#mvp-b5-status-changes).
 - SMS and push for staff are not offered. These values return `VALIDATION`.
-- Search starts with 2 characters and uses the trigram index of PostgreSQL. A number with prefix, such as `INV-104`, is found exactly and comes first.
+- Search starts with 2 characters. A number with prefix, such as `INV-104`, is found exactly and comes first.
+- Search uses no trigram index. It reads through row security, where PostgreSQL cannot use an index for `ILIKE` (the operator is not leakproof), so a trigram index only slows writes. Instead a name is not looked for in numbers, nor a number in names, and orders are found through their customers.
 
 **Not here:** Reminders for tasks, tasks that repeat (later), push (with the mobile app).
 
