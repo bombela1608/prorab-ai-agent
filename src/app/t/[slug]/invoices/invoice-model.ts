@@ -1,5 +1,6 @@
 import type { InvoiceFieldsFragment, InvoiceStatus } from "@/generated/graphql/staff";
 import { calculatePrice } from "@/modules/catalog/pricing";
+import { COUNTING_PAYMENT_STATUSES } from "@/modules/finance/rules";
 import { dateInZone } from "@/platform/time/zones";
 import { t } from "@/ui/messages";
 
@@ -45,6 +46,11 @@ export function dueOnIssue(zone: string, now: number): string {
   return dayText(new Date(Date.parse(`${today}T12:00:00Z`) + DUE_DAYS * DAY_MS).toISOString().slice(0, 10));
 }
 
+/** Is the money of a payment counted, on an invoice or for its order? The same statuses as on the server. */
+function counts(payment: { status: string }): boolean {
+  return COUNTING_PAYMENT_STATUSES.includes(payment.status.toLowerCase());
+}
+
 /**
  * The final document as it will be issued: each line with its tax, the totals, the money taken for the order before,
  * which goes on the invoice, and the balance that is left. The PDF is made only after the issue, so the page draws it.
@@ -53,7 +59,7 @@ export function issuePreview(invoice: Invoice) {
   const priced = calculatePrice(
     invoice.lines.map((line) => ({ quantity: line.quantity, unitPrice: BigInt(line.unitPrice.amount), discount: BigInt(line.discount?.amount ?? 0), taxRate: line.taxRate })),
   );
-  const taken = (invoice.order?.payments ?? []).filter((payment) => payment.status === "SUCCEEDED").reduce((sum, payment) => sum + BigInt(payment.unallocated.amount), BigInt(0));
+  const taken = (invoice.order?.payments ?? []).filter(counts).reduce((sum, payment) => sum + BigInt(payment.unallocated.amount), BigInt(0));
   const paid = taken < priced.total ? taken : priced.total;
   return {
     lines: invoice.lines.map((line, index) => ({ ...line, tax: priced.lines[index].tax, gross: priced.lines[index].total + priced.lines[index].tax })),
@@ -71,15 +77,22 @@ export function mainEmail(customer: Invoice["customer"]): string | null {
   return (emails.find((contact) => contact.isPrimary) ?? emails[0])?.value ?? null;
 }
 
-/** The location of an invoice: the one of its order, otherwise the first one of the company. */
-export function locationOf(invoice: Invoice, first: { id: string; name: string; address?: unknown | null } | null) {
-  return invoice.order?.location ?? first;
+type LocationChoice = { id: string; name: string; createdAt: string; address?: unknown | null };
+
+/**
+ * The location of an invoice: the one of its order, otherwise the oldest one of the company, as the server issues it
+ * (`locationOfInvoice` in src/modules/finance/billing.ts: created first, then by id).
+ */
+export function locationOf(invoice: Invoice, locations: readonly LocationChoice[]) {
+  if (invoice.order?.location) return invoice.order.location;
+  const oldest = [...locations].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
+  return oldest ?? null;
 }
 
-/** The sum of the payments on an invoice that were not taken back. */
+/** The sum of the payments on an invoice whose money counts, as on the server: not failed and not taken back. */
 export function paidOn(invoice: Invoice): bigint {
   return invoice.payments
-    .filter((payment) => payment.status === "SUCCEEDED")
+    .filter(counts)
     .flatMap((payment) => payment.allocations.filter((part) => part.invoice.id === invoice.id))
     .reduce((sum, part) => sum + BigInt(part.amount.amount), BigInt(0));
 }

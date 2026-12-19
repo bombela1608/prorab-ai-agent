@@ -31,14 +31,23 @@ export async function signInWithPassword(page: Page, email = DANA.email, passwor
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-/** Fails on any WCAG 2.2 AA problem that axe finds. */
 /** How much of the HTML of a failing node an axe error shows. */
 const AXE_HTML_CHARS = 120;
+/** How long axe waits for the title of a page that is still being navigated to. */
+const TITLE_WAIT_MS = 10_000;
 
+/** Fails on any WCAG 2.2 AA problem that axe finds. */
 export async function expectNoAxeErrors(page: Page) {
+  // During a navigation Next replaces the title, and axe in that moment sees none (#93; setup.spec failed so on CI). A
+  // page that really has no title still fails below, after the wait.
+  await expect.poll(() => page.title(), { timeout: TITLE_WAIT_MS }).not.toBe("").catch(() => undefined);
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   // The target says where; the start of the HTML says what, which a failure in CI needs without a trace.
-  expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => `${node.target.join(" ")} ${node.html.slice(0, AXE_HTML_CHARS)}`).join(", ")}`)).toEqual([]);
+  // The reason axe gives says why, which a rule such as target-size needs: the node alone does not tell (#191).
+  const why = (summary: string | undefined) => (summary ?? "").split("\n").slice(1).join(" ").trim();
+  expect(
+    results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => `${node.target.join(" ")} ${node.html.slice(0, AXE_HTML_CHARS)} — ${why(node.failureSummary)}`).join(", ")}`),
+  ).toEqual([]);
 }
 
 /** Adds the header that asks the mock for an error to the next change of the browser. A change carries an Idempotency-Key. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueOnIssue, dueText, firstView, issuePreview, mainEmail, paidOn, type Invoice } from "./invoice-model";
+import { dueOnIssue, dueText, firstView, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "./invoice-model";
 
 const ZONE = "America/Chicago";
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
@@ -46,7 +46,9 @@ describe("issuing", () => {
       location: null,
       address: null,
       payments: [
-        { id: "p1", status: "SUCCEEDED", unallocated: usd(5_000) },
+        { id: "p1", status: "SUCCEEDED", unallocated: usd(3_000) },
+        // Money of a partly refunded payment still counts, as on the server; a failed one does not.
+        { id: "p3", status: "PARTIALLY_REFUNDED", unallocated: usd(2_000) },
         { id: "p2", status: "FAILED", unallocated: usd(900) },
       ],
     };
@@ -68,6 +70,13 @@ describe("issuing", () => {
     expect(mainEmail({ id: "c", displayName: "M", contacts: [], addresses: [] } as unknown as Invoice["customer"])).toBeNull();
   });
 
+  it("issues an invoice without an order from the oldest location, as the server does", () => {
+    const north = { id: "b", name: "North", createdAt: "2026-01-02T00:00:00Z", address: null };
+    const south = { id: "a", name: "South", createdAt: "2026-03-01T00:00:00Z", address: null };
+    // The list comes newest first; the server takes the oldest (billing.ts locationOfInvoice).
+    expect(locationOf(invoice({ order: null } as unknown as Partial<Invoice>), [south, north])?.name).toBe("North");
+  });
+
   it("counts only the parts of payments on this invoice that were not taken back", () => {
     const payments = [
       {
@@ -79,7 +88,9 @@ describe("issuing", () => {
         ],
       },
       { id: "p2", status: "FAILED", allocations: [{ invoice: { id: "i1" }, amount: usd(1_000) }] },
+      // A disputed payment is still on the invoice until the dispute ends, as the server counts it.
+      { id: "p3", status: "DISPUTED", allocations: [{ invoice: { id: "i1" }, amount: usd(700) }] },
     ];
-    expect(paidOn(invoice({ payments } as unknown as Partial<Invoice>))).toBe(BigInt(3_000));
+    expect(paidOn(invoice({ payments } as unknown as Partial<Invoice>))).toBe(BigInt(3_700));
   });
 });

@@ -65,7 +65,6 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #136: the idempotency hash sees DateTime arguments, and two owners cannot take each other out at once;
   - #138: a session cookie that cannot be decoded means no session, not a 500;
   - #140: live updates keep trying after a failed reconnect;
-  - #141: a Date that the calendar does not have is refused;
   - #143: a reset link is checked before Argon2id, and reset links end when the password changes;
   - #145: the widget tests that solve proofs of work get time for an unlucky proof (a flaky test);
   - #147: `EventWaits` counts only due events, and a handler that kills the worker ends after its tries;
@@ -78,13 +77,50 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #158: a failed check of visits in new time off says so; the remove dialog shows the leads of a member without an employee;
   - #160: editing a customer keeps messenger contacts and contact names;
   - #162: a visit moved to another day in its panel leaves the calendar day;
-  - #163 and #165: a two-line need fills a new lead whole, and a lead from the inbox belongs to the customer.
+  - #163 and #165: a two-line need fills a new lead whole, and a lead from the inbox belongs to the customer;
+  - #166: archived locations leave the location settings (the mock hid them, the server does not);
+  - #168 and #170: a failed check of a company address stops saying Checking; joining after sign-up offers one button when the join failed;
+  - #171: a check field with one box keeps a list, so a company with one employee can move a visit;
+  - #173: sign out works when the storage of the browser fails;
+  - #175: the note field empties after each save, also with a full page of notes;
+  - #176: the hourly cleaning goes on when one company fails;
+  - #178: two flaky e2e waits (axe before a title, the first open of an invoice), and axe failures show their reason;
+  - #181: a step that the server refuses as a whole stops with the reason instead of waiting for ever;
+  - #183 and #185: the release stops when it cannot read a stack (it took production for a first release), and going back takes a full SHA;
+  - #186: the Issue dialog of an invoice without an order uses the location the server issues from;
+  - #187: a conversation filter with an id that is not one answers VALIDATION;
+  - #188 and #189: a draft keeps a due date that passed while it waited; a payment cannot name one invoice twice;
+  - #190: the widget tests of a limit per minute stay inside one clock minute (a flaky test);
+  - #192: the last owner and who takes over are judged from all members, not the search;
+  - #193: sign-in shows an error when a proxy answers instead of us;
+  - #194 and #195: bookings stay within the range of the person and the location; the last day of an employee ends in the location's zone;
+  - #197 and #198: new order lines get ids of the server; filter ids of orders, customers, leads, invoices and payments that are not ids answer VALIDATION;
+  - #199: a customer with a draft invoice cannot be archived;
+  - #200: a tax or price date with month 13 is a field error, in one shared date check (it corrects #131);
+  - #201: the employees search test types again until the address follows (a flaky test).
+
+  #141 (refusing impossible dates in the `Date` scalar) was closed: the commands already answer such a day with a field error, which the scalar would have turned into a top-level error.
 
   What needs a decision went into issues, listed below.
 - The mock makes its examples again after midnight in the zone of the company (#115). The e2e job that ran across midnight in Los Angeles failed all of `work.spec` on `main`.
 - Each release was checked after it went online: `/health`, an upload through CSP, CORS and a signed `PUT`, and all alarms OK. A failed check would go back to the previous image with the release workflow.
 
 ## Waiting for the owner
+
+Decisions that the reviews of 2026-12-19 left, each with its issue. The faults that needed none are fixed in PRs.
+
+| Decision | Issue |
+|---|---|
+| Security settings of production: refuse the example widget key, duplicate key ids, the purge login in the app and worker | #177 |
+| Serve only the widget routes on the widget host | #179 |
+| SMTP with `requireTLS` | #148 |
+| "An answer is being written" while no AI answers (PILOT-F1 decides it shows) | #151 |
+| When a chat makes its lead; a contact left after resolution | #105 |
+| Terms acceptance after a purge; a country change and issued invoices | #134 |
+| Issuing a draft whose due date passed | #118 |
+| A timer whose effect refuses: drop or keep retrying | #137 |
+| DateTime without a zone, BigInt as a JSON number | #142 |
+| Rollbacks and releases in one concurrency group, `--back` and the migration waiter | #184 |
 
 - Releases are paused since 10:09 UTC: the AWS SSO session on the Mac expired, and a release is checked with it (the signed upload and the alarms). `main` after #120 waits in the workflow `Release`. After `aws sso login --profile prorab`, approve the newest waiting run and check `/health`, an upload and the alarms, as [release](operations.md#release) says.
 - SES production access: the answer of AWS to the support case. Then items 1 and 4 of MVP-I5.
@@ -116,7 +152,17 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #156: invoice and payment pages: the location and due date of the preview, more than 50 open invoices;
   - #159: team pages: lists built from a search, fixed list sizes;
   - #161: calendar and customer pages;
-  - #164: inbox and leads pages: Load more lost on each message, a lead not linked to its conversation.
+  - #164: inbox and leads pages: Load more lost on each message, a lead not linked to its conversation;
+  - #167: settings and services pages: a product opens as a service, a future tax rate shows as current;
+  - #169: account pages: sign-up after an expired invitation, an expired email-change link;
+  - #172: shared UI: one idempotency key after a lost answer, passwords in the sign-in draft;
+  - #174: company shell: a failing menu badge breaks every page, the inbox badge goes stale;
+  - #177: platform config, with security settings for the owner: the example widget key passes in production, duplicate key ids, the purge login in the app;
+  - #179: widget routes, with one security decision: the whole app answers on the widget host;
+  - #182: answers of the mock that differ from the server and hide faults of the pages;
+  - #184: the release workflow and script: a rollback cancelled by a push, the migration waiter;
+  - #191: flaky e2e tests, with a likely common cause: a first keystroke before the page itself has hydrated;
+  - #196: calendar, board and drawer components: a visit across midnight, keyboard drags past midnight.
 
 ## What needs AWS access
 

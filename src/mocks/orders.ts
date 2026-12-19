@@ -354,6 +354,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
     [jane, ac, 0, "09:30"],
     [rachel, drain, weekday, "17:00"],
     [kim, drain, 0, "00:10"],
+    [rachel, ac, 0, "11:30"],
   ] as const) {
     visit(order({ customer, status: "CONFIRMED", lines: [line], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(day, time), minutes: 60, employee: dina });
   }
