@@ -11,7 +11,7 @@ import { countAttempt, forgetAttempt, ipSubject, secondsLeft } from "@/platform/
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { CONVERSATION_TOPIC } from "./live";
 import { WEB } from "./rules";
-import { proofChallenge, proofSolved, readVisitorToken, visitorHash, visitorToken, widgetKeys } from "./tokens";
+import { proofChallenge, proofExpiresAt, proofSolved, readVisitorToken, visitorHash, visitorToken, widgetKeys } from "./tokens";
 import { receiveVisitorMessage, requestPerson, saveVisitorContact, visitorContext, VISITOR_ACCESS } from "./visitor";
 
 // The REST paths of the chat widget (PILOT-B1, docs/api/openapi.yaml "Chat widget"). They answer only on the hostname
@@ -173,11 +173,16 @@ export async function startWidgetSession(request: Request, now: Date = new Date(
   if (!resumed || resumed.channelId !== widget.id) {
     const ipKey = `widget-session:ip:${ipSubject(clientIp(request))}`;
     const companyKey = `widget-session:company:${widget.tenantId}`;
-    const [byIp, byCompany] = await asSystem(async (tx) => [await countAttempt(tx, ipKey, HOUR_MS, now), await countAttempt(tx, companyKey, HOUR_MS, now)]);
+    // The address first: a refused address takes nothing from the sessions of the company.
+    const byIp = await asSystem((tx) => countAttempt(tx, ipKey, HOUR_MS, now));
     if (byIp > SESSIONS_PER_IP_HOUR) return tooMany(now, HOUR_MS);
+    const byCompany = await asSystem((tx) => countAttempt(tx, companyKey, HOUR_MS, now));
     if (byIp > PROOF_ABOVE_IP_HOUR || byCompany > PROOF_ABOVE_COMPANY_HOUR) {
       const proof = input.proof;
-      const solved = proof ? proofSolved(proof.challenge, proof.nonce, now) && (await asSystem((tx) => countAttempt(tx, `widget-proof:${proof.challenge}`, HOUR_MS, now))) === 1 : false;
+      // A challenge is used once. It is counted in the window of its own end, not of now, so a challenge sent again in
+      // the next hour is still found.
+      const ends = proof ? proofExpiresAt(proof.challenge) : null;
+      const solved = proof && ends ? proofSolved(proof.challenge, proof.nonce, now) && (await asSystem((tx) => countAttempt(tx, `widget-proof:${proof.challenge}`, HOUR_MS, ends))) === 1 : false;
       if (!solved) {
         // The request without a proof is not a session: it is counted again when it comes back with one.
         await asSystem(async (tx) => {
@@ -284,13 +289,14 @@ export async function sendWidgetMessage(request: Request, now: Date = new Date()
   if (!body || typeof body.client_id !== "string" || !isUuid(body.client_id) || typeof body.body !== "string") {
     return problem(400, "VALIDATION", "The body needs client_id and body.");
   }
-  const [minute, hour, company] = await asSystem(async (tx) => [
+  // The visitor first: a refused visitor takes nothing from the messages of the company.
+  const [minute, hour] = await asSystem(async (tx) => [
     await countAttempt(tx, `widget-message:visitor:${hash}:minute`, MINUTE_MS, now),
     await countAttempt(tx, `widget-message:visitor:${hash}:hour`, HOUR_MS, now),
-    await countAttempt(tx, `widget-message:company:${widget.tenantId}`, HOUR_MS, now),
   ]);
   if (minute > MESSAGES_PER_VISITOR_MINUTE) return tooMany(now, MINUTE_MS);
   if (hour > MESSAGES_PER_VISITOR_HOUR) return tooMany(now, HOUR_MS);
+  const company = await asSystem((tx) => countAttempt(tx, `widget-message:company:${widget.tenantId}`, HOUR_MS, now));
   if (await aboveCompanyLimit(widget, company, VISITOR_MESSAGES_PER_COMPANY_HOUR, now)) return tooMany(now, HOUR_MS, "person_only");
 
   const result = await run(receiveVisitorMessage, widget, now, { channelId: widget.id, visitorHash: hash, clientId: body.client_id, body: body.body });
