@@ -1,6 +1,6 @@
 # Handoff: MVP-I5 Going online
 
-The state of [MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online) on 2026-12-18, for the next session. How to operate the platform is in [operations](operations.md). This page only says what is done, what is left, and who can do it.
+The state of [MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online) on 2026-12-19, for the next session. How to operate the platform is in [operations](operations.md). This page only says what is done, what is left, and who can do it.
 
 ## Done
 
@@ -8,10 +8,11 @@ The state of [MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online) on 2026
 - The name servers of `prorabagent.com` point to Route 53. The website `prorabagent.com` and `www` still run on Vercel through records in the zone.
 - SES: the domain `prorabagent.com` in `us-east-1` is verified, DKIM too. SES still runs in the sandbox.
 - `npm run release` and `npm run release:database` exist and ran once.
-- Version `a67c0b32a590` is online at `https://app.prorabagent.com`. `/health`, the home page and `/account/sign-up` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
+- Version `006b926c5a43` (`main` with #78 to #97) is online at `https://app.prorabagent.com` since 2026-12-19 06:05 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
+- Uploads work online since that version (#89). Checked the way a browser uploads: the CSP of a company page names the bucket, the bucket answers the CORS preflight of `https://app.prorabagent.com`, and a signed `PUT` from that origin stores the file.
 - `docs/operations.md` describes release, going back, alarms, repeating a failed event and restoring a backup.
 
-Not yet in the running version: everything merged to `main` after this branch was made, for example the fixes of the December security review (#54). A new release after the merge brings them online.
+SES production access was refused on 2026-12-18 because the request had no use case. On 2026-12-19 the owner answered the support case 179757942200800 with the use case; the answer of AWS comes by email. Until then SES sends only to verified addresses, which blocks items 1 and 4 below.
 
 ## Left for MVP-I5
 
@@ -33,6 +34,21 @@ The image now installs OpenSSL, so Prisma no longer warns during the build. This
 Since 2026-12-18 the workflow `Release` (`.github/workflows/release.yml`) runs `npm run release` on GitHub. A merge to `main` starts it, and so does Run workflow in Actions; each run waits until the owner approves it in the environment `production`. It reaches AWS through the role `prorab-github-release` (stack `ProrabGitHub`), with no keys. See [release](operations.md#release).
 
 So a release, and going back to an older commit, need only the GitHub app on a phone.
+
+## Decided without the owner, 2026-12-19
+
+The owner allowed merges with green checks and releases of `main` overnight. These small decisions were taken then; each can be undone:
+
+- A release that waits for approval holds the group `release`, so a newer one stays pending. Before approving, cancel the older waiting runs, then approve the newest run on a `main` whose CI is green.
+- #62 is closed: the migration `line_amounts` ran online without a failing row.
+- `e2e/customers.spec.ts` waits for the tab History before axe checks the page (#94).
+
+## Waiting for the owner
+
+- SES production access: the answer of AWS to the support case. Then items 1 and 4 of MVP-I5.
+- #57: a nonce in the CSP makes every page render on each request.
+- #64: repair or remove the generators in `docs/tools`.
+- #65: how Next.js may change `AGENTS.md`.
 
 ## What needs AWS access
 
