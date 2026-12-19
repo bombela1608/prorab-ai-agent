@@ -9,7 +9,7 @@ import { withTenant } from "@/platform/tenancy";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { locationOfInvoice } from "./billing";
-import { renderInvoicePdf, type InvoiceDocument } from "./pdf";
+import { addressLines, renderInvoicePdf, type InvoiceDocument } from "./pdf";
 
 // The worker makes the PDF of an issued invoice once and sends it to the customer (MVP-B8). invoiceSend sends the same
 // PDF again. A failed send sets sendFailedAt and throws, so the event bus tries again; the email follows once the
@@ -118,7 +118,7 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
     const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true } });
     const location = await locationOfInvoice(tx, invoice.orderId);
     const to = event.type === INVOICE_SEND_REQUESTED && typeof event.data.recipient === "string" ? event.data.recipient : await mainEmail(tx, invoice.customerId);
-    return to && { to, invoice, company: tenant.legalName, timeZone: location.timeZone };
+    return to && { to, invoice, company: tenant.legalName, address: addressLines(location.address as Address | null).join("\n"), timeZone: location.timeZone };
   });
   // Without an email the invoice stays issued, and nothing is sent.
   if (!email) return;
@@ -127,6 +127,8 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
     name: invoice.customer.displayName,
     number: invoice.number ?? "",
     company: email.company,
+    // The company has no phone or email of its own yet (#243): the email names it with the address of its location.
+    address: email.address,
     balance: formatMoney(invoice.balance, invoice.currency),
     due: invoice.dueAt ? formatDate(invoice.dueAt.toISOString(), email.timeZone) : "",
   };
