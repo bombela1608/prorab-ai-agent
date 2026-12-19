@@ -39,16 +39,51 @@ export function createPostgresLiveUpdates(databaseUrl: string, options: { applic
 
   const keyOf = (tenantId: string, topic: string) => `${tenantId}|${topic}`;
 
-  const lost = (client: Client, error?: Error) => {
-    if (closed || !listener) return;
-    log.warn("The connection for live updates was lost; listening again", { error: error?.message ?? "ended" });
-    listener = undefined;
+  // The connection that listens now. A client that failed to listen, or was replaced, is not it.
+  let current: Client | undefined;
+  let retry: NodeJS.Timeout | undefined;
+
+  const drop = (client: Client) => {
     client.removeAllListeners();
     client.on("error", () => undefined);
     void client.end().catch(() => undefined);
-    setTimeout(() => {
-      if (!closed && listeners.size > 0) connect().catch((reason: unknown) => lost(client, reason instanceof Error ? reason : new Error(String(reason))));
-    }, RECONNECT_MS).unref();
+  };
+
+  // Tries to listen again after RECONNECT_MS, and again after each failure, while anyone listens.
+  const listenLater = () => {
+    if (closed || retry) return;
+    retry = setTimeout(() => {
+      retry = undefined;
+      if (!closed && listeners.size > 0) connect().catch(() => undefined);
+    }, RECONNECT_MS);
+    retry.unref();
+  };
+
+  const lost = (client: Client, error?: Error) => {
+    if (closed || client !== current) return;
+    log.warn("The connection for live updates was lost; listening again", { error: error?.message ?? "ended" });
+    current = undefined;
+    listener = undefined;
+    drop(client);
+    listenLater();
+  };
+
+  const deliver = (payload: string) => {
+    let envelope: Envelope;
+    try {
+      envelope = JSON.parse(payload) as Envelope;
+    } catch (error) {
+      log.warn("A live update could not be read", { error: String(error) });
+      return;
+    }
+    // One listener that throws does not keep the message from the others.
+    for (const onMessage of listeners.get(keyOf(envelope.tenantId, envelope.topic)) ?? []) {
+      try {
+        onMessage(envelope.message);
+      } catch (error) {
+        log.warn("A listener of live updates failed", { topic: envelope.topic, error: String(error) });
+      }
+    }
   };
 
   const connect = () => {
@@ -56,22 +91,25 @@ export function createPostgresLiveUpdates(databaseUrl: string, options: { applic
       const client = new Client({ connectionString: databaseUrl, application_name: options.applicationName ?? APPLICATION_NAME });
       client.on("error", (error) => lost(client, error));
       client.on("end", () => lost(client));
-      await client.connect();
       client.on("notification", (notification) => {
-        if (notification.channel !== CHANNEL || !notification.payload) return;
-        try {
-          const envelope = JSON.parse(notification.payload) as Envelope;
-          for (const onMessage of listeners.get(keyOf(envelope.tenantId, envelope.topic)) ?? []) onMessage(envelope.message);
-        } catch (error) {
-          log.warn("A live update could not be read", { error: String(error) });
-        }
+        if (notification.channel === CHANNEL && notification.payload) deliver(notification.payload);
       });
-      await client.query(`LISTEN ${CHANNEL}`);
+      try {
+        await client.connect();
+        await client.query(`LISTEN ${CHANNEL}`);
+      } catch (error) {
+        drop(client);
+        throw error;
+      }
+      current = client;
       return client;
     })();
-    // A failed connect may be tried again by the next listen.
-    listener.catch(() => {
+    // A failed connect is tried again later, and by the next listen.
+    listener.catch((error: unknown) => {
       listener = undefined;
+      if (closed) return;
+      log.warn("Live updates could not listen; trying again", { error: String(error) });
+      listenLater();
     });
     return listener;
   };
@@ -95,9 +133,12 @@ export function createPostgresLiveUpdates(databaseUrl: string, options: { applic
 
     async close() {
       closed = true;
+      clearTimeout(retry);
       listeners.clear();
-      if (listener) await (await listener).end();
+      const client = await listener?.catch(() => undefined);
       listener = undefined;
+      current = undefined;
+      await client?.end().catch(() => undefined);
       await pool.end();
     },
   };

@@ -4,6 +4,7 @@ import { fileStore, FileNotFoundError } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { deleteUnkeptFiles } from "./cleaning";
+import { deleteCheckedUpload, FILE_CHECKED } from "./events";
 
 // MVP-B8, files and attachments, through the staff GraphQL endpoint as the pages use it. The file store is the fake one
 // in memory, which answers upload and download links as S3 does.
@@ -52,6 +53,15 @@ async function upload(name: string, mimeType: string, content: Uint8Array | null
 }
 
 const attach = (fileId: string, login = founder, visibility = "INTERNAL") => run(ADD, { subject: subject(), fileId, visibility }, login);
+
+/** Gives the FILE_CHECKED events of a file to their handler, as the worker does after the commit. */
+async function deliverChecked(fileId: string) {
+  const events = await owner.outboxEvent.findMany({ where: { tenantId: company.id, entityId: fileId, eventType: FILE_CHECKED } });
+  for (const event of events) {
+    await deleteCheckedUpload({ id: event.id, type: event.eventType, tenantId: event.tenantId, occurredAt: event.createdAt, entity: { type: event.entityType, id: event.entityId }, data: {} });
+  }
+  return events.length;
+}
 
 describe("attachments", () => {
   it("keep an uploaded PDF on a record, checked, with a download link", async () => {
@@ -111,6 +121,35 @@ describe("attachments", () => {
     // The link still works for a while: other content of the same size goes to the old key only.
     const swapped = new Uint8Array(PDF.length).fill(0x41);
     expect((await store().fetch(ticket.uploadUrl, { method: "PUT", body: swapped, headers: ticket.headers })).status).toBe(200);
+    const download = await store().fetch(attachment.file.downloadUrl);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(PDF);
+
+    // No row names the upload key any more, so the cleaning deletes it together with the file.
+    await run(REMOVE, { id: attachment.id });
+    await deleteUnkeptFiles(new Date(Date.now() + 1_000), { tenantId: company.id });
+    await expect(store().read(`${company.id}/files/${ticket.fileId}`)).rejects.toBeInstanceOf(FileNotFoundError);
+  });
+
+  it("keep the upload of a file until its attachment commits, and delete it after", async () => {
+    const fileId = await upload("Kept.pdf", "application/pdf", PDF);
+    const uploadKey = `${company.id}/files/${fileId}`;
+    // The store deletes, then the request fails, as a lost answer of S3 does. Inside the attachment this rolled it back
+    // after the upload was gone, and the file could never be attached.
+    const original = store().delete.bind(store());
+    const remove = vi.spyOn(store(), "delete").mockImplementationOnce(async (key) => {
+      await original(key);
+      throw new Error("The answer of the file store was lost");
+    });
+    const answer = await attach(fileId);
+    remove.mockRestore();
+    // The attachment does no delete before its commit, so the failure does not reach it.
+    expect(answer.errors).toBeUndefined();
+    const attachment = answer.data!.attachmentAdd.attachment;
+    expect(attachment.file.scanState).toBe("CLEAN");
+    expect(new Uint8Array(await store().read(uploadKey))).toEqual(PDF);
+
+    expect(await deliverChecked(fileId)).toBeGreaterThan(0);
+    await expect(store().read(uploadKey)).rejects.toBeInstanceOf(FileNotFoundError);
     const download = await store().fetch(attachment.file.downloadUrl);
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(PDF);
   });
