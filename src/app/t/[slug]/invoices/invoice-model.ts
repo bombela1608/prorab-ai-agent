@@ -71,9 +71,16 @@ export function mainEmail(customer: Invoice["customer"]): string | null {
   return (emails.find((contact) => contact.isPrimary) ?? emails[0])?.value ?? null;
 }
 
-/** The location of an invoice: the one of its order, otherwise the first one of the company. */
-export function locationOf(invoice: Invoice, first: { id: string; name: string; address?: unknown | null } | null) {
-  return invoice.order?.location ?? first;
+type LocationChoice = { id: string; name: string; createdAt: string; address?: unknown | null };
+
+/**
+ * The location of an invoice: the one of its order, otherwise the oldest one of the company, as the server issues it
+ * (`locationOfInvoice` in src/modules/finance/billing.ts: created first, then by id).
+ */
+export function locationOf(invoice: Invoice, locations: readonly LocationChoice[]) {
+  if (invoice.order?.location) return invoice.order.location;
+  const oldest = [...locations].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))[0];
+  return oldest ?? null;
 }
 
 /** The sum of the payments on an invoice that were not taken back. */
