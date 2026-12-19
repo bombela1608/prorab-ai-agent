@@ -115,6 +115,20 @@ describe("customers", () => {
 });
 
 describe("leads", () => {
+  it("link only a customer that can be chosen, not one that is archived", async () => {
+    const gone = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Archie Archived" } })).data!.customerSave.customer;
+    expect((await run("mutation($id: ID!) { customerArchive(id: $id) { errors { code } } }", { id: gone.id })).data!.customerArchive.errors).toEqual([]);
+    const answer = await run(LEAD_SAVE, { input: { sourceId: phoneSource, contactName: "Lee Link", customerId: gone.id } });
+    expect(answer.data!.leadSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "customerId"] }]);
+
+    // A lead linked before the archive still saves with its customer.
+    const kept = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Kim Kept" } })).data!.customerSave.customer;
+    const lead = await newLead({ contactName: "Kim", customerId: kept.id });
+    await run("mutation($id: ID!) { customerArchive(id: $id) { errors { code } } }", { id: kept.id });
+    const again = await run(LEAD_SAVE, { id: lead.id, input: { sourceId: phoneSource, contactName: "Kim K", customerId: kept.id } });
+    expect(again.data!.leadSave.errors).toEqual([]);
+  });
+
   it("need a name, a phone or an email, and start in the first stage", async () => {
     const empty = await run(LEAD_SAVE, { input: { sourceId: phoneSource, need: "Roof" } });
     expect(empty.data!.leadSave.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["input", "contactName"] }]);
@@ -207,6 +221,33 @@ describe("a specialist", () => {
     expect((await run(HISTORY, { subject: { type: "LEAD", id: lead.id } }, specialist)).data!.history.nodes).toHaveLength(1);
     const move = await run(LEAD_MOVE, { id: foreign.id, stageId: stages.CONTACTED }, specialist);
     expect(move.data!.leadMove.errors).toEqual([{ code: "NOT_FOUND", reason: null }]);
+  });
+});
+
+describe("the timeline of a customer", () => {
+  it("refuses an unknown cursor instead of starting again at the first page", async () => {
+    const customer = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Tim Timeline" } })).data!.customerSave.customer;
+    const query = "query($id: ID!, $after: String) { customerTimeline(customerId: $id, after: $after) { nodes { kind } } }";
+    const answer = await run(query, { id: customer.id, after: "01960000-0000-7000-8000-0000000000aa" });
+    expect(answer.errors?.[0].extensions?.code).toBe("VALIDATION");
+  });
+});
+
+describe("a duplicate lead", () => {
+  it("names only another lead that the person may read, and never one that is a duplicate of it", async () => {
+    const specialist = await createLogin(owner, "Dora Dup");
+    await addMember(owner, company.id, specialist, "specialist");
+    const own = await newLead({ contactName: "Own one", contactPhone: phone(), need: "Tiles" }, specialist);
+    const foreign = await newLead({ contactName: "Foreign one", need: "Tiles" });
+    const asSpecialist = await run(LEAD_DISQUALIFY, { id: own.id, reason: "duplicate", other: foreign.id }, specialist);
+    expect(asSpecialist.data!.leadDisqualify.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["duplicateOfId"] }]);
+
+    const first = await newLead({ contactName: "First", need: "Roof" });
+    const second = await newLead({ contactName: "Second", need: "Roof" });
+    expect((await run(LEAD_DISQUALIFY, { id: second.id, reason: "duplicate", other: first.id })).data!.leadDisqualify.errors).toEqual([]);
+    await run("mutation($id: ID!) { leadReopen(id: $id) { errors { code } } }", { id: second.id });
+    const circle = await run(LEAD_DISQUALIFY, { id: first.id, reason: "duplicate", other: second.id });
+    expect(circle.data!.leadDisqualify.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["duplicateOfId"] }]);
   });
 });
 
