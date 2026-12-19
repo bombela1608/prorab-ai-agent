@@ -157,8 +157,10 @@ function hashRequest(name: string, input: unknown): string {
 }
 
 // JSON with sorted keys, so the same input always gives the same hash. Money arrives as bigint: it counts as its digits.
+// A time arrives as a Date, which has no own fields: it counts as its ISO text.
 function stableJson(value: unknown): string {
   if (typeof value === "bigint") return JSON.stringify(value.toString());
+  if (value instanceof Date) return JSON.stringify(Number.isNaN(value.getTime()) ? null : value.toISOString());
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
