@@ -327,7 +327,8 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - Only services can be ordered in the MVP. Each line has the fulfilment `appointment`.
 - `orderCustomerCancel` and `orderCancel` are always free of charge in the MVP.
 - `onboarding` counts steps from the saved data: address and opening hours saved, one service, tax saved, one employee or invitation besides the owner.
-- Search finds parts of words in name, phone, email and order number.
+- Search finds parts of words in name, phone, email and order number, and in the job name of an order.
+- An order can have an optional job name, such as "Kitchen faucet replacement", of at most 200 characters (`ORDER_NAME_MAX`). It is shown in the order list, in the heading of the order, on the invoice page and PDF, and in the subject and text of the invoice email. Empty clears it; left out in `orderUpdate`, it stays. Owner's decision of 2026-12-19 (issue #236).
 
 **Not here:** quotes, tasks, import, merging, hold and rework of orders (pilot), tags, own stages and fields, bundles (v1.0), stock (later).
 

@@ -752,6 +752,8 @@ type SalesOrder implements Node {
   updatedAt: DateTime!
   version: Int!
   number: String!
+  "Name of the job, such as Kitchen faucet replacement."
+  name: String
   status: SalesOrderStatus!
   "Events this person can send now, by status and permission. Guards are checked when the event is sent."
   allowedEvents: [String!]!
@@ -801,6 +803,8 @@ input OrderLineInput {
 }
 
 input SalesOrderInput {
+  "Name of the job, at most 200 characters. Empty or null clears it; left out in orderUpdate, it stays."
+  name: String
   customerId: ID!
   addressId: ID
   locationId: ID!

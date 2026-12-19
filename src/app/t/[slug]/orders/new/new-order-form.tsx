@@ -21,6 +21,8 @@ import { failureText, SlotPicker, useMinutesLeft, type Hold } from "../slot-pick
 const PRICING_DELAY_MS = 300;
 /** An order that is not confirmed is cancelled after this many hours. See "Values" in docs/milestones/README.md. */
 const UNCONFIRMED_HOURS = 48;
+/** Longest name of a job, as ORDER_NAME_MAX of src/modules/orders/commands.ts, which holds server code a page must not load. */
+const ORDER_NAME_MAX = 200;
 const QUANTITY = /^\d+(\.\d{1,4})?$/;
 
 interface PickedCustomer extends EntityOption {
@@ -100,13 +102,14 @@ export function NewOrderForm({
   const lineKey = useCallback(() => `line-${++keyCounter.current}`, []);
 
   const [customer, setCustomer] = useState<PickedCustomer | null>(initialCustomer ? picked(initialCustomer) : null);
+  const [name, setName] = useState("");
   const [addressId, setAddressId] = useState<string>(initialCustomer?.addresses[0]?.id ?? "");
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
   const [lines, setLines] = useState<LineDraft[]>(() => [{ key: "line-0", itemId: "", quantity: "1", unitPrice: "", discount: "" }]);
   const [withoutTime, setWithoutTime] = useState(!canPlan);
   const [hold, setHold] = useState<Hold | null>(null);
   const [creating, setCreating] = useState<CustomerPrefill | null>(null);
-  const [errors, setErrors] = useState<{ customer?: string; lines?: string }>({});
+  const [errors, setErrors] = useState<{ customer?: string; lines?: string; name?: string }>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const progress = useRef<Progress>(freshProgress());
@@ -150,13 +153,14 @@ export function NewOrderForm({
     const found: typeof errors = {};
     if (!customer) found.customer = t("newOrder.customerNeeded");
     if (complete.length === 0 || complete.length !== lines.length) found.lines = t("newOrder.linesNeeded");
+    if (name.trim().length > ORDER_NAME_MAX) found.name = t("errors.too_long");
     setErrors(found);
-    if (found.customer || found.lines) return;
+    if (found.customer || found.lines || found.name) return;
     setSaving(true);
     setProblem(null);
     const state = progress.current;
     if (!state.order) {
-      const input = { customerId: customer!.id, addressId: addressId || null, locationId: location.id, leadId: lead?.id ?? null, lines: complete.map((entry) => ({ ...entry.input!, fulfilment: "APPOINTMENT" as const })) };
+      const input = { name: name.trim() || null, customerId: customer!.id, addressId: addressId || null, locationId: location.id, leadId: lead?.id ?? null, lines: complete.map((entry) => ({ ...entry.input!, fulfilment: "APPOINTMENT" as const })) };
       const outcome = await run(OrderCreateDocument, { input }, "orderCreate", state.keys.create);
       if (outcome.kind !== "ok") {
         setSaving(false);
@@ -260,6 +264,23 @@ export function NewOrderForm({
           </div>
         )}
       </section>
+      <div className="flex max-w-xl flex-col gap-1">
+        <label htmlFor="new-order-name" className="font-medium">
+          {t("newOrder.name")} <span className="text-sm font-normal text-text-muted">({t("common.optional")})</span>
+        </label>
+        <input
+          id="new-order-name"
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          aria-describedby="new-order-name-hint"
+          aria-invalid={errors.name ? true : undefined}
+          autoComplete="off"
+          className="min-h-control rounded-control border border-border-input bg-surface px-3"
+        />
+        <p id="new-order-name-hint" className={errors.name ? "text-sm text-danger" : "text-sm text-text-muted"}>
+          {errors.name ?? t("newOrder.nameHint")}
+        </p>
+      </div>
       <section className="flex flex-col gap-3">
         <LineItemsEditor
           label={t("newOrder.services")}

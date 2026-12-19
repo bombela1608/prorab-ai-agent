@@ -23,6 +23,8 @@ const ORDER_NUMBERS = { kind: "sales_order", prefix: "SO-" };
 const CHANGEABLE = new Set(["requested", "confirmed", "in_progress", "on_hold"]);
 /** Longest reason. See "Texts" in docs/milestones/README.md#values. */
 const REASON_MAX = 2000;
+/** Longest name of a job, as a name in "Texts" of docs/milestones/README.md#values. */
+export const ORDER_NAME_MAX = 200;
 
 const id = z.uuid();
 const version = z.number().int().nullish();
@@ -38,6 +40,7 @@ const lineInput = z.object({
   fulfilment: z.enum(["APPOINTMENT", "DELIVERY", "PICKUP", "PRODUCTION"]),
 });
 const orderInput = z.object({
+  name: z.string().nullish(),
   customerId: id,
   addressId: id.nullish(),
   locationId: id,
@@ -47,6 +50,12 @@ const orderInput = z.object({
   custom: z.record(z.string(), z.unknown()).nullish(),
 });
 type OrderInput = z.infer<typeof orderInput>;
+
+/** The name of the job as stored: trimmed, null when empty, undefined when the input leaves it out. */
+function nameOf(input: OrderInput): string | null | undefined {
+  if (input.name === undefined) return undefined;
+  return input.name?.trim() || null;
+}
 
 const notFound = (what: string, field: string[] = ["id"]): UserError => ({ code: "NOT_FOUND", message: `No ${what} has this id.`, field });
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
@@ -74,6 +83,7 @@ async function checkInput(scope: CommandScope, input: OrderInput): Promise<{ err
     if (line.fulfilment !== "APPOINTMENT") errors.push(invalid(["input", "lines", String(index), "fulfilment"], "Only services with a visit exist in the MVP."));
   });
   if (input.requested && input.requested.to <= input.requested.from) errors.push(invalid(["input", "requested"], "The end is before the start."));
+  if ((nameOf(input) ?? "").length > ORDER_NAME_MAX) errors.push(invalid(["input", "name"], `The name has more than ${ORDER_NAME_MAX} characters.`, "too_long"));
   return { errors, timeZone: location?.timeZone ?? null };
 }
 
@@ -131,6 +141,7 @@ export const createOrder = defineCommand({
         id: orderId,
         tenantId,
         number: await nextNumber(scope, ORDER_NUMBERS),
+        name: nameOf(input) ?? null,
         customerId: input.customerId,
         locationId: input.locationId,
         leadId: lead?.id ?? null,
@@ -224,6 +235,8 @@ export const updateOrder = defineCommand({
     await tx.salesOrder.update({
       where: { id: orderId },
       data: {
+        // Left out, the name stays, so callers from before the name do not clear it.
+        ...(nameOf(input) !== undefined ? { name: nameOf(input) } : {}),
         addressId: input.addressId ?? null,
         locationId: input.locationId,
         requestedFrom: input.requested?.from ?? null,

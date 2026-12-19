@@ -63,6 +63,14 @@ for (const [view, text, shown, hidden] of [
   });
 }
 
+// Issue #236: the invoice shows the name of the job of its order.
+test("an invoice of an order with a job name shows the job", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/invoices");
+  await openInvoice(page, "open", /INV-1 /);
+  const job = page.locator("dt").filter({ hasText: /^Job$/ }).locator("xpath=following-sibling::dd").first();
+  await expect(job).toHaveText("Basement AC repair");
+});
+
 test("operations sees invoices without any button", async ({ page }) => {
   await signIn(page, "Operations", "/t/alpha/invoices?view=drafts");
   await expect(page.getByRole("link", { name: "New invoice" })).toHaveCount(0);

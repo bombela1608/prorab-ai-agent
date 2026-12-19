@@ -104,7 +104,7 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
           {t("orders.backToList")}
         </Link>
       </p>
-      <PageHeader title={t("orders.heading", { number: order.number })} status={<StatusBadge machine="salesOrder" state={order.status} />} actions={mainButton} more={more} />
+      <PageHeader title={order.name ? t("orders.headingNamed", { number: order.number, name: order.name }) : t("orders.heading", { number: order.number })} status={<StatusBadge machine="salesOrder" state={order.status} />} actions={mainButton} more={more} />
       <div className="mb-6">
         <Steps label={t("orders.flow")} steps={flowSteps(order)} />
       </div>
