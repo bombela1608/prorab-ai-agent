@@ -81,6 +81,9 @@ async function waitForMails(email: string, count: number): Promise<void> {
 }
 
 /** Sends the waiting emails, then returns the newest link of the kind to the address from Mailpit. */
+/** How often the test of the email order starts again when another test file sent its older email first. */
+const HOLD_TRIES = 5;
+
 async function linkFor(email: string, page: "verify" | "reset"): Promise<string> {
   for (let attempt = 1; attempt <= MAIL_TRIES; attempt += 1) {
     // Every test file sends the waiting emails of the shared database. One that claimed ours may still be sending it.
@@ -340,13 +343,23 @@ describe("a known email", () => {
   });
 
   it("keeps only the link of the newest sign-up, also when the emails are sent in the other order", async () => {
-    const email = uniqueEmail("order");
     const secondPassword = "the password of the newer sign-up";
     secrets.add(secondPassword);
-    await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Older", terms_version: TERMS_VERSION });
-    const [older] = await owner.accountMessage.findMany({ where: { email } });
-    // Another worker holds the older email for a while.
-    await owner.accountMessage.update({ where: { id: older.id }, data: { nextAttemptAt: new Date(Date.now() + 3_600_000) } });
+    // Another worker holds the older email for a while. Every test file sends the waiting emails of the shared database,
+    // so one may take the older email first; then the hold finds it taken, and the test starts again with a new email.
+    let email = "";
+    let older: { id: string } | undefined;
+    for (let attempt = 1; attempt <= HOLD_TRIES && !older; attempt += 1) {
+      email = uniqueEmail("order");
+      await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Older", terms_version: TERMS_VERSION });
+      const [message] = await owner.accountMessage.findMany({ where: { email } });
+      const held = await owner.accountMessage.updateMany({
+        where: { id: message.id, sentAt: null, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }] },
+        data: { nextAttemptAt: new Date(Date.now() + 3_600_000) },
+      });
+      if (held.count === 1) older = message;
+    }
+    if (!older) throw new Error(`Another test sent the older email first in ${HOLD_TRIES} tries.`);
     await post(signUp, "/auth/sign-up", { email, password: secondPassword, full_name: "Newer", terms_version: TERMS_VERSION });
     const newerLink = await linkFor(email, "verify");
     await owner.accountMessage.update({ where: { id: older.id }, data: { nextAttemptAt: null } });
