@@ -31,7 +31,7 @@ const codegen: CodegenConfig = {
   hooks: { afterAllFileWrite: ["tsx scripts/operations.ts"] },
   generates: {
     "src/generated/graphql/staff.ts": {
-      schema: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`],
+      schema: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`, `${DOCS}/staff/02-pilot.graphql`],
       documents: ["src/app/t/**/*.graphql", "!src/app/t/**/*.account.graphql"],
       plugins,
       config,

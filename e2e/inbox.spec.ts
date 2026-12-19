@@ -1,0 +1,124 @@
+import { expect, test, type Page } from "@playwright/test";
+import { expectNoAxeErrors, reactStarted, signIn } from "./helpers";
+
+// PILOT-F2 with the mock API: the inbox of the example company alpha (src/mocks/conversations.ts). Done when 1 and 2,
+// which need two people and the real chat, run in e2e/inbox-live.spec.ts against the real server.
+
+const INBOX = "/t/alpha/inbox";
+
+/** A new conversation of the mock for one test, so tests that change one never meet (src/app/mock/conversations). */
+async function fresh(page: Page, kind: "waiting" | "withAi" | "colleague"): Promise<string> {
+  const answer = await page.request.post("/mock/conversations", { data: { kind } });
+  expect(answer.ok()).toBe(true);
+  return ((await answer.json()) as { id: string }).id;
+}
+
+async function open(page: Page, path: string) {
+  await page.goto(path);
+  await reactStarted(page);
+}
+
+const reply = (page: Page) => page.getByLabel("Reply", { exact: true });
+const note = (page: Page) => page.getByLabel("Internal note", { exact: true });
+const messages = (page: Page) => page.getByRole("list", { name: "Inbox" });
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page, "Owner", INBOX);
+});
+
+test("opens Waiting first, longest waiting on top, and the menu counts them", async ({ page }) => {
+  await expect(page.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Waiting/ })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: /Wants to move the visit to Friday/ }).first()).toBeVisible();
+  // The number in the menu is the number of the Waiting tab.
+  const tab = await page.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Waiting/ }).innerText();
+  const count = tab.replace(/\D/g, "");
+  await expect(page.getByRole("navigation", { name: "Main menu" }).getByText(`${count} waiting`)).toBeAttached();
+  await expectNoAxeErrors(page);
+});
+
+test("Enter sends a reply and takes the waiting conversation; Shift with Enter adds a line", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "waiting")}`);
+  await reply(page).fill("Hi Maria");
+  await reply(page).press("Shift+Enter");
+  await reply(page).pressSequentially("Friday 14:00 works.");
+  await reply(page).press("Enter");
+  await expect(messages(page).getByText("Hi Maria\nFriday 14:00 works.")).toBeVisible();
+  await expect(reply(page)).toHaveValue("");
+  await expect(page.getByText(/^chat · With /)).toBeVisible();
+});
+
+test("an internal note cannot reach the customer by any key of its field", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "waiting")}`);
+  await note(page).fill("Call her back after 16:00");
+  for (const key of ["Enter", "Shift+Enter", "Control+Enter", "Meta+Enter"]) await note(page).press(key);
+  await expect(messages(page).getByText("Call her back after 16:00")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add note" }).click();
+  const added = messages(page).getByRole("listitem").filter({ hasText: "Call her back after 16:00" });
+  await expect(added).toContainText("Internal note");
+  // The reply field was never touched, so nothing went to the customer.
+  await expect(messages(page).getByRole("listitem").filter({ hasText: "You" }).filter({ hasNotText: "Internal note" })).toHaveCount(0);
+});
+
+test("writing into a conversation with AI first asks to take over, and the text stays", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "withAi")}`);
+  await reply(page).fill("A person here. Tuesday?");
+  await reply(page).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Take over from AI?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(reply(page)).toHaveValue("A person here. Tuesday?");
+  await reply(page).press("Enter");
+  await dialog.getByRole("button", { name: "Take over and send" }).click();
+  await expect(messages(page).getByText("A person here. Tuesday?")).toBeVisible();
+});
+
+test("a colleague's conversation closes the field and offers to take over", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "colleague")}?view=all`);
+  await expect(page.getByText("Sam answers this conversation.")).toBeVisible();
+  await expect(reply(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Take over from Sam" }).click();
+  await expect(reply(page)).toBeVisible();
+});
+
+test("returning to AI is closed with its reason while no AI answers", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "waiting")}`);
+  await page.getByRole("button", { name: "Take conversation" }).click();
+  const back = page.getByRole("button", { name: "Return to AI" });
+  await expect(back).toBeDisabled();
+  await expect(page.getByText("AI does not answer for your company yet.")).toBeAttached();
+});
+
+test("works with the keyboard alone: J opens the next, T takes, R resolves", async ({ page }) => {
+  await open(page, `${INBOX}?view=all`);
+  await page.locator("body").press("j");
+  await expect(page).toHaveURL(/\/inbox\/[0-9a-f-]+\?view=all$/);
+  await open(page, `${INBOX}/${await fresh(page, "waiting")}`);
+  await page.locator("body").press("t");
+  await expect(page.getByText(/^chat · With /)).toBeVisible();
+  await page.locator("body").press("r");
+  await expect(page.getByText("chat · Resolved")).toBeVisible();
+  await expectNoAxeErrors(page);
+});
+
+test("spam asks first and closes the conversation", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "withAi")}`);
+  await page.getByRole("button", { name: "Spam" }).click();
+  const dialog = page.getByRole("dialog", { name: "Mark as spam?" });
+  await expect(dialog).toContainText("Later messages of this sender are refused.");
+  await dialog.getByRole("button", { name: "Mark as spam" }).click();
+  await expect(page.getByText("chat · Closed")).toBeVisible();
+});
+
+test("a visitor without a customer becomes one, filled in from the visitor", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "colleague")}?view=all`);
+  await page.getByRole("button", { name: "New customer from this visitor" }).click();
+  await expect(page.getByRole("complementary").getByRole("link", { name: "Owen Brooks" })).toBeVisible();
+});
+
+test("the reply text is kept on this device until it is sent", async ({ page }) => {
+  const id = await fresh(page, "waiting");
+  await open(page, `${INBOX}/${id}`);
+  await reply(page).fill("Draft for Maria");
+  await open(page, `${INBOX}/${id}`);
+  await expect(reply(page)).toHaveValue("Draft for Maria");
+});
