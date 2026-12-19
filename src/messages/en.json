@@ -138,6 +138,7 @@
     "stage_needed": "This is the last stage for this status.",
     "email_missing": "Enter an email address. The customer has none.",
     "file_not_ready": "The file is not uploaded yet.",
+    "file_deleted": "The file of this document is deleted. Upload it again.",
     "export_running": "Another export is still running. Wait until it finishes.",
     "plan_too_small": "The company uses more than this plan allows.",
     "last_factor": "The last second factor of an owner or admin must stay.",

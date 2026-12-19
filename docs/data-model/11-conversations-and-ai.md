@@ -289,7 +289,7 @@ Price list, manual, policy or FAQ. Tenant-owned.
 |---|---|---|---|---|
 | `title` | text | no | — | — |
 | `audience` | text | no | — | One of `customer`, `staff` |
-| `current_version_id` | uuid | yes | — | → [`knowledge_document_version`](11-conversations-and-ai.md#knowledge_document_version) |
+| `current_version_id` | uuid | yes | — | The published version. Points to [`knowledge_document_version`](11-conversations-and-ai.md#knowledge_document_version) without a foreign key, because the deletion of a company deletes tables in the order of their references |
 | `archived_at` | timestamptz | yes | — | — |
 
 Rules: unique (`tenant_id`, `title`).
@@ -327,4 +327,4 @@ Searchable fragment. Tenant-owned, append-only.
 | `embedding` | vector(1024) | no | — | — |
 | `embedding_model` | text | no | — | — |
 
-Rules: unique (`tenant_id`, `version_id`, `position`); vector index (HNSW) on `embedding`, text index on `search`.
+Rules: unique (`tenant_id`, `version_id`, `position`); text index on `search`. No vector index: each search reads all passages of one company and one audience, as [PILOT-B2](../milestones/pilot/backend.md#pilot-b2-knowledge) decides.
