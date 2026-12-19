@@ -29,7 +29,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 **Behaviour**
 
 *Visitor*
-- A widget key works only on the websites the owner allowed. The chat page answers with the header `Content-Security-Policy: frame-ancestors` and the list of this key, so the browser refuses every other website. An unknown or switched-off key gets `404`.
+- A widget key works only on the websites the owner allowed. The chat page answers with the header `Content-Security-Policy: frame-ancestors` and the list of this key, so the browser refuses every other website. An unknown or switched-off key gets `404`, with a page that only tells the button on the website to go away.
 - `POST /widget/sessions` gives a visitor a token for their own conversation and nothing else. The token is signed, valid for 30 days, and names the channel and a random visitor id. The database keeps only the hash of the visitor id.
 - Opening the chat stores nothing. The conversation is created with the first message.
 - Each message carries `client_id`, a UUID made by the browser. The same `client_id` again returns the stored message.

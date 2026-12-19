@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { readFileSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { contentSecurityPolicy } from "@/platform/pages/security-headers";
 import { createLogin, createStaffCompany, staff } from "../../../test/staff";
@@ -60,6 +61,36 @@ describe("the chat page", () => {
     expect((await chatFrame(new Request(`${APP}/frame?key=${key}`))).status).toBe(404);
   });
 
+  it("tells the button to go away for a key that cannot start a chat, on any website, without the key", async () => {
+    const answer = await chatFrame(new Request(`${WIDGET}/frame?key=wk_unknownkey&lang=es`));
+    expect(answer.status).toBe(404);
+    // Any website may frame it: it holds nothing but the message `unavailable` to the page.
+    expect(answer.headers.get("content-security-policy")).toBe(framePolicy(["*"]));
+    const html = await answer.text();
+    expect(html).toContain('data-unavailable="1"');
+    expect(html).not.toContain("data-key");
+    expect(html).toContain("<title>Chat</title>");
+    expect(html).toMatch(/<script type="module" src="\/chat\/assets\/[^"]+\.js"><\/script>/);
+  });
+
+  it("answers 503 while the build has no chat page, and works again once it has, without a restart", async () => {
+    const manifest = "public/chat/.vite/manifest.json";
+    const good = readFileSync(manifest, "utf8");
+    // A production server keeps the files of the build; the fault was a broken manifest kept until a restart.
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      writeFileSync(manifest, "{}");
+      const broken = await chatFrame(new Request(`${WIDGET}/frame?key=${key}`));
+      expect(broken.status).toBe(503);
+      expect(await broken.text()).toBe("The chat is not available.");
+      writeFileSync(manifest, good);
+      expect((await chatFrame(new Request(`${WIDGET}/frame?key=${key}`))).status).toBe(200);
+    } finally {
+      writeFileSync(manifest, good);
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("is found by the Host header, because Next.js names its own host in the URL of a request", async () => {
     const asNextGivesIt = (host: string) => new Request(`${APP}/frame?key=${key}`, { headers: { host } });
     expect((await chatFrame(asNextGivesIt("widget.localhost:3000"))).status).toBe(200);
@@ -88,7 +119,14 @@ describe("the script for the page of the company", () => {
   });
 
   it("uses the main color of the wireframes when the widget has none", async () => {
-    expect(await (await widgetScript(new Request(`${WIDGET}/widget.js?key=${otherKey}`))).text()).toContain(`"color":"${DEFAULT_COLOR}"`);
+    const plain = await widget(["https://www.example.com"]);
+    expect(await (await widgetScript(new Request(`${WIDGET}/widget.js?key=${plain.key}`))).text()).toContain(`"color":"${DEFAULT_COLOR}"`);
+  });
+
+  it("starts no button for a widget without allowed websites, because every page would refuse its chat", async () => {
+    const answer = await widgetScript(new Request(`${WIDGET}/widget.js?key=${otherKey}`));
+    expect(answer.status).toBe(200);
+    expect(await answer.text()).not.toContain("ProrabChat");
   });
 
   it("is an empty script for a key whose chat cannot start, so the page shows no button and no error", async () => {
@@ -107,6 +145,8 @@ describe("the script for the page of the company", () => {
     // No operation of the pilot switches a widget off yet, so the test does it in the table.
     await owner.channelAccount.updateMany({ where: { publicKey: made.key }, data: { active: false } });
     expect(await (await widgetScript(new Request(`${WIDGET}/widget.js?key=${made.key}`))).text()).not.toContain("ProrabChat");
-    expect((await chatFrame(new Request(`${WIDGET}/frame?key=${made.key}`))).status).toBe(404);
+    const frame = await chatFrame(new Request(`${WIDGET}/frame?key=${made.key}`));
+    expect(frame.status).toBe(404);
+    expect(await frame.text()).toContain('data-unavailable="1"');
   });
 });

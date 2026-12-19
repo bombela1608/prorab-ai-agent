@@ -123,6 +123,17 @@ test.describe("the chat on the website of a company", () => {
     expect(errors).toEqual([]);
   });
 
+  test("the button of a script kept from before the widget was switched off goes away on the first click (#179)", async ({ page }) => {
+    // The browser keeps /widget.js for 5 minutes, so a page can still start the button of a key that no longer works.
+    // The frame is asked for with a key that no widget has, as after switching off.
+    await page.route((url) => url.origin === WIDGET && url.pathname === "/frame", (route) => route.continue({ url: route.request().url().replace(setup.key, "wk_switchedoffswitchedoff0") }));
+    await website(page, ALLOWED);
+    await page.goto(`${ALLOWED}/`);
+    await chatButton(page).click();
+    await expect(chatButton(page)).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator("iframe")).toHaveCount(0);
+  });
+
   test("on a phone the chat fills the screen, and the back button closes it", async ({ browser }) => {
     const context = await browser.newContext({ viewport: PHONE, baseURL: REAL, permissions: LOCAL_NETWORK });
     const page = await context.newPage();

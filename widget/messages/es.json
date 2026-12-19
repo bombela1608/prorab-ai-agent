@@ -37,5 +37,7 @@
   "otherTimes": "Otras horas",
   "booked": "Reservado · {number}",
   "afterBooking": "Recibes una confirmación por SMS y un recordatorio el día anterior.",
-  "bookingFailed": "La reserva no funcionó. Inténtalo de nuevo o pide una persona."
+  "bookingFailed": "La reserva no funcionó. Inténtalo de nuevo o pide una persona.",
+  "title": "Chat",
+  "unavailable": "El chat no está disponible."
 }

@@ -37,5 +37,7 @@
   "otherTimes": "Other times",
   "booked": "Booked · {number}",
   "afterBooking": "You get a confirmation by SMS, and a reminder the day before.",
-  "bookingFailed": "The booking did not work. Try again, or ask for a person."
+  "bookingFailed": "The booking did not work. Try again, or ask for a person.",
+  "title": "Chat",
+  "unavailable": "The chat is not available."
 }
