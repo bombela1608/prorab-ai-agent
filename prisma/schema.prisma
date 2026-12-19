@@ -1232,6 +1232,7 @@ model Notification {
   sentAt        DateTime? @map("sent_at") @db.Timestamptz
   failedAt      DateTime? @map("failed_at") @db.Timestamptz
   error         String?
+  attempts      Int       @default(0)
   readAt        DateTime? @map("read_at") @db.Timestamptz
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz

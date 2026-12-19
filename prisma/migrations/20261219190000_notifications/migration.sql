@@ -16,6 +16,7 @@ CREATE TABLE "notification" (
     "sent_at" TIMESTAMPTZ,
     "failed_at" TIMESTAMPTZ,
     "error" TEXT,
+    "attempts" INTEGER NOT NULL DEFAULT 0,
     "read_at" TIMESTAMPTZ,
     "created_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -73,6 +74,9 @@ ALTER TABLE notification_preference ADD CHECK (num_nonnulls(membership_id, custo
 -- One choice per topic for each member and each customer.
 CREATE UNIQUE INDEX notification_preference_tenant_id_membership_id_topic_key ON notification_preference (tenant_id, membership_id, topic) WHERE membership_id IS NOT NULL;
 CREATE UNIQUE INDEX notification_preference_tenant_id_customer_id_topic_key ON notification_preference (tenant_id, customer_id, topic) WHERE customer_id IS NOT NULL;
+
+-- The emails that the worker sends next, in each company.
+CREATE INDEX notification_tenant_id_send_after_idx ON notification (tenant_id, send_after) WHERE channel = 'email' AND sent_at IS NULL AND failed_at IS NULL;
 
 SELECT apply_tenant_policy('notification');
 SELECT apply_tenant_policy('notification_preference');

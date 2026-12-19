@@ -6,7 +6,7 @@ import { isUuid } from "@/platform/ids";
 import type { StaffAccess } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { t, type MessageKey } from "@/ui/messages";
-import { channelsOf, IN_APP, mayBeTold, SUBJECT_LABEL } from "./notify";
+import { channelsOf, filterOf, IN_APP, mayBeTold, SUBJECT_LABEL } from "./notify";
 import { visibleIds } from "./subjects";
 import { permissionOf, TOPIC_NAMES, TOPICS, type Topic, type TopicName } from "./topics";
 
@@ -59,8 +59,7 @@ async function stillTold(tx: Transaction, access: StaffAccess, rows: Row[]): Pro
     if (!row.subjectType || !row.subjectId) continue;
     const key = `${row.topic}:${row.subjectType}`;
     if (visible.has(key)) continue;
-    const permission = permissionOf(row.topic as TopicName, row.subjectType)!;
-    const filter = { scope: access.scopes.get(permission)!, membershipId: access.membershipId, employeeId: access.employeeId, locationIds: access.locationIds };
+    const filter = filterOf(access, permissionOf(row.topic as TopicName, row.subjectType)!);
     const ids = allowed.filter((other) => other.topic === row.topic && other.subjectType === row.subjectType).map((other) => other.subjectId!);
     visible.set(key, await visibleIds(tx, filter, row.subjectType, ids));
   }

@@ -2,7 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import type { StaffAccess } from "@/platform/permissions";
+import type { ScopeFilter, StaffAccess } from "@/platform/permissions";
 import { accessOf, MEMBER_ACCESS } from "@/modules/team/access";
 import { visibleIds } from "./subjects";
 import { permissionOf, TOPICS, type Topic, type TopicName } from "./topics";
@@ -55,6 +55,11 @@ export function mayBeTold(topic: TopicName, subjectType: string | null, access: 
   return !entry.wholeRange || (scope === "ALL" && access.locationIds === null);
 }
 
+/** The range filter of a member for one permission, as the lists of its module use it. */
+export function filterOf(access: StaffAccess, permission: string): ScopeFilter {
+  return { scope: access.scopes.get(permission)!, membershipId: access.membershipId, employeeId: access.employeeId, locationIds: access.locationIds };
+}
+
 /** The members who are told: allowed by the topic, with the record in their range. Cost: one query per member with a record. */
 export async function toldOf(tx: Transaction, notice: Pick<Notice, "topic" | "subject">, candidates: Candidate[]): Promise<Candidate[]> {
   const told: Candidate[] = [];
@@ -62,9 +67,7 @@ export async function toldOf(tx: Transaction, notice: Pick<Notice, "topic" | "su
     if (!mayBeTold(notice.topic, notice.subject?.type ?? null, candidate.access)) continue;
     const permission = permissionOf(notice.topic, notice.subject?.type ?? null);
     if (notice.subject && permission) {
-      const { access } = candidate;
-      const filter = { scope: access.scopes.get(permission)!, membershipId: access.membershipId, employeeId: access.employeeId, locationIds: access.locationIds };
-      if (!(await visibleIds(tx, filter, notice.subject.type, [notice.subject.id])).has(notice.subject.id)) continue;
+      if (!(await visibleIds(tx, filterOf(candidate.access, permission), notice.subject.type, [notice.subject.id])).has(notice.subject.id)) continue;
     }
     told.push(candidate);
   }
@@ -136,4 +139,19 @@ export async function notify(tx: Transaction, context: RequestContext, notice: N
     skipDuplicates: true,
   });
   return told.length;
+}
+
+/** The error of an email that its story withdrew before it was due. */
+export const WITHDRAWN = "Withdrawn: the cause ended before the email was due.";
+
+/**
+ * Stops the emails of a topic about a record that are not sent yet, such as conversation_waiting once a person took the
+ * conversation. The notices on the page stay. Returns the number of emails stopped.
+ */
+export async function withdrawEmails(tx: Transaction, now: Date, topic: TopicName, subjectId: string): Promise<number> {
+  const { count } = await tx.notification.updateMany({
+    where: { channel: EMAIL, topic, subjectId, sentAt: null, failedAt: null },
+    data: { failedAt: now, error: WITHDRAWN, updatedAt: now, version: { increment: 1 } },
+  });
+  return count;
 }
