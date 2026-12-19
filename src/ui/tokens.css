@@ -1,7 +1,7 @@
 /*
  * Design tokens of docs/ui/tokens.css as a Tailwind theme, so `bg-brand`, `text-muted`, `rounded-control` and so on exist.
  * Components use only these names, never raw colors. tokens.test.ts checks that the values equal the docs.
- * The fonts point to the variables of next/font, which load Poppins and Baloo 2.
+ * The fonts point to the variables of next/font, which load Poppins and Baloo 2 from the @fontsource packages.
  */
 @theme {
   /* Surface and text */
