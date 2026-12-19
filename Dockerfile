@@ -7,12 +7,19 @@ FROM node:26.15.1-bookworm-slim AS build
 # Prisma looks for OpenSSL to pick its engines; bookworm-slim has none, so it would warn and guess.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+# The packages first, without their scripts: this layer stays cached until package-lock.json changes, so a release that
+# changes only code installs nothing again.
 COPY package.json package-lock.json ./
-# postinstall generates the Prisma client and the GraphQL types, which need the schema and the operations of the pages.
+RUN npm ci --ignore-scripts
 COPY . .
-RUN npm ci
-# Types are checked by `npm run check` in CI before a release; see next.config.ts.
-RUN BUILD_SKIP_TYPECHECK=1 npm run build
+# Now the scripts that were skipped. First those of the packages that need one, as package-lock.json marks them; optional
+# ones are left out, as `npm ci` lets them fail (cpu-features needs a compiler). Then postinstall, which generates the
+# Prisma client and the GraphQL types from the schema and the operations of the pages.
+RUN npm rebuild $(node -e 'const { packages } = require("./package-lock.json"); console.log(Object.entries(packages).filter(([, p]) => p.hasInstallScript && !p.optional).map(([path]) => path.replace(/^.*node_modules\//, "")).join(" "))') \
+  && npm run postinstall
+# Types are checked by `npm run check` in CI before a release; see next.config.ts. The cache of the build is not needed
+# to run it, so it stays out of the image.
+RUN BUILD_SKIP_TYPECHECK=1 npm run build && rm -rf .next/cache
 
 FROM node:26.15.1-bookworm-slim
 # Prisma looks for OpenSSL to pick its engines; bookworm-slim has none, so it would warn and guess.
