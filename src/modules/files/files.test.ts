@@ -99,6 +99,22 @@ describe("attachments", () => {
     expect(strip((await attach(missing)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_not_ready" }]);
   });
 
+  // #55, C-09 of the security review: content sent with the upload link after the check never reaches colleagues.
+  it("keep the checked content, also when the upload link is used again", async () => {
+    const answer = await run(UPLOAD, { name: "Signed.pdf", mimeType: "application/pdf", size: String(PDF.length) });
+    const ticket = answer.data!.uploadCreate.uploadTicket;
+    expect((await store().fetch(ticket.uploadUrl, { method: "PUT", body: PDF, headers: ticket.headers })).status).toBe(200);
+    const attachment = (await attach(ticket.fileId)).data!.attachmentAdd.attachment;
+    const { storageKey } = await owner.fileObject.findUniqueOrThrow({ where: { id: ticket.fileId } });
+    expect(storageKey).toBe(`${company.id}/checked/${ticket.fileId}`);
+
+    // The link still works for a while: other content of the same size goes to the old key only.
+    const swapped = new Uint8Array(PDF.length).fill(0x41);
+    expect((await store().fetch(ticket.uploadUrl, { method: "PUT", body: swapped, headers: ticket.headers })).status).toBe(200);
+    const download = await store().fetch(attachment.file.downloadUrl);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(PDF);
+  });
+
   // C-09 of the security review: the type check reads only the first bytes of a file.
   it("check a file from its size and first bytes, without reading all of it", async () => {
     const read = vi.spyOn(store(), "read");

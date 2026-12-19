@@ -420,7 +420,7 @@ These change a decided rule or the API documents. Ask the owner before the chang
 
 Branch `fix/security-review` does the items above. These parts remain:
 
-- [ ] **C-09** A checked file can be replaced by a file of the same size while its upload link works, for up to 15 minutes. Copy the checked file to a final key on attach.
+- [x] **C-09** A checked file can be replaced by a file of the same size while its upload link works, for up to 15 minutes. Copy the checked file to a final key on attach. Fixed for issue #55: `attachmentAdd` checks a copy at `<company>/checked/<file>` and deletes the upload key.
 - [ ] **C-08** An Admin limited to some locations can still change members of other locations. Only the location list is checked.
 - [ ] **C-13** `script-src` keeps `'unsafe-inline'`. Add a nonce from `src/proxy.ts`.
 - [ ] **C-13** The headers allow framing nowhere. The chat widget of the pilot needs its own `frame-ancestors` rule.

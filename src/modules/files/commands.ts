@@ -77,25 +77,31 @@ export const addAttachment = defineCommand({
     await tx.$executeRaw`select 1 from file_object where id = ${fileId}::uuid for update`;
     const file = await tx.fileObject.findFirst({ where: { id: fileId, deletedAt: null } });
     if (!file || file.scanState === "rejected" || !(await mayUseFile(scope, file))) return refused({ code: "NOT_FOUND", message: "No file has this id.", field: ["fileId"] });
+    const type = subject.type.toLowerCase();
+    if ((await tx.attachment.count({ where: { subjectType: type, subjectId: subject.id, fileId } })) > 0) {
+      return refused(invalid(["fileId"], "The file is already attached to this record.", "taken"));
+    }
+    let uploadKey: string | null = null;
     if (file.scanState === "pending") {
       const notMatching = refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
+      // The check reads a copy at a key that no upload link reaches, so the content cannot change after it (#55).
+      const checkedKey = checkedKeyOf(tenantId, fileId);
       let start: Uint8Array;
       try {
-        // The size comes first, so a large file is refused before any of it is read.
-        const size = await fileStore().size(file.storageKey);
-        if (BigInt(size) !== file.sizeBytes || size > FILE_MAX_BYTES || !isFileType(file.mimeType)) return notMatching;
-        start = await fileStore().readStart(file.storageKey, CONTENT_CHECK_BYTES);
+        // The size comes first, so a large file is refused before any of it is copied or read.
+        if (!(await sizeAllowed(file.storageKey, file)) || !isFileType(file.mimeType)) return notMatching;
+        await fileStore().copy({ from: file.storageKey, to: checkedKey });
+        // The upload link works for a while, so the copy is checked again: it may hold content sent after the first size.
+        if (!(await sizeAllowed(checkedKey, file))) return discard(checkedKey, notMatching);
+        start = await fileStore().readStart(checkedKey, CONTENT_CHECK_BYTES);
       } catch (error) {
         if (error instanceof FileNotFoundError) return refused({ code: "GUARD_FAILED", reason: "file_not_ready", message: "The file is not uploaded.", field: ["fileId"] });
         throw error;
       }
-      if (!contentMatches(file.mimeType, start)) return notMatching;
+      if (!contentMatches(file.mimeType, start)) return discard(checkedKey, notMatching);
       // The malware scan comes with v1.0; until then a file whose content matches its type is clean.
-      await tx.fileObject.update({ where: { id: fileId }, data: { scanState: "clean", updatedAt: now, version: { increment: 1 } } });
-    }
-    const type = subject.type.toLowerCase();
-    if ((await tx.attachment.count({ where: { subjectType: type, subjectId: subject.id, fileId } })) > 0) {
-      return refused(invalid(["fileId"], "The file is already attached to this record.", "taken"));
+      await tx.fileObject.update({ where: { id: fileId }, data: { storageKey: checkedKey, scanState: "clean", updatedAt: now, version: { increment: 1 } } });
+      uploadKey = file.storageKey;
     }
     // An attached file is kept.
     await tx.fileObject.update({ where: { id: fileId }, data: { retentionUntil: null } });
@@ -114,9 +120,28 @@ export const addAttachment = defineCommand({
         updatedAt: now,
       },
     });
+    // Last, after every refusal: the upload key is no longer needed, and its link can no longer reach the file.
+    if (uploadKey) await fileStore().delete(uploadKey);
     return ok({ id: attachmentId });
   },
 });
+
+/** Where a file lies after its check: away from the key of its upload link. Under the company, as every key. */
+function checkedKeyOf(tenantId: string, fileId: string): string {
+  return `${tenantId}/checked/${fileId}`;
+}
+
+/** Is the file at this key of the declared size, and not larger than any file may be? */
+async function sizeAllowed(key: string, file: { sizeBytes: bigint }): Promise<boolean> {
+  const size = await fileStore().size(key);
+  return BigInt(size) === file.sizeBytes && size <= FILE_MAX_BYTES;
+}
+
+/** Deletes a copy that failed its check, and answers the refusal. */
+async function discard<T>(key: string, refusal: T): Promise<T> {
+  await fileStore().delete(key);
+  return refusal;
+}
 
 /**
  * May the person attach this file? A pending file only by the one who uploaded it; a checked file only if it is

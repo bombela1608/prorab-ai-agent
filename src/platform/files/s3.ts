@@ -1,4 +1,5 @@
 import {
+  CopyObjectCommand,
   CreateBucketCommand,
   DeleteObjectCommand,
   DeleteObjectsCommand,
@@ -97,6 +98,16 @@ export function createS3FileStore(settings: S3Settings): FileStore {
         return await answer.Body!.transformToByteArray();
       } catch (error) {
         if (error instanceof NoSuchKey) throw new FileNotFoundError(key, { cause: error });
+        throw error;
+      }
+    },
+
+    async copy({ from, to }) {
+      try {
+        // CopySource is a path: each part of the key is encoded, the slashes between them stay.
+        await s3.send(new CopyObjectCommand({ Bucket: bucket, Key: to, CopySource: `${bucket}/${from.split("/").map(encodeURIComponent).join("/")}` }));
+      } catch (error) {
+        if (error instanceof NoSuchKey) throw new FileNotFoundError(from, { cause: error });
         throw error;
       }
     },
