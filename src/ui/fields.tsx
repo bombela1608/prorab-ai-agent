@@ -222,6 +222,11 @@ export interface ChecksFieldProps {
 export function ChecksField({ name, label, hint, options, required }: ChecksFieldProps) {
   const id = useId();
   const { field, error } = useField(name, label);
+  const form = useFormContext();
+  // The value is always a list. Left to the browser, react-hook-form gives a lone box its value or false, not a list.
+  const chosen = (useWatch({ name }) as string[] | undefined) ?? [];
+  const toggle = (value: string) =>
+    form.setValue(name, chosen.includes(value) ? chosen.filter((entry) => entry !== value) : [...chosen, value], { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
   const describedBy = [hint ? hintId(id) : null, error ? errorId(id) : null].filter(Boolean).join(" ") || undefined;
   return (
     <fieldset aria-describedby={describedBy} aria-invalid={error ? true : undefined} className="flex flex-col gap-1">
@@ -231,7 +236,7 @@ export function ChecksField({ name, label, hint, options, required }: ChecksFiel
       </legend>
       {options.map((option) => (
         <label key={option.value} className="flex min-h-control items-center gap-3 text-base text-text">
-          <input type="checkbox" value={option.value} className="size-5 shrink-0 accent-brand" {...field} />
+          <input type="checkbox" value={option.value} className="size-5 shrink-0 accent-brand" {...field} checked={chosen.includes(option.value)} onChange={() => toggle(option.value)} />
           {option.label}
         </label>
       ))}
