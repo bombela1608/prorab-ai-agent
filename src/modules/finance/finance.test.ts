@@ -611,3 +611,28 @@ describe("the balance of a customer", () => {
     expect(await balance()).toBe("10000");
   });
 });
+
+// #233: the page of a customer shows what they paid and the invoices and payments in their history.
+describe("the customer of a paid invoice", () => {
+  const TIMELINE = "query($id: ID!) { customerTimeline(customerId: $id) { nodes { kind title subject { type id } } } }";
+
+  it("has the payments that are not taken back as lifetime value, and the invoice and payments on the timeline", async () => {
+    const other = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Carl Cash" } })).data!
+      .customerSave.customer.id as string;
+    const spent = async () => (await run("query($id: ID!) { customer(id: $id) { lifetimeValue { amount currency } } }", { id: other })).data!.customer.lifetimeValue;
+    const timeline = async () => (await run(TIMELINE, { id: other })).data!.customerTimeline.nodes.map((entry: { title: string }) => entry.title) as string[];
+    const draft = await run(SAVE, { input: { customerId: other, kind: "STANDALONE", lines: [{ description: "Repair", quantity: "1", unitPrice: usd(10_000) }] } });
+    const invoiceId = draft.data!.invoiceSave.invoice.id as string;
+    expect(await timeline()).toEqual([]);
+    const { number } = await issue(invoiceId);
+    const first = await run(RECORD, { input: { customerId: other, method: "CASH", amount: usd(4_000), allocations: [{ invoiceId, amount: usd(4_000) }] } });
+    await run(RECORD, { input: { customerId: other, method: "CASH", amount: usd(6_000), allocations: [{ invoiceId, amount: usd(6_000) }] } });
+    expect(await spent()).toEqual(usd(10_000));
+    expect(new Set(await timeline())).toEqual(
+      new Set([`Invoice ${number} issued`, `Invoice ${number}: Partly paid`, `Invoice ${number}: Paid`, "Payment of $40.00 received", "Payment of $60.00 received"]),
+    );
+    await run(RETURNED, { id: first.data!.paymentRecordOffline.payment.id, reason: "Bounced" });
+    expect(await spent()).toEqual(usd(6_000));
+    expect(await timeline()).toContain("Payment of $40.00 taken back");
+  });
+});

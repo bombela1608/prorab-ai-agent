@@ -939,7 +939,12 @@
       "system": "ProRab"
     },
     "orderCreated": "Order {number} created",
-    "orderStatus": "Order {number}: {status}"
+    "orderStatus": "Order {number}: {status}",
+    "invoiceIssued": "Invoice {number} issued",
+    "invoiceStatus": "Invoice {number}: {status}",
+    "paymentReceived": "Payment of {amount} received",
+    "paymentReturned": "Payment of {amount} taken back",
+    "paymentStatus": "Payment of {amount}: {status}"
   },
   "members": {
     "title": "Team members",

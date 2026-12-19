@@ -53,6 +53,16 @@ function parts(store: Store) {
 
 /** Balance and status of each invoice, then of orders and customers, from the payments. */
 export function settleBalances(store: Store): void {
+  // As the server: what a customer has paid is their payments that are not taken back (#233).
+  const paidBy = new Map<string, bigint>();
+  for (const payment of store.all("Payment")) {
+    const customerId = idOf(payment.customer);
+    if (customerId) paidBy.set(customerId, (paidBy.get(customerId) ?? ZERO) + (payment.status === "SUCCEEDED" ? cents(payment.amount) : ZERO));
+  }
+  for (const [customerId, paid] of paidBy) {
+    const customer = store.get("Customer", customerId);
+    if (customer) customer.lifetimeValue = money(paid);
+  }
   const paidOn = new Map<string, bigint>();
   for (const part of parts(store)) paidOn.set(part.invoiceId, (paidOn.get(part.invoiceId) ?? ZERO) + part.amount);
   for (const invoice of store.all("Invoice")) {
