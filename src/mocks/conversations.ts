@@ -1,9 +1,12 @@
 import { Repeater } from "graphql-yoga";
 import type { GraphQLFieldResolver } from "graphql";
 import type { GraphQLContext } from "@/platform/graphql/context";
+import type { RequestContext } from "@/platform/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import type { LiveUpdates } from "@/platform/live";
+import { eventsFrom, pilotMachines } from "@/platform/transitions/table";
+import { STAFF_EVENTS } from "@/modules/conversations/rules";
 import type { MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
 
@@ -16,6 +19,17 @@ type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
 
 /** The topic of conversations in LiveUpdates, as src/modules/conversations/live.ts names it. */
 export const CONVERSATION_TOPIC = "conversations";
+
+/**
+ * The events a person can send on a conversation now, as src/modules/conversations/queries.ts gives them: the staff
+ * events of its status in the pilot workflow, for a member with conversation.reply. The workflows of the MVP that the
+ * rest of the mock follows have no conversation, so without this the inbox offered no action (#271).
+ */
+export function conversationEvents(status: string, session: RequestContext | null): string[] {
+  const machine = pilotMachines().get("conversation");
+  if (!machine || !session?.can("conversation.reply")) return [];
+  return eventsFrom(machine, status.toLowerCase()).filter((event) => STAFF_EVENTS.has(event));
+}
 
 export interface ConversationDeps {
   storeOf: (tenantId: string) => Store;

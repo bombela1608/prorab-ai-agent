@@ -4,6 +4,9 @@ import { config, LOOPBACK_HOSTS } from "@/platform/config";
 // Values and checks of conversations: PILOT-B1 in docs/milestones/pilot/backend.md and the values of the pilot in
 // docs/milestones/README.md.
 
+/** The events of the workflow that a person sends with an operation of the staff schema. The mock gives the same (#271). */
+export const STAFF_EVENTS: ReadonlySet<string> = new Set(["staff_accepted", "returned_to_ai", "staff_resolved", "marked_spam"]);
+
 /** Longest message, of a visitor or of staff. */
 export const MESSAGE_MAX = 2000;
 

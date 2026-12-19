@@ -44,7 +44,7 @@ import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
-import { addMockConversation, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
+import { addMockConversation, conversationEvents, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
@@ -636,6 +636,7 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     if (field.name === "allowedEvents" && record.__typename === "Membership" && Array.isArray(record.allowedEvents) && record.allowedEvents.length > 0) {
       return record.allowedEvents;
     }
+    if (field.name === "allowedEvents" && record.__typename === "Conversation" && typeof record.status === "string") return conversationEvents(record.status, context.session);
     if (field.name === "allowedEvents" && typeof record.__typename === "string" && typeof record.status === "string") {
       return allowedEvents(catalog, record as MockRecord, context.session);
     }
