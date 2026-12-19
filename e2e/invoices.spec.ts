@@ -15,12 +15,16 @@ const balanceOf = (page: Page) =>
     .locator("xpath=following-sibling::dd")
     .first();
 
+/** How long the first open of an invoice may take, while the dev server compiles its page. */
+const INVOICE_OPEN_MS = 30_000;
+
 /** Opens an invoice of a view with the button of its row, once React runs. */
 async function openInvoice(page: Page, view: string, text: string | RegExp) {
   await page.goto(`/t/alpha/invoices?view=${view}`);
   await reactStarted(page);
   await row(page, text).first().getByRole("button").first().click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Invoice INV-\d+|Draft invoice)$/);
+  // The first open of an invoice compiles its page on a busy CI runner, which took longer than 10 s once.
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^(Invoice INV-\d+|Draft invoice)$/, { timeout: INVOICE_OPEN_MS });
 }
 
 test("the list opens with the overdue invoices and has a view for each state", async ({ page }) => {
@@ -111,8 +115,24 @@ test("a new invoice starts from a finished order with nothing billed, and its dr
     .getByRole("link", { name: /Rachel Cole/ })
     .click();
   await expect(page.getByText(/^Camera check · 1 · /)).toBeVisible();
-  await page.getByRole("button", { name: "Create draft" }).click();
+  // A second click while the draft opens makes no second draft, which would bill the same lines twice.
+  const saves: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && (request.postDataJSON() as { operationName?: string } | null)?.operationName === "InvoiceSave") saves.push(request.headers()["idempotency-key"]);
+  });
+  // The page of the draft loads slowly, as on a phone.
+  await page.route(/\/t\/alpha\/invoices\/(?!new)[^/?]+/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await route.continue();
+  });
+  const create = page.getByRole("button", { name: "Create draft" });
+  const saved = page.waitForResponse((response) => response.request().postDataJSON()?.operationName === "InvoiceSave");
+  await create.click();
+  await saved;
+  await create.click({ force: true });
   await expect(page.getByRole("heading", { name: "Draft invoice", level: 1 })).toBeVisible();
+  expect(saves).toHaveLength(1);
+  await page.unrouteAll();
 
   await page.getByRole("button", { name: "Edit lines" }).click();
   await page.getByLabel("Quantity").or(page.getByLabel("Qty")).first().fill("2");
