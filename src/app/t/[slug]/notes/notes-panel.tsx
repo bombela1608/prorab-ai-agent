@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { z } from "zod";
 import { NoteAddDocument, type SubjectType } from "@/generated/graphql/staff";
 import { useRunChange } from "@/ui/data/client";
-import { useCan, useReadOnly } from "@/ui/data/shell";
+import { useCan } from "@/ui/data/shell";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
 import { formatMoment } from "@/ui/format";
@@ -33,8 +33,8 @@ export function NotesPanel({ subject, notes, timeZone, onAdded }: { subject: { t
   const run = useRunChange();
   const can = useCan("note.manage");
   const canChange = useCan(MANAGE[subject.type] ?? "");
-  const readOnly = useReadOnly();
-  const canAdd = can && canChange && !readOnly;
+  // A read-only company still shows the form: Form disables it and says why. See "Showing what is allowed" in docs/ui/README.md.
+  const canAdd = can && canChange;
   // Each saved note starts the form again, empty. Not the number of notes: a full first page keeps its length, and a
   // note of a colleague would drop what is being typed.
   const [saved, setSaved] = useState(0);

@@ -515,6 +515,7 @@
     "columnStatus": "Status",
     "noVisits": "No visits today",
     "noVisitsHint": "Booked visits show up here.",
+    "moreVisits": "Showing the first {shown} of {total} visits. The calendar shows all of them.",
     "openCalendar": "Open calendar",
     "nobody": "—",
     "continue": {
