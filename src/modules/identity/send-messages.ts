@@ -10,10 +10,12 @@ import { RESET_LINK_HOURS, VERIFY_LINK_HOURS } from "./rules";
 import { hashToken, newToken } from "./secrets";
 
 /**
- * How long a worker holds an account email it is sending. Sending one email takes seconds and the hold is not renewed,
- * so after a dead worker another sends it within a minute. Not the hold of events, which jobs renew while they run.
+ * How long a worker holds the account emails it claimed. One claim takes a batch of MESSAGE_BATCH, sent one after
+ * another without renewing the hold, so it covers the whole batch on a slow mail service: about 15 s for each email.
+ * A shorter hold let another worker send the end of the batch again, with a new link that ended the first one. After a
+ * dead worker, its emails go out this much later. Not the hold of events, which jobs renew while they run.
  */
-export const ACCOUNT_MESSAGE_LEASE_MS = 60_000;
+export const ACCOUNT_MESSAGE_LEASE_MS = 5 * 60_000;
 
 // The worker sends the emails of account_message, with the repeats of MVP-B5. A link gets its token only here, and
 // the token row has the id of the email, so the link of a changed email finds its new address in the payload.
@@ -109,9 +111,10 @@ async function failed(row: Row, error: unknown, now: Date): Promise<void> {
   const attempts = row.attempts + 1;
   const message = error instanceof Error ? error.message : String(error);
   const gaveUp = attempts > RETRY_DELAYS_MS.length;
+  // A row that another worker sent meanwhile stays sent.
   await asSystem((tx) =>
-    tx.accountMessage.update({
-      where: { id: row.id },
+    tx.accountMessage.updateMany({
+      where: { id: row.id, sentAt: null },
       data: gaveUp
         ? { attempts, failedAt: now, nextAttemptAt: null, error: message, updatedAt: now }
         : { attempts, nextAttemptAt: new Date(now.getTime() + RETRY_DELAYS_MS[attempts - 1]), error: message, updatedAt: now },
@@ -129,7 +132,10 @@ export async function sendAccountMessages(now: Date, sender: EmailSender = email
       const link = hasLink(row.template) ? await makeLink(row as Row & { template: keyof typeof LINKS }, now) : undefined;
       const hours = hasLink(row.template) ? LINK_HOURS[row.template] : undefined;
       const { messageId } = await sender.send(renderEmail(row.template, row.email, { link, hours, ...row.payload }));
-      await asSystem((tx) => tx.accountMessage.update({ where: { id: row.id }, data: { sentAt: new Date(), providerRef: messageId, nextAttemptAt: null, error: null, updatedAt: new Date() } }));
+      // Only a row that no one marked as sent: a worker whose hold ran out may have sent it as well.
+      await asSystem((tx) =>
+        tx.accountMessage.updateMany({ where: { id: row.id, sentAt: null }, data: { sentAt: new Date(), providerRef: messageId, nextAttemptAt: null, error: null, updatedAt: new Date() } }),
+      );
     } catch (error) {
       await failed(row, error, now);
     }

@@ -58,7 +58,11 @@ const invalid = (field: string[], message: string, reason = "invalid"): UserErro
 async function checkInput(scope: CommandScope, input: OrderInput): Promise<{ errors: UserError[]; timeZone: string | null }> {
   const { tx } = scope;
   const errors: UserError[] = [];
-  const customer = await tx.customer.findFirst({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } });
+  // Without the permission to read customers, or the one to change leads below, the id is unknown to the person: a
+  // refusal of the field, not a failure of the whole request.
+  const customer = scope.can("customer.read")
+    ? await tx.customer.findFirst({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } })
+    : null;
   if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
   if (input.addressId && (await tx.customerAddress.count({ where: { id: input.addressId, customerId: input.customerId, archivedAt: null } })) === 0) {
     errors.push(invalid(["input", "addressId"], "The address is not one of the customer."));
@@ -110,7 +114,7 @@ export const createOrder = defineCommand({
   async run(scope, { input }) {
     const { tx, tenantId, now } = scope;
     const { errors, timeZone } = await checkInput(scope, input);
-    const lead = input.leadId ? await tx.lead.findFirst({ where: { AND: [{ id: input.leadId }, leadsInRange(scopeFilter(scope, "lead.manage"))] } }) : null;
+    const lead = input.leadId && scope.can("lead.manage") ? await tx.lead.findFirst({ where: { AND: [{ id: input.leadId }, leadsInRange(scopeFilter(scope, "lead.manage"))] } }) : null;
     if (input.leadId && !lead) errors.push(invalid(["input", "leadId"], "The lead does not exist."));
     const priced = await priceLines(tx, tenantId, input.lines as LineInput[], { at: now, timeZone: timeZone ?? "UTC", prefix: ["input", "lines"] });
     if (Array.isArray(priced)) errors.push(...priced);
@@ -178,11 +182,16 @@ export const updateOrder = defineCommand({
     if (!CHANGEABLE.has(order.status)) return refusedWith({ id: orderId }, { code: "INVALID_TRANSITION", message: `A ${order.status} order cannot change.` });
     if (input.customerId !== order.customerId) return refusedWith({ id: orderId }, invalid(["input", "customerId"], "The customer of an order cannot change."));
     const { errors, timeZone } = await checkInput(scope, input);
+    // A line named twice would count twice in the totals but be written once.
+    const named = input.lines.flatMap((line) => (line.id ? [line.id] : []));
+    if (new Set(named).size !== named.length) errors.push(invalid(["input", "lines"], "A line is named twice."));
     const existing = await tx.orderLine.findMany({ where: { orderId, removedAt: null } });
     const kept = new Map(existing.map((line) => [line.id, line]));
-    // A line that stays keeps its rate; its price stays unless a person enters another.
+    // A line that stays keeps its rate; its price stays unless a person enters another. A line given another service
+    // is a new line of that service: the old one is removed, as any line left out.
     const lines = input.lines.map((line) => {
       const old = line.id ? kept.get(line.id) : undefined;
+      if (old && (line.catalogItemId ?? null) !== old.catalogItemId) return { ...line, id: null };
       return old ? { ...line, unitPrice: line.unitPrice ?? { amount: old.unitPrice, currency: order.currency } } : { ...line, id: null };
     });
     const priced = await priceLines(tx, tenantId, lines as LineInput[], { at: now, timeZone: timeZone ?? "UTC", prefix: ["input", "lines"] });

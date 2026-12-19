@@ -21,12 +21,22 @@ export function sameOrigin(request: Request): boolean {
 }
 
 
-/** The value of a cookie in a request, or null. */
+/**
+ * The value of a cookie in a request, or null. The value is all after the first `=`, as base64 may hold more. A value
+ * that cannot be decoded counts as missing: the request is then not signed in, rather than failed.
+ */
 export function cookieValue(request: Request, name: string): string | null {
-  const value = request.headers
-    .get("cookie")
-    ?.split(";")
-    .map((part) => part.trim().split("="))
-    .find(([key]) => key === name)?.[1];
-  return value ? decodeURIComponent(value) : null;
+  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
+    const pair = part.trim();
+    const split = pair.indexOf("=");
+    if (split < 0 || pair.slice(0, split) !== name) continue;
+    const value = pair.slice(split + 1);
+    if (!value) return null;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
