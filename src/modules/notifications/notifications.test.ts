@@ -298,11 +298,12 @@ describe("emails", () => {
 });
 
 describe("cleaning", () => {
-  it(`deletes notices older than ${NOTIFICATION_KEPT_DAYS} days`, async () => {
-    const old = new Date(Date.now() - (NOTIFICATION_KEPT_DAYS + 1) * DAY_MS);
-    await tell(notice("online_booking", "old"), systemContext(old));
+  it("deletes notices after 90 days, as Decided in PILOT-B10", async () => {
+    expect(NOTIFICATION_KEPT_DAYS).toBe(90);
+    await tell(notice("online_booking", "old"), systemContext(new Date(Date.now() - 91 * DAY_MS)));
+    await tell(notice("online_booking", "kept"), systemContext(new Date(Date.now() - 89 * DAY_MS)));
     expect(await deleteOldNotifications(new Date(), { tenantId: company.id })).toBeGreaterThan(0);
     expect(await titles(logins.Admin)).not.toContain(titleOf("online_booking", { name: "old" }));
-    expect(await titles(logins.Admin)).toContain(titleOf("online_booking", { name: "read-me" }));
+    expect(await titles(logins.Admin)).toContain(titleOf("online_booking", { name: "kept" }));
   });
 });
