@@ -26,6 +26,15 @@ async function moveByMenu(page: Page, name: string, item: string) {
   await page.getByRole("menuitem", { name: item }).click();
 }
 
+test("a new lead filled from another page keeps a need of several lines and its source", async ({ page }) => {
+  // The inbox fills the need from the summary of a conversation, which may have line breaks.
+  const fill = new URLSearchParams({ new: "1", fillName: "Lena Lines", fillNeed: "Leaking tap\nKitchen, urgent", fillSource: "email" });
+  await signIn(page, "Owner", `/t/alpha/leads?${fill.toString()}`);
+  const drawer = page.getByRole("dialog", { name: "New lead" });
+  await expect(drawer.getByLabel("Need")).toHaveValue("Leaking tap\nKitchen, urgent");
+  await expect(drawer.getByLabel("Source").locator("option:checked")).toHaveText("Email");
+});
+
 test("the board has a column per stage, oldest first, with source and text filters", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/leads");
   await expect(page.getByRole("heading", { name: "Leads", level: 1 })).toBeVisible();

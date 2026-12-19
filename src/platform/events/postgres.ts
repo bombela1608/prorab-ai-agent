@@ -40,9 +40,22 @@ const toEvent = (row: OutboxRow): DomainEvent => ({
   data: row.payload.data,
 });
 
+/** Every try of an event ended with its worker stopped in the handler, so the event failed for good. */
+export class WorkerStoppedError extends Error {
+  constructor(tries: number) {
+    super(`The worker stopped during each of ${tries} tries of the handler.`);
+    this.name = "WorkerStoppedError";
+  }
+}
+
 export interface PostgresEventBus extends EventBus {
-  /** Age in ms of the oldest event that waits, or null when none waits. The worker writes it to the log. */
-  oldestWaitingMs(now: Date): Promise<number | null>;
+  /**
+   * How long the event that has waited longest for a worker has waited, in ms, or null when none waits. An event
+   * waits from when it is due: when published, or when its retry delay or a dead worker's hold ended. One in its
+   * retry delay, or held by a running job, does not wait. The worker writes it to the log, and the alarm EventWaits
+   * reads it. `only` limits it to one company, for tests.
+   */
+  oldestWaitingMs(now: Date, only?: { tenantId?: string }): Promise<number | null>;
 }
 
 export interface PostgresEventBusOptions {
@@ -59,7 +72,8 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
       await asSystem((tx) => tx.$executeRaw`update outbox_event set published_at = ${now}, next_attempt_at = null where id = ${row.id}::uuid`);
       return;
     }
-    const attempts = row.attempts + 1;
+    // The claim counted this try already.
+    const attempts = row.attempts;
     const message = error instanceof Error ? error.message : String(error);
     if (attempts > RETRY_DELAYS_MS.length) {
       await asSystem(
@@ -79,7 +93,8 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
 
   /**
    * Takes waiting events of one group with FOR UPDATE SKIP LOCKED, so several workers never take the same one, and
-   * holds each for CLAIM_LEASE_MS. The default group takes every type that no other group names.
+   * holds each for CLAIM_LEASE_MS. The default group takes every type that no other group names. Taking an event counts
+   * a try, so a handler that stops the worker each time still uses up its tries.
    */
   async function claim(group: JobGroup, limit: number, now: Date): Promise<OutboxRow[]> {
     const types = groups.typesOf(group);
@@ -89,7 +104,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     const lease = new Date(now.getTime() + CLAIM_LEASE_MS);
     return asSystem(
       (tx) => tx.$queryRaw<OutboxRow[]>`
-        update outbox_event set next_attempt_at = ${lease}
+        update outbox_event set next_attempt_at = ${lease}, attempts = attempts + 1
         where id in (
           select id from outbox_event
           where published_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
@@ -109,6 +124,11 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
    * a retry after a long job waits its full delay. Returns true if all succeeded.
    */
   async function handle(row: OutboxRow, now: Date): Promise<boolean> {
+    // Every try so far was taken and never ended: each worker stopped in the handler. It is not run again.
+    if (row.attempts > RETRY_DELAYS_MS.length + 1) {
+      await settle(row, now, new WorkerStoppedError(row.attempts - 1));
+      return false;
+    }
     const event = toEvent(row);
     const started = Date.now();
     // The clock of the round moved on by the real time of the job: holds and retries count from there.
@@ -178,12 +198,15 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
       return results.filter(Boolean).length;
     },
 
-    async oldestWaitingMs(now) {
+    async oldestWaitingMs(now, only = {}) {
+      const tenantId = only.tenantId ?? null;
       const [row] = await asSystem(
-        (tx) => tx.$queryRaw<{ created_at: Date | null }[]>`
-          select min(created_at) as created_at from outbox_event where published_at is null and failed_at is null`,
+        (tx) => tx.$queryRaw<{ due: Date | null }[]>`
+          select min(coalesce(next_attempt_at, created_at)) as due from outbox_event
+          where published_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
+            and (${tenantId}::uuid is null or tenant_id = ${tenantId}::uuid)`,
       );
-      return row?.created_at ? now.getTime() - row.created_at.getTime() : null;
+      return row?.due ? now.getTime() - row.due.getTime() : null;
     },
   };
 }

@@ -113,6 +113,17 @@ test("a visit moves in its panel, and a refused move keeps it in place with the 
   await visit.getByRole("button", { name: "Close" }).click();
   await expect(column(page, "Alex Adams").getByRole("button", { name: /11:00–12:30 · Jane Stone/ })).toBeVisible();
   await expect(column(page, "Alex Cruz").getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
+
+  // Moved to another day, the visit leaves this day: no copy of the panel stays behind.
+  await column(page, "Alex Adams")
+    .getByRole("button", { name: /Jane Stone · Drain cleaning/ })
+    .click();
+  await visit.getByRole("button", { name: "Move" }).click();
+  await visit.getByLabel("Date").fill(dateIn(Date.parse(`${day}T12:00:00Z`) + DAY_MS));
+  await visit.getByRole("button", { name: "Move" }).click();
+  await expect(page.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+  await visit.getByRole("button", { name: "Close" }).click();
+  await expect(column(page, "Alex Adams").getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
 });
 
 test("a visit is given to another employee, and another is cancelled with a reason", async ({ page }) => {
