@@ -104,7 +104,7 @@ As an owner, I take one request all the way to the money.
 
 As a developer, I put the tested MVP online and can take a release back.
 
-**Status:** In progress. Online since 2026-12-18: version `a67c0b32a590` at `app.prorabagent.com`. "Done when" 1 to 5 are open. See [handoff](../../handoff.md) · **Needs:** I2, I4
+**Status:** In progress. Online since 2026-12-18: version `a67c0b32a590` at `app.prorabagent.com`. "Done when" 1: the job to a paid invoice was done by hand on 2026-12-19 (see below); inviting a colleague is still to check. "Done when" 2 to 5 are open. See [handoff](../../handoff.md) · **Needs:** I2, I4
 
 **Read first:** [hosting](../../tech-stack.md#hosting), [architecture](../../architecture.md#online)
 
@@ -141,6 +141,7 @@ As a developer, I put the tested MVP online and can take a release back.
 
 **Done when**
 1. An invited owner signs up, invites a colleague and takes a real job to a paid invoice. Done by hand.
+   - 2026-12-19, by the owner on `app.prorabagent.com`, company Prorab LLC: sign-up, a customer, order SO-1 of $1,500, the visit started and finished, the draft invoice, INV-1 issued and sent by email with its PDF, a cash payment recorded by hand, INV-1 paid and SO-1 closed. Faults found on the way: #233 to #240. Open: inviting a colleague.
 2. A version that fails to start does not interrupt the site.
 3. A backup was restored into a new database, and the time it took is in `docs/operations.md`.
 4. Emails to Gmail and Outlook arrive in the inbox.
