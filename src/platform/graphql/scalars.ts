@@ -30,11 +30,18 @@ export const DateTimeScalar = new GraphQLScalarType<Date, string>({
   parseLiteral: (ast) => (ast.kind === Kind.STRING ? parseDateTime(ast.value) : fail("DateTime", ast.kind)),
 });
 
+/** Is it a day of the calendar? A Date would roll 2025-02-31 into March, so the day must come back as it went in. */
+function isCalendarDay(value: unknown): value is string {
+  if (typeof value !== "string" || !ISO_DATE.test(value)) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+}
+
 export const DateScalar = new GraphQLScalarType<string, string>({
   name: "Date",
-  serialize: (value) => (typeof value === "string" && ISO_DATE.test(value) ? value : fail("Date", value)),
-  parseValue: (value) => (typeof value === "string" && ISO_DATE.test(value) ? value : fail("Date", value)),
-  parseLiteral: (ast) => (ast.kind === Kind.STRING && ISO_DATE.test(ast.value) ? ast.value : fail("Date", ast.kind)),
+  serialize: (value) => (isCalendarDay(value) ? value : fail("Date", value)),
+  parseValue: (value) => (isCalendarDay(value) ? value : fail("Date", value)),
+  parseLiteral: (ast) => (ast.kind === Kind.STRING && isCalendarDay(ast.value) ? ast.value : fail("Date", ast.kind)),
 });
 
 /** A decimal number as text, so no precision is lost. */
