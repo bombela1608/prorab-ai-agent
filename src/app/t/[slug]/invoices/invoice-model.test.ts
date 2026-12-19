@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueOnIssue, dueText, firstView, issuePreview, mainEmail, paidOn, type Invoice } from "./invoice-model";
+import { dueOnIssue, dueText, firstView, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "./invoice-model";
 
 const ZONE = "America/Chicago";
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
@@ -68,6 +68,13 @@ describe("issuing", () => {
     ];
     expect(mainEmail({ id: "c", displayName: "M", contacts, addresses: [] } as unknown as Invoice["customer"])).toBe("main@a.example");
     expect(mainEmail({ id: "c", displayName: "M", contacts: [], addresses: [] } as unknown as Invoice["customer"])).toBeNull();
+  });
+
+  it("issues an invoice without an order from the oldest location, as the server does", () => {
+    const north = { id: "b", name: "North", createdAt: "2026-01-02T00:00:00Z", address: null };
+    const south = { id: "a", name: "South", createdAt: "2026-03-01T00:00:00Z", address: null };
+    // The list comes newest first; the server takes the oldest (billing.ts locationOfInvoice).
+    expect(locationOf(invoice({ order: null } as unknown as Partial<Invoice>), [south, north])?.name).toBe("North");
   });
 
   it("counts only the parts of payments on this invoice that were not taken back", () => {

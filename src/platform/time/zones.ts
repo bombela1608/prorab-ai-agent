@@ -60,3 +60,13 @@ export function dayInZone(instant: Date, zone: string): { date: string; from: Da
   const next = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)) + 1)).toISOString().slice(0, 10);
   return { date, from: zonedToUtc(date, "00:00", zone), to: zonedToUtc(next, "00:00", zone) };
 }
+
+/**
+ * Is the text a day of the calendar, YYYY-MM-DD? A Date rolls 2027-02-31 into March and cannot hold a month 13 at all,
+ * so the day must come back as it went in.
+ */
+export function isCalendarDate(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
+}

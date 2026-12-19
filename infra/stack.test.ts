@@ -4,7 +4,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BaseStack, DMARC, REPOSITORY_NAME, VERCEL_ROOT_ADDRESS, VERCEL_WWW_TARGET } from "./base";
 import { GITHUB_ENVIRONMENT, GITHUB_REPOSITORY, GitHubReleaseStack, RELEASE_ROLE_NAME } from "./github";
-import { EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
+import { EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SIGN_UP_OPEN, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
 
 // MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
 
@@ -62,6 +62,14 @@ describe("the database", () => {
       expect(byName[name]).not.toContain("DATABASE_OWNER_PASSWORD");
       expect(byName[name]).not.toContain("DATABASE_PURGE_PASSWORD");
     }
+  });
+});
+
+describe("sign-up", () => {
+  it("is open: the app gets no SIGN_UP_CODE, and the code stays stored for closing it again", () => {
+    expect(SIGN_UP_OPEN).toBe(true);
+    for (const container of containers()) expect(names(container)).not.toContain("SIGN_UP_CODE");
+    template.hasResourceProperties("AWS::SecretsManager::Secret", { Description: Match.stringLikeRegexp("SIGN_UP_CODE") });
   });
 });
 

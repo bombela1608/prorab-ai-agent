@@ -99,6 +99,32 @@ test("the company form shows a taken address and refuses it", async ({ page }) =
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
 });
 
+test("an answer of sign-in that is not ours shows an error instead of a button busy for ever", async ({ page }) => {
+  // A proxy or a captive portal answers 200 with a page of its own.
+  await page.route("**/auth/sign-in", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>Please log in to the Wi-Fi</body></html>" }));
+  await page.goto("/account/sign-in");
+  await page.waitForLoadState("networkidle");
+  await page.getByLabel("Email").fill("someone@example.com");
+  await page.getByLabel("Password").fill("a long enough password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Something went wrong", { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).not.toHaveAttribute("aria-busy", "true");
+});
+
+test("a check of the address that fails does not say Checking for ever", async ({ page }) => {
+  await newLogin(page, "check-fails");
+  await page.route("**/account/graphql", (route) =>
+    route.request().postDataJSON()?.operationName === "SlugAvailable" ? route.fulfill({ status: 503, body: "" }) : route.continue(),
+  );
+  const asked = page.waitForResponse((response) => response.request().postDataJSON()?.operationName === "SlugAvailable" && response.request().postDataJSON()?.variables?.slug === "gamma-glass");
+  await page.getByLabel("Company name").fill("Gamma Glass");
+  await page.getByLabel("Web address").fill("gamma-glass");
+  await asked;
+  // The check failed, and the line goes away: Create checks the address again.
+  await expect(page.getByText("Checking gamma-glass…")).toHaveCount(0);
+  await expect(page.getByText(/gamma-glass is (free|taken)\./)).toHaveCount(0);
+});
+
 test("a wrong sign-in says the same for unknown emails and waits after too many attempts", async ({ page }) => {
   const email = uniqueEmail("nobody");
   await page.goto("/account/sign-in");

@@ -7,7 +7,7 @@ import { employeesByIds } from "@/modules/team";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
-import { isUuid } from "@/platform/ids";
+import { checkFilterIds, isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { INVOICE, PAYMENT } from "@/platform/transitions";
@@ -322,6 +322,7 @@ export async function readInvoices(context: RequestContext, args: Record<string,
   const after = cursorOf(args.after);
   const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   return withTenant(context.tenantId, async (tx) => {
+    checkFilterIds(args.customerId, args.locationId);
     const oldest = await oldestLocationId(tx);
     const locationId = args.locationId ? String(args.locationId) : null;
     const where: Prisma.InvoiceWhereInput = {
@@ -373,6 +374,7 @@ export async function readPayments(context: RequestContext, args: Record<string,
   const period = args.period as { from: Date | string; to: Date | string } | null | undefined;
   return withTenant(context.tenantId, async (tx) => {
     const oldest = await oldestLocationId(tx);
+    checkFilterIds(args.customerId, args.collectedById, args.locationId);
     const locationId = args.locationId ? String(args.locationId) : null;
     const where: Prisma.PaymentWhereInput = {
       AND: [
