@@ -63,6 +63,14 @@ for (const [view, text, shown, hidden] of [
   });
 }
 
+// Issue #236: the invoice shows the name of the job of its order.
+test("an invoice of an order with a job name shows the job", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/invoices");
+  await openInvoice(page, "open", /INV-1 /);
+  const job = page.locator("dt").filter({ hasText: /^Job$/ }).locator("xpath=following-sibling::dd").first();
+  await expect(job).toHaveText("Basement AC repair");
+});
+
 test("operations sees invoices without any button", async ({ page }) => {
   await signIn(page, "Operations", "/t/alpha/invoices?view=drafts");
   await expect(page.getByRole("link", { name: "New invoice" })).toHaveCount(0);
@@ -143,9 +151,12 @@ test("a new invoice starts from a finished order with nothing billed, and its dr
 
   await page.getByRole("button", { name: "Edit lines" }).click();
   await page.getByLabel("Quantity").or(page.getByLabel("Qty")).first().fill("2");
+  // While lines are being edited the draft cannot be issued: that would issue the lines saved before (#258).
+  await expect(page.getByRole("button", { name: "Issue and send" }).or(page.getByRole("button", { name: "Issue", exact: true }))).toHaveCount(0);
   await page.getByLabel("Discount").first().fill("25");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("status").getByText("The draft was saved.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Issue and send" }).or(page.getByRole("button", { name: "Issue", exact: true }))).toHaveCount(1);
   // The line shows its discount, so quantity × price and the total agree (#251).
   await expect(page.getByRole("row", { name: /Camera check 2 .* −\$25\.00/ })).toBeVisible();
   expect(await scrollsSideways(page)).toBe(false);
@@ -184,8 +195,12 @@ test("recording a payment on an invoice suggests its balance and today, and the 
   await expect(dialog.getByLabel("Received on")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
   await dialog.getByLabel("Method").selectOption("CHECK");
   await dialog.getByLabel("Amount").fill("10.00");
+  const note = `Check ${Date.now()}`;
+  await dialog.getByLabel("Note (optional)").fill(note);
   await dialog.getByRole("button", { name: "Record $10.00" }).click();
   await expect(page.getByRole("status").getByText("The payment was recorded.")).toBeVisible();
+  // #240: the note shows on the payment after saving.
+  await expect(page.getByText(note)).toBeVisible();
   const cents = (text: string | null) => Math.round(Number(text!.replace(/[$,]/g, "")) * 100);
   const balance = balanceOf(page);
   await expect.poll(async () => cents(await balance.textContent())).toBe(cents(balanceBefore) - 1000);

@@ -11,6 +11,7 @@ import {
   FileText,
   Inbox,
   LayoutDashboard,
+  ListChecks,
   Menu as MenuIcon,
   Settings,
   Target,
@@ -26,16 +27,19 @@ import { useRef, useState, type ReactNode } from "react";
 import { Callout } from "./callout";
 import { ConfirmDialog } from "./confirm-dialog";
 import { clearOffline, waitingCount } from "./data/offline-store";
+import { clearRecentRecords } from "./data/recent-records";
 import { useOptionalShell } from "./data/shell";
 import { cn } from "./cn";
 import { currentHref, type MenuGroup } from "./menu";
 import { t } from "./messages";
+import { keepOpenOnToast } from "./toast";
 
 const ICONS: Record<string, LucideIcon> = {
   dashboard: LayoutDashboard,
   inbox: Inbox,
   calendar: Calendar,
   myVisits: Wrench,
+  tasks: ListChecks,
   leads: Target,
   orders: ClipboardList,
   customers: UserRound,
@@ -52,6 +56,12 @@ export interface AppShellProps {
   member: { name: string; email: string };
   /** The companies of the login. With more than one, the top bar offers to switch. */
   companies: { slug: string; name: string }[];
+  /** The search of the top bar (PILOT-F9). */
+  search?: ReactNode;
+  /** The bell of the top bar (PILOT-F9). */
+  notifications?: ReactNode;
+  /** The page of the person's notification settings, in the person menu. */
+  notificationSettingsHref?: string;
   children: ReactNode;
 }
 
@@ -121,16 +131,18 @@ const MENU_ITEM = "flex cursor-pointer items-center rounded-control px-3 py-2 te
  * Staff frame: menu, top bar and content. Below 1024 px the menu becomes a drawer.
  * Shows a banner when the company is read-only. See docs/ui/components.md#appshell.
  */
-export function AppShell({ menu, tenant, member, companies, children }: AppShellProps) {
+export function AppShell({ menu, tenant, member, companies, search, notifications, notificationSettingsHref, children }: AppShellProps) {
   const [open, setOpen] = useState(false);
   const signOut = useRef<HTMLFormElement>(null);
   const memberId = useOptionalShell()?.memberId ?? null;
   const [unsent, setUnsent] = useState(0);
-  // Steps that wait on this device are deleted at sign-out, after asking (MVP-F8); so are the pages kept for them.
+  // Steps that wait on this device are deleted at sign-out, after asking (MVP-F8); so are the pages kept for them, and
+  // the records last opened from the search (PILOT-F9).
   // Signing out never depends on the storage of the browser, which a private window or a policy may block: on a shared
   // device the session must end even if the kept steps cannot be read or deleted.
   const leave = async () => {
     try {
+      clearRecentRecords();
       if (memberId) await clearOffline(memberId);
     } catch {
       // Nothing could be kept where nothing can be read.
@@ -160,6 +172,7 @@ export function AppShell({ menu, tenant, member, companies, children }: AppShell
             <Radix.Overlay className="fixed inset-0 z-40 bg-text/40 lg:hidden" />
             <Radix.Content
               aria-describedby={undefined}
+              onInteractOutside={keepOpenOnToast}
               className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-surface p-4 shadow-overlay lg:hidden"
             >
               <div className="flex items-center justify-between">
@@ -199,7 +212,9 @@ export function AppShell({ menu, tenant, member, companies, children }: AppShell
           <span className="min-w-0 truncate px-2 font-semibold">{tenant.name}</span>
         )}
 
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          {search}
+          {notifications}
           <Menu.Root>
             <Menu.Trigger className="flex min-h-control items-center gap-2 rounded-control px-2 hover:bg-surface-muted">
               <span aria-hidden className="flex size-8 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">
@@ -219,6 +234,11 @@ export function AppShell({ menu, tenant, member, companies, children }: AppShell
                 <Menu.Item asChild className={MENU_ITEM}>
                   <Link href="/account/me">{t("shell.myAccount")}</Link>
                 </Menu.Item>
+                {notificationSettingsHref && (
+                  <Menu.Item asChild className={MENU_ITEM}>
+                    <Link href={notificationSettingsHref}>{t("shell.notifications")}</Link>
+                  </Menu.Item>
+                )}
                 <Menu.Item className={MENU_ITEM} onSelect={() => void askToLeave()}>
                   {t("shell.signOut")}
                 </Menu.Item>

@@ -69,6 +69,7 @@ The agreed commitment to a customer. Tenant-owned.
 | Column | Type | Null | Default | Description |
 |---|---|---|---|---|
 | `number` | text | no | — | — |
+| `name` | text | yes | — | Name of the job, such as "Kitchen faucet replacement". At most 200 characters |
 | `customer_id` | uuid | no | — | → [`customer`](04-crm.md#customer) |
 | `location_id` | uuid | no | — | → [`location`](03-organisation-and-hr.md#location) |
 | `lead_id` | uuid | yes | — | → [`lead`](04-crm.md#lead) |

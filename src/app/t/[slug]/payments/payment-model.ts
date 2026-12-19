@@ -25,3 +25,28 @@ export function spread(amount: bigint, invoices: OpenInvoice[]): { parts: Map<st
   }
   return { parts, left };
 }
+
+interface Page<Node> {
+  nodes: Node[];
+  pageInfo: { hasNextPage: boolean; endCursor?: string | null };
+}
+
+/** The most pages of open invoices a payment loads: 2,000 invoices of one customer at 100 a page. */
+export const OPEN_INVOICE_PAGES_MAX = 20;
+
+/**
+ * Every node of a list, page by page (#156): the oldest due invoice may lie beyond the first page. Null when a page
+ * fails or there are more than `maxPages`, so the page never spreads a payment over a part that looks whole.
+ */
+export async function allPages<Node>(fetchPage: (after: string | null) => Promise<Page<Node> | null>, maxPages = OPEN_INVOICE_PAGES_MAX): Promise<Node[] | null> {
+  const nodes: Node[] = [];
+  let after: string | null = null;
+  for (let count = 0; count < maxPages; count++) {
+    const page: Page<Node> | null = await fetchPage(after);
+    if (!page) return null;
+    nodes.push(...page.nodes);
+    if (!page.pageInfo.hasNextPage) return nodes;
+    after = page.pageInfo.endCursor ?? null;
+  }
+  return null;
+}

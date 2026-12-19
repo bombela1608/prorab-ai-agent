@@ -6,7 +6,7 @@ import { z } from "zod";
  */
 
 /** The adapters that have a fake in memory. A fake loses files, emails and events, so production refuses it. */
-const ADAPTER_SETTINGS = ["FILES_ADAPTER", "EMAIL_ADAPTER", "EVENTS_ADAPTER", "LIVE_ADAPTER", "ERRORS_ADAPTER"] as const;
+const ADAPTER_SETTINGS = ["FILES_ADAPTER", "EMAIL_ADAPTER", "EVENTS_ADAPTER", "LIVE_ADAPTER", "ERRORS_ADAPTER", "EMBEDDINGS_ADAPTER"] as const;
 const FAKE_ADAPTER = "fake";
 const PRODUCTION = "production";
 /**
@@ -70,6 +70,12 @@ const schema = z
     EVENTS_ADAPTER: z.enum(["postgres", "fake"]),
     LIVE_ADAPTER: z.enum(["postgres", "fake"]),
     ERRORS_ADAPTER: z.enum(["log", "fake"]),
+    /**
+     * Vectors of texts for the knowledge of AI (PILOT-B2). Without it, search uses words only and documents fail with
+     * `service_unavailable`: online it waits for the container in infra/.
+     */
+    EMBEDDINGS_ADAPTER: z.enum(["tei", "fake"]).optional(),
+    EMBEDDINGS_URL: z.url({ protocol: /^https?$/ }).optional(),
 
     SIGN_UP_CODE: z.string().min(1).optional(),
     /**
@@ -100,6 +106,7 @@ const schema = z
       require("SMTP_HOST", "EMAIL_ADAPTER is smtp");
       require("SMTP_PORT", "EMAIL_ADAPTER is smtp");
     }
+    if (config.EMBEDDINGS_ADAPTER === "tei") require("EMBEDDINGS_URL", "EMBEDDINGS_ADAPTER is tei");
     // A token is checked only with the first key of its id, so a reused id would end every session of the other key.
     const ids = (config.WIDGET_TOKEN_KEYS ?? "").split(",").filter(Boolean).map((pair) => pair.slice(0, pair.indexOf(":")));
     for (const repeated of new Set(ids.filter((value, index) => ids.indexOf(value) !== index))) {

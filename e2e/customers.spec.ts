@@ -19,7 +19,7 @@ async function addCustomer(page: Page, name: string, number: string) {
 test("the list finds customers by name and by a part of the phone", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/customers");
   await expect(page.getByRole("heading", { name: "Customers", level: 1 })).toBeVisible();
-  await expect(page.getByRole("row", { name: /Jane Stone/ })).toContainText("+14155550133");
+  await expect(page.getByRole("row", { name: /Jane Stone/ })).toContainText("(415) 555-0133");
   await expectNoAxeErrors(page);
   await page.getByLabel("Search customers").fill("0150");
   await expect(page.getByRole("row", { name: /Rachel Cole/ })).toBeVisible();

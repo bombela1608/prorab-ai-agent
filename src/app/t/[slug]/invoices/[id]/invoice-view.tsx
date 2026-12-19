@@ -4,11 +4,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-import { InvoiceDiscardDocument, InvoiceIssueDocument, InvoiceSendDocument, InvoiceVoidDocument, type InvoicePageQuery } from "@/generated/graphql/staff";
+import { InvoiceDiscardDocument, InvoiceIssueDocument, InvoiceSendDocument, InvoiceVoidDocument, type InvoicePageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
+import { useCan } from "@/ui/data/shell";
 import { Dialog } from "@/ui/dialog";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
@@ -17,9 +18,10 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
-import { contactLines, DUE_DAYS, dueOnIssue, dueText, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
+import { contactLines, DUE_DAYS, dueOnIssue, dueText, invoiceZone, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
 import { newInvoiceHref } from "../invoice-paths";
 import { RecordPayment, TakeBack } from "../../payments/record-payment";
+import { RecordTasks } from "../../tasks/record-tasks";
 import { DraftEditor } from "./draft-editor";
 
 /** Longest reason. See "Texts" in docs/milestones/README.md#values. */
@@ -51,6 +53,8 @@ function IssueDialog({
   const email = mainEmail(invoice.customer);
   const location = locationOf(invoice, data.locations.nodes) as Location;
   const money = (cents: bigint) => formatMoney(cents, data.tenant.currency);
+  // Only who may change locations is sent to their settings (#156).
+  const canFixAddress = useCan("location.manage");
   return (
     <Dialog
       open
@@ -68,7 +72,7 @@ function IssueDialog({
       }
     >
       {!location?.address ? (
-        <Callout tone="warning" action={<Link href={`/t/${encodeURIComponent(slug)}/settings/locations`}>{t("invoices.addAddress")}</Link>}>
+        <Callout tone="warning" action={canFixAddress ? <Link href={`/t/${encodeURIComponent(slug)}/settings/locations`}>{t("invoices.addAddress")}</Link> : undefined}>
           {t("invoices.addressMissing", { location: location?.name ?? "" })}
         </Callout>
       ) : (
@@ -138,7 +142,7 @@ function IssueDialog({
             <p>{t("invoices.noEmail")}</p>
           )}
           <p>
-            {t("invoices.dueIn", { days: DUE_DAYS })}: <span className="font-semibold">{dueOnIssue(data.tenant.timeZone, now)}</span>
+            {t("invoices.dueIn", { days: DUE_DAYS })}: <span className="font-semibold">{dueOnIssue(invoiceZone(invoice, data.locations.nodes, data.tenant.timeZone), now)}</span>
           </p>
           <Callout tone="warning">{t("invoices.cannotUndo")}</Callout>
         </div>
@@ -150,7 +154,7 @@ function IssueDialog({
 /** "Send again" asks for the address; the customer's main email is suggested. */
 function SendDialog({ invoice, onClose, onSent }: { invoice: Invoice; onClose: () => void; onSent: (email: string) => void }) {
   const run = useRunChange();
-  const schema = useMemo(() => z.object({ email: z.string().trim().email(t("errors.invalid")) }), []);
+  const schema = useMemo(() => z.object({ email: z.string().trim().email(t("errors.email")) }), []);
   // The worker sends the email and only then stores `sentTo`, so the message names the address that was typed in.
   const typed = useRef("");
   const submit = useCallback(
@@ -213,7 +217,22 @@ function VoidDialog({ invoice, onClose, onVoided }: { invoice: Invoice; onClose:
 /** One invoice with its document, money and sending, and the steps its status allows for this person. */
 type OrderFile = { id: string; file: { id: string; name: string; mimeType: string; downloadUrl?: string | null } };
 
-export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string; data: InvoicePageQuery; can: Can; now: number; files?: OrderFile[] }) {
+export function InvoiceView({
+  slug,
+  data,
+  can,
+  now,
+  files = [],
+  tasks = null,
+}: {
+  slug: string;
+  data: InvoicePageQuery;
+  can: Can;
+  now: number;
+  files?: OrderFile[];
+  /** The open tasks of the invoice, or null for a person who may not read tasks. */
+  tasks?: RecordTasksQuery["tasks"] | null;
+}) {
   const invoice = data.invoice!;
   const router = useRouter();
   const run = useRunChange();
@@ -261,7 +280,8 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
                 {t("invoices.discard")}
               </ActionButton>
             )}
-            {isDraft && can.issue && allows("issued") && (
+            {/* Not while lines are being edited: it would issue the lines saved before (#258). */}
+            {isDraft && can.issue && allows("issued") && !editing && (
               <Button tone="primary" onClick={() => setDialog("issue")}>
                 {email ? t("invoices.issueAndSend") : t("invoices.issue")}
               </Button>
@@ -309,7 +329,7 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
         {invoice.dueAt && (
           <div>
             <dt className="text-sm text-text-muted">{t("invoices.due")}</dt>
-            <dd>{dueText(invoice, zone, now)}</dd>
+            <dd>{dueText(invoice, invoiceZone(invoice, data.locations.nodes, zone), now)}</dd>
           </div>
         )}
         {invoice.order && (
@@ -322,6 +342,12 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
                 </Link>
               )}
             </dd>
+          </div>
+        )}
+        {invoice.order?.name && (
+          <div>
+            <dt className="text-sm text-text-muted">{t("invoices.job")}</dt>
+            <dd>{invoice.order.name}</dd>
           </div>
         )}
       </dl>
@@ -441,12 +467,22 @@ export function InvoiceView({ slug, data, can, now, files = [] }: { slug: string
                 <span className="text-text-muted">{t(`invoices.method.${payment.method}`)}</span>
                 <StatusBadge machine="payment" state={payment.status} />
                 <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
+                {payment.note && <span className="text-text-muted">{payment.note}</span>}
                 {can.refund && payment.allowedEvents.includes("payment_returned") && <TakeBack payment={payment} onDone={done(t("payments.takenBack"))} />}
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      {tasks && (
+        <section aria-labelledby="invoice-tasks">
+          <h2 id="invoice-tasks" className="mb-2 text-lg font-semibold">
+            {t("tasks.title")}
+          </h2>
+          <RecordTasks slug={slug} subject={{ type: "INVOICE", id: invoice.id }} initial={tasks} zone={zone} now={now} />
+        </section>
+      )}
 
       {dialog === "issue" && <IssueDialog slug={slug} data={data} invoice={invoice} now={now} onClose={() => setDialog(null)} onIssued={(number) => issuedToast(number)} />}
       {dialog === "send" && <SendDialog invoice={invoice} onClose={() => setDialog(null)} onSent={(to) => done(t("invoices.sent", { email: to }))()} />}

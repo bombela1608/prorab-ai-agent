@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { LeadPageDocument } from "@/generated/graphql/staff";
+import { LeadPageDocument, RecordTasksDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { leadName } from "../lead-shared";
@@ -10,15 +10,17 @@ export const metadata: Metadata = { title: t("leads.leadTitle") };
 
 /**
  * One lead: its data, the customer its phone or email belongs to, notes and history, and the moves of its menu.
- * Cost: one operation, `LeadPage`; the browser then asks `KnownCustomer` for a lead without a customer.
+ * Cost: `LeadPage`, and `RecordTasks` for a person who may read tasks, at the same time; the browser then asks
+ * `KnownCustomer` for a lead without a customer.
  */
 export default async function LeadPage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const context = await requireStaff(slug, "lead.read");
-  const data = await runOperation(context, LeadPageDocument, {
-    id,
-    subject: { type: "LEAD", id },
-  });
+  const subject = { type: "LEAD" as const, id };
+  const [data, tasks] = await Promise.all([
+    runOperation(context, LeadPageDocument, { id, subject }),
+    context.session.can("task.read") ? runOperation(context, RecordTasksDocument, { subject }) : null,
+  ]);
   if (!data.lead) notFound();
   return (
     <LeadView
@@ -27,6 +29,7 @@ export default async function LeadPage({ params }: { params: Promise<{ slug: str
       slug={slug}
       title={leadName(data.lead)}
       data={data}
+      tasks={tasks?.tasks ?? null}
       // eslint-disable-next-line react-hooks/purity -- the time of this page, so ages read the same on server and browser
       now={Date.now()}
     />

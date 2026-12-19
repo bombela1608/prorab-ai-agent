@@ -14,7 +14,8 @@ import { StartSteps } from "./start-steps";
 import { TODAY_VISITS_MAX } from "./today-model";
 import { TodayVisits } from "./today-visits";
 
-export const metadata: Metadata = { title: t("start.title") };
+// The tab carries the name of the menu entry: the heading changes from the steps to today's visits, the page does not.
+export const metadata: Metadata = { title: t("shell.nav.dashboard") };
 
 const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
 

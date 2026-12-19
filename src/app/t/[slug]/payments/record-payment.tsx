@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
-import { useQuery } from "urql";
-import { PaymentInvoicesDocument, PaymentRecordDocument, PaymentTakeBackDocument, type OfflinePaymentMethod } from "@/generated/graphql/staff";
+import { useEffect, useId, useMemo, useState } from "react";
+import { useClient } from "urql";
+import { PaymentInvoicesDocument, PaymentRecordDocument, PaymentTakeBackDocument, type OfflinePaymentMethod, type PaymentInvoicesQuery } from "@/generated/graphql/staff";
 import { dateInZone } from "@/platform/time/zones";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -11,7 +11,7 @@ import { describeFailure, type Outcome } from "@/ui/data/outcome";
 import { Dialog } from "@/ui/dialog";
 import { currencySymbol, formatMoney, moneyText, parseMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
-import { payOrder, spread } from "./payment-model";
+import { allPages, payOrder, spread } from "./payment-model";
 
 const METHODS: readonly OfflinePaymentMethod[] = ["CASH", "CHECK", "BANK"];
 /** Longest note or reason. See "Texts" in docs/milestones/README.md#values. */
@@ -24,6 +24,8 @@ function problemOf(outcome: Exclude<Outcome<unknown>, { kind: "ok" }>): string {
   if (failure.kind === "fields") return failure.errors.map((error) => error.text).join(" ");
   return failure.kind === "message" ? failure.text : t("errors.unknown");
 }
+
+type OpenNode = PaymentInvoicesQuery["invoices"]["nodes"][number];
 
 const cents = (text: string) => {
   const value = parseMoney(text);
@@ -50,14 +52,30 @@ export interface RecordPaymentProps {
 export function RecordPayment({ customer, currency, zone, invoiceId, order, onClose, onRecorded }: RecordPaymentProps) {
   const id = useId();
   const run = useRunChange();
-  const [{ data, fetching }] = useQuery({ query: PaymentInvoicesDocument, variables: { customerId: customer.id }, requestPolicy: "network-only" });
+  const client = useClient();
+  // Every open invoice of the customer, not only the first page (#156). "failed" when a page could not be loaded.
+  const [loaded, setLoaded] = useState<{ customerId: string; nodes: OpenNode[] | "failed" } | null>(null);
+  useEffect(() => {
+    let current = true;
+    void allPages(async (after) => (await client.query(PaymentInvoicesDocument, { customerId: customer.id, after }, { requestPolicy: "network-only" }).toPromise()).data?.invoices ?? null).then(
+      (nodes) => {
+        if (current) setLoaded({ customerId: customer.id, nodes: nodes ?? "failed" });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, customer.id]);
+  const result = loaded?.customerId === customer.id ? loaded.nodes : null;
+  const fetching = result === null;
+  const failed = result === "failed";
   const invoices = useMemo(() => {
-    const open = (data?.invoices.nodes ?? [])
+    const open = (Array.isArray(result) ? result : [])
       .filter((invoice) => !order || invoice.order?.id === order.id)
       .map((invoice) => ({ ...invoice, balance: BigInt(invoice.balance.amount) }));
     return payOrder(open, invoiceId);
-  }, [data, order, invoiceId]);
-  const forOrder = !fetching && invoices.length === 0 && order ? order : null;
+  }, [result, order, invoiceId]);
+  const forOrder = !fetching && !failed && invoices.length === 0 && order ? order : null;
   const suggested = forOrder
     ? BigInt(forOrder.balance)
     : invoiceId
@@ -84,7 +102,7 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
 
   const submit = async () => {
     setProblem(null);
-    if (amount === null || amount <= ZERO) return setProblem(t("errors.invalid"));
+    if (amount === null || amount <= ZERO) return setProblem(t("fields.money.invalid"));
     if (note.length > TEXT_MAX) return setProblem(t("errors.too_long"));
     // Dates in the form YYYY-MM-DD compare as text in calendar order. The server checks it again.
     if (receivedOn > dateInZone(new Date(), zone)) return setProblem(t("payments.receivedLater"));
@@ -119,7 +137,7 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
         <>
           <Button onClick={onClose}>{t("payments.cancel")}</Button>
           {/* Until the open invoices are loaded, the payment cannot be given to them. */}
-          <Button tone="primary" pending={saving || fetching} onClick={() => void submit()}>
+          <Button tone="primary" pending={saving || fetching} disabledReason={failed ? t("payments.invoicesFailed") : undefined} onClick={() => void submit()}>
             {t("payments.recordAmount", { amount: amount !== null ? formatMoney(amount, currency) : "" })}
           </Button>
         </>
@@ -157,6 +175,8 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
         </label>
         {forOrder ? (
           <p className="text-text-muted">{t("payments.forOrder", { number: forOrder.number })}</p>
+        ) : failed ? (
+          <Callout tone="danger">{t("payments.invoicesFailed")}</Callout>
         ) : invoices.length === 0 ? (
           !fetching && <p className="text-text-muted">{t("payments.noOpen")}</p>
         ) : (

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useClient } from "urql";
-import { CustomerArchiveDocument, CustomerTimelineDocument, type CustomerInvoicesQuery, type CustomerOrdersQuery, type CustomerPageQuery } from "@/generated/graphql/staff";
+import { CustomerArchiveDocument, CustomerTimelineDocument, type CustomerInvoicesQuery, type CustomerOrdersQuery, type CustomerPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
 import { ActivityFeed, type ActivityItem } from "@/ui/activity-feed";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { Button } from "@/ui/button";
@@ -14,7 +14,7 @@ import { RecordPayment } from "../../payments/record-payment";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure } from "@/ui/data/outcome";
 import { useCan, useReadOnly, useShell } from "@/ui/data/shell";
-import { formatAddress, formatDay, formatMoment, formatMoney } from "@/ui/format";
+import { contactText, formatAddress, formatDay, formatMoment, formatMoney } from "@/ui/format";
 import { hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -22,6 +22,7 @@ import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
 import { useToast } from "@/ui/toast";
 import { NotesPanel } from "../../notes/notes-panel";
+import { RecordTasks } from "../../tasks/record-tasks";
 import { newOrderHref } from "../../orders/order-paths";
 import { CustomerDrawer, type Customer } from "../customer-form";
 import { customerHref, customersHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
@@ -39,12 +40,17 @@ export function CustomerView({
   data,
   orders,
   invoices,
+  tasks,
+  now,
 }: {
   slug: string;
   tab: CustomerTab;
   data: CustomerPageQuery;
   orders: CustomerOrdersQuery["orders"] | null;
   invoices: CustomerInvoicesQuery["invoices"] | null;
+  /** The open tasks of the customer, or null for a person who may not read tasks. */
+  tasks: RecordTasksQuery["tasks"] | null;
+  now: number;
 }) {
   const customer = data.customer as Customer;
   const { timeZone, country } = data.tenant;
@@ -79,6 +85,7 @@ export function CustomerView({
     ...(orders ? [{ key: "orders" as const, label: t("customers.tabs.orders"), href: tabHref("orders"), count: orders.totalCount }] : []),
     ...(invoices ? [{ key: "invoices" as const, label: t("customers.tabs.invoices"), href: tabHref("invoices"), count: invoices.totalCount }] : []),
     { key: "notes" as const, label: t("customers.tabs.notes"), href: tabHref("notes"), count: data.notes.nodes.length },
+    ...(tasks ? [{ key: "tasks" as const, label: t("customers.tabs.tasks"), href: tabHref("tasks"), count: tasks.nodes.length }] : []),
   ];
   const shown = tabs.some((entry) => entry.key === tab) ? tab : "timeline";
 
@@ -173,7 +180,7 @@ export function CustomerView({
                 {customer.contacts.map((contact) => (
                   <li key={contact.id}>
                     <a href={contact.kind === "PHONE" ? `tel:${contact.value}` : contact.kind === "EMAIL" ? `mailto:${contact.value}` : undefined} className="font-medium text-brand underline">
-                      {contact.value}
+                      {contactText(contact)}
                     </a>
                     <p className="text-sm text-text-muted">{[t(`customers.kind.${contact.kind}`), contact.isPrimary ? t("customers.primary") : null].filter(Boolean).join(" · ")}</p>
                   </li>
@@ -232,6 +239,7 @@ export function CustomerView({
               empty={<p className="text-text-muted">{t("customers.noInvoices")}</p>}
             />
           )}
+          {shown === "tasks" && tasks && <RecordTasks slug={slug} subject={{ type: "CUSTOMER", id: customer.id }} initial={tasks} zone={timeZone} now={now} />}
           {shown === "notes" && <NotesPanel subject={{ type: "CUSTOMER", id: customer.id }} notes={data.notes.nodes} timeZone={timeZone} onAdded={reload} />}
         </div>
       </div>

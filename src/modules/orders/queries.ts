@@ -134,12 +134,13 @@ export async function ordersByIds(tx: Transaction, context: RequestContext, ids:
   return new Map((await ordersOf(tx, context, rows)).map((order) => [order.id, order]));
 }
 
-/** The search of orders: parts of the number, or of the name, phone or email of the customer. */
+/** The search of orders: parts of the number or the name of the job, or of the name, phone or email of the customer. */
 function orderSearch(search: string): Prisma.SalesOrderWhereInput {
   const digits = searchDigits(search);
   return {
     OR: [
       { number: { contains: search, mode: "insensitive" } },
+      { name: { contains: search, mode: "insensitive" } },
       { customer: { displayName: { contains: search, mode: "insensitive" } } },
       { customer: { contacts: { some: { valueNormalized: { contains: search.toLowerCase() } } } } },
       ...(digits ? [{ customer: { contacts: { some: { kind: "phone", valueNormalized: { contains: digits } } } } }] : []),

@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "./cn";
 import { t } from "./messages";
+import { keepOpenOnToast } from "./toast";
 
 export interface DialogProps {
   open: boolean;
@@ -29,6 +30,7 @@ export function Dialog({ open, onOpenChange, title, description, children, actio
       <Radix.Portal>
         <Radix.Overlay className="fixed inset-0 z-40 bg-text/40" />
         <Radix.Content
+          onInteractOutside={keepOpenOnToast}
           className={cn(
             "fixed z-50 flex flex-col bg-surface shadow-overlay focus:outline-none",
             "inset-0 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:w-[min(32rem,calc(100vw-2rem))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-card",

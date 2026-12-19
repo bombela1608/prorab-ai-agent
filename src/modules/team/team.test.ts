@@ -337,6 +337,14 @@ describe("members", () => {
     expect([entry.before, entry.after]).toEqual([{ roleId: roles.owner, isOwner: true }, { roleId: roles.admin, isOwner: false }]);
   });
 
+  it("show when they last opened the company (#258)", async () => {
+    const { slug, founder } = await company();
+    const before = Date.now();
+    const seen = await staff(slug, founder.cookie, "{ members { nodes { email lastSeenAt } } }");
+    const nodes = seen.data?.members.nodes as { email: string; lastSeenAt: string | null }[];
+    expect(new Date(nodes.find((node) => node.email === founder.email)?.lastSeenAt ?? 0).getTime()).toBeGreaterThanOrEqual(before - 1000);
+  });
+
   it("are listed with their roles and events, and the roles with their permissions", async () => {
     const { slug, founder, roles } = await company();
     const membership = (await invite(slug, founder, { email: uniqueEmail("ivy"), roleId: roles.hr })).membership!;

@@ -1,6 +1,7 @@
 fragment OrderRow on SalesOrder {
   id
   number
+  name
   status
   createdAt
   expiresAt
@@ -14,6 +15,7 @@ fragment OrderFields on SalesOrder {
   id
   version
   number
+  name
   status
   allowedEvents
   createdAt
@@ -25,7 +27,7 @@ fragment OrderFields on SalesOrder {
   lines { id description quantity fulfilledQuantity isBilled total { amount currency } catalogItem { id durationMinutes } }
   appointments { id version status kind startsAt endsAt holdExpiresAt assignees { id fullName } followUpOf { id } }
   invoices { id number status total { amount currency } balance { amount currency } }
-  payments { id status method amount { amount currency } receivedOn }
+  payments { id status method amount { amount currency } receivedOn note }
   total { amount currency }
   balance { amount currency }
 }
@@ -49,7 +51,7 @@ query OrderPage($id: ID!, $subject: SubjectInput!) {
   tenant { timeZone }
   order(id: $id) { ...OrderFields }
   notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
-  history(subject: $subject, first: 50) { nodes { id event to reason occurredAt actor { name } } }
+  history(subject: $subject, first: 50) { nodes { id subjectType event to reason occurredAt actor { name } } }
 }
 
 query OrderFiles($subject: SubjectInput!) {

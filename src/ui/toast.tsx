@@ -12,6 +12,10 @@ export interface ToastInput {
   /** Takes the change back, when that is possible. */
   undo?: () => void;
   undoLabel?: string;
+  /** Another next step, such as opening the record the message is about. */
+  action?: { label: string; run: () => void };
+  /** How long the toast stays, in ms, when an undo has a fixed time, such as finishing a task. */
+  ms?: number;
 }
 
 interface ToastItem extends ToastInput {
@@ -27,6 +31,21 @@ const TONE_BORDER: Record<Tone, string> = {
   danger: "border-danger",
 };
 
+/**
+ * Marks each toast, so open dialogs and drawers do not take a press on a toast for a press outside them. On each toast,
+ * not only on their layer: a toast closed by the press is already out of the page when the dialog checks the press.
+ */
+const TOAST_LAYER = "data-toast-layer";
+
+/**
+ * For onInteractOutside of dialogs and drawers: a press on a toast, such as its Close, leaves them open (#284). The
+ * event names the press in its detail.
+ */
+export function keepOpenOnToast(event: CustomEvent<{ originalEvent: Event }>) {
+  const target = event.detail.originalEvent.target;
+  if (target instanceof Element && target.closest(`[${TOAST_LAYER}]`)) event.preventDefault();
+}
+
 /** How long a toast stays, in ms. Long enough to read and to press undo. */
 export const TOAST_MS = 6000;
 
@@ -39,7 +58,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (toast: ToastInput) => {
       const id = next.current++;
       setItems((current) => [...current.slice(-2), { ...toast, id }]);
-      window.setTimeout(() => dismiss(id), TOAST_MS);
+      window.setTimeout(() => dismiss(id), toast.ms ?? TOAST_MS);
     },
     [dismiss],
   );
@@ -47,10 +66,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-4 bottom-4 z-50 flex flex-col items-center gap-2 sm:right-4 sm:left-auto sm:items-end">
+      {/*
+        Above dialogs and drawers (z-50), at the top in the middle: there a toast covers neither the buttons at the bottom
+        of an open panel nor, on a computer, the panel at the right (#284).
+      */}
+      <div aria-live="polite" role="status" className="pointer-events-none fixed inset-x-4 top-4 z-[60] flex flex-col items-center gap-2">
         {items.map((item) => (
           <div
             key={item.id}
+            {...{ [TOAST_LAYER]: "" }}
             className={cn(
               "pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-control border-l-4 bg-surface p-3 text-base text-text shadow-overlay",
               TONE_BORDER[item.tone ?? "success"],
@@ -67,6 +91,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 }}
               >
                 {item.undoLabel ?? t("common.undo")}
+              </button>
+            )}
+            {item.action && (
+              <button
+                type="button"
+                className="rounded-control px-2 py-1 font-medium text-brand hover:bg-brand-soft"
+                onClick={() => {
+                  item.action?.run();
+                  dismiss(item.id);
+                }}
+              >
+                {item.action.label}
               </button>
             )}
             <button type="button" onClick={() => dismiss(item.id)} className="rounded-control p-1 text-text-muted hover:bg-surface-muted" aria-label={t("common.close")}>

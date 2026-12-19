@@ -42,7 +42,7 @@ function schemaOf(country: string) {
         .object({ id: z.string(), kind: z.enum(CONTACT_KINDS), value: z.string().trim(), name: z.string() })
         .superRefine((contact, check) => {
           const problem =
-            contact.kind === "PHONE" ? phoneProblem(contact.value, country) : contact.value && !z.email().safeParse(contact.value).success ? t("errors.invalid") : null;
+            contact.kind === "PHONE" ? phoneProblem(contact.value, country) : contact.value && !z.email().safeParse(contact.value).success ? t("errors.email") : null;
           if (problem) check.addIssue({ code: "custom", message: problem, path: ["value"] });
         }),
     ),
