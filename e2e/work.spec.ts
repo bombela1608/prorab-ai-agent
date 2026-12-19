@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectNoAxeErrors, scrollsSideways, signIn } from "./helpers";
+import { expectNoAxeErrors, mockErrorOnce, scrollsSideways, signIn } from "./helpers";
 
 // MVP-F8, the page of a specialist, on the mock. Dina Roy is the specialist of alpha; her visits of today at 00:05,
 // 00:10, 09:30, 15:00 and 17:00, and of the next weekday at 16:00 and 17:00, exist for these tests only (src/mocks/orders.ts).
@@ -43,9 +43,14 @@ test("a specialist starts on My visits and reports a whole visit with one large 
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 
-  await step(page, "On my way", "On the way");
+  // A double tap, as on a phone in a hurry, keeps and sends one step: a second one would be refused and stop the rest.
+  const sent = sentSteps(page);
+  await page.getByRole("button", { name: "On my way", exact: true }).dblclick();
+  await expect(page.getByRole("status").getByText("On my way: saved.").first()).toBeVisible();
+  await expect(page.getByText("On the way", { exact: true }).first()).toBeVisible();
   await step(page, "Arrived", "Arrived");
   await step(page, "Start", "In progress");
+  await expect.poll(() => sent.map((entry) => entry.name)).toEqual(["WorkDepart", "WorkArrive", "WorkStart"]);
 
   const finish = page.getByRole("button", { name: "Finish", exact: true });
   await expectTouchable(finish);
@@ -133,13 +138,22 @@ test("after the start a specialist adds a photo, a note and the cash taken", asy
   await notes.getByLabel("Note").fill("The meter is behind the shed.");
   await notes.getByRole("button", { name: "Add note" }).click();
   await expect(notes.getByText("The meter is behind the shed.")).toBeVisible();
+  // The field is empty for the next note, so a second tap does not add the same note again.
+  await expect(notes.getByLabel("Note")).toHaveValue("");
 
   const payment = page.getByRole("region", { name: "Payment" });
   await expect(payment.getByLabel("Amount")).toHaveValue(/^\d+\.\d{2}$/);
+  const balanceLine = payment.getByText(/^Balance of the order: /);
+  const before = await balanceLine.textContent();
   await payment.getByLabel("Amount").fill("20.00");
   await payment.getByLabel("Paid by").selectOption("CASH");
   await payment.getByRole("button", { name: "Record payment" }).click();
   await expect(page.getByRole("status").getByText("$20.00 was recorded.")).toBeVisible();
+  // The field offers the new balance, not the amount just paid, so a second tap does not pay it twice.
+  await expect(balanceLine).not.toHaveText(before!);
+  const balance = (await balanceLine.textContent())!.replace(/^Balance of the order: \$/, "").replace(/,/g, "");
+  await expect(payment.getByLabel("Amount")).toHaveValue(Number(balance) > 0 ? balance : "");
+  await expect(payment.getByLabel("Amount")).not.toHaveValue("20.00");
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 });
@@ -238,6 +252,17 @@ test("waiting steps of a visit given to someone else meanwhile stop, with the re
 });
 
 // MVP-F8: the page opens without a connection if it was open on this phone before, and shows the time of its data.
+test("a step that the server refuses as a whole stops with the reason instead of waiting for ever", async ({ page }) => {
+  await signIn(page, "Specialist", "/t/alpha/work");
+  await visitLink(page, /11:30 · AC repair.*Rachel Cole/).click();
+  await expect(page.getByRole("heading", { name: "AC repair", level: 1 })).toBeVisible();
+  // A top-level error that no retry changes, as FORBIDDEN after the role lost its permission.
+  await mockErrorOnce(page, "NOT_IMPLEMENTED");
+  await page.getByRole("button", { name: "On my way", exact: true }).click();
+  await expect(page.getByText("Steps were not sent")).toBeVisible();
+  await expect(page.getByText(/steps? will be sent later/)).toHaveCount(0);
+});
+
 test("My visits opens again without a connection, with the time of its data", async ({ page }) => {
   await signIn(page, "Specialist", "/t/alpha/work");
   await page.evaluate(() => navigator.serviceWorker.ready);

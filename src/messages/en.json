@@ -1167,6 +1167,7 @@
     "visitsInside": "{name} has {count} visits in this time: {times}. Move them or give them to others.",
     "visitInside": "{name} has a visit in this time: {times}. Move it or give it to someone else.",
     "noVisitsInside": "{name} has no visits in this time.",
+    "visitsUnknown": "The visits of {name} in this time could not be checked. Look at the calendar before the time off starts.",
     "openCalendar": "Open the calendar on {day}",
     "kind": {
       "vacation": "Vacation",

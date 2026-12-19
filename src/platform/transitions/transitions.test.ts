@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createCompany } from "../../../test/companies";
 import { clean, EXPIRED_KEPT_MS, HANDLED_KEPT_MS } from "@/platform/cleaning";
 import { executeCommand, defineCommand, ok, type CommandScope } from "@/platform/commands";
@@ -6,6 +6,7 @@ import type { RequestContext } from "@/platform/context";
 import { createDatabase } from "@/platform/db";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { newId } from "@/platform/ids";
+import * as tenancy from "@/platform/tenancy";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { z } from "zod";
 import { addHistorySubject, history } from "./history";
@@ -281,6 +282,23 @@ describe("cleaning", () => {
       expect(left.filter((row) => row.expiresAt < new Date(now.getTime() - EXPIRED_KEPT_MS))).toEqual([]);
       expect(left.some((row) => row.expiresAt.getTime() === recent.getTime())).toBe(true);
     }
+  });
+
+  it("cleans the other companies and the shared tables when one company fails", async () => {
+    const now = new Date();
+    const old = new Date(now.getTime() - EXPIRED_KEPT_MS - 60_000);
+    const record = { id: newId(), tenantId: beta.id, key: newId(), actorId: "test", requestHash: "h", expiresAt: old };
+    await withTenant(beta.id, (tx) => tx.idempotencyRecord.create({ data: record }));
+    // The cleaning of alpha fails, as with a lock or a timeout in its transaction.
+    const original = tenancy.withTenant;
+    const failing = vi.spyOn(tenancy, "withTenant").mockImplementation(((tenantId: string, run: never, options?: never) =>
+      tenantId === alpha.id ? Promise.reject(new Error("lock timeout")) : original(tenantId, run, options)) as typeof tenancy.withTenant);
+    try {
+      await expect(clean(now)).resolves.toMatchObject({ failedCompanies: 1 });
+    } finally {
+      failing.mockRestore();
+    }
+    expect(await withTenant(beta.id, (tx) => tx.idempotencyRecord.findUnique({ where: { id: record.id } }))).toBeNull();
   });
 
   it("deletes handled events and finished timers after 30 days, and keeps failed events", async () => {
