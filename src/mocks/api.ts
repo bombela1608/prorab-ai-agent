@@ -73,29 +73,34 @@ const catalog = new Catalog(staffSchema);
 // Changes stay in memory until a restart. Next loads route handlers and pages as separate copies of this module,
 // so the records live on globalThis, where both copies find the same ones.
 interface MockState {
-  stores: Map<string, Store>;
+  /** The store of each company, with the day in its zone on which its examples were made. */
+  stores: Map<string, { store: Store; day: string }>;
 }
 
 const holder = globalThis as typeof globalThis & { __prorabMock?: MockState };
 
-/** The records of a company: alpha has examples of every type, beta starts empty. */
+/**
+ * The records of a company: alpha has examples of every type, beta starts empty. The examples are made relative to
+ * today in the zone of the company, such as the visits of today on My visits. After midnight there they are made again,
+ * so a server that runs past midnight, as one in CI may, still shows today's examples.
+ */
 export function storeOf(tenantId: string): Store {
   holder.__prorabMock ??= { stores: new Map() };
   const { stores } = holder.__prorabMock;
-  if (!stores.has(tenantId)) {
-    const alpha = tenantId === TENANTS[0].id;
-    const tenant = mockTenants().find((candidate) => candidate.id === tenantId);
-    const today = dateInZone(new Date(), tenant?.timeZone ?? "UTC");
-    // Alpha has done the setup; every other company starts as a new one, as after sign-up.
-    const fixed = alpha ? alphaRecords() : { Employee: [], CatalogItem: [], ...(tenant ? newCompanyRecords(tenant, today) : {}), ...leadRecords(false) };
-    const store = new Store(catalog, alpha, fixed as Record<string, MockRecord[]>);
-    if (alpha) {
-      markSetupDone(store);
-      linkWonOrder(store);
-    }
-    stores.set(tenantId, store);
+  const tenant = mockTenants().find((candidate) => candidate.id === tenantId);
+  const today = dateInZone(new Date(), tenant?.timeZone ?? "UTC");
+  const kept = stores.get(tenantId);
+  if (kept && kept.day === today) return kept.store;
+  const alpha = tenantId === TENANTS[0].id;
+  // Alpha has done the setup; every other company starts as a new one, as after sign-up.
+  const fixed = alpha ? alphaRecords() : { Employee: [], CatalogItem: [], ...(tenant ? newCompanyRecords(tenant, today) : {}), ...leadRecords(false) };
+  const store = new Store(catalog, alpha, fixed as Record<string, MockRecord[]>);
+  if (alpha) {
+    markSetupDone(store);
+    linkWonOrder(store);
   }
-  return stores.get(tenantId)!;
+  stores.set(tenantId, { store, day: today });
+  return store;
 }
 
 /** The records of alpha: the setup, leads and customers, and orders with visits today and tomorrow. */

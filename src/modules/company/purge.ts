@@ -81,6 +81,8 @@ export interface PurgeReport {
   rows: Record<string, number>;
   files: number;
   links: number;
+  /** Sessions in the company, with the device and address of its people. */
+  sessions: number;
 }
 
 /** Thrown when the purge is started for a company that is not in `purging`. A defect of the caller. */
@@ -111,8 +113,10 @@ export async function purgeCompany(tenantId: string, options: { purgeDatabase?: 
 
     // Keys of files start with the id of the company (src/modules/files, src/modules/finance/sending.ts).
     const files = await fileStore().deleteFolder(tenantId);
-    // Invitation links name the company. They are global rows, which app_system may delete.
+    // Invitation links name the company, and sessions in it keep the device and address of its people. Both are global
+    // rows, which app_system may delete.
     const links = await asSystem((tx) => tx.authToken.deleteMany({ where: { tenantId } }), { database: options.database });
+    const sessions = await asSystem((tx) => tx.userSession.deleteMany({ where: { tenantId } }), { database: options.database });
 
     const rows: Record<string, number> = {};
     const tables = await asPurge(tenantId, database, (tx) => companyTablesInDeletionOrder(tx));
@@ -122,7 +126,7 @@ export async function purgeCompany(tenantId: string, options: { purgeDatabase?: 
       const deleted = await asPurge(tenantId, database, (tx) => tx.$executeRawUnsafe(`delete from ${quoted(table)} where tenant_id = $1::uuid${kept.sql}`, ...params));
       if (deleted > 0) rows[table] = deleted;
     }
-    return { rows, files, links: links.count };
+    return { rows, files, links: links.count, sessions: sessions.count };
   } finally {
     if (!options.purgeDatabase) await database.$disconnect();
   }

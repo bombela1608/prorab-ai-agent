@@ -1,5 +1,5 @@
 // `npm run company:purge -- <slug> --reason <text>`: our support deletes a company 30 days after company:close (MVP-I5).
-// It deletes the rows, files and invitation links of the company, then marks it deleted. A second run finishes a run
+// It deletes the rows, files, invitation links and sessions of the company, then marks it deleted. A second run finishes a run
 // that stopped. See "Deleting a company" in docs/operations.md.
 import { parseArgs } from "node:util";
 import { purgeCompany } from "@/modules/company/purge";
@@ -24,7 +24,7 @@ async function main() {
   }
   const report = await purgeCompany(company.id);
   const rows = Object.values(report.rows).reduce((sum, count) => sum + count, 0);
-  console.log(`Deleted: ${rows} rows in ${Object.keys(report.rows).length} tables, ${report.files} files, ${report.links} invitation links.`);
+  console.log(`Deleted: ${rows} rows in ${Object.keys(report.rows).length} tables, ${report.files} files, ${report.links} invitation links, ${report.sessions} sessions.`);
   const completed = await runAsSupport(completeCompanyPurge, company, input);
   if (!completed.ok) exitWithErrors(completed);
   console.log(`${company.slug} is deleted. Its address stays taken.`);
