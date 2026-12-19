@@ -22,6 +22,49 @@ const label = (date: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UT
 const column = (page: Page, name: string) => page.getByRole("group", { name, exact: true });
 const panel = (page: Page, customer: string) => page.getByRole("dialog", { name: `Visit of ${customer}` });
 
+/** The instant of a time of a day in the zone of alpha. */
+function zoned(date: string, time: string): string {
+  const guess = Date.parse(`${date}T${time}:00Z`);
+  const shown = Date.parse(`${new Date(guess).toLocaleString("sv-SE", { timeZone: ZONE }).replace(" ", "T")}Z`);
+  return new Date(guess - (shown - guess)).toISOString();
+}
+
+/**
+ * Puts the drain cleaning of Jane Stone with Alex Adams back at 09:00–10:30 of the day, wherever an earlier try of a
+ * test moved it, as the mock keeps its records while the server runs (#246).
+ */
+async function putDrainVisitBack(page: Page, day: string) {
+  const errors = await page.evaluate(
+    async ({ from, to, startsAt, endsAt }) => {
+      const send = async (query: string, variables: Record<string, unknown>) =>
+        (
+          await fetch("/t/alpha/graphql", {
+            method: "POST",
+            headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() },
+            body: JSON.stringify({ query, variables }),
+          })
+        ).json();
+      const employees = await send('query { employees(search: "Alex Adams") { nodes { id fullName } } }', {});
+      const adams = employees.data.employees.nodes.find((employee: { fullName: string }) => employee.fullName === "Alex Adams").id;
+      const found = await send(
+        "query($period: DateTimeRange!, $ids: [ID!]) { appointments(period: $period, employeeIds: $ids, first: 50) { nodes { id version order { customer { displayName } lines { catalogItem { name } } } } } }",
+        { period: { from, to }, ids: [adams] },
+      );
+      type Visit = { id: string; version: number; order: { customer: { displayName: string }; lines: { catalogItem: { name: string } | null }[] } | null };
+      const visit = (found.data.appointments.nodes as Visit[]).find(
+        (entry) => entry.order?.customer.displayName === "Jane Stone" && entry.order.lines.some((line) => line.catalogItem?.name === "Drain cleaning"),
+      )!;
+      const moved = await send(
+        "mutation($id: ID!, $startsAt: DateTime!, $endsAt: DateTime!, $ids: [ID!], $version: Int) { appointmentReschedule(id: $id, startsAt: $startsAt, endsAt: $endsAt, employeeIds: $ids, notify: false, version: $version) { errors { code reason } } }",
+        { id: visit.id, startsAt, endsAt, ids: [adams], version: visit.version },
+      );
+      return moved.data.appointmentReschedule.errors;
+    },
+    { from: zoned(day, "00:00"), to: zoned(dateIn(Date.parse(`${day}T12:00:00Z`) + 2 * DAY_MS), "00:00"), startsAt: zoned(day, "09:00"), endsAt: zoned(day, "10:30") },
+  );
+  expect(errors).toEqual([]);
+}
+
 test("a day has a column per employee with their visits, time off and a visit of two people in both columns", async ({ page }) => {
   const day = nextWeekday();
   await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Alex`);
@@ -86,6 +129,8 @@ test("a visit moves when only one employee can be chosen, also after that box wa
 test("a visit moves in its panel, and a refused move keeps it in place with the reason", async ({ page }) => {
   const day = nextWeekday();
   await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Alex`);
+  await putDrainVisitBack(page, day);
+  await page.reload();
   await column(page, "Alex Adams")
     .getByRole("button", { name: /Jane Stone · Drain cleaning/ })
     .click();
@@ -95,7 +140,11 @@ test("a visit moves in its panel, and a refused move keeps it in place with the 
   await visit.getByRole("button", { name: "Move" }).click();
   await visit.getByLabel("Start").fill("11:00");
   await visit.getByRole("button", { name: "Move" }).click();
-  await expect(page.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+  const moved = page.getByRole("status").getByText("The visit was moved.");
+  await expect(moved).toBeVisible();
+  // Gone, the toast of this move cannot stand for the one of the move to another day below (#246). It goes by itself:
+  // under the open panel its Close button cannot be pressed.
+  await expect(moved).toHaveCount(0);
   await expect(visit.getByText(/11:00–12:30/)).toBeVisible();
   await visit.getByRole("button", { name: "Close" }).click();
   await expect(column(page, "Alex Adams").getByRole("button", { name: /11:00–12:30 · Jane Stone/ })).toBeVisible();
