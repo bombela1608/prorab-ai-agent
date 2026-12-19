@@ -105,6 +105,14 @@ The owner allowed merges with green checks and releases of `main` overnight. The
 - The mock makes its examples again after midnight in the zone of the company (#115). The e2e job that ran across midnight in Los Angeles failed all of `work.spec` on `main`.
 - Each release was checked after it went online: `/health`, an upload through CSP, CORS and a signed `PUT`, and all alarms OK. A failed check would go back to the previous image with the release workflow.
 
+## Afternoon of 2026-12-19
+
+- The owner renewed the AWS SSO login at about 18:10 UTC. Releases go on with the checks of [release](operations.md#release).
+- PILOT-B10 started: `search` (#204). The decided trigram index cannot be used under row security, so #204 does without it; the decision is #205.
+- From 18:20 UTC five agents work in parallel: Саша coordinates, merges and releases; Игорь builds the notifications of PILOT-B10, Роман PILOT-B2 Knowledge, Серёжа the search of PILOT-F9, Дима PILOT-F3. Only three helper names were known, so the fourth, Дима, was chosen without the owner.
+- The owner decided #57: the nonce of the CSP stays, and pages are not cached statically for now. On #64 he decided to remove the old generators; the wireframe generator and the three checks are still used and stay until he says otherwise.
+- Left for the owner on purpose: PILOT-I4 (staging, new hostnames and alarms add AWS cost and account changes) and the online embeddings container of PILOT-B2 under `infra/` (a paid container).
+
 ## Waiting for the owner
 
 Decisions that the reviews of 2026-12-19 left, each with its issue. The faults that needed none are fixed in PRs.
@@ -121,12 +129,10 @@ Decisions that the reviews of 2026-12-19 left, each with its issue. The faults t
 | A timer whose effect refuses: drop or keep retrying | #137 |
 | DateTime without a zone, BigInt as a JSON number | #142 |
 | Rollbacks and releases in one concurrency group, `--back` and the migration waiter | #184 |
+| Search without the decided trigram index, which row security keeps from use | #205 |
 
-- Releases are paused since 10:09 UTC: the AWS SSO session on the Mac expired, and a release is checked with it (the signed upload and the alarms). `main` after #120 waits in the workflow `Release`. After `aws sso login --profile prorab`, approve the newest waiting run and check `/health`, an upload and the alarms, as [release](operations.md#release) says.
 - SES production access: the answer of AWS to the support case. Then items 1 and 4 of MVP-I5.
 - Stopping the site once more shows how soon `SiteDown` comes with #99, about 3 minutes expected. It stops the site, so it waits for the owner.
-- #57: a nonce in the CSP makes every page render on each request.
-- #64: repair or remove the generators in `docs/tools`.
 - #65: how Next.js may change `AGENTS.md`.
 - Findings of the reviews that need a decision about behaviour or a larger change, none urgent before the first company:
   - #103: paging and cost of the widget API;
