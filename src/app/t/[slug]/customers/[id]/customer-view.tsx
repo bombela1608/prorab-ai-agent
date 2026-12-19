@@ -61,6 +61,12 @@ export function CustomerView({
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [timeline, setTimeline] = useState<Timeline>(data.customerTimeline);
+  // The server sends a new first page after each change and each tab: show it, and drop older pages loaded before.
+  const [timelineFrom, setTimelineFrom] = useState(data.customerTimeline);
+  if (timelineFrom !== data.customerTimeline) {
+    setTimelineFrom(data.customerTimeline);
+    setTimeline(data.customerTimeline);
+  }
   const [loadingOlder, setLoadingOlder] = useState(false);
   const reload = () => router.refresh();
   // "Record payment", the same dialog as on the invoice and the order (MVP-F9).

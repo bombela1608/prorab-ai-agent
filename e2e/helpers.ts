@@ -32,9 +32,13 @@ export async function signInWithPassword(page: Page, email = DANA.email, passwor
 }
 
 /** Fails on any WCAG 2.2 AA problem that axe finds. */
+/** How much of the HTML of a failing node an axe error shows. */
+const AXE_HTML_CHARS = 120;
+
 export async function expectNoAxeErrors(page: Page) {
   const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
-  expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`)).toEqual([]);
+  // The target says where; the start of the HTML says what, which a failure in CI needs without a trace.
+  expect(results.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => `${node.target.join(" ")} ${node.html.slice(0, AXE_HTML_CHARS)}`).join(", ")}`)).toEqual([]);
 }
 
 /** Adds the header that asks the mock for an error to the next change of the browser. A change carries an Idempotency-Key. */
