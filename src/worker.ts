@@ -13,7 +13,7 @@ import { deleteOldConversations } from "@/modules/conversations/retention";
 import { deleteUnkeptFiles, registerFileHandlers } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
-import { deleteOldNotifications, sendNotificationEmails } from "@/modules/notifications";
+import { deleteOldNotifications, registerNotificationHandlers, sendNotificationEmails } from "@/modules/notifications";
 import { registerScheduleHandlers } from "@/modules/schedule";
 import { registerTeamHandlers } from "@/modules/team";
 
@@ -82,6 +82,7 @@ async function main() {
   registerFinanceHandlers(eventBus());
   registerFileHandlers(eventBus());
   registerConversationHandlers(eventBus());
+  registerNotificationHandlers(eventBus());
   const rounds = startRounds(eventBus(), otherWork);
 
   // Without the wake messages the worker still reads the table every IDLE_PAUSE_MS.

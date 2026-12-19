@@ -4,8 +4,9 @@
 import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
 import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
-import { get, notBuilt, notBuiltSubscription } from "../resolvers";
+import { get, notBuilt } from "../resolvers";
 import { notificationResolvers } from "@/modules/notifications/graphql";
+import { subscribeNotificationReceived } from "@/modules/notifications/live";
 import { taskResolvers } from "@/modules/tasks/graphql";
 
 export const ConversationStatusRef = builder.enumType("ConversationStatus", { values: {
@@ -292,7 +293,7 @@ builder.mutationFields((t) => ({
 }));
 
 builder.subscriptionFields((t) => ({
-    notificationReceived: t.field({ type: NotificationRef, nullable: false, extensions: { directives: { auth: { permission: "self.read" } } }, subscribe: notBuiltSubscription("notificationReceived"), resolve: (value) => value as never }),
+    notificationReceived: t.field({ type: NotificationRef, nullable: false, extensions: { directives: { auth: { permission: "self.read" } } }, subscribe: subscribeNotificationReceived as never, resolve: (value) => value as never }),
     conversationUpdated: t.field({ type: ConversationRef, nullable: false, extensions: { directives: { auth: { permission: "conversation.read" } } }, subscribe: subscribeConversationUpdated as never, resolve: (value) => value as never }),
     messageAdded: t.field({ type: MessageRef, nullable: false, args: { conversationId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "conversation.read" } } }, subscribe: subscribeMessageAdded as never, resolve: (value) => value as never }),
 }));
