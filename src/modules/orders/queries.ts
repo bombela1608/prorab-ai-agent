@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { itemOf } from "@/modules/catalog/queries";
-import { customersByIds, LEAD_INCLUDE, leadsOf } from "@/modules/crm";
+import { customersByIds, LEAD_INCLUDE, leadsInRange, leadsOf } from "@/modules/crm";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
@@ -63,7 +63,12 @@ export async function ordersOf(tx: Transaction, context: RequestContext, rows: O
   if (rows.length === 0) return [];
   const customers = await customersByIds(tx, context, rows.map((row) => row.customerId));
   // The lead of an order names this order; reading the order of each lead again would never end.
-  const leads = context.can("lead.read") ? await leadsOf(tx, context, rows.flatMap((row) => (row.lead ? [row.lead] : [])), { orders: new Map() }) : [];
+  // Only a lead in the reader's range of lead.read shows, as `lead` would answer for it.
+  const ofOrders = rows.flatMap((row) => (row.lead ? [row.lead] : []));
+  const readable = context.can("lead.read") && ofOrders.length > 0
+    ? new Set((await tx.lead.findMany({ where: { AND: [{ id: { in: ofOrders.map((lead) => lead.id) } }, leadsInRange(scopeFilter(context, "lead.read"))] }, select: { id: true } })).map((lead) => lead.id))
+    : new Set<string>();
+  const leads = readable.size > 0 ? await leadsOf(tx, context, ofOrders.filter((lead) => readable.has(lead.id)), { orders: new Map() }) : [];
   const timers = await tx.timer.findMany({
     where: { entityType: "sales_order", entityId: { in: rows.filter((row) => row.status === "requested").map((row) => row.id) }, event: REQUEST_EXPIRED, doneAt: null },
     select: { entityId: true, fireAt: true },
