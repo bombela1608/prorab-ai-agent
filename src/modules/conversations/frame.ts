@@ -1,10 +1,11 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { mockEnabled } from "@/mocks/api";
+import { platformUrl, widgetOrigin } from "@/platform/hosts";
 import { errorFields, log } from "@/platform/log";
 import { CHAT_ASSETS, FRAME_PARAMS, FRAME_PATH } from "../../../widget/protocol";
 import { localeOf, text, type Locale } from "../../../widget/frame/text";
-import { frameAncestors, hostRefusal, keyOrigins, platformUrl, publicWidget, widgetOrigin } from "./widget";
+import { frameAncestors, hostRefusal, keyOrigins, publicWidget } from "./widget";
 
 // The script /widget.js and the chat page /frame on widget.<platform> (PILOT-F1). `npm run widget:build` builds both
 // from widget/; this module only sends them, with the settings of the widget of the key.

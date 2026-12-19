@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { clientIp } from "@/platform/auth/request";
 import { defineCommand, executeCommand, ok, type Command, type CommandResult } from "@/platform/commands";
-import { config } from "@/platform/config";
 import type { UserError } from "@/platform/errors";
 import { eventBus } from "@/platform/events";
+import { requestHost, widgetHost } from "@/platform/hosts";
 import { isUuid, newId } from "@/platform/ids";
 import { liveUpdates } from "@/platform/live";
 import { log } from "@/platform/log";
@@ -43,26 +43,6 @@ export const CHAT_SPIKE_EVENT = "channel_account.chat_spike";
 
 const PROBLEM_TYPE = "application/problem+json";
 const BEARER = /^Bearer (.+)$/;
-
-/**
- * The address of the platform: APP_URL without `app.`, such as https://prorabagent.com for https://app.prorabagent.com.
- * The widget host and the hosts whose links the chat may show come from it.
- */
-export function platformUrl(appUrl: string = config().APP_URL): URL {
-  const url = new URL(appUrl);
-  url.hostname = url.hostname.replace(/^app\./, "");
-  return url;
-}
-
-/** The host of the widget with its port: widget.<platform>, where the application is at app.<platform>. */
-export function widgetHost(): string {
-  return `widget.${platformUrl().host}`;
-}
-
-/** The origin of the widget host, such as https://widget.prorabagent.com. */
-export function widgetOrigin(): string {
-  return `${platformUrl().protocol}//${widgetHost()}`;
-}
 
 function problem(status: number, code: string, title: string, extra: Record<string, unknown> = {}, retryAfter?: number): Response {
   return new Response(JSON.stringify({ type: "about:blank", title, status, code, ...extra }), {
@@ -110,14 +90,6 @@ async function widgetBy(where: { publicKey: string } | { id: string }): Promise<
   );
   if (!row || !WORKING.includes(row.tenant.status)) return null;
   return { id: row.id, tenantId: row.tenantId, allowedOrigins: row.allowedOrigins, settings: (row.settings ?? {}) as Widget["settings"], companyName: row.tenant.legalName };
-}
-
-/**
- * The host that the browser asked for. Next.js builds `request.url` from the host the server listens on, not from the
- * request, so the Host header decides; the load balancer passes it on unchanged.
- */
-export function requestHost(request: Request): string {
-  return request.headers.get("host") ?? new URL(request.url).host;
 }
 
 /** The checks of every widget path: the hostname and the keys. Null when the request may go on. */
