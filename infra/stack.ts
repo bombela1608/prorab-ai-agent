@@ -77,6 +77,15 @@ const SMTP_PASSWORD_DIR = fileURLToPath(new URL("./smtp-password", import.meta.u
 /** Metrics that the alarms read from the log lines of the worker. */
 const NAMESPACE = "Prorab";
 
+/**
+ * A metric whose missing values count as 0. A stopped site or worker sends no value at all, and CloudWatch judges
+ * missing values late: on 2026-12-19 SiteDown and WorkerStopped came about 10 minutes after the stop, not after 3 and 5.
+ * With 0 instead, each comes after its own number of minutes.
+ */
+function zeroWhenMissing(metric: cloudwatch.IMetric): cloudwatch.MathExpression {
+  return new cloudwatch.MathExpression({ expression: "FILL(m, 0)", usingMetrics: { m: metric }, period: metric.toMetricConfig().metricStat?.period });
+}
+
 export class ProrabStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: ProrabProps) {
     super(scope, id, props);
@@ -285,7 +294,7 @@ export class ProrabStack extends cdk.Stack {
     return smtp;
   }
 
-  /** The three alarms of MVP-I5, sent to the alarm address. */
+  /** The alarms of MVP-I5, sent to the alarm address. */
   private alarms({ alarmEmail, app, workerLogs }: { alarmEmail: string; app: patterns.ApplicationLoadBalancedFargateService; workerLogs: logs.LogGroup }) {
     const topic = new sns.Topic(this, "Alarms");
     topic.addSubscription(new subscriptions.EmailSubscription(alarmEmail));
@@ -294,7 +303,7 @@ export class ProrabStack extends cdk.Stack {
     // The site does not answer: no healthy application behind the load balancer for SITE_DOWN_MINUTES.
     const site = new cloudwatch.Alarm(this, "SiteDown", {
       alarmDescription: `The site has not answered for ${SITE_DOWN_MINUTES} minutes. See docs/operations.md.`,
-      metric: app.targetGroup.metrics.healthyHostCount({ period: cdk.Duration.minutes(1), statistic: "Minimum" }),
+      metric: zeroWhenMissing(app.targetGroup.metrics.healthyHostCount({ period: cdk.Duration.minutes(1), statistic: "Minimum" })),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
       evaluationPeriods: SITE_DOWN_MINUTES,
@@ -320,7 +329,7 @@ export class ProrabStack extends cdk.Stack {
     // The worker has stopped: it has written nothing for as long.
     const workerStopped = new cloudwatch.Alarm(this, "WorkerStopped", {
       alarmDescription: `The worker has reported nothing for ${EVENT_WAIT_MS / 60_000} minutes. See docs/operations.md.`,
-      metric: waiting.with({ statistic: "SampleCount" }),
+      metric: zeroWhenMissing(waiting.with({ statistic: "SampleCount" })),
       threshold: 1,
       comparisonOperator: cloudwatch.ComparisonOperator.LESS_THAN_THRESHOLD,
       evaluationPeriods: EVENT_WAIT_MS / QUEUE_REPORT_PERIOD.toMilliseconds(),

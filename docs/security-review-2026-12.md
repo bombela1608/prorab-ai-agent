@@ -428,7 +428,7 @@ Branch `fix/security-review` does the items above. These parts remain:
 - [ ] **C-14** `package.json` overrides `effect` for `@prisma/config`, because no stable Prisma has the fixed version. Remove the override when Prisma ships it.
 - [x] **C-14** Development packages still have 13 advisories: `brace-expansion`, `browserslist`, `js-yaml`, `minimatch`, `semver`. Fixed for issue #61: each updated in the lock file, and `minimatch` 11.0.18 is an override for `graphql-config` 6.0.0, whose latest version still asks for 10. `npm audit` reports none.
 - [ ] **C-14** Remove the override of `minimatch` for `graphql-config` when a version of it accepts a fixed `minimatch`.
-- [ ] **S-17** The new checks on lines and totals fail on a database that already holds lines that break them. Check existing data before the migration runs online.
+- [x] **S-17** The new checks on lines and totals fail on a database that already holds lines that break them. Check existing data before the migration runs online. Done: the migration ran online on 2026-12-18 without a failing row (issue #62).
 - [ ] `attachmentAdd` answers `NOT_FOUND` for a file outside the range. The range rule in `api/README.md` asks for `VALIDATION invalid`.
 - [ ] `docs/tools/src` is further behind the published documents. Repair the generators before the next full run.
 - [ ] `next dev` and `next build` of version 16.5 rewrite the Next.js block of `AGENTS.md`. Decide whether to commit the new block or turn it off with `experimental.agentUpgrade: false`.
