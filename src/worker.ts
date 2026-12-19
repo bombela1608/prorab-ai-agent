@@ -14,6 +14,7 @@ import { deleteOldConversations } from "@/modules/conversations/retention";
 import { deleteUnkeptFiles, registerFileHandlers } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
+import { deleteOldNotifications, sendNotificationEmails } from "@/modules/notifications";
 import { registerScheduleHandlers } from "@/modules/schedule";
 import { registerTeamHandlers } from "@/modules/team";
 
@@ -26,17 +27,29 @@ export const QUEUE_REPORT_MS = 60_000;
 /** How often expired rows, handled events, finished timers and unkept files are deleted. */
 export const CLEANING_MS = 60 * 60_000;
 
+/**
+ * How often the emails of notices are sent. Each round reads every company, so it does not run every round; the
+ * earliest email, conversation_waiting, waits 5 minutes anyway.
+ */
+export const NOTIFICATION_EMAILS_MS = 30_000;
+
 let lastReport = 0;
 let lastCleaning = 0;
+let lastNotificationEmails = 0;
 
 /**
- * Work of one round besides events: due timers, emails to logins, and now and then the report and the cleaning.
+ * Work of one round besides events: due timers, emails to logins, and now and then the emails of notices, the report
+ * and the cleaning.
  * Returns true if it did something. Events run in their groups, see startRounds.
  */
 async function otherWork(now: Date): Promise<boolean> {
   const bus = eventBus();
   const fired = await fireDueTimers(now);
-  const mailed = await sendAccountMessages(now);
+  let mailed = await sendAccountMessages(now);
+  if (now.getTime() - lastNotificationEmails >= NOTIFICATION_EMAILS_MS) {
+    lastNotificationEmails = now.getTime();
+    mailed += await sendNotificationEmails(now);
+  }
   if (now.getTime() - lastReport >= QUEUE_REPORT_MS && "oldestWaitingMs" in bus) {
     lastReport = now.getTime();
     // 0 when nothing waits: the alarm of infra/stack.ts reads a missing value as a stopped worker.
@@ -44,7 +57,7 @@ async function otherWork(now: Date): Promise<boolean> {
   }
   if (now.getTime() - lastCleaning >= CLEANING_MS) {
     lastCleaning = now.getTime();
-    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now), conversations: await deleteOldConversations(now) });
+    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now), conversations: await deleteOldConversations(now), notifications: await deleteOldNotifications(now) });
   }
   return fired + mailed > 0;
 }

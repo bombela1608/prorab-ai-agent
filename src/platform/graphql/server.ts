@@ -119,9 +119,12 @@ export function createGraphQLServer(options: {
     graphiql: false,
     landingPage: false,
     async context({ request, requestId }) {
-      const session = await options.authenticate(request);
+      const id = requestId ?? currentRequestId() ?? newId();
+      // The session carries the id of this request, so commands write it into the audit log and errors name it.
+      const authenticated = await options.authenticate(request);
+      const session = authenticated ? { ...authenticated, requestId: id } : null;
       return {
-        requestId: requestId ?? currentRequestId() ?? newId(),
+        requestId: id,
         request,
         session,
         // Looked up only for a signed-in person, so the address alone reveals nothing. Cost: one query by slug.

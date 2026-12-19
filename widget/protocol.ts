@@ -20,5 +20,10 @@ export function isMessage<T extends { source: string; type: string }>(data: unkn
   return typeof data === "object" && data !== null && (data as { source?: unknown }).source === SOURCE && typeof (data as { type?: unknown }).type === "string";
 }
 
+/** The path of the chat page on widget.<platform>, which the script opens in its frame. */
+export const FRAME_PATH = "/frame";
+
 /** Query parameters of the frame address, which the script sets and the frame reads. */
 export const FRAME_PARAMS = { key: "key", locale: "lang" } as const;
+
+export { CHAT_ASSETS } from "./paths.mjs";
