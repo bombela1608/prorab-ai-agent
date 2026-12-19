@@ -1485,5 +1485,22 @@
     "newLead": "New lead",
     "shortcuts": "Keys: J next conversation, T take, R resolve.",
     "saved": "Saved"
+  },
+  "notifications": {
+    "titles": {
+      "conversation_waiting": "{name} waits for an answer",
+      "online_booking": "{name} changed a booking online",
+      "lead_new": "New lead from the chat: {name}",
+      "approval_needed": "Quote {number} waits for approval",
+      "quote_answered": "The customer answered quote {number}",
+      "payment_problem": "Payment {number} needs attention",
+      "message_failed": "{name} was not reached",
+      "knowledge_failed": "The document {name} cannot be read",
+      "chat_spike": "The chat reached its hourly limit",
+      "task_assigned": "New task: {title}"
+    },
+    "email": {
+      "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
+    }
   }
 }
