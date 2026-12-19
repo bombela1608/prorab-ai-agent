@@ -80,10 +80,10 @@ async function waitForMails(email: string, count: number): Promise<void> {
   throw new Error(`Fewer than ${count} emails were sent to ${email}.`);
 }
 
-/** Sends the waiting emails, then returns the newest link of the kind to the address from Mailpit. */
 /** How often the test of the email order starts again when another test file sent its older email first. */
 const HOLD_TRIES = 5;
 
+/** Sends the waiting emails, then returns the newest link of the kind to the address from Mailpit. */
 async function linkFor(email: string, page: "verify" | "reset"): Promise<string> {
   for (let attempt = 1; attempt <= MAIL_TRIES; attempt += 1) {
     // Every test file sends the waiting emails of the shared database. One that claimed ours may still be sending it.
@@ -353,6 +353,7 @@ describe("a known email", () => {
       email = uniqueEmail("order");
       await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Older", terms_version: TERMS_VERSION });
       const [message] = await owner.accountMessage.findMany({ where: { email } });
+      expect(message, "the sign-up queued its email").toBeDefined();
       const held = await owner.accountMessage.updateMany({
         where: { id: message.id, sentAt: null, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }] },
         data: { nextAttemptAt: new Date(Date.now() + 3_600_000) },
