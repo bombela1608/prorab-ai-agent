@@ -63,6 +63,10 @@ async function companyWithData(name: string) {
   await owner.authToken.create({
     data: { id: newId(), tokenHash: newId(), purpose: "invitation", subjectType: "membership", subjectId: newId(), tenantId: company.id, expiresAt: new Date(Date.now() + DAY_MS) },
   });
+  // A session of a member in this company: its device and address are personal data of the company.
+  await owner.userSession.create({
+    data: { id: newId(), tokenHash: newId(), subjectType: "app_user", subjectId: founder.userId, tenantId: company.id, deviceName: "Phone", ip: "198.51.100.9", lastSeenAt: new Date(), expiresAt: new Date(Date.now() + DAY_MS) },
+  });
   return { company, founder, files };
 }
 
@@ -105,6 +109,7 @@ describe("deleting a company on request", () => {
     const report = await purgeCompany(company.id, { purgeDatabase: purgeLogin });
     expect(report.files).toBe(2);
     expect(report.links).toBe(1);
+    expect(report.sessions).toBe(1);
     expect(report.rows).toMatchObject({ price: 1, lead: 1, membership: 1, role: 6 });
 
     expect(await asSupport(completeCompanyPurge, company, later)).toMatchObject({ ok: true, value: { status: "deleted" } });
@@ -120,12 +125,14 @@ describe("deleting a company on request", () => {
     expect(audit.map((entry) => entry.action).sort()).toEqual([CLOSING_ACTIONS.closureRequested, CLOSING_ACTIONS.purgeCompleted, CLOSING_ACTIONS.purgeStarted].sort());
     expect(audit.every((entry) => entry.actorType === "support")).toBe(true);
     expect(await owner.authToken.count({ where: { tenantId: company.id } })).toBe(0);
+    expect(await owner.userSession.count({ where: { tenantId: company.id } })).toBe(0);
     for (const key of deleting.files) await expect(fileStore().read(key)).rejects.toThrow();
 
     // The other company is as before.
     expect(await rowsOf(staying.company)).toEqual(otherBefore);
     for (const key of staying.files) expect((await fileStore().read(key)).length).toBeGreaterThan(0);
     expect(await owner.authToken.count({ where: { tenantId: staying.company.id } })).toBe(1);
+    expect(await owner.userSession.count({ where: { tenantId: staying.company.id } })).toBe(1);
   });
 
   it("is undone within the 30 days, and nothing is deleted", async () => {
@@ -206,7 +213,7 @@ describe("the support scripts", () => {
     const purged = script("company-purge", company.slug, "--reason", "30 days passed");
     expect(purged.err).toBe("");
     expect(purged).toMatchObject({ status: 0, out: expect.stringContaining(`${company.slug} is deleted.`) });
-    expect(purged.out).toMatch(/Deleted: \d+ rows in \d+ tables, 0 files, 1 invitation links\./);
+    expect(purged.out).toMatch(/Deleted: \d+ rows in \d+ tables, 0 files, 1 invitation links, \d+ sessions\./);
     expect(await statusOf(company)).toMatchObject({ status: "deleted", legalName: "" });
     expect(script("company-purge", company.slug, "--reason", "again")).toMatchObject({ status: 0, out: expect.stringContaining("already deleted") });
   });

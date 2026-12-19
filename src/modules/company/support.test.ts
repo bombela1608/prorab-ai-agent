@@ -120,6 +120,15 @@ describe("changing a company on request", () => {
     expect(await tenantOf(company.id)).toEqual({ legalName: `Company ${company.slug}`, country: "US", currency: "USD" });
   });
 
+  it("refuses a company that is closing, being deleted or deleted", async () => {
+    for (const status of ["closing", "purging", "deleted"]) {
+      await owner.tenant.update({ where: { id: company.id }, data: { status } });
+      const refused = await executeCommand(changeCompanyDetails, supportContext(company.id), { legalName: "Renamed", reason: "Request 50" }, { idempotencyKey: newId() });
+      expect(refused, status).toMatchObject({ ok: false, errors: [{ code: "GUARD_FAILED", reason: "company_closing" }] });
+    }
+    expect((await tenantOf(company.id)).legalName).not.toBe("Renamed");
+  });
+
   it("writes nothing when the values are already those of the company", async () => {
     const run = companyChange(company.slug, "--currency", "USD", "--country", "US", "--reason", "Request 48");
     expect(run.status).toBe(0);

@@ -7,6 +7,9 @@ import { COUNTRIES, CURRENCIES } from "./lists";
 import { CLOSING_ACTIONS } from "./purge";
 import { COMPANY_NAME_MAX } from "./workspace";
 
+/** The status of a company whose details support may change. */
+const ACTIVE = "active";
+
 // Changes that only our support makes, on request of the company. MVP-B2 decides that a company cannot change its
 // name, country or currency itself, and multi-tenancy that we delete a company on request until v1.0. Until the
 // operator console of v1.0, `npm run company:change`, `company:close` and `company:purge` run these commands.
@@ -44,7 +47,9 @@ export const changeCompanyDetails = defineCommand({
   input: detailsInput,
   async run(scope, input) {
     const { tx, tenantId, now } = scope;
-    const current: Details = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, country: true, currency: true } });
+    const { status, ...current }: Details & { status: string } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, country: true, currency: true, status: true } });
+    // A company that is closing, being deleted or deleted keeps its details: they would come back on its tombstone.
+    if (status !== ACTIVE) return refused({ code: "GUARD_FAILED", reason: "company_closing", message: `The company is ${status}; its details do not change.` });
 
     const errors: UserError[] = [];
     const legalName = input.legalName?.trim();
