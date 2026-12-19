@@ -14,8 +14,7 @@ import { formatAge } from "@/ui/format";
 import { t, type MessageKey } from "@/ui/messages";
 import { SplitView } from "@/ui/split-view";
 import { Tabs } from "@/ui/tabs";
-import { INBOX_KEYS } from "./conversation-view";
-import { conversationHref, inboxHref, personOf, VIEWS, viewQuery, type InboxRow, type InboxViewName } from "./inbox-shared";
+import { conversationHref, INBOX_KEYS, inboxHref, inboxKeyActs, personOf, VIEWS, viewQuery, type InboxRow, type InboxViewName } from "./inbox-shared";
 
 // The list of the inbox (PILOT-F2) beside the chosen conversation. A change of any conversation loads the list again.
 
@@ -30,10 +29,6 @@ export interface InboxViewProps {
   detail: ReactNode;
 }
 
-function typing(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-}
-
 export function InboxView({ slug, view, memberId, initial, waiting, selectedId, detail }: InboxViewProps) {
   const router = useRouter();
   const query = useMemo(() => viewQuery(view, memberId), [view, memberId]);
@@ -46,7 +41,7 @@ export function InboxView({ slug, view, memberId, initial, waiting, selectedId, 
   // J opens the next conversation of the list, when no field has the focus.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || event.key.toLowerCase() !== INBOX_KEYS.next) return;
+      if (!inboxKeyActs(event) || event.key.toLowerCase() !== INBOX_KEYS.next) return;
       const index = nodes.findIndex((row) => row.id === selectedId);
       const next = nodes[index + 1] ?? nodes[0];
       if (!next || next.id === selectedId) return;

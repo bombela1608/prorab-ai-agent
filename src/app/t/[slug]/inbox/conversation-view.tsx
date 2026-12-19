@@ -25,14 +25,12 @@ import { reasonText, t, type MessageKey } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 import { keepDraft, readDraft } from "./drafts";
 import { Composer, MessageList, NoteField, type InboxMessage } from "./inbox-parts";
-import { personOf, replyState, returnToAiBlock, type InboxViewName } from "./inbox-shared";
+import { INBOX_KEYS, inboxKeyActs, personOf, replyState, returnToAiBlock, type InboxViewName } from "./inbox-shared";
 
 // One conversation of the inbox (PILOT-F2): its messages live, the reply and the internal note, and its actions.
 
 /** Pixels from the end of the messages within which the list counts as read to the end. */
 const AT_END_PX = 48;
-/** Keys of the inbox when no field has the focus (docs/ui/screens.md: next, take, resolve). */
-export const INBOX_KEYS = { next: "j", take: "t", resolve: "r" } as const;
 
 type Conversation = NonNullable<InboxConversationQuery["conversation"]>;
 
@@ -59,10 +57,6 @@ function merged(current: InboxMessage[], incoming: InboxMessage[]): InboxMessage
 /** Drafts change only through this page, so nothing outside needs to tell it. */
 const noSubscription = () => () => undefined;
 
-function typing(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-}
-
 export function ConversationView({ slug, view, memberId, timeZone, conversation, messages: firstPage, aiAvailable, canReply }: ConversationViewProps) {
   const router = useRouter();
   const client = useClient();
@@ -79,6 +73,11 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   const [askSpam, setAskSpam] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+  // The messages shown, for the live handler: a message it already has, or one of this member, is not new to them.
+  const shownIds = useRef(new Set<string>());
+  useEffect(() => {
+    shownIds.current = new Set(messages.map((message) => message.id));
+  }, [messages]);
 
   // A newer record from the server, after a navigation or a refresh, replaces what the page had.
   const [shown, setShown] = useState({ conversation, firstPage });
@@ -210,10 +209,15 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   useLive(
     InboxMessageAddedDocument,
     messageVariables,
-    useCallback((data) => {
-      setMessages((current) => merged(current, [data.messageAdded]));
-      if (!atEnd.current) setUnseen((count) => count + 1);
-    }, []),
+    useCallback(
+      (data) => {
+        const added = data.messageAdded;
+        const unseenByMe = !shownIds.current.has(added.id) && added.author.id !== memberId;
+        setMessages((current) => merged(current, [added]));
+        if (unseenByMe && !atEnd.current) setUnseen((count) => count + 1);
+      },
+      [memberId],
+    ),
     reload,
   );
   useLive(
@@ -237,7 +241,7 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   // T takes the conversation and R resolves it, when no field has the focus.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || pending) return;
+      if (!inboxKeyActs(event) || pending) return;
       const key = event.key.toLowerCase();
       if (key === INBOX_KEYS.take && canReply && (state.kind === "free" || state.kind === "ai" || state.kind === "colleague")) {
         event.preventDefault();
