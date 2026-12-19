@@ -104,7 +104,7 @@ function customerShape(row: CustomerRow, currency: string, owners: Map<string, u
 }
 
 /** The search of customers: parts of the name, the phone or the email. */
-function customerSearch(search: string): Prisma.CustomerWhereInput {
+export function customerSearch(search: string): Prisma.CustomerWhereInput {
   const digits = searchDigits(search);
   return {
     OR: [
@@ -201,7 +201,7 @@ export async function leadsOf(tx: Transaction, context: RequestContext, all: Lea
 }
 
 /** The search of leads: parts of the name, the phone, the email or the need. */
-function leadSearch(search: string): Prisma.LeadWhereInput {
+export function leadSearch(search: string): Prisma.LeadWhereInput {
   const digits = searchDigits(search);
   return {
     OR: [
