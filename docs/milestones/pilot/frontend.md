@@ -116,7 +116,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 - It can be returned to AI or marked as resolved. Returning is disabled with the reason if AI is off or the customer writes by SMS or email.
 - New messages appear live. If the person has scrolled up, a button shows the number of new ones.
 - A visitor without a customer can be linked to one, or a new customer is filled in with the name, phone and email of the visitor.
-- "New order" and "New lead" open the form with the customer and the summary.
+- "New order" and "New lead" open the form with the customer and the summary. The new lead belongs to the conversation; a conversation has at most one lead, and once it has one the panel links to it instead of offering "New lead".
 - Each message shows its way, such as chat or SMS, and whether it was sent, delivered or failed, with the reason.
 - Spam asks first, and says that later messages of this sender are refused.
 
