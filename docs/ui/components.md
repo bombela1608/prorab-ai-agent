@@ -8,9 +8,9 @@ Each component has a Storybook page with all states in light theme, in English a
 
 ### AppShell
 
-Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer.
+Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`.
 
-- Props: `nav`, `tenant`, `member`
+- Props: `nav`, `tenant`, `member`, `search`
 - States: trial and read-only banner
 
 ### DemoBanner
@@ -352,6 +352,7 @@ Leads through steps on several pages. Each step points at an element with `data-
 
 Short result, with undo when possible.
 
+- Shows at the top in the middle, above dialogs and drawers. There it covers neither the buttons at the bottom of an open panel nor, on a computer, the panel at the right. Pressing a toast, for example its Close, leaves an open dialog or drawer open (#284).
 - Props: `tone`, `undo`
 - States: —
 

@@ -48,6 +48,7 @@ async function documentOf(tx: Transaction, invoiceId: string) {
   const document: InvoiceDocument = {
     company: { name: tenant.legalName, address: location.address as Address, ...contact },
     number: invoice.number!,
+    job: invoice.order?.name ?? null,
     issuedAt: invoice.issuedAt!,
     dueAt: invoice.dueAt!,
     timeZone: location.timeZone,
@@ -125,7 +126,7 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
   const now = new Date();
   const { file, content } = await invoicePdf(tenantId, invoiceId, now);
   const email = await withTenant(tenantId, async (tx) => {
-    const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { customer: { select: { displayName: true } } } });
+    const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { customer: { select: { displayName: true } }, order: { select: { name: true } } } });
     const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true } });
     const location = await locationOfInvoice(tx, invoice.orderId);
     const to = event.type === INVOICE_SEND_REQUESTED && typeof event.data.recipient === "string" ? event.data.recipient : await mainEmail(tx, invoice.customerId);
@@ -144,12 +145,15 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
     questions: questionsLine(email.contact, email.company),
     balance: formatMoney(invoice.balance, invoice.currency),
     due: invoice.dueAt ? formatDate(invoice.dueAt.toISOString(), email.timeZone) : "",
+    job: invoice.order?.name ?? "",
   };
+  // With the name of the job of the order (MVP-B6), the customer sees which job the invoice is for.
+  const texts = values.job ? ({ subject: "emails.invoice.subjectJob", body: "emails.invoice.bodyJob" } as const) : ({ subject: "emails.invoice.subject", body: "emails.invoice.body" } as const);
   try {
     await emailSender().send({
       to: email.to,
-      subject: t("emails.invoice.subject", values),
-      text: t("emails.invoice.body", values),
+      subject: t(texts.subject, values),
+      text: t(texts.body, values),
       attachments: [{ fileName: file.name, contentType: PDF_TYPE, content }],
     });
   } catch (error) {

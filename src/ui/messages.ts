@@ -34,8 +34,12 @@ export function hasMessage(key: string): key is MessageKey {
   return lookup(key) !== undefined;
 }
 
+/** The reason the API gives for any wrong value. Its own message says which, so it comes before the general text (#258). */
+const CATCH_ALL_REASON = "invalid";
+
 /** The text of an API reason, such as `errors.version_old`, or the fallback when there is none yet. */
 export function reasonText(reason: string | null | undefined, fallback: string, values?: Values): string {
+  if (reason === CATCH_ALL_REASON && fallback) return fallback;
   const key = `errors.${reason}`;
   return reason && hasMessage(key) ? t(key, values) : fallback;
 }

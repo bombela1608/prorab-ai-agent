@@ -18,6 +18,8 @@ export interface InvoiceDocument {
   /** Phone and email are empty when the company has not given them. */
   company: { name: string; address: Address | null; phone: string; email: string };
   number: string;
+  /** Name of the job of the order, when it has one. */
+  job: string | null;
   issuedAt: Date;
   dueAt: Date;
   timeZone: string;
@@ -87,6 +89,11 @@ function InvoicePdf({ invoice }: { invoice: InvoiceDocument }) {
             <Text>
               {t("invoicePdf.due")}: {day(invoice.dueAt)}
             </Text>
+            {invoice.job && (
+              <Text>
+                {t("invoicePdf.job")}: {invoice.job}
+              </Text>
+            )}
           </View>
         </View>
         <View style={styles.block}>

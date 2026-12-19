@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { OrderConfirmDocument, type OrderFilesQuery, type OrderPageQuery } from "@/generated/graphql/staff";
+import { OrderConfirmDocument, type OrderFilesQuery, type OrderPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -19,6 +19,7 @@ import { invoiceHref, newInvoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
 import { Steps, type Step } from "@/ui/steps";
 import { NotesPanel } from "../../notes/notes-panel";
+import { RecordTasks } from "../../tasks/record-tasks";
 import { invoicedTotal, orderActions, type Order, type OrderAction } from "../order-actions";
 import { ordersHref } from "../order-paths";
 import { CancelDialog } from "./cancel-dialog";
@@ -66,7 +67,7 @@ function FileItem({ file }: { file: File }) {
   );
 }
 
-export function OrderView({ slug, data, files }: { slug: string; data: OrderPageQuery; files: File[] }) {
+export function OrderView({ slug, data, files, tasks, now }: { slug: string; data: OrderPageQuery; files: File[]; tasks: RecordTasksQuery["tasks"] | null; now: number }) {
   const order = data.order as Order;
   const zone = order.location.timeZone;
   const router = useRouter();
@@ -112,7 +113,7 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
           {t("orders.backToList")}
         </Link>
       </p>
-      <PageHeader title={t("orders.heading", { number: order.number })} status={<StatusBadge machine="salesOrder" state={order.status} />} actions={mainButton} more={more} />
+      <PageHeader title={order.name ? t("orders.headingNamed", { number: order.number, name: order.name }) : t("orders.heading", { number: order.number })} status={<StatusBadge machine="salesOrder" state={order.status} />} actions={mainButton} more={more} />
       <div className="mb-6">
         <Steps label={t("orders.flow")} steps={flowSteps(order)} />
       </div>
@@ -194,6 +195,14 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
             </h2>
             <NotesPanel subject={{ type: "SALES_ORDER", id: order.id }} notes={data.notes.nodes} timeZone={data.tenant.timeZone} onAdded={reload} />
           </section>
+          {tasks && (
+            <section aria-labelledby="order-tasks">
+              <h2 id="order-tasks" className="mb-2 text-lg font-semibold">
+                {t("tasks.title")}
+              </h2>
+              <RecordTasks slug={slug} subject={{ type: "SALES_ORDER", id: order.id }} initial={tasks} zone={data.tenant.timeZone} now={now} />
+            </section>
+          )}
         </div>
         <aside className="flex flex-col gap-6">
           <dl className="grid gap-3">
@@ -262,6 +271,7 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
                     <span>{t("orders.payment", { amount: formatMoney(payment.amount.amount, payment.amount.currency) })}</span>
                     <StatusBadge machine="payment" state={payment.status} />
                     <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
+                    {payment.note && <span className="text-text-muted">{payment.note}</span>}
                   </li>
                 ))}
               </ul>
@@ -273,7 +283,8 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
             </h2>
             <ol className="flex flex-col gap-2">
               {events.map((entry) => {
-                const key = `status.salesOrder.${entry.to.toUpperCase()}`;
+                // A change of a visit of the order, such as a move or "On my way", names its event (#254).
+                const key = entry.subjectType === "APPOINTMENT" ? `orders.visitEvent.${entry.event}` : `status.salesOrder.${entry.to.toUpperCase()}`;
                 return (
                   <li key={entry.id}>
                     <p className="font-medium">{hasMessage(key) ? t(key) : entry.to}</p>

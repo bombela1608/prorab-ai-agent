@@ -15,5 +15,10 @@ linkOrders({ ordersInRange, wonBy: ordersWinning });
 linkVisitOrders(ordersByIds, ordersInRange);
 // Invoices and payments show their order; own ones are those of own orders.
 linkInvoiceOrders(ordersInRange, ordersByIds);
-// Orders show their status changes to those who may read the order.
-addHistorySubject("SALES_ORDER", { permission: "order.read", reaches: async (tx, filter, id) => (await tx.salesOrder.count({ where: { AND: [{ id }, ordersInRange(filter)] } })) > 0 });
+// Orders show their status changes to those who may read the order, and those of their visits, such as a move in the
+// calendar or "On my way" (#254).
+addHistorySubject("SALES_ORDER", {
+  permission: "order.read",
+  reaches: async (tx, filter, id) => (await tx.salesOrder.count({ where: { AND: [{ id }, ordersInRange(filter)] } })) > 0,
+  related: async (tx, id) => [{ type: "APPOINTMENT", ids: (await tx.appointment.findMany({ where: { orderId: id }, select: { id: true } })).map((visit) => visit.id) }],
+});

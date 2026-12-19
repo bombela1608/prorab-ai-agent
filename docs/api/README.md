@@ -132,6 +132,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `stage_needed` | It is the last stage for this status |
 | `GUARD_FAILED` | `email_missing` | No address is given and the customer has none |
 | `GUARD_FAILED` | `file_not_ready` | The file is not uploaded |
+| `GUARD_FAILED` | `file_deleted` | The file of a document for AI is deleted, so it cannot be read again |
 | `CONFLICT` | `export_running` | Another export of the company has not finished |
 | `GUARD_FAILED` | `plan_too_small` | The use is above a limit of the chosen plan |
 | `GUARD_FAILED` | `last_factor`, `last_sign_in` | The last second factor of an owner or admin, or the last way to sign in, must stay |

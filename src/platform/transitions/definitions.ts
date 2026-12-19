@@ -16,6 +16,7 @@ import {
   unassign,
 } from "@/modules/conversations/workflow";
 import { CLOSING_WINDOW_DAYS, rowsLeftToPurge } from "@/modules/company/purge";
+import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -464,12 +465,31 @@ export const CONVERSATION: Workflow = {
 };
 
 /**
+ * A version of a document for AI (PILOT-B2). Every version is published without review in the pilot, so the rows to
+ * and from `in_review` are not used. Reading, splitting and embedding run in the worker after `scan_passed` and
+ * `retried`; the previous version is archived with `replaced` in the transaction that publishes the new one.
+ */
+export const KNOWLEDGE_DOCUMENT_VERSION: Workflow = {
+  machine: "knowledge_document_version",
+  initial: "uploaded",
+  rows: [
+    row("uploaded", "scan_passed", "processing"),
+    { ...row("uploaded", "scan_failed", "failed"), effects: [keepError, deleteFileNow] },
+    { ...row("processing", "indexed", "published"), effects: [makeCurrent] },
+    { ...row("processing", "indexing_failed", "failed"), effects: [keepError] },
+    { ...row("failed", "retried", "processing"), guard: fileStillStored, effects: [clearError] },
+    { ...row("published", "replaced", "archived"), guard: newerVersionPublished, effects: [deleteChunks] },
+    { ...row("published", "withdrawn", "archived"), effects: [deleteChunks, withdrawDocument] },
+  ],
+};
+
+/**
  * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
  * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
  */
-export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([CONVERSATION.machine]);
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine]);
 
 /** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
-  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT, CONVERSATION].map((workflow) => [workflow.machine, workflow]),
+  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT, CONVERSATION, KNOWLEDGE_DOCUMENT_VERSION].map((workflow) => [workflow.machine, workflow]),
 );

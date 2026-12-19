@@ -6,6 +6,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { ConfirmDialog } from "./confirm-dialog";
 import { cn } from "./cn";
 import { t } from "./messages";
+import { keepOpenOnToast } from "./toast";
 
 export interface DrawerProps {
   open: boolean;
@@ -35,6 +36,7 @@ export function Drawer({ open, onClose, title, children, footer, dirty = false }
           <Radix.Overlay className="fixed inset-0 z-40 bg-text/40" />
           <Radix.Content
             aria-describedby={undefined}
+            onInteractOutside={keepOpenOnToast}
             onOpenAutoFocus={(event) => {
               opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
               // The first field that can take the focus gets it, not the close button. Otherwise Radix chooses.

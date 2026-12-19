@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { defineCommand, ok, refused, type CommandScope } from "@/platform/commands";
+import type { Transaction } from "@/platform/db";
 import type { UserError } from "@/platform/errors";
 import { eventBus } from "@/platform/events";
 import { FileNotFoundError, fileStore } from "@/platform/files";
 import { isUuid, newId } from "@/platform/ids";
 import { log } from "@/platform/log";
-import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FILE_TYPES, isFileType, UNATTACHED_HOURS } from "./rules";
+import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, isFileType, UNATTACHED_HOURS, UPLOAD_TYPES, type DocumentType, type FileType } from "./rules";
 import { FILE_CHECKED } from "./events";
 import { checkedKeyOf, uploadKeyOf } from "./keys";
 import { isAttachmentSubject, subjectLabel } from "./subjects";
@@ -34,7 +35,7 @@ export const createUpload = defineCommand({
     const errors: UserError[] = [];
     if (!name) errors.push(invalid(["name"], "The file needs a name.", "required"));
     if (name.length > FILE_NAME_MAX) errors.push(invalid(["name"], "The file name is too long.", "too_long"));
-    if (!isFileType(input.mimeType)) errors.push({ ...refusedFile(`Only ${FILE_TYPES.join(", ")} files are allowed.`), field: ["mimeType"] });
+    if (!UPLOAD_TYPES.includes(input.mimeType)) errors.push({ ...refusedFile(`Only ${UPLOAD_TYPES.join(", ")} files are allowed.`), field: ["mimeType"] });
     if (input.size <= BigInt(0) || input.size > BigInt(FILE_MAX_BYTES)) errors.push({ ...refusedFile("A file must be larger than zero and at most 25 MB."), field: ["size"] });
     if (errors.length > 0) return refused(...errors);
 
@@ -64,9 +65,7 @@ export const createUpload = defineCommand({
  * Attaches a file to a record that the person may change: their own upload, or a file on a record they may read. The
  * first time, the server reads the file: its size must be the declared one, and its first bytes must match its type.
  * Then it is checked and can be opened. Only INTERNAL attachments exist in the MVP, because customers have no access.
- * Cost: the first time, four requests to the file store while the transaction is open: the size of the upload, a copy
- * inside the store, the size of the copy, and its first CONTENT_CHECK_BYTES bytes. The upload is deleted after the
- * commit, by the handler of FILE_CHECKED.
+ * Cost: the first time, the four requests to the file store of checkPendingFile.
  */
 export const addAttachment = defineCommand({
   name: "attachment.add",
@@ -86,26 +85,9 @@ export const addAttachment = defineCommand({
       return refused(invalid(["fileId"], "The file is already attached to this record.", "taken"));
     }
     if (file.scanState === "pending") {
-      const notMatching = refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
-      // The check reads a copy at a key that no upload link reaches, so the content cannot change after it (#55).
-      const checkedKey = checkedKeyOf(tenantId, fileId);
-      let start: Uint8Array;
-      try {
-        // The size comes first, so a large file is refused before any of it is copied or read.
-        if (!(await sizeAllowed(file.storageKey, file)) || !isFileType(file.mimeType)) return notMatching;
-        await fileStore().copy({ from: file.storageKey, to: checkedKey });
-        // The upload link works for a while, so the copy is checked again: it may hold content sent after the first size.
-        if (!(await sizeAllowed(checkedKey, file))) return discard(checkedKey, notMatching);
-        start = await fileStore().readStart(checkedKey, CONTENT_CHECK_BYTES);
-      } catch (error) {
-        if (error instanceof FileNotFoundError) return refused({ code: "GUARD_FAILED", reason: "file_not_ready", message: "The file is not uploaded.", field: ["fileId"] });
-        throw error;
-      }
-      if (!contentMatches(file.mimeType, start)) return discard(checkedKey, notMatching);
-      // The malware scan comes with v1.0; until then a file whose content matches its type is clean.
-      await tx.fileObject.update({ where: { id: fileId }, data: { storageKey: checkedKey, scanState: "clean", updatedAt: now, version: { increment: 1 } } });
-      // The upload is no longer needed, but it is deleted only after the commit: see deleteCheckedUpload.
-      await eventBus().publish(tx, { id: newId(), type: FILE_CHECKED, tenantId, occurredAt: now, entity: { type: "file_object", id: fileId }, data: {} });
+      const checked = isFileType(file.mimeType) ? await checkPendingFile(scope, file, file.mimeType) : "not_matching";
+      if (checked === "not_ready") return refused({ code: "GUARD_FAILED", reason: "file_not_ready", message: "The file is not uploaded.", field: ["fileId"] });
+      if (checked === "not_matching") return refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
     }
     // An attached file is kept.
     await tx.fileObject.update({ where: { id: fileId }, data: { retentionUntil: null } });
@@ -127,6 +109,42 @@ export const addAttachment = defineCommand({
     return ok({ id: attachmentId });
   },
 });
+
+/**
+ * Checks a pending file the first time it is used: its size must be the declared one, and its first bytes must match
+ * `type`. A file that passes lies at its checked key and is `clean`. A file that fails stays pending. Locks the row of
+ * the file. Cost: four requests to the file store while the transaction is open: the size of the upload, a copy inside
+ * the store, the size of the copy, and its first CONTENT_CHECK_BYTES bytes. The upload is deleted after the commit, by
+ * the handler of FILE_CHECKED.
+ */
+export async function checkPendingFile(
+  scope: { tx: Transaction; tenantId: string; now: Date },
+  file: { id: string; storageKey: string; sizeBytes: bigint },
+  type: FileType | DocumentType,
+): Promise<"clean" | "not_ready" | "not_matching"> {
+  const { tx, tenantId, now } = scope;
+  await tx.$executeRaw`select 1 from file_object where id = ${file.id}::uuid for update`;
+  // The check reads a copy at a key that no upload link reaches, so the content cannot change after it (#55).
+  const checkedKey = checkedKeyOf(tenantId, file.id);
+  let start: Uint8Array;
+  try {
+    // The size comes first, so a large file is refused before any of it is copied or read.
+    if (!(await sizeAllowed(file.storageKey, file))) return "not_matching";
+    await fileStore().copy({ from: file.storageKey, to: checkedKey });
+    // The upload link works for a while, so the copy is checked again: it may hold content sent after the first size.
+    if (!(await sizeAllowed(checkedKey, file))) return discard(checkedKey, "not_matching");
+    start = await fileStore().readStart(checkedKey, CONTENT_CHECK_BYTES);
+  } catch (error) {
+    if (error instanceof FileNotFoundError) return "not_ready";
+    throw error;
+  }
+  if (!contentMatches(type, start)) return discard(checkedKey, "not_matching");
+  // The malware scan comes with v1.0; until then a file whose content matches its type is clean.
+  await tx.fileObject.update({ where: { id: file.id }, data: { storageKey: checkedKey, scanState: "clean", updatedAt: now, version: { increment: 1 } } });
+  // The upload is no longer needed, but it is deleted only after the commit: see deleteCheckedUpload.
+  await eventBus().publish(tx, { id: newId(), type: FILE_CHECKED, tenantId, occurredAt: now, entity: { type: "file_object", id: file.id }, data: {} });
+  return "clean";
+}
 
 /** Is the file at this key of the declared size, and not larger than any file may be? */
 async function sizeAllowed(key: string, file: { sizeBytes: bigint }): Promise<boolean> {

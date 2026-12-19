@@ -93,6 +93,36 @@ describe("an issued invoice", () => {
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(pdf.content);
   });
 
+  // Issue #236 (owner's decision of 2026-12-19): the name of the job of the order is in the subject and the text.
+  it("of an order with a job name tells the customer which job it is for", async () => {
+    const address = `job-${Date.now()}@customer.example`;
+    const customerId = await customer(address);
+    const { id: locationId } = await owner.location.findFirstOrThrow({ where: { tenantId: company.id } });
+    const service = await run("mutation($input: CatalogItemInput!) { catalogItemSave(input: $input) { catalogItem { id } } }", {
+      input: { kind: "SERVICE", name: "Faucet swap", unit: "job", durationMinutes: 60, price: { amount: "25000", currency: "USD" } },
+    });
+    const created = await run("mutation($input: SalesOrderInput!) { orderCreate(input: $input) { salesOrder { id } errors { code } } }", {
+      input: { customerId, locationId, name: "Kitchen faucet replacement", lines: [{ catalogItemId: service.data!.catalogItemSave.catalogItem.id, quantity: "1", fulfilment: "APPOINTMENT" }] },
+    });
+    expect(created.data!.orderCreate.errors).toEqual([]);
+    const orderId = created.data!.orderCreate.salesOrder.id as string;
+    // Only a confirmed order can be billed (#235). Confirming needs a planned visit, which this test of the email does
+    // not need, so the order is set to confirmed directly.
+    await owner.salesOrder.update({ where: { id: orderId }, data: { status: "confirmed" } });
+    const save = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ description: "Faucet swap", quantity: "1", unitPrice: { amount: "25000", currency: "USD" } }] } });
+    expect(save.data!.invoiceSave.errors).toEqual([]);
+    const answer = await run(ISSUE, { id: save.data!.invoiceSave.invoice.id });
+    expect(answer.data!.invoiceIssue.errors).toEqual([]);
+    const invoice = answer.data!.invoiceIssue.invoice as { id: string; number: string };
+    await deliver(invoice.id, "invoice.issued");
+
+    const [email] = sentTo(address);
+    expect(email.subject).toBe(`Invoice ${invoice.number} for Kitchen faucet replacement from Company ${company.slug}`);
+    expect(email.text).toContain(`invoice ${invoice.number} from Company ${company.slug} for Kitchen faucet replacement.`);
+    // It ends as every invoice email does, with how to reach the company and its address (#239, #243).
+    expect(email.text).toContain(`please contact Company ${company.slug}:\n\nCompany ${company.slug}\n1 Main St\nSeattle WA 98101`);
+  });
+
   it("without an email of the customer is issued, has its PDF, and nothing is sent", async () => {
     const invoice = await issued(await customer(null));
     const before = mail().sent.length;

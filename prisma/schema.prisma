@@ -77,6 +77,9 @@ model Tenant {
   conversations       Conversation[]
   messages            Message[]
   handoffs            Handoff[]
+  knowledgeDocuments  KnowledgeDocument[]
+  knowledgeVersions   KnowledgeDocumentVersion[]
+  knowledgeChunks     KnowledgeChunk[]
   leads               Lead[]
   notes               Note[]
   salesOrders         SalesOrder[]
@@ -377,21 +380,21 @@ model RolePermission {
 
 /// A login's place in one company. See docs/data-model/02-identity-and-access.md#membership.
 model Membership {
-  id                    String                   @id @db.Uuid
-  tenantId              String                   @map("tenant_id") @db.Uuid
-  userId                String?                  @map("user_id") @db.Uuid
+  id                    String                     @id @db.Uuid
+  tenantId              String                     @map("tenant_id") @db.Uuid
+  userId                String?                    @map("user_id") @db.Uuid
   email                 String
-  roleId                String                   @map("role_id") @db.Uuid
-  status                String                   @default("invited")
-  isOwner               Boolean                  @default(false) @map("is_owner")
-  allLocations          Boolean                  @default(true) @map("all_locations")
-  lastSeenAt            DateTime?                @map("last_seen_at") @db.Timestamptz
-  createdAt             DateTime                 @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt             DateTime                 @default(now()) @map("updated_at") @db.Timestamptz
-  version               Int                      @default(1)
-  tenant                Tenant                   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user                  AppUser?                 @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role                  Role                     @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  roleId                String                     @map("role_id") @db.Uuid
+  status                String                     @default("invited")
+  isOwner               Boolean                    @default(false) @map("is_owner")
+  allLocations          Boolean                    @default(true) @map("all_locations")
+  lastSeenAt            DateTime?                  @map("last_seen_at") @db.Timestamptz
+  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime                   @default(now()) @map("updated_at") @db.Timestamptz
+  version               Int                        @default(1)
+  tenant                Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user                  AppUser?                   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role                  Role                       @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   employees             Employee[]
   locations             MembershipLocation[]
   ownedCustomers        Customer[]
@@ -400,6 +403,7 @@ model Membership {
   approvedTimeOff       TimeOff[]
   assignedConversations Conversation[]
   acceptedHandoffs      Handoff[]
+  knowledgeUploads      KnowledgeDocumentVersion[]
   notificationPrefs     NotificationPreference[]
   assignedTasks         Task[]
 
@@ -763,6 +767,7 @@ model SalesOrder {
   id            String           @id @db.Uuid
   tenantId      String           @map("tenant_id") @db.Uuid
   number        String
+  name          String?
   customerId    String           @map("customer_id") @db.Uuid
   locationId    String           @map("location_id") @db.Uuid
   leadId        String?          @map("lead_id") @db.Uuid
@@ -1054,24 +1059,25 @@ model PaymentAllocation {
 // Files: MVP-B8. docs/data-model/15-shared-infrastructure.md.
 
 model FileObject {
-  id             String       @id @db.Uuid
-  tenantId       String       @map("tenant_id") @db.Uuid
-  storageKey     String       @map("storage_key")
-  name           String
-  mimeType       String       @map("mime_type")
-  sizeBytes      BigInt       @map("size_bytes")
-  checksum       String?
-  scanState      String       @default("pending") @map("scan_state")
-  uploadedByType String       @map("uploaded_by_type")
-  uploadedById   String?      @map("uploaded_by_id") @db.Uuid
-  retentionUntil DateTime?    @map("retention_until") @db.Timestamptz
-  deletedAt      DateTime?    @map("deleted_at") @db.Timestamptz
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime     @default(now()) @map("updated_at") @db.Timestamptz
-  version        Int          @default(1)
-  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  attachments    Attachment[]
-  invoicePdfs    Invoice[]
+  id                String                     @id @db.Uuid
+  tenantId          String                     @map("tenant_id") @db.Uuid
+  storageKey        String                     @map("storage_key")
+  name              String
+  mimeType          String                     @map("mime_type")
+  sizeBytes         BigInt                     @map("size_bytes")
+  checksum          String?
+  scanState         String                     @default("pending") @map("scan_state")
+  uploadedByType    String                     @map("uploaded_by_type")
+  uploadedById      String?                    @map("uploaded_by_id") @db.Uuid
+  retentionUntil    DateTime?                  @map("retention_until") @db.Timestamptz
+  deletedAt         DateTime?                  @map("deleted_at") @db.Timestamptz
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime                   @default(now()) @map("updated_at") @db.Timestamptz
+  version           Int                        @default(1)
+  tenant            Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  attachments       Attachment[]
+  invoicePdfs       Invoice[]
+  knowledgeVersions KnowledgeDocumentVersion[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, storageKey])
@@ -1214,6 +1220,73 @@ model Handoff {
 
   @@unique([tenantId, id])
   @@map("handoff")
+}
+
+/// Price list, manual, policy or FAQ for AI. See docs/data-model/11-conversations-and-ai.md#knowledge_document.
+/// current_version_id has no foreign key: the purge deletes tables in the order of their references, which a circle breaks.
+model KnowledgeDocument {
+  id               String                     @id @db.Uuid
+  tenantId         String                     @map("tenant_id") @db.Uuid
+  title            String
+  audience         String
+  currentVersionId String?                    @map("current_version_id") @db.Uuid
+  archivedAt       DateTime?                  @map("archived_at") @db.Timestamptz
+  createdAt        DateTime                   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime                   @default(now()) @map("updated_at") @db.Timestamptz
+  version          Int                        @default(1)
+  tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  versions         KnowledgeDocumentVersion[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, title])
+  @@map("knowledge_document")
+}
+
+/// One uploaded revision of a knowledge document. See docs/data-model/11-conversations-and-ai.md#knowledge_document_version.
+model KnowledgeDocumentVersion {
+  id          String            @id @db.Uuid
+  tenantId    String            @map("tenant_id") @db.Uuid
+  documentId  String            @map("document_id") @db.Uuid
+  versionNo   Int               @map("version_no")
+  fileId      String            @map("file_id") @db.Uuid
+  status      String            @default("uploaded")
+  checksum    String
+  error       String?
+  uploadedBy  String            @map("uploaded_by") @db.Uuid
+  publishedAt DateTime?         @map("published_at") @db.Timestamptz
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime          @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int               @default(1)
+  tenant      Tenant            @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  document    KnowledgeDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  file        FileObject        @relation(fields: [tenantId, fileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  uploader    Membership        @relation(fields: [tenantId, uploadedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  chunks      KnowledgeChunk[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentId, versionNo])
+  @@map("knowledge_document_version")
+}
+
+/// A passage that AI can quote, with its vector. Append-only. See docs/data-model/11-conversations-and-ai.md#knowledge_chunk.
+model KnowledgeChunk {
+  id             String                      @id @db.Uuid
+  tenantId       String                      @map("tenant_id") @db.Uuid
+  versionId      String                      @map("version_id") @db.Uuid
+  position       Int
+  heading        String?
+  content        String
+  search         Unsupported("tsvector")?    @default(dbgenerated("to_tsvector('simple'::regconfig, ((COALESCE(heading, ''::text) || ' '::text) || content))"))
+  embedding      Unsupported("vector(1024)")
+  embeddingModel String                      @map("embedding_model")
+  createdAt      DateTime                    @default(now()) @map("created_at") @db.Timestamptz
+  tenant         Tenant                      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  versionRow     KnowledgeDocumentVersion    @relation(fields: [tenantId, versionId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, versionId, position])
+  @@index([search], type: Gin)
+  @@map("knowledge_chunk")
 }
 
 /// PILOT-B10: notices for members on the page and by email. See docs/data-model/12-automation-and-integrations.md.

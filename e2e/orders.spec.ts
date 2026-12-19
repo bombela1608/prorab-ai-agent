@@ -30,6 +30,14 @@ test("the views show open orders, those to confirm with their end, and those tha
   await expect(page.getByRole("row", { name: /SO-3 / })).toHaveCount(0);
 });
 
+// Issue #236: the name of the job is in the list and in the heading of the order.
+test("an order with a job name shows it in the list and in its heading", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/orders?view=all");
+  await expect(page.getByRole("row", { name: /SO-3 / })).toContainText("Upstairs AC tune-up");
+  await openOrder(page, "SO-3");
+  await expect(page.getByRole("heading", { name: "Order SO-3: Upstairs AC tune-up", level: 1 })).toBeVisible();
+});
+
 // MVP-F6, done when 1, in the browser: each status shows only the steps its workflow allows.
 for (const [number, status, mainStep, cancel] of [
   ["SO-1", "Requested", "Plan visit", "enabled"],

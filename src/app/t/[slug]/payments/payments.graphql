@@ -6,6 +6,7 @@ fragment PaymentRow on Payment {
   allowedEvents
   method
   receivedOn
+  note
   createdAt
   customer {
     id
@@ -56,8 +57,9 @@ query Payments($after: String) {
 }
 
 # The open invoices of a customer, which a payment can go on.
-query PaymentInvoices($customerId: ID!) {
-  invoices(customerId: $customerId, status: [OPEN, PARTIALLY_PAID], first: 50) {
+# All pages are loaded, so the oldest due gets money first (#156).
+query PaymentInvoices($customerId: ID!, $after: String) {
+  invoices(customerId: $customerId, status: [OPEN, PARTIALLY_PAID], first: 100, after: $after) {
     nodes {
       id
       number
@@ -69,6 +71,10 @@ query PaymentInvoices($customerId: ID!) {
         amount
         currency
       }
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
     }
   }
 }

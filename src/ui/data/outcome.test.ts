@@ -44,7 +44,7 @@ describe("describeFailure", () => {
   });
 
   it("shows VALIDATION of an unknown field as a message", () => {
-    expect(describeFailure(refused("VALIDATION", "invalid", ["input", "other"]), new Set(["fullName"]))).toEqual({ kind: "message", text: "This value is not valid." });
+    expect(describeFailure(refused("VALIDATION", "taken", ["input", "other"]), new Set(["fullName"]))).toEqual({ kind: "message", text: "This is already in use." });
   });
 
   it("offers both versions for version_old", () => {

@@ -74,7 +74,7 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 | S3 | RustFS | `localhost:9000` | MVP |
 | SES | Mailpit; received mail is shown at `localhost:8025` | `localhost:1025` | MVP |
 | ECS | Application and worker, started by Node.js | `localhost:3000` | MVP |
-| Embedding service | The same image and model as online | `localhost:8081` | Pilot |
+| Embedding service | The same image and model as online. It needs about 2 GB of memory, so it starts only with `docker compose --profile embeddings up --detach` | `localhost:8081` | Pilot |
 | Bedrock, OpenRouter | `fake` with written answers. With a key in `.env.local` the real model | — | Pilot |
 | Stripe | `stripe-mock`; messages are sent by a test tool. With a key, Stripe's test mode | `localhost:12111` | Pilot |
 | Twilio | `fake`, which shows messages in Mailpit | — | Pilot |

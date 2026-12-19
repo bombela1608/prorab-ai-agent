@@ -28,7 +28,7 @@ export const leadSchema = z
     contactEmail: z
       .string()
       .trim()
-      .refine((value) => value === "" || z.email().safeParse(value).success, t("errors.invalid")),
+      .refine((value) => value === "" || z.email().safeParse(value).success, t("errors.email")),
     sourceId: z.string().min(1, t("errors.required")),
     need: z.string().trim().max(NEED_MAX, t("errors.too_long")),
     estimatedValue: z.string().refine((value) => value.trim() === "" || parseMoney(value) !== null, t("fields.money.invalid")),

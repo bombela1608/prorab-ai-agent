@@ -10,7 +10,7 @@ import { useConnection } from "@/ui/data/client";
 import { useCan, useShell } from "@/ui/data/shell";
 import { EmptyState } from "@/ui/empty-state";
 import { FilterBar, searchFilter, useUrlFilters } from "@/ui/filter-bar";
-import { formatAddress, formatMoney } from "@/ui/format";
+import { contactText, formatAddress, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 import { CustomerDrawer, type Customer } from "./customer-form";
@@ -18,7 +18,10 @@ import { customerHref, NEW_CUSTOMER_PARAM } from "./customer-paths";
 
 const FILTERS = [searchFilter("search", t("customers.searchLabel"), t("customers.searchPlaceholder"))];
 
-const primary = (customer: Customer, kind: string) => customer.contacts.find((contact) => contact.kind === kind && contact.isPrimary)?.value ?? "—";
+const primary = (customer: Customer, kind: string) => {
+  const contact = customer.contacts.find((one) => one.kind === kind && one.isPrimary);
+  return contact ? contactText(contact) : "—";
+};
 
 const COLUMNS: Column<Customer>[] = [
   { key: "name", header: t("customers.name"), cell: (customer) => customer.displayName, primary: true },
