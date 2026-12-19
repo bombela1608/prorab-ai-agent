@@ -82,24 +82,43 @@ export async function readCatalogItem(context: RequestContext, id: string) {
 }
 
 /** `priceLists`: the list "Standard" first, then by name, each with its prices. */
+const PRICE_LIST_INCLUDE = {
+  location: true,
+  prices: { include: { catalogItem: { include: ITEM_INCLUDE } }, orderBy: [{ catalogItem: { name: "asc" } }, { minQuantity: "asc" }] },
+} satisfies Prisma.PriceListInclude;
+
+/** A price list in the shape of the schema. */
+function priceListOf(row: Prisma.PriceListGetPayload<{ include: typeof PRICE_LIST_INCLUDE }>) {
+  return {
+    ...row,
+    validFrom: day(row.validFrom),
+    validTo: day(row.validTo),
+    prices: row.prices.map((price) => ({ item: itemOf(price.catalogItem, row.currency), amount: moneyOf(price.amount, row.currency), minQuantity: price.minQuantity.toString() })),
+  };
+}
+
 export async function readPriceLists(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "catalog.read");
   const first = pageSize(args.first);
   const after = cursor(args.after);
   return withTenant(context.tenantId, async (tx) => {
     const rows = await tx.priceList.findMany({
-      include: { location: true, prices: { include: { catalogItem: { include: ITEM_INCLUDE } }, orderBy: [{ catalogItem: { name: "asc" } }, { minQuantity: "asc" }] } },
+      include: PRICE_LIST_INCLUDE,
       orderBy: [{ isDefault: "desc" }, { name: "asc" }, { id: "asc" }],
       take: first + 1,
       ...(after ? { cursor: { id: after }, skip: 1 } : {}),
     });
-    const nodes = rows.slice(0, first).map((row) => ({
-      ...row,
-      validFrom: day(row.validFrom),
-      validTo: day(row.validTo),
-      prices: row.prices.map((price) => ({ item: itemOf(price.catalogItem, row.currency), amount: moneyOf(price.amount, row.currency), minQuantity: price.minQuantity.toString() })),
-    }));
+    const nodes = rows.slice(0, first).map(priceListOf);
     return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.priceList.count() };
+  });
+}
+
+/** One price list, as a change answers with it. */
+export async function readPriceList(context: RequestContext, id: string) {
+  scopeFilter(context, "catalog.read");
+  return withTenant(context.tenantId, async (tx) => {
+    const row = await tx.priceList.findUnique({ where: { id }, include: PRICE_LIST_INCLUDE });
+    return row ? priceListOf(row) : null;
   });
 }
 
