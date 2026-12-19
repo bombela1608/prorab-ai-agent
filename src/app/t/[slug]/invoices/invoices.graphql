@@ -182,10 +182,11 @@ query InvoicePage($id: ID!) {
     currency
     legalName
   }
-  locations(first: 1) {
+  locations(first: 100) {
     nodes {
       id
       name
+      createdAt
       address {
         line1
         line2

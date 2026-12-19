@@ -203,6 +203,17 @@ describe("invoices of an order", () => {
     expect(changed.data!.invoiceSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "dueAt"] }]);
   });
 
+  it("keep a due date that passed while the draft waited, so its lines can still change", async () => {
+    const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(2_500) }];
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    const draft = (await run(SAVE, { input: { customerId, kind: "STANDALONE", lines, dueAt: tomorrow } })).data!.invoiceSave.invoice;
+    // Two days later the date has passed; the form sends it back unchanged with another line.
+    const passed = new Date(Date.now() - 86_400_000);
+    await owner.invoice.update({ where: { id: draft.id }, data: { dueAt: passed } });
+    const edited = await run(SAVE, { id: draft.id, input: { customerId, kind: "STANDALONE", lines: [...lines, { description: "Parts", quantity: "1", unitPrice: usd(900) }], dueAt: passed.toISOString() } });
+    expect(edited.data!.invoiceSave.errors).toEqual([]);
+  });
+
   it("unpaid keep their customer from being archived", async () => {
     const owing = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Owen Owing" } })).data!.customerSave.customer.id;
     const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(2_500) }];
@@ -320,6 +331,11 @@ describe("payments", () => {
     const { orderId } = await startedOrder();
     expect((await pay(1_000, [], { customerId: other, orderId })).errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "orderId"] }]);
 
+    // One invoice named twice, once in capitals: the same row, so it is refused as named twice.
+    expect((await pay(1_000, [{ invoiceId, amount: 500 }, { invoiceId: invoiceId.toUpperCase(), amount: 500 }])).errors).toEqual([
+      { code: "VALIDATION", reason: "invalid", field: ["input", "allocations"] },
+    ]);
+
     // Two days ahead is after today in every time zone.
     const later = new Date(Date.now() + 2 * DAY_MS).toISOString().slice(0, 10);
     expect((await pay(1_000, [{ invoiceId, amount: 1_000 }], { receivedOn: later })).errors).toEqual([{ code: "VALIDATION", reason: "time_future", field: ["input", "receivedOn"] }]);
@@ -380,6 +396,13 @@ describe("payments", () => {
 });
 
 // S-17 of the security review: the database keeps the signs of lines and totals, also when a command has a defect.
+describe("filters of the lists", () => {
+  it("answer an id that is not an id with VALIDATION, not with an internal error", async () => {
+    expect((await run("query { invoices(customerId: \"abc\") { totalCount } }")).errors?.[0].extensions?.code).toBe("VALIDATION");
+    expect((await run("query { payments(collectedById: \"abc\") { totalCount } }")).errors?.[0].extensions?.code).toBe("VALIDATION");
+  });
+});
+
 describe("the database", () => {
   it("refuses a line with no quantity, a negative price or a discount above its price, and a total below zero", async () => {
     const { invoiceId, lineIds } = await completedOrder();
