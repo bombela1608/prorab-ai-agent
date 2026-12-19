@@ -231,6 +231,16 @@ describe("errors", () => {
     expect(file.retentionUntil!.getTime()).toBeLessThanOrEqual(Date.now());
   });
 
+  // #210: text must be UTF-8 without zero bytes in its first 512 bytes, not only in the 12 that the other types need.
+  it("make text with a zero byte after the start, or broken UTF-8, fail with damaged at once", async () => {
+    const zero = new Uint8Array([...encode("Prices of painting, per room. ".repeat(3)), 0, ...encode(" More.")]);
+    const late = await addDocument({ title: "Zero late", name: "zero.txt", mimeType: "text/plain", content: zero }, false);
+    expect(late.versions[0]).toMatchObject({ status: "FAILED", error: "damaged" });
+    const broken = new Uint8Array([...encode("# Prices"), 0xff, 0xfe, ...encode(" of painting")]);
+    const latin = await addDocument({ title: "Not UTF-8", name: "broken.md", mimeType: "text/markdown", content: broken }, false);
+    expect(latin.versions[0]).toMatchObject({ status: "FAILED", error: "damaged" });
+  });
+
   it("make a document with more than 1,000 passages fail with too_long", async () => {
     const text = Array.from({ length: CHUNKS_PER_DOCUMENT + 1 }, (_, index) => `# Section ${index}\n\nText ${index}.`).join("\n\n");
     expect(await failedWith(markdown("Huge", text))).toMatchObject({ status: "FAILED", error: "too_long" });
