@@ -139,6 +139,27 @@ test("New lead opens the form filled in from the visitor, and leaves the board o
   await expect(page.locator("article").filter({ hasText: "Sam Ortiz" })).toBeVisible();
 });
 
+test("a lead made from a conversation with a customer belongs to that customer", async ({ page }) => {
+  await open(page, `${INBOX}/${await fresh(page, "colleague")}?view=all`);
+  await page.getByRole("button", { name: "New customer from this visitor" }).click();
+  const customer = page.getByRole("complementary").getByRole("link", { name: "Owen Brooks" });
+  await expect(customer).toBeVisible();
+  const customerId = (await customer.getAttribute("href"))!.split("/").at(-1)!;
+  await page.getByRole("complementary").getByRole("link", { name: "New lead" }).click();
+  const drawer = page.getByRole("dialog", { name: "New lead" });
+  await drawer.getByRole("button", { name: "Save" }).click();
+  await expect(drawer).toHaveCount(0);
+  const leads = await page.evaluate(async () => {
+    const answer = await fetch("/t/alpha/graphql", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: 'query { leads(filter: { search: "Owen Brooks" }, first: 50) { nodes { customer { id } } } }' }),
+    });
+    return ((await answer.json()) as { data: { leads: { nodes: { customer: { id: string } | null }[] } } }).data.leads.nodes;
+  });
+  expect(leads.map((lead) => lead.customer?.id)).toContain(customerId);
+});
+
 test("the reply text is kept on this device until it is sent", async ({ page }) => {
   const id = await fresh(page, "waiting");
   await open(page, `${INBOX}/${id}`);
