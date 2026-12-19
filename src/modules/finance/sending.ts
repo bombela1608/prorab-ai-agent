@@ -6,6 +6,7 @@ import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
 import { withTenant } from "@/platform/tenancy";
+import { readContact, type CompanyContact } from "@/modules/company/contact";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { locationOfInvoice } from "./billing";
@@ -43,8 +44,9 @@ async function documentOf(tx: Transaction, invoiceId: string) {
   });
   const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: invoice.tenantId }, select: { legalName: true } });
   const location = await locationOfInvoice(tx, invoice.orderId);
+  const contact = await readContact(tx);
   const document: InvoiceDocument = {
-    company: { name: tenant.legalName, address: location.address as Address },
+    company: { name: tenant.legalName, address: location.address as Address, ...contact },
     number: invoice.number!,
     issuedAt: invoice.issuedAt!,
     dueAt: invoice.dueAt!,
@@ -107,6 +109,15 @@ export async function invoicePdf(tenantId: string, invoiceId: string, now: Date)
   return { file, content };
 }
 
+/** How the customer reaches the company: by its phone and email when it gave them (#243), otherwise by its address. */
+export function questionsLine(contact: CompanyContact, company: string): string {
+  const values = { ...contact, company };
+  if (contact.phone && contact.email) return t("emails.invoice.questionsBoth", values);
+  if (contact.phone) return t("emails.invoice.questionsPhone", values);
+  if (contact.email) return t("emails.invoice.questionsEmail", values);
+  return t("emails.invoice.questionsNone", values);
+}
+
 /** Sends the PDF of an issued invoice: to `data.recipient` when it is sent again, otherwise to the main email of the customer. */
 export async function sendInvoice(event: DomainEvent): Promise<void> {
   const { tenantId } = event;
@@ -118,7 +129,8 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
     const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true } });
     const location = await locationOfInvoice(tx, invoice.orderId);
     const to = event.type === INVOICE_SEND_REQUESTED && typeof event.data.recipient === "string" ? event.data.recipient : await mainEmail(tx, invoice.customerId);
-    return to && { to, invoice, company: tenant.legalName, address: addressLines(location.address as Address | null).join("\n"), timeZone: location.timeZone };
+    const contact = await readContact(tx);
+    return to && { to, invoice, company: tenant.legalName, address: addressLines(location.address as Address | null).join("\n"), contact, timeZone: location.timeZone };
   });
   // Without an email the invoice stays issued, and nothing is sent.
   if (!email) return;
@@ -127,8 +139,9 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
     name: invoice.customer.displayName,
     number: invoice.number ?? "",
     company: email.company,
-    // The company has no phone or email of its own yet (#243): the email names it with the address of its location.
+    // The email ends with the name and address of the company, after its phone and email when it gave them (#243).
     address: email.address,
+    questions: questionsLine(email.contact, email.company),
     balance: formatMoney(invoice.balance, invoice.currency),
     due: invoice.dueAt ? formatDate(invoice.dueAt.toISOString(), email.timeZone) : "",
   };

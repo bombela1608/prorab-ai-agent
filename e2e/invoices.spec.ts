@@ -72,11 +72,18 @@ test("operations sees invoices without any button", async ({ page }) => {
 });
 
 test("issuing shows the final document with tax, the address and the due date, then sends it", async ({ page }) => {
-  await signIn(page, "Owner", "/t/alpha/invoices?view=drafts");
+  // #243: the document shows the phone and email of the company under its address.
+  await signIn(page, "Owner", "/t/alpha/settings/locations");
+  const contact = page.getByRole("region", { name: "Company phone and email" });
+  await contact.getByLabel("Phone").fill("(206) 555-0142");
+  await contact.getByRole("button", { name: "Update phone and email" }).click();
+  await expect(page.getByText("The phone and email are saved.")).toBeVisible();
+  await page.goto("/t/alpha/invoices?view=drafts");
   await openInvoice(page, "drafts", /Draft/);
   await page.getByRole("button", { name: "Issue and send" }).click();
   const dialog = page.getByRole("dialog", { name: /^Issue invoice to / });
   await expect(dialog.getByRole("columnheader", { name: "Tax" })).toBeVisible();
+  await expect(dialog.getByText("(206) 555-0142", { exact: true })).toBeVisible();
   await expect(dialog.getByText(/^Send to: .+@.+/)).toBeVisible();
   await expect(dialog.getByText(/^Due in 14 days: \w+ \d+, \d{4}$/)).toBeVisible();
   await expect(dialog.getByText("The invoice gets its number and can no longer be changed or deleted.")).toBeVisible();

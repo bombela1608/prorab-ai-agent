@@ -39,7 +39,17 @@ export async function createStaffCompany(owner: Database, founder: TestLogin): P
   const slug = `team-${newId().slice(-12)}`;
   const { errors } = await createWorkspace(
     { userId: founder.userId, email: founder.email, fullName: founder.fullName, ip: null },
-    { legalName: `Company ${slug}`, slug, industry: "other", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION, invitationCode: process.env.SIGN_UP_CODE },
+    {
+      legalName: `Company ${slug}`,
+      slug,
+      industry: "other",
+      country: "US",
+      timeZone: "America/Chicago",
+      currency: "USD",
+      acceptedTermsVersion: TERMS_VERSION,
+      invitationCode: process.env.SIGN_UP_CODE,
+      address: { line1: "1 State St", city: "Chicago", region: "IL", postalCode: "60601", country: "US" },
+    },
   );
   if (errors.length > 0) throw new Error(`The test company was not made: ${JSON.stringify(errors)}`);
   const tenant = await owner.tenant.findUniqueOrThrow({ where: { slug }, select: { id: true } });

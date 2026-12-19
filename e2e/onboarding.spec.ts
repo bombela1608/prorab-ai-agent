@@ -13,12 +13,10 @@ test("from sign-up to a working team, with the real server", async ({ page, brow
   const slug = await createCompany(page, `Team Path ${Date.now()}`);
   await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible();
 
-  // Opening hours with the address of the only location.
-  await page.getByRole("link", { name: "Continue with the address" }).click();
-  await page.getByLabel("Street and number").fill("1 Pine St");
-  await page.getByLabel("City").fill("Boston");
-  await page.getByLabel("State or region").fill("MA");
-  await page.getByLabel("Postal code").fill("02101");
+  // The address of the company form is the address of the only location, so that step is done; the hours change.
+  await expect(page.getByRole("list", { name: "Get started" }).getByRole("listitem").first()).toHaveText(/Address and opening hours, done/);
+  await page.getByRole("list", { name: "Get started" }).getByRole("link", { name: /Address and opening hours/ }).click();
+  await expect(page.getByLabel("Street and number")).toHaveValue("1 Pine St");
   await page.getByRole("group", { name: "Monday" }).getByLabel("Monday, hours 1: To").fill("18:00");
   await page.getByRole("button", { name: "Copy Monday to Tuesday–Friday" }).click();
   await page.getByRole("button", { name: "Save" }).click();

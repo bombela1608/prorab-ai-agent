@@ -96,8 +96,8 @@ Operations: `tenant`, `settings`, `tenantSettingSet`, `locations`, `locationSave
 
 **Decided**
 - Two database roles besides the owner: `app_runtime` for work inside a company, `app_system` for finding companies and reading the queue.
-- The address of a location can be empty only until the owner saves it the first time. `locationSave` always needs it.
-- The settings of the MVP are a list in code with a type for each key: only `onboarding.closed`, true or false. Another key returns `VALIDATION`.
+- The address of a location can be empty only until the owner saves it the first time. `locationSave` always needs it. Companies created since 2026-12-19 have it from `workspaceCreate`; older ones may still be without it.
+- The settings of the MVP are a list in code with a type for each key: `onboarding.closed`, true or false, and `company.contact`, the optional phone (at most 30 characters) and email (at most 254) of the company that invoices, their PDF and the emails to customers show (#243). Another key returns `VALIDATION`.
 - A company cannot change its name, country or currency itself. Our support does it on request. The currency can change only while the company has no prices, no leads with a value, no orders, no invoices and no payments. Support then also changes the currency of the price list "Standard". After that a new company must be created, because amounts are never converted.
 - The last location cannot be archived. It returns `GUARD_FAILED`.
 
@@ -141,7 +141,7 @@ Operations: `account`, `accountSave`, `passwordChange`, `emailChange`, `sessionE
 - Changing the password ends all other sessions. Resetting it ends all sessions.
 - Operations that ask for the current password allow 5 wrong ones per login in 15 minutes. Then they return `RATE_LIMITED` with `too_many_attempts`. A correct password sets the count to zero.
 - `emailChange` needs the current password in `current` when the login has one. So a stolen session alone cannot move the login to another address. A new email becomes active after the button behind its link is pressed. The old address is told.
-- `workspaceCreate` creates in one transaction: company, six roles with their permissions, membership of the owner, employee, location "Main" without an address, with Monday to Friday 09:00 to 17:00. Then the company becomes `active`.
+- `workspaceCreate` creates in one transaction: company, six roles with their permissions, membership of the owner, employee, location "Main" with the address given at creation, with Monday to Friday 09:00 to 17:00. Then the company becomes `active`. The address is required, and its country is the country of the company; otherwise `VALIDATION` on its field. The owner decided this on 2026-12-19 (#234), so the first invoice does not stop on a missing address.
 - Creating a company also stores the acceptance of the terms for this company. An older version of the terms returns `VALIDATION`.
 - Emails to a login wait in `account_message`. The worker sends them with the repeats of MVP-B5.
 
@@ -326,7 +326,7 @@ Operations: `customers`, `customer`, `customerTimeline`, `customerSave`, `custom
 - `catalogItemSave` with `price` writes the price into the list "Standard".
 - Only services can be ordered in the MVP. Each line has the fulfilment `appointment`.
 - `orderCustomerCancel` and `orderCancel` are always free of charge in the MVP.
-- `onboarding` counts steps from the saved data: address and opening hours saved, one service, tax saved, one employee or invitation besides the owner.
+- `onboarding` counts steps from the saved data: address and opening hours saved, one service, tax saved, one employee or invitation besides the owner. A location with an address counts for the first step, also the address given at creation (#234).
 - Search finds parts of words in name, phone, email and order number.
 
 **Not here:** quotes, tasks, import, merging, hold and rework of orders (pilot), tags, own stages and fields, bundles (v1.0), stock (later).
