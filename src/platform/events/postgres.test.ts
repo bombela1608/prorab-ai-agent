@@ -6,6 +6,7 @@ import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { createPostgresLiveUpdates } from "@/platform/live/postgres";
 import { asSystem, withTenant } from "@/platform/tenancy";
+import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { eventBusContract } from "./contract";
 import { JOB_GROUP_LIMITS, type DomainEvent } from "./index";
@@ -245,7 +246,8 @@ describe("the worker with slow jobs", () => {
     await owner.location.update({ where: { id: location.id }, data: { businessHours: { weekly, exceptions: [] } } });
     const employeeId = newId();
     await owner.employee.create({ data: { id: employeeId, tenantId: shop.id, fullName: "Hugo Held" } });
-    const startsAt = new Date(Date.now() + 2 * 24 * 60 * MINUTE_MS);
+    // Noon in the zone of the company two days ahead: an hour from now could end after midnight, on the next day.
+    const startsAt = zonedToUtc(dateInZone(new Date(Date.now() + 2 * 24 * 60 * MINUTE_MS), location.timeZone), "12:00", location.timeZone);
     const answer = await staff(
       shop.slug,
       founder.cookie,
