@@ -46,16 +46,16 @@ test("an order with a held time is created and confirmed, with the total from pr
   await expect(page.locator("main").getByText("Scheduled").first()).toBeVisible();
 });
 
-test("a new customer is made without leaving the page, and an order without a time says when it ends", async ({ page }) => {
+test("a new customer is made without leaving the page, and an order without a time waits for its visit (#237)", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/orders/new");
   const name = unique("Zoe");
   await newCustomer(page, name);
   await chooseService(page, "Camera check");
   await page.getByLabel("Without a time").check();
-  await expect(page.getByText("It is cancelled after 48 hours if no time is chosen.", { exact: false })).toBeVisible();
+  await expect(page.getByText("It waits until someone plans its visit.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Create order" }).click();
   await page.waitForURL(/\/orders\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("status").getByText(/is cancelled on .+ if no time is chosen\./)).toBeVisible();
+  await expect(page.getByRole("status").getByText(/Order SO-\d+ is saved\. It waits until someone plans its visit\./)).toBeVisible();
   await expect(page.locator("main").getByText("Requested", { exact: true }).first()).toBeVisible();
 });
 
