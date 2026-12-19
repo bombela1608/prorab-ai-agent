@@ -208,6 +208,9 @@ describe("postgres event bus", () => {
     expect((await outbox(event.id)).nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(now.getTime() + jobMs + RETRY_DELAYS_MS[0]);
   });
 
+  /** How early a Node timer may fire, measured by Date.now(), which rounds to whole milliseconds. */
+  const TIMER_SLACK_MS = 1;
+
   // #148: a hung handler, such as one on a dead socket, held its place until the worker restarted.
   it("ends a handler that runs longer than the time limit of its group, frees its place and tries it again later", async () => {
     const limitMs = 300;
@@ -223,7 +226,8 @@ describe("postgres event bus", () => {
     expect(Date.now() - started).toBeLessThan(limitMs + 5_000);
     const row = await outbox(event.id);
     expect(row).toMatchObject({ lastError: "HandlerTimeoutError", publishedAt: null, failedAt: null });
-    expect(row.nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(now.getTime() + limitMs + RETRY_DELAYS_MS[0]);
+    // A timer may fire up to a millisecond before the clock shows its time has passed (seen on CI).
+    expect(row.nextAttemptAt!.getTime()).toBeGreaterThanOrEqual(now.getTime() + limitMs + RETRY_DELAYS_MS[0] - TIMER_SLACK_MS);
     // The place is free: the next try runs.
     await bus.deliver(row.nextAttemptAt!);
     expect(calls).toBe(2);
