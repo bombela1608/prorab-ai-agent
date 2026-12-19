@@ -421,7 +421,7 @@ These change a decided rule or the API documents. Ask the owner before the chang
 Branch `fix/security-review` does the items above. These parts remain:
 
 - [ ] **C-09** A checked file can be replaced by a file of the same size while its upload link works, for up to 15 minutes. Copy the checked file to a final key on attach.
-- [ ] **C-08** An Admin limited to some locations can still change members of other locations. Only the location list is checked.
+- [x] **C-08** An Admin limited to some locations can still change members of other locations. Fixed for issue #56: `memberFor` answers `NOT_FOUND` for a member whose locations are not all among the caller's own.
 - [ ] **C-13** `script-src` keeps `'unsafe-inline'`. Add a nonce from `src/proxy.ts`.
 - [ ] **C-13** The headers allow framing nowhere. The chat widget of the pilot needs its own `frame-ancestors` rule.
 - [ ] **C-13** `next build` writes the file store address into the CSP. A build without the `FILES_*` settings blocks uploads.
