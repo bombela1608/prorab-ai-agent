@@ -142,12 +142,13 @@ async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number |
   return { invoice };
 }
 
+/** A due date must lie ahead, for a new invoice and when a draft gets another one. */
+const pastDueDate = () => invalid(["input", "dueAt"], "The due date must be in the future.");
+
 /**
  * Saves a draft. Without an id it makes a new one by hand: for an order, such as after a void invoice, or for a customer
  * alone. The customer, order and kind of a draft stay. An issued invoice cannot change.
  */
-/** A due date must lie ahead, for a new invoice and for a draft that changes. */
-const pastDueDate = () => invalid(["input", "dueAt"], "The due date must be in the future.");
 
 export const saveInvoice = defineCommand({
   name: "invoice.save",
@@ -165,7 +166,9 @@ export const saveInvoice = defineCommand({
       if (input.customerId !== invoice.customerId || (input.orderId ?? null) !== invoice.orderId || kind !== invoice.kind) {
         return refusedWith({ id: invoiceId }, invalid(["input"], "The customer, order and kind of an invoice cannot change."));
       }
-      if (input.dueAt && input.dueAt <= now) return refusedWith({ id: invoiceId }, pastDueDate());
+      // Only a new date must lie ahead: one that passed while the draft waited stays, so its lines can still change.
+      const dueChanged = (input.dueAt?.getTime() ?? null) !== (invoice.dueAt?.getTime() ?? null);
+      if (dueChanged && input.dueAt && input.dueAt <= now) return refusedWith({ id: invoiceId }, pastDueDate());
       const checked = await invoiceLines(scope, invoice.orderId, invoiceId, input.lines, currency);
       if (checked.errors) return refusedWith({ id: invoiceId }, ...checked.errors);
       await writeInvoiceLines(scope, invoiceId, checked.lines);
