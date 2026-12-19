@@ -375,7 +375,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 As a member of the team, I see what waits for me and find every record.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the bell in the top bar with the number of unread notices, its list with "Show more", opening a notice marks it as read and leads to its record; the message and the optional sound for a conversation that starts to wait, and the number that waits in the title of the tab; `/me/notifications` with a switch for each topic on the page and by email, saved at once; the mock of the notifications. Open: `/tasks` and the tasks of records, the search, ActivityFeed; the bell asks every 30 seconds until `notificationReceived` is built in PILOT-B10 · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B10](backend.md#pilot-b10-tasks-notifications-and-search); wireframes [tasks](../../wireframes/tasks.svg), [notifications](../../wireframes/notification-settings.svg), [bell](../../wireframes/notification-list.svg), [search](../../wireframes/search.svg)
 

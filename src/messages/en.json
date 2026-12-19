@@ -62,7 +62,8 @@
       "tax": "Tax"
     },
     "personMenuPrefix": "Menu of",
-    "navCount": "{count} waiting"
+    "navCount": "{count} waiting",
+    "notifications": "Notifications"
   },
   "errors": {
     "pageFailed": "This page could not be loaded.",
@@ -1501,6 +1502,49 @@
     },
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
-    }
+    },
+    "bell": "Notifications",
+    "bellUnread": "Notifications, {count} unread",
+    "new": "new",
+    "empty": "Nothing waits for you.",
+    "failed": "The notifications could not be loaded.",
+    "showMore": "Show more",
+    "settings": "Settings",
+    "meta": "{kind} · {age}",
+    "kinds": {
+      "CUSTOMER": "Customer",
+      "LEAD": "Lead",
+      "QUOTE": "Quote",
+      "SALES_ORDER": "Order",
+      "APPOINTMENT": "Visit",
+      "INVOICE": "Invoice",
+      "PAYMENT": "Payment",
+      "CONVERSATION": "Conversation"
+    },
+    "open": "Open",
+    "tabTitle": "({count}) {title}",
+    "pageTitle": "Notifications",
+    "pageIntro": "Choose how you hear about each topic. Each switch saves at once.",
+    "topicColumn": "Topic",
+    "inApp": "On the page",
+    "switchLabel": "{topic}: {channel}",
+    "saved": "Saved.",
+    "noTopics": "Your role gets no notifications.",
+    "loadFailed": "Your notification settings could not be loaded.",
+    "sound": "Sound for waiting conversations",
+    "soundHint": "Plays on this device when a conversation starts to wait for a person. It is off at the start.",
+    "topics": {
+      "conversation_waiting": "A conversation waits for a person",
+      "online_booking": "A customer changes a booking online",
+      "lead_new": "A new lead comes from the chat",
+      "approval_needed": "A quote waits for approval",
+      "quote_answered": "A customer answers your quote",
+      "payment_problem": "A payment needs attention",
+      "message_failed": "A message to a customer fails",
+      "knowledge_failed": "A document for the assistant cannot be read",
+      "chat_spike": "The chat reaches its hourly limit",
+      "task_assigned": "Someone gives you a task"
+    },
+    "emailChannel": "Email"
   }
 }

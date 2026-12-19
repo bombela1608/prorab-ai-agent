@@ -1,0 +1,23 @@
+# The bell in the top bar (PILOT-F9): the notices of the person, newest first.
+fragment NotificationRow on Notification {
+  id
+  version
+  createdAt
+  title
+  subject { type id label }
+  readAt
+}
+
+query Notifications($unreadOnly: Boolean, $first: Int, $after: String) {
+  notifications(unreadOnly: $unreadOnly, first: $first, after: $after) {
+    nodes { ...NotificationRow }
+    pageInfo { hasNextPage endCursor }
+  }
+}
+
+mutation NotificationRead($id: ID!, $version: Int) {
+  notificationRead(id: $id, version: $version) {
+    notification { ...NotificationRow }
+    errors { code reason message field }
+  }
+}

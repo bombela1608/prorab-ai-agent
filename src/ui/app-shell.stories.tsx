@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { AppShell } from "./app-shell";
 import { staffMenu } from "./menu";
+import { NotificationBell } from "./notification-bell";
 import { PageHeader } from "./page-header";
 
 const everything = () => true;
@@ -16,6 +17,8 @@ const meta = {
       { slug: "alpha", name: "Alpha Home Services LLC" },
       { slug: "beta", name: "Beta Cleaning Co" },
     ],
+    notifications: <NotificationBell unread={2} items={null} onChoose={() => undefined} settingsHref="/t/alpha/me/notifications" />,
+    notificationSettingsHref: "/t/alpha/me/notifications",
     children: <PageHeader title="Employees" />,
   },
 } satisfies Meta<typeof AppShell>;
