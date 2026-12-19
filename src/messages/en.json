@@ -610,6 +610,8 @@
     "columnPrice": "Price",
     "empty": "No services yet",
     "emptyHint": "Add what you sell, with how long it takes and its price.",
+    "allArchived": "All services are archived",
+    "allArchivedHint": "Show the archived ones to open one again, or add a new service.",
     "noResults": "No service matches",
     "showArchived": "Show archived services",
     "name": "Name",
@@ -630,6 +632,7 @@
     "added": "{name} is added.",
     "backToList": "All services",
     "durationNeeded": "Enter how long it takes.",
+    "durationTooLong": "A service takes at most {hours} hours. Book longer work as several visits.",
     "minutesRange": "Enter 0 to 59 minutes.",
     "wholeNumber": "Enter a whole number.",
     "isArchived": "This service is archived. It stays on existing orders but cannot be chosen for new ones."
@@ -649,7 +652,9 @@
     "too_many_decimals": "Use up to 4 decimals.",
     "too_high": "The rate must be below 100.",
     "current": "Current rate: {rate} since {date}",
-    "noEarlier": "No earlier rates."
+    "noEarlier": "No earlier rates.",
+    "noCurrent": "No rate has started yet. Until one starts, orders get no tax.",
+    "upcoming": "Rates that start later"
   },
   "emails": {
     "verify-email": {
