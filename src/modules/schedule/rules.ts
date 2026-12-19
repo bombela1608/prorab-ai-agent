@@ -28,3 +28,14 @@ export const HIDDEN_TIME_OFF_KIND = "absent";
 export const TIME_OFF_KIND_PERMISSION = "shift.manage";
 /** Longest reason or note of a visit. See "Texts" in docs/milestones/README.md#values. */
 export const VISIT_TEXT_MAX = 2000;
+
+/**
+ * Why a step of the visit's own is refused, whatever its status: "departed" needs a visit at an address with an
+ * employee, "started" an employee. Null if the visit itself allows it. The command and `allowedEvents` both use it,
+ * so a step that would be refused is not offered (#253).
+ */
+export function visitStepRefusal(event: string, visit: { kind: string; employees: number }): string | null {
+  if (event === "departed" && (visit.kind !== "on_site" || visit.employees === 0)) return "Only a visit at an address with an employee has this step.";
+  if (event === "started" && visit.employees === 0) return "The visit has no employee.";
+  return null;
+}

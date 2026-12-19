@@ -259,6 +259,7 @@ describe("visits and time off", () => {
 const RESCHEDULE = `mutation($id: ID!, $startsAt: DateTime!, $endsAt: DateTime!, $employeeIds: [ID!], $version: Int) { appointmentReschedule(id: $id, startsAt: $startsAt, endsAt: $endsAt, employeeIds: $employeeIds, version: $version) { appointment { ${VISIT} } errors { code reason } } }`;
 const REASSIGN = `mutation($id: ID!, $employeeIds: [ID!]!) { appointmentReassign(id: $id, employeeIds: $employeeIds) { appointment { ${VISIT} } errors { code reason } } }`;
 const CANCEL = `mutation($id: ID!, $reason: String!) { appointmentCancel(id: $id, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
+const DEPART = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentDepart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
 const START = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentStart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
 const FINISH = `mutation($id: ID!, $occurredAt: DateTime!, $note: String) { appointmentFinish(id: $id, occurredAt: $occurredAt, note: $note) { appointment { ${VISIT} } errors { code reason } } }`;
 const RETURN = `mutation($id: ID!, $occurredAt: DateTime!, $reason: String!) { appointmentReturnNeeded(id: $id, occurredAt: $occurredAt, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
@@ -435,6 +436,17 @@ describe("the steps of a visit", () => {
     await run(START, { id: followUp.appointment!.id, occurredAt: now });
     await run(FINISH, { id: followUp.appointment!.id, occurredAt: now });
     expect((await run(ORDER, { id: orderId })).data!.order.status).toBe("COMPLETED");
+  });
+
+  // #253: "On my way" was offered for a visit at the location, and refused only when pressed.
+  it("offer 'on my way' only where the step is allowed: not for a visit at the location", async () => {
+    const vera = await employee("Vera Location");
+    const { visits } = await scheduled([vera], [at(19, "11:00")]);
+    const visit = (await run(VISITS, { period: { from: at(19, "00:00"), to: at(20, "00:00") }, employeeIds: [vera] })).data!.appointments.nodes[0];
+    expect(visit).toMatchObject({ id: visits[0], kind: "ON_PREMISES", status: "SCHEDULED" });
+    expect(visit.allowedEvents).toContain("started");
+    expect(visit.allowedEvents).not.toContain("departed");
+    expect(strip((await run(DEPART, { id: visits[0], occurredAt: new Date().toISOString() })).data!.appointmentDepart.errors)).toEqual([{ code: "GUARD_FAILED", reason: null }]);
   });
 
   it("take a time of the last 24 hours, and refuse 'customer absent' before the start", async () => {
