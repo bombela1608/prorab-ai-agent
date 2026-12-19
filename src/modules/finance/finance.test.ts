@@ -183,6 +183,41 @@ describe("invoices of an order", () => {
     expect(shown.status).toBe("COMPLETED");
   });
 
+  // #235, owner's decision 2026-12-19: an order is billed from its page before its visit is finished.
+  it("are made by hand from an order before its visit is finished, and the draft at completion takes only the rest", async () => {
+    const { orderId, visitId, lineIds } = await startedOrder([PRICE, 5_000]);
+    const save = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId: lineIds[0], quantity: "1" }] } });
+    expect(save.data!.invoiceSave.errors).toEqual([]);
+    const early = save.data!.invoiceSave.invoice;
+    expect(early).toMatchObject({ status: "DRAFT", total: { amount: String(PRICE) }, order: { id: orderId, status: "IN_PROGRESS" } });
+    await finish(visitId);
+    const shown = await order(orderId);
+    expect(shown.invoices).toHaveLength(2);
+    const later = shown.invoices.find((invoice: { id: string }) => invoice.id !== early.id);
+    expect(later.lines.map((line: { orderLineId: string }) => line.orderLineId)).toEqual([lineIds[1]]);
+  });
+
+  it("make no empty draft at completion when every line is billed already, and the order closes once paid", async () => {
+    const { orderId, visitId, lineIds } = await startedOrder();
+    const save = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId: lineIds[0], quantity: "1" }] } });
+    const invoiceId = save.data!.invoiceSave.invoice.id as string;
+    await issue(invoiceId);
+    expect((await pay(PRICE, [{ invoiceId, amount: PRICE }])).errors).toEqual([]);
+    expect((await order(orderId)).status).toBe("IN_PROGRESS");
+    await finish(visitId);
+    const shown = await order(orderId);
+    expect(shown.invoices.map((invoice: { id: string }) => invoice.id)).toEqual([invoiceId]);
+    expect(shown.status).toBe("CLOSED");
+  });
+
+  it("refuse an order that is not confirmed yet", async () => {
+    const created = await run(ORDER_CREATE, { input: { customerId, locationId, lines: [{ catalogItemId: serviceId, quantity: "1", unitPrice: usd(PRICE), fulfilment: "APPOINTMENT" }] } });
+    const { id: orderId, lines } = created.data!.orderCreate.salesOrder;
+    expect((await order(orderId)).status).toBe("REQUESTED");
+    const save = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId: lines[0].id, quantity: "1" }] } });
+    expect(save.data!.invoiceSave.errors.map((error: { reason: string; field: string[] }) => [error.reason, error.field.join(".")])).toEqual([["invalid", "input.orderId"]]);
+  });
+
   it("are made by hand for a customer alone, with free text at the tax rate of the company", async () => {
     const save = await run(SAVE, { input: { customerId, kind: "STANDALONE", lines: [{ description: "Call-out fee", quantity: "2", unitPrice: usd(2_500) }] } });
     expect(save.data!.invoiceSave.errors).toEqual([]);

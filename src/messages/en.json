@@ -800,6 +800,7 @@
     "title": "Orders",
     "orderTitle": "Order",
     "heading": "Order {number}",
+    "createInvoice": "Create invoice",
     "backToList": "All orders",
     "views": "Views of the orders",
     "view": {

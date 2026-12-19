@@ -27,6 +27,8 @@ const ZERO = BigInt(0);
 const UNPAID = ["OPEN", "PARTIALLY_PAID"];
 const ISSUED = ["OPEN", "PARTIALLY_PAID", "PAID", "UNCOLLECTIBLE"];
 const COUNTING = ["SUCCEEDED", "PARTIALLY_REFUNDED", "DISPUTED"];
+/** Statuses of an order that a new draft by hand can bill, as in src/modules/finance/commands.ts. */
+const INVOICEABLE_ORDER_STATUSES = new Set(["CONFIRMED", "IN_PROGRESS", "ON_HOLD", "COMPLETED"]);
 /** A tiny PDF for the download link of an issued invoice: the mock has no worker that makes one. */
 const PDF_URL = "data:application/pdf;base64,JVBERi0xLjcKJSVFT0YK";
 
@@ -73,6 +75,8 @@ export function settleBalances(store: Store): void {
       own.filter((invoice) => invoice.status !== "VOID").flatMap((invoice) => ((invoice.lines ?? []) as { orderLineId?: string | null }[]).map((line) => line.orderLineId)),
     );
     for (const line of (order.lines ?? []) as MockRecord[]) line.isBilled = billed.has(line.id);
+    // A draft made by hand, such as from the order page (#235), belongs to the order as the ones of the fixtures do.
+    order.invoices = own.map((invoice) => ref("Invoice", invoice.id));
     if (order.status === "CANCELLED") order.balance = money(ZERO);
     else if (issued.length > 0) order.balance = money(issued.reduce((sum, invoice) => sum + cents(invoice.balance), ZERO));
     else if (order.mockSettled) {
@@ -244,6 +248,10 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
         return { invoice: invoiceView(context, existing), errors: [error("INVALID_TRANSITION", null, "Only a draft invoice can change.")] };
       const customer = store.get("Customer", input.customerId);
       if (!customer) return { invoice: null, errors: [error("VALIDATION", "invalid", "The customer does not exist.", ["input", "customerId"])] };
+      // As src/modules/finance: a new draft bills an order from its confirmation on, also before its visit is finished (#235).
+      const order = !existing && input.orderId ? store.get("SalesOrder", input.orderId) : null;
+      if (order && !INVOICEABLE_ORDER_STATUSES.has(String(order.status)))
+        return { invoice: null, errors: [error("VALIDATION", "invalid", "The order cannot be billed in its status: it is not confirmed yet, or it is closed.", ["input", "orderId"])] };
       const priced = linesOf(store, { id: existing?.id ?? null, orderId: input.orderId ?? null }, input.lines);
       if (priced.errors) return { invoice: existing ? invoiceView(context, existing) : null, errors: priced.errors };
       const fields = { lines: priced.lines, total: money(priced.total!), balance: money(priced.total!), dueAt: input.dueAt ?? null, mockSettled: true };
