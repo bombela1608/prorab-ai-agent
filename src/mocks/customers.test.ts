@@ -43,3 +43,27 @@ describe("customers mock, after a paid invoice", () => {
     );
   });
 });
+
+// #244: as the server, money taken for an order lowers the balance until it is on an invoice, and visits are on the timeline.
+describe("customers mock, with an order in progress", () => {
+  it("owes less by the money taken for the order, and shows its visit on the timeline", async () => {
+    const { orders } = await run<{ orders: { nodes: { id: string; number: string; balance: { amount: string }; customer: { id: string } }[] } }>(
+      "{ orders(filter: { status: [IN_PROGRESS] }) { nodes { id number balance { amount } customer { id } } } }",
+    );
+    const order = orders.nodes.find((node) => BigInt(node.balance.amount) > BigInt(1_000))!;
+    const customerId = order.customer.id;
+    const shown = () =>
+      run<{ customer: { balance: { amount: string } }; customerTimeline: { nodes: { title: string; subject: { type: string } }[] } }>(
+        "query($id: ID!) { customer(id: $id) { balance { amount } } customerTimeline(customerId: $id, first: 100) { nodes { title subject { type } } } }",
+        { id: customerId },
+      );
+    const before = await shown();
+    const visits = before.customerTimeline.nodes.filter((node) => node.subject.type === "APPOINTMENT").map((node) => node.title);
+    expect(visits).toContain(`Visit for order ${order.number} booked`);
+    expect(visits).toContain(`Visit for order ${order.number}: In progress`);
+    const RECORD = "mutation($input: OfflinePaymentInput!) { paymentRecordOffline(input: $input) { errors { code } } }";
+    expect((await run<{ paymentRecordOffline: { errors: unknown[] } }>(RECORD, { input: { customerId, method: "CASH", amount: usd(1_000), allocations: [], orderId: order.id } })).paymentRecordOffline.errors).toEqual([]);
+    expect(BigInt((await shown()).customer.balance.amount)).toBe(BigInt(before.customer.balance.amount) - BigInt(1_000));
+  });
+});
+
