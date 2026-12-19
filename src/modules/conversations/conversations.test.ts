@@ -122,6 +122,12 @@ describe("the inbox", () => {
     expect(ids.indexOf(early.conversationId)).toBeLessThan(ids.indexOf(late.conversationId));
   });
 
+  it("answers a filter id that is not an id with VALIDATION, not with an internal error", async () => {
+    for (const filter of [{ assigneeId: "abc" }, { customerId: "abc" }]) {
+      expect((await run(LIST, { filter })).errors?.[0].extensions?.code).toBe("VALIDATION");
+    }
+  });
+
   it("lets only the assignee answer; another member takes the conversation over", async () => {
     const { conversationId } = await write(newVisitor(), "Is anyone there?");
     const accepted = (await run(ACCEPT, { id: conversationId })).data!.conversationAccept;
