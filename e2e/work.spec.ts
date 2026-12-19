@@ -296,7 +296,7 @@ test("a refused step leaves the visit as it was, and no new step can join the st
   await expect(page.getByText("Steps were not sent")).toBeVisible();
   await expect(page.getByRole("button", { name: "Arrived", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "On my way", exact: true })).toBeDisabled();
-  await expect(page.getByText("Remove the steps that were not sent before reporting more.")).toBeVisible();
+  await expect(page.getByText("Remove the steps that were not sent before reporting more.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Remove these steps" }).click();
   await expect(page.getByRole("button", { name: "On my way", exact: true })).toBeEnabled();
 });
