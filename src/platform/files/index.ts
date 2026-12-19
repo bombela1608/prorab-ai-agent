@@ -37,6 +37,11 @@ export interface FileStore {
   size(key: string): Promise<number>;
   /** The first `length` bytes of a file, or all of a shorter one. Throws FileNotFoundError if there is none. */
   readStart(key: string, length: number): Promise<Uint8Array>;
+  /**
+   * Copies a file to another key, inside the store. A later upload to the old key does not change the copy. Throws
+   * FileNotFoundError if there is no file at `from`.
+   */
+  copy(input: { from: string; to: string }): Promise<void>;
   /** Deletes the file. Deleting a missing file is not an error. */
   delete(key: string): Promise<void>;
   /**

@@ -6,6 +6,8 @@ export interface MenuEntry {
   key: string;
   label: string;
   href: string;
+  /** A number beside the entry, such as the conversations that wait for a person. */
+  count?: number;
 }
 
 export interface MenuGroup extends MenuEntry {
@@ -24,6 +26,7 @@ interface Definition {
 
 const DEFINITIONS: Definition[] = [
   { key: "dashboard", path: "", permission: "tenant.read", built: true },
+  { key: "inbox", path: "/inbox", permission: "conversation.read", built: true },
   { key: "calendar", path: "/calendar", permission: "schedule.read", built: true },
   { key: "myVisits", path: "/work", permission: "work.perform", built: true },
   { key: "leads", path: "/leads", permission: "lead.read", built: true },
@@ -57,12 +60,15 @@ const DEFINITIONS: Definition[] = [
 
 const label = (key: string) => t(`shell.nav.${key}` as MessageKey);
 
-/** The menu of a person: each page only if their role may open it and the page exists. A group without entries is left out. */
-export function staffMenu(slug: string, can: (permission: string) => boolean): MenuGroup[] {
+/**
+ * The menu of a person: each page only if their role may open it and the page exists. A group without entries is left
+ * out. `counts` puts a number beside an entry, by its key.
+ */
+export function staffMenu(slug: string, can: (permission: string) => boolean, counts: Record<string, number> = {}): MenuGroup[] {
   const base = `/t/${encodeURIComponent(slug)}`;
   const visible = (definition: Definition) => definition.built && (!definition.permission || can(definition.permission));
   return DEFINITIONS.flatMap((definition): MenuGroup[] => {
-    if (!definition.children) return visible(definition) ? [{ key: definition.key, label: label(definition.key), href: `${base}${definition.path}` }] : [];
+    if (!definition.children) return visible(definition) ? [{ key: definition.key, label: label(definition.key), href: `${base}${definition.path}`, count: counts[definition.key] }] : [];
     const children = definition.children.filter(visible).map((child) => ({ key: child.key, label: label(child.key), href: `${base}${child.path}` }));
     return children.length > 0 ? [{ key: definition.key, label: label(definition.key), href: children[0].href, children }] : [];
   });

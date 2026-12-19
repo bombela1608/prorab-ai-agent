@@ -99,6 +99,22 @@ describe("attachments", () => {
     expect(strip((await attach(missing)).data!.attachmentAdd.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_not_ready" }]);
   });
 
+  // #55, C-09 of the security review: content sent with the upload link after the check never reaches colleagues.
+  it("keep the checked content, also when the upload link is used again", async () => {
+    const answer = await run(UPLOAD, { name: "Signed.pdf", mimeType: "application/pdf", size: String(PDF.length) });
+    const ticket = answer.data!.uploadCreate.uploadTicket;
+    expect((await store().fetch(ticket.uploadUrl, { method: "PUT", body: PDF, headers: ticket.headers })).status).toBe(200);
+    const attachment = (await attach(ticket.fileId)).data!.attachmentAdd.attachment;
+    const { storageKey } = await owner.fileObject.findUniqueOrThrow({ where: { id: ticket.fileId } });
+    expect(storageKey).toBe(`${company.id}/checked/${ticket.fileId}`);
+
+    // The link still works for a while: other content of the same size goes to the old key only.
+    const swapped = new Uint8Array(PDF.length).fill(0x41);
+    expect((await store().fetch(ticket.uploadUrl, { method: "PUT", body: swapped, headers: ticket.headers })).status).toBe(200);
+    const download = await store().fetch(attachment.file.downloadUrl);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(PDF);
+  });
+
   // C-09 of the security review: the type check reads only the first bytes of a file.
   it("check a file from its size and first bytes, without reading all of it", async () => {
     const read = vi.spyOn(store(), "read");
@@ -128,7 +144,8 @@ describe("attachments", () => {
     expect(strip((await run(REMOVE, { id: attachmentId }, finance)).data!.attachmentRemove.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
   });
 
-  // C-07 of the security review: a file id alone does not give the file.
+  // C-07 of the security review: a file id alone does not give the file. A file outside the range is an invalid id in
+  // the input, as an unknown one is (#63, "Records outside the range" in docs/api/README.md).
   it("take only a file that the person uploaded, or one already on a record they reach", async () => {
     const ownCustomer = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Sam's own" } }, specialist)).data!
       .customerSave.customer.id;
@@ -136,8 +153,8 @@ describe("attachments", () => {
     const attached = await upload("Contract of others.pdf", "application/pdf", PDF);
     expect((await attach(attached)).data!.attachmentAdd.errors).toEqual([]);
     const pending = await upload("Pending of others.pdf", "application/pdf", PDF);
-    expect(strip((await onOwn(attached)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
-    expect(strip((await onOwn(pending)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    expect(strip((await onOwn(attached)).data!.attachmentAdd.errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+    expect(strip((await onOwn(pending)).data!.attachmentAdd.errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
 
     // Their own upload works, and once it is on their record they may put it on another of their records.
     const answer = await run(UPLOAD, { name: "Mine.pdf", mimeType: "application/pdf", size: String(PDF.length) }, specialist);
@@ -183,7 +200,7 @@ describe("uploads", () => {
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: lonely } })).deletedAt).not.toBeNull();
     expect((await owner.fileObject.findUniqueOrThrow({ where: { id: kept } })).deletedAt).toBeNull();
     // A deleted upload can no longer be attached.
-    expect(strip((await attach(lonely)).data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    expect(strip((await attach(lonely)).data!.attachmentAdd.errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
   });
 
   it("of one company cannot be attached in another", async () => {
@@ -194,6 +211,7 @@ describe("uploads", () => {
       await staff(other.slug, otherFounder.cookie, "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Oscar" } })
     ).data!.customerSave.customer.id;
     const answer = await staff(other.slug, otherFounder.cookie, ADD, { subject: { type: "CUSTOMER", id: otherCustomer }, fileId, visibility: "INTERNAL" });
-    expect(strip(answer.data!.attachmentAdd.errors)).toEqual([{ code: "NOT_FOUND", reason: null }]);
+    expect(strip(answer.data!.attachmentAdd.errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+    expect(answer.data!.attachmentAdd.errors[0].field).toEqual(["fileId"]);
   });
 });

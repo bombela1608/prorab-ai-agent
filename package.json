@@ -65,6 +65,7 @@
     "@graphql-codegen/cli": "8.0.0",
     "@graphql-codegen/typed-document-node": "8.0.0",
     "@graphql-codegen/typescript-operations": "7.0.5",
+    "@parcel/watcher": "2.6.0",
     "@playwright/test": "1.66.0",
     "@storybook/addon-a11y": "11.0.7",
     "@storybook/addon-vitest": "11.0.7",
