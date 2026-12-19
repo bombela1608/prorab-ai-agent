@@ -8,8 +8,11 @@ import { t } from "@/ui/messages";
 
 /** Name of the URL parameter that opens the form of a new lead. */
 export const NEW_LEAD_PARAM = "new";
-/** URL parameters that fill the form of a new lead, such as from a conversation of the inbox (PILOT-F2). */
-export const NEW_LEAD_FILL = { name: "name", phone: "phone", email: "email", need: "need", sourceKind: "source" } as const;
+/**
+ * URL parameters that fill the form of a new lead, such as from a conversation of the inbox (PILOT-F2). Each starts
+ * with "fill", so no filter of the leads page, such as `source`, ever reads one.
+ */
+export const NEW_LEAD_FILL = { name: "fillName", phone: "fillPhone", email: "fillEmail", need: "fillNeed", sourceKind: "fillSource" } as const;
 
 /** Opens the form of a new lead. Hidden without lead.manage. */
 export function NewLeadButton() {

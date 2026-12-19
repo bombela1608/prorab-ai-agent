@@ -17,7 +17,10 @@ import { newKey, useRunChange } from "@/ui/data/client";
 import { formatMoment, formatMoney } from "@/ui/format";
 import { reasonText, t, type MessageKey } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
+import { customerHref } from "../customers/customer-paths";
+import { leadHref, leadsHref } from "../leads/lead-shared";
 import { NEW_LEAD_FILL, NEW_LEAD_PARAM } from "../leads/new-lead-button";
+import { newOrderHref, orderHref } from "../orders/order-paths";
 import { conversationHref, personOf, type InboxViewName } from "./inbox-shared";
 
 // The customer beside a conversation (PILOT-F2): their next visit, balance, orders, the lead of the conversation and
@@ -53,7 +56,7 @@ function Row({ term, children }: { term: string; children: React.ReactNode }) {
 }
 
 export function CustomerPanel({ slug, view, timeZone, conversation, customer, canReply, canOrder, canLead, canCustomer }: CustomerPanelProps) {
-  const base = `/t/${encodeURIComponent(slug)}`;
+  const newOrder = newOrderHref(slug, { customer: customer?.customer?.id });
   const nextVisit = customer?.orders.nodes
     .flatMap((order) => order.appointments)
     .filter((visit) => PLANNED_VISITS.has(visit.status))
@@ -75,7 +78,7 @@ export function CustomerPanel({ slug, view, timeZone, conversation, customer, ca
       {customer?.customer ? (
         <dl className="divide-y divide-border">
           <Row term={t("inbox.customer")}>
-            <Link className="font-medium text-brand underline" href={`${base}/customers/${encodeURIComponent(customer.customer.id)}`}>
+            <Link className="font-medium text-brand underline" href={customerHref(slug, customer.customer.id)}>
               {customer.customer.displayName}
             </Link>
             {customer.customer.contacts.map((contact) => (
@@ -91,7 +94,7 @@ export function CustomerPanel({ slug, view, timeZone, conversation, customer, ca
               <ul>
                 {customer.orders.nodes.map((order) => (
                   <li key={order.id}>
-                    <Link className="text-brand underline" href={`${base}/orders/${encodeURIComponent(order.id)}`}>
+                    <Link className="text-brand underline" href={orderHref(slug, order.id)}>
                       {order.number}
                     </Link>{" "}
                     <span className="text-sm text-text-muted">{t(`status.salesOrder.${order.status}` as MessageKey)}</span>
@@ -118,13 +121,13 @@ export function CustomerPanel({ slug, view, timeZone, conversation, customer, ca
       ) : (
         <>
           <p className="text-text-muted">{t("inbox.noCustomer")}</p>
-          {canReply && canCustomer && <LinkCustomer conversation={conversation} />}
+          {canReply && canCustomer && <LinkCustomer key={conversation.id} conversation={conversation} />}
         </>
       )}
       {conversation.lead && (
         <dl>
           <Row term={t("inbox.lead")}>
-            <Link className="text-brand underline" href={`${base}/leads/${encodeURIComponent(conversation.lead.id)}`}>
+            <Link className="text-brand underline" href={leadHref(slug, conversation.lead.id)}>
               {conversation.lead.need ?? t("inbox.lead")}
             </Link>
           </Row>
@@ -134,16 +137,13 @@ export function CustomerPanel({ slug, view, timeZone, conversation, customer, ca
         <Row term={t("inbox.summary")}>{summary ?? <span className="text-text-muted">{t("inbox.noSummary")}</span>}</Row>
       </dl>
       <div className="flex flex-wrap gap-2">
-        {canOrder && (
-          <Link
-            className="inline-flex min-h-control items-center rounded-control border border-border px-3 font-medium hover:bg-surface-muted"
-            href={`${base}/orders/new${customer?.customer ? `?customer=${encodeURIComponent(customer.customer.id)}` : ""}`}
-          >
+        {canOrder && newOrder && (
+          <Link className="inline-flex min-h-control items-center rounded-control border border-border px-3 font-medium hover:bg-surface-muted" href={newOrder}>
             {t("inbox.newOrder")}
           </Link>
         )}
         {canLead && !conversation.lead && (
-          <Link className="inline-flex min-h-control items-center rounded-control border border-border px-3 font-medium hover:bg-surface-muted" href={`${base}/leads?${lead}`}>
+          <Link className="inline-flex min-h-control items-center rounded-control border border-border px-3 font-medium hover:bg-surface-muted" href={`${leadsHref(slug)}?${lead}`}>
             {t("inbox.newLead")}
           </Link>
         )}
