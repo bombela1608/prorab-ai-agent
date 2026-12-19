@@ -418,6 +418,16 @@ export function frameAncestors(allowedOrigins: string[]): string {
 }
 
 /**
+ * The websites a key was ever allowed on, also when its widget is switched off or its company stopped: the page that
+ * tells the button to go away may show only there. An unknown key has none.
+ * Cost: one read of the widget.
+ */
+export async function keyOrigins(publicKey: string): Promise<string[]> {
+  const row = await asSystem((tx) => tx.channelAccount.findFirst({ where: { publicKey, kind: WEB }, select: { allowedOrigins: true } }));
+  return row?.allowedOrigins ?? [];
+}
+
+/**
  * What the page of a company needs of its widget: the allowed websites and the main color (PILOT-F1). Null for an
  * unknown or switched-off key, and for a company whose chat does not answer.
  * Cost: one read of the widget.

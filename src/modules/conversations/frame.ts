@@ -4,7 +4,7 @@ import { mockEnabled } from "@/mocks/api";
 import { errorFields, log } from "@/platform/log";
 import { CHAT_ASSETS, FRAME_PARAMS, FRAME_PATH } from "../../../widget/protocol";
 import { localeOf, text, type Locale } from "../../../widget/frame/text";
-import { frameAncestors, hostRefusal, platformUrl, publicWidget, widgetOrigin } from "./widget";
+import { frameAncestors, hostRefusal, keyOrigins, platformUrl, publicWidget, widgetOrigin } from "./widget";
 
 // The script /widget.js and the chat page /frame on widget.<platform> (PILOT-F1). `npm run widget:build` builds both
 // from widget/; this module only sends them, with the settings of the widget of the key.
@@ -114,10 +114,13 @@ export function framePolicy(allowedOrigins: string[]): string {
 }
 
 /**
- * The policy of the page for a key that cannot start a chat. Every website may frame it, because it holds no data and
- * no control: it only tells the button on the page to go away, which a cached /widget.js may still show.
+ * The policy of the page for a key that cannot start a chat: it tells the button on the page to go away, which a cached
+ * /widget.js may still show. Only the websites of the key may frame it, as the chat page; for an unknown key, none. The
+ * owner decided that no page of ours is framed by every website (#218).
  */
-const UNAVAILABLE_POLICY = framePolicy(["*"]);
+async function unavailablePolicy(key: string | null): Promise<string> {
+  return framePolicy(key && KEY.test(key) ? await keyOrigins(key) : []);
+}
 
 function framePage(locale: Locale, assets: { script: string; styles: string[] }, body: Record<string, string>): string {
   const attributes = Object.entries(body)
@@ -161,7 +164,7 @@ export async function chatFrame(request: Request): Promise<Response> {
   const locale = localeOf(params.get(FRAME_PARAMS.locale));
   const [widget, assets] = await Promise.all([widgetOf(key), frameAssets()]);
   if (!assets) return new Response(text(locale, "unavailable"), { status: BUILD_MISSING_STATUS, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
-  if (!widget) return new Response(framePage(locale, assets, { locale, unavailable: "1" }), { status: 404, headers: pageHeaders(UNAVAILABLE_POLICY) });
+  if (!widget) return new Response(framePage(locale, assets, { locale, unavailable: "1" }), { status: 404, headers: pageHeaders(await unavailablePolicy(key)) });
   const body: Record<string, string> = { key: key!, locale, hosts: ourHosts().join(",") };
   if (widget.mock) body.mock = "1";
   return new Response(framePage(locale, assets, body), { headers: pageHeaders(framePolicy(widget.allowedOrigins)) });

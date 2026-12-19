@@ -64,8 +64,9 @@ describe("the chat page", () => {
   it("tells the button to go away for a key that cannot start a chat, on any website, without the key", async () => {
     const answer = await chatFrame(new Request(`${WIDGET}/frame?key=wk_unknownkey&lang=es`));
     expect(answer.status).toBe(404);
-    // Any website may frame it: it holds nothing but the message `unavailable` to the page.
-    expect(answer.headers.get("content-security-policy")).toBe(framePolicy(["*"]));
+    // No website may frame it for an unknown key (#218): no page of ours is framed by every website.
+    expect(answer.headers.get("content-security-policy")).toBe(framePolicy([]));
+    expect(answer.headers.get("content-security-policy")).not.toContain("*");
     const html = await answer.text();
     expect(html).toContain('data-unavailable="1"');
     expect(html).not.toContain("data-key");
@@ -147,6 +148,8 @@ describe("the script for the page of the company", () => {
     expect(await (await widgetScript(new Request(`${WIDGET}/widget.js?key=${made.key}`))).text()).not.toContain("ProrabChat");
     const frame = await chatFrame(new Request(`${WIDGET}/frame?key=${made.key}`));
     expect(frame.status).toBe(404);
+    // Only its own websites may frame the page that tells the button to go away.
+    expect(frame.headers.get("content-security-policy")).toBe(framePolicy(["https://www.example.com"]));
     expect(await frame.text()).toContain('data-unavailable="1"');
   });
 });
