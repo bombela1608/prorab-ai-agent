@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { cookieOf, mockEnabled } from "@/mocks/api";
+import { mockEnabled } from "@/mocks/api";
 import { MOCK_SESSION_COOKIE } from "@/mocks/auth";
 import { deviceOf, type AuthAnswer, type AuthRequest } from "@/modules/identity/answers";
 import { SESSION_COOKIE } from "@/modules/identity/rules";
 import { SESSION_MAX_AGE_SECONDS } from "@/modules/identity/sessions";
 import { withRequestId } from "@/platform/request";
-import { clientIp, sameOrigin } from "./request";
+import { clientIp, cookieValue, sameOrigin } from "./request";
 
 export { clientIp, sameOrigin };
 
@@ -69,7 +69,7 @@ export function authRoute(mock: Handler, server: Handler, options: { body?: bool
     const body = options.body === false ? {} : await bodyOf(request);
     if (!body) return problem({ status: 400, code: "VALIDATION", title: "The body must be a JSON object." });
     const cookie = useMock ? MOCK_SESSION_COOKIE : SESSION_COOKIE;
-    const context: AuthRequest = { device: deviceOf(request.headers.get("user-agent")), ip: clientIp(request), sessionId: cookieOf(request, cookie) };
+    const context: AuthRequest = { device: deviceOf(request.headers.get("user-agent")), ip: clientIp(request), sessionId: cookieValue(request, cookie) };
     return respond(await (useMock ? mock : server)(body, context), cookie);
   });
 }

@@ -229,6 +229,10 @@ describe("another company and another visitor", () => {
 
 });
 
+// A proof of PROOF_BITS takes about a million hashes, and how many is luck: a slow runner took 33 s for two. Tests
+// that solve proofs get this long.
+const PROOF_TEST_MS = 120_000;
+
 describe("limits of sessions", () => {
   it("needs a proof of work above 10 sessions of one IP, and refuses above 30", async () => {
     const ip = anIp();
@@ -248,7 +252,7 @@ describe("limits of sessions", () => {
     expect(refused.status).toBe(429);
     expect(refused.body.reason).toBeUndefined();
     expect(Number(refused.retryAfter)).toBeGreaterThan(0);
-  });
+  }, PROOF_TEST_MS);
 
   it("uses a solved proof once, also when it is sent again in the next hour", async () => {
     const company = await companyWithWidget("Hana Hour");
@@ -261,7 +265,7 @@ describe("limits of sessions", () => {
     const proof = { challenge, nonce: solveProof(challenge, bits) };
     expect((await session(company, { proof }, ip, before)).status).toBe(201);
     expect((await session(company, { proof }, ip, after)).body.reason).toBe("proof_needed");
-  });
+  }, PROOF_TEST_MS);
 
   it("takes nothing from the sessions of the company for an address above its limit", async () => {
     const company = await companyWithWidget("Ivo Ip");
@@ -287,7 +291,7 @@ describe("limits of sessions", () => {
       expect(started.body.only_person).toBe(true);
     }
     expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
-  });
+  }, PROOF_TEST_MS);
 
   it("takes nothing from the messages of the company for a visitor above their limit", async () => {
     const company = await companyWithWidget("Vera Visitor");
