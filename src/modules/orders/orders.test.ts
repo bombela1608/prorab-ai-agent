@@ -120,6 +120,12 @@ describe("creating an order", () => {
     expect(ids).not.toContain(taken);
   });
 
+  it("answer a filter id that is not an id with VALIDATION, not with an internal error", async () => {
+    for (const filter of [{ customerId: "abc" }, { locationId: "abc" }]) {
+      expect((await run("query($filter: SalesOrderFilter) { orders(filter: $filter) { totalCount } }", { filter })).errors?.[0].extensions?.code).toBe("VALIDATION");
+    }
+  });
+
   // MVP-B6, done when 4.
   it("gives two orders made at the same time different numbers", async () => {
     const itemId = await service("Parallel", 1000);
