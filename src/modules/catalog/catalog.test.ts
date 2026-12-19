@@ -23,6 +23,8 @@ const RATES = "{ taxRates { id rate validFrom jurisdiction taxCategory } }";
 const LISTS = "{ priceLists { nodes { name currency prices { item { name } amount { amount } minQuantity } } } }";
 const PRICING = `query($input: PricingInput!) { pricing(input: $input) { lines { description quantity unitPrice { amount } discount { amount } taxRate total { amount } } subtotal { amount } discount { amount } tax { amount } total { amount } } }`;
 const ONBOARDING = "{ onboarding { key done url title } }";
+const LIST_SAVE = `mutation($id: ID, $input: PriceListInput!) { priceListSave(id: $id, input: $input) { priceList { id name } errors { code reason field } } }`;
+const LIST_IDS = "{ priceLists { nodes { id name } } }";
 
 const service = (name: string, amount: number, extra: Record<string, unknown> = {}) => ({ kind: "SERVICE", name, unit: "visit", durationMinutes: 60, price: { amount: String(amount), currency: "USD" }, ...extra });
 
@@ -130,6 +132,19 @@ describe("tax", () => {
     expect(priced.data!.pricing.tax.amount).toBe("0");
     expect((await run(ONBOARDING)).data!.onboarding.find((step: { key: string }) => step.key === "tax").done).toBe(true);
   });
+
+  it("refuses a changed first day of another rate, and a day that does not exist", async () => {
+    const day = (offset: number) => new Date(Date.parse(`${today()}T12:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+    const first = (await run(TAX, { rate: "0.05", validFrom: day(30) })).data!.taxRateSave.taxRate;
+    await run(TAX, { rate: "0.06", validFrom: day(60) });
+    const moved = await run(TAX, { id: first.id, rate: "0.05", validFrom: day(60) });
+    expect(moved.errors).toBeUndefined();
+    expect(moved.data!.taxRateSave.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["validFrom"] }]);
+    const impossible = await run(TAX, { rate: "0.05", validFrom: "2027-02-31" });
+    expect(impossible.data?.taxRateSave.errors ?? impossible.errors?.[0].extensions?.code).toEqual(
+      impossible.data ? [{ code: "VALIDATION", reason: "invalid", field: ["validFrom"] }] : "BAD_USER_INPUT",
+    );
+  });
 });
 
 describe("pricing", () => {
@@ -148,6 +163,22 @@ describe("pricing", () => {
     const pricing = answer.data!.pricing;
     expect(pricing.lines.map((line: { total: { amount: string } }) => Number(line.total.amount))).toEqual(example.lineTotals);
     expect([pricing.subtotal.amount, pricing.discount.amount, pricing.tax.amount, pricing.total.amount].map(Number)).toEqual([example.subtotal, example.discount, example.tax, example.total]);
+  });
+
+  it("of a price list refuse a service twice from one quantity, a quantity of zero, and Standard without a service", async () => {
+    const drain = (await run(SAVE, { input: service("List drain", 9000) })).data!.catalogItemSave.catalogItem.id;
+    const price = (amount: number, minQuantity?: string) => ({ itemId: drain, amount: { amount: String(amount), currency: "USD" }, ...(minQuantity ? { minQuantity } : {}) });
+    const input = (prices: unknown[]) => ({ name: `Spring ${Date.now()}`, currency: "USD", prices });
+    const twice = await run(LIST_SAVE, { input: input([price(9000), price(8000, "1")]) });
+    expect(twice.errors).toBeUndefined();
+    expect(twice.data!.priceListSave.errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "prices", "1"] }]);
+    const wrong = await run(LIST_SAVE, { input: input([price(9000, "0")]) });
+    expect(wrong.data!.priceListSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "prices", "0", "minQuantity"] }]);
+    const standard = ((await run(LIST_IDS)).data!.priceLists.nodes as { id: string; name: string }[]).find((list) => list.name === "Standard")!;
+    // Another service is on Standard too; a list of Standard without it is refused.
+    await run(SAVE, { input: service("List other", 4000) });
+    const short = await run(LIST_SAVE, { id: standard.id, input: { name: "Standard", currency: "USD", prices: [price(9000)] } });
+    expect(short.data!.priceListSave.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["input", "prices"] }]);
   });
 
   it("copies the name and price of the service unless a person enters others, and refuses a discount above the price", async () => {
