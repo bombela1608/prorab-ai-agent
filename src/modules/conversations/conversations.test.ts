@@ -285,6 +285,33 @@ describe("resolving", () => {
   });
 });
 
+describe("a lead made from a conversation (#164)", () => {
+  const LEAD_SAVE = "mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } errors { code reason field } } }";
+  const sourceId = async (login: TestLogin = founder) => (await run("{ leadSources { id kind } }", {}, login)).data!.leadSources[0].id as string;
+
+  it("belongs to the conversation, which has at most one: a second is refused and names the first", async () => {
+    const { conversationId } = await write(newVisitor(), "Need a quote for a fence.");
+    const input = { sourceId: await sourceId(), contactName: "Fay", conversationId };
+    const first = (await run(LEAD_SAVE, { input })).data!.leadSave;
+    expect(first.errors).toEqual([]);
+    expect((await run(ONE, { id: conversationId })).data!.conversation.lead).toMatchObject({ id: first.lead.id });
+
+    const second = (await run(LEAD_SAVE, { input })).data!.leadSave;
+    expect(second.errors).toEqual([{ code: "CONFLICT", reason: "conversation_has_lead", field: ["input", "conversationId"] }]);
+    expect(second.lead).toEqual({ id: first.lead.id });
+    expect(await owner.lead.count({ where: { conversationId } })).toBe(1);
+  });
+
+  it("links only a conversation the person may read", async () => {
+    const specialist = await createLogin(owner, "Sid Special");
+    await addMember(owner, company.id, specialist, "specialist");
+    const { conversationId } = await write(newVisitor(), "Is anyone there?");
+    const answer = (await run(LEAD_SAVE, { input: { sourceId: await sourceId(specialist), contactName: "Gus", conversationId } }, specialist)).data!.leadSave;
+    expect(answer.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "conversationId"] }]);
+    expect(await owner.lead.count({ where: { conversationId } })).toBe(0);
+  });
+});
+
 describe("spam", () => {
   it("closes the conversation and refuses later messages of the same visitor", async () => {
     const visitor = newVisitor();

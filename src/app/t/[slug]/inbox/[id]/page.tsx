@@ -11,6 +11,10 @@ import { InboxView } from "../inbox-view";
 
 export const metadata: Metadata = { title: t("inbox.title") };
 
+/** How far ahead the panel looks for the customer's next visit. */
+const NEXT_VISIT_DAYS = 365;
+const DAY_MS = 86_400_000;
+
 /**
  * One conversation of the inbox beside the list of its view, with the customer.
  * Cost: `InboxList`, `InboxWaitingCount` and `InboxConversation`, and `InboxCustomer` for a linked customer.
@@ -29,7 +33,9 @@ export default async function ConversationPage({ params, searchParams }: { param
   ]);
   const conversation = detail.conversation;
   if (!conversation) notFound();
-  const customer = conversation.customer && can("customer.read") ? await runOperation(context, InboxCustomerDocument, { customerId: conversation.customer.id }) : null;
+  const now = new Date().getTime();
+  const ahead = { from: new Date(now).toISOString(), to: new Date(now + NEXT_VISIT_DAYS * DAY_MS).toISOString() };
+  const customer = conversation.customer && can("customer.read") ? await runOperation(context, InboxCustomerDocument, { customerId: conversation.customer.id, ahead }) : null;
   const timeZone = detail.tenant.timeZone;
 
   return (
@@ -58,6 +64,7 @@ export default async function ConversationPage({ params, searchParams }: { param
               slug={slug}
               view={view}
               timeZone={timeZone}
+              now={now}
               conversation={conversation}
               customer={customer}
               canReply={can("conversation.reply")}

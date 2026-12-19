@@ -1,4 +1,4 @@
-import { DirectiveLocation, GraphQLDirective, GraphQLNonNull, GraphQLString } from "graphql";
+import { DirectiveLocation, GraphQLDirective, GraphQLNonNull, GraphQLString, specifiedDirectives } from "graphql";
 
 /** `@auth`: the permission an operation needs. See docs/api/README.md#graphql-conventions. */
 export const authDirective = new GraphQLDirective({
@@ -31,4 +31,8 @@ export const confirmDirective = new GraphQLDirective({
   args: { when: { type: GraphQLString } },
 });
 
-export const directives = [authDirective, transitionDirective, confirmDirective];
+/**
+ * The directives of both schemas: the standard ones of graphql (`@include`, `@skip`, `@deprecated`, `@specifiedBy`,
+ * which a schema built from SDL has by itself, as in scripts/check-operations.ts) and ours.
+ */
+export const directives = [...specifiedDirectives, authDirective, transitionDirective, confirmDirective];

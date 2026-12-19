@@ -169,8 +169,9 @@ A to-do linked to anything. Tenant-owned.
 | `done_at` | timestamptz | yes | — | — |
 | `created_by_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
 | `created_by_id` | uuid | yes | — | — |
+| `dedup_key` | text | yes | — | The cause of a task that the system makes, so each cause gives one task |
 
-Rules: index (`tenant_id`, `assignee_membership_id`, `done_at`, `due_at`); index (`tenant_id`, `subject_type`, `subject_id`).
+Rules: index (`tenant_id`, `assignee_membership_id`, `done_at`, `due_at`); index (`tenant_id`, `subject_type`, `subject_id`); unique (`tenant_id`, `dedup_key`).
 
 ## note
 

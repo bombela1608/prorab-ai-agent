@@ -67,6 +67,16 @@ export function fileStoreContract(name: string, harness: () => FileStoreHarness)
       expect(await store.size(key)).toBe(content.length);
       expect(await store.readStart(key, 7)).toEqual(content.slice(0, 7));
       expect(await store.readStart(key, content.length + 100)).toEqual(content);
+      expect(await store.readStart(key, 0)).toEqual(new Uint8Array());
+    });
+
+    it("gives no first bytes of an empty file", async () => {
+      const key = `tenant-a/${newId()}`;
+      const { store } = harness();
+      await store.write({ key, content: new Uint8Array(), contentType: "text/plain" });
+      expect(await store.size(key)).toBe(0);
+      expect(await store.readStart(key, 7)).toEqual(new Uint8Array());
+      await expect(store.readStart(`tenant-a/${newId()}`, 0)).rejects.toBeInstanceOf(FileNotFoundError);
     });
 
     it("keeps a file that the server writes, and gives it through a download link", async () => {

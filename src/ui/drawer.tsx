@@ -2,7 +2,7 @@
 
 import * as Radix from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ConfirmDialog } from "./confirm-dialog";
 import { cn } from "./cn";
 import { t } from "./messages";
@@ -19,13 +19,14 @@ export interface DrawerProps {
   dirty?: boolean;
 }
 
+const FIELDS = "input:not([type=hidden]), select, textarea";
+
 /** Side panel for quick create or edit. Fills the screen below 640 px. See docs/ui/components.md#drawer. */
 export function Drawer({ open, onClose, title, children, footer, dirty = false }: DrawerProps) {
   const [asking, setAsking] = useState(false);
-  // The element that had the focus before the drawer opened gets it back when the drawer goes away,
-  // also when the page opened the drawer through the URL rather than a trigger.
-  const [opener] = useState(() => (typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null)));
-  useEffect(() => () => opener?.focus(), [opener]);
+  // The element that had the focus when the drawer opened gets it back when the drawer closes or goes away, also when
+  // the page opened the drawer through the URL rather than a trigger, which Radix would not return to.
+  const opener = useRef<HTMLElement | null>(null);
   const requestClose = () => (dirty ? setAsking(true) : onClose());
   return (
     <>
@@ -35,12 +36,19 @@ export function Drawer({ open, onClose, title, children, footer, dirty = false }
           <Radix.Content
             aria-describedby={undefined}
             onOpenAutoFocus={(event) => {
-              // The first field gets the focus, not the close button.
-              const field = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>("input, select, textarea");
+              opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              // The first field that can take the focus gets it, not the close button. Otherwise Radix chooses.
+              const content = event.currentTarget as HTMLElement | null;
+              const field = [...(content?.querySelectorAll<HTMLElement>(FIELDS) ?? [])].find((element) => !element.matches(":disabled") && element.getClientRects().length > 0);
               if (field) {
                 event.preventDefault();
                 field.focus();
               }
+            }}
+            onCloseAutoFocus={(event) => {
+              if (!opener.current?.isConnected) return;
+              event.preventDefault();
+              opener.current.focus();
             }}
             className="fixed inset-y-0 right-0 z-50 flex w-full flex-col bg-surface shadow-overlay focus:outline-none sm:w-[28rem]"
           >
