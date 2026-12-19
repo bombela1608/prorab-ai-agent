@@ -193,6 +193,25 @@ describe("invoices of an order", () => {
     expect(issued.status).toBe("OPEN");
   });
 
+  it("refuse a due date in the past, when made and when a draft changes", async () => {
+    const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(2_500) }];
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+    const made = await run(SAVE, { input: { customerId, kind: "STANDALONE", lines, dueAt: yesterday } });
+    expect(made.data!.invoiceSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "dueAt"] }]);
+    const draft = (await run(SAVE, { input: { customerId, kind: "STANDALONE", lines } })).data!.invoiceSave.invoice;
+    const changed = await run(SAVE, { id: draft.id, input: { customerId, kind: "STANDALONE", lines, dueAt: yesterday } });
+    expect(changed.data!.invoiceSave.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "dueAt"] }]);
+  });
+
+  it("unpaid keep their customer from being archived", async () => {
+    const owing = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Owen Owing" } })).data!.customerSave.customer.id;
+    const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(2_500) }];
+    const invoice = (await run(SAVE, { input: { customerId: owing, kind: "STANDALONE", lines } })).data!.invoiceSave.invoice;
+    await issue(invoice.id);
+    const archive = await run("mutation($id: ID!) { customerArchive(id: $id) { errors { code reason } } }", { id: owing });
+    expect(archive.data!.customerArchive.errors).toEqual([{ code: "GUARD_FAILED", reason: "customer_in_use" }]);
+  });
+
   it("need a total above zero and an address of the location to be issued", async () => {
     const zero = await run(SAVE, { input: { customerId, kind: "STANDALONE", lines: [{ description: "Free check", quantity: "1", unitPrice: usd(0) }] } });
     expect(strip((await run(ISSUE, { id: zero.data!.invoiceSave.invoice.id })).data!.invoiceIssue.errors)).toEqual([{ code: "GUARD_FAILED", reason: "total_not_positive" }]);
@@ -262,6 +281,20 @@ describe("payments", () => {
     expect(strip((await pay(PRICE + 1, [{ invoiceId, amount: PRICE + 1 }])).errors)).toEqual([{ code: "GUARD_FAILED", reason: "amount_too_high" }]);
     expect(strip((await pay(5_000, [{ invoiceId, amount: 4_000 }])).errors)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
     expect(strip((await pay(5_000, [])).errors)).toEqual([{ code: "VALIDATION", reason: "required" }]);
+  });
+
+  it("of two invoices named in the opposite order at the same time are both recorded, without a deadlock", async () => {
+    const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(10_000) }];
+    const standalone = async () => (await run(SAVE, { input: { customerId, kind: "STANDALONE", lines } })).data!.invoiceSave.invoice.id as string;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const [first, second] = [await standalone(), await standalone()];
+      for (const id of [first, second]) await issue(id);
+      const answers = await Promise.all([
+        run(RECORD, { input: { customerId, method: "CASH", amount: usd(200), allocations: [{ invoiceId: first, amount: usd(100) }, { invoiceId: second, amount: usd(100) }] } }),
+        run(RECORD, { input: { customerId, method: "CASH", amount: usd(200), allocations: [{ invoiceId: second, amount: usd(100) }, { invoiceId: first, amount: usd(100) }] } }),
+      ]);
+      expect(answers.map((answer) => answer.errors ?? answer.data!.paymentRecordOffline.errors)).toEqual([[], []]);
+    }
   });
 
   // S-16 of the security review: a recorded payment cannot claim a card, another customer or a day to come.

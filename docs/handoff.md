@@ -8,7 +8,7 @@ The state of [MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online) on 2026
 - The name servers of `prorabagent.com` point to Route 53. The website `prorabagent.com` and `www` still run on Vercel through records in the zone.
 - SES: the domain `prorabagent.com` in `us-east-1` is verified, DKIM too. SES still runs in the sandbox.
 - `npm run release` and `npm run release:database` exist and ran once.
-- Version `01c5b7289b8c` (`main` up to #94) is online at `https://app.prorabagent.com` since 2026-12-19 06:58 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
+- Version `84e0c687cf7a` (`main` up to #108) is online at `https://app.prorabagent.com` since 2026-12-19 08:24 UTC. `/health`, the home page and `/account/sign-in` answer 200. HTTP goes to HTTPS. Application and worker run 1 of 1.
 - Uploads work online since #89, and each release checks them again the way a browser uploads: the CSP of a company page names the bucket, the bucket answers the CORS preflight of `https://app.prorabagent.com`, and a signed `PUT` from that origin stores the file.
 - `docs/operations.md` describes release, going back, alarms, repeating a failed event and restoring a backup.
 
@@ -44,6 +44,16 @@ The owner allowed merges with green checks and releases of `main` overnight. The
 - `e2e/customers.spec.ts` waits for the tab History before axe checks the page. Waiting for it showed a bug: the history of a customer did not show a new note until a reload. Fixed in #94.
 - The alarms `SiteDown` and `WorkerStopped` count a missing value as 0 (#99), because CloudWatch judged missing values late. The alarms are deployed and OK.
 - `identity.test.ts` holds the older sign-up email only while no other test file has it (#100).
+- Reviews of the merged pilot code (#69, #74, #75, #76, #78, #81) found faults that a test could show. Each is fixed with a test that failed first:
+  - #102: widget tokens and limits;
+  - #104: linking a customer in range, length of a visitor name, two requests at once, the reopen timer;
+  - #106: the worker and live updates survive a lost database connection, and retries wait their full delay;
+  - #108: New lead emptied the board, keys behind a dialog;
+  - #111: a passing failure removed the chat button, and the widget was never marked as seen;
+  - #113: sessions of a purged company, and changes to a closing company.
+
+  What needs a decision went into issues, listed below.
+- The mock makes its examples again after midnight in the zone of the company (#115). The e2e job that ran across midnight in Los Angeles failed all of `work.spec` on `main`.
 - Each release was checked after it went online: `/health`, an upload through CSP, CORS and a signed `PUT`, and all alarms OK. A failed check would go back to the previous image with the release workflow.
 
 ## Waiting for the owner
@@ -53,6 +63,13 @@ The owner allowed merges with green checks and releases of `main` overnight. The
 - #57: a nonce in the CSP makes every page render on each request.
 - #64: repair or remove the generators in `docs/tools`.
 - #65: how Next.js may change `AGENTS.md`.
+- Findings of the reviews that need a decision about behaviour or a larger change, none urgent before the first company:
+  - #103: paging and cost of the widget API;
+  - #105: handoffs and when a chat makes its lead;
+  - #107: wakes of the worker and knowledge jobs across workers;
+  - #109: refreshes of the inbox;
+  - #112: unread AI answers and feedback of the chat;
+  - #114: access while a company is purged, and the cost of the purge.
 
 ## What needs AWS access
 
