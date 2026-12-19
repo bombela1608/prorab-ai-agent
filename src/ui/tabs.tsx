@@ -9,10 +9,13 @@ export interface TabItem {
   count?: number | null;
 }
 
-/** Views of one page or record, kept in the URL. Each view is a link, so it can be opened in a new tab. See docs/ui/components.md#tabs. */
+/**
+ * Views of one page or record, kept in the URL. Each view is a link, so it can be opened in a new tab. In a narrow place,
+ * such as the list column of the inbox, the views wrap onto a second line: the row never scrolls. See docs/ui/components.md#tabs.
+ */
 export function Tabs({ label, items, value }: { label: string; items: TabItem[]; value: string }) {
   return (
-    <nav aria-label={label} className="mb-4 flex gap-1 overflow-x-auto border-b border-border">
+    <nav aria-label={label} className="mb-4 flex flex-wrap gap-x-1 border-b border-border">
       {items.map((item) => (
         <Link
           key={item.key}
