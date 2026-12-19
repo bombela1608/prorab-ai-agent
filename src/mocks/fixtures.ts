@@ -15,6 +15,8 @@ export interface MockTenant {
   timeZone: string;
   currency: string;
   locale: string;
+  /** The address of the first location, given when the company was created. Example companies have none. */
+  firstAddress?: Record<string, unknown> | null;
 }
 
 export interface MockEmployee {
@@ -162,7 +164,8 @@ export function alphaTaxRates(): Fixed[] {
 }
 
 /**
- * What a new company has before the setup: the location "Main" without address, open Monday to Friday 09:00 to 17:00,
+ * What a new company has before the setup: the location "Main" with the address given at creation (none for the example
+ * companies made before that rule), open Monday to Friday 09:00 to 17:00,
  * and a tax rate of 0 %. See MVP-B3 and MVP-B6 in docs/milestones/mvp/backend.md.
  */
 export function newCompanyRecords(tenant: MockTenant, today: string): Record<string, Fixed[]> {
@@ -171,7 +174,7 @@ export function newCompanyRecords(tenant: MockTenant, today: string): Record<str
     Location: [
       record("Location", `${base}0f01`, {
         name: "Main",
-        address: null,
+        address: tenant.firstAddress ?? null,
         timeZone: tenant.timeZone,
         businessHours: { weekly: { mon: OFFICE_DAY, tue: OFFICE_DAY, wed: OFFICE_DAY, thu: OFFICE_DAY, fri: OFFICE_DAY, sat: [], sun: [] }, exceptions: [] },
         archivedAt: null,

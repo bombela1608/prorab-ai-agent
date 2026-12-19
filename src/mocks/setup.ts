@@ -69,7 +69,8 @@ export function setupResolvers({ storeOf, tenantOf, connection }: SetupDeps): { 
         const saved = savedOf(store);
         const tenant = tenantOf(session.tenantId);
         const done = {
-          location: saved.has("location"),
+          // As the server counts it: a location with an address, also one given when the company was created.
+          location: saved.has("location") || store.all("Location").some((location) => isActive(location) && location.address != null),
           services: store.all("CatalogItem").some((item) => isService(item) && isActive(item)),
           tax: saved.has("tax"),
           team: hasTeam(store),

@@ -10,10 +10,11 @@ import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
 import { signUpCode } from "@/platform/config";
 import type { BusinessHours } from "./business-hours";
 import { COUNTRIES, CURRENCIES, INDUSTRIES, slugProblem } from "./lists";
+import { addressProblems, cleanAddress, type AddressValues } from "./first-address";
 import { provisionCompany } from "./provision";
 
-// workspaceCreate of MVP-B3: a company with its six roles, the owner, their employee and the location "Main", in one
-// transaction. See docs/milestones/mvp/backend.md#mvp-b3-sign-up-and-sign-in.
+// workspaceCreate of MVP-B3: a company with its six roles, the owner, their employee and the location "Main" with the
+// address given, in one transaction. See docs/milestones/mvp/backend.md#mvp-b3-sign-up-and-sign-in.
 
 /** Name of the first location. The owner renames it in the setup of MVP-F3. */
 export const FIRST_LOCATION_NAME = "Main";
@@ -45,6 +46,8 @@ export interface WorkspaceInput {
   currency: string;
   acceptedTermsVersion: string;
   invitationCode?: string | null;
+  /** The address of the first location, asked for at creation (owner's decision on #234) so the first invoice has it. */
+  address: AddressValues;
 }
 
 export interface WorkspaceError {
@@ -71,7 +74,7 @@ function validTimeZone(zone: string): boolean {
   }
 }
 
-const problem = (field: string, reason: string, message: string): WorkspaceError => ({ code: "VALIDATION", reason, message, field: ["input", field], details: null });
+const problem = (field: string | string[], reason: string, message: string): WorkspaceError => ({ code: "VALIDATION", reason, message, field: ["input", ...[field].flat()], details: null });
 const slugTaken = () => problem("slug", "taken", "This address is taken.");
 
 /** Compares two codes in a time that does not depend on where they differ, so the time does not reveal the code. */
@@ -98,11 +101,12 @@ export function workspaceProblems(input: WorkspaceInput): WorkspaceError[] {
   const code = signUpCode();
   const given = input.invitationCode?.trim() ?? "";
   if (code && !sameCode(given, code)) errors.push(problem("invitationCode", given ? "invalid" : "required", "The invitation code is wrong."));
+  for (const found of addressProblems(input.address, input.country)) errors.push(problem(["address", found.part], found.reason, found.message));
   return errors;
 }
 
 /** The six system roles with their permissions, the owner's membership and employee, and the first location. */
-async function setUpCompany(scope: CommandScope, founder: Founder, timeZone: string): Promise<void> {
+async function setUpCompany(scope: CommandScope, founder: Founder, timeZone: string, address: AddressValues): Promise<void> {
   const { tx, tenantId, now } = scope;
   const table = systemRoles();
   let ownerRoleId = "";
@@ -122,7 +126,7 @@ async function setUpCompany(scope: CommandScope, founder: Founder, timeZone: str
   await mustTransition(scope, { workflow: MEMBERSHIP, id: membershipId }, "owner_created");
   await tx.employee.create({ data: { id: newId(), tenantId, membershipId, fullName: founder.fullName, createdAt: now, updatedAt: now } });
   await tx.location.create({
-    data: { id: newId(), tenantId, name: FIRST_LOCATION_NAME, address: undefined, timeZone, businessHours: FIRST_LOCATION_HOURS, createdAt: now, updatedAt: now },
+    data: { id: newId(), tenantId, name: FIRST_LOCATION_NAME, address: { ...address }, timeZone, businessHours: FIRST_LOCATION_HOURS, createdAt: now, updatedAt: now },
   });
 }
 
@@ -149,7 +153,7 @@ export async function createWorkspace(founder: Founder, input: WorkspaceInput, n
   try {
     await provisionCompany(
       { id, slug: input.slug, legalName, industry: input.industry, country: input.country, timeZone: input.timeZone, currency: input.currency },
-      { steps: { system: (tx) => acceptTermsFor(tx, founder, id), company: (scope) => setUpCompany(scope, founder, input.timeZone) } },
+      { steps: { system: (tx) => acceptTermsFor(tx, founder, id), company: (scope) => setUpCompany(scope, founder, input.timeZone, cleanAddress(input.address)) } },
     );
   } catch (error) {
     if ((error as { code?: string } | null)?.code === UNIQUE_VIOLATION) return { workspace: null, errors: [slugTaken()] };

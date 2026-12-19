@@ -1,5 +1,6 @@
 import { TERMS_VERSION } from "@/app/terms/version";
 import { CURRENCIES, COUNTRIES, INDUSTRIES, slugProblem } from "@/modules/company/lists";
+import { addressProblems, cleanAddress, type AddressValues } from "@/modules/company/first-address";
 import {
   FULL_NAME_MAX_LENGTH,
   PASSWORD_MAX_LENGTH,
@@ -441,6 +442,7 @@ export interface WorkspaceInput {
   currency: string;
   acceptedTermsVersion: string;
   invitationCode?: string | null;
+  address: AddressValues;
 }
 
 /** True for a time zone that Intl knows, such as America/Chicago or UTC. */
@@ -469,6 +471,7 @@ export function createWorkspace(login: MockLogin, input: WorkspaceInput): { tena
   if (input.acceptedTermsVersion !== TERMS_VERSION) add("acceptedTermsVersion", "terms_old", "The terms have changed. Load the page again.");
   const code = signUpCode();
   if (code && input.invitationCode?.trim() !== code) add("invitationCode", input.invitationCode?.trim() ? "invalid" : "required", "The invitation code is wrong.");
+  for (const found of addressProblems(input.address, input.country)) errors.push({ code: "VALIDATION", reason: found.reason, message: found.message, field: ["input", "address", found.part] });
   if (errors.length > 0) return { tenant: null, errors };
 
   const tenant: MockTenant = {
@@ -481,6 +484,7 @@ export function createWorkspace(login: MockLogin, input: WorkspaceInput): { tena
     timeZone: input.timeZone,
     currency: input.currency,
     locale: "en-US",
+    firstAddress: { ...cleanAddress(input.address) },
   };
   authState().tenants.push(tenant);
   login.memberships.push({ tenantId: tenant.id, role: "Owner" });

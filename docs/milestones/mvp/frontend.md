@@ -100,7 +100,7 @@ Operations: REST `/auth/...`, `account`, `accountSave`, `slugAvailable`, `worksp
 
 **Behaviour**
 - Sign-up asks for name, email, password and acceptance of the terms. Then it says which mailbox to check, with a button to send the link again after 60 seconds.
-- The company form asks for name, address on the platform, industry, country, time zone and currency. Country and time zone are suggested from the browser.
+- The company form asks for name, address on the platform, industry, country, time zone, currency and the address of the company (street, city, state or region, postal code), which becomes the address of its first location (owner's decision of 2026-12-19, #234). Country and time zone are suggested from the browser.
 - If sign-up is closed, the company form also asks for the invitation code. The server tells the page whether the setting `SIGN_UP_CODE` is present, not its value.
 - Above the button of the company form a sentence says that the terms also apply to the company, with a link.
 - The link from the email opens a page with one button, "Confirm email". The link of a sign-up also asks for the password of that sign-up. The button signs the person in and leads to the company form, or to the invitation they came from.

@@ -129,6 +129,17 @@ input WorkspaceInput {
   currency: String!
   acceptedTermsVersion: String!
   invitationCode: String
+  "The address of the first location. Its country is the country of the company."
+  address: AddressInput!
+}
+
+input AddressInput {
+  line1: String!
+  line2: String
+  city: String!
+  region: String!
+  postalCode: String!
+  country: String!
 }
 
 type WorkspacePayload {
