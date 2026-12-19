@@ -1,5 +1,7 @@
+import type { Transaction } from "@/platform/db";
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
+import { RATE_LIMIT_KEPT_MS } from "@/platform/rate-limit";
 import { asSystem, withTenant } from "@/platform/tenancy";
 
 // Deletes what nobody needs any more. The worker runs it once an hour. See MVP-B5 in docs/milestones/mvp/backend.md.
@@ -11,16 +13,23 @@ export const EXPIRED_KEPT_MS = 7 * 24 * 60 * 60_000;
 export const HANDLED_KEPT_MS = 30 * 24 * 60 * 60_000;
 
 /**
+ * Rows deleted in one transaction. A transaction may last 30 seconds; after an outage a table can hold far more old rows
+ * than one statement deletes in that time, so each batch commits on its own and every run makes progress.
+ */
+export const CLEANING_BATCH = 10_000;
+
+/**
  * Company tables with an end time. Each story that adds such a table adds it here.
  * The names come from these lists only, never from a request.
  */
 export const EXPIRING_TABLES: readonly { table: string; endColumn: string }[] = [{ table: "idempotency_record", endColumn: "expires_at" }];
 
 /** Global tables with an end time, cleaned by app_system: links, sessions and windows of rate limits (MVP-B3). */
-export const EXPIRING_GLOBAL_TABLES: readonly { table: string; endColumn: string }[] = [
-  { table: "auth_token", endColumn: "expires_at" },
-  { table: "user_session", endColumn: "expires_at" },
-  { table: "rate_limit", endColumn: "window_start" },
+export const EXPIRING_GLOBAL_TABLES: readonly { table: string; endColumn: string; keptMs: number }[] = [
+  { table: "auth_token", endColumn: "expires_at", keptMs: EXPIRED_KEPT_MS },
+  { table: "user_session", endColumn: "expires_at", keptMs: EXPIRED_KEPT_MS },
+  // A window of a rate limit ends minutes after it starts; its rows are of no use after that.
+  { table: "rate_limit", endColumn: "window_start", keptMs: RATE_LIMIT_KEPT_MS },
 ];
 
 export interface CleaningResult {
@@ -31,12 +40,25 @@ export interface CleaningResult {
   failedCompanies: number;
 }
 
+/** Deletes the rows of one condition in batches, each run by `inTransaction`, until a batch is not full. */
+async function deleteInBatches(inTransaction: (run: (tx: Transaction) => Promise<number>) => Promise<number>, table: string, condition: string, value: Date, batch: number): Promise<number> {
+  let total = 0;
+  for (;;) {
+    const deleted = await inTransaction((tx) =>
+      tx.$executeRawUnsafe(`delete from "${table}" where ctid in (select ctid from "${table}" where ${condition} limit $2)`, value, batch),
+    );
+    total += deleted;
+    if (deleted < batch) return total;
+  }
+}
+
 /**
  * Runs inside withTenant for each company, one after another, because app_system may not read company tables.
  * outbox_event and timer are the exceptions: app_system cleans them for all companies at once.
- * Cost: one statement per expiring table and company, two for events and timers.
+ * Cost: per expiring table and company, and for each shared table, one statement per CLEANING_BATCH rows, each in its
+ * own transaction.
  */
-export async function clean(now: Date): Promise<CleaningResult> {
+export async function clean(now: Date, batch: number = CLEANING_BATCH): Promise<CleaningResult> {
   const expiredBefore = new Date(now.getTime() - EXPIRED_KEPT_MS);
   const handledBefore = new Date(now.getTime() - HANDLED_KEPT_MS);
   const companies = await asSystem((tx) => tx.tenant.findMany({ select: { id: true }, orderBy: { id: "asc" } }));
@@ -45,29 +67,19 @@ export async function clean(now: Date): Promise<CleaningResult> {
   for (const company of companies) {
     // One company that fails, as with a lock or a timeout, must not stop the others and the shared tables.
     try {
-      expired += await withTenant(company.id, async (tx) => {
-        let count = 0;
-        for (const { table, endColumn } of EXPIRING_TABLES) {
-          count += await tx.$executeRawUnsafe(`delete from "${table}" where "${endColumn}" < $1`, expiredBefore);
-        }
-        return count;
-      });
+      for (const { table, endColumn } of EXPIRING_TABLES) {
+        expired += await deleteInBatches((run) => withTenant(company.id, run), table, `"${endColumn}" < $1`, expiredBefore, batch);
+      }
     } catch (error) {
       failedCompanies += 1;
       log.warn("Cleaning of a company failed, tried again next time", { tenantId: company.id, ...errorFields(error) });
       errorReporter().report(error, { tenantId: company.id });
     }
   }
-  expired += await asSystem(async (tx) => {
-    let count = 0;
-    for (const { table, endColumn } of EXPIRING_GLOBAL_TABLES) {
-      count += await tx.$executeRawUnsafe(`delete from "${table}" where "${endColumn}" < $1`, expiredBefore);
-    }
-    return count;
-  });
-  const [events, timers] = await asSystem(async (tx) => [
-    await tx.$executeRaw`delete from outbox_event where published_at < ${handledBefore}`,
-    await tx.$executeRaw`delete from timer where done_at < ${handledBefore}`,
-  ]);
+  for (const { table, endColumn, keptMs } of EXPIRING_GLOBAL_TABLES) {
+    expired += await deleteInBatches(asSystem, table, `"${endColumn}" < $1`, new Date(now.getTime() - keptMs), batch);
+  }
+  const events = await deleteInBatches(asSystem, "outbox_event", "published_at < $1", handledBefore, batch);
+  const timers = await deleteInBatches(asSystem, "timer", "done_at < $1", handledBefore, batch);
   return { expired, events, timers, failedCompanies };
 }
