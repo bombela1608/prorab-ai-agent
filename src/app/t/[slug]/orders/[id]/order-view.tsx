@@ -19,7 +19,7 @@ import { invoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
 import { Steps, type Step } from "@/ui/steps";
 import { NotesPanel } from "../../notes/notes-panel";
-import { orderActions, type Order, type OrderAction } from "../order-actions";
+import { invoicedTotal, orderActions, type Order, type OrderAction } from "../order-actions";
 import { ordersHref } from "../order-paths";
 import { CancelDialog } from "./cancel-dialog";
 import { PlanVisitDrawer } from "./plan-visit-drawer";
@@ -75,6 +75,7 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
   // "Record payment", the same dialog as on the invoice and the customer (MVP-F9).
   const [paying, setPaying] = useState(false);
   const toast = useToast();
+  const invoiced = invoicedTotal(order.invoices);
   const canPay = can("payment.collect") && !["CANCELLED", "CLOSED", "REQUESTED"].includes(order.status) && BigInt(order.balance.amount) > BigInt(0);
   const { main, menu } = orderActions(order, can);
   const base = `/t/${encodeURIComponent(slug)}`;
@@ -209,6 +210,13 @@ export function OrderView({ slug, data, files }: { slug: string; data: OrderPage
               <dt className="text-sm text-text-muted">{t("orders.total")}</dt>
               <dd className="text-lg font-semibold">{formatMoney(order.total.amount, order.total.currency)}</dd>
             </div>
+            {invoiced !== null && invoiced !== BigInt(order.total.amount) && (
+              // The invoice bills what was done, which may differ from what was ordered (#252).
+              <div>
+                <dt className="text-sm text-text-muted">{t("orders.invoiced")}</dt>
+                <dd className="text-lg font-semibold">{formatMoney(invoiced, order.total.currency)}</dd>
+              </div>
+            )}
             <div>
               <dt className="text-sm text-text-muted">{t("orders.balance")}</dt>
               <dd className="text-lg font-semibold">{formatMoney(order.balance.amount, order.balance.currency)}</dd>

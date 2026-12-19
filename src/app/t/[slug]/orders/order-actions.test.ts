@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SALES_ORDER } from "@/platform/transitions/definitions";
-import { orderActions, type Order, type Visit } from "./order-actions";
+import { invoicedTotal, orderActions, type Order, type Visit } from "./order-actions";
 
 // MVP-F6, done when 1: no status shows a button that the workflow forbids. One test per status.
 
@@ -44,5 +44,13 @@ describe("the steps of an order", () => {
 
   it("ON_HOLD, which comes with the pilot, offers nothing it does not allow", () => {
     expect(orderActions({ status: "ON_HOLD", allowedEvents: [], appointments: [] } as unknown as Order, OFFICE, NOW)).toEqual({ main: null, menu: [] });
+  });
+});
+
+describe("invoiced total", () => {
+  it("sums the invoices that are not void, and is null without any", () => {
+    expect(invoicedTotal([])).toBeNull();
+    expect(invoicedTotal([{ status: "DRAFT", total: { amount: "52500" } }, { status: "VOID", total: { amount: "27500" } }])).toBe(BigInt(52500));
+    expect(invoicedTotal([{ status: "VOID", total: { amount: "27500" } }])).toBeNull();
   });
 });

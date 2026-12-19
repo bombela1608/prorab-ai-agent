@@ -136,9 +136,11 @@ test("a new invoice starts from a finished order with nothing billed, and its dr
 
   await page.getByRole("button", { name: "Edit lines" }).click();
   await page.getByLabel("Quantity").or(page.getByLabel("Qty")).first().fill("2");
+  await page.getByLabel("Discount").first().fill("25");
   await page.getByRole("button", { name: "Save draft" }).click();
   await expect(page.getByRole("status").getByText("The draft was saved.")).toBeVisible();
-  await expect(page.getByRole("row", { name: /Camera check 2/ })).toBeVisible();
+  // The line shows its discount, so quantity × price and the total agree (#251).
+  await expect(page.getByRole("row", { name: /Camera check 2 .* −\$25\.00/ })).toBeVisible();
   expect(await scrollsSideways(page)).toBe(false);
 });
 
