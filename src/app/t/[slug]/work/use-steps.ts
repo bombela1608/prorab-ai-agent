@@ -55,6 +55,11 @@ export function useSteps(memberId: string) {
   );
   const [signIn, setSignIn] = useState(false);
   const busy = useRef(false);
+  // A step added while a send runs is sent right after it, not at the next retry.
+  const again = useRef(false);
+  // A second tap while a step is still being kept would keep the same step twice; the server refuses the second one,
+  // and that stops every later step of the visit.
+  const adding = useRef(false);
 
   const reload = useCallback(
     () =>
@@ -88,17 +93,23 @@ export function useSteps(memberId: string) {
   );
 
   const flush = useCallback(async () => {
-    if (busy.current) return;
+    if (busy.current) {
+      again.current = true;
+      return;
+    }
     busy.current = true;
     try {
-      const result = await flushSteps(store, send);
-      setSignIn(result.signIn);
-      await reload();
-      // The server's view of the sent visits; only with a connection, which a sent step proves.
-      if (result.sent.length > 0) {
-        setSent((current) => new Map([...current, ...result.sent.map((visit) => [visit.id, visit] as const)]));
-        router.refresh();
-      }
+      do {
+        again.current = false;
+        const result = await flushSteps(store, send);
+        setSignIn(result.signIn);
+        await reload();
+        // The server's view of the sent visits; only with a connection, which a sent step proves.
+        if (result.sent.length > 0) {
+          setSent((current) => new Map([...current, ...result.sent.map((visit) => [visit.id, visit] as const)]));
+          router.refresh();
+        }
+      } while (again.current);
     } finally {
       busy.current = false;
     }
@@ -122,8 +133,14 @@ export function useSteps(memberId: string) {
   /** Keeps a step with the time of the press and a new idempotency key, then tries to send it. */
   const add = useCallback(
     async (step: WaitingStep) => {
-      await store.add({ key: newKey(), group: step.visitId, payload: step });
-      await reload();
+      if (adding.current) return;
+      adding.current = true;
+      try {
+        await store.add({ key: newKey(), group: step.visitId, payload: step });
+        await reload();
+      } finally {
+        adding.current = false;
+      }
       void flush();
     },
     [store, reload, flush],
