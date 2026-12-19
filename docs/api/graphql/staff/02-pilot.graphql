@@ -496,6 +496,11 @@ extend type Lead {
   conversation: Conversation
 }
 
+extend input LeadInput {
+  "The conversation the lead comes from. Only on create; a change keeps the link. A conversation has at most one lead: a second gives CONFLICT conversation_has_lead."
+  conversationId: ID
+}
+
 extend input LeadFilter {
   "Leads created in this period."
   period: DateTimeRange

@@ -102,6 +102,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `CONFLICT` | `customer_known` | Phone or email belongs to another customer. The payload has this customer, if the person may see them |
 | `CONFLICT` | `already_member` | The email is already invited or a member |
 | `CONFLICT` | `taken_by_other` | Another member has this conversation. The payload has it |
+| `CONFLICT` | `conversation_has_lead` | The conversation of a new lead has a lead already. The payload has that lead, if the person may see it |
 | `CONFLICT` | `import_running` | Another import of the company has not finished |
 | `CONFLICT` | `signed_in` | The browser has a session of a real login. The demo does not replace it |
 | `INVALID_TRANSITION` | — | The event is not allowed in the current status. The payload has the current record |
