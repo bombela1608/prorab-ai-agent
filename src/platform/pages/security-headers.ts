@@ -1,6 +1,7 @@
 /**
- * Security headers of every answer, written by next.config.ts. They are fixed at build time, so they hold no value of a
- * request.
+ * Security headers of every answer. next.config.ts writes the fixed ones at build time. The pages of a company get their
+ * Content-Security-Policy from src/proxy.ts at run time, because it names the file store, whose address is a setting of
+ * the place where the image runs, not of the build (#59).
  */
 
 /** HSTS lifetime: 2 years, the value that browsers ask for before they add a site to their preload lists. */
@@ -37,10 +38,11 @@ export function contentSecurityPolicy({ fileStoreOrigin, development }: Security
     .join("; ");
 }
 
-/** Returns the security headers of every path. */
-export function securityHeaders(options: SecurityHeaderOptions): { key: string; value: string }[] {
+export const CSP_HEADER = "Content-Security-Policy";
+
+/** Returns the security headers of every path but the chat page, without the Content-Security-Policy. */
+export function securityHeaders(): { key: string; value: string }[] {
   return [
-    { key: "Content-Security-Policy", value: contentSecurityPolicy(options) },
     { key: "Strict-Transport-Security", value: `max-age=${HSTS_MAX_AGE_SECONDS}; includeSubDomains` },
     { key: "X-Content-Type-Options", value: "nosniff" },
     { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },

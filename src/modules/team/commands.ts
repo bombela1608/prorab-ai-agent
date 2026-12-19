@@ -73,8 +73,22 @@ async function memberFor(scope: CommandScope, id: string): Promise<MembershipRow
   await scope.tx.$executeRaw`select 1 from membership where id = ${id}::uuid for update`;
   const membership = await scope.tx.membership.findUnique({ where: { id } });
   if (!membership) return notFound("member");
+  if (!(await insideOwnLocations(scope, membership))) return notFound("member");
   if (membership.isOwner && !actsAsOwner(scope)) return onlyOwners;
   return membership;
+}
+
+/**
+ * A person limited to locations reaches only members whose locations are all among their own: a member of every
+ * location, or of another location, is outside their range and "not found" (#56, review C-08). Cost: one query, and
+ * only for a person with a limit.
+ */
+async function insideOwnLocations(scope: CommandScope, membership: MembershipRow): Promise<boolean> {
+  const own = scope.access?.locationIds ?? null;
+  if (own === null) return true;
+  if (membership.allLocations) return false;
+  const theirs = await locationsOf(scope, membership.id);
+  return theirs.length > 0 && theirs.every((locationId) => own.includes(locationId));
 }
 
 const isError = (value: unknown): value is UserError => typeof value === "object" && value !== null && "code" in value && "message" in value && !("id" in value);

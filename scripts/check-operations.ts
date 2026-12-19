@@ -9,7 +9,7 @@ const DOCS = "docs/api/graphql";
 export const SURFACES = [
   {
     name: "staff",
-    schema: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`],
+    schema: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`, `${DOCS}/staff/02-pilot.graphql`],
     operations: globSync("src/app/t/**/*.graphql").filter((file) => !file.endsWith(".account.graphql")),
   },
   {

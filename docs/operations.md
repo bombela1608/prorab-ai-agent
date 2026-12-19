@@ -139,9 +139,9 @@ Alarms go to `ALARM_EMAIL`. A second message comes when the alarm is over.
 
 | Alarm | Meaning | First step |
 |---|---|---|
-| `SiteDown` | No healthy application for 3 minutes | ECS console, service `App`, tab Events and Logs. Go back if the last release caused it |
+| `SiteDown` | No healthy application for 3 minutes. It comes about 10 minutes after the last task stops: the load balancer keeps a stopping task for 5 minutes first (checked 2026-12-19) | ECS console, service `App`, tab Events and Logs. Go back if the last release caused it |
 | `EventWaits` | An event has waited longer than 5 minutes | Worker logs. The worker is slow or stuck |
-| `WorkerStopped` | The worker has reported nothing for 5 minutes | ECS console, service `Worker`. Start a new task if it is not running |
+| `WorkerStopped` | The worker has reported nothing for 5 minutes. It comes about 10 minutes after the worker stops, because CloudWatch judges missing values late (checked 2026-12-19) | ECS console, service `Worker`. Start a new task if it is not running |
 | `EventFailed` | An event has finally failed | Find the id in the worker log `Event failed for good`, fix the cause, then repeat the event |
 
 ## Repeating a failed event
@@ -251,7 +251,7 @@ RDS keeps a daily backup and the changes in between for 7 days. A restore create
 
 | Date | Size of the database | Time to available |
 |---|---|---|
-| Not measured yet | | |
+| 2026-12-19 | 20 GB, 2.9 GB used (`db.t4g.micro`) | 9 minutes until the data was restored and the database restarted; 30 minutes until the status `available`, because RDS first backs up the new database |
 
 ## Checking the chat widget
 
