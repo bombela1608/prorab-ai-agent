@@ -10,7 +10,7 @@ import { liveUpdates } from "@/platform/live";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { registerConversationHandlers } from "@/modules/conversations";
 import { deleteOldConversations } from "@/modules/conversations/retention";
-import { deleteUnkeptFiles } from "@/modules/files";
+import { deleteUnkeptFiles, registerFileHandlers } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
 import { registerScheduleHandlers } from "@/modules/schedule";
@@ -67,6 +67,7 @@ async function main() {
   registerTeamHandlers(eventBus());
   registerScheduleHandlers(eventBus());
   registerFinanceHandlers(eventBus());
+  registerFileHandlers(eventBus());
   registerConversationHandlers(eventBus());
   const rounds = startRounds(eventBus(), otherWork);
 
