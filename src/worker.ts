@@ -69,7 +69,7 @@ async function main() {
     // Without the file the environment alone is used, as in CI and online.
   }
   try {
-    loadConfig();
+    loadConfig(process.env, "worker");
   } catch (error) {
     if (error instanceof ConfigError) {
       console.error(error.message);
