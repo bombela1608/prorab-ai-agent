@@ -424,7 +424,7 @@ Branch `fix/security-review` does the items above. These parts remain:
 - [x] **C-08** An Admin limited to some locations can still change members of other locations. Fixed for issue #56: `memberFor` answers `NOT_FOUND` for a member whose locations are not all among the caller's own.
 - [ ] **C-13** `script-src` keeps `'unsafe-inline'`. Add a nonce from `src/proxy.ts`.
 - [ ] **C-13** The headers allow framing nowhere. The chat widget of the pilot needs its own `frame-ancestors` rule.
-- [ ] **C-13** `next build` writes the file store address into the CSP. A build without the `FILES_*` settings blocks uploads.
+- [x] **C-13** `next build` writes the file store address into the CSP. A build without the `FILES_*` settings blocks uploads. Fixed for issue #59: the pages of a company get their CSP from `src/proxy.ts` with the settings of the running server.
 - [ ] **C-14** `package.json` overrides `effect` for `@prisma/config`, because no stable Prisma has the fixed version. Remove the override when Prisma ships it.
 - [ ] **C-14** Development packages still have 13 advisories: `brace-expansion`, `browserslist`, `js-yaml`, `minimatch`, `semver`.
 - [ ] **S-17** The new checks on lines and totals fail on a database that already holds lines that break them. Check existing data before the migration runs online.
