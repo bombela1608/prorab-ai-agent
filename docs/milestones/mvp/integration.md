@@ -134,6 +134,7 @@ As a developer, I put the tested MVP online and can take a release back.
 **Decided**
 - Region `us-east-1`. One environment. Staging comes in the pilot.
 - A person approves every release. A merge to `main` starts the release workflow, which waits for that approval (changed by the owner on 2026-12-18; before, a person started every release by hand).
+- The paid invoice of "Done when" 1 is a payment recorded by hand (cash, check or bank transfer). Online card payment, with the payment link and the public invoice page, comes after the MVP in PILOT-B5 and PILOT-F5 (owner, 2026-12-19).
 - Sign-up online needed the code from `SIGN_UP_CODE` until the owner opened it on 2026-12-19 (`SIGN_UP_OPEN` in `infra/stack.ts`). The code stays stored for closing it again.
 
 **Not here:** second zone, CDN, firewall for web traffic, gradual release (v1.0 and later).
