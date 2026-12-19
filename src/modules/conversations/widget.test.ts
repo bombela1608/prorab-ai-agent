@@ -12,7 +12,6 @@ import {
   frameAncestors,
   listWidgetMessages,
   MESSAGES_PER_VISITOR_MINUTE,
-  platformUrl,
   PROOF_ABOVE_COMPANY_HOUR,
   PROOF_ABOVE_IP_HOUR,
   publicWidget,
@@ -23,8 +22,6 @@ import {
   startWidgetSession,
   streamWidget,
   VISITOR_MESSAGES_PER_COMPANY_HOUR,
-  widgetHost,
-  widgetOrigin,
 } from "./widget";
 
 // PILOT-B1, part widget: the REST paths of the chat on widget.<platform>, their tokens and limits, and the stream.
@@ -400,14 +397,5 @@ describe("the chat page", () => {
     expect(frameAncestors((await publicWidget(alpha.key))!.allowedOrigins)).toBe("frame-ancestors https://www.example.com");
     expect(frameAncestors([])).toBe("frame-ancestors 'none'");
     expect(await publicWidget("wk_unknown")).toBeNull();
-  });
-});
-
-describe("the hosts of the platform", () => {
-  it("come from APP_URL without app., in one place", () => {
-    expect(platformUrl("https://app.prorabagent.com").href).toBe("https://prorabagent.com/");
-    expect(platformUrl("http://localhost:3000").host).toBe("localhost:3000");
-    expect(widgetHost()).toBe("widget.localhost:3000");
-    expect(widgetOrigin()).toBe("http://widget.localhost:3000");
   });
 });

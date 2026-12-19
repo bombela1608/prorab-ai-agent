@@ -4,7 +4,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { AppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
-import { dateInZone, zonedToUtc } from "@/platform/time/zones";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
@@ -115,7 +115,7 @@ function busyDay(employees: { id: string; fullName: string }[], location: { id: 
   const first = [...employees].sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id)).slice(0, BUSY_EMPLOYEES);
   return first.flatMap((employee) =>
     Array.from({ length: BUSY_VISITS_EACH }, (_, index) => {
-      const startsAt = zonedToUtc(date, `${String(BUSY_START_HOUR + index).padStart(2, "0")}:00`, location.timeZone);
+      const startsAt = zonedToUtcOrThrow(date, `${String(BUSY_START_HOUR + index).padStart(2, "0")}:00`, location.timeZone);
       return {
         __typename: "Appointment",
         id: newId(),
@@ -142,7 +142,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   const zone = location.timeZone;
   const today = dateInZone(new Date(), zone);
   const day = (offset: number) => new Date(Date.parse(`${today}T12:00:00Z`) + offset * 24 * HOUR_MS).toISOString().slice(0, 10);
-  const at = (offset: number, time: string) => zonedToUtc(day(offset), time, zone);
+  const at = (offset: number, time: string) => zonedToUtcOrThrow(day(offset), time, zone);
   const now = Date.now();
   const [ac, camera, drain] = [0, 1, 2].map((index) => services[index]);
   const dina = input.employees.find((employee) => employee.fullName === "Dina Roy")!;
@@ -461,7 +461,8 @@ export function orderResolvers(deps: OrderDeps) {
       const session = allowed(context, "order.read");
       const store = deps.storeOf(session.tenantId);
       expireHolds(store);
-      const filter = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; needsVisit?: boolean | null; unbilled?: boolean | null; search?: string | null };
+      const filter = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; period?: { from: Date | string; to: Date | string } | null; needsVisit?: boolean | null; unbilled?: boolean | null; search?: string | null };
+      const period = filter.period ? { from: new Date(filter.period.from).getTime(), to: new Date(filter.period.to).getTime() } : null;
       const search = (filter.search ?? "").trim().toLowerCase();
       const own = deps.ownOnly(context, "order.read") ? deps.actorOf(context).id : null;
       const rows = store
@@ -470,6 +471,8 @@ export function orderResolvers(deps: OrderDeps) {
         .filter((order) => !filter.status?.length || filter.status.includes(String(order.status)))
         .filter((order) => !filter.customerId || idOf(order.customer) === filter.customerId)
         .filter((order) => !filter.locationId || idOf(order.location) === filter.locationId)
+        // Orders with a visit in the period, as the server finds them (#164).
+        .filter((order) => !period || visitsOf(store, order).some((visit) => Date.parse(String(visit.startsAt)) < period.to && Date.parse(String(visit.endsAt)) > period.from))
         // Completed orders with a line on no invoice (MVP-B8).
         .filter((order) => !filter.unbilled || (order.status === "COMPLETED" && ((order.lines ?? []) as { isBilled?: boolean }[]).some((line) => !line.isBilled)))
         .filter((order) => !filter.needsVisit || (["CONFIRMED", "IN_PROGRESS"].includes(String(order.status)) && !visitsOf(store, order).some((visit) => OPEN_VISITS.includes(String(visit.status)))))

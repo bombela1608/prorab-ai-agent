@@ -58,14 +58,16 @@ export function awayDuring(visit: Visit, timeOff: TimeOffEntry[]): { id: string;
 }
 
 /**
- * The moment of a reported step: now, or a local date and time of the location. Null with the text of the problem
- * if that time is more than 5 minutes ahead or more than 24 hours ago.
+ * The moment of a reported step: now, or a local date and time of the location. The text of the problem instead if
+ * that time is not complete or does not exist, or is more than 5 minutes ahead or more than 24 hours ago.
  */
 export function occurredAt(choice: { when: "now" | "earlier"; at: string }, zone: string, now: number): { value: string } | { problem: string } {
   if (choice.when === "now") return { value: new Date(now).toISOString() };
   const [date, time] = choice.at.split("T");
   if (!date || !time) return { problem: t("errors.required") };
-  const instant = zonedToUtc(date, time.slice(0, 5), zone).getTime();
+  const local = zonedToUtc(date, time.slice(0, 5), zone);
+  if (!local) return { problem: t("errors.invalid") };
+  const instant = local.getTime();
   if (instant > now + STEP_AHEAD_MINUTES * MINUTE_MS) return { problem: t("calendar.inFuture") };
   if (instant < now - STEP_LATE_HOURS * HOUR_MS) return { problem: t("calendar.tooOld") };
   return { value: new Date(instant).toISOString() };

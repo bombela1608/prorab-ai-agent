@@ -9,6 +9,7 @@ import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { ACTOR_NAMES } from "@/platform/transitions/history";
 import { CONVERSATION } from "@/platform/transitions";
+import { STAFF_EVENTS } from "./rules";
 
 // Reads of channels, conversations and messages for docs/api/graphql/staff/02-pilot.graphql (PILOT-B1), in the shape of
 // the schema. Internal notes are read only here, in the staff schema.
@@ -16,9 +17,6 @@ import { CONVERSATION } from "@/platform/transitions";
 /** Rows of a page when `first` is missing, and the most a page holds. See "Page of a list" in the milestones. */
 const DEFAULT_PAGE = 50;
 const MAX_PAGE = 50;
-
-/** The events of the workflow that a person sends with an operation of this schema. */
-const STAFF_EVENTS = new Set(["staff_accepted", "returned_to_ai", "staff_resolved", "marked_spam"]);
 
 function pageSize(first: unknown): number {
   return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);

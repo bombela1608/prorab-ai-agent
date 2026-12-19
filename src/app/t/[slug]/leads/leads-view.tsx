@@ -74,8 +74,8 @@ export function LeadsView({
   // The values as one key, so the fill changes only when they do. JSON, because a value may hold any character.
   const fillQuery = JSON.stringify(Object.values(NEW_LEAD_FILL).map((name) => params.get(name) || null));
   const fill = useMemo(() => {
-    const [contactName, contactPhone, contactEmail, need, sourceKind, customerId] = JSON.parse(fillQuery) as (string | null)[];
-    return { contactName, contactPhone, contactEmail, need, sourceKind, customerId };
+    const [contactName, contactPhone, contactEmail, need, sourceKind, customerId, conversationId] = JSON.parse(fillQuery) as (string | null)[];
+    return { contactName, contactPhone, contactEmail, need, sourceKind, customerId, conversationId };
   }, [fillQuery]);
 
   const withoutNew = () => {

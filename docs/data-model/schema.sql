@@ -1341,10 +1341,12 @@ create table task (
   done_at timestamptz,
   created_by_type text not null check (created_by_type in ('member', 'customer', 'visitor', 'ai', 'api_key', 'workflow', 'support', 'system')),
   created_by_id uuid,
+  dedup_key text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (tenant_id, id)
+  unique (tenant_id, id),
+  unique (tenant_id, dedup_key)
 );
 create index on task (tenant_id, assignee_membership_id, done_at, due_at);
 create index on task (tenant_id, subject_type, subject_id);

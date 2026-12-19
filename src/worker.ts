@@ -1,6 +1,7 @@
 // Background process: events, timers and AI from later stories. Started with `npm run worker`.
 import { clean } from "@/platform/cleaning";
 import { loadConfig, ConfigError } from "@/platform/config";
+import { emailSender } from "@/platform/email";
 import { eventBus } from "@/platform/events";
 import type { PostgresEventBus } from "@/platform/events/postgres";
 import { startRounds } from "@/platform/events/rounds";
@@ -13,7 +14,7 @@ import { deleteOldConversations } from "@/modules/conversations/retention";
 import { deleteUnkeptFiles, registerFileHandlers } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
-import { deleteOldNotifications, sendNotificationEmails } from "@/modules/notifications";
+import { deleteOldNotifications, registerNotificationHandlers, sendNotificationEmails } from "@/modules/notifications";
 import { registerScheduleHandlers } from "@/modules/schedule";
 import { registerTeamHandlers } from "@/modules/team";
 
@@ -68,7 +69,7 @@ async function main() {
     // Without the file the environment alone is used, as in CI and online.
   }
   try {
-    loadConfig();
+    loadConfig(process.env, "worker");
   } catch (error) {
     if (error instanceof ConfigError) {
       console.error(error.message);
@@ -82,6 +83,7 @@ async function main() {
   registerFinanceHandlers(eventBus());
   registerFileHandlers(eventBus());
   registerConversationHandlers(eventBus());
+  registerNotificationHandlers(eventBus());
   const rounds = startRounds(eventBus(), otherWork);
 
   // Without the wake messages the worker still reads the table every IDLE_PAUSE_MS.
@@ -105,6 +107,10 @@ async function main() {
     await liveUpdates()
       .close()
       .catch((error: unknown) => log.warn("Live updates did not close", errorFields(error)));
+    // Open connections of the email pool would keep the process alive after the stop.
+    await emailSender()
+      .close()
+      .catch((error: unknown) => log.warn("The email sender did not close", errorFields(error)));
     log.info("Worker stopped");
   };
   process.on("SIGTERM", () => void stop("SIGTERM"));
