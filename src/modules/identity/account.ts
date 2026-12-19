@@ -2,7 +2,7 @@ import { countAttempt, resetAttempts, secondsLeft } from "@/platform/rate-limit"
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { queueMessage } from "./messages";
 import { EMAIL_CHANGES_PER_LOGIN_HOUR, PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW_MINUTES } from "./rules";
-import { emailProblem, fullNameProblem, normalEmail, passwordProblem } from "./sign-in";
+import { emailProblem, fullNameProblem, normalEmail, passwordProblem, setPassword } from "./sign-in";
 import { hashPassword, passwordMatches } from "./secrets";
 import { endSessions, sessionsOf } from "./sessions";
 
@@ -103,7 +103,7 @@ export async function saveAccountName(userId: string, fullName: string, now: Dat
   return [];
 }
 
-/** passwordChange: needs the current password, within its limit. Ends all other sessions and tells the address. */
+/** passwordChange: needs the current password, within its limit. Ends all other sessions and reset links, and tells the address. */
 export async function changeAccountPassword(userId: string, sessionId: string | null, current: string | null, next: string, now: Date = new Date()): Promise<AccountError[]> {
   const wrong = await checkCurrentPassword(userId, current, now);
   if (wrong.length > 0) return wrong;
@@ -112,7 +112,7 @@ export async function changeAccountPassword(userId: string, sessionId: string | 
   const secretHash = await hashPassword(next);
   await asSystem(async (tx) => {
     const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
-    await tx.authIdentity.update({ where: { provider_subject: { provider: "password", subject: userId } }, data: { secretHash, updatedAt: now, version: { increment: 1 } } });
+    await setPassword(tx, userId, secretHash, now);
     await endSessions(tx, userId, now, sessionId ? { except: sessionId } : {});
     await queueMessage(tx, { template: "password-changed", email: user.email, userId, payload: { fullName: user.fullName } }, now);
   });

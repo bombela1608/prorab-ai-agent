@@ -38,3 +38,14 @@ test("a page of the app may upload to the bucket from the browser", async () => 
   });
   expect(asked.headers.get("access-control-allow-origin")).toBe(PAGE);
 });
+
+test("a download keeps the name of the file, also with ' ( ) and letters beyond ASCII", async () => {
+  const key = `tenant-a/${Date.now()}`;
+  await store.write({ key, content: new TextEncoder().encode("%PDF-1.7"), contentType: "application/pdf" });
+  const link = await store.downloadLink({ key, fileName: "O'Brien (1) Köln.pdf", now: new Date() });
+  const disposition = (await fetch(link.url)).headers.get("content-disposition");
+  // RFC 5987 allows only these characters unescaped; ' would end the value early, so strict clients drop it.
+  expect(disposition).toContain("filename*=UTF-8''O%27Brien%20%281%29%20K%C3%B6ln.pdf");
+  // Clients that do not read filename* get the name with its letters beyond ASCII replaced.
+  expect(disposition).toContain(`filename="O'Brien (1) K_ln.pdf"`);
+});
