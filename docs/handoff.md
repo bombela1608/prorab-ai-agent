@@ -63,7 +63,22 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #133: the purge stops for a legal hold also after the company entered `purging`;
   - #135: files, the upload of a checked file is deleted only after its attachment commits;
   - #136: the idempotency hash sees DateTime arguments, and two owners cannot take each other out at once;
-  - #138: a session cookie that cannot be decoded means no session, not a 500.
+  - #138: a session cookie that cannot be decoded means no session, not a 500;
+  - #140: live updates keep trying after a failed reconnect;
+  - #141: a Date that the calendar does not have is refused;
+  - #143: a reset link is checked before Argon2id, and reset links end when the password changes;
+  - #145: the widget tests that solve proofs of work get time for an unlucky proof (a flaky test);
+  - #147: `EventWaits` counts only due events, and a handler that kills the worker ends after its tries;
+  - #149: a downloaded file keeps a name with `'`, `(`, `)` or letters beyond ASCII;
+  - #150: the chat lets the visitor send again when the message limit ends;
+  - #152: the note and payment forms of a visit start empty and with the new balance after a save;
+  - #153: a double tap keeps one step, and a step added during a send goes at once;
+  - #155: Create draft pressed again while the draft opens makes no second draft;
+  - #157: the invoice page counts partly refunded and disputed payments as the server does;
+  - #158: a failed check of visits in new time off says so; the remove dialog shows the leads of a member without an employee;
+  - #160: editing a customer keeps messenger contacts and contact names;
+  - #162: a visit moved to another day in its panel leaves the calendar day;
+  - #163 and #165: a two-line need fills a new lead whole, and a lead from the inbox belongs to the customer.
 
   What needs a decision went into issues, listed below.
 - The mock makes its examples again after midnight in the zone of the company (#115). The e2e job that ran across midnight in Los Angeles failed all of `work.spec` on `main`.
@@ -91,7 +106,17 @@ The owner allowed merges with green checks and releases of `main` overnight. The
   - #128: rules of the team;
   - #132: catalog;
   - #134: company: terms after a purge, a country change and issued invoices, the lists of kept tables;
-  - #137: platform: a timer whose effect refuses, repeated event ids, smaller conventions.
+  - #137: platform: a timer whose effect refuses, repeated event ids, smaller conventions;
+  - #142: graphql, live and pages: DateTime without a zone, BigInt as a number, public page errors;
+  - #144: identity: the hold of account emails, a failed newer email, email change against a sign-up;
+  - #146: scripts: the two-step release of the purge login, widget watchers in dev;
+  - #148: events, files, email: a hung handler, `last_error`, SMTP without `requireTLS` (a security setting);
+  - #151: chat widget, with one decision: "An answer is being written" shows although no AI answers yet (PILOT-F1 decides it shows);
+  - #154: orders and work pages: a refused step blocks the queue, steps of a stopped visit are lost on Remove;
+  - #156: invoice and payment pages: the location and due date of the preview, more than 50 open invoices;
+  - #159: team pages: lists built from a search, fixed list sizes;
+  - #161: calendar and customer pages;
+  - #164: inbox and leads pages: Load more lost on each message, a lead not linked to its conversation.
 
 ## What needs AWS access
 
