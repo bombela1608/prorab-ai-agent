@@ -375,4 +375,36 @@ describe("a member limited to locations", () => {
     // Inside their own locations the admin works as before.
     expect((await asAda(INVITE, { email: uniqueEmail("main"), roleId: roles.operations, locationIds: [main.id] })).data?.memberInvite.errors).toEqual([]);
   });
+
+  it("cannot change, suspend or remove a member of other locations (#56)", async () => {
+    const { slug, id: tenantId, roles } = await company();
+    const main = await owner.location.findFirstOrThrow({ where: { tenantId } });
+    const south = await owner.location.create({ data: { id: newId(), tenantId, name: "South", timeZone: "America/Chicago", businessHours: {} } });
+    const ada = await createLogin(owner, "Ada Admin");
+    await addMember(owner, tenantId, ada, "admin", { locationIds: [main.id] });
+    const sid = await createLogin(owner, "Sid South");
+    const { membershipId: southId } = await addMember(owner, tenantId, sid, "specialist", { locationIds: [south.id] });
+    const eve = await createLogin(owner, "Eve Everywhere");
+    const { membershipId: everywhereId } = await addMember(owner, tenantId, eve, "specialist");
+    const mia = await createLogin(owner, "Mia Main");
+    const { membershipId: mainId } = await addMember(owner, tenantId, mia, "specialist", { locationIds: [main.id] });
+    const asAda = (query: string, variables: Record<string, unknown>) => staff(slug, ada.cookie, query, variables);
+    const notFound = [{ code: "NOT_FOUND", reason: null, field: ["id"] }];
+
+    for (const id of [southId, everywhereId]) {
+      expect((await asAda(ROLE_SET, { id, roleId: roles.operations, locationIds: [main.id] })).data?.memberRoleSet.errors).toEqual(notFound);
+      expect((await asAda(SUSPEND, { id })).data?.memberSuspend.errors).toEqual(notFound);
+      expect((await asAda(REMOVE, { id })).data?.memberRemove.errors).toEqual(notFound);
+    }
+    const untouched = await owner.membership.findMany({ where: { id: { in: [southId, everywhereId] } }, include: { locations: true } });
+    expect(untouched.map((row) => [row.status, row.allLocations, row.locations.map((entry) => entry.locationId)])).toEqual(
+      expect.arrayContaining([
+        ["active", false, [south.id]],
+        ["active", true, []],
+      ]),
+    );
+
+    // A member of their own location they still change.
+    expect((await asAda(SUSPEND, { id: mainId })).data?.memberSuspend.errors).toEqual([]);
+  });
 });
