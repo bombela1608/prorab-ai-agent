@@ -146,6 +146,9 @@ async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number |
  * Saves a draft. Without an id it makes a new one by hand: for an order, such as after a void invoice, or for a customer
  * alone. The customer, order and kind of a draft stay. An issued invoice cannot change.
  */
+/** A due date must lie ahead, for a new invoice and for a draft that changes. */
+const pastDueDate = () => invalid(["input", "dueAt"], "The due date must be in the future.");
+
 export const saveInvoice = defineCommand({
   name: "invoice.save",
   permission: "invoice.manage",
@@ -162,6 +165,7 @@ export const saveInvoice = defineCommand({
       if (input.customerId !== invoice.customerId || (input.orderId ?? null) !== invoice.orderId || kind !== invoice.kind) {
         return refusedWith({ id: invoiceId }, invalid(["input"], "The customer, order and kind of an invoice cannot change."));
       }
+      if (input.dueAt && input.dueAt <= now) return refusedWith({ id: invoiceId }, pastDueDate());
       const checked = await invoiceLines(scope, invoice.orderId, invoiceId, input.lines, currency);
       if (checked.errors) return refusedWith({ id: invoiceId }, ...checked.errors);
       await writeInvoiceLines(scope, invoiceId, checked.lines);
@@ -182,7 +186,7 @@ export const saveInvoice = defineCommand({
       const order = await tx.salesOrder.findFirst({ where: { AND: [{ id: input.orderId }, orders] } });
       if (!order || order.customerId !== input.customerId || order.status === "cancelled") errors.push(invalid(["input", "orderId"], "The order is not one of this customer."));
     }
-    if (input.dueAt && input.dueAt <= now) errors.push(invalid(["input", "dueAt"], "The due date must be in the future."));
+    if (input.dueAt && input.dueAt <= now) errors.push(pastDueDate());
     if (errors.length > 0) return refused(...errors);
     const checked = await invoiceLines(scope, input.orderId ?? null, null, input.lines, currency);
     if (checked.errors) return refused(...checked.errors);
@@ -290,8 +294,11 @@ export const recordOfflinePayment = defineCommand({
     const range = scopeFilter(scope, "payment.collect");
     const oldest = await oldestLocationId(tx);
     const guards: UserError[] = [];
+    // All in one statement, in the order of their ids: two payments that name the same invoices in another order would
+    // otherwise each hold one and wait for the other, and one of them would fail as a deadlock.
+    const invoiceIds = input.allocations.map((entry) => entry.invoiceId).sort();
+    if (invoiceIds.length > 0) await tx.$executeRaw`select 1 from invoice where id = any(${invoiceIds}::uuid[]) order by id for update`;
     for (const [index, entry] of input.allocations.entries()) {
-      await tx.$executeRaw`select 1 from invoice where id = ${entry.invoiceId}::uuid for update`;
       const invoice = await tx.invoice.findFirst({ where: { AND: [{ id: entry.invoiceId }, invoicesInRange(range, oldest)] } });
       const field = ["input", "allocations", String(index), "invoiceId"];
       if (!invoice || invoice.customerId !== input.customerId) errors.push(invalid(field, "The invoice is not one of this customer."));
