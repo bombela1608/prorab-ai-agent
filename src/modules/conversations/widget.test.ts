@@ -175,6 +175,18 @@ describe("messages", () => {
     expect((await messagesOf(token)).body.data).toHaveLength(1);
   });
 
+  it("loads the new conversation after a closed one, also with a cursor of the old one", async () => {
+    const token = await tokenOf(alpha);
+    const old = await say(token, "First question");
+    const oldConversation = (await owner.message.findUniqueOrThrow({ where: { id: old.body.id } })).conversationId;
+    // The conversation closed meanwhile (resolved, then its reopen window passed); the visitor writes again.
+    await owner.conversation.update({ where: { id: oldConversation }, data: { status: "closed" } });
+    const fresh = await say(token, "A new question");
+    expect((await owner.message.findUniqueOrThrow({ where: { id: fresh.body.id } })).conversationId).not.toBe(oldConversation);
+    // The page still holds the last message of the old conversation as its cursor.
+    expect((await messagesOf(token, old.body.id)).body.data.map((message) => message.body)).toContain("A new question");
+  });
+
   it("refuses an empty or too long message", async () => {
     const token = await tokenOf(alpha);
     expect((await say(token, "   ")).status).toBe(400);

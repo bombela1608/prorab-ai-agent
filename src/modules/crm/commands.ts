@@ -8,7 +8,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { created, LEAD, transition, type TransitionData } from "@/platform/transitions";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
-import { UNPAID_STATUSES } from "@/modules/finance/rules";
+import { PENDING_STATUSES } from "@/modules/finance/rules";
 
 // Commands of customers, leads and notes: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
 // the resolver reads it after the change.
@@ -201,11 +201,14 @@ export const archiveCustomer = defineCommand({
 /** An order in one of these statuses is over: every other status keeps its customer in use, a completed order too. */
 const ENDED_ORDER_STATUSES = ["closed", "cancelled"];
 
-/** Open orders and unpaid invoices keep a customer in use (MVP-B6, with the invoices of MVP-B8). */
+/**
+ * Open orders and invoices still to issue or to pay keep a customer in use (MVP-B6, with the invoices of MVP-B8). A
+ * draft counts too: archived, its customer could still get it issued.
+ */
 async function customerInUse(scope: CommandScope, customerId: string): Promise<boolean> {
   const [orders, invoices] = await Promise.all([
     scope.tx.salesOrder.count({ where: { customerId, status: { notIn: ENDED_ORDER_STATUSES } } }),
-    scope.tx.invoice.count({ where: { customerId, status: { in: UNPAID_STATUSES } } }),
+    scope.tx.invoice.count({ where: { customerId, status: { in: PENDING_STATUSES } } }),
   ]);
   return orders + invoices > 0;
 }

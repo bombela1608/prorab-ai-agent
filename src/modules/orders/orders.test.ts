@@ -107,6 +107,25 @@ describe("creating an order", () => {
     expect(empty.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["input", "lines"] }]);
   });
 
+  it("gives new lines their own ids, whatever ids the request names", async () => {
+    const itemId = await service("Own ids", 1000);
+    const customerId = await customer("Own Ids");
+    const taken = newId();
+    const line = { id: taken, catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" };
+    // The same id twice would collide in the database as an internal error; ids of new lines are the server's.
+    const made = await order({ customerId, lines: [line, line] });
+    expect(made.errors).toEqual([]);
+    const ids = made.salesOrder.lines.map((entry: { id: string }) => entry.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).not.toContain(taken);
+  });
+
+  it("answer a filter id that is not an id with VALIDATION, not with an internal error", async () => {
+    for (const filter of [{ customerId: "abc" }, { locationId: "abc" }]) {
+      expect((await run("query($filter: SalesOrderFilter) { orders(filter: $filter) { totalCount } }", { filter })).errors?.[0].extensions?.code).toBe("VALIDATION");
+    }
+  });
+
   // MVP-B6, done when 4.
   it("gives two orders made at the same time different numbers", async () => {
     const itemId = await service("Parallel", 1000);
