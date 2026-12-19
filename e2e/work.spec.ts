@@ -33,7 +33,7 @@ test("a specialist starts on My visits and reports a whole visit with one large 
   await signIn(page, "Specialist", "/t/alpha");
   await expect(page).toHaveURL(/\/t\/alpha\/work$/);
   await expect(page.getByRole("heading", { name: "My visits", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /^Today · \d+ visits$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Today · (1 visit|\d+ visits)$/ })).toBeVisible();
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 

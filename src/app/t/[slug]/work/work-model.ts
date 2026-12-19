@@ -9,6 +9,11 @@ import { REASON_STEPS, STEPS, type Step } from "../calendar/visit-model";
 export type WorkVisit = WorkVisitFragment;
 export { REASON_STEPS, type Step };
 
+/** The count of visits in the heading of a day: "1 visit", "2 visits" (#274). */
+export function visitCount(count: number): string {
+  return count === 1 ? t("work.countOne") : t("work.countMany", { count });
+}
+
 /** The way through a visit, in order. The large button shows the first one that is allowed. */
 const WAY: readonly Step[] = ["departed", "arrived", "started", "finished"];
 /** A visit at the location has no way there: it starts with Start. */
