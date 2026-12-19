@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalContactEmail, normalPhone } from "@/modules/crm/rules";
+import { CRM_NAME_MAX, normalContactEmail, normalPhone } from "@/modules/crm/rules";
 import { defineCommand, ok, refused, type CommandResult, type CommandScope } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
 import type { UserError } from "@/platform/errors";
@@ -26,6 +26,14 @@ export const SPAM_REFUSAL: UserError = { code: "FORBIDDEN", reason: "spam", mess
 
 /** The widget is not one of this company, or it is switched off: the widget answers 404. */
 export const NO_WIDGET: UserError = { code: "NOT_FOUND", message: "No widget has this key." };
+
+/**
+ * Commands of one visitor run one after another: two requests at once would both miss the conversation or the message
+ * that the other is writing, and store it twice. Cost: one advisory lock, held to the end of the transaction.
+ */
+async function oneAtATime(scope: CommandScope, channelId: string, visitorHash: string): Promise<void> {
+  await scope.tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`visitor|${channelId}|${visitorHash}`}, 0))`;
+}
 
 /** Why the visitor cannot write in this channel now, or null if they can. */
 async function refusal(scope: CommandScope, channelId: string, visitorHash: string): Promise<UserError | null> {
@@ -87,6 +95,7 @@ export const receiveVisitorMessage = defineCommand({
     const text = input.body.trim();
     if (!text) return refused({ code: "VALIDATION", reason: "required", message: "Write the message.", field: ["body"] });
     if (text.length > MESSAGE_MAX) return refused({ code: "VALIDATION", reason: "too_long", message: "The message is too long.", field: ["body"] });
+    await oneAtATime(scope, input.channelId, input.visitorHash);
     const problem = await refusal(scope, input.channelId, input.visitorHash);
     if (problem) return refused(problem);
     const earlier = await scope.tx.message.findFirst({
@@ -116,6 +125,7 @@ export const requestPerson = defineCommand({
   permission: VISITOR_ACCESS,
   input: z.object(visitor),
   async run(scope, input): Promise<CommandResult<{ conversationId: string }>> {
+    await oneAtATime(scope, input.channelId, input.visitorHash);
     const problem = await refusal(scope, input.channelId, input.visitorHash);
     if (problem) return refused(problem);
     const conversation = await openConversation(scope, input.channelId, input.visitorHash);
@@ -135,12 +145,14 @@ export const saveVisitorContact = defineCommand({
   permission: VISITOR_ACCESS,
   input: z.object({ ...visitor, name: z.string().nullish(), phone: z.string().nullish(), email: z.string().nullish() }),
   async run(scope, input): Promise<CommandResult<{ conversationId: string }>> {
+    await oneAtATime(scope, input.channelId, input.visitorHash);
     const problem = await refusal(scope, input.channelId, input.visitorHash);
     if (problem) return refused(problem);
     const { country } = await scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { country: true } });
     const errors: UserError[] = [];
     const name = input.name?.trim() || null;
-    if (name && name.length > MESSAGE_MAX) errors.push({ code: "VALIDATION", reason: "too_long", message: "The name is too long.", field: ["name"] });
+    // The name becomes the contact name of a lead, so it keeps the limit of that name.
+    if (name && name.length > CRM_NAME_MAX) errors.push({ code: "VALIDATION", reason: "too_long", message: "The name is too long.", field: ["name"] });
     const phone = input.phone?.trim() ? normalPhone(input.phone, country) : null;
     if (input.phone?.trim() && !phone) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not a phone number.", field: ["phone"] });
     const email = input.email?.trim() ? normalContactEmail(input.email) : null;
