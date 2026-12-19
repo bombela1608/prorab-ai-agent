@@ -133,13 +133,22 @@ test("after the start a specialist adds a photo, a note and the cash taken", asy
   await notes.getByLabel("Note").fill("The meter is behind the shed.");
   await notes.getByRole("button", { name: "Add note" }).click();
   await expect(notes.getByText("The meter is behind the shed.")).toBeVisible();
+  // The field is empty for the next note, so a second tap does not add the same note again.
+  await expect(notes.getByLabel("Note")).toHaveValue("");
 
   const payment = page.getByRole("region", { name: "Payment" });
   await expect(payment.getByLabel("Amount")).toHaveValue(/^\d+\.\d{2}$/);
+  const balanceLine = payment.getByText(/^Balance of the order: /);
+  const before = await balanceLine.textContent();
   await payment.getByLabel("Amount").fill("20.00");
   await payment.getByLabel("Paid by").selectOption("CASH");
   await payment.getByRole("button", { name: "Record payment" }).click();
   await expect(page.getByRole("status").getByText("$20.00 was recorded.")).toBeVisible();
+  // The field offers the new balance, not the amount just paid, so a second tap does not pay it twice.
+  await expect(balanceLine).not.toHaveText(before!);
+  const balance = (await balanceLine.textContent())!.replace(/^Balance of the order: \$/, "").replace(/,/g, "");
+  await expect(payment.getByLabel("Amount")).toHaveValue(Number(balance) > 0 ? balance : "");
+  await expect(payment.getByLabel("Amount")).not.toHaveValue("20.00");
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 });

@@ -141,7 +141,9 @@ export function VisitExtras({ visit, extras }: { visit: WorkVisit; extras: Extra
           </ul>
         )}
         <FileUpload label={t("work.addPhoto")} accept={PHOTO_TYPES} maxSize={FILE_MAX_BYTES} hint={t("work.photoHint")} upload={upload} />
+        {/* A new note starts empty: the form starts again when the saved note is in the list. */}
         <Form
+          key={`note-${notes.length}`}
           id={`work-note-${order.id}`}
           schema={noteSchema}
           defaultValues={{ body: "" }}
@@ -161,7 +163,9 @@ export function VisitExtras({ visit, extras }: { visit: WorkVisit; extras: Extra
           {t("work.paymentTitle")}
         </h2>
         <p className="text-text-muted">{t("work.balance", { amount: formatMoney(balance, order.balance.currency) })}</p>
+        {/* The field offers the balance left, not the amount just paid: the form starts again with the new balance. */}
         <Form
+          key={`payment-${balance}`}
           id={`work-payment-${order.id}`}
           schema={paymentSchema}
           defaultValues={{ amount: balance > BigInt(0) ? moneyText(balance) : "", method: "CASH" as const }}
