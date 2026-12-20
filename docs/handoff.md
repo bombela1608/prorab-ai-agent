@@ -173,6 +173,14 @@ Left for the owner:
 | Hand tests of MVP-F3 and MVP-F6: see `docs/milestones/mvp/hand-tests.md` once #367 merges | #367 |
 | `/t/none/` links: which page shows them? | #240 |
 
+## Day of 2026-12-20
+
+- Prod bugs on `085a593dcef7`: Get started Continue and Location Save failed on old location rows (hidden `businessHours` with `"sun": null`, lowercase country). Zod blocked Save with no message. Rolled back to `1ec946028a6d` at 16:55 UTC (no migrations in between; health, upload check and alarms fine). Fix: #472, out with batch 10.
+- "Dashboard shows only visits": not a bug, the widgets were never built. Анна Кинг wrote slices D1 to D12 (#485 to #496); dashboard is priority one.
+- Стас's saved login: 12 hours idle expiry, not a bug. He needs a fresh QA storage state.
+- Release gate (owner demand): no release unless the `@release-gate` Playwright tests pass on a production build with strict CSP for that commit. Batch scripts enforce it.
+- Flaky mock tests on main (orders SO-2 hold, inbox count race): #502.
+
 ## Owner asks, start now
 
 The pilot started on 2026-12-20. These items come from the owner and take time, so ask for them first. The team builds with fakes meanwhile. Details are in [readiness](milestones/pilot/readiness.md#outside-items).
