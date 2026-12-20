@@ -1,10 +1,9 @@
 import type { GraphQLFieldResolver } from "graphql";
 import { COLOR, DISPLAY_NAME_MAX, isLogoType, LOGO_MAX_BYTES, PRIMARY_COLOR_KEY } from "@/modules/branding/rules";
-import { contentMatches } from "@/modules/files/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
-import { mockFile } from "./files";
-import type { MockRecord, Store } from "./store";
+import { claimMockUpload } from "./files";
+import type { Store } from "./store";
 
 // The mock of the look of a company (PILOT-B4, branding part of #418), for the page of #423. It keeps the rules the page
 // shows: the name is needed, the logo is an uploaded PNG or JPEG file of at most 1 MB whose first bytes match, and the
@@ -33,7 +32,7 @@ export function brandingResolvers({ storeOf, legalNameOf }: BrandingDeps): { Que
   function read(tenantId: string) {
     const row = savedOf(storeOf(tenantId)).value;
     if (!row) return { displayName: legalNameOf(tenantId), logo: null, primaryColor: null, emailSender: null };
-    const logo = row.logoFileId ? (storeOf(tenantId).get("File", row.logoFileId) as MockRecord | undefined) ?? null : null;
+    const logo = row.logoFileId ? storeOf(tenantId).get("File", row.logoFileId) ?? null : null;
     return { displayName: row.displayName, logo, primaryColor: row.colors[PRIMARY_COLOR_KEY] ?? null, emailSender: null };
   }
 
@@ -54,13 +53,17 @@ export function brandingResolvers({ storeOf, legalNameOf }: BrandingDeps): { Que
         const current = savedOf(storeOf(tenantId)).value;
         const logoId = input.logoFileId || null;
         if (logoId && logoId !== current?.logoFileId) {
-          const record = storeOf(tenantId).get("File", logoId) as (MockRecord & { mimeType?: string }) | undefined;
-          const content = record ? mockFile(record.id) : null;
-          if (!record) errors.push(error("VALIDATION", "invalid", "No file has this id.", ["input", "logoFileId"]));
-          else if (!content) errors.push(error("GUARD_FAILED", "file_not_ready", "The file is not uploaded.", ["input", "logoFileId"]));
-          else if (!isLogoType(content.mimeType)) errors.push(error("VALIDATION", "wrong_type", "The logo must be a PNG or JPEG file.", ["input", "logoFileId"]));
-          else if (content.content.length > LOGO_MAX_BYTES) errors.push(error("VALIDATION", "too_large", "The logo can be at most 1 MB.", ["input", "logoFileId"]));
-          else if (!contentMatches(content.mimeType, content.content)) errors.push(error("VALIDATION", "not_matching", "The file is not a PNG or JPEG image.", ["input", "logoFileId"]));
+          const record = storeOf(tenantId).get("File", logoId);
+          const mimeType = String(record?.mimeType ?? "");
+          if (!record || record.scanState !== "PENDING") errors.push(error("VALIDATION", "invalid", "No file has this id.", ["input", "logoFileId"]));
+          else if (!isLogoType(mimeType)) errors.push(error("VALIDATION", "wrong_type", "The logo must be a PNG or JPEG file.", ["input", "logoFileId"]));
+          else if (Number(record.size) > LOGO_MAX_BYTES) errors.push(error("VALIDATION", "too_large", "The logo can be at most 1 MB.", ["input", "logoFileId"]));
+          else if (errors.length === 0) {
+            // As checkPendingFile on the server: the content must be there, of the declared size and with matching first bytes.
+            const claimed = claimMockUpload(storeOf(tenantId), context.request, logoId, mimeType);
+            if (claimed === "not_ready" || claimed === "missing") errors.push(error("GUARD_FAILED", "file_not_ready", "The file is not uploaded.", ["input", "logoFileId"]));
+            if (claimed === "not_matching") errors.push(error("VALIDATION", "not_matching", "The file is not a PNG or JPEG image.", ["input", "logoFileId"]));
+          }
         }
         if (errors.length > 0) return { branding: read(tenantId), errors };
         const colors: Record<string, string> = color ? { [PRIMARY_COLOR_KEY]: color.toUpperCase() } : {};
