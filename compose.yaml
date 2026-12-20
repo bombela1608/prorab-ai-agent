@@ -4,7 +4,7 @@ name: prorab
 
 services:
   postgres:
-    image: pgvector/pgvector:1.0.0-pg17
+    image: mirror.gcr.io/pgvector/pgvector:1.0.0-pg17
     environment:
       POSTGRES_USER: prorab
       POSTGRES_PASSWORD: prorab
@@ -21,7 +21,7 @@ services:
       retries: 30
 
   files:
-    image: rustfs/rustfs:1.0.7
+    image: ghcr.io/rustfs/rustfs:1.0.7
     environment:
       RUSTFS_ACCESS_KEY: prorab-local
       RUSTFS_SECRET_KEY: prorab-local-secret
@@ -32,7 +32,7 @@ services:
       - files-data:/data
 
   mail:
-    image: axllent/mailpit:v1.35.1
+    image: ghcr.io/axllent/mailpit:v1.35.1
     # Chaos lets MVP-I4 make the email service refuse mail for a moment, to test a failed email that is sent again.
     environment:
       MP_ENABLE_CHAOS: "true"
