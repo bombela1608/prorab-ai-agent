@@ -4,6 +4,7 @@ import type { CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
+import { log } from "@/platform/log";
 import { lockCurrency } from "@/platform/tenancy";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 // The workflows call these functions as guards and effects; the transitions are used only inside the functions.
@@ -150,7 +151,11 @@ export async function refreshBalance(scope: CommandScope, invoiceId: string): Pr
     where: { invoiceId, reversedAt: null, payment: { status: { in: COUNTING_PAYMENT_STATUSES } } },
     _sum: { amount: true },
   });
-  await tx.invoice.update({ where: { id: invoiceId }, data: { balance: invoice.total - (sum._sum.amount ?? ZERO) } });
+  const balance = invoice.total - (sum._sum.amount ?? ZERO);
+  await tx.invoice.update({ where: { id: invoiceId }, data: { balance } });
+  // More money than the total counts as paid (#137). Payments are checked against the balance, so this should not
+  // happen; it is logged so it is not hidden (#337).
+  if (balance < ZERO) log.warn("Invoice overpaid", { tenantId: scope.tenantId, invoiceId, overpaid: String(-balance) });
   if (ISSUED_STATUSES.includes(invoice.status)) await mustTransition(scope, { workflow: INVOICE, id: invoiceId }, "balance_changed");
 }
 

@@ -421,6 +421,36 @@ describe("the stream", () => {
     }
   });
 
+  // Code review of #324 (#337): a reader that cancels while the listener is still being set up stops it too.
+  it("stops listening when the reader cancels before it started", async () => {
+    const token = await tokenOf(alpha);
+    const stops: string[] = [];
+    let ready!: () => void;
+    const started = new Promise<void>((resolve) => (ready = resolve));
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => (open = resolve));
+    const live = liveUpdates();
+    const original = live.listen.bind(live);
+    const listen = vi.spyOn(live, "listen").mockImplementation(async (tenantId, topic, onMessage) => {
+      ready();
+      await opened;
+      const stop = await original(tenantId, topic, onMessage);
+      return async () => {
+        stops.push(topic);
+        await stop();
+      };
+    });
+    try {
+      const answer = await streamWidget(new Request(`${WIDGET}/widget/stream`, { headers: { authorization: `Bearer ${token}` } }));
+      await started;
+      await answer.body!.cancel();
+      open();
+      await vi.waitFor(() => expect(stops).toHaveLength(1));
+    } finally {
+      listen.mockRestore();
+    }
+  });
+
   it("names each new message of the visitor's conversation, and no internal note", async () => {
     const token = await tokenOf(alpha);
     const first = await say(token, "Is the stream on?");
