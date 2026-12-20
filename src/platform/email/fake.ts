@@ -1,5 +1,5 @@
 import { newId } from "@/platform/ids";
-import { EmailNotSentError, type Email, type EmailSender } from "./index";
+import { EmailNotSentError, oneLine, type Email, type EmailSender } from "./index";
 
 export interface FakeEmailSender extends EmailSender {
   /** Emails sent so far, oldest first. */
@@ -24,7 +24,8 @@ export function createFakeEmailSender(): FakeEmailSender {
         throw new EmailNotSentError();
       }
       const messageId = `<${newId()}@fake.invalid>`;
-      sent.push({ ...email, messageId });
+      // As the SMTP adapter: the subject and the sender name on one line.
+      sent.push({ ...email, subject: oneLine(email.subject), ...(email.fromName === undefined ? {} : { fromName: oneLine(email.fromName) }), messageId });
       return { messageId };
     },
   };

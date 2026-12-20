@@ -241,7 +241,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 
 As a developer, I can prove what the customer agreed to.
 
-**Status:** Not started · **Needs:** B10
+**Status:** In progress (quotes, approvals, links, acceptance by phone, PDF and emails; the portal follows) · **Needs:** B10
 
 **Read first:** [quote workflow](../../state-machines.md#quote), [lead workflow](../../state-machines.md#lead), [finding the company](../../multi-tenancy.md#finding-the-company)
 
