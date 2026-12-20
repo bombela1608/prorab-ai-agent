@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { newId } from "@/platform/ids";
+import { asSystem } from "@/platform/tenancy";
 import type { LiveMessage, LiveUpdates } from "./index";
 
 // How long a test waits for a message that must arrive, and for one that must not.
@@ -56,6 +57,17 @@ export function liveUpdatesContract(name: string, live: () => LiveUpdates) {
       await live().notify(tenant, "invoices", { type: "invoice", id: newId() });
       await silence();
       expect(got.messages).toEqual([]);
+      await stop();
+    });
+
+    it("gives a message sent with a transaction once it has committed", async () => {
+      const tenant = newId();
+      const got = collect();
+      const stop = await live().listen(tenant, "orders", got.onMessage);
+      const message = { type: "sales_order", id: newId() };
+      await asSystem((tx) => live().notifyOnCommit(tx, tenant, "orders", message));
+      await got.arrived(1);
+      expect(got.messages).toEqual([message]);
       await stop();
     });
 

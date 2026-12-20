@@ -1,9 +1,10 @@
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
 import { asSystem } from "@/platform/tenancy";
-import { createJobGroups, type JobGroup } from "./groups";
+import { createJobGroups, JOB_GROUP_SHARED_LIMITS, type JobGroup } from "./groups";
 import type { DomainEvent, EventBus, StartOptions } from "./index";
-import { LIVE_CHANNEL, wakePayload } from "./wake";
+import { liveUpdates, type LiveUpdates } from "@/platform/live";
+import { wakeOnCommit } from "./wake";
 
 // The postgres adapter of EventBus: events are rows of outbox_event, written in the transaction of the change and
 // delivered by the worker. See MVP-B5 in docs/milestones/mvp/backend.md.
@@ -63,6 +64,8 @@ export interface PostgresEventBusOptions {
   renewEveryMs?: number;
   /** Time limits of the handlers per group. Tests make them short. Default: JOB_GROUP_TIME_LIMITS_MS. */
   timeLimitsMs?: Partial<Record<JobGroup, number>>;
+  /** The live updates that carry the wake of a new event. Default: the adapter of LIVE_ADAPTER. */
+  live?: LiveUpdates;
 }
 
 /**
@@ -80,7 +83,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
 
   async function settle(row: OutboxRow, now: Date, error: unknown | null) {
     if (error === null) {
-      await asSystem((tx) => tx.$executeRaw`update outbox_event set published_at = ${now}, next_attempt_at = null where id = ${row.id}::uuid`);
+      await asSystem((tx) => tx.$executeRaw`update outbox_event set published_at = ${now}, next_attempt_at = null, claimed_at = null where id = ${row.id}::uuid`);
       return;
     }
     // The claim counted this try already.
@@ -89,7 +92,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     if (attempts > RETRY_DELAYS_MS.length) {
       await asSystem(
         (tx) =>
-          tx.$executeRaw`update outbox_event set attempts = ${attempts}, failed_at = ${now}, next_attempt_at = null, last_error = ${message} where id = ${row.id}::uuid`,
+          tx.$executeRaw`update outbox_event set attempts = ${attempts}, failed_at = ${now}, next_attempt_at = null, claimed_at = null, last_error = ${message} where id = ${row.id}::uuid`,
       );
       errorReporter().report(error, { tenantId: row.tenant_id });
       log.error("Event failed for good", { eventId: row.id, type: row.event_type, attempts });
@@ -97,7 +100,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     }
     const next = new Date(now.getTime() + RETRY_DELAYS_MS[attempts - 1]);
     await asSystem(
-      (tx) => tx.$executeRaw`update outbox_event set attempts = ${attempts}, next_attempt_at = ${next}, last_error = ${message} where id = ${row.id}::uuid`,
+      (tx) => tx.$executeRaw`update outbox_event set attempts = ${attempts}, next_attempt_at = ${next}, claimed_at = null, last_error = ${message} where id = ${row.id}::uuid`,
     );
     log.warn("Event handler failed, tried again later", { eventId: row.id, type: row.event_type, attempts, next: next.toISOString() });
   }
@@ -105,7 +108,8 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
   /**
    * Takes waiting events of one group with FOR UPDATE SKIP LOCKED, so several workers never take the same one, and
    * holds each for CLAIM_LEASE_MS. The default group takes every type that no other group names. Taking an event counts
-   * a try, so a handler that stops the worker each time still uses up its tries.
+   * a try, so a handler that stops the worker each time still uses up its tries. A group with a limit across workers
+   * (JOB_GROUP_SHARED_LIMITS) takes only the places that no worker uses: cost one more lock and count.
    */
   async function claim(group: JobGroup, limit: number, now: Date): Promise<OutboxRow[]> {
     const types = groups.typesOf(group);
@@ -113,20 +117,33 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     const only = "only" in types ? types.only : null;
     const except = "except" in types ? types.except : [];
     const lease = new Date(now.getTime() + CLAIM_LEASE_MS);
-    return asSystem(
-      (tx) => tx.$queryRaw<OutboxRow[]>`
-        update outbox_event set next_attempt_at = ${lease}, attempts = attempts + 1
+    const shared = JOB_GROUP_SHARED_LIMITS[group];
+    return asSystem(async (tx) => {
+      let take = limit;
+      if (shared !== undefined) {
+        // Claims of the group wait for each other across workers, so two cannot both see a free place (#107).
+        await tx.$executeRaw`select pg_advisory_xact_lock(hashtext(${`outbox_event:${group}`}))`;
+        const [{ running }] = await tx.$queryRaw<{ running: number }[]>`
+          select count(*)::int as running from outbox_event
+          where claimed_at is not null and published_at is null and failed_at is null and next_attempt_at > ${now}
+            and (${only}::text[] is null or event_type = any(${only}::text[]))
+            and not (event_type = any(${except}::text[]))`;
+        take = Math.min(limit, shared - running);
+        if (take <= 0) return [];
+      }
+      return tx.$queryRaw<OutboxRow[]>`
+        update outbox_event set next_attempt_at = ${lease}, attempts = attempts + 1, claimed_at = ${now}
         where id in (
           select id from outbox_event
           where published_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
             and (${only}::text[] is null or event_type = any(${only}::text[]))
             and not (event_type = any(${except}::text[]))
           order by created_at
-          limit ${limit}
+          limit ${take}
           for update skip locked
         )
-        returning id, tenant_id, event_type, entity_type, entity_id, payload, attempts`,
-    );
+        returning id, tenant_id, event_type, entity_type, entity_id, payload, attempts`;
+    });
   }
 
   /**
@@ -182,7 +199,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
   }
 
   return {
-    /** Also wakes the worker through LiveUpdates. NOTIFY in the transaction is sent only if it commits. Cost: one statement. */
+    /** Also wakes the worker through LiveUpdates, with the transaction: only if it commits. Cost: one statement. */
     async publish(tx, event) {
       await tx.outboxEvent.create({
         data: {
@@ -194,7 +211,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
           payload: { occurredAt: event.occurredAt.toISOString(), data: event.data } as object,
         },
       });
-      await tx.$executeRaw`select pg_notify(${LIVE_CHANNEL}, ${wakePayload(event)})`;
+      await wakeOnCommit(options.live ?? liveUpdates(), tx, event);
     },
 
     on: groups.on,
