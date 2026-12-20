@@ -471,3 +471,95 @@ describe("a member limited to locations", () => {
     expect((await asAda(SUSPEND, { id: mainId })).data?.memberSuspend.errors).toEqual([]);
   });
 });
+
+describe("the range of a member limited to locations (#128)", () => {
+  /** A company with Main and South, Ada as admin of Main, and members at Main, South, both, and everywhere. */
+  async function locations() {
+    const base = await company();
+    const { id: tenantId } = base;
+    const main = await owner.location.findFirstOrThrow({ where: { tenantId } });
+    const south = await owner.location.create({ data: { id: newId(), tenantId, name: "South", timeZone: "America/Chicago", businessHours: {} } });
+    const ada = await createLogin(owner, "Ada Admin");
+    const adaMember = await addMember(owner, tenantId, ada, "admin", { locationIds: [main.id] });
+    const mia = await addMember(owner, tenantId, await createLogin(owner, "Mia Main"), "specialist", { locationIds: [main.id] });
+    const sid = await addMember(owner, tenantId, await createLogin(owner, "Sid South"), "specialist", { locationIds: [south.id] });
+    const mo = await addMember(owner, tenantId, await createLogin(owner, "Mo Both"), "specialist", { locationIds: [main.id, south.id] });
+    const asAda = (query: string, variables: Record<string, unknown> = {}) => staff(base.slug, ada.cookie, query, variables);
+    return { ...base, main, south, ada, adaMember, mia, sid, mo, asAda };
+  }
+
+  /** A custom role with these permissions and scopes. */
+  async function customRole(tenantId: string, key: string, permissions: [string, string][]) {
+    const id = newId();
+    await owner.role.create({ data: { id, tenantId, key, name: key } });
+    await owner.rolePermission.createMany({ data: permissions.map(([permission, scope]) => ({ id: newId(), tenantId, roleId: id, permission, scope })) });
+    return id;
+  }
+
+  const notFound = [{ code: "NOT_FOUND", reason: null, field: ["id"] }];
+
+  it("lists only members who share a location, and offers only the actions the server allows", async () => {
+    const { asAda, founderMembershipId, adaMember, mia, sid, mo } = await locations();
+    const nodes = (await asAda(MEMBERS)).data?.members.nodes as { id: string; allowedEvents: string[] }[];
+    const events = Object.fromEntries(nodes.map((node) => [node.id, node.allowedEvents]));
+    expect(Object.keys(events).sort()).toEqual([founderMembershipId, adaMember.membershipId, mia.membershipId, mo.membershipId].sort());
+    expect(events[sid.membershipId]).toBeUndefined();
+    expect(events[mia.membershipId]).toEqual(["access_suspended", "member_removed"]);
+    // The owner, and Mo who also works at South, are out of Ada's reach: nothing is offered.
+    expect(events[founderMembershipId]).toEqual([]);
+    expect(events[mo.membershipId]).toEqual([]);
+  });
+
+  it("changes a member only when all of the member's locations are among the caller's, also through employeeSave", async () => {
+    const { asAda, roles, main, mia, mo } = await locations();
+    expect((await asAda(ROLE_SET, { id: mo.membershipId, roleId: roles.operations, locationIds: [main.id] })).data?.memberRoleSet.errors).toEqual(notFound);
+    expect((await asAda(EMPLOYEE_SAVE, { id: mo.employeeId, input: { fullName: "Changed" } })).data?.employeeSave.errors).toEqual([{ code: "NOT_FOUND", reason: null, field: ["id"] }]);
+    expect((await asAda(SUSPEND, { id: mo.membershipId })).data?.memberSuspend.errors).toEqual(notFound);
+    await owner.membership.update({ where: { id: mo.membershipId }, data: { status: "suspended" } });
+    expect((await asAda(RESTORE, { id: mo.membershipId })).data?.memberRestore.errors).toEqual(notFound);
+    await owner.membership.update({ where: { id: mo.membershipId }, data: { status: "invited" } });
+    expect((await asAda(REINVITE, { id: mo.membershipId, roleId: roles.specialist })).data?.memberReinvite.errors).toEqual(notFound);
+    expect((await asAda(REVOKE, { id: mo.membershipId })).data?.memberInvitationRevoke.errors).toEqual(notFound);
+    expect((await owner.membership.findUniqueOrThrow({ where: { id: mo.membershipId } })).status).toBe("invited");
+
+    // A member of Main only is Ada's to change: the case that works today.
+    expect((await asAda(ROLE_SET, { id: mia.membershipId, roleId: roles.operations, locationIds: [main.id] })).data?.memberRoleSet.errors).toEqual([]);
+    expect((await asAda(EMPLOYEE_SAVE, { id: mia.employeeId, input: { fullName: "Mia Main 2" } })).data?.employeeSave.errors).toEqual([]);
+  });
+
+  it("restores, invites again and withdraws within the range, and refuses out of it", async () => {
+    const { asAda, roles, mia, sid } = await locations();
+    await owner.membership.update({ where: { id: mia.membershipId }, data: { status: "suspended" } });
+    expect((await asAda(RESTORE, { id: mia.membershipId })).data?.memberRestore.errors).toEqual([]);
+    await owner.membership.update({ where: { id: sid.membershipId }, data: { status: "invited" } });
+    expect((await asAda(REVOKE, { id: sid.membershipId })).data?.memberInvitationRevoke.errors).toEqual(notFound);
+    await owner.membership.update({ where: { id: mia.membershipId }, data: { status: "invited" } });
+    expect((await asAda(REINVITE, { id: mia.membershipId, roleId: roles.specialist })).data?.memberReinvite.errors).toEqual([]);
+    expect((await asAda(REVOKE, { id: mia.membershipId })).data?.memberInvitationRevoke.errors).toEqual([]);
+  });
+
+  it("keeps a member.manage range of own to the person themselves", async () => {
+    const { slug, id: tenantId, mia } = await locations();
+    await customRole(tenantId, "self-manager", [["member.manage", "own"], ["member.read", "all"]]);
+    const carl = await createLogin(owner, "Carl Custom");
+    await addMember(owner, tenantId, carl, "self-manager");
+    expect((await staff(slug, carl.cookie, SUSPEND, { id: mia.membershipId })).data?.memberSuspend.errors).toEqual(notFound);
+    expect((await owner.membership.findUniqueOrThrow({ where: { id: mia.membershipId } })).status).toBe("active");
+  });
+
+  it("lets a person limited to locations give only roles within their own rights", async () => {
+    const { slug, id: tenantId, roles, main, asAda, mia } = await locations();
+    // Escalation: member.manage at Main only cannot make anyone, themselves included, an admin.
+    await customRole(tenantId, "main-manager", [["member.manage", "all"], ["member.read", "all"]]);
+    const max = await createLogin(owner, "Max Manager");
+    const { membershipId: maxId } = await addMember(owner, tenantId, max, "main-manager", { locationIds: [main.id] });
+    const beyond = [{ code: "FORBIDDEN", reason: "role_beyond_rights", field: ["roleId"] }];
+    expect((await staff(slug, max.cookie, ROLE_SET, { id: maxId, roleId: roles.admin, locationIds: [main.id] })).data?.memberRoleSet.errors).toEqual(beyond);
+    expect((await staff(slug, max.cookie, INVITE, { email: uniqueEmail("esc"), roleId: roles.admin, locationIds: [main.id] })).data?.memberInvite.errors).toEqual(beyond);
+    expect((await owner.membership.findUniqueOrThrow({ where: { id: maxId } })).roleId).not.toBe(roles.admin);
+
+    // An admin of Main gives Operations at Main, as today.
+    expect((await asAda(INVITE, { email: uniqueEmail("ops"), roleId: roles.operations, locationIds: [main.id] })).data?.memberInvite.errors).toEqual([]);
+    expect((await asAda(ROLE_SET, { id: mia.membershipId, roleId: roles.operations, locationIds: [main.id] })).data?.memberRoleSet.errors).toEqual([]);
+  });
+});

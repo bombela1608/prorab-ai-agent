@@ -37,20 +37,25 @@ const FTYP_AT = 4;
 const BRAND_AT = 8;
 const BRAND_LENGTH = 4;
 
-/** The bytes at the start of a file that contentMatches needs: the HEIC brand ends last. */
-export const CONTENT_CHECK_BYTES = BRAND_AT + BRAND_LENGTH;
+/** The bytes of text that are read to see that it is UTF-8 without zero bytes (#210). */
+const TEXT_CHECK_BYTES = 512;
+/** The bytes at the start of a file that contentMatches needs: the HEIC brand ends at byte 12, text needs more. */
+export const CONTENT_CHECK_BYTES = Math.max(BRAND_AT + BRAND_LENGTH, TEXT_CHECK_BYTES);
 
 const startsWith = (bytes: Uint8Array, prefix: number[]) => prefix.every((byte, index) => bytes[index] === byte);
 const text = (bytes: Uint8Array, from: number, length: number) => String.fromCharCode(...bytes.slice(from, from + length));
 
-/** Does the content start as its declared type does? Text has no first bytes of its own: it only must not hold a zero byte. */
+/**
+ * Does the content start as its declared type does? Text has no first bytes of its own: its start must be UTF-8 without
+ * a zero byte.
+ */
 export function contentMatches(type: FileType | DocumentType, bytes: Uint8Array): boolean {
   switch (type) {
     case DOCX:
       return startsWith(bytes, ZIP) || startsWith(bytes, OLE);
     case "text/plain":
     case "text/markdown":
-      return !bytes.includes(0);
+      return isText(bytes.slice(0, TEXT_CHECK_BYTES));
     case "application/pdf":
       return startsWith(bytes, PDF);
     case "image/jpeg":
@@ -59,5 +64,16 @@ export function contentMatches(type: FileType | DocumentType, bytes: Uint8Array)
       return startsWith(bytes, PNG);
     case "image/heic":
       return text(bytes, FTYP_AT, BRAND_LENGTH) === "ftyp" && HEIC_BRANDS.includes(text(bytes, BRAND_AT, BRAND_LENGTH));
+  }
+}
+
+/** Is it UTF-8 text without zero bytes? A letter cut at the end is allowed: the check reads only the start of a file. */
+function isText(bytes: Uint8Array): boolean {
+  if (bytes.length === 0 || bytes.includes(0)) return false;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes, { stream: true });
+    return true;
+  } catch {
+    return false;
   }
 }
