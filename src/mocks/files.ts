@@ -129,3 +129,36 @@ export function fileResolvers(deps: FileDeps): { Mutation: Record<string, Resolv
     },
   };
 }
+
+/**
+ * Takes an upload of the person for a command that uses it, as checkPendingFile does on the server: the content must be
+ * there, of the declared size and type. The file is then clean and can be downloaded.
+ */
+export function claimMockUpload(store: Store, request: Request, fileId: string, type: string): "ok" | "missing" | "not_ready" | "not_matching" {
+  const file = store.get("File", fileId);
+  if (!file || file.scanState !== "PENDING" || file.mimeType !== type) return "missing";
+  const stored = contents.get(fileId);
+  if (!stored) return "not_ready";
+  if (String(stored.content.length) !== file.size || !contentMatches(type as Parameters<typeof contentMatches>[0], stored.content)) return "not_matching";
+  Object.assign(file, { scanState: "CLEAN", downloadUrl: mockFileUrl(request, fileId) });
+  pending.delete(fileId);
+  return "ok";
+}
+
+/** A file that the mock makes itself, such as the report of an import, ready to download. */
+export function addMockFile(store: Store, request: Request, name: string, mimeType: string, content: Uint8Array): MockRecord {
+  const id = newId();
+  contents.set(id, { content, mimeType });
+  return store.put({
+    __typename: "File",
+    id,
+    createdAt: nowIso(),
+    updatedAt: nowIso(),
+    version: 1,
+    name,
+    mimeType,
+    size: String(content.length),
+    scanState: "CLEAN",
+    downloadUrl: mockFileUrl(request, id),
+  });
+}

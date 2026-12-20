@@ -180,7 +180,11 @@ export function conversationRecords(customers: MockRecord[]): Record<string, Moc
     example("resolved", MOCK_CONVERSATIONS.resolved, cafe?.id ?? null),
   ];
   return {
-    ChannelAccount: [channel(WEB_CHANNEL, "WEB", "Website"), channel(EMAIL_CHANNEL, "EMAIL", "Email")],
+    // The widget of alpha (PILOT-F3.3): its key is the mock key that the chat answers, and it was seen on a website lately.
+    ChannelAccount: [
+      { ...channel(WEB_CHANNEL, "WEB", "Website"), publicKey: "wk_mock", allowedOrigins: ["https://www.alpha-plumbing.example"], greeting: null, color: null, lastSeenAt: ago(90) },
+      channel(EMAIL_CHANNEL, "EMAIL", "Email"),
+    ],
     Conversation: examples.map((entry) => entry.conversation),
     Message: examples.flatMap((entry) => entry.messages),
   };
@@ -259,8 +263,40 @@ export function conversationResolvers(deps: ConversationDeps) {
         // Newest first, and `after` pages to older ones, as readMessages of the server.
         return deps.connection("MessageConnection", messagesOf(store, String(args.conversationId)).reverse(), args);
       }) as Resolver,
+      channels: ((_parent, _args, context) => deps.storeOf(allowed(context, "channel.read").tenantId).all("ChannelAccount")) as Resolver,
     },
     Mutation: {
+      // PILOT-F3.3, as saveWidget of the server: one widget per company, websites as https origins, a color as #1a73e8.
+      widgetSave: ((_parent, args, context) => {
+        const session = allowed(context, "channel.manage");
+        const store = deps.storeOf(session.tenantId);
+        const input = args.input as { name: string; allowedOrigins: string[]; greeting?: string | null; color?: string | null };
+        const fieldError = (field: string[], message: string, reason = "invalid") => ({ ...userError("VALIDATION", reason, message), field });
+        const errors = [];
+        const name = input.name.trim();
+        if (!name) errors.push(fieldError(["input", "name"], "Enter the name.", "required"));
+        const origins: string[] = [];
+        input.allowedOrigins.forEach((value, index) => {
+          const origin = value.trim().replace(/\/$/, "").toLowerCase();
+          if (!/^https:\/\/[a-z0-9.-]+(:\d+)?$/.test(origin)) errors.push(fieldError(["input", "allowedOrigins", String(index)], "Enter a website as https://www.example.com."));
+          else if (!origins.includes(origin)) origins.push(origin);
+        });
+        const color = input.color?.trim() || null;
+        if (color && !/^#[0-9a-f]{6}$/i.test(color)) errors.push(fieldError(["input", "color"], "Enter a color as #1a73e8."));
+        const widget = store.all("ChannelAccount").find((record) => record.kind === "WEB") ?? null;
+        if (errors.length > 0) return { channelAccount: widget, errors };
+        const values = { name, allowedOrigins: origins, greeting: input.greeting?.trim() || null, color, updatedAt: new Date().toISOString() };
+        if (args.id) {
+          if (!widget || widget.id !== args.id) return { channelAccount: null, errors: [{ ...userError("NOT_FOUND", null, "No widget has this id."), field: ["id"] }] };
+          if (typeof args.version === "number" && args.version !== widget.version) return { channelAccount: widget, errors: [userError("CONFLICT", "version_old", "The widget was changed in the meantime.")] };
+          Object.assign(widget, values, { version: Number(widget.version) + 1 });
+          return { channelAccount: widget, errors: [] };
+        }
+        if (widget) return { channelAccount: widget, errors: [{ ...userError("GUARD_FAILED", "too_many", "The company already has its widget."), details: { limit: 1 } }] };
+        const created = { ...channel(newId(), "WEB", name), ...values, publicKey: `wk_${newId().replaceAll("-", "")}`, lastSeenAt: null };
+        store.put(created);
+        return { channelAccount: created, errors: [] };
+      }) as Resolver,
       conversationAccept: change("conversation.reply", ({ store, tenantId, conversation, me }) => {
         if (!["AI_ACTIVE", "HUMAN_QUEUED", "WAITING_CUSTOMER", "HUMAN_ACTIVE"].includes(String(conversation.status))) {
           return refused(conversation, "INVALID_TRANSITION", null, "This conversation cannot be taken now.");
