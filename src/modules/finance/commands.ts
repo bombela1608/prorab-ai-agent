@@ -154,7 +154,13 @@ async function invoiceLines(scope: CommandScope, orderId: string | null, invoice
   if (errors.length > 0) return { errors };
   // The limits of quotes count for the lines of an invoice too (PILOT-B4).
   const total = calculatePrice(result).total;
-  const before = invoiceId ? ((await tx.invoice.findUnique({ where: { id: invoiceId }, select: { total: true } }))?.total ?? null) : null;
+  // The total counts only when it rises above what was agreed: the order's total, which its own author was allowed to
+  // give, or the invoice's earlier total (review of #508).
+  const agreed = [
+    orderId ? (await tx.salesOrder.findUnique({ where: { id: orderId }, select: { total: true } }))?.total : undefined,
+    invoiceId ? (await tx.invoice.findUnique({ where: { id: invoiceId }, select: { total: true } }))?.total : undefined,
+  ].filter((value): value is bigint => value !== undefined && value !== null);
+  const before = agreed.length > 0 ? agreed.reduce((high, value) => (value > high ? value : high)) : null;
   const limit = await beyondLimit(scope, result.map((line, index) => ({ ...line, changed: changed[index] })), total, before);
   return limit ? { errors: [limit] } : { lines: result };
 }

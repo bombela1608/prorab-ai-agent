@@ -93,4 +93,19 @@ describe("limits on orders and invoices", () => {
     expect((await run(INVOICE, standalone([{ description: "Haul away", quantity: "1", unitPrice: usd(3_000) }]), logins.fin)).data!.invoiceSave.errors).toEqual([]);
     expect((await run(INVOICE, standalone(priced(9_500)))).data!.invoiceSave.errors).toEqual([]);
   });
+
+  // Review of #508: the total an owner agreed on an order is no new total for the person who bills it.
+  it("lets operations invoice an order of the owner above their total, and checks only a total that rises above it", async () => {
+    const made = (await create(founder, [line(10_000, { quantity: "150" })])).salesOrder!;
+    // Operations bills only where the company lets it: the system role has no invoice.manage.
+    const operations = await owner.role.findFirstOrThrow({ where: { tenantId: company.id, key: "operations" } });
+    await owner.rolePermission.create({ data: { id: crypto.randomUUID(), tenantId: company.id, roleId: operations.id, permission: "invoice.manage", scope: "all" } });
+    // Confirming needs a visit, which this test does not need: an order is billed from its confirmation on.
+    await owner.salesOrder.update({ where: { id: made.id }, data: { status: "confirmed" } });
+    const invoice = (lines: unknown[]) => ({ input: { customerId: customers.founder, orderId: made.id, kind: "FINAL", lines } });
+    const billed = { orderLineId: made.lines[0].id, quantity: "150" };
+    const higher = await run(INVOICE, invoice([billed, { description: "Haul away", quantity: "1", unitPrice: usd(3_000) }]), logins.ops);
+    expect(higher.data!.invoiceSave.errors[0].code).toBe("APPROVAL_REQUIRED");
+    expect((await run(INVOICE, invoice([billed]), logins.ops)).data!.invoiceSave.errors).toEqual([]);
+  });
 });
