@@ -3,7 +3,7 @@ import { businessHoursSchema } from "./business-hours";
 
 // The input of locationSave. The command and the mock API check it the same way.
 
-/** Longest name of a location. See "Texts" in docs/milestones/README.md#values. */
+/** Longest name and address line of a location. See "Texts" in docs/milestones/README.md#values. */
 export const LOCATION_NAME_MAX = 200;
 
 /** A time zone that Intl knows, such as America/Los_Angeles. */

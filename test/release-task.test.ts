@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageExists, MIGRATION_POLL_SECONDS, MIGRATION_WAIT_MINUTES, waitForStop, type TaskState } from "../scripts/release-task";
+import { imageExists, MIGRATION_POLL_SECONDS, MIGRATION_WAIT_MINUTES, runningReleaseTasks, waitForStop, type TaskState } from "../scripts/release-task";
 
 const failing = (stderr: string) => () => {
   throw Object.assign(new Error("Command failed: aws ecr describe-images"), { stderr });
@@ -38,5 +38,28 @@ describe("waitForStop", () => {
     const { now, sleep } = clock();
     await expect(waitForStop(() => ({ lastStatus: "RUNNING" }), sleep, now)).rejects.toThrow(/still run/);
     expect(now()).toBeGreaterThanOrEqual(MIGRATION_WAIT_MINUTES * 60_000);
+  });
+});
+
+describe("runningReleaseTasks", () => {
+  const denied = () => {
+    throw Object.assign(new Error("Command failed"), { stderr: "An error occurred (AccessDeniedException) when calling the ListTasks operation" });
+  };
+
+  it("gives the running release tasks", () => {
+    expect(runningReleaseTasks(() => JSON.stringify({ taskArns: ["arn:task/1"] }), () => {})).toEqual(["arn:task/1"]);
+  });
+
+  it("warns and gives null when the role may not list tasks", () => {
+    const warnings: string[] = [];
+    expect(runningReleaseTasks(denied, (text) => warnings.push(text))).toBeNull();
+    expect(warnings).toHaveLength(1);
+  });
+
+  it("stops on any other failure", () => {
+    const throttled = () => {
+      throw Object.assign(new Error("Command failed"), { stderr: "ThrottlingException" });
+    };
+    expect(() => runningReleaseTasks(throttled, () => {})).toThrow("could not be read");
   });
 });

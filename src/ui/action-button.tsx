@@ -44,7 +44,13 @@ export function ActionButton({ children, run, confirm, successMessage, onDone, o
     const attempt = key ?? newKey();
     setKey(attempt);
     setPending(true);
-    const outcome = await run(attempt);
+    let outcome: Outcome<unknown>;
+    try {
+      outcome = await run(attempt);
+    } catch {
+      // A run that throws is a fault of ours; the button must not stay busy for ever (#172).
+      outcome = { kind: "failed", code: "INTERNAL", message: "", requestId: null };
+    }
     setPending(false);
     setAsking(false);
     if (outcome.kind === "ok") {
@@ -62,7 +68,7 @@ export function ActionButton({ children, run, confirm, successMessage, onDone, o
       return;
     }
     if (failure.kind === "fields") {
-      toast({ tone: "danger", message: failure.errors.map((error) => error.text).join(" ") });
+      toast({ tone: "danger", message: [...failure.errors.map((error) => error.text), ...(failure.others ?? [])].join(" ") });
       return;
     }
     if (failure.reload) onReload?.();

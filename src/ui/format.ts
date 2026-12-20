@@ -40,14 +40,30 @@ export function formatDuration(minutes: number): string {
   return rest === 0 ? t("common.hours", { hours }) : t("common.hoursMinutes", { hours, minutes: rest });
 }
 
+const DAY: Intl.DateTimeFormatOptions = { month: "long", day: "numeric" };
+const DATE: Intl.DateTimeFormatOptions = { year: "numeric", month: "long", day: "numeric" };
+const MOMENT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** One formatter per language, zone and form: making one is slow, and a list formats a date per cell (#156). */
+function dateFormatter(locale: string, timeZone: string, form: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${timeZone}|${JSON.stringify(form)}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { ...form, timeZone });
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 /** A day such as "June 19", in the time zone of the company, so server and browser give the same text. */
 export function formatDay(value: string, timeZone: string, locale = "en-US"): string {
-  return new Intl.DateTimeFormat(locale, { timeZone, month: "long", day: "numeric" }).format(new Date(value));
+  return dateFormatter(locale, timeZone, DAY).format(new Date(value));
 }
 
 /** A date with its year, such as "June 19, 2026", for documents such as invoices, in the time zone of the company. */
 export function formatDate(value: string, timeZone: string, locale = "en-US"): string {
-  return new Intl.DateTimeFormat(locale, { timeZone, year: "numeric", month: "long", day: "numeric" }).format(new Date(value));
+  return dateFormatter(locale, timeZone, DATE).format(new Date(value));
 }
 
 /**
@@ -55,12 +71,12 @@ export function formatDate(value: string, timeZone: string, locale = "en-US"): s
  * noon UTC, so no time zone moves it to the day before.
  */
 export function formatCalendarDate(date: string, locale = "en-US"): string {
-  return new Intl.DateTimeFormat(locale, { timeZone: "UTC", year: "numeric", month: "long", day: "numeric" }).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
+  return dateFormatter(locale, "UTC", DATE).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
 }
 
 /** A moment such as "Jun 12, 10:00", in the time zone of the company. */
 export function formatMoment(value: string, timeZone: string, locale = "en-US"): string {
-  return new Intl.DateTimeFormat(locale, { timeZone, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(value));
+  return dateFormatter(locale, timeZone, MOMENT).format(new Date(value));
 }
 
 const MS_PER_MINUTE = 60_000;

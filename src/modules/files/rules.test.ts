@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentMatches, DOCX } from "./rules";
+import { CONTENT_CHECK_BYTES, contentMatches, DOCX } from "./rules";
 
 const bytes = (...values: (number | string)[]) => new Uint8Array(values.flatMap((value) => (typeof value === "string" ? [...value].map((char) => char.charCodeAt(0)) : [value])));
 
@@ -22,5 +22,14 @@ describe("contentMatches", () => {
     expect(contentMatches("image/heic", bytes(0, 0, 0, 24, "ftypisom"))).toBe(false);
     expect(contentMatches(DOCX, bytes("%PDF-1.4"))).toBe(false);
     expect(contentMatches("text/plain", bytes(0x89, "PNG", 0))).toBe(false);
+  });
+
+  // #210: text is read further than the 12 bytes of the other types, must be UTF-8, and a cut letter at the end is fine.
+  it("knows text and Markdown as UTF-8 without zero bytes in the first CONTENT_CHECK_BYTES", () => {
+    expect(CONTENT_CHECK_BYTES).toBeGreaterThanOrEqual(512);
+    expect(contentMatches("text/markdown", new TextEncoder().encode("# Цены\n\n- Покраска"))).toBe(true);
+    expect(contentMatches("text/plain", new TextEncoder().encode("Prix é").slice(0, -1))).toBe(true);
+    expect(contentMatches("text/markdown", bytes("abc", 0xff, 0xfe, "def"))).toBe(false);
+    expect(contentMatches("text/plain", new Uint8Array())).toBe(false);
   });
 });

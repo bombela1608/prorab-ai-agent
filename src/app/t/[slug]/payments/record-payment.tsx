@@ -9,7 +9,7 @@ import { Callout } from "@/ui/callout";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure, type Outcome } from "@/ui/data/outcome";
 import { Dialog } from "@/ui/dialog";
-import { currencySymbol, formatMoney, moneyText, parseMoney } from "@/ui/format";
+import { currencySymbol, formatDay, formatMoney, moneyText, parseMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { allPages, payOrder, spread } from "./payment-model";
 
@@ -200,7 +200,7 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
                   <th scope="row" className="font-normal">
                     {invoice.number}
                   </th>
-                  <td>{invoice.dueAt ? new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "short", day: "numeric" }).format(new Date(invoice.dueAt)) : ""}</td>
+                  <td>{invoice.dueAt ? formatDay(invoice.dueAt, zone) : ""}</td>
                   <td className="text-right">{formatMoney(invoice.balance, currency)}</td>
                   <td className="text-right">
                     <input
