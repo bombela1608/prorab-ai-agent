@@ -366,6 +366,39 @@ describe("postgres event bus", () => {
   });
 });
 
+describe("a company that is being deleted (#325)", () => {
+  it("runs no handler of its events and fires none of its timers; a closing company still runs both", async () => {
+    const statusOf = (tenantId: string, status: string) => owner.tenant.update({ where: { id: tenantId }, data: { status } });
+    const purging = await createCompany(database);
+    const closing = await createCompany(database);
+    const bus = createPostgresEventBus();
+    const type = `test.${newId()}`;
+    const handled: string[] = [];
+    bus.on(type, async (event) => void handled.push(event.tenantId));
+    const purgingEvent = eventOf(type, purging.id);
+    const closingEvent = eventOf(type, closing.id);
+    await withTenant(purging.id, (tx) => bus.publish(tx, purgingEvent));
+    await withTenant(closing.id, (tx) => bus.publish(tx, closingEvent));
+    const due = new Date(Date.now() - 1000);
+    const timerOf = (tenantId: string) => ({ id: newId(), tenantId, entityType: "test", entityId: newId(), event: "test_elapsed", fireAt: due });
+    const purgingTimer = timerOf(purging.id);
+    const closingTimer = timerOf(closing.id);
+    await owner.timer.createMany({ data: [purgingTimer, closingTimer] });
+    await statusOf(purging.id, "purging");
+    await statusOf(closing.id, "closing");
+
+    await drain(bus, new Date());
+    expect(handled).toEqual([closing.id]);
+    // The event is done, so it is not tried again.
+    expect((await owner.outboxEvent.findUniqueOrThrow({ where: { id: purgingEvent.id } })).publishedAt).not.toBeNull();
+
+    expect(await fireDueTimers(new Date(), { tenantId: purging.id })).toBe(0);
+    expect((await owner.timer.findUniqueOrThrow({ where: { id: purgingTimer.id } })).doneAt).toBeNull();
+    expect(await fireDueTimers(new Date(), { tenantId: closing.id })).toBe(1);
+    expect((await owner.timer.findUniqueOrThrow({ where: { id: closingTimer.id } })).doneAt).not.toBeNull();
+  });
+});
+
 describe("the postgres event bus with other adapters and workers", () => {
   // #107: the wake went out as a postgres NOTIFY whatever LIVE_ADAPTER said, so another adapter never heard it.
   it("wakes through the LiveUpdates adapter it is given", async () => {

@@ -1,6 +1,6 @@
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
-import { asSystem } from "@/platform/tenancy";
+import { asSystem, companyStatus, STOPPED_STATUSES } from "@/platform/tenancy";
 import { createJobGroups, JOB_GROUP_SHARED_LIMITS, type JobGroup } from "./groups";
 import type { DomainEvent, EventBus, StartOptions } from "./index";
 import { liveUpdates, type LiveUpdates } from "@/platform/live";
@@ -8,6 +8,9 @@ import { wakeOnCommit } from "./wake";
 
 // The postgres adapter of EventBus: events are rows of outbox_event, written in the transaction of the change and
 // delivered by the worker. See MVP-B5 in docs/milestones/mvp/backend.md.
+
+/** The entity type of the company itself, whose events run in every status. */
+const COMPANY_ENTITY = "tenant";
 
 /** Waits before the 2nd, 3rd, ... attempt of a failed event. After the last one the event is marked as failed. */
 export const RETRY_DELAYS_MS = [10_000, 60_000, 10 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
@@ -156,6 +159,13 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     if (row.attempts > RETRY_DELAYS_MS.length + 1) {
       await settle(row, now, new WorkerStoppedError(row.attempts - 1));
       return false;
+    }
+    // Events of a company that is being deleted or deleted run no handler, so nothing is written behind the purge; the
+    // steps of the company itself still run (#325).
+    if (row.entity_type !== COMPANY_ENTITY && STOPPED_STATUSES.includes((await companyStatus(row.tenant_id)) ?? "")) {
+      log.info("Event of a company that is being deleted; no handler runs", { eventId: row.id, type: row.event_type });
+      await settle(row, now, null);
+      return true;
     }
     const event = toEvent(row);
     const started = Date.now();

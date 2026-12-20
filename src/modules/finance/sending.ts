@@ -5,7 +5,7 @@ import type { DomainEvent, EventBus } from "@/platform/events";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
-import { withTenant } from "@/platform/tenancy";
+import { companyStatus, SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { readContact, type CompanyContact } from "@/modules/company/contact";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
@@ -124,6 +124,9 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
   const { tenantId } = event;
   const invoiceId = event.entity.id;
   const now = new Date();
+  // A company that is closing or deleted sends nothing to its customers, not even its PDF is made; the invoice stays
+  // issued and unsent (#325).
+  if ((await companyStatus(tenantId)) !== SERVING_STATUS) return;
   const { file, content } = await invoicePdf(tenantId, invoiceId, now);
   const email = await withTenant(tenantId, async (tx) => {
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { customer: { select: { displayName: true } }, order: { select: { name: true } } } });

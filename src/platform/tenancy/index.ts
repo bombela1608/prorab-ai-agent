@@ -116,6 +116,25 @@ export interface Company {
   status: string;
 }
 
+/**
+ * The status in which a company serves its customers: its chat answers, and emails go to its customers and to people
+ * it invites. In `closing` the company is "Not available" to customers, as docs/multi-tenancy.md#life-of-a-company
+ * says, since its staff can only read (#325, decided by team in owner's absence).
+ */
+export const SERVING_STATUS = "active";
+
+/**
+ * The statuses in which the records of a company no longer move by themselves: no timer fires and no event is handled,
+ * so nothing new is written behind the purge. In every other status, `closing` too, they run, so a company that is
+ * kept stays consistent (#325).
+ */
+export const STOPPED_STATUSES: readonly string[] = ["purging", "deleted"];
+
+/** The status of a company, or null if it is unknown. Cost: one system read. */
+export async function companyStatus(tenantId: string): Promise<string | null> {
+  return (await asSystem((tx) => tx.tenant.findUnique({ where: { id: tenantId }, select: { status: true } })))?.status ?? null;
+}
+
 /** Returns the company with this slug, or null. Unknown and forbidden companies get the same answer from the caller. */
 export async function findCompany(slug: string, options: ScopeOptions = {}): Promise<Company | null> {
   return asSystem((tx) => tx.tenant.findUnique({ where: { slug }, select: { id: true, slug: true, status: true } }), options);
