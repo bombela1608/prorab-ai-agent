@@ -30,6 +30,10 @@ describe("contentSecurityPolicy", () => {
     expect(sources).toEqual(["'self'", `'nonce-${NONCE}'`, "'strict-dynamic'"]);
   });
 
+  it("lets our own scripts run as workers, as the service worker of the work pages", () => {
+    expect(directive(contentSecurityPolicy({ development: false, nonce: NONCE }), "worker-src")).toEqual(["'self'"]);
+  });
+
   it("allows eval only in development", () => {
     expect(directive(contentSecurityPolicy({ development: false, nonce: NONCE }), "script-src")).not.toContain("'unsafe-eval'");
     expect(directive(contentSecurityPolicy({ development: true, nonce: NONCE }), "script-src")).toContain("'unsafe-eval'");

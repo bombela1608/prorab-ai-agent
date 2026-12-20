@@ -24,6 +24,9 @@ export function contentSecurityPolicy({ fileStoreOrigin, development, nonce }: S
     // Only the scripts with the nonce of this answer, and those that they load ('strict-dynamic'). An injected inline
     // script or handler has no nonce, so it does not run. 'self' counts only for browsers without 'strict-dynamic'.
     "script-src": ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", ...(development ? ["'unsafe-eval'"] : [])],
+    // Workers fall back to script-src, where 'strict-dynamic' makes browsers ignore 'self'. Without this line the
+    // service worker of the work pages (public/work-sw.js, MVP-F8) could not be registered.
+    "worker-src": ["'self'"],
     // React and Next.js write style attributes and inline style tags.
     "style-src": ["'self'", "'unsafe-inline'"],
     // The mock API sends its pictures as data: links.
