@@ -58,6 +58,8 @@ export class GitHubReleaseStack extends cdk.Stack {
     allow(["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"], ["*"]);
     allow(["ecs:RunTask"], [`arn:${this.partition}:ecs:${this.region}:${this.account}:task-definition/${RELEASE_TASK_FAMILY}`]);
     allow(["ecs:DescribeTasks"], [`arn:${this.partition}:ecs:${this.region}:${this.account}:task/${CLUSTER}/*`]);
+    // A release first looks for a release task that still runs (scripts/release-task.ts). ListTasks is checked on the container instances of the cluster.
+    allow(["ecs:ListTasks"], [`arn:${this.partition}:ecs:${this.region}:${this.account}:container-instance/${CLUSTER}/*`]);
     this.role.addToPolicy(
       new iam.PolicyStatement({
         actions: ["iam:PassRole"],

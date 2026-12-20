@@ -104,7 +104,7 @@ If the migrations fail, the release stops and the old version keeps running. The
 
 A release of a merge first waits until CI passed on the same commit (job `wait-ci`), and asks for approval only then. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
 
-The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks.
+The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
 
 ### A stack without outputs
 
