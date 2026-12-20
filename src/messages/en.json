@@ -1,4 +1,7 @@
 {
+  "charts": {
+    "showTable": "Show as table"
+  },
   "common": {
     "appName": "ProRab",
     "tryAgain": "Try again",
@@ -591,13 +594,21 @@
     "nobody": "—",
     "numbers": "This month",
     "revenue": "Revenue",
-    "revenueChange": "{change} against the days before",
     "activeOrders": "Active orders",
     "newLeads": "New leads",
     "unpaid": "Unpaid",
     "overdue": "{amount} overdue",
     "attention": "Needs attention",
     "nothingWaits": "Nothing waits for you.",
+    "unpaidTitle": "Unpaid invoices",
+    "nothingUnpaid": "Nothing unpaid.",
+    "createInvoice": "Create invoice",
+    "overdueWord": "Overdue",
+    "paymentsTitle": "Recent payments",
+    "noPayments": "No payments yet",
+    "recordPayment": "Record a payment",
+    "activityTitle": "Activity",
+    "nothingHappened": "Nothing has happened yet. Create a lead or an order.",
     "since": "since {moment}",
     "reason": {
       "CONVERSATION_WAITING": "Waits for an answer",
@@ -607,13 +618,42 @@
       "INVOICE_OVERDUE": "Overdue",
       "PAYMENT_DISPUTED": "Payment disputed"
     },
+    "trendUp": "Up {change} against the days before",
+    "trendDown": "Down {change} against the days before",
+    "trendSame": "No change against the days before",
+    "revenueLine": "Revenue of the last 8 weeks, from {first} to {last}",
+    "leadsLine": "New leads of the last 8 weeks, from {first} to {last}",
+    "weeksShow": "Show the last 8 weeks as a table",
+    "weeksCaption": "The last 8 weeks",
+    "weekOf": "Week of",
+    "revenueByWeek": "Revenue by week",
+    "thisWeek": "This week",
+    "weekOfDate": "Week of {date}",
+    "noRevenue": "No payments yet. Record or collect the first payment.",
+    "openInvoices": "Open invoices",
+    "weekVisits": "Visits this week",
+    "visitsOne": "1 visit",
+    "visitsMany": "{count} visits",
+    "today": "Today",
+    "noVisitsWeek": "No visits this week.",
+    "planVisit": "Plan a visit",
+    "leadsByStage": "Leads by stage",
+    "leadsOne": "1 lead",
+    "leadsMany": "{count} leads",
+    "noLeads": "No leads yet",
+    "stage": "Stage",
+    "leads": "Leads",
+    "share": "Share",
+    "day": "Day",
+    "visits": "Visits",
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
       "tax": "Continue with tax",
       "team": "Continue with the team"
     },
-    "backToStart": "Back to Get started"
+    "backToStart": "Back to Get started",
+    "todayBlock": "Today's visits"
   },
   "locations": {
     "title": "Locations",
@@ -1923,6 +1963,18 @@
       "service_unavailable": "The file could not be read now. Choose Read again in a few minutes.",
       "unknown": "The file could not be read. Upload it again, or send it to support."
     }
+  },
+  "dashboard": {
+    "seeAll": "See all",
+    "blockFailed": "{title} could not be loaded.",
+    "myTasks": "My tasks",
+    "lateCount": "{count} late",
+    "late": "Late",
+    "addTask": "Add a task",
+    "waiting": "Waiting for you",
+    "openInbox": "Open inbox",
+    "waitingCount": "{count} waiting",
+    "noOneWaiting": "No one is waiting."
   },
   "import": {
     "report": {

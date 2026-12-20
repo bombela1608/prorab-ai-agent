@@ -32,9 +32,10 @@ export function TodayVisits({ visits, total, date, zone, caption }: { visits: Vi
         caption={caption}
         columns={columns(date, zone)}
         rows={visits}
+        framed={false}
         empty={<EmptyState icon={<CalendarDays size={32} />} title={t("start.noVisits")} description={t("start.noVisitsHint")} />}
       />
-      {total > visits.length && <p className="mt-2 text-sm text-text-muted">{t("start.moreVisits", { shown: visits.length, total })}</p>}
+      {total > visits.length && <p className="px-4 py-2 text-sm text-text-muted">{t("start.moreVisits", { shown: visits.length, total })}</p>}
     </>
   );
 }

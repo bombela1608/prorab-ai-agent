@@ -16,6 +16,8 @@ const STATE_TONES: Record<string, Record<string, BadgeTone>> = {
   membership: { NONE: "neutral", INVITED: "info", ACTIVE: "success", REMOVED: "neutral", SUSPENDED: "warning" },
   lead: { NEW: "info", CONTACTED: "info", QUALIFIED: "warning", QUOTED: "warning", WON: "success", LOST: "neutral", DISQUALIFIED: "neutral" },
   salesOrder: { REQUESTED: "warning", CONFIRMED: "info", CANCELLED: "neutral", IN_PROGRESS: "info", ON_HOLD: "warning", COMPLETED: "success", CLOSED: "success" },
+  /** Whether an open invoice is past its due date, as the dashboard shows it. */
+  due: { OVERDUE: "danger" },
   invoice: { DRAFT: "neutral", OPEN: "info", PARTIALLY_PAID: "warning", PAID: "success", VOID: "neutral", UNCOLLECTIBLE: "danger" },
   customer: { PERSON: "neutral", COMPANY: "neutral" },
   // The states that the knowledge page shows, not the statuses of the API: uploaded and processing are both "reading".

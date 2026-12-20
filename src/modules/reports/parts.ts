@@ -36,3 +36,18 @@ export async function enteredState(tx: Transaction, machine: string, ids: readon
   });
   return new Map(rows.map((row) => [row.entityId, row.occurredAt]));
 }
+
+/** Changes of status in one answer of the dashboard's recent activity, of all kinds together (PILOT-F7.D10). */
+export const ACTIVITY_DEFAULT = 10;
+export const ACTIVITY_MAX = 20;
+
+/**
+ * A kind of record in the recent activity, given by the module that owns it: the entity type of its changes in
+ * state_transition, the permission that reads it, and the names of those of `ids` that are in the range of the person
+ * and the location of the dashboard. A record that is not in the answer is left out.
+ */
+export interface ActivityKind {
+  entityType: string;
+  permission: string;
+  labels(tx: Transaction, context: RequestContext, filter: AttentionFilter, ids: readonly string[]): Promise<Map<string, string>>;
+}
