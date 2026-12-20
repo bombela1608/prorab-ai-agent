@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { dateInZone } from "@/platform/time/zones";
+import { CREATED_EVENT, INVOICE, LEAD, PAYMENT, SALES_ORDER } from "@/platform/transitions";
 import { countQueries } from "../../../test/count-queries";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, periodOfDays, weeksUpTo } from "./dashboard";
@@ -34,6 +35,28 @@ const sum = (nodes: { amount?: { amount: string }; balance?: { amount: string } 
 afterAll(async () => {
   await owner.$disconnect();
 });
+
+/** When the records made here directly were created, long before the changes the activity block shows. */
+const LONG_AGO = new Date(Date.now() - 800 * DAY_MS);
+
+/**
+ * Gives each lead, order, invoice and payment of the company that this file made directly its one `created` entry, as
+ * the modules do: the history check of src/platform/transitions runs over the whole database, alongside this file.
+ */
+async function giveCreated(tenantId: string) {
+  for (const flow of [LEAD, SALES_ORDER, INVOICE, PAYMENT]) {
+    const rows = await owner.$queryRawUnsafe<{ id: string }[]>(
+      `select r.id from "${flow.machine}" r where r.tenant_id = $1::uuid
+       and not exists (select 1 from state_transition s where s.entity_type = $2 and s.entity_id = r.id and s.event = $3)`,
+      tenantId,
+      flow.machine,
+      CREATED_EVENT,
+    );
+    await owner.stateTransition.createMany({
+      data: rows.map((row) => ({ id: newId(), tenantId, entityType: flow.machine, entityId: row.id, event: CREATED_EVENT, toState: flow.initial, actorType: "system", eventId: newId(), occurredAt: LONG_AGO })),
+    });
+  }
+}
 
 beforeAll(async () => {
   founder = await createLogin(owner, "Dana Dashboard");
@@ -95,6 +118,7 @@ beforeAll(async () => {
   for (const createdAt of [inPeriod, inPeriod, before]) {
     await owner.lead.create({ data: { id: newId(), tenantId, sourceId: source.id, stageId: stage.id, contactName: "Lena Lead", currency: "USD", createdAt } });
   }
+  await giveCreated(tenantId);
 });
 
 describe("the numbers of the dashboard", () => {
@@ -217,6 +241,7 @@ describe("the numbers of the dashboard", () => {
       owner.lead.create({ data: { id: newId(), tenantId: company.id, sourceId: source.id, stageId, status, contactName: "Pia Pipeline", currency: "USD", createdAt: new Date(Date.now() - 400 * DAY_MS) } });
     await lead(stages[1].id, "contacted");
     await lead(stages[1].id, "disqualified");
+    await giveCreated(company.id);
     const answer = await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { pipeline { stage { id name } count } } }", { period });
     expect(answer.errors).toBeUndefined();
     const { pipeline } = answer.data!.ownerDashboard;
@@ -267,12 +292,14 @@ describe("the recent activity of the dashboard", () => {
     await change("sales_order", held.id, "put_on_hold", "in_progress", "on_hold", 1);
     await change("payment", paid.id, "recorded_offline", "pending", "succeeded", 2);
     await change("invoice", open.id, "issued", "draft", "open", 3);
-    await change("invoice", open.id, "created", null, "draft", 4);
+    // The draft of the invoice: its `created` entry, moved to 4 minutes ago.
+    await owner.stateTransition.updateMany({ where: { tenantId, entityType: "invoice", entityId: open.id, event: CREATED_EVENT }, data: { occurredAt: at(4) } });
     await change("lead", lead.id, "contact_made", "new", "contacted", 5);
   });
 
   it("lists the newest changes first, worded as on the timeline, without the drafts of invoices", async () => {
-    const entries = await activity(founder);
+    // The four newest; the `created` entries of the records made above are older.
+    const entries = await activity(founder, { first: 4 });
     expect(entries.map((entry) => entry.subject.type)).toEqual(["SALES_ORDER", "PAYMENT", "INVOICE", "LEAD"]);
     expect(entries[2].title).toMatch(/^Invoice INV-\d+ issued$/);
     expect(entries[1].title).toBe("Payment of $100.00 received");
@@ -280,7 +307,9 @@ describe("the recent activity of the dashboard", () => {
   });
 
   it("follows the location of the dashboard and the number asked", async () => {
-    expect((await activity(founder, { locationId: mainLocation })).map((entry) => entry.subject.type)).not.toContain("SALES_ORDER");
+    const held = await owner.salesOrder.findFirstOrThrow({ where: { tenantId: company.id, status: "on_hold" } });
+    expect((await activity(founder)).some((entry) => entry.title.includes(`${held.number}:`))).toBe(true);
+    expect((await activity(founder, { locationId: mainLocation })).some((entry) => entry.title.includes(`${held.number}:`))).toBe(false);
     expect(await activity(founder, { first: 2 })).toHaveLength(2);
   });
 
