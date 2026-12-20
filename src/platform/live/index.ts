@@ -7,7 +7,7 @@ import { createPostgresLiveUpdates } from "./postgres";
 export interface LiveMessage {
   type: string;
   id: string;
-  /** The record the changed one belongs to, such as the conversation of a message, so a listener can skip others. */
+  /** The record the changed one belongs to, such as the conversation of a message, so a listener can skip others before reading. */
   parentId?: string;
 }
 

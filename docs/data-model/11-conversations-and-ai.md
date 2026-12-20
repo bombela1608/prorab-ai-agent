@@ -131,8 +131,9 @@ Transfer to a person. Tenant-owned.
 | `requested_at` | timestamptz | no | — | — |
 | `accepted_by` | uuid | yes | — | → [`membership`](02-identity-and-access.md#membership) |
 | `accepted_at` | timestamptz | yes | — | — |
+| `closed_at` | timestamptz | yes | — | Set when the conversation stops waiting for a person without anyone accepting, such as resolved or spam |
 
-Rules: unique (`tenant_id`, `conversation_id`) where `accepted_at is null`.
+Rules: unique (`tenant_id`, `conversation_id`) where `accepted_at is null and closed_at is null`: one open handoff.
 
 ## ai_agent
 

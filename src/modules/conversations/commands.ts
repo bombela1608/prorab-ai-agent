@@ -224,6 +224,8 @@ export const linkConversationCustomer = defineCommand({
     const customer = range && (await scope.tx.customer.findFirst({ where: { AND: [{ id: customerId, archivedAt: null, mergedIntoId: null }, range] }, select: { id: true } }));
     if (!customer) return refusedWith({ id: conversation.id }, { ...notFound("customer"), field: ["customerId"] });
     await scope.tx.conversation.update({ where: { id: conversation.id }, data: { customerId: customer.id, version: { increment: 1 }, updatedAt: scope.now } });
+    // The lead made from this conversation gets the customer too, unless it has one already (#105).
+    await scope.tx.lead.updateMany({ where: { conversationId: conversation.id, customerId: null }, data: { customerId: customer.id, version: { increment: 1 }, updatedAt: scope.now } });
     return ok({ id: conversation.id });
   },
 });
