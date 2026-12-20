@@ -249,6 +249,33 @@ describe("invoices of an order", () => {
     expect(edited.data!.invoiceSave.errors).toEqual([]);
   });
 
+  // #118, decided by team in owner's absence: issuing never makes an invoice overdue at once.
+  it("are issued with the default due date when the date of the draft has passed", async () => {
+    const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(2_500) }];
+    const tomorrow = new Date(Date.now() + DAY_MS).toISOString();
+    const draft = (await run(SAVE, { input: { customerId, kind: "STANDALONE", lines, dueAt: tomorrow } })).data!.invoiceSave.invoice;
+    await owner.invoice.update({ where: { id: draft.id }, data: { dueAt: new Date(Date.now() - DAY_MS) } });
+    const issued = await issue(draft.id);
+    expect(issued.isOverdue).toBe(false);
+    expect(new Date(issued.dueAt).getTime()).toBeGreaterThan(Date.now() + 13 * DAY_MS);
+  });
+
+  // #118, decided by team in owner's absence: a draft of a cancelled order stays a draft; it can only be thrown away.
+  it("are not issued for a cancelled order", async () => {
+    const created = await run(ORDER_CREATE, { input: { customerId, locationId, lines: [{ catalogItemId: serviceId, quantity: "1", unitPrice: usd(PRICE), fulfilment: "APPOINTMENT" }] } });
+    const { id: orderId, lines } = created.data!.orderCreate.salesOrder;
+    const employeeId = newId();
+    await owner.employee.create({ data: { id: employeeId, tenantId: company.id, fullName: `Worker ${employeeId.slice(-4)}` } });
+    const startsAt = new Date(Date.now() + MINUTE_MS);
+    await run(HOLD, { input: { kind: "ON_PREMISES", startsAt: startsAt.toISOString(), endsAt: new Date(startsAt.getTime() + 60 * MINUTE_MS).toISOString(), locationId, employeeIds: [employeeId], orderId } });
+    expect((await run(ORDER_CONFIRM, { id: orderId })).data!.orderConfirm.errors).toEqual([]);
+    const draft = (await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId: lines[0].id, quantity: "1" }] } })).data!.invoiceSave.invoice;
+    const cancelled = await run("mutation($id: ID!, $reason: String!) { orderCancel(id: $id, reason: $reason) { errors { code reason } } }", { id: orderId, reason: "The customer moved." });
+    expect(cancelled.data!.orderCancel.errors).toEqual([]);
+    expect(strip((await run(ISSUE, { id: draft.id })).data!.invoiceIssue.errors)).toEqual([{ code: "GUARD_FAILED", reason: "order_cancelled" }]);
+    expect((await run(DISCARD, { id: draft.id })).data!.invoiceDiscard.errors).toEqual([]);
+  });
+
   it("unpaid keep their customer from being archived", async () => {
     const owing = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Owen Owing" } })).data!.customerSave.customer.id;
     const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(2_500) }];
@@ -351,6 +378,19 @@ describe("payments", () => {
     }
   });
 
+  it("on the same two invoices taken back at the same time are both taken back, without a deadlock", async () => {
+    const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(10_000) }];
+    const standalone = async () => (await run(SAVE, { input: { customerId, kind: "STANDALONE", lines } })).data!.invoiceSave.invoice.id as string;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const [first, second] = [await standalone(), await standalone()];
+      for (const id of [first, second]) await issue(id);
+      const one = await pay(200, [{ invoiceId: first, amount: 100 }, { invoiceId: second, amount: 100 }]);
+      const other = await pay(200, [{ invoiceId: second, amount: 100 }, { invoiceId: first, amount: 100 }]);
+      const answers = await Promise.all([one, other].map((paid) => run(RETURNED, { id: paid.payment!.id, reason: "Entered twice." })));
+      expect(answers.map((answer) => answer.errors ?? answer.data!.paymentReturned.errors)).toEqual([[], []]);
+    }
+  });
+
   // S-16 of the security review: a recorded payment cannot claim a card, another customer or a day to come.
   it("are recorded as cash, check or bank, for the customer of each invoice and order, and never after today", async () => {
     const { invoiceId } = await completedOrder();
@@ -407,6 +447,42 @@ describe("payments", () => {
     expect(issued).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "9000" } });
     expect(issued.payments.map((payment: { id: string }) => payment.id).sort()).toEqual([first.payment!.id, second.payment!.id].sort());
     expect((await order(orderId)).balance.amount).toBe("9000");
+  });
+
+  // #118, decided by team in owner's absence: the lines not billed yet still count while part of the order is billed.
+  it("for an order with a paid invoice of part of it still pay the rest, which goes on the next invoice", async () => {
+    const { orderId, visitId, lineIds } = await startedOrder([PRICE, 5_000]);
+    const invoiceId = (await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId: lineIds[0], quantity: "1" }] } })).data!.invoiceSave.invoice.id as string;
+    await issue(invoiceId);
+    expect((await pay(PRICE, [{ invoiceId, amount: PRICE }])).errors).toEqual([]);
+    expect((await order(orderId)).balance.amount).toBe("5000");
+    expect(strip((await pay(5_001, [], { orderId })).errors)).toEqual([{ code: "GUARD_FAILED", reason: "amount_too_high" }]);
+    expect((await pay(5_000, [], { orderId })).errors).toEqual([]);
+    expect((await order(orderId)).balance.amount).toBe("0");
+    await finish(visitId);
+    const rest = (await order(orderId)).invoices.find((invoice: { id: string }) => invoice.id !== invoiceId);
+    expect(await issue(rest.id)).toMatchObject({ status: "PAID" });
+    expect((await order(orderId)).status).toBe("CLOSED");
+  });
+
+  // #118, decided by team in owner's absence: a day is "after today" only when it is after today at every location of
+  // the invoices, whatever their order in the list.
+  it("on invoices of locations in other time zones take a day that is today at one of them, in any order", async () => {
+    const zones = ["Pacific/Kiritimati", "Pacific/Pago_Pago"];
+    const invoices: string[] = [];
+    for (const timeZone of zones) {
+      const { invoiceId, orderId } = await completedOrder();
+      await issue(invoiceId);
+      const id = newId();
+      await owner.location.create({ data: { id, tenantId: company.id, name: `Far ${id.slice(-6)}`, timeZone, businessHours: {}, address: ADDRESS } });
+      await owner.salesOrder.update({ where: { id: orderId }, data: { locationId: id } });
+      invoices.push(invoiceId);
+    }
+    // Kiritimati is 25 hours ahead of Pago Pago: its today is tomorrow there.
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: zones[0] }).format(new Date());
+    const [ahead, behind] = invoices;
+    expect((await pay(200, [{ invoiceId: behind, amount: 100 }, { invoiceId: ahead, amount: 100 }], { receivedOn: today })).errors).toEqual([]);
+    expect((await pay(200, [{ invoiceId: ahead, amount: 100 }, { invoiceId: behind, amount: 100 }], { receivedOn: today })).errors).toEqual([]);
   });
 
   it("taken back open the invoice again, and a closed order stays closed", async () => {

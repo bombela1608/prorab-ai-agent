@@ -302,8 +302,10 @@ export const recordOfflinePayment = defineCommand({
     // otherwise each hold one and wait for the other, and one of them would fail as a deadlock.
     const invoiceIds = input.allocations.map((entry) => entry.invoiceId).sort();
     if (invoiceIds.length > 0) await tx.$executeRaw`select 1 from invoice where id = any(${invoiceIds}::uuid[]) order by id for update`;
+    const named = invoiceIds.length ? await tx.invoice.findMany({ where: { AND: [{ id: { in: invoiceIds } }, invoicesInRange(range, oldest)] } }) : [];
+    const byId = new Map(named.map((invoice) => [invoice.id.toLowerCase(), invoice]));
     for (const [index, entry] of input.allocations.entries()) {
-      const invoice = await tx.invoice.findFirst({ where: { AND: [{ id: entry.invoiceId }, invoicesInRange(range, oldest)] } });
+      const invoice = byId.get(entry.invoiceId.toLowerCase());
       const field = ["input", "allocations", String(index), "invoiceId"];
       if (!invoice || invoice.customerId !== input.customerId) errors.push(invalid(field, "The invoice is not one of this customer."));
       else if (entry.amount.currency !== currency || entry.amount.amount <= ZERO)
@@ -322,9 +324,9 @@ export const recordOfflinePayment = defineCommand({
       } else {
         locationId = order.locationId;
         const taken = await tx.payment.findMany({ where: { orderId: order.id, status: { in: COUNTING_PAYMENT_STATUSES } }, select: { id: true, amount: true, status: true } });
-        const forOrder = [];
-        for (const payment of taken) forOrder.push({ status: payment.status, unallocated: await unallocated(tx, payment) });
-        const invoices = await tx.invoice.findMany({ where: { orderId: order.id }, select: { status: true, balance: true } });
+        const unallocatedOf = await unallocated(tx, taken);
+        const forOrder = taken.map((payment) => ({ status: payment.status, unallocated: unallocatedOf.get(payment.id)! }));
+        const invoices = await tx.invoice.findMany({ where: { orderId: order.id }, select: { status: true, total: true, balance: true } });
         if (input.amount.amount > orderBalance(order, invoices, forOrder))
           guards.push({ code: "GUARD_FAILED", reason: "amount_too_high", message: "More than the balance of the order.", field: ["input", "amount"] });
       }
@@ -332,12 +334,17 @@ export const recordOfflinePayment = defineCommand({
     if (errors.length > 0) return refused(...errors);
     if (guards.length > 0) return refused(...guards);
 
-    if (!locationId && input.allocations.length > 0) {
-      const first = await tx.invoice.findUniqueOrThrow({ where: { id: input.allocations[0].invoiceId }, select: { orderId: true } });
-      locationId = (await locationOfInvoice(tx, first.orderId)).id;
+    // Today at the location of the order, or the latest today among the locations of the invoices: a day is after
+    // today only when it is so at every one of them, whatever their order in the list (#118).
+    let today: string;
+    if (locationId) today = dateInZone(now, (await tx.location.findUniqueOrThrow({ where: { id: locationId } })).timeZone);
+    else {
+      const invoices = await tx.invoice.findMany({ where: { id: { in: input.allocations.map((entry) => entry.invoiceId) } }, select: { orderId: true } });
+      const zones = new Set<string>();
+      for (const orderId of new Set(invoices.map((invoice) => invoice.orderId))) zones.add((await locationOfInvoice(tx, orderId)).timeZone);
+      // Dates in the form YYYY-MM-DD compare as text in calendar order.
+      today = [...zones].map((zone) => dateInZone(now, zone)).sort().at(-1)!;
     }
-    const location = locationId ? await tx.location.findUniqueOrThrow({ where: { id: locationId } }) : await locationOfInvoice(tx, null);
-    const today = dateInZone(now, location.timeZone);
     // Dates in the form YYYY-MM-DD compare as text in calendar order.
     if (input.receivedOn && input.receivedOn > today) return refused(invalid(["input", "receivedOn"], "The money cannot be received after today.", "time_future"));
     const paymentId = newId();

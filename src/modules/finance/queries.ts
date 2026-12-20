@@ -264,7 +264,7 @@ export async function billingOfOrders(tx: Transaction, context: RequestContext, 
   const ids = rows.map((row) => row.id);
   const invoiceRows = await tx.invoice.findMany({
     where: { orderId: { in: ids } },
-    select: { id: true, orderId: true, status: true, balance: true },
+    select: { id: true, orderId: true, status: true, total: true, balance: true },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   const paymentRows = await tx.payment.findMany({

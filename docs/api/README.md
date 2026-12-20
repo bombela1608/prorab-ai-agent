@@ -117,6 +117,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `too_early` | The customer cannot be absent before the visit starts |
 | `GUARD_FAILED` | `address_missing` | The location has no address, so no invoice can be issued |
 | `GUARD_FAILED` | `total_not_positive` | The invoice has no lines or its total is zero |
+| `GUARD_FAILED` | `order_cancelled` | The order of the draft is cancelled; the draft can only be thrown away |
 | `GUARD_FAILED` | `has_payments` | The invoice has payments and cannot be voided |
 | `GUARD_FAILED` | `amount_too_high` | More than the balance of the invoice or order |
 | `GUARD_FAILED` | `travel_time`, `skill_missing` | Too little time to travel, or no employee of the visit has a needed skill |
