@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoAxeErrors } from "./helpers";
-import { createCompany, linkFromMail, PASSWORD, signUpAndConfirm, uniqueEmail } from "./real";
+import { createCompany, linkFromMail, PASSWORD, signUpAndConfirm, uniqueCompanyName, uniqueEmail } from "./real";
 
 // MVP-I2, with the real server and no prepared data. Done when 1: one path. An owner signs up with the link from
 // Mailpit, creates the company, sets the opening hours and a service, and invites a colleague, who signs up from the
@@ -10,7 +10,7 @@ test("from sign-up to a working team, with the real server", async ({ page, brow
   test.setTimeout(180_000);
   const owner = uniqueEmail("owner");
   await signUpAndConfirm(page, owner, "Olivia Owner");
-  const slug = await createCompany(page, `Team Path ${Date.now()}`);
+  const slug = await createCompany(page, uniqueCompanyName("Team Path"));
   await expect(page.getByRole("heading", { name: "Get started" })).toBeVisible();
 
   // The address of the company form is the address of the only location, so that step is done; the hours change.
@@ -67,7 +67,7 @@ test("from sign-up to a working team, with the real server", async ({ page, brow
 /** A new owner with a new company, through the real sign-up. Returns the slug. */
 async function ownerWithCompany(page: Page, name: string) {
   await signUpAndConfirm(page, uniqueEmail("owner"), name);
-  return createCompany(page, `${name} Co ${Date.now()}`);
+  return createCompany(page, uniqueCompanyName(`${name} Co`));
 }
 
 /** Invites an email with a role from the members page and waits until it is sent. */
