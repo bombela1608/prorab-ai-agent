@@ -3,12 +3,20 @@ import { GenericContainer, Wait, type StartedTestContainer } from "testcontainer
 // The Docker socket inside the Docker machine. Colima and Docker Desktop on a Mac need it for the cleanup container of Testcontainers.
 process.env.TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE ??= "/var/run/docker.sock";
 
-/** Images of compose.yaml, so tests run against the same versions as `npm run dev`. */
+/**
+ * Images of compose.yaml, so tests run against the same versions as `npm run dev`.
+ * They come from registries that need no login: anonymous Docker Hub pulls fail in CI with "unauthorized" (#339).
+ * mirror.gcr.io is Google's copy of Docker Hub; ghcr.io is where RustFS, Mailpit and Testcontainers publish too. Same tags, same digests.
+ */
 export const IMAGES = {
-  postgres: "pgvector/pgvector:1.0.0-pg17",
-  files: "rustfs/rustfs:1.0.7",
-  mail: "axllent/mailpit:v1.35.1",
+  postgres: "mirror.gcr.io/pgvector/pgvector:1.0.0-pg17",
+  files: "ghcr.io/rustfs/rustfs:1.0.7",
+  mail: "ghcr.io/axllent/mailpit:v1.35.1",
 } as const;
+
+/** The cleanup container Testcontainers starts by itself. Its version is the one the installed Testcontainers asks for. */
+export const RYUK_IMAGE = "ghcr.io/testcontainers/ryuk:0.14.0";
+process.env.RYUK_CONTAINER_IMAGE ??= RYUK_IMAGE;
 
 export const FILES_KEYS = { accessKeyId: "test-key", secretAccessKey: "test-secret-key" } as const;
 
