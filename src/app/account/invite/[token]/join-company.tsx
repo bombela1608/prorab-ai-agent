@@ -1,19 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 import { z } from "zod";
 import { InvitationAcceptDocument, type InvitationQuery } from "@/generated/graphql/account";
 import { AUTH_PATHS, FULL_NAME_MAX_LENGTH, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "@/modules/identity/rules";
-import { Button } from "@/ui/button";
+import { ActionButton } from "@/ui/action-button";
 import { Callout } from "@/ui/callout";
 import { postAuth } from "@/ui/data/auth";
 import { newKey, useRunChange } from "@/ui/data/client";
 import type { Outcome } from "@/ui/data/outcome";
-import { CheckboxField, TextField } from "@/ui/fields";
+import { TextField } from "@/ui/fields";
 import { Form } from "@/ui/form";
 import { t } from "@/ui/messages";
 import { useInBrowser } from "@/ui/places";
+import { EMAIL_PARAM } from "../../check-email/param";
+import { ACCOUNT_PATHS, companyHref } from "../../paths";
+import { TermsField } from "../../terms-field";
 
 type Invitation = NonNullable<InvitationQuery["invitation"]>;
 
@@ -29,8 +33,6 @@ type NewLogin = z.infer<typeof newLogin>;
 const FIELDS = { full_name: "fullName", password: "password", terms_version: "terms" };
 
 const join = z.object({});
-
-const companyHref = (slug: string) => `/t/${encodeURIComponent(slug)}`;
 
 /** The last day of the invitation. Dates come from Intl, so it shows once the page runs in the browser. */
 function Until({ expiresAt }: { expiresAt: string }) {
@@ -58,6 +60,7 @@ export function JoinCompany({
   signInHref: string;
 }) {
   const run = useRunChange();
+  const router = useRouter();
   const [acceptFailed, setAcceptFailed] = useState(false);
   // After sign-up the person is signed in as the invited email. If joining then fails, the page offers the one button
   // to join: signing up again would find the login and only send an "already registered" email.
@@ -77,8 +80,12 @@ export function JoinCompany({
     async (values: NewLogin): Promise<Outcome<unknown>> => {
       const signedUp = await postAuth(AUTH_PATHS.signUp, { full_name: values.fullName.trim(), email: invitation.email, password: values.password, terms_version: termsVersion, invitation_token: token }, FIELDS);
       if (signedUp.kind !== "ok") return signedUp;
-      // An email that already has a login is not signed in by sign-up; that person signs in instead.
-      if (signedUp.value !== "signed_in") return { kind: "refused", errors: [{ code: "CONFLICT", reason: "have_login", message: "This email already has a login." }], current: null };
+      // Not signed in: the email has a login already, or the invitation ended while the form was open. The server sent
+      // an email either way ("already registered" or a link to confirm), so the page says which mailbox to check (#169).
+      if (signedUp.value !== "signed_in") {
+        router.push(`${ACCOUNT_PATHS.checkEmail}?${EMAIL_PARAM}=${encodeURIComponent(invitation.email)}`);
+        return signedUp;
+      }
       const joined = await accept(newKey());
       if (joined.kind !== "ok") {
         setAcceptFailed(true);
@@ -86,7 +93,7 @@ export function JoinCompany({
       }
       return joined;
     },
-    [accept, invitation.email, termsVersion, token],
+    [accept, invitation.email, router, termsVersion, token],
   );
 
   const intro = <p className="text-base text-text-muted">{t("account.invite.intro", { company: invitation.tenantName, role: invitation.roleName, email: invitation.email })}</p>;
@@ -96,16 +103,19 @@ export function JoinCompany({
       <div className="flex flex-col gap-4">
         {intro}
         <Callout tone="warning">{t("account.invite.otherLogin", { email: login, invited: invitation.email })}</Callout>
-        <Button
-          tone="primary"
-          className="self-start"
-          onClick={async () => {
-            await fetch(AUTH_PATHS.signOut, { method: "POST" });
-            window.location.reload();
-          }}
-        >
-          {t("account.invite.switch")}
-        </Button>
+        <div className="self-start">
+          <ActionButton
+            tone="primary"
+            run={async () => {
+              // Offline or refused, the page stays and says why; only a sign-out that worked reloads (#169).
+              const outcome = await postAuth(AUTH_PATHS.signOut, {});
+              if (outcome.kind === "ok") window.location.reload();
+              return outcome;
+            }}
+          >
+            {t("account.invite.switch")}
+          </ActionButton>
+        </div>
         <Until expiresAt={invitation.expiresAt} />
       </div>
     );
@@ -124,7 +134,6 @@ export function JoinCompany({
     );
   }
 
-  const [before, middle, after] = t("account.signUp.acceptTerms").split(/\{terms\}|\{privacy\}/);
   return (
     <div className="flex flex-col gap-4">
       {intro}
@@ -139,23 +148,7 @@ export function JoinCompany({
         <TextField name="fullName" label={t("account.invite.fullName")} autoComplete="name" required />
         <TextField name="email" label={t("account.invite.email")} type="email" autoComplete="username" readOnly />
         <TextField name="password" label={t("account.invite.password")} type="password" autoComplete="new-password" hint={t("account.signUp.passwordHint")} required />
-        <CheckboxField
-          name="terms"
-          plainLabel={t("account.signUp.acceptTermsPlain")}
-          label={
-            <>
-              {before}
-              <a href="/terms" target="_blank" rel="noopener" className="font-medium text-brand underline">
-                {t("account.signUp.terms")}
-              </a>
-              {middle}
-              <a href="/privacy" target="_blank" rel="noopener" className="font-medium text-brand underline">
-                {t("account.signUp.privacy")}
-              </a>
-              {after}
-            </>
-          }
-        />
+        <TermsField />
       </Form>
       <Link href={signInHref} className="self-start font-medium text-brand underline">
         {t("account.invite.haveLogin")}

@@ -69,10 +69,16 @@ function accessRules(): Plugin<GraphQLContext> {
       }
     },
     onSubscribe({ args, setResultAndStopExecution }) {
-      if (!args.contextValue.session) {
+      const context = args.contextValue;
+      if (!context.session) {
         setResultAndStopExecution({
-          errors: [topLevelError("UNAUTHENTICATED", "Sign in first.", args.contextValue.requestId)],
+          errors: [topLevelError("UNAUTHENTICATED", "Sign in first.", context.requestId)],
         });
+        return;
+      }
+      // As for a query: another company answers as an unknown one (#142).
+      if (context.companyId !== undefined && context.companyId !== context.session.tenantId) {
+        setResultAndStopExecution({ errors: [topLevelError("NOT_FOUND", "No company here.", context.requestId)] });
       }
     },
   };
@@ -105,8 +111,11 @@ export function createGraphQLServer(options: {
   /** Path of the endpoint, such as `/t/:slug/graphql`. */
   endpoint: string;
   authenticate: Authenticate;
-  /** Finds the id of the company in the address, such as the slug of `/t/:slug/graphql`. Null for an unknown company. */
-  companyOf?: (request: Request) => Promise<string | null>;
+  /**
+   * Finds the id of the company in the address, such as the slug of `/t/:slug/graphql`, for a signed-in person. Null
+   * for an unknown company. It gets the session that `authenticate` found, which may already know the company.
+   */
+  companyOf?: (request: Request, session: RequestContext) => Promise<string | null>;
   /** The stored operations of our pages by SHA-256, from scripts/operations.ts. A request may name one by its hash. */
   storedOperations?: Record<string, string>;
   /** True in production: only stored operations run. See "Our own apps" in docs/api/README.md#graphql-conventions. */
@@ -127,8 +136,8 @@ export function createGraphQLServer(options: {
         requestId: id,
         request,
         session,
-        // Looked up only for a signed-in person, so the address alone reveals nothing. Cost: one query by slug.
-        companyId: session && options.companyOf ? await options.companyOf(request) : undefined,
+        // Looked up only for a signed-in person, so the address alone reveals nothing.
+        companyId: session && options.companyOf ? await options.companyOf(request, session) : undefined,
         idempotencyKey: request.headers.get(IDEMPOTENCY_KEY_HEADER),
       };
     },

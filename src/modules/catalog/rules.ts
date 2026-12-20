@@ -6,7 +6,7 @@ export const TAX_PERCENT_DECIMALS = 4;
 /** A rate is below 100 %: the data model stores it as a fraction below 1. */
 export const TAX_PERCENT_LIMIT = 100;
 /** Decimals of a rate stored as a fraction: the four of the percent and two more. */
-const RATE_DECIMALS = TAX_PERCENT_DECIMALS + 2;
+export const RATE_DECIMALS = TAX_PERCENT_DECIMALS + 2;
 /** The tax category of the MVP. Each company has one valid rate at a time. */
 export const STANDARD_TAX_CATEGORY = "standard";
 

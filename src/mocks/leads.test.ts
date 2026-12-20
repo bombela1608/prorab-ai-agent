@@ -144,4 +144,16 @@ describe("leads mock", () => {
     await run(SAVE, { input: { sourceId: phone, contactName: "Own lead" } }, "Specialist");
     expect((await run<{ leads: { nodes: Lead[] } }>(COLUMN, {}, "Specialist")).leads.nodes.map((lead) => lead.contactName)).toEqual(["Own lead"]);
   });
+
+  it("refuses a circle of three duplicates, as the server (#124)", async () => {
+    const { phone } = await board();
+    const make = async (name: string) => (await run<{ leadSave: Payload }>(SAVE, { input: { sourceId: phone, contactName: name, need: "X" } })).leadSave.lead!.id;
+    const [a, b, c] = [await make("Ann Circle"), await make("Ben Circle"), await make("Cal Circle")];
+    const disqualify = async (id: string, other: string) => (await run<{ leadDisqualify: Payload }>(DISQUALIFY, { id, reason: "duplicate", other })).leadDisqualify.errors;
+    expect(await disqualify(a, b)).toEqual([]);
+    await run(REOPEN, { id: a });
+    expect(await disqualify(b, c)).toEqual([]);
+    await run(REOPEN, { id: b });
+    expect(await disqualify(c, a)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+  });
 });

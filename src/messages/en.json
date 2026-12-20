@@ -125,6 +125,7 @@
     "taken": "This is already in use.",
     "version_old": "This was changed in the meantime.",
     "key_reused": "An earlier save went through with the values sent then. Check them on the page, then save again for your newest changes.",
+    "archived": "This is archived. Choose another one.",
     "secret_shown": "This was already created, and its secret is shown only once. Create a new one.",
     "last_owner": "The last owner must stay.",
     "last_location": "The last location must stay.",
@@ -212,7 +213,7 @@
     "employee_linked": "This employee already has a login.",
     "other_email": "This invitation is for another email.",
     "email_unverified": "Confirm your email first.",
-    "have_login": "This email already has a login. Choose \"I have a login\" and sign in."
+    "order_cancelled": "The order is cancelled. Discard the draft instead."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -378,6 +379,7 @@
       "intro": "It was already used, or it is too old.",
       "email": "Email",
       "sendNew": "Send a new link",
+      "changeHint": "Were you changing the email of your login? A new link for that is not sent here: sign in with your current email and change it again on My account.",
       "sent": "If this email still waits for confirmation, a new link is on its way.",
       "backToSignIn": "Back to sign-in"
     },
@@ -969,6 +971,7 @@
     }
   },
   "newOrder": {
+    "noLocation": "Every location is archived. Restore one in Settings → Locations to create an order.",
     "title": "New order",
     "customer": "Customer",
     "name": "Job name",
@@ -1690,5 +1693,30 @@
     "dueTomorrow": "Tomorrow, {time}",
     "dueYesterday": "Yesterday, {time}",
     "dueOn": "{day}, {time}"
+  },
+  "authApi": {
+    "fields": {
+      "required": "This field is needed.",
+      "invalid": "The value is not valid.",
+      "too_long": "The value is too long.",
+      "password_short": "The password needs {min} characters or more.",
+      "terms_old": "The terms have changed. Load the page again.",
+      "wrong_password": "This is not the password of the sign-up of this link."
+    },
+    "signUpErrors": "The sign-up has errors.",
+    "tooManyAttempts": "Too many attempts.",
+    "wrongSignIn": "The email or the password is wrong.",
+    "linkInvalid": "The link no longer works.",
+    "passwordNeeded": "The password is needed.",
+    "passwordWrong": "The password is wrong.",
+    "passwordErrors": "The password has errors.",
+    "tooManyWrongPasswords": "Too many wrong passwords.",
+    "currentPasswordWrong": "The current password is wrong.",
+    "nameRequired": "Enter the name.",
+    "nameTooLong": "The name is too long.",
+    "newPasswordNotAllowed": "The new password is not allowed.",
+    "emailInvalid": "Enter a valid email.",
+    "sameEmail": "This is already the email of the login.",
+    "tooManyEmailChanges": "Too many email changes."
   }
 }

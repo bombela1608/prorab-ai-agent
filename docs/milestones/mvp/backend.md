@@ -431,7 +431,7 @@ Operations: `invoices`, `invoice`, `invoiceSave`, `invoiceIssue`, `invoiceSend`,
 - A recorded payment is `succeeded` at once. It is cash, a check or a bank transfer, never a card or wallet: `OfflinePaymentMethod` has no other values. It names its invoices and amounts. Their sum equals the payment, and no invoice can get more than its balance.
 - Every invoice of a recorded payment and its order belong to `customerId`. Otherwise the answer is `VALIDATION` with `invalid`. `receivedOn` cannot be in the future in the time zone of the location. Otherwise the answer is `VALIDATION` with `time_future`.
 - If the final invoice of the order is not issued yet, the payment names the order instead. It cannot be more than the balance of the order. Issuing the invoice of this order puts the money on it in the same transaction, the oldest payment first.
-- Balance of an order = balance of its issued invoices. Before the first one = total − money taken for the order. A cancelled order has the balance zero.
+- Balance of an order = balance of its issued invoices + the price of its lines that no issued invoice bills yet, tax included − money taken for the order that is on no invoice yet. Before the first invoice that is total − money taken for the order. A cancelled order has the balance zero (#118).
 - If an order with money is cancelled, the money stays visible as not used. The office gives it back and records this with `paymentReturned`.
 - `paymentReturned` takes a payment back, for a bounced check or a wrong entry. The invoice is open again. An order that is already `closed` stays closed.
 - `invoiceVoid` works only without payments, and needs a reason. The number stays used.

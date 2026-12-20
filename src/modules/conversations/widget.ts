@@ -7,11 +7,12 @@ import { requestHost, widgetHost } from "@/platform/hosts";
 import { isUuid, newId } from "@/platform/ids";
 import { liveUpdates } from "@/platform/live";
 import { log } from "@/platform/log";
+import { PROBLEM_TYPE } from "@/platform/request";
 import { countAttempt, forgetAttempt, ipSubject, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { CONVERSATION_TOPIC } from "./live";
 import { WEB } from "./rules";
-import { proofChallenge, proofExpiresAt, proofSolved, readVisitorToken, visitorHash, visitorToken, widgetKeys } from "./tokens";
+import { proofChallenge, readVisitorToken, solvedProofEnds, visitorHash, visitorToken, widgetKeys } from "./tokens";
 import { receiveVisitorMessage, requestPerson, saveVisitorContact, visitorContext, VISITOR_ACCESS } from "./visitor";
 
 // The REST paths of the chat widget (PILOT-B1, docs/api/openapi.yaml "Chat widget"). They answer only on the hostname
@@ -35,13 +36,17 @@ export const MESSAGES_PER_VISITOR_HOUR = 60;
 export const VISITOR_MESSAGES_PER_COMPANY_HOUR = 1000;
 /** A sign of life on the stream, so the browser and the load balancer keep it open. */
 export const STREAM_HEARTBEAT_MS = 15_000;
+/**
+ * Conversations whose owner an open stream remembers, so messages of other visitors run no query. Enough for a busy
+ * hour of a company; a forgotten one costs one query again.
+ */
+const CONVERSATIONS_KEPT = 1000;
 /** Messages in one answer of GET /widget/messages. As every page of a list. */
 const MESSAGES_PAGE = 50;
 
 /** The event of a company above its hourly chat limits. PILOT-B10 tells the owner with the topic chat_spike. */
 export const CHAT_SPIKE_EVENT = "channel_account.chat_spike";
 
-const PROBLEM_TYPE = "application/problem+json";
 const BEARER = /^Bearer (.+)$/;
 
 function problem(status: number, code: string, title: string, extra: Record<string, unknown> = {}, retryAfter?: number): Response {
@@ -121,13 +126,32 @@ const reportChatSpike = defineCommand({
   },
 });
 
-/** True when the company is above one of its hourly limits. The first time in an hour, the owner is told. */
+/** Marks the widget as seen on an allowed website, for the settings page of the owner. */
+const markWidgetSeen = defineCommand({
+  name: "channel.widgetSeen",
+  permission: VISITOR_ACCESS,
+  input: z.object({ channelId: z.uuid() }),
+  async run(scope, { channelId }): Promise<CommandResult<{ id: string }>> {
+    await scope.tx.channelAccount.update({ where: { id: channelId }, data: { lastSeenAt: scope.now } });
+    return ok({ id: channelId });
+  },
+});
+
+/**
+ * True when the company is above one of its hourly limits. The first time in an hour, the owner is told. When telling
+ * fails, the request of the visitor still gets its answer, and the next request over the limit tells the owner.
+ */
 async function aboveCompanyLimit(widget: Widget, count: number, limit: number, now: Date): Promise<boolean> {
   if (count <= limit) return false;
-  const told = await asSystem((tx) => countAttempt(tx, `widget-spike:company:${widget.tenantId}`, HOUR_MS, now));
+  const key = `widget-spike:company:${widget.tenantId}`;
+  const told = await asSystem((tx) => countAttempt(tx, key, HOUR_MS, now));
   if (told === 1) {
     log.warn("A chat is above its hourly limits", { tenantId: widget.tenantId, channelId: widget.id });
-    await executeCommand(reportChatSpike, visitorContext(widget.tenantId, newId(), now), { channelId: widget.id }, { idempotencyKey: newId() });
+    const reported = await run(reportChatSpike, widget, now, { channelId: widget.id }).catch((error: unknown) => {
+      log.error("The owner was not told that a chat is above its limits", { tenantId: widget.tenantId, channelId: widget.id, error });
+      return null;
+    });
+    if (!reported?.ok) await asSystem((tx) => forgetAttempt(tx, key, HOUR_MS, now));
   }
   return true;
 }
@@ -156,9 +180,11 @@ export async function startWidgetSession(request: Request, now: Date = new Date(
   const widget = await widgetBy({ publicKey: input.public_key });
   if (!widget) return notFound();
 
-  const resumed = input.resume_token ? readVisitorToken(input.resume_token, now) : null;
+  const read = input.resume_token ? readVisitorToken(input.resume_token, now) : null;
+  // A token of another widget resumes nothing here.
+  const resumed = read && read.channelId === widget.id ? read : null;
   let onlyPerson = false;
-  if (!resumed || resumed.channelId !== widget.id) {
+  if (!resumed) {
     const ipKey = `widget-session:ip:${ipSubject(clientIp(request))}`;
     const companyKey = `widget-session:company:${widget.tenantId}`;
     // The address first: a refused address takes nothing from the sessions of the company.
@@ -169,8 +195,8 @@ export async function startWidgetSession(request: Request, now: Date = new Date(
       const proof = input.proof;
       // A challenge is used once. It is counted in the window of its own end, not of now, so a challenge sent again in
       // the next hour is still found.
-      const ends = proof ? proofExpiresAt(proof.challenge) : null;
-      const solved = proof && ends ? proofSolved(proof.challenge, proof.nonce, now) && (await asSystem((tx) => countAttempt(tx, `widget-proof:${proof.challenge}`, HOUR_MS, ends))) === 1 : false;
+      const ends = proof ? solvedProofEnds(proof.challenge, proof.nonce, now) : null;
+      const solved = proof && ends ? (await asSystem((tx) => countAttempt(tx, `widget-proof:${proof.challenge}`, HOUR_MS, ends))) === 1 : false;
       if (!solved) {
         // The request without a proof is not a session: it is counted again when it comes back with one.
         await asSystem(async (tx) => {
@@ -182,13 +208,11 @@ export async function startWidgetSession(request: Request, now: Date = new Date(
     }
     onlyPerson = await aboveCompanyLimit(widget, byCompany, SESSIONS_PER_COMPANY_HOUR, now);
   }
-  const { token, visitorId } = visitorToken(widget.id, now, resumed && resumed.channelId === widget.id ? resumed.visitorId : undefined);
+  const { token, visitorId } = visitorToken(widget.id, now, resumed ?? undefined);
   // The chat frame calls from the widget host and names the page it is on; a website could also call itself. Only an
   // allowed website counts. Either may be faked, but it changes nothing but this mark.
   const origin = [request.headers.get("origin"), input.page_origin].find((candidate) => candidate && widget.allowedOrigins.includes(candidate));
-  if (origin) {
-    await asSystem((tx) => tx.channelAccount.update({ where: { id: widget.id }, data: { lastSeenAt: now } }));
-  }
+  if (origin) await run(markWidgetSeen, widget, now, { channelId: widget.id });
   const conversation = resumed
     ? await withTenant(widget.tenantId, (tx) =>
         tx.conversation.findFirst({ where: { channelAccountId: widget.id, visitorTokenHash: visitorHash(visitorId) }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } }),
@@ -243,7 +267,9 @@ export async function listWidgetMessages(request: Request, now: Date = new Date(
   const params = new URL(request.url).searchParams;
   const cursor = params.get("cursor");
   if (cursor !== null && !isUuid(cursor)) return problem(400, "VALIDATION", "The cursor is not valid.");
-  const limit = Math.min(Math.max(Number(params.get("limit") ?? MESSAGES_PAGE) || MESSAGES_PAGE, 1), MESSAGES_PAGE);
+  const asked = Number(params.get("limit") ?? MESSAGES_PAGE);
+  if (!Number.isInteger(asked) || asked < 1) return problem(400, "VALIDATION", "The limit must be a whole number from 1.");
+  const limit = Math.min(asked, MESSAGES_PAGE);
   const { widget, hash } = visitor;
   const page = await withTenant(widget.tenantId, async (tx) => {
     const conversation = await tx.conversation.findFirst({ where: { channelAccountId: widget.id, visitorTokenHash: hash }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } });
@@ -333,7 +359,8 @@ export async function saveWidgetContact(request: Request, now: Date = new Date()
 /**
  * GET /widget/stream: the ids of new and changed messages of the visitor as server-sent events, and a sign of life every
  * 15 seconds. The browser loads each message with GET /widget/messages.
- * Cost: one held listener per open chat, and one read for each message of the company while it is open.
+ * Cost: one held listener per open chat; one read for each message of the visitor's conversations, and one for the
+ * first message of each other conversation of the company while the chat is open.
  */
 export async function streamWidget(request: Request, now: Date = new Date()): Promise<Response> {
   const visitor = await visitorOf(request, now);
@@ -346,6 +373,21 @@ export async function streamWidget(request: Request, now: Date = new Date()): Pr
     if (heartbeat) clearInterval(heartbeat);
     void stop?.();
   };
+  // Whether a conversation is the visitor's never changes: each one is asked once while the chat is open. At most
+  // CONVERSATIONS_KEPT are remembered, the oldest forgotten first.
+  const owners = new Map<string, Promise<boolean>>();
+  const isTheirs = (conversationId: string): Promise<boolean> => {
+    const known = owners.get(conversationId);
+    if (known) return known;
+    const asked = withTenant(widget.tenantId, (tx) => tx.conversation.count({ where: { id: conversationId, channelAccountId: widget.id, visitorTokenHash: hash } })).then((count) => count > 0);
+    owners.set(conversationId, asked);
+    asked.catch(() => owners.delete(conversationId));
+    if (owners.size > CONVERSATIONS_KEPT) owners.delete(owners.keys().next().value!);
+    return asked;
+  };
+  // A message of the visitor's conversation, and not an internal note.
+  const visible = (messageId: string): Promise<boolean> =>
+    withTenant(widget.tenantId, (tx) => tx.message.count({ where: { id: messageId, ...VISIBLE, conversation: { channelAccountId: widget.id, visitorTokenHash: hash } } })).then((count) => count > 0);
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (text: string) => {
@@ -355,19 +397,10 @@ export async function streamWidget(request: Request, now: Date = new Date()): Pr
           end();
         }
       };
-      stop = await liveUpdates().listen(widget.tenantId, CONVERSATION_TOPIC, (message) => {
-        if (message.type !== "message") return;
-        void withTenant(widget.tenantId, (tx) =>
-          tx.message.count({ where: { id: message.id, ...VISIBLE, conversation: { channelAccountId: widget.id, visitorTokenHash: hash } } }),
-        )
-          .then((count) => {
-            if (count > 0) send(`event: message\ndata: ${JSON.stringify({ id: message.id })}\n\n`);
-          })
-          .catch(() => undefined);
-      });
-      heartbeat = setInterval(() => send(": alive\n\n"), STREAM_HEARTBEAT_MS);
-      send(": open\n\n");
+      // The end is registered before the await of listen(): a visitor who leaves during it stops the listener too.
+      let ended = false;
       request.signal.addEventListener("abort", () => {
+        ended = true;
         end();
         try {
           controller.close();
@@ -375,6 +408,26 @@ export async function streamWidget(request: Request, now: Date = new Date()): Pr
           // Already closed.
         }
       });
+      stop = await liveUpdates().listen(widget.tenantId, CONVERSATION_TOPIC, (message) => {
+        if (message.type !== "message") return;
+        const shown = message.parentId ? isTheirs(message.parentId).then((theirs) => theirs && visible(message.id)) : visible(message.id);
+        void shown
+          .then((show) => {
+            if (show) send(`event: message\ndata: ${JSON.stringify({ id: message.id })}\n\n`);
+          })
+          .catch(() => undefined);
+      });
+      if (ended || request.signal.aborted) {
+        end();
+        try {
+          controller.close();
+        } catch {
+          // Already closed.
+        }
+        return;
+      }
+      heartbeat = setInterval(() => send(": alive\n\n"), STREAM_HEARTBEAT_MS);
+      send(": open\n\n");
     },
     cancel: end,
   });

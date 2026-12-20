@@ -1,6 +1,7 @@
 import type { GraphQLFieldResolver } from "graphql";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
+import { afterLastDay } from "@/modules/schedule/free-time";
 import { HIDDEN_TIME_OFF_KIND, isTimeOffKind, LIST_PERIOD_MAX_DAYS, TIME_OFF_KIND_PERMISSION, VISIT_TEXT_MAX } from "@/modules/schedule/rules";
 import { AppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
@@ -85,12 +86,14 @@ export function scheduleResolvers(deps: ScheduleDeps) {
    */
   function refusal(store: Store, visit: MockRecord, startsAt: string, endsAt: string, employeeIds: string[]) {
     const employees = employeeIds.map((employeeId) => store.get("Employee", employeeId));
-    // As the server, with its field: an unknown employee is a field error, so an id reveals nothing.
+    // As the server, with its field: an employee named twice or unknown is a field error, so an id reveals nothing.
+    if (new Set(employeeIds).size !== employeeIds.length) return error("VALIDATION", "invalid", "An employee is chosen twice.", ["input", "employeeIds"]);
     if (employees.some((employee) => !employee)) return error("VALIDATION", "invalid", "An employee does not exist.", ["input", "employeeIds"]);
-    if (employees.some((employee) => typeof employee!.leftOn === "string" && employee!.leftOn < startsAt.slice(0, 10)))
-      return error("GUARD_FAILED", "employee_left", "The employee has left the company.");
     const location = store.get("Location", idOf(visit.location) ?? "") ?? store.all("Location")[0];
     const zone = String(location.timeZone);
+    // As the server: the whole visit within the last day, in the zone of the location.
+    if (employees.some((employee) => typeof employee!.leftOn === "string" && Date.parse(endsAt) > afterLastDay(new Date(`${employee!.leftOn}T00:00:00Z`), zone).getTime()))
+      return error("GUARD_FAILED", "employee_left", "The employee has left the company.");
     const date = dateInZone(new Date(startsAt), zone);
     const from = minutesInDay(startsAt, date, zone);
     const to = minutesInDay(endsAt, date, zone);

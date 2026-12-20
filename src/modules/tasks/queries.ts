@@ -3,11 +3,11 @@ import { isAttachmentSubject, subjectLabel } from "@/modules/files/subjects";
 import { membershipsByIds, memberNames } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
-import { AppError } from "@/platform/errors";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { ACTOR_NAMES } from "@/platform/transitions/history";
 import { withTenant } from "@/platform/tenancy";
+import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reading tasks (PILOT-B10). Who sees a task:
 // - its person always;
@@ -15,23 +15,9 @@ import { withTenant } from "@/platform/tenancy";
 // - a task without a person: everyone who may read its record. Without a record, everyone with the range "all".
 // The records are those that files can be attached to, with the same read permissions and ranges.
 
-/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
-
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
 
 export type TaskRow = Prisma.TaskGetPayload<object>;
-
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
-}
-
-function cursor(after: unknown): string | null {
-  if (after == null) return null;
-  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
-  return after;
-}
 
 /**
  * The tasks a range of task.read can reach before the records are checked: with "own", the person's tasks and the
@@ -110,7 +96,7 @@ export async function readTask(context: RequestContext, id: string) {
 export async function readTasks(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "task.read");
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   const subject = args.subject as { type: string; id: string } | null | undefined;
   const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: null };
   if ((args.assigneeId != null && !isUuid(String(args.assigneeId))) || (subject && !isUuid(subject.id))) return empty;

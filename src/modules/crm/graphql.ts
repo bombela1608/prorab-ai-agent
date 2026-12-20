@@ -8,25 +8,28 @@ import { isNoteSubject, NOTE_SUBJECTS, notesOf, readCustomer, readCustomers, rea
 type Args = Record<string, unknown>;
 type AnyCommand = Command<unknown, { id: string }>;
 
-/** Runs a command and answers with the record as it is now, or the errors with the current record of a refusal. */
-async function change<Value>(command: AnyCommand, context: GraphQLContext, args: Args, read: (id: string) => Promise<Value | null>) {
+/**
+ * Runs a command and answers with the record as it is now, or the errors with the current record of a refusal. A person
+ * who may change but not read the record gets none: the change is saved, and an error would look like a failure (#124).
+ */
+async function change<Value>(command: AnyCommand, context: GraphQLContext, args: Args, readPermission: string, read: (id: string) => Promise<Value | null>) {
   const session = allowed(context, command.permission);
   const result = (await executeCommand(command, session, args, { idempotencyKey: context.idempotencyKey })) as CommandResult<{ id: string }>;
-  if (result.ok) return { record: await read(result.value.id), errors: [] as unknown[] };
-  const id = (result.current as { id?: string } | undefined)?.id;
-  return { record: id ? await read(id).catch(() => null) : null, errors: result.errors as unknown[] };
+  const shown = (id: string | undefined) => (id && session.can(readPermission) ? read(id) : null);
+  if (result.ok) return { record: await shown(result.value.id), errors: [] as unknown[] };
+  return { record: await shown((result.current as { id?: string } | undefined)?.id), errors: result.errors as unknown[] };
 }
 
 function leadMutation(command: AnyCommand) {
   return async (_parent: unknown, args: Args, context: GraphQLContext) => {
-    const { record, errors } = await change(command, context, args, (id) => readLead(allowed(context, "lead.read"), id));
+    const { record, errors } = await change(command, context, args, "lead.read", (id) => readLead(allowed(context, "lead.read"), id));
     return { lead: record, errors };
   };
 }
 
 function customerMutation(command: AnyCommand) {
   return async (_parent: unknown, args: Args, context: GraphQLContext) => {
-    const { record, errors } = await change(command, context, args, (id) => readCustomer(allowed(context, "customer.read"), id));
+    const { record, errors } = await change(command, context, args, "customer.read", (id) => readCustomer(allowed(context, "customer.read"), id));
     return { customer: record, errors };
   };
 }
@@ -56,7 +59,7 @@ export const crmResolvers = {
 
   async noteAdd(_parent: unknown, args: Args, context: GraphQLContext) {
     const session = allowed(context, addNote.permission);
-    const { record, errors } = await change(addNote as AnyCommand, context, args, (id) =>
+    const { record, errors } = await change(addNote as AnyCommand, context, args, addNote.permission, (id: string) =>
       withTenant(session.tenantId, async (tx) => {
         const row = await tx.note.findUnique({ where: { id } });
         if (!row) return null;

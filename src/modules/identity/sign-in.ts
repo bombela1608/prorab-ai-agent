@@ -2,12 +2,15 @@ import { TERMS_VERSION } from "@/app/terms/version";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { countAttempt, forgetAttempt, ipSubject, resetAttempts, secondsLeft } from "@/platform/rate-limit";
+import { safeReturnTo } from "@/platform/pages/return-to";
 import { asSystem } from "@/platform/tenancy";
-import { accepted, invalid, type AuthAnswer, type AuthRequest, type FieldError } from "./answers";
+import { t } from "@/ui/messages";
+import { accepted, fieldProblem, invalid, tooManyAttempts, type AuthAnswer, type AuthRequest, type FieldError } from "./answers";
 import { invitedEmail } from "@/modules/team/invitations";
 import { queueMessage, type MessagePayload } from "./messages";
 import {
   FULL_NAME_MAX_LENGTH,
+  HOUR_MS,
   LINK_REQUESTS_PER_IP_HOUR,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
@@ -27,21 +30,9 @@ import { endSessions, startSession } from "./sessions";
 
 const MS_PER_MINUTE = 60_000;
 const SIGN_IN_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * MS_PER_MINUTE;
-const HOUR_MS = 60 * MS_PER_MINUTE;
 const SIGN_UP_WINDOW_MS = HOUR_MS;
 /** The code of PostgreSQL for a broken unique rule, as Prisma reports it. */
 const UNIQUE_VIOLATION = "P2002";
-
-const MESSAGES: Record<string, string> = {
-  required: "This field is needed.",
-  invalid: "The value is not valid.",
-  too_long: "The value is too long.",
-  password_short: `The password needs ${PASSWORD_MIN_LENGTH} characters or more.`,
-  terms_old: "The terms have changed. Load the page again.",
-  wrong_password: "This is not the password of the sign-up of this link.",
-};
-
-const fieldProblem = (field: string, reason: string): FieldError => ({ field, reason, message: MESSAGES[reason] ?? MESSAGES.invalid });
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
@@ -61,9 +52,6 @@ export function fullNameProblem(fullName: string): string | null {
 
 const isUniqueViolation = (error: unknown) => (error as { code?: string } | null)?.code === UNIQUE_VIOLATION;
 
-const tooMany = (retryAfter: number): AuthAnswer => ({ status: 429, code: "RATE_LIMITED", title: "Too many attempts.", retryAfter });
-
-/** Stores the password of a login: the identity `password` with the login's own id as subject. */
 /**
  * Sets the password of a login, and ends its open links for a new password: one sent before the change would
  * otherwise still replace the new password, for whoever reads the mailbox. Cost: one upsert and one update.
@@ -101,15 +89,17 @@ export async function signUp(body: Record<string, unknown>, request: AuthRequest
   const secretProblem = passwordProblem(body.password);
   if (secretProblem) errors.push(fieldProblem("password", secretProblem));
   if (body.terms_version !== TERMS_VERSION) errors.push(fieldProblem("terms_version", "terms_old"));
-  if (errors.length > 0) return invalid("The sign-up has errors.", errors);
+  if (errors.length > 0) return invalid(t("authApi.signUpErrors"), errors);
 
   const count = await asSystem((tx) => countAttempt(tx, `sign-up:ip:${ipSubject(request.ip)}`, SIGN_UP_WINDOW_MS, now));
-  if (count > SIGN_UPS_PER_IP_HOUR) return tooMany(secondsLeft(now, SIGN_UP_WINDOW_MS));
+  if (count > SIGN_UPS_PER_IP_HOUR) return tooManyAttempts(secondsLeft(now, SIGN_UP_WINDOW_MS));
 
   // Argon2id takes time and memory, so it runs before the transaction.
   const secretHash = await hashPassword(body.password as string);
   // The link of an invitation proves the email it was sent to: such a sign-up is verified and signed in at once.
   const invited = (await invitedEmail(body.invitation_token, now)) === email;
+  // The page the person came from, so the confirm link leads back there; only a page of the app (#169).
+  const next = safeReturnTo(typeof body.next === "string" ? body.next : null);
   const register = () =>
     asSystem(async (tx): Promise<string | null> => {
       const known = await tx.appUser.findUnique({ where: { email } });
@@ -131,7 +121,7 @@ export async function signUp(body: Record<string, unknown>, request: AuthRequest
         await setPassword(tx, userId, secretHash, now);
       }
       await acceptTerms(tx, userId, request.ip, null, now);
-      await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName, secretHash } }, now);
+      await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName, secretHash, ...(next ? { next } : {}) } }, now);
       return null;
     });
   let token: string | null;
@@ -170,14 +160,14 @@ export async function signIn(body: Record<string, unknown>, request: AuthRequest
     const identity = user ? await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: user.id } } }) : null;
     return { user, secretHash: identity?.secretHash ?? null };
   });
-  if (found === "limited") return tooMany(secondsLeft(now, SIGN_IN_WINDOW_MS));
+  if (found === "limited") return tooManyAttempts(secondsLeft(now, SIGN_IN_WINDOW_MS));
 
   const { user, secretHash } = found;
   let correct = false;
   if (user && secretHash && !user.disabledAt) correct = await passwordMatches(secretHash, password);
   else await spendPasswordCheck(password);
 
-  if (!correct || !user) return invalid("The email or the password is wrong.", [], "wrong_sign_in");
+  if (!correct || !user) return invalid(t("authApi.wrongSignIn"), [], "wrong_sign_in");
   return asSystem(async (tx) => {
     await resetAttempts(tx, emailIpKey, SIGN_IN_WINDOW_MS, now);
     await resetAttempts(tx, emailKey, SIGN_IN_WINDOW_MS, now);
@@ -206,7 +196,7 @@ async function takeLink(tx: Transaction, token: string, purpose: "verify_email" 
   return taken.count === 1 ? row : null;
 }
 
-const linkInvalid = () => invalid("The link no longer works.", [], "link_invalid");
+const linkInvalid = () => invalid(t("authApi.linkInvalid"), [], "link_invalid");
 
 /** The payload of the email of a link: the token row has the id of its email. */
 async function payloadOf(tx: Transaction, linkId: string): Promise<MessagePayload> {
@@ -236,11 +226,11 @@ async function signUpPasswordProblem(token: string, password: unknown, now: Date
     return link && secretHash ? { linkId: link.id, secretHash } : null;
   });
   if (!pending) return null;
-  if (typeof password !== "string" || password.length === 0) return invalid("The password is needed.", [fieldProblem("password", "required")]);
+  if (typeof password !== "string" || password.length === 0) return invalid(t("authApi.passwordNeeded"), [fieldProblem("password", "required")]);
   const tries = await asSystem((tx) => countAttempt(tx, `verify-email:link:${pending.linkId}`, SIGN_IN_WINDOW_MS, now));
-  if (tries > SIGN_IN_ATTEMPTS) return tooMany(secondsLeft(now, SIGN_IN_WINDOW_MS));
+  if (tries > SIGN_IN_ATTEMPTS) return tooManyAttempts(secondsLeft(now, SIGN_IN_WINDOW_MS));
   if (await passwordMatches(pending.secretHash, password)) return null;
-  return invalid("The password is wrong.", [fieldProblem("password", "wrong_password")]);
+  return invalid(t("authApi.passwordWrong"), [fieldProblem("password", "wrong_password")]);
 }
 
 /**
@@ -252,6 +242,15 @@ export async function verifyEmail(body: Record<string, unknown>, request: AuthRe
   const token = text(body.token);
   const refused = await signUpPasswordProblem(token, body.password, now);
   if (refused) return refused;
+  // A sign-up may take the new address between the check below and the update: then nothing is changed, as for a taken one.
+  return verifyLink(token, request, now).catch((error: unknown) => {
+    if (!isUniqueViolation(error)) throw error;
+    return linkInvalid();
+  });
+}
+
+/** Takes the link of "Confirm your email" and does what it is for, in one transaction. */
+function verifyLink(token: string, request: AuthRequest, now: Date): Promise<AuthAnswer> {
   return asSystem(async (tx) => {
     const link = await takeLink(tx, token, "verify_email", now);
     const user = link && (await tx.appUser.findUnique({ where: { id: link.subjectId } }));
@@ -278,7 +277,7 @@ export async function verifyEmail(body: Record<string, unknown>, request: AuthRe
 /** Counts a request for a link per IP. Returns the answer 429 above LINK_REQUESTS_PER_IP_HOUR, otherwise null. */
 async function linkRequestLimited(action: string, request: AuthRequest, now: Date): Promise<AuthAnswer | null> {
   const count = await asSystem((tx) => countAttempt(tx, `${action}:ip:${ipSubject(request.ip)}`, HOUR_MS, now));
-  return count > LINK_REQUESTS_PER_IP_HOUR ? tooMany(secondsLeft(now, HOUR_MS)) : null;
+  return count > LINK_REQUESTS_PER_IP_HOUR ? tooManyAttempts(secondsLeft(now, HOUR_MS)) : null;
 }
 
 /**
@@ -322,7 +321,7 @@ export async function forgotPassword(body: Record<string, unknown>, request: Aut
  */
 export async function resetPassword(body: Record<string, unknown>, request: AuthRequest, now: Date = new Date()): Promise<AuthAnswer> {
   const problem = passwordProblem(body.password);
-  if (problem) return invalid("The password has errors.", [fieldProblem("password", problem)]);
+  if (problem) return invalid(t("authApi.passwordErrors"), [fieldProblem("password", problem)]);
   // Argon2id costs 19 MiB and real time, and this address has no limit per IP: a link that does not work costs one read.
   if (!(await asSystem((tx) => openLink(tx, text(body.token), "reset_password", now)))) return linkInvalid();
   const secretHash = await hashPassword(body.password as string);

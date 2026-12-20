@@ -34,10 +34,19 @@ async function waitFor(check: () => boolean, ms: number) {
   }
 }
 
-describe("worker", () => {
+/**
+ * The worker starts through tsx, which takes long on a busy machine, and may take STOP_GRACE_MS (30 s, in worker.ts,
+ * which a test cannot import without starting a worker) to stop. The tests wait for both, so a slow start under load
+ * does not fail them (#107).
+ */
+const START_WAIT_MS = 60_000;
+const STOP_WAIT_MS = 30_000;
+const WORKER_TEST_MS = START_WAIT_MS + STOP_WAIT_MS + 10_000;
+
+describe("worker", { timeout: WORKER_TEST_MS }, () => {
   it("starts and stops cleanly on SIGTERM", async () => {
     const worker = startWorker(exampleSettings());
-    await waitFor(() => worker.output().includes("Worker started"), 20_000);
+    await waitFor(() => worker.output().includes("Worker started"), START_WAIT_MS);
     worker.child.kill("SIGTERM");
     expect(await worker.exited).toBe(0);
     expect(worker.output()).toContain("Worker stopped");
@@ -55,7 +64,7 @@ describe("worker", () => {
     // Nothing listens on port 1, so every round fails to reach the database.
     const unreachable = "postgresql://prorab_app:secret-of-the-test@127.0.0.1:1/prorab";
     const worker = startWorker({ ...exampleSettings(), DATABASE_URL: unreachable });
-    await waitFor(() => worker.output().includes("Worker round failed"), 20_000);
+    await waitFor(() => worker.output().includes("Worker round failed"), START_WAIT_MS);
     worker.child.kill("SIGTERM");
     await worker.exited;
     const line = JSON.parse(worker.output().split("\n").find((text) => text.includes("Worker round failed"))!);

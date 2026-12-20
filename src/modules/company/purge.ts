@@ -11,8 +11,8 @@ import { asPurge, asSystem } from "@/platform/tenancy";
 export const CLOSING_WINDOW_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The first moment a company that entered `closing` at `closingAt` may be purged. */
-export function purgeFrom(closingAt: Date): Date {
+/** The first moment a company that started closing at `closingAt` may be deleted: the guard of `purge` and company:close use it. */
+export function purgeFromOf(closingAt: Date): Date {
   return new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS);
 }
 
@@ -26,9 +26,10 @@ export const CLOSING_ACTIONS = {
 
 /**
  * Rows that stay in a purged table: the history of the company itself, which names no person. The column and its
- * values come from this map only, never from a request.
+ * values come from this map only, never from a request. app_purge may read exactly these columns (migration
+ * company_deletion); purge.test.ts checks that both name the same.
  */
-const KEPT: Record<string, { column: string; values: string[] }> = {
+export const KEPT: Record<string, { column: string; values: string[] }> = {
   state_transition: { column: "entity_type", values: ["tenant"] },
   audit_log: { column: "action", values: Object.values(CLOSING_ACTIONS) },
 };
@@ -168,6 +169,8 @@ export async function purgeCompany(tenantId: string, options: { purgeDatabase?: 
     const rows: Record<string, number> = {};
     const tables = await asPurge(tenantId, database, (tx) => companyTablesInDeletionOrder(tx));
     for (const table of tables) {
+      // One statement per table, also for rows that reference rows of the same table: their keys are checked at the
+      // end of the statement. purge.test.ts keeps out keys of RESTRICT, which would need two steps.
       const kept = keptCondition(table);
       const params: unknown[] = [tenantId, ...(kept.sql ? [kept.values] : [])];
       const deleted = await asPurge(tenantId, database, (tx) => tx.$executeRawUnsafe(`delete from ${quoted(table)} where tenant_id = $1::uuid${kept.sql}`, ...params));

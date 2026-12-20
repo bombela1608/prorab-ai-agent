@@ -47,6 +47,14 @@ export function useMinutesLeft(until: string | null): number | null {
   return until ? Math.max(0, Math.ceil((Date.parse(until) - now) / MINUTE_MS)) : null;
 }
 
+/**
+ * What tells one free time from another in the list: its start, end and people. The API may offer one start more than
+ * once, for other people, so the start alone is not enough.
+ */
+export function slotKey(slot: { startsAt: string; endsAt: string; employees: { id: string }[] }): string {
+  return [slot.startsAt, slot.endsAt, ...slot.employees.map((person) => person.id).sort()].join("|");
+}
+
 /** The text of a failed change. */
 export function failureText(outcome: Exclude<Outcome<unknown>, { kind: "ok" }>): string {
   const failure = describeFailure(outcome);
@@ -117,7 +125,7 @@ export function SlotPicker({
   }, [slots]);
 
   const choose = async (slot: (typeof slots)[number]) => {
-    setPending(slot.startsAt);
+    setPending(slotKey(slot));
     setProblem(null);
     const who = employee || slot.employees[0].id;
     const outcome = await run(
@@ -190,10 +198,11 @@ export function SlotPicker({
         ) : (
           <ul className="flex flex-col gap-2">
             {(showAll ? slots : slots.slice(0, FIRST_SLOTS)).map((slot) => {
-              const chosen = hold !== null && !expired && hold.startsAt === slot.startsAt;
+              const key = slotKey(slot);
+              const chosen = hold !== null && !expired && hold.startsAt === slot.startsAt && hold.endsAt === slot.endsAt;
               return (
-                <li key={slot.startsAt}>
-                  <Button className="w-full justify-between" tone={chosen ? "primary" : "secondary"} aria-pressed={chosen} pending={pending === slot.startsAt} onClick={() => void choose(slot)}>
+                <li key={key}>
+                  <Button className="w-full justify-between" tone={chosen ? "primary" : "secondary"} aria-pressed={chosen} pending={pending === key} onClick={() => void choose(slot)}>
                     <span>
                       {formatMoment(slot.startsAt, zone)}–{formatMoment(slot.endsAt, zone).split(", ").at(-1)}
                     </span>

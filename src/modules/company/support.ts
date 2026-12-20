@@ -38,7 +38,7 @@ type Details = { legalName: string; country: string; currency: string };
  * Changes the name, country or currency of the company. Returns the values before and after.
  * A field that is missing or equal to the current value stays. A change of nothing writes nothing.
  * The country moves the tax rates of the company with it, because a tax rate has the country of the company as
- * jurisdiction (MVP-B6). The currency can change only while no amount exists, because amounts are never converted:
+ * jurisdiction (MVP-B6), only while no invoice is issued: otherwise `GUARD_FAILED` with `country_in_use`. The currency can change only while no amount exists, because amounts are never converted:
  * otherwise `GUARD_FAILED` with `currency_in_use` and the counts in `details`.
  */
 export const changeCompanyDetails = defineCommand({
@@ -91,6 +91,16 @@ export const changeCompanyDetails = defineCommand({
       await tx.lead.updateMany({ where: { currency: current.currency }, data: { currency: next.currency, updatedAt: now, version: { increment: 1 } } });
     }
     if (next.country !== current.country) {
+      // An issued invoice charged tax under the old country; moving its rates would file it under the new one (#134).
+      const issuedInvoices = await tx.invoice.count({ where: { issuedAt: { not: null } } });
+      if (issuedInvoices > 0) {
+        return refused({
+          code: "GUARD_FAILED",
+          reason: "country_in_use",
+          message: "The company has issued invoices with the tax of its country. Their tax would move to the new country, so the company needs a new workspace.",
+          details: { issuedInvoices },
+        });
+      }
       await tx.taxRate.updateMany({ where: { jurisdiction: current.country }, data: { jurisdiction: next.country, updatedAt: now, version: { increment: 1 } } });
     }
 

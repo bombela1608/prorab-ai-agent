@@ -168,6 +168,34 @@ test("another signed-in login is told the invitation is for another email, and c
   await expect(page.getByRole("button", { name: "Create login and join" })).toBeVisible();
 });
 
+test("a sign-up from the invitation that is not signed in at once says which mailbox to check (#169)", async ({ page, browser }) => {
+  await signIn(page, "Owner", "/t/alpha/team/members");
+  const email = uniqueEmail("late");
+  await invited(page, email, "Operations");
+  const context = await browser.newContext();
+  const person = await context.newPage();
+  await openInvitation(person, email);
+  // As when the invitation ends while the form is open, or the email has a login: the server sent an email instead.
+  await person.route("**/auth/sign-up", (route) => route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ status: "email_unverified" }) }));
+  await person.getByLabel("Full name").fill(`Lee ${Date.now().toString(36)}`);
+  await person.getByLabel("Password").fill("a long enough password");
+  await person.getByRole("checkbox").check();
+  await person.getByRole("button", { name: "Create login and join" }).click();
+  await person.waitForURL(/\/account\/check-email\?email=/);
+  await context.close();
+});
+
+test("switching login keeps the page and says why when signing out fails (#169)", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/team/members");
+  const email = uniqueEmail("stay");
+  await invited(page, email, "Specialist");
+  await openInvitation(page, email);
+  await page.route("**/auth/sign-out", (route) => route.abort());
+  await page.getByRole("button", { name: "Sign out and continue" }).click();
+  await expect(page.getByText("No connection. Your input is kept.")).toBeVisible();
+  await expect(page.getByText(`You are signed in as dana@alpha.example. This invitation is for ${email}.`)).toBeVisible();
+});
+
 test("the last owner cannot be suspended or removed, and says why", async ({ page }) => {
   await signIn(page, "Owner", "/t/beta/team/members");
   const owner = page.getByRole("row", { name: /Dana Brooks/ });

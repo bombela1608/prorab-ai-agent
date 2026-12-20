@@ -10,7 +10,7 @@ import { SelectField } from "@/ui/fields";
 import { Form } from "@/ui/form";
 import { t } from "@/ui/messages";
 import { chosenLocations, LocationBoxes, RoleHint } from "./invite-drawer";
-import type { Choices, Member } from "./members-shared";
+import { roleValues, type Choices, type Member } from "./members-shared";
 
 const schema = z.object({
   roleId: z.string().min(1, t("errors.required")),
@@ -19,13 +19,11 @@ const schema = z.object({
 
 type Values = z.infer<typeof schema>;
 
-const toValues = (member: Member): Values => ({ roleId: member.role.id, locations: Object.fromEntries(member.locations.map((location) => [location.id, true])) });
-
 /** Gives a member another role, and limits them to locations or not. */
 export function RoleDrawer({ member, choices, onClose, onSaved }: { member: Member; choices: Choices; onClose: () => void; onSaved: (member: Member) => void }) {
   const run = useRunChange();
   const [dirty, setDirty] = useState(false);
-  const defaults = useMemo(() => toValues(member), [member]);
+  const defaults = useMemo<Values>(() => roleValues(member, choices), [member, choices]);
   const submit = useCallback(
     (values: Values, attempt: { key: string; version: number | null | undefined }) => {
       const locationIds = chosenLocations(values.locations);
@@ -41,7 +39,7 @@ export function RoleDrawer({ member, choices, onClose, onSaved }: { member: Memb
         defaultValues={defaults}
         version={member.version}
         submit={submit}
-        toValues={(current) => toValues(current as Member)}
+        toValues={(current) => roleValues(current as Member, choices)}
         onDirtyChange={setDirty}
         onSaved={(saved) => onSaved(saved as Member)}
         secondaryActions={<Button onClick={onClose}>{t("common.cancel")}</Button>}

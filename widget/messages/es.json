@@ -26,6 +26,7 @@
   "phoneOrEmail": "Teléfono o correo",
   "phone": "Teléfono",
   "sendContact": "Enviar",
+  "contactFailed": "No se pudo enviar tu contacto. Inténtalo de nuevo.",
   "skip": "Omitir",
   "contactSaved": "Gracias. Te contactamos lo antes posible.",
   "keptFor": "Reservado para ti durante {minutes} minutos",

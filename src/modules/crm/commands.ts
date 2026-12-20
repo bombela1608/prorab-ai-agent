@@ -113,10 +113,13 @@ async function knownCustomer(scope: CommandScope, contacts: readonly { kind: str
   });
 }
 
+/**
+ * CONFLICT `customer_known`, with the other customer when the person may read it: in their range of customer.read, which
+ * also reaches customers through their orders and visits (#124). Without customer.read, only the reason.
+ */
 async function customerKnownRefusal(scope: CommandScope, known: { id: string; ownerMembershipId: string | null }): Promise<CommandResult<never>> {
   const error: UserError = { code: "CONFLICT", reason: "customer_known", message: "This phone or email belongs to another customer.", field: ["input", "contacts"] };
-  const filter = scopeFilter(scope, "customer.read");
-  const visible = filter.scope !== "OWN" || known.ownerMembershipId === filter.membershipId;
+  const visible = scope.can("customer.read") && (await scope.tx.customer.count({ where: { AND: [{ id: known.id }, customersInRange(scopeFilter(scope, "customer.read"))] } })) > 0;
   return visible ? refusedWith({ id: known.id }, error) : refused(error);
 }
 
@@ -157,7 +160,11 @@ export const saveCustomer = defineCommand({
       if (!current) return refused(notFound("customer"));
       if (seen != null && seen !== current.version) return versionOld(current, "customer");
     }
-    const known = await knownCustomer(scope, cleanContacts, customerId ?? null);
+    // Only a phone or email new to this customer is checked: a customer that shares one with a customer of another range,
+    // as qualifying a lead can make, still saves its own contacts (#124, decided by team in owner's absence).
+    const had = customerId ? await tx.customerContact.findMany({ where: { customerId }, select: { kind: true, valueNormalized: true } }) : [];
+    const fresh = cleanContacts.filter((contact) => !had.some((old) => old.kind === contact.kind && old.valueNormalized === contact.valueNormalized));
+    const known = await knownCustomer(scope, fresh, customerId ?? null);
     if (known) return customerKnownRefusal(scope, known);
     const owner = current ? (input.ownerId === undefined || filter.scope === "OWN" ? current.ownerMembershipId : await ownerFor(scope, filter, input.ownerId)) : await ownerFor(scope, filter, input.ownerId);
     if (isError(owner)) return refused(owner);
@@ -218,7 +225,7 @@ async function customerInUse(scope: CommandScope, customerId: string): Promise<b
 /**
  * The customer with the phone or email of a lead, or a new one made from the lead, as qualifying links it.
  * Archived and merged customers are not matched, and neither are customers outside the person's range of
- * customer.read: the lead would show them.
+ * customer.read: the lead would show them. Then two customers can share a phone, one per range (#124).
  */
 export async function customerForLead(scope: CommandScope, lead: { contactName: string | null; contactPhone: string | null; contactEmail: string | null; ownerMembershipId: string | null }): Promise<string> {
   const contacts = [
@@ -309,6 +316,10 @@ export const saveLead = defineCommand({
     const { tx, tenantId, now } = scope;
     const { country, currency } = await companyOf(scope);
     const filter = scopeFilter(scope, "lead.manage");
+    // A change locks its lead in the person's range first (#124): the link it reads below cannot change meanwhile, and a
+    // lead outside the range answers NOT_FOUND before anything tells about its customer.
+    const existing = leadId ? await leadFor(scope, leadId, seen) : null;
+    if (isRefusal(existing)) return existing;
     const name = input.contactName?.trim() || null;
     const need = input.need?.trim() || null;
     const phone = input.contactPhone?.trim() ? normalPhone(input.contactPhone, country) : null;
@@ -324,7 +335,7 @@ export const saveLead = defineCommand({
     if ((await tx.leadSource.count({ where: { id: input.sourceId } })) === 0) errors.push(invalid(["input", "sourceId"], "The source does not exist."));
     // A new link needs a customer that the person may read and could choose: not archived, not merged into another.
     // The customer a lead has already stays, also when it was archived since.
-    const linked = leadId ? (await tx.lead.findUnique({ where: { id: leadId }, select: { customerId: true } }))?.customerId : null;
+    const linked = existing?.customerId ?? null;
     const choosable = scope.can("customer.read") ? customersInRange(scopeFilter(scope, "customer.read")) : null;
     if (input.customerId && input.customerId !== linked && (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0)) {
       errors.push(invalid(["input", "customerId"], "The customer does not exist."));
@@ -356,10 +367,8 @@ export const saveLead = defineCommand({
       ...(input.custom ? { custom: input.custom as object } : {}),
       updatedAt: now,
     };
-    if (leadId) {
-      const lead = await leadFor(scope, leadId, seen);
-      if (isRefusal(lead)) return lead;
-      const owner = input.ownerId === undefined || filter.scope === "OWN" ? lead.ownerMembershipId : await ownerFor(scope, filter, input.ownerId);
+    if (leadId && existing) {
+      const owner = input.ownerId === undefined || filter.scope === "OWN" ? existing.ownerMembershipId : await ownerFor(scope, filter, input.ownerId);
       if (isError(owner)) return refused(owner);
       await tx.lead.update({ where: { id: leadId }, data: { ...data, ownerMembershipId: owner, version: { increment: 1 } } });
       return ok({ id: leadId });
@@ -390,7 +399,9 @@ export const moveLead = defineCommand({
     const lead = await leadFor(scope, leadId, seen);
     if (isRefusal(lead)) return lead;
     const stage = await scope.tx.pipelineStage.findUnique({ where: { id: stageId } });
-    if (!stage) return refusedWith(lead, invalid(["stageId"], "The stage does not exist."));
+    // Only a stage of the lead's own pipeline (#124): a company gets more pipelines with v1.0.
+    const current = await scope.tx.pipelineStage.findUniqueOrThrow({ where: { id: lead.stageId }, select: { pipelineId: true } });
+    if (!stage || stage.pipelineId !== current.pipelineId) return refusedWith(lead, invalid(["stageId"], "The stage does not exist."));
     if (stage.leadStatus === lead.status) {
       await scope.tx.lead.update({ where: { id: leadId }, data: { stageId, updatedAt: scope.now, version: { increment: 1 } } });
       return ok({ id: leadId });
@@ -436,6 +447,22 @@ export const loseLead = leadEventCommand("lead.lose", "lead_lost", { reason: z.s
   return null;
 });
 
+/**
+ * True if following "duplicate of" from a lead comes to the target: linking the target to it would make a circle of
+ * any length (#124). Each lead has at most one "duplicate of", so the walk ends at a lead without one or at a lead seen.
+ */
+async function duplicateChainReaches(scope: CommandScope, fromId: string, targetId: string): Promise<boolean> {
+  const seen = new Set<string>();
+  let current: string | null = fromId;
+  while (current && !seen.has(current)) {
+    if (current === targetId) return true;
+    seen.add(current);
+    const next: { duplicateOfId: string | null } | null = await scope.tx.lead.findUnique({ where: { id: current }, select: { duplicateOfId: true } });
+    current = next?.duplicateOfId ?? null;
+  }
+  return false;
+}
+
 /** "Not a request": spam, a duplicate of another lead, which is linked, or a request the company does not serve. */
 export const disqualifyLead = leadEventCommand("lead.disqualify", "disqualified", { reason: z.string(), duplicateOfId: id.nullish() }, async (scope, lead, input) => {
   const reason = String(input.reason);
@@ -443,9 +470,10 @@ export const disqualifyLead = leadEventCommand("lead.disqualify", "disqualified"
   const duplicateOfId = (input.duplicateOfId as string | null | undefined) ?? null;
   if (reason !== "duplicate") return null;
   if (!duplicateOfId || duplicateOfId === lead.id) return invalid(["duplicateOfId"], "Choose the other lead.", "required");
-  // Another lead that the person may read, and not one that is already a duplicate of this one, which would be a circle.
-  const other = await scope.tx.lead.findFirst({ where: { AND: [{ id: duplicateOfId }, leadsInRange(scopeFilter(scope, "lead.read"))] }, select: { duplicateOfId: true } });
-  if (!other || other.duplicateOfId === lead.id) return invalid(["duplicateOfId"], "The other lead does not exist.");
+  // Another lead that the person reaches: in their range of lead.read, or of lead.manage for a role without lead.read.
+  const range = leadsInRange(scopeFilter(scope, scope.can("lead.read") ? "lead.read" : "lead.manage"));
+  const other = await scope.tx.lead.findFirst({ where: { AND: [{ id: duplicateOfId }, range] }, select: { id: true } });
+  if (!other || (await duplicateChainReaches(scope, duplicateOfId, lead.id))) return invalid(["duplicateOfId"], "The other lead does not exist.");
   await scope.tx.lead.update({ where: { id: lead.id }, data: { duplicateOfId } });
   return null;
 });

@@ -4,7 +4,7 @@ import { MOCK_SESSION_COOKIE } from "@/mocks/auth";
 import { deviceOf, type AuthAnswer, type AuthRequest } from "@/modules/identity/answers";
 import { SESSION_COOKIE } from "@/modules/identity/rules";
 import { SESSION_MAX_AGE_SECONDS } from "@/modules/identity/sessions";
-import { withRequestId } from "@/platform/request";
+import { PROBLEM_TYPE, withRequestId } from "@/platform/request";
 import { clientIp, cookieValue, sameOrigin } from "./request";
 
 export { clientIp, sameOrigin };
@@ -12,8 +12,13 @@ export { clientIp, sameOrigin };
 // Route handlers of the REST sign-in API under /auth, as in docs/api/openapi.yaml.
 // With MOCK_API=1 they answer from src/mocks/auth.ts; otherwise from src/modules/identity (MVP-B3).
 
-/** Media type of an error answer. See "REST conventions" in docs/api/README.md. */
-export const PROBLEM_TYPE = "application/problem+json";
+export { PROBLEM_TYPE };
+const CONTENT_TYPE_HEADER = "content-type";
+const RETRY_AFTER_HEADER = "retry-after";
+const USER_AGENT_HEADER = "user-agent";
+/** Titles of the problems that the routes find themselves, before the handler runs. */
+const OTHER_SITE_TITLE = "This request comes from another site.";
+const NOT_AN_OBJECT_TITLE = "The body must be a JSON object.";
 
 type Handler = (body: Record<string, unknown>, request: AuthRequest) => AuthAnswer | Promise<AuthAnswer>;
 
@@ -21,7 +26,7 @@ function problem(answer: Extract<AuthAnswer, { code: string }>): NextResponse {
   const { status, code, reason, title, errors, retryAfter } = answer;
   return new NextResponse(JSON.stringify({ type: "about:blank", title, status, code, ...(reason ? { reason } : {}), ...(errors ? { errors } : {}) }), {
     status,
-    headers: { "content-type": PROBLEM_TYPE, ...(retryAfter ? { "retry-after": String(retryAfter) } : {}) },
+    headers: { [CONTENT_TYPE_HEADER]: PROBLEM_TYPE, ...(retryAfter ? { [RETRY_AFTER_HEADER]: String(retryAfter) } : {}) },
   });
 }
 
@@ -65,11 +70,11 @@ function respond(answer: AuthAnswer, cookie: string): NextResponse {
 export function authRoute(mock: Handler, server: Handler, options: { body?: boolean } = {}) {
   return withRequestId(async (request: Request): Promise<Response> => {
     const useMock = mockEnabled();
-    if (!useMock && !sameOrigin(request)) return problem({ status: 403, code: "FORBIDDEN", title: "This request comes from another site." });
+    if (!useMock && !sameOrigin(request)) return problem({ status: 403, code: "FORBIDDEN", title: OTHER_SITE_TITLE });
     const body = options.body === false ? {} : await bodyOf(request);
-    if (!body) return problem({ status: 400, code: "VALIDATION", title: "The body must be a JSON object." });
+    if (!body) return problem({ status: 400, code: "VALIDATION", title: NOT_AN_OBJECT_TITLE });
     const cookie = useMock ? MOCK_SESSION_COOKIE : SESSION_COOKIE;
-    const context: AuthRequest = { device: deviceOf(request.headers.get("user-agent")), ip: clientIp(request), sessionId: cookieValue(request, cookie) };
+    const context: AuthRequest = { device: deviceOf(request.headers.get(USER_AGENT_HEADER)), ip: clientIp(request), sessionId: cookieValue(request, cookie) };
     return respond(await (useMock ? mock : server)(body, context), cookie);
   });
 }

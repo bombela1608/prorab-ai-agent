@@ -4,7 +4,7 @@ import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { lockCurrency } from "@/platform/tenancy";
 import { dateInZone, isCalendarDate } from "@/platform/time/zones";
-import { durationProblem, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "./rules";
+import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "./rules";
 import { quantityProblem } from "./pricing";
 
 // Commands of services, prices and tax: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
@@ -15,7 +15,6 @@ export const STANDARD_PRICE_LIST = "Standard";
 /** The rate of a new company: no tax until the owner sets one. */
 const NEW_COMPANY_RATE = "0";
 /** Decimals of a stored rate, as numeric(7,6) of tax_rate.rate. */
-const RATE_DECIMALS = 6;
 /** The quantity from which the base price applies. */
 const BASE_MIN_QUANTITY = "1";
 
@@ -235,9 +234,14 @@ export const saveTaxRate = defineCommand({
     const jurisdiction = input.jurisdiction.trim();
     const taxCategory = input.taxCategory.trim();
     const errors: UserError[] = [];
+    const { country } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { country: true } });
     if (!jurisdiction) errors.push(invalid(["jurisdiction"], "Enter the jurisdiction.", "required"));
+    // Pricing reads only the rates of the country of the company. Until regions come, a rate of another jurisdiction
+    // would be stored and never used, so it is refused (#132).
+    else if (jurisdiction !== country) errors.push(invalid(["jurisdiction"], `Only rates of the country of the company, ${country}, are used.`));
     if (!taxCategory) errors.push(invalid(["taxCategory"], "Enter the tax category.", "required"));
-    if (!RATE.test(input.rate) || Number(input.rate) * TAX_PERCENT_LIMIT >= TAX_PERCENT_LIMIT) errors.push(invalid(["rate"], "The rate must be from 0 to below 1, with up to 6 decimals."));
+    // The pattern allows only 0 and 0.x, so every rate it accepts is below 1 (#132).
+    if (!RATE.test(input.rate)) errors.push(invalid(["rate"], "The rate must be from 0 to below 1, with up to 6 decimals."));
     if (!isCalendarDate(input.validFrom)) errors.push(invalid(["validFrom"], "Enter the first day."));
     if (errors.length > 0) return refused(...errors);
 

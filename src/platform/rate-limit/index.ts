@@ -29,13 +29,16 @@ export function secondsLeft(now: Date, windowMs: number): number {
   return Math.max(1, Math.ceil((windowStart(now, windowMs).getTime() + windowMs - now.getTime()) / 1000));
 }
 
-/** Counts one attempt and returns the attempts of the window, this one included. One statement, safe at the same time. */
+/**
+ * Counts one attempt and returns the attempts of the window, this one included. One statement, safe at the same time.
+ * Times come from `now`, the clock of the command, as in forgetAttempt, not from the database (#142).
+ */
 export async function countAttempt(tx: Transaction, key: string, windowMs: number, now: Date): Promise<number> {
   if (windowMs > RATE_LIMIT_KEPT_MS) throw new Error(`A window of ${windowMs} ms outlives the cleaning of rate_limit.`);
   const start = windowStart(now, windowMs);
   const [row] = await tx.$queryRaw<{ attempts: number }[]>`
-    insert into rate_limit (id, key, window_start, attempts) values (${newId()}::uuid, ${key}, ${start}, 1)
-    on conflict (key, window_start) do update set attempts = rate_limit.attempts + 1, updated_at = now(), version = rate_limit.version + 1
+    insert into rate_limit (id, key, window_start, attempts, created_at, updated_at) values (${newId()}::uuid, ${key}, ${start}, 1, ${now}, ${now})
+    on conflict (key, window_start) do update set attempts = rate_limit.attempts + 1, updated_at = ${now}, version = rate_limit.version + 1
     returning attempts`;
   return row.attempts;
 }

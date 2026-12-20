@@ -5,11 +5,10 @@ import { AccountCompaniesDocument } from "@/generated/graphql/account";
 import { requireAccount, runOperation } from "@/platform/pages";
 import { AuthShell } from "@/ui/auth-shell";
 import { t } from "@/ui/messages";
-import { ACCOUNT_PATHS, START_PARAM } from "../paths";
+import { ACCOUNT_PATHS, companyHref, START_PARAM } from "../paths";
 
 export const metadata: Metadata = { title: t("account.companies.title") };
 
-const companyHref = (slug: string) => `/t/${encodeURIComponent(slug)}`;
 
 /**
  * The companies of the login. Right after sign-in (`?start=1`) no company leads to the company form and one company

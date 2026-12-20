@@ -1,7 +1,7 @@
 // `npm run company:close -- <slug> --reason <text> [--cancel]`: our support starts the deletion of a company on its
 // request, or cancels it within the 30 days (MVP-I5). See "Deleting a company" in docs/operations.md.
 import { parseArgs } from "node:util";
-import { purgeFrom } from "@/modules/company/purge";
+import { purgeFromOf } from "@/modules/company/purge";
 import { cancelCompanyClosure, closeCompany } from "@/modules/company/support";
 import { companyOrExit, exitWithErrors, loadLocalEnvironment, runAsSupport } from "./support";
 
@@ -16,7 +16,8 @@ async function main() {
   if (values.cancel) {
     console.log(`${company.slug} is active again. Nothing was deleted.`);
   } else {
-    console.log(`${company.slug} is closing. Run company:purge from ${purgeFrom(new Date(result.value.closingAt!)).toISOString()} on. Until then --cancel undoes it.`);
+    const purgeFrom = purgeFromOf(new Date(result.value.closingAt!));
+    console.log(`${company.slug} is closing. Run company:purge from ${purgeFrom.toISOString()} on. Until then --cancel undoes it.`);
   }
   process.exit(0);
 }
