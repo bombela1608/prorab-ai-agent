@@ -487,3 +487,24 @@ describe("review of #481", () => {
     expect(await owner.task.count({ where: { subjectType: "lead", subjectId: leadId } })).toBe(0);
   });
 });
+
+// PILOT-B4, third part (#414): revisions. Done when 6 is above, with accepting.
+
+const CHAIN = `query($id: ID!) { quote(id: $id) { id status revision supersedes { id status revision } supersededBy { id status revision } } }`;
+
+describe("revisions", () => {
+  // Done when 2, prepared: the sent quote keeps the checksum of its PDF; the next revision has none until it is sent.
+  it("links the revisions both ways, raises link_version, and leaves the PDF with the sent quote", async () => {
+    const quote = await sent();
+    await owner.quote.update({ where: { id: quote.id }, data: { pdfChecksum: "sha256:sent" } });
+    const next = (await act(REVISE, { id: quote.id })).quote!;
+    const [before, after] = await Promise.all([quote.id, next.id].map((id) => owner.quote.findUniqueOrThrow({ where: { id } })));
+    expect(before).toMatchObject({ status: "superseded", pdfChecksum: "sha256:sent", linkVersion: 1 });
+    expect(after).toMatchObject({ status: "draft", pdfChecksum: null, pdfFileId: null, linkVersion: 2, revision: 2 });
+    expect((await run(CHAIN, { id: next.id })).data!.quote).toEqual({ id: next.id, status: "DRAFT", revision: 2, supersedes: { id: quote.id, status: "SUPERSEDED", revision: 1 }, supersededBy: null });
+    expect((await run(CHAIN, { id: quote.id })).data!.quote).toMatchObject({ supersedes: null, supersededBy: { id: next.id, status: "DRAFT", revision: 2 } });
+    // A sent quote never changes: the superseded one cannot be revised or accepted again.
+    expect((await act(REVISE, { id: quote.id })).errors[0].code).toBe("INVALID_TRANSITION");
+    expect((await asCustomer(quote.id, "accepted")).ok).toBe(false);
+  });
+});

@@ -87,9 +87,32 @@ async function leadsOfQuotes(tx: Transaction, context: RequestContext, rows: Quo
   return new Map((await leadsOf(tx, context, leads)).map((lead) => [lead.id, lead]));
 }
 
-/** Quotes in the shape of the schema. Cost: one read each of customers, leads, requests and the names of authors. */
-async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow[]) {
+/**
+ * The revisions next to quotes that the person may read: the one each quote replaced, and the one that replaced it.
+ * They are shaped one level deep, without their own neighbours.
+ */
+async function revisionsOf(tx: Transaction, context: RequestContext, rows: QuoteRow[]) {
+  const none = { before: new Map<string, unknown>(), after: new Map<string, unknown>() };
+  if (!context.can("quote.read")) return none;
+  const range = quotesInRange(scopeFilter(context, "quote.read"));
+  const ids = rows.map((row) => row.id);
+  const earlier = rows.flatMap((row) => (row.supersedesId ? [row.supersedesId] : []));
+  if (earlier.length === 0 && !rows.some((row) => row.status === "superseded")) return none;
+  const linked = await tx.quote.findMany({ where: { AND: [{ OR: [{ id: { in: earlier } }, { supersedesId: { in: ids } }] }, range] }, include: QUOTE_INCLUDE });
+  const shaped = new Map((await quotesOf(tx, context, linked, false)).map((quote) => [quote.id, quote]));
+  return {
+    before: new Map(linked.filter((row) => earlier.includes(row.id)).map((row) => [row.id, shaped.get(row.id)])),
+    after: new Map(linked.filter((row) => row.supersedesId && ids.includes(row.supersedesId)).map((row) => [row.supersedesId!, shaped.get(row.id)])),
+  };
+}
+
+/**
+ * Quotes in the shape of the schema. Cost: one read each of customers, leads, requests, revisions and the names of
+ * authors. `withRevisions` is false for the neighbours themselves, so the chain is read one step each way.
+ */
+async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow[], withRevisions = true): Promise<Record<string, unknown>[]> {
   if (rows.length === 0) return [];
+  const revisions = withRevisions ? await revisionsOf(tx, context, rows) : { before: new Map<string, unknown>(), after: new Map<string, unknown>() };
   const customers = await customersByIds(tx, context, rows.map((row) => row.customerId));
   const names = await memberNames(tx, rows.map((row) => (row.createdByType === "member" ? row.createdById : null)));
   const leads = await leadsOfQuotes(tx, context, rows);
@@ -129,12 +152,11 @@ async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow
       pdf: row.pdfFile ? fileOf(row.pdfFile, context) : null,
       lead: (row.leadId && leads.get(row.leadId)) ?? null,
       approval: approvals.get(row.id) ?? null,
-      // The signed link, the order of an accepted quote and the chain of revisions come with the next parts of the
-      // story (#380).
+      supersedes: (row.supersedesId && revisions.before.get(row.supersedesId)) ?? null,
+      supersededBy: revisions.after.get(row.id) ?? null,
+      // The signed link and the order of an accepted quote come with the next parts of the story (#380).
       publicUrl: null,
       order: null,
-      supersedes: null,
-      supersededBy: null,
     };
   });
 }
