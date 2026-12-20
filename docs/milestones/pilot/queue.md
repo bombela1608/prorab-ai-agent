@@ -10,6 +10,25 @@ Rules for every slice:
 
 The dashboard numbers come first: the owner expects them, and the dashboard shows only today's visits. Next comes the release gate, then the other slices.
 
+## First screen of the company (owner's priority 1)
+
+The first screen shows numbers, tasks and charts, in plain SVG with the tokens of the UI system. Design: at 1280 px four KPI cards, then Revenue and Needs attention, Today and My tasks, then pipeline, waiting conversations and unpaid invoices, then payments and activity. At 390 px one column. Each block follows the permission and range of the person. After #469 and #470 (slices 1 and 2) these come before every other slice. Each adds an assertion to the `@release-gate` start-page test.
+
+| Order | Issue | Slice | Who |
+|---|---|---|---|
+| 1 | #485 | F7.D1 Layout of the first screen and the shared block | Дима, after #462 |
+| 2 | #486 | F7.D2 KPI cards with trend arrow and sparkline | Серёжа, after #475 and #478 |
+| 3 | #488 | F7.D4 My tasks block | Дима, after D1 |
+| 4 | #487 | F7.D3 Revenue by week chart | Серёжа, after D2 |
+| 5 | #491 | F7.D7 Waiting conversations | Дима, after D4 |
+| 6 | #489 | F7.D5 This week by day | Серёжа, after D3 |
+| 7 | #492 | F7.D8 Top unpaid invoices | Роман, between F4 slices |
+| 8 | #493 | F7.D9 Recent payments | Роман, between F4 slices |
+| 9 | #490 | F7.D6 Lead pipeline by stage | Серёжа, after D5 |
+| 10 | #494 | F7.D10 Activity feed | Роман, after D9 |
+| 11 | #496 | F7.D12 Phone layout, skeletons and the gate test of the first screen | Дима, after D7 |
+| 12 | #495 | F7.D11 Quotes waiting for approval | Роман, after B4.4 (#415) |
+
 ## Дима: dashboard first
 
 | Order | Issue | Slice | Who | Next |
