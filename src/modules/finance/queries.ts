@@ -364,10 +364,11 @@ export async function readTopUnpaid(context: RequestContext, args: { locationId:
   return withTenant(context.tenantId, async (tx) => {
     const where = await invoicesWhere(tx, context, { status: UNPAID_STATUSES.map((status) => status.toUpperCase()), locationId: args.locationId }, known);
     const late = { dueAt: { lt: context.now } };
+    // NOT (due_at < now) is NULL for an invoice without a due date, so that one is named on its own (review of #506).
     const overdue = await tx.invoice.findMany({ where: { AND: [where, late] }, select: { id: true, orderId: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: TOP_UNPAID_MAX });
     const rest =
       overdue.length < TOP_UNPAID_MAX
-        ? await tx.invoice.findMany({ where: { AND: [where, { NOT: late }] }, select: { id: true, orderId: true }, orderBy: [{ balance: "desc" }, { id: "asc" }], take: TOP_UNPAID_MAX - overdue.length })
+        ? await tx.invoice.findMany({ where: { AND: [where, { OR: [{ NOT: late }, { dueAt: null }] }] }, select: { id: true, orderId: true }, orderBy: [{ balance: "desc" }, { id: "asc" }], take: TOP_UNPAID_MAX - overdue.length })
         : [];
     const page = [...overdue, ...rest];
     if (page.length === 0) return [];
