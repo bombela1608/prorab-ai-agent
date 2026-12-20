@@ -56,7 +56,7 @@ export function DashboardBlock({ title, href, linkLabel, badge, state = "ready",
           {badge}
         </h2>
         {href && (
-          <Link href={href} className="inline-flex min-h-control items-center text-sm font-medium text-brand underline">
+          <Link href={href} className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline lg:min-h-control">
             {linkLabel ?? t("dashboard.seeAll")}
           </Link>
         )}

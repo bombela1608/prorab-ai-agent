@@ -1,0 +1,102 @@
+// Prepares the companies of e2e/dashboard.spec.ts with the code of the app (see roles-company.ts for why it runs in
+// tsx). "full": an owner, an operations member and a specialist, a confirmed order with a visit today and a late task
+// of the owner, all made through the real commands. "fresh": a new company with nothing in it. Both have closed the
+// list of the setup, so their start page is the dashboard. Open all day, in a zone where it is midday (see
+// test/midday-zone.ts), so the tests do not depend on the hour they run at. Prints JSON.
+import { middayZone } from "../../test/midday-zone";
+
+process.loadEnvFile(".env.local");
+// The real code, not the mock of .env.local; and no request logs in the JSON that the spec reads.
+process.env.MOCK_API = "0";
+process.env.LOG_LEVEL = "error";
+
+const ZONE = middayZone();
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+/** How soon the visit of today starts: within today in a zone where it is midday. */
+const VISIT_IN_MINUTES = 30;
+const ALL_DAY = [{ from: "00:00", to: "24:00" }];
+
+const SERVICE = "mutation($input: CatalogItemInput!) { catalogItemSave(input: $input) { catalogItem { id } errors { code } } }";
+const CUSTOMER = "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id addresses { id } } errors { code } } }";
+const ORDER = "mutation($input: SalesOrderInput!) { orderCreate(input: $input) { salesOrder { id number } errors { code reason message } } }";
+const HOLD = "mutation($input: AppointmentInput!) { appointmentHold(input: $input) { appointment { id } errors { code reason message } } }";
+const CONFIRM = "mutation($id: ID!) { orderConfirm(id: $id) { errors { code reason message } } }";
+const TASK = "mutation($input: TaskInput!) { taskSave(input: $input) { task { id } errors { code reason message } } }";
+const ME = "query { me { id } }";
+const CLOSE_SETUP = 'mutation { tenantSettingSet(key: "onboarding.closed", value: true) { errors { code reason message } } }';
+
+async function main() {
+  const { createDatabase } = await import("@/platform/db");
+  const { addMember, createLogin, createStaffCompany, staff } = await import("../../test/staff");
+  const owner = createDatabase(process.env.MIGRATION_DATABASE_URL!);
+  const stamp = Date.now().toString(36);
+
+  /** A company of its own owner, in the midday zone, open all day, with the list of the setup closed. */
+  const company = async (name: string) => {
+    const login = await createLogin(owner, name);
+    const made = await createStaffCompany(owner, login);
+    const location = await owner.location.findFirstOrThrow({ where: { tenantId: made.id } });
+    const weekly = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, ALL_DAY]));
+    await owner.location.update({
+      where: { id: location.id },
+      data: { timeZone: ZONE, address: { line1: "1 Main St", city: "Chicago", region: "IL", postalCode: "60601", country: "US" }, businessHours: { weekly, exceptions: [] } },
+    });
+    await owner.tenant.update({ where: { id: made.id }, data: { timeZone: ZONE } });
+    const run = async (query: string, variables: Record<string, unknown> = {}) => {
+      const answer = await staff(made.slug, login.cookie, query, variables);
+      if (answer.errors) throw new Error(JSON.stringify(answer.errors));
+      const payload = Object.values(answer.data!)[0] as { errors?: unknown[] } | null;
+      if (payload?.errors?.length) throw new Error(JSON.stringify(payload.errors));
+      return answer.data!;
+    };
+    await run(CLOSE_SETUP);
+    return { ...made, login, location, run };
+  };
+
+  const full = await company("Fay Full");
+  const operations = await createLogin(owner, `Otto Operations ${stamp}`);
+  await addMember(owner, full.id, operations, "operations");
+  const specialistLogin = await createLogin(owner, `Sid Specialist ${stamp}`);
+  const specialist = await addMember(owner, full.id, specialistLogin, "specialist");
+
+  const serviceId = (await full.run(SERVICE, { input: { kind: "SERVICE", name: "Pipe check", unit: "visit", durationMinutes: 30, price: { amount: "10000", currency: "USD" } } }))
+    .catalogItemSave.catalogItem.id;
+  const customer = `Cora Client ${stamp}`;
+  const saved = (
+    await full.run(CUSTOMER, {
+      input: { kind: "PERSON", displayName: customer, addresses: [{ address: { line1: "5 Elm St", city: "Chicago", region: "IL", postalCode: "60602", country: "US" } }] },
+    })
+  ).customerSave.customer;
+  const order = (
+    await full.run(ORDER, { input: { customerId: saved.id, addressId: saved.addresses[0].id, locationId: full.location.id, lines: [{ catalogItemId: serviceId, quantity: "1", fulfilment: "APPOINTMENT" }] } })
+  ).orderCreate.salesOrder;
+  const startsAt = new Date(Math.ceil((Date.now() + VISIT_IN_MINUTES * MINUTE_MS) / (15 * MINUTE_MS)) * 15 * MINUTE_MS);
+  await full.run(HOLD, {
+    input: {
+      kind: "ON_SITE",
+      addressId: saved.addresses[0].id,
+      startsAt: startsAt.toISOString(),
+      endsAt: new Date(startsAt.getTime() + 30 * MINUTE_MS).toISOString(),
+      locationId: full.location.id,
+      employeeIds: [specialist.employeeId],
+      orderId: order.id,
+    },
+  });
+  await full.run(CONFIRM, { id: order.id });
+  const task = `Call back ${customer}`;
+  const me = (await full.run(ME)).me.id;
+  await full.run(TASK, { input: { title: task, subject: { type: "SALES_ORDER", id: order.id }, assigneeId: me, dueAt: new Date(Date.now() - DAY_MS).toISOString() } });
+
+  const fresh = await company("Nia New");
+  await owner.$disconnect();
+  process.stdout.write(
+    `\n${JSON.stringify({
+      full: { slug: full.slug, owner: full.login.cookie, operations: operations.cookie, specialist: specialistLogin.cookie, customer, order: order.number, task },
+      fresh: { slug: fresh.slug, owner: fresh.login.cookie },
+    })}\n`,
+  );
+  process.exit(0);
+}
+
+void main();

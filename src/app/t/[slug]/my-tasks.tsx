@@ -31,7 +31,7 @@ export function MyTasksList({ slug, rows, state = "ready", zone, now, canManage,
   const shown = myTasks(rows, now, zone);
   const late = lateCount(rows, now);
   const add = canManage ? (
-    <Link href={tasksHref(slug, "mine", true)} className="inline-flex min-h-control items-center font-medium text-brand underline">
+    <Link href={tasksHref(slug, "mine", true)} className="inline-flex min-h-control-touch items-center font-medium text-brand underline lg:min-h-control">
       {t("dashboard.addTask")}
     </Link>
   ) : undefined;
@@ -59,7 +59,8 @@ export function MyTasksList({ slug, rows, state = "ready", zone, now, canManage,
             )}
             <div className={canManage ? "flex flex-col gap-0.5 py-2" : "flex flex-col gap-0.5 px-2 py-2"}>
               <span className="font-medium text-text">{task.title}</span>
-              <span className="text-sm text-text-muted">
+              {/* A line of text: its record link is a link within it, as on /tasks. */}
+              <p className="text-sm text-text-muted">
                 <About slug={slug} subject={task.subject} />
                 {task.dueAt && (
                   <span className={isLate(task, now) ? "font-semibold text-danger" : undefined}>
@@ -68,7 +69,7 @@ export function MyTasksList({ slug, rows, state = "ready", zone, now, canManage,
                     {dueText(task.dueAt, now, zone)}
                   </span>
                 )}
-              </span>
+              </p>
             </div>
           </li>
         ))}

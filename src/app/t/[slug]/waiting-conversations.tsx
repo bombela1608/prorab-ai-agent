@@ -53,7 +53,7 @@ export function WaitingConversationsList({ slug, list, state = list ? "ready" : 
       <ul className="divide-y divide-border">
         {rows.map((row) => (
           <li key={row.id}>
-            <Link href={conversationHref(slug, row.id)} className="flex min-h-control flex-col gap-0.5 px-4 py-3 hover:bg-surface-muted">
+            <Link href={conversationHref(slug, row.id)} className="flex min-h-control-touch flex-col gap-0.5 px-4 py-3 hover:bg-surface-muted">
               <span className="flex items-baseline justify-between gap-3">
                 <span className="truncate font-medium text-text">{personOf(row, t("inbox.visitor"))}</span>
                 {row.waitingSince && <span className="shrink-0 text-sm text-text-muted">{t("inbox.waitingFor", { time: formatAge(row.waitingSince, now) })}</span>}
