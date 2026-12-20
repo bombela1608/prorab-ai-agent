@@ -332,6 +332,62 @@ describe("invoices of an order", () => {
   });
 });
 
+// The money of an invoice as the page and the PDF show it: subtotal, discounts, tax of each rate, total, paid and
+// balance, from the API (#357).
+describe("the totals of an invoice", () => {
+  const TOTALS = `query($id: ID!) { invoice(id: $id) { status subtotal { amount } discount { amount } tax { amount } taxes { rate amount { amount } } total { amount } paid { amount } balance { amount } } }`;
+  const totals = async (id: string) => (await run(TOTALS, { id })).data!.invoice;
+
+  it("show the discounts, the tax of each rate, what was paid and what is left", async () => {
+    const save = await run(SAVE, {
+      input: {
+        customerId,
+        kind: "STANDALONE",
+        lines: [
+          { description: "Filter", quantity: "2", unitPrice: usd(2_500), discount: usd(500) },
+          { description: "Labour", quantity: "1", unitPrice: usd(10_000) },
+        ],
+      },
+    });
+    expect(save.data!.invoiceSave.errors).toEqual([]);
+    const id = save.data!.invoiceSave.invoice.id as string;
+    // Two rates on one invoice, as lines of two tax categories have: 10 % on the filter and 5 % on the labour.
+    const lines = await owner.invoiceLine.findMany({ where: { invoiceId: id }, orderBy: { position: "asc" } });
+    await owner.invoiceLine.update({ where: { id: lines[0].id }, data: { taxRate: new Prisma.Decimal("0.1") } });
+    await owner.invoiceLine.update({ where: { id: lines[1].id }, data: { taxRate: new Prisma.Decimal("0.05") } });
+    // 4500 + 10000 before tax; 450 + 500 tax.
+    await owner.invoice.update({ where: { id }, data: { subtotal: BigInt(14_500), taxTotal: BigInt(950), total: BigInt(15_450), balance: BigInt(15_450) } });
+
+    expect(await totals(id)).toEqual({
+      status: "DRAFT",
+      subtotal: { amount: "14500" },
+      discount: { amount: "500" },
+      tax: { amount: "950" },
+      taxes: [
+        { rate: "0.1", amount: { amount: "450" } },
+        { rate: "0.05", amount: { amount: "500" } },
+      ],
+      total: { amount: "15450" },
+      paid: { amount: "0" },
+      balance: { amount: "15450" },
+    });
+
+    await issue(id);
+    expect((await pay(5_000, [{ invoiceId: id, amount: 5_000 }])).errors).toEqual([]);
+    expect(await totals(id)).toMatchObject({ status: "PARTIALLY_PAID", total: { amount: "15450" }, paid: { amount: "5000" }, balance: { amount: "10450" } });
+  });
+
+  it("leave out a rate of zero and show no money on a void invoice", async () => {
+    const save = await run(SAVE, { input: { customerId, kind: "STANDALONE", lines: [{ description: "Visit", quantity: "1", unitPrice: usd(3_000) }] } });
+    const id = save.data!.invoiceSave.invoice.id as string;
+    await owner.invoiceLine.updateMany({ where: { invoiceId: id }, data: { taxRate: new Prisma.Decimal("0") } });
+    await owner.invoice.update({ where: { id }, data: { subtotal: BigInt(3_000), taxTotal: BigInt(0), total: BigInt(3_000), balance: BigInt(3_000) } });
+    await issue(id);
+    expect((await run(VOID, { id, reason: "Wrong customer" })).data!.invoiceVoid.errors).toEqual([]);
+    expect(await totals(id)).toMatchObject({ status: "VOID", discount: { amount: "0" }, tax: { amount: "0" }, taxes: [], paid: { amount: "0" } });
+  });
+});
+
 describe("payments", () => {
   it("make an invoice partly paid, then paid, and close the order", async () => {
     const { invoiceId, orderId } = await completedOrder();

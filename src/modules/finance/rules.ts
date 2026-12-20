@@ -18,3 +18,11 @@ export const PENDING_STATUSES = ["draft", "open", "partially_paid"];
 
 /** Payment statuses whose money counts: on an invoice, or kept for an order. */
 export const COUNTING_PAYMENT_STATUSES = ["succeeded", "partially_refunded", "disputed"];
+
+/**
+ * Money on an invoice: its total less its balance once it is issued. A draft or a void invoice holds none. The page, the
+ * PDF and the API show this one number.
+ */
+export function paidOf(status: string, total: bigint, balance: bigint): bigint {
+  return ISSUED_STATUSES.includes(status.toLowerCase()) ? total - balance : BigInt(0);
+}

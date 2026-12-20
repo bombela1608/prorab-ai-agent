@@ -6,6 +6,7 @@ import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
 import { SERVING_STATUS, withTenant } from "@/platform/tenancy";
+import { lineTotals } from "@/modules/catalog/pricing";
 import { readContact, type CompanyContact } from "@/modules/company/contact";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
@@ -63,10 +64,17 @@ async function documentOf(tx: Transaction, invoiceId: string) {
     })),
     subtotal: invoice.subtotal,
     taxTotal: invoice.taxTotal,
+    ...lineTotalsOf(invoice.lines),
     total: invoice.total,
     balance: invoice.balance,
   };
   return { invoice, document };
+}
+
+/** The discounts and the tax of each rate of the stored lines of an invoice, for its PDF. */
+function lineTotalsOf(lines: { total: bigint; discount: bigint; taxRate: { toString(): string } }[]) {
+  const totals = lineTotals(lines.map((line) => ({ total: line.total, discount: line.discount, taxRate: line.taxRate.toString() })));
+  return { discount: totals.discount, taxes: totals.taxes };
 }
 
 /**

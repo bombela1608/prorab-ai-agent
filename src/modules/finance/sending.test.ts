@@ -5,7 +5,7 @@ import type { FakeEmailSender } from "@/platform/email/fake";
 import { fileStore } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
-import { companyLines } from "./pdf";
+import { companyLines, totalRows } from "./pdf";
 import { INVOICE_SEND_REQUESTED, sendInvoice } from "./sending";
 
 // MVP-B8, the PDF of an invoice and its email. The worker's handler gets the events of this company directly, as the
@@ -227,5 +227,33 @@ describe("the phone and email of the company", () => {
     const address = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode: "98101" };
     expect(companyLines({ name: "Ivy", address, phone: "(206) 555-0142", email: "office@ivy.example" })).toEqual(["1 Main St", "Seattle WA 98101", "(206) 555-0142", "office@ivy.example"]);
     expect(companyLines({ name: "Ivy", address, phone: "", email: "" })).toEqual(["1 Main St", "Seattle WA 98101"]);
+  });
+});
+
+describe("the totals of the PDF (#357)", () => {
+  const document = { currency: "USD", subtotal: BigInt(14_500), discount: BigInt(500), taxTotal: BigInt(950), total: BigInt(15_450), balance: BigInt(10_450) };
+
+  it("show the discounts in the lines, the subtotal, the tax of each rate, the total and what was paid", () => {
+    const taxes = [
+      { rate: "0.1", tax: BigInt(450) },
+      { rate: "0.05", tax: BigInt(500) },
+    ];
+    expect(totalRows({ ...document, taxes })).toEqual([
+      ["Discounts on the lines", "−$5.00"],
+      ["Subtotal", "$145.00"],
+      ["Tax 10 %", "$4.50"],
+      ["Tax 5 %", "$5.00"],
+      ["Total", "$154.50"],
+      ["Paid", "$50.00"],
+    ]);
+  });
+
+  it("leave out the discounts when there are none, and show one tax row without a rate", () => {
+    expect(totalRows({ ...document, discount: BigInt(0), taxTotal: BigInt(0), total: BigInt(14_500), balance: BigInt(14_500), taxes: [] })).toEqual([
+      ["Subtotal", "$145.00"],
+      ["Tax", "$0.00"],
+      ["Total", "$145.00"],
+      ["Paid", "$0.00"],
+    ]);
   });
 });

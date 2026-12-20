@@ -121,7 +121,30 @@ fragment InvoiceFields on Invoice {
       name
     }
   }
+  subtotal {
+    amount
+    currency
+  }
+  discount {
+    amount
+    currency
+  }
+  tax {
+    amount
+    currency
+  }
+  taxes {
+    rate
+    amount {
+      amount
+      currency
+    }
+  }
   total {
+    amount
+    currency
+  }
+  paid {
     amount
     currency
   }

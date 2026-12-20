@@ -631,6 +631,13 @@ type TaxRate implements Node {
   validFrom: Date!
 }
 
+"Tax of one rate on a document."
+type TaxAmount {
+  "A fraction, such as 0.08875."
+  rate: Decimal!
+  amount: Money!
+}
+
 type DocumentLine {
   id: ID!
   "Order line that this invoice line bills. Null in quotes, in prices and for free lines."
@@ -1010,7 +1017,18 @@ type Invoice implements Node {
   customer: Customer!
   order: SalesOrder
   lines: [DocumentLine!]!
+  "Sum of the line totals, after their discounts, before tax."
+  subtotal: Money!
+  "Sum of the discounts of the lines. The line totals and the subtotal already have them taken off."
+  discount: Money!
+  "Tax of all lines."
+  tax: Money!
+  "Tax of each rate, highest rate first. Their sum is tax."
+  taxes: [TaxAmount!]!
+  "Subtotal and tax."
   total: Money!
+  "Money on the invoice: total less balance once it is issued, zero for a draft or a void invoice."
+  paid: Money!
   balance: Money!
   "Payments with a part on this invoice, also those taken back, newest first."
   payments: [Payment!]!
