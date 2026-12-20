@@ -91,7 +91,9 @@ test("a file without a known name column: the name is chosen, and the corrected 
 
 test("a long import shows its progress, and can be left and opened again", async ({ page }) => {
   const suffix = Date.now().toString(36);
-  const rows = Array.from({ length: 1000 }, (_, index) => `Bulk ${suffix} ${index},bulk${index}.${suffix}@example.com`);
+  // The customers of alpha are listed by name and shared by every test: "Zz" puts these thousand after the example
+  // customers, so the first page of the list stays the same for the other tests.
+  const rows = Array.from({ length: 1000 }, (_, index) => `Zz Bulk ${suffix} ${index},bulk${index}.${suffix}@example.com`);
   await signIn(page, "Owner", "/t/alpha/customers/import");
   await page.getByLabel("Choose a CSV file").setInputFiles({ name: "bulk.csv", mimeType: "text/csv", buffer: Buffer.from(["Name,Email", ...rows].join("\n")) });
   await page.getByRole("button", { name: "Show preview" }).click();
