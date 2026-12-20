@@ -100,7 +100,7 @@ export type ImportedCustomer = {
  * RowReason is given.
  */
 export function checkRow(cells: readonly string[], columns: Columns, country: string): { ok: true; customer: ImportedCustomer } | { ok: false; reason: RowReason } {
-  const cell = (index: number | undefined) => (index === undefined ? "" : (cells[index] ?? "").trim());
+  const cell = (index: number | undefined) => (index === undefined ? "" : unescapeCell((cells[index] ?? "").trim()));
   const name = cell(columns.name);
   if (!name) return refused("name_missing");
   const phoneText = cell(columns.phone);
@@ -143,6 +143,12 @@ export function checkRow(cells: readonly string[], columns: Columns, country: st
     },
   };
 }
+
+/** The apostrophe that the report puts before a cell a spreadsheet would run (./report). */
+const ESCAPED_FORMULA = /^'(?=[=+\-@\t\r])/;
+
+/** A cell as the person wrote it: a corrected report is uploaded again as it is, so its apostrophes are taken off. */
+export const unescapeCell = (value: string) => value.replace(ESCAPED_FORMULA, "");
 
 const refused = (reason: RowReason) => ({ ok: false as const, reason });
 

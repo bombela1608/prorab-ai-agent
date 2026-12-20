@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CRM_NAME_MAX, CRM_TEXT_MAX } from "../rules";
-import { checkRow, LANGUAGE_MAX, mappingProblems, resolveMapping, type Columns } from "./rows";
+import { checkRow, LANGUAGE_MAX, mappingProblems, resolveMapping, unescapeCell, type Columns } from "./rows";
 
 const HEADER = ["Name", "Type", "Phone", "Email", "Street", "Unit", "City", "State", "ZIP", "Country", "Language", "Gate code", "Notes"];
 const MAPPING = {
@@ -147,5 +147,16 @@ describe("resolveMapping with missing columns read as empty", () => {
   it("leaves out a column that the header does not have", () => {
     expect(resolveMapping(["Name"], { name: "Name", phone: "Phone" }, "empty")).toEqual({ ok: true, columns: { name: 0 } });
     expect(resolveMapping(["Phone"], { name: "Name" }, "empty")).toEqual({ ok: true, columns: {} });
+  });
+});
+
+describe("unescapeCell", () => {
+  it("takes off the apostrophe that the report put before a formula, and only that one", () => {
+    expect(unescapeCell("'=SUM(A1)")).toBe("=SUM(A1)");
+    expect(unescapeCell("'@home")).toBe("@home");
+    expect(unescapeCell("'\tTab")).toBe("\tTab");
+    expect(unescapeCell("'\rReturn")).toBe("\rReturn");
+    expect(unescapeCell("'Neill")).toBe("'Neill");
+    expect(unescapeCell("O'Neill")).toBe("O'Neill");
   });
 });
