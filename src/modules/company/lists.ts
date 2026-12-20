@@ -29,12 +29,13 @@ export const SLUG_MAX_LENGTH = 40;
 export const SLUG_PATTERN = /^[a-z][a-z0-9-]*$/;
 /**
  * Each address also becomes the hostname `{slug}.<platform>` in the pilot. The names of our own hosts stay free,
- * and so do names that mail clients, browsers and sign-in look up by hostname, such as `autodiscover` and `wpad`.
+ * and so do names that mail clients, browsers and sign-in look up by hostname, such as `autodiscover` and `wpad`, and
+ * words that stand for no value, so a link built without its company cannot reach a real one (#240).
  */
 export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "account", "admin", "api", "app", "assets", "auth", "autoconfig", "autodiscover", "billing", "cdn", "docs", "help", "hooks",
-  "id", "login", "mail", "mta-sts", "ops", "security", "sso", "staging", "static", "status", "support", "t", "widget", "wpad",
-  "www",
+  "id", "login", "mail", "mta-sts", "none", "null", "ops", "security", "sso", "staging", "static", "status", "support", "t",
+  "undefined", "widget", "wpad", "www",
 ]);
 
 /** Why an address cannot be used, or null if its form is right. Whether it is free only the server knows. */
