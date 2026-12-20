@@ -40,6 +40,7 @@ import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
 import { importResolvers } from "./imports";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
+import { brandingResolvers } from "./branding";
 import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
@@ -496,6 +497,8 @@ const conversations = conversationResolvers({
 
 const knowledge = knowledgeResolvers({ storeOf, connection });
 
+const branding = brandingResolvers({ storeOf, legalNameOf: (tenantId) => teamDeps.tenantOf(tenantId).legalName });
+
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
 const tasks = taskResolvers({
@@ -548,6 +551,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...search.Query,
     ...tasks.Query,
     ...knowledge.Query,
+    ...branding.Query,
     ...imports.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
@@ -595,6 +599,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...notifications.Mutation,
     ...tasks.Mutation,
     ...knowledge.Mutation,
+    ...branding.Mutation,
     ...imports.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
