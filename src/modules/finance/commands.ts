@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { rateOn } from "@/modules/catalog";
-import { grossOf, normalQuantity, quantityProblem } from "@/modules/catalog/pricing";
+import { calculatePrice, grossOf, normalQuantity, quantityProblem } from "@/modules/catalog/pricing";
 import { customersInRange } from "@/modules/crm";
+import { beyondLimit } from "@/modules/quotes/limits";
 import { normalContactEmail } from "@/modules/crm/rules";
 import { eventBus } from "@/platform/events";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
@@ -82,6 +83,8 @@ async function invoiceLines(scope: CommandScope, orderId: string | null, invoice
   const timeZone = (await locationOfInvoice(tx, orderId)).timeZone;
   const today = dateInZone(now, timeZone);
   const result: InvoiceLineData[] = [];
+  // Whether each line differs from what its order agreed: such a line is checked against the limits of the person.
+  const changed: boolean[] = [];
   const seen = new Set<string>();
   for (const [index, line] of lines.entries()) {
     const quantityIssue = quantityProblem(line.quantity);
@@ -141,9 +144,19 @@ async function invoiceLines(scope: CommandScope, orderId: string | null, invoice
     if (!quantityIssue && unitPrice !== null && unitPrice >= ZERO && discount > grossOf(line.quantity, unitPrice)) {
       errors.push(invalid(at(index, "discount"), "The discount is more than the price of the line.", "too_high"));
     }
-    if (!quantityIssue && unitPrice !== null) result.push({ ...base, description, quantity: normalQuantity(line.quantity), unitPrice, discount });
+    if (!quantityIssue && unitPrice !== null) {
+      const quantity = normalQuantity(line.quantity);
+      const orderLine = line.orderLineId ? orderLines.get(line.orderLineId) : undefined;
+      result.push({ ...base, description, quantity, unitPrice, discount });
+      changed.push(!orderLine || Number(quantity) !== Number(orderLine.quantity.toString()) || unitPrice !== orderLine.unitPrice || discount !== orderLine.discount);
+    }
   }
-  return errors.length > 0 ? { errors } : { lines: result };
+  if (errors.length > 0) return { errors };
+  // The limits of quotes count for the lines of an invoice too (PILOT-B4).
+  const total = calculatePrice(result).total;
+  const before = invoiceId ? ((await tx.invoice.findUnique({ where: { id: invoiceId }, select: { total: true } }))?.total ?? null) : null;
+  const limit = await beyondLimit(scope, result.map((line, index) => ({ ...line, changed: changed[index] })), total, before);
+  return limit ? { errors: [limit] } : { lines: result };
 }
 
 /** The invoice of a change in the person's range, locked, with its version checked. */
