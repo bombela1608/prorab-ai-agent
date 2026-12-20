@@ -37,6 +37,17 @@ export function liveUpdatesContract(name: string, live: () => LiveUpdates) {
       await stop();
     });
 
+    it("keeps the record a message belongs to", async () => {
+      const tenant = newId();
+      const got = collect();
+      const stop = await live().listen(tenant, "conversations", got.onMessage);
+      const message = { type: "message", id: newId(), parentId: newId() };
+      await live().notify(tenant, "conversations", message);
+      await got.arrived(1);
+      expect(got.messages).toEqual([message]);
+      await stop();
+    });
+
     it("gives no message of another company or topic", async () => {
       const tenant = newId();
       const got = collect();

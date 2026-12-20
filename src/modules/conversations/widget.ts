@@ -36,6 +36,11 @@ export const MESSAGES_PER_VISITOR_HOUR = 60;
 export const VISITOR_MESSAGES_PER_COMPANY_HOUR = 1000;
 /** A sign of life on the stream, so the browser and the load balancer keep it open. */
 export const STREAM_HEARTBEAT_MS = 15_000;
+/**
+ * Conversations whose owner an open stream remembers, so messages of other visitors run no query. Enough for a busy
+ * hour of a company; a forgotten one costs one query again.
+ */
+const CONVERSATIONS_KEPT = 1000;
 /** Messages in one answer of GET /widget/messages. As every page of a list. */
 const MESSAGES_PAGE = 50;
 
@@ -354,7 +359,8 @@ export async function saveWidgetContact(request: Request, now: Date = new Date()
 /**
  * GET /widget/stream: the ids of new and changed messages of the visitor as server-sent events, and a sign of life every
  * 15 seconds. The browser loads each message with GET /widget/messages.
- * Cost: one held listener per open chat, and one read for each message of the company while it is open.
+ * Cost: one held listener per open chat; one read for each message of the visitor's conversations, and one for the
+ * first message of each other conversation of the company while the chat is open.
  */
 export async function streamWidget(request: Request, now: Date = new Date()): Promise<Response> {
   const visitor = await visitorOf(request, now);
@@ -367,6 +373,21 @@ export async function streamWidget(request: Request, now: Date = new Date()): Pr
     if (heartbeat) clearInterval(heartbeat);
     void stop?.();
   };
+  // Whether a conversation is the visitor's never changes: each one is asked once while the chat is open. At most
+  // CONVERSATIONS_KEPT are remembered, the oldest forgotten first.
+  const owners = new Map<string, Promise<boolean>>();
+  const isTheirs = (conversationId: string): Promise<boolean> => {
+    const known = owners.get(conversationId);
+    if (known) return known;
+    const asked = withTenant(widget.tenantId, (tx) => tx.conversation.count({ where: { id: conversationId, channelAccountId: widget.id, visitorTokenHash: hash } })).then((count) => count > 0);
+    owners.set(conversationId, asked);
+    asked.catch(() => owners.delete(conversationId));
+    if (owners.size > CONVERSATIONS_KEPT) owners.delete(owners.keys().next().value!);
+    return asked;
+  };
+  // A message of the visitor's conversation, and not an internal note.
+  const visible = (messageId: string): Promise<boolean> =>
+    withTenant(widget.tenantId, (tx) => tx.message.count({ where: { id: messageId, ...VISIBLE, conversation: { channelAccountId: widget.id, visitorTokenHash: hash } } })).then((count) => count > 0);
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (text: string) => {
@@ -389,11 +410,10 @@ export async function streamWidget(request: Request, now: Date = new Date()): Pr
       });
       stop = await liveUpdates().listen(widget.tenantId, CONVERSATION_TOPIC, (message) => {
         if (message.type !== "message") return;
-        void withTenant(widget.tenantId, (tx) =>
-          tx.message.count({ where: { id: message.id, ...VISIBLE, conversation: { channelAccountId: widget.id, visitorTokenHash: hash } } }),
-        )
-          .then((count) => {
-            if (count > 0) send(`event: message\ndata: ${JSON.stringify({ id: message.id })}\n\n`);
+        const shown = message.parentId ? isTheirs(message.parentId).then((theirs) => theirs && visible(message.id)) : visible(message.id);
+        void shown
+          .then((show) => {
+            if (show) send(`event: message\ndata: ${JSON.stringify({ id: message.id })}\n\n`);
           })
           .catch(() => undefined);
       });
