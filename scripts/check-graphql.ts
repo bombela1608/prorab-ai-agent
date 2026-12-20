@@ -6,12 +6,11 @@ import { accountSchema } from "@/platform/graphql/account/schema";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { NOT_BUILT } from "@/platform/graphql/resolvers";
 import { SURFACES } from "./check-operations";
-
-const DOCS = "docs/api/graphql";
+import { ACCOUNT_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./schema-files";
 
 const surfaces: { name: string; files: string[]; code: GraphQLSchema }[] = [
-  { name: "staff", files: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`, `${DOCS}/staff/02-pilot.graphql`], code: staffSchema },
-  { name: "account", files: [`${DOCS}/account.graphql`], code: accountSchema },
+  { name: "staff", files: STAFF_SCHEMA_FILES, code: staffSchema },
+  { name: "account", files: ACCOUNT_SCHEMA_FILES, code: accountSchema },
 ];
 
 const print = (schema: GraphQLSchema) => printSchemaWithDirectives(lexicographicSortSchema(schema)).trim().split("\n");

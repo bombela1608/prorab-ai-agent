@@ -10,7 +10,7 @@ import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { asPurge } from "@/platform/tenancy";
 import { contextOf, createLogin, createStaffCompany } from "../../../test/staff";
-import { CLOSING_ACTIONS, companyTablesInDeletionOrder, LegalHoldError, NotPurgingError, purgeCompany, rowsLeftToPurge } from "./purge";
+import { CLOSING_ACTIONS, companyTablesInDeletionOrder, LegalHoldError, NotPurgingError, purgeCompany, purgeFromOf, rowsLeftToPurge } from "./purge";
 import { cancelCompanyClosure, closeCompany, completeCompanyPurge, OPERATOR_PERMISSION, startCompanyPurge } from "./support";
 
 process.env.FILES_ADAPTER = "fake";
@@ -90,6 +90,10 @@ beforeEach(async () => {
 });
 
 describe("deleting a company on request", () => {
+  it("may delete from 30 days after the closing started, one rule for the guard and company:close", () => {
+    expect(purgeFromOf(new Date("2026-12-01T10:00:00.000Z")).toISOString()).toBe("2026-12-31T10:00:00.000Z");
+  });
+
   it("waits 30 days in closing, then deletes every row, file and link of the company and nothing of another", async () => {
     const { company } = deleting;
     const otherBefore = await rowsOf(staying.company);
@@ -216,6 +220,9 @@ describe("the support scripts", () => {
 
     const early = script("company-purge", company.slug, "--reason", "30 days passed");
     expect(early).toMatchObject({ status: 1, err: expect.stringContaining("GUARD_FAILED (window_open)") });
+    // company:close names the date that the guard of the purge uses.
+    const promised = /Run company:purge from (\S+) on\./.exec(closed.out)?.[1];
+    expect(early.err).toContain(`"purgeFrom":"${promised}"`);
     expect((await statusOf(company)).status).toBe("closing");
 
     // The 30 days pass: the test moves the start of the closing back.

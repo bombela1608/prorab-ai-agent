@@ -2,19 +2,18 @@
 // in the schema, but is still used by a page, fails with both places: the line of the operation and the type in the schema.
 import { globSync, readFileSync } from "node:fs";
 import { buildASTSchema, parse, Source, validate, type GraphQLError } from "graphql";
+import { ACCOUNT_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./schema-files";
 
-const DOCS = "docs/api/graphql";
-
-/** The schema files and the operation files of each surface, as in codegen.ts. */
+/** The schema files (scripts/schema-files.ts) and the operation files of each surface, as in codegen.ts. */
 export const SURFACES = [
   {
     name: "staff",
-    schema: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`, `${DOCS}/staff/02-pilot.graphql`],
+    schema: STAFF_SCHEMA_FILES,
     operations: globSync("src/app/t/**/*.graphql").filter((file) => !file.endsWith(".account.graphql")),
   },
   {
     name: "account",
-    schema: [`${DOCS}/account.graphql`],
+    schema: ACCOUNT_SCHEMA_FILES,
     operations: [...globSync("src/app/account/**/*.graphql"), ...globSync("src/app/t/**/*.account.graphql")],
   },
 ];

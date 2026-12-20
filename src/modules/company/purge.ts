@@ -9,6 +9,12 @@ import { asPurge, asSystem } from "@/platform/tenancy";
 
 /** Days between the request to delete a company and its deletion, in which support can still cancel it. */
 export const CLOSING_WINDOW_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The first moment a company that started closing at `closingAt` may be deleted: the guard of `purge` and company:close use it. */
+export function purgeFromOf(closingAt: Date): Date {
+  return new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS);
+}
 
 /** The audit actions of the closing and the deletion. Their entries stay with the row of the company. */
 export const CLOSING_ACTIONS = {
