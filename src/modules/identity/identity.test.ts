@@ -16,6 +16,7 @@ import { newId } from "@/platform/ids";
 import { SESSION_COOKIE, SIGN_IN_WINDOW_MINUTES } from "./rules";
 import { HOUR_MS } from "@/platform/time/units";
 import * as passwords from "./secrets";
+import { countQueries } from "../../../test/count-queries";
 import { ACCOUNT_MESSAGE_LEASE_MS, sendAccountMessages } from "./send-messages";
 import { sessionOfToken } from "./sessions";
 
@@ -217,6 +218,13 @@ describe("sign-up to an active company", () => {
 
     const companies = await account(cookie, "{ account { memberships { tenantSlug tenantName roleName status } } }");
     expect(companies.data?.account.memberships).toEqual([{ tenantSlug: slug, tenantName: "Bright Home Services", roleName: "Owner", status: "ACTIVE" }]);
+    // The switch of companies in the top bar of every page asks for no role name; it costs no transaction per company.
+    const ROLE_READ = /FROM "public"\."role"/;
+    const { result: shell, count } = await countQueries(() => account(cookie, "{ account { id fullName memberships { id tenantSlug tenantName status } } }"));
+    expect(shell.data?.account.memberships).toEqual([expect.objectContaining({ tenantSlug: slug, status: "ACTIVE" })]);
+    expect(count.statements.filter((text) => ROLE_READ.test(text))).toEqual([]);
+    const { count: withRoles } = await countQueries(() => account(cookie, "{ account { memberships { roleName } } }"));
+    expect(withRoles.statements.filter((text) => ROLE_READ.test(text))).toHaveLength(1);
 
     // A new sign-in works, and sign-out ends the session.
     const again = await post(signIn, "/auth/sign-in", { email, password: PASSWORD });

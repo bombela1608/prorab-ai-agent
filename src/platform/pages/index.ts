@@ -100,6 +100,9 @@ export async function currentAccount(): Promise<StaffContext | null> {
   return session ? { slug: "", session } : null;
 }
 
+/** The reads that the operations of one page load share (onceForPage). React's cache() keeps one map per request. */
+const readsOfPage = cache((): Map<string, Promise<unknown>> => new Map());
+
 function schemaOf(surface: "staff" | "account"): GraphQLSchema {
   if (mockEnabled()) return surface === "staff" ? mockStaffSchema : mockAccountSchema;
   return surface === "staff" ? staffSchema : accountSchema;
@@ -139,6 +142,7 @@ export async function runOperation<Result, Variables extends Record<string, unkn
     session,
     companyId: context.session.tenantId,
     idempotencyKey: null,
+    pageReads: readsOfPage(),
   };
   const result = await execute({ schema: schemaOf(options.surface ?? "staff"), document, variableValues: variables, contextValue });
   const error = result.errors?.[0];
