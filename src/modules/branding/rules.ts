@@ -3,6 +3,8 @@
 
 /** Longest display name. See "Texts" in docs/milestones/README.md#values. */
 export const DISPLAY_NAME_MAX = 200;
+/** Characters a display name may not have: line breaks and other control characters. The name goes into email headers and PDFs (#418). */
+export const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
 /** Largest logo: 1 MB. */
 export const LOGO_MAX_BYTES = 1024 * 1024;
 /** A logo is a PNG or JPEG file. SVG is refused: it can carry script. */

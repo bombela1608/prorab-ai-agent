@@ -92,6 +92,10 @@ describe("branding", () => {
     expect(strip(empty.errors)).toEqual([{ code: "VALIDATION", reason: "required" }]);
     const long = (await save({ displayName: "x".repeat(201) })).data!.brandingSave;
     expect(strip(long.errors)).toEqual([{ code: "VALIDATION", reason: "too_long" }]);
+    // The name goes into email headers and PDFs (#418): no line breaks or other control characters.
+    for (const name of ["Acme\r\nBcc: x@evil.test", "Acme\u0000", "Acme\tWindows", "Acme\u007f"]) {
+      expect(strip((await save({ displayName: name })).data!.brandingSave.errors)).toEqual([{ code: "VALIDATION", reason: "control_characters" }]);
+    }
     const color = (await save({ displayName: "Bright", primaryColor: "blue" })).data!.brandingSave;
     expect(color.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "primaryColor"] }]);
   });
@@ -109,6 +113,17 @@ describe("branding", () => {
     big.set(PNG);
     const large = await upload("big.png", "image/png", big);
     expect(strip((await save({ displayName: "Bright", logoFileId: large })).data!.brandingSave.errors)).toEqual([{ code: "VALIDATION", reason: "too_large" }]);
+
+    // A file declared at 1 MB whose real content is larger: the store refuses the upload link, and content that gets
+    // there anyway (a store that does not check the length) is refused by the size check of the server.
+    const declared = (await run(UPLOAD, { name: "liar.png", mimeType: "image/png", size: String(LOGO_MAX_BYTES) })).data!.uploadCreate.uploadTicket;
+    const real = new Uint8Array(LOGO_MAX_BYTES * 2);
+    real.set(PNG);
+    expect((await store().fetch(declared.uploadUrl, { method: "PUT", body: real, headers: declared.headers })).status).toBe(403);
+    expect(strip((await save({ displayName: "Bright", logoFileId: declared.fileId })).data!.brandingSave.errors)).toEqual([{ code: "GUARD_FAILED", reason: "file_not_ready" }]);
+    const { storageKey } = await owner.fileObject.findUniqueOrThrow({ where: { id: declared.fileId } });
+    await store().write({ key: storageKey, content: real, contentType: "image/png" });
+    expect(strip((await save({ displayName: "Bright", logoFileId: declared.fileId })).data!.brandingSave.errors)).toEqual([{ code: "VALIDATION", reason: "not_matching" }]);
 
     const fake = await upload("fake.png", "image/png", TEXT);
     expect(strip((await save({ displayName: "Bright", logoFileId: fake })).data!.brandingSave.errors)).toEqual([{ code: "VALIDATION", reason: "not_matching" }]);

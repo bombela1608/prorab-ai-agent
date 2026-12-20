@@ -1,5 +1,5 @@
 import type { GraphQLFieldResolver } from "graphql";
-import { COLOR, DISPLAY_NAME_MAX, isLogoType, LOGO_MAX_BYTES, PRIMARY_COLOR_KEY } from "@/modules/branding/rules";
+import { COLOR, CONTROL_CHARACTERS, DISPLAY_NAME_MAX, isLogoType, LOGO_MAX_BYTES, PRIMARY_COLOR_KEY } from "@/modules/branding/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { claimMockUpload } from "./files";
@@ -48,6 +48,7 @@ export function brandingResolvers({ storeOf, legalNameOf }: BrandingDeps): { Que
         const displayName = input.displayName.trim();
         if (!displayName) errors.push(error("VALIDATION", "required", "Enter the name.", ["input", "displayName"]));
         else if (displayName.length > DISPLAY_NAME_MAX) errors.push(error("VALIDATION", "too_long", "The name is too long.", ["input", "displayName"]));
+        else if (CONTROL_CHARACTERS.test(displayName)) errors.push(error("VALIDATION", "control_characters", "The name cannot have line breaks or other control characters.", ["input", "displayName"]));
         const color = input.primaryColor?.trim() || null;
         if (color && !COLOR.test(color)) errors.push(error("VALIDATION", "invalid", "Write the color as # and six digits or letters A to F, such as #1F6FEB.", ["input", "primaryColor"]));
         const current = savedOf(storeOf(tenantId)).value;
