@@ -109,6 +109,7 @@
     "internal": "Something went wrong on our side.",
     "unknown": "This could not be saved.",
     "fixFields": "Check the marked fields.",
+    "valuesNotShown": "Some saved values cannot be used. Correct them, or tell support what this says:",
     "conflictTitle": "This was changed a minute ago",
     "conflictHint": "Someone else saved a change while you were editing. Choose which version to keep.",
     "conflictYours": "Yours",

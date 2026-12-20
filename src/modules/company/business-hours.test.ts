@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessHoursSchema, CLOSED_EVERY_DAY, dayProblems } from "./business-hours";
+import { businessHoursSchema, CLOSED_EVERY_DAY, dayProblems, hoursForForm } from "./business-hours";
 
 describe("intervals of one day", () => {
   it("accepts several intervals that do not touch each other, and 24:00 as an end", () => {
@@ -33,5 +33,29 @@ describe("opening hours", () => {
     const result = businessHoursSchema.safeParse(hours);
     expect(result.success).toBe(false);
     expect(result.error?.issues).toEqual([expect.objectContaining({ path: ["weekly", "fri", 1, "from"], params: { reason: "overlap" } })]);
+  });
+});
+
+describe("hoursForForm (#378)", () => {
+  it("gives each weekday a list and the exceptions a list, whatever was stored", () => {
+    expect(hoursForForm({ weekly: { mon: [{ from: "09:00", to: "17:00" }], sun: null } })).toEqual({
+      weekly: { mon: [{ from: "09:00", to: "17:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] },
+      exceptions: [],
+    });
+  });
+
+  it("reads null or a value that is no object as closed every day", () => {
+    expect(hoursForForm(null)).toEqual(CLOSED_EVERY_DAY);
+    expect(hoursForForm("09-17")).toEqual(CLOSED_EVERY_DAY);
+  });
+
+  it("keeps the exceptions, with a list of hours and the day of a stored date and time", () => {
+    expect(hoursForForm({ weekly: {}, exceptions: [{ date: "2026-12-25T00:00:00.000Z", name: "Christmas", hours: null }] }).exceptions).toEqual([
+      { date: "2026-12-25", name: "Christmas", hours: [] },
+    ]);
+  });
+
+  it("keeps a wrong time as it is, so the person sees it marked at its field", () => {
+    expect(hoursForForm({ weekly: { mon: [{ from: "09:00:00", to: null }] } }).weekly.mon).toEqual([{ from: "09:00:00", to: "" }]);
   });
 });

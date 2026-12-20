@@ -109,3 +109,27 @@ export function openIntervalsOn(hours: Pick<BusinessHours, "weekly"> & { excepti
   const intervals = exception ? exception.hours : (hours.weekly[weekday] ?? []);
   return intervals.map((entry) => ({ from: minutes(entry.from), to: minutes(entry.to) })).sort((a, b) => a.from - b.from);
 }
+
+/** Length of an ISO date, such as 2026-12-25. */
+const ISO_DATE_LENGTH = 10;
+
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+const intervalsOf = (value: unknown): Interval[] => (Array.isArray(value) ? value.map((entry) => ({ from: text(record(entry).from), to: text(record(entry).to) })) : []);
+
+/**
+ * Stored opening hours in the shape of the form of a location (#378): every weekday a list and the exceptions a list.
+ * A day stored as null or left out is closed. A wrong time stays as it is, so its field shows it; a shape the form has
+ * no field for would otherwise stop the save without a word.
+ */
+export function hoursForForm(value: unknown): BusinessHours {
+  const stored = record(value);
+  const weekly = record(stored.weekly);
+  return {
+    weekly: Object.fromEntries(WEEKDAYS.map((weekday) => [weekday, intervalsOf(weekly[weekday])])) as BusinessHours["weekly"],
+    exceptions: (Array.isArray(stored.exceptions) ? stored.exceptions : []).map((entry) => {
+      const exception = record(entry);
+      return { date: text(exception.date).slice(0, ISO_DATE_LENGTH), name: text(exception.name), hours: intervalsOf(exception.hours) };
+    }),
+  };
+}
