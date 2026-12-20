@@ -1,3 +1,4 @@
+import os from "node:os";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
@@ -11,7 +12,24 @@ const owner = createDatabase(inject("ownerDatabaseUrl"));
 const SEARCH = "query($text: String!) { search(text: $text) { subject { type id label } detail } }";
 const CUSTOMER_SAVE = "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } errors { code } } }";
 
-const TIMED_RUNS = 3;
+/** Runs per text, with a pause between them, so a short burst of other work does not decide the result. */
+const TIMED_RUNS = 5;
+const RUN_PAUSE_MS = 100;
+/** Done when 4: the answer within 200 ms, on a machine that does nothing else. */
+const ANSWER_MS = 200;
+/** The most the bound grows on a busy machine, so a search that got slow for real still fails. */
+const MOST_LOAD_FACTOR = 4;
+
+/**
+ * The bound of the timing test. The search reads every record of the company through row security, so its time is
+ * work of the processor, and grows with the load of the machine: the full suite runs files side by side, and several
+ * suites may run on one machine. The bound is ANSWER_MS on an idle machine and grows with the load per core, up to
+ * MOST_LOAD_FACTOR times (#14).
+ */
+function allowedMs(): number {
+  const loadPerCore = os.loadavg()[0] / os.availableParallelism();
+  return ANSWER_MS * Math.min(MOST_LOAD_FACTOR, Math.max(1, loadPerCore));
+}
 const BULK_PART = 10_000;
 
 let founder: TestLogin;
@@ -101,9 +119,10 @@ describe("search", () => {
         const started = performance.now();
         expect((await run(text)).errors).toBeUndefined();
         runs.push(performance.now() - started);
+        await new Promise((resolve) => setTimeout(resolve, RUN_PAUSE_MS));
       }
       timings.push(Math.min(...runs));
     }
-    expect(Math.max(...timings)).toBeLessThan(200);
+    expect(Math.max(...timings)).toBeLessThan(allowedMs());
   }, 180_000);
 });

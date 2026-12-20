@@ -9,7 +9,7 @@ import { liveUpdates } from "@/platform/live";
 import { log } from "@/platform/log";
 import { PROBLEM_TYPE } from "@/platform/request";
 import { countAttempt, forgetAttempt, ipSubject, secondsLeft } from "@/platform/rate-limit";
-import { asSystem, withTenant } from "@/platform/tenancy";
+import { asSystem, SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { CONVERSATION_TOPIC } from "./live";
 import { WEB } from "./rules";
 import { proofChallenge, readVisitorToken, solvedProofEnds, visitorHash, visitorToken, widgetKeys } from "./tokens";
@@ -85,14 +85,12 @@ interface Widget {
   companyName: string;
 }
 
-/** Companies whose chat answers: those that work, also during the 30 days before a deletion. */
-const WORKING = ["active", "closing"];
-
 async function widgetBy(where: { publicKey: string } | { id: string }): Promise<Widget | null> {
   const row = await asSystem((tx) =>
     tx.channelAccount.findFirst({ where: { ...where, kind: WEB, active: true }, select: { id: true, tenantId: true, allowedOrigins: true, settings: true, tenant: { select: { legalName: true, status: true } } } }),
   );
-  if (!row || !WORKING.includes(row.tenant.status)) return null;
+  // A company that is closing, being deleted or deleted is "Not available": its button goes away (#325).
+  if (!row || row.tenant.status !== SERVING_STATUS) return null;
   return { id: row.id, tenantId: row.tenantId, allowedOrigins: row.allowedOrigins, settings: (row.settings ?? {}) as Widget["settings"], companyName: row.tenant.legalName };
 }
 

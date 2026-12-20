@@ -17,6 +17,11 @@ const ALL_DAY = [{ from: "00:00", to: "24:00" }];
 const ADDRESS = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode: "98101", country: "US" };
 /** $140.00 for the service; the test company has no tax rate, so totals have no tax. */
 const PRICE = 14_000;
+/**
+ * Tests that start many commands at once. The commands wait in turn, as for the one invoice number of a company, so a
+ * test that takes 4 seconds alone took over 30 when the whole suite ran beside it.
+ */
+const CONCURRENT_TEST_MS = 120_000;
 
 const INVOICE = "id version number kind status total { amount } balance { amount } issuedAt dueAt isOverdue allowedEvents lines { orderLineId description quantity total { amount } } order { id status } payments { id status }";
 const PAYMENT = "id status method amount { amount } unallocated { amount } allocations { invoice { id status balance { amount } } amount { amount } } order { id status balance { amount } } note";
@@ -309,7 +314,7 @@ describe("invoices of an order", () => {
   });
 
   // MVP-B8, done when 1.
-  it("issued 50 at the same time have 50 numbers without a gap", async () => {
+  it("issued 50 at the same time have 50 numbers without a gap", { timeout: CONCURRENT_TEST_MS }, async () => {
     const drafts: string[] = [];
     for (let index = 0; index < 50; index += 1) {
       const save = await run(SAVE, { input: { customerId, kind: "STANDALONE", lines: [{ description: `Fee ${index}`, quantity: "1", unitPrice: usd(100) }] } });

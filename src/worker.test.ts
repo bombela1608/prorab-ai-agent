@@ -12,6 +12,9 @@ function exampleSettings(): Record<string, string> {
   );
 }
 
+/** Nothing listens on port 1, so every round fails to reach the database at once. */
+const UNREACHABLE_DATABASE = "postgresql://prorab_app:secret-of-the-test@127.0.0.1:1/prorab";
+
 function startWorker(env: Record<string, string>) {
   // Node runs the worker directly, so SIGTERM reaches the worker and not a wrapper such as npx.
   const child = spawn(process.execPath, ["--import", "tsx", "src/worker.ts"], {
@@ -45,7 +48,10 @@ const WORKER_TEST_MS = START_WAIT_MS + STOP_WAIT_MS + 10_000;
 
 describe("worker", { timeout: WORKER_TEST_MS }, () => {
   it("starts and stops cleanly on SIGTERM", async () => {
-    const worker = startWorker(exampleSettings());
+    // A worker stops after its round. With the database of .env.example, a round works through every company of the
+    // developer's own database and took 13 seconds there, so the test failed when the suite ran beside it. Nothing
+    // listens on port 1: each round ends at once, and the test touches no database of a person.
+    const worker = startWorker({ ...exampleSettings(), DATABASE_URL: UNREACHABLE_DATABASE });
     await waitFor(() => worker.output().includes("Worker started"), START_WAIT_MS);
     worker.child.kill("SIGTERM");
     expect(await worker.exited).toBe(0);
@@ -61,9 +67,7 @@ describe("worker", { timeout: WORKER_TEST_MS }, () => {
   });
 
   it("logs the name of a failed round, not its message", async () => {
-    // Nothing listens on port 1, so every round fails to reach the database.
-    const unreachable = "postgresql://prorab_app:secret-of-the-test@127.0.0.1:1/prorab";
-    const worker = startWorker({ ...exampleSettings(), DATABASE_URL: unreachable });
+    const worker = startWorker({ ...exampleSettings(), DATABASE_URL: UNREACHABLE_DATABASE });
     await waitFor(() => worker.output().includes("Worker round failed"), START_WAIT_MS);
     worker.child.kill("SIGTERM");
     await worker.exited;

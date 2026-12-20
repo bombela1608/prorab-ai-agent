@@ -1,6 +1,6 @@
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
-import { asSystem } from "@/platform/tenancy";
+import { asSystem, STOPPED_STATUSES } from "@/platform/tenancy";
 import { createJobGroups, JOB_GROUP_SHARED_LIMITS, type JobGroup } from "./groups";
 import type { DomainEvent, EventBus, StartOptions } from "./index";
 import { liveUpdates, type LiveUpdates } from "@/platform/live";
@@ -8,6 +8,9 @@ import { wakeOnCommit } from "./wake";
 
 // The postgres adapter of EventBus: events are rows of outbox_event, written in the transaction of the change and
 // delivered by the worker. See MVP-B5 in docs/milestones/mvp/backend.md.
+
+/** The entity type of the company itself, whose events run in every status. */
+const COMPANY_ENTITY = "tenant";
 
 /** Waits before the 2nd, 3rd, ... attempt of a failed event. After the last one the event is marked as failed. */
 export const RETRY_DELAYS_MS = [10_000, 60_000, 10 * 60_000, 60 * 60_000, 6 * 60 * 60_000];
@@ -30,6 +33,8 @@ interface OutboxRow {
   entity_id: string;
   payload: { occurredAt: string; data: Record<string, unknown> };
   attempts: number;
+  /** The status of the company when the event was claimed, read in the claim itself (#325). */
+  tenant_status: string | null;
 }
 
 const toEvent = (row: OutboxRow): DomainEvent => ({
@@ -142,7 +147,8 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
           limit ${take}
           for update skip locked
         )
-        returning id, tenant_id, event_type, entity_type, entity_id, payload, attempts`;
+        returning id, tenant_id, event_type, entity_type, entity_id, payload, attempts,
+          (select t.status from tenant t where t.id = outbox_event.tenant_id) as tenant_status`;
     });
   }
 
@@ -156,6 +162,15 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     if (row.attempts > RETRY_DELAYS_MS.length + 1) {
       await settle(row, now, new WorkerStoppedError(row.attempts - 1));
       return false;
+    }
+    // Events of a company that is being deleted or deleted run no handler, so nothing is written behind the purge; the
+    // steps of the company itself still run (#325). The status comes with the claim, so it costs no query. A purge that
+    // starts between the claim and the handler is not seen: the handler may still write, and the guard of
+    // purge_completed then finds the rows and refuses until the purge runs again.
+    if (row.entity_type !== COMPANY_ENTITY && STOPPED_STATUSES.includes(row.tenant_status ?? "")) {
+      log.info("Event of a company that is being deleted; no handler runs", { eventId: row.id, type: row.event_type });
+      await settle(row, now, null);
+      return true;
     }
     const event = toEvent(row);
     const started = Date.now();
