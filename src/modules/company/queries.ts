@@ -1,8 +1,6 @@
 import { withTenant } from "@/platform/tenancy";
 import { SETTINGS } from "./settings";
-
-/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
-export const MAX_PAGE = 100;
+import { pageSize } from "@/platform/paging";
 
 /** The company of the request. */
 export async function readTenant(tenantId: string) {
@@ -18,7 +16,7 @@ export async function readSettings(tenantId: string) {
 
 /** One page of locations, newest first. The cursor is the id of the last location of the page before. */
 export async function readLocations(tenantId: string, page: { first: number; after?: string | null }) {
-  const first = Math.min(Math.max(page.first, 0), MAX_PAGE);
+  const first = pageSize(page.first);
   return withTenant(tenantId, async (tx) => {
     const rows = await tx.location.findMany({
       where: page.after ? { id: { lt: page.after } } : undefined,

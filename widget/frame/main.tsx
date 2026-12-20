@@ -47,7 +47,6 @@ function startChat() {
   chat.subscribe((state) => {
     if (state.phase !== lastPhase) {
       lastPhase = state.phase;
-      if (state.phase === "ready") tell({ type: "ready" });
       if (state.phase === "unavailable") tell({ type: "unavailable" });
     }
     if (state.color) document.documentElement.style.setProperty("--main", state.color);

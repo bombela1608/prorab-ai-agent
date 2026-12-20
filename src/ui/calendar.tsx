@@ -17,7 +17,7 @@ import {
 import { AlertTriangle } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { dateInZone } from "@/platform/time/zones";
-import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, landing, landingTimes, samePlace, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
+import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, landing, landingTimes, lastByKey, samePlace, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
 import { closedHours, instantOf, lanesOf, minutesInDay, openHours, shownHours, STEP_MINUTES, timeOfMinutes, MINUTES_PER_HOUR, type BusinessHours } from "./calendar-layout";
 import { cn } from "./cn";
 import { t } from "./messages";
@@ -565,10 +565,23 @@ export function Calendar(props: CalendarProps) {
     [eventById, nameOf, view, zone],
   );
 
+  /** The landing of one move and its text, computed once for onDragMove and the announcements together. */
+  const landed = useMemo(
+    () =>
+      lastByKey(
+        (active: Active, over: Over | null) => `${active.id}|${over?.id ?? ""}|${view === "week" ? 0 : drag.steps()}`,
+        (active: Active, over: Over | null) => {
+          const move = landingOf(active, over);
+          return move ? { move, text: describe(move) } : null;
+        },
+      ),
+    [landingOf, describe, view, drag],
+  );
+
   const announcements = useMemo<Announcements>(() => {
     const said = (active: Active, over: Over | null, message: "calendar.drag.moving" | "calendar.drag.dropped" | "calendar.drag.cancelled") => {
-      const move = landingOf(active, over);
-      return move ? t(message, describe(move)) : undefined;
+      const result = landed(active, over);
+      return result ? t(message, result.text) : undefined;
     };
     return {
       onDragStart: ({ active }) => t("calendar.drag.picked", { name: eventById.get((active.data.current as DragKey).eventId)?.name ?? "" }),
@@ -577,7 +590,7 @@ export function Calendar(props: CalendarProps) {
       onDragEnd: ({ active, over }) => said(active, over, "calendar.drag.dropped"),
       onDragCancel: ({ active, over }) => said(active, over, "calendar.drag.cancelled"),
     };
-  }, [describe, eventById, landingOf]);
+  }, [eventById, landed]);
 
   const end = useCallback(
     ({ active, over, delta }: DragEndEvent) => {
@@ -607,9 +620,9 @@ export function Calendar(props: CalendarProps) {
         onDragStart={() => drag.start()}
         onDragMove={({ active, over, delta }) => {
           drag.moved(delta);
-          const move = landingOf(active, over);
-          if (!move) return preview.set(null);
-          const { time, resource } = describe(move);
+          const result = landed(active, over);
+          if (!result) return preview.set(null);
+          const { time, resource } = result.text;
           preview.set({ key: String(active.id), text: t("calendar.drag.preview", { time, resource }) });
         }}
         onDragEnd={end}

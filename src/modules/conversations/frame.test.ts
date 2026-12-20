@@ -43,7 +43,8 @@ describe("the chat page", () => {
     const html = await answer.text();
     expect(html).toContain('<html lang="es">');
     expect(html).toContain(`data-key="${key}"`);
-    expect(html).toContain('data-hosts="localhost"');
+    // #151 item 8: links to the websites that show the chat can be clicked too.
+    expect(html).toContain('data-hosts="localhost,www.example.com,shop.example.com"');
     expect(html).not.toContain("data-mock");
     // No inline script: the page runs only our own files.
     expect(html).not.toMatch(/<script>(?!<)/);

@@ -10,23 +10,13 @@ import { withTenant } from "@/platform/tenancy";
 import { ACTOR_NAMES } from "@/platform/transitions/history";
 import { CONVERSATION } from "@/platform/transitions";
 import { STAFF_EVENTS } from "./rules";
+import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reads of channels, conversations and messages for docs/api/graphql/staff/02-pilot.graphql (PILOT-B1), in the shape of
 // the schema. Internal notes are read only here, in the staff schema.
 
-/** Rows of a page when `first` is missing, and the most a page holds. See "Page of a list" in the milestones. */
-const DEFAULT_PAGE = 50;
-const MAX_PAGE = 50;
-
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
-}
-
-function cursor(after: unknown): string | null {
-  if (after == null) return null;
-  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
-  return after;
-}
+/** The most a page of conversations or messages holds. See "Page of a list" in the milestones. */
+const CONVERSATION_MAX_PAGE = 50;
 
 /** An id of a filter, checked: the column is a UUID, and the database refuses anything else as an internal error. */
 function filterId(value: string | null | undefined, what: string): string | null {
@@ -105,8 +95,8 @@ type ConversationFilter = { status?: string[] | null; assigneeId?: string | null
 
 /** Customer conversations of the company, newest message first; OLDEST_FIRST puts the longest waiting first. */
 export async function readConversations(context: RequestContext, args: Record<string, unknown>) {
-  const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const first = pageSize(args.first, CONVERSATION_MAX_PAGE);
+  const after = pageCursor(args.after);
   const input = (args.filter ?? {}) as ConversationFilter;
   const assigneeId = filterId(input.assigneeId, "member");
   const customerId = filterId(input.customerId, "customer");
@@ -159,8 +149,8 @@ async function messagesOf(tx: Transaction, rows: MessageRow[], visitorName: stri
 
 /** The messages of a conversation, newest first, with internal notes. */
 export async function readMessages(context: RequestContext, args: { conversationId: string; first?: number | null; after?: string | null }) {
-  const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const first = pageSize(args.first, CONVERSATION_MAX_PAGE);
+  const after = pageCursor(args.after);
   if (!isUuid(args.conversationId)) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 };
   return withTenant(context.tenantId, async (tx) => {
     const conversation = await tx.conversation.findFirst({ where: { id: args.conversationId, audience: "customer" }, select: { id: true, visitorName: true } });

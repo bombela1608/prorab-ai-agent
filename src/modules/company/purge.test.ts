@@ -10,7 +10,7 @@ import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { asPurge } from "@/platform/tenancy";
 import { contextOf, createLogin, createStaffCompany } from "../../../test/staff";
-import { CLOSING_ACTIONS, companyTablesInDeletionOrder, LegalHoldError, NotPurgingError, purgeCompany, rowsLeftToPurge } from "./purge";
+import { CLOSING_ACTIONS, companyTablesInDeletionOrder, KEPT, LegalHoldError, NotPurgingError, purgeCompany, purgeFromOf, rowsLeftToPurge } from "./purge";
 import { cancelCompanyClosure, closeCompany, completeCompanyPurge, OPERATOR_PERMISSION, startCompanyPurge } from "./support";
 
 process.env.FILES_ADAPTER = "fake";
@@ -90,6 +90,10 @@ beforeEach(async () => {
 });
 
 describe("deleting a company on request", () => {
+  it("may delete from 30 days after the closing started, one rule for the guard and company:close", () => {
+    expect(purgeFromOf(new Date("2026-12-01T10:00:00.000Z")).toISOString()).toBe("2026-12-31T10:00:00.000Z");
+  });
+
   it("waits 30 days in closing, then deletes every row, file and link of the company and nothing of another", async () => {
     const { company } = deleting;
     const otherBefore = await rowsOf(staying.company);
@@ -199,6 +203,30 @@ describe("the purge login", () => {
   });
 });
 
+describe("the rules the purge relies on", () => {
+  it("may read exactly the columns that tell the kept history from the rest", async () => {
+    // KEPT in purge.ts and the grants of app_purge in the migrations name the same columns; this keeps them together.
+    const granted = await owner.$queryRaw<{ table: string; column: string }[]>`
+      select c.relname as table, a.attname as column
+      from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+      cross join lateral aclexplode(a.attacl) acl
+      where n.nspname = 'public' and acl.grantee = 'app_purge'::regrole and acl.privilege_type = 'SELECT'
+        and a.attname <> 'tenant_id' and c.relname <> 'tenant'
+      order by 1, 2`;
+    const kept = Object.entries(KEPT).map(([table, { column }]) => ({ table, column }));
+    expect(granted).toEqual(kept.sort((a, b) => a.table.localeCompare(b.table)));
+  });
+
+  it("deletes a table that references itself in one statement, so no such key may refuse it before the statement ends", async () => {
+    // A key of NO ACTION, CASCADE or SET NULL is checked at the end of the statement; RESTRICT is checked per row and
+    // would refuse to delete a parent row before its child. Such a key needs a delete in two steps in purge.ts.
+    const restricting = await owner.$queryRaw<{ name: string }[]>`
+      select con.conname as name from pg_constraint con join pg_namespace n on n.oid = con.connamespace
+      where con.contype = 'f' and n.nspname = 'public' and con.conrelid = con.confrelid and con.confdeltype = 'r'`;
+    expect(restricting).toEqual([]);
+  });
+});
+
 describe("the support scripts", () => {
   const script = (name: string, ...args: string[]) => scriptWith({}, name, ...args);
   const scriptWith = (env: Record<string, string>, name: string, ...args: string[]) => {
@@ -216,6 +244,9 @@ describe("the support scripts", () => {
 
     const early = script("company-purge", company.slug, "--reason", "30 days passed");
     expect(early).toMatchObject({ status: 1, err: expect.stringContaining("GUARD_FAILED (window_open)") });
+    // company:close names the date that the guard of the purge uses.
+    const promised = /Run company:purge from (\S+) on\./.exec(closed.out)?.[1];
+    expect(early.err).toContain(`"purgeFrom":"${promised}"`);
     expect((await statusOf(company)).status).toBe("closing");
 
     // The 30 days pass: the test moves the start of the closing back.

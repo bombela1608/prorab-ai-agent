@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
 import type { WidgetMessage, WidgetProposal } from "./api";
 import { ChatWindow } from "./chat-window";
 import { Chat } from "./chat";
@@ -54,6 +55,19 @@ export const ComposerNotSentOffline: StoryObj = {
   render: () => <Composer locale="en" onSend={() => undefined} failed={{ body: "Is Friday possible?" }} onRetry={() => undefined} onEdit={() => undefined} offline limitText={null} />,
 };
 
+// #151 item 2: after "Try again" or Send with the same text, the field kept the text, and Send stored it twice.
+export const ComposerRetryEmptiesField: StoryObj = {
+  render: () => <Composer locale="en" onSend={() => undefined} failed={{ body: "Is Friday possible?" }} onRetry={() => undefined} onEdit={() => undefined} offline={false} limitText={null} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const field = canvas.getByLabelText("Message");
+    // The failed text is in the field, as after the failure.
+    await userEvent.type(field, "Is Friday possible?");
+    await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+    await expect(field).toHaveValue("");
+  },
+};
+
 export const ComposerAboveLimit: StoryObj = {
   render: () => <Composer locale="es" onSend={() => undefined} failed={null} onRetry={() => undefined} onEdit={() => undefined} offline={false} limitText="Puedes enviar el siguiente mensaje a las 10:42." />,
 };
@@ -68,6 +82,24 @@ export const Booked: StoryObj = {
 
 export const PersonOfficeClosed: StoryObj = {
   render: () => <PersonStep person={{ is_open: false, opens_at: "2026-12-21T16:00:00.000Z", contact_needed: true }} companyName="Bright Home" locale="en" onSave={ignore} onSkip={() => undefined} />,
+};
+
+// #151 item 5: the contact was sent again on each click, and a failure showed nothing.
+const failingSave = fn(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  throw new Error("offline");
+});
+export const PersonContactFails: StoryObj = {
+  render: () => <PersonStep person={{ is_open: true, contact_needed: true }} companyName="Bright Home" locale="en" onSave={failingSave} onSkip={() => undefined} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(canvas.getByLabelText("Phone or email"), "415 555 0100");
+    const send = canvas.getByRole("button", { name: "Send" });
+    await userEvent.click(send);
+    await userEvent.click(send);
+    await expect(await canvas.findByText(/could not be sent/i)).toBeVisible();
+    await expect(failingSave).toHaveBeenCalledTimes(1);
+  },
 };
 
 export const PersonOfficeOpenSpanish: StoryObj = {

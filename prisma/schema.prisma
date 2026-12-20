@@ -177,6 +177,8 @@ model OutboxEvent {
   nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz
   failedAt      DateTime? @map("failed_at") @db.Timestamptz
   lastError     String?   @map("last_error")
+  /// When a worker took it, until its result. A job runs while this is set and its hold (next_attempt_at) lasts.
+  claimedAt     DateTime? @map("claimed_at") @db.Timestamptz
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
   tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 

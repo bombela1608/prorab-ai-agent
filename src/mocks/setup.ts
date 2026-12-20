@@ -1,6 +1,6 @@
 import type { GraphQLFieldResolver } from "graphql";
 import type { z } from "zod";
-import { durationProblem, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "@/modules/catalog/rules";
+import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "@/modules/catalog/rules";
 import { CONTACT_SETTING } from "@/modules/company/contact";
 import { isSettingKey, SETTINGS } from "@/modules/company/settings";
 import { locationInput } from "@/modules/company/location-input";
@@ -239,8 +239,13 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         const rate = String(args.rate);
         const validFrom = String(args.validFrom);
         // The data model keeps a rate as a fraction from 0 to below 1, with up to 6 decimals.
-        if (!/^0(\.\d{1,6})?$/.test(rate) || Number(rate) * 100 >= TAX_PERCENT_LIMIT) {
+        if (!new RegExp(`^0(\\.\\d{1,${RATE_DECIMALS}})?$`).test(rate)) {
           return { taxRate: null, errors: [error("VALIDATION", "invalid", "The rate must be from 0 to below 1, with up to 6 decimals.", ["rate"])] };
+        }
+        // As the server: only rates of the country of the company are used, so another jurisdiction is refused (#132).
+        const country = tenantOf(session.tenantId).country;
+        if (String(args.jurisdiction).trim() !== country) {
+          return { taxRate: null, errors: [error("VALIDATION", "invalid", `Only rates of the country of the company, ${country}, are used.`, ["jurisdiction"])] };
         }
         const now = store.now();
         const fields = { jurisdiction: String(args.jurisdiction), taxCategory: String(args.taxCategory), rate, validFrom };

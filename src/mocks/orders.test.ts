@@ -43,3 +43,37 @@ describe("the name of the job of an order in the mock", () => {
     expect(created.errors).toEqual([{ code: "VALIDATION", reason: "too_long", field: ["input", "name"] }]);
   });
 });
+
+// Refs #182: free times follow the reader's range as `readSlots` does on the server after #323.
+describe("free times in the mock", () => {
+  beforeEach(() => resetMock());
+
+  const SLOTS = "query($search: SlotSearch!) { slots(search: $search) { startsAt employees { fullName } } }";
+  const LOCATIONS = "query { locations(first: 10) { nodes { id name } } }";
+
+  async function slots(role: Parameters<typeof mockSession>[1], locationIds: string[] | null, locationId: string | null) {
+    const session = { ...mockSession("alpha", role)!, locationIds };
+    const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session, idempotencyKey: null };
+    const from = Date.now();
+    const search = { catalogItemIds: [], locationId, durationMinutes: 60, period: { from: new Date(from).toISOString(), to: new Date(from + 7 * 86_400_000).toISOString() } };
+    const result = await execute({ schema: mockStaffSchema, document: parse(SLOTS), variableValues: { search }, contextValue });
+    if (result.errors) throw result.errors[0];
+    return (result.data as { slots: { startsAt: string; employees: { fullName: string }[] }[] }).slots;
+  }
+
+  async function location(name: string) {
+    return (await run<{ locations: { nodes: { id: string; name: string }[] } }>(LOCATIONS)).locations.nodes.find((entry) => entry.name === name)!.id;
+  }
+
+  it("are none at a location outside the reader's range, and without a location are those of a location in it", async () => {
+    const [north, south] = [await location("North"), await location("South")];
+    expect(await slots("Operations", [south], north)).toEqual([]);
+    expect((await slots("Operations", [south], null)).length).toBeGreaterThan(0);
+    expect(await slots("Operations", [north], south)).toEqual([]);
+  });
+
+  it("offer a specialist only their own employee", async () => {
+    const names = new Set((await slots("Specialist", null, await location("North"))).flatMap((slot) => slot.employees.map((employee) => employee.fullName)));
+    expect([...names]).toEqual(["Dina Roy"]);
+  });
+});

@@ -1,13 +1,10 @@
 // `npm run events:retry -- <id>`: starts a failed event again. The worker takes it in its next round.
 import { isUuid } from "@/platform/ids";
 import { retryFailedEvent } from "@/platform/events/postgres";
+import { loadLocalEnvironment } from "./local-environment";
 
 async function main() {
-  try {
-    process.loadEnvFile(".env.local");
-  } catch {
-    // Without the file the environment alone is used.
-  }
+  loadLocalEnvironment();
   const id = process.argv[2];
   if (!id || !isUuid(id)) {
     console.error("Give the id of a failed event: npm run events:retry -- <id>");

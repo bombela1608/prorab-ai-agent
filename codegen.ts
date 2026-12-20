@@ -1,9 +1,8 @@
 import type { CodegenConfig } from "@graphql-codegen/cli";
+import { ACCOUNT_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./scripts/schema-files";
 
 // Types and documents of our operations, from the schema files in docs/api/graphql. The output is not stored in Git.
 // Staff operations live next to their page in src/app/t, account operations in src/app/account.
-
-const DOCS = "docs/api/graphql";
 
 const scalars = {
   DateTime: "string",
@@ -31,13 +30,13 @@ const codegen: CodegenConfig = {
   hooks: { afterAllFileWrite: ["tsx scripts/operations.ts"] },
   generates: {
     "src/generated/graphql/staff.ts": {
-      schema: [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`, `${DOCS}/staff/02-pilot.graphql`],
+      schema: STAFF_SCHEMA_FILES,
       documents: ["src/app/t/**/*.graphql", "!src/app/t/**/*.account.graphql"],
       plugins,
       config,
     },
     "src/generated/graphql/account.ts": {
-      schema: [`${DOCS}/account.graphql`],
+      schema: ACCOUNT_SCHEMA_FILES,
       documents: ["src/app/account/**/*.graphql", "src/app/t/**/*.account.graphql"],
       plugins,
       config,

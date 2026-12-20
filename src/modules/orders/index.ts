@@ -1,6 +1,7 @@
 // Orders and their lines: MVP-B6.
 export { orderResolvers } from "./graphql";
-export { REQUEST_EXPIRED, UNCONFIRMED_ORDER_HOURS } from "./commands";
+export { UNCONFIRMED_ORDER_HOURS } from "./commands";
+export { REQUEST_EXPIRED } from "./rules";
 export { ordersInRange } from "./queries";
 
 import { linkOrders } from "@/modules/crm";

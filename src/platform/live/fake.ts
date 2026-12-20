@@ -8,6 +8,9 @@ export function createFakeLiveUpdates(): LiveUpdates {
     async notify(tenantId, topic, message) {
       for (const onMessage of listeners.get(keyOf(tenantId, topic)) ?? []) onMessage(message);
     },
+    async notifyOnCommit(_tx, tenantId, topic, message) {
+      await this.notify(tenantId, topic, message);
+    },
     async listen(tenantId, topic, onMessage) {
       const key = keyOf(tenantId, topic);
       const set = listeners.get(key) ?? new Set();
