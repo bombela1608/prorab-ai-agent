@@ -10,8 +10,10 @@ import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { useConnection } from "@/ui/data/client";
 import { useLive } from "@/ui/data/live";
+import { useSetMenuCount } from "@/ui/data/menu-counts";
 import { EmptyState } from "@/ui/empty-state";
 import { formatAge } from "@/ui/format";
+import { INBOX_MENU_KEY } from "@/ui/menu";
 import { t, type MessageKey } from "@/ui/messages";
 import { SplitView } from "@/ui/split-view";
 import { Tabs } from "@/ui/tabs";
@@ -39,9 +41,10 @@ export function InboxView({ slug, view, memberId, initial, waiting, selectedId, 
   const { nodes, hasNextPage, loadMore, loadingMore, upsert } = useConnection(InboxListDocument, initial, query, pick);
   const client = useClient();
   const [live, setLive] = useState<ReadonlyMap<string, InboxRow>>(new Map());
-  // The number for the tab: the page's until a live change counts again.
+  // The number for the tab: the page's until a live change counts again. The menu and the title of the tab get it too (#164).
   const [counted, setCounted] = useState({ base: waiting, value: waiting });
   const waitingNow = counted.base === waiting ? counted.value : waiting;
+  const setMenuCount = useSetMenuCount();
   const shown = useRef(nodes);
   useEffect(() => {
     shown.current = nodes;
@@ -63,11 +66,13 @@ export function InboxView({ slug, view, memberId, initial, waiting, selectedId, 
           .toPromise()
           .then((result) => {
             const total = result.data?.conversations.totalCount;
-            if (typeof total === "number") setCounted({ base: waiting, value: total });
+            if (typeof total !== "number") return;
+            setCounted({ base: waiting, value: total });
+            setMenuCount(INBOX_MENU_KEY, total);
           });
       }
     },
-    [client, view, memberId, upsert, waiting],
+    [client, view, memberId, upsert, waiting, setMenuCount],
   );
   const refresh = useCallback(() => router.refresh(), [router]);
   useLive(InboxConversationUpdatedDocument, useMemo(() => ({}), []), onChange, refresh);

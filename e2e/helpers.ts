@@ -2,10 +2,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
 /** Signs in to the mock with a role, as /mock/sign-in does. Needs MOCK_API=1. */
-export async function signIn(page: Page, role = "Owner", next = "/t/alpha/team/employees") {
+export async function signIn(page: Page, role = "Owner", next = "/t/alpha/team/employees", locations?: string) {
   // Sends the form of /mock/sign-in without the page: React sets the select back to its default when it starts, so a
   // role chosen before that was lost under a slow dev server, and the test went on as the owner.
-  const answer = await page.request.post("/mock/session", { form: { role, next }, maxRedirects: 0 });
+  // `locations`, names separated by commas, limits the member to those locations of alpha.
+  const answer = await page.request.post("/mock/session", { form: { role, next, ...(locations ? { locations } : {}) }, maxRedirects: 0 });
   expect(answer.status()).toBe(303);
   await page.goto(answer.headers().location);
   await reactStarted(page);

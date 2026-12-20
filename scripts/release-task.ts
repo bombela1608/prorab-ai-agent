@@ -20,6 +20,24 @@ export function imageExists(describe: () => string): boolean {
 
 /** Tasks that the release starts carry this mark, so a second release sees that migrations still run. */
 export const RELEASE_TASK_MARK = "prorab-release";
+/** The answer of AWS when the release role may not make a call. */
+const ACCESS_DENIED = /AccessDenied/;
+
+/**
+ * The release tasks that still run, or null when the release role may not list tasks yet: `ecs:ListTasks` came to the
+ * role after the stack that runs online (infra/github.ts), and the release must not stop until the owner deploys it.
+ * Any other failure is thrown.
+ */
+export function runningReleaseTasks(list: () => string, warn: (text: string) => void): string[] | null {
+  try {
+    return (JSON.parse(list()) as { taskArns: string[] }).taskArns;
+  } catch (error) {
+    const text = `${(error as { stderr?: unknown }).stderr ?? ""} ${error instanceof Error ? error.message : String(error)}`;
+    if (!ACCESS_DENIED.test(text)) throw new Error("The running release tasks could not be read, so the release stops.", { cause: error });
+    warn("The release role may not list tasks (ecs:ListTasks), so a release task that still runs is not looked for. Deploy the stack to add it.");
+    return null;
+  }
+}
 /**
  * How long a release waits for its migrations. The release job may run 60 minutes (.github/workflows/release.yml) and
  * the rest of a release takes about 20; a migration that runs longer is a fault to look at, not to wait for.

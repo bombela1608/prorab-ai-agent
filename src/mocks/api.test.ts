@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
+import { DOCX } from "@/modules/files/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { config } from "@/platform/config";
+import { newId } from "@/platform/ids";
 import { MOCK_ERROR_HEADER, mockAccountSchema, mockSession, mockStaffSchema, resetMock } from "./api";
+import { putMockFile } from "./files";
 import { parsePermissionTable, type RoleName } from "./roles";
 
 function context(role: RoleName | null, headers: Record<string, string> = {}, slug = "alpha"): GraphQLContext {
@@ -116,5 +119,19 @@ describe("uploads of the mock", () => {
 
   it("fall back to APP_URL for a request made in the same process", async () => {
     expect(await upload("http://internal/t/alpha/graphql")).toMatch(new RegExp(`^${config().APP_URL}/mock/files/`));
+  });
+
+  // #210: as the server, the mock takes documents for AI, and no record takes them as attachments.
+  it("take a Word, text or Markdown file, and refuse to attach it to a record", async () => {
+    const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://localhost:3000/t/alpha/graphql"), session: mockSession("alpha", "Owner"), idempotencyKey: null };
+    const run = async (query: string) => JSON.parse(JSON.stringify((await execute({ schema: mockStaffSchema, document: parse(query), contextValue })).data));
+    for (const mimeType of [DOCX, "text/plain", "text/markdown"]) {
+      const answer = await run(`mutation { uploadCreate(name: "Prices", mimeType: "${mimeType}", size: 6) { uploadTicket { fileId } errors { code } } }`);
+      expect(answer.uploadCreate.errors).toEqual([]);
+      const fileId = answer.uploadCreate.uploadTicket.fileId;
+      putMockFile(fileId, new TextEncoder().encode("Prices"), mimeType);
+      const attach = await run(`mutation { attachmentAdd(subject: { type: SALES_ORDER, id: "${newId()}" }, fileId: "${fileId}", visibility: INTERNAL) { errors { code reason } } }`);
+      expect(attach.attachmentAdd.errors).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
+    }
   });
 });

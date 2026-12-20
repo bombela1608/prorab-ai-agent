@@ -6,7 +6,7 @@ import { eventBus } from "@/platform/events";
 import { FileNotFoundError, fileStore } from "@/platform/files";
 import { isUuid, newId } from "@/platform/ids";
 import { log } from "@/platform/log";
-import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, isFileType, UNATTACHED_HOURS, UPLOAD_TYPES, type DocumentType, type FileType } from "./rules";
+import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FILE_TYPES, isFileType, UNATTACHED_HOURS, UPLOAD_TYPES, type DocumentType, type FileType } from "./rules";
 import { FILE_CHECKED } from "./events";
 import { checkedKeyOf, uploadKeyOf } from "./keys";
 import { isAttachmentSubject, subjectLabel } from "./subjects";
@@ -84,8 +84,10 @@ export const addAttachment = defineCommand({
     if ((await tx.attachment.count({ where: { subjectType: type, subjectId: subject.id, fileId } })) > 0) {
       return refused(invalid(["fileId"], "The file is already attached to this record.", "taken"));
     }
+    // Word, text and Markdown files are for documents for AI only (#210).
+    if (!isFileType(file.mimeType)) return refused({ ...refusedFile(`Only ${FILE_TYPES.join(", ")} files can be attached to a record.`), field: ["fileId"] });
     if (file.scanState === "pending") {
-      const checked = isFileType(file.mimeType) ? await checkPendingFile(scope, file, file.mimeType) : "not_matching";
+      const checked = await checkPendingFile(scope, file, file.mimeType);
       if (checked === "not_ready") return refused({ code: "GUARD_FAILED", reason: "file_not_ready", message: "The file is not uploaded.", field: ["fileId"] });
       if (checked === "not_matching") return refused({ ...refusedFile("The content does not match the type of the file, or its size differs."), field: ["fileId"] });
     }

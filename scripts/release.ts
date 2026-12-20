@@ -10,7 +10,7 @@ import { Resolver } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
 import { IMAGE_TAG_LENGTH, imageTagOf } from "./image-tag";
-import { imageExists as readImageExists, RELEASE_TASK_MARK, waitForStop, type TaskState } from "./release-task";
+import { imageExists as readImageExists, RELEASE_TASK_MARK, runningReleaseTasks, waitForStop, type TaskState } from "./release-task";
 import { readStackOutputs, type Outputs } from "./stack-outputs";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
@@ -84,7 +84,7 @@ function releaseTaskWith(main: Outputs, image: string, tag: string): string {
 /** Runs the database part of a release in the network of the database and waits for its end. */
 async function prepareDatabase(main: Outputs, taskDefinition: string) {
   // A release task that outlasted the wait of an earlier release may still be migrating: a second one beside it would not be safe.
-  const { taskArns } = JSON.parse(aws(["ecs", "list-tasks", "--cluster", main.ClusterName, "--started-by", RELEASE_TASK_MARK, "--desired-status", "RUNNING"])) as { taskArns: string[] };
+  const taskArns = runningReleaseTasks(() => aws(["ecs", "list-tasks", "--cluster", main.ClusterName, "--started-by", RELEASE_TASK_MARK, "--desired-status", "RUNNING"]), console.warn) ?? [];
   if (taskArns.length > 0) throw new Error(`A release task still runs (${taskArns.join(", ")}). Wait until it stops, then release again.`);
   const network = { awsvpcConfiguration: { subnets: main.ReleaseSubnets.split(","), securityGroups: [main.ReleaseSecurityGroup], assignPublicIp: "ENABLED" } };
   const overrides = { containerOverrides: [{ name: RELEASE_CONTAINER, command: DATABASE_COMMAND }] };

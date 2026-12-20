@@ -16,6 +16,7 @@ fragment CalendarVisit on Appointment {
 
 query CalendarSetting {
   tenant { timeZone }
+  me { locations { id } }
   locations(first: 100) { nodes { id name timeZone businessHours archivedAt } }
 }
 

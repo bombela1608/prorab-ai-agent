@@ -1,7 +1,8 @@
 import type { CalendarVisitFragment } from "@/generated/graphql/staff";
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { overlaps } from "@/ui/calendar-layout";
-import { formatDate } from "@/ui/format";
+import type { Outcome } from "@/ui/data/outcome";
+import { formatDate, formatMoment } from "@/ui/format";
 import { t } from "@/ui/messages";
 
 export type Visit = CalendarVisitFragment;
@@ -71,4 +72,29 @@ export function occurredAt(choice: { when: "now" | "earlier"; at: string }, zone
   if (instant > now + STEP_AHEAD_MINUTES * MINUTE_MS) return { problem: t("calendar.inFuture") };
   if (instant < now - STEP_LATE_HOURS * HOUR_MS) return { problem: t("calendar.tooOld") };
   return { value: new Date(instant).toISOString() };
+}
+
+/** The end of a visit: its time on the day it starts, and its day and time when it ends on another day (#161). */
+export function endText(visit: { startsAt: string; endsAt: string }, zone: string): string {
+  const moment = formatMoment(visit.endsAt, zone);
+  const sameDay = dateInZone(new Date(visit.startsAt), zone) === dateInZone(new Date(Date.parse(visit.endsAt) - 1), zone);
+  return sameDay ? (moment.split(", ").at(-1) ?? moment) : moment;
+}
+
+/**
+ * The time of a step when it is sent. An "earlier" time that became too old while the form was open is refused on its
+ * field, so the person chooses again, instead of being replaced by now without asking (#161).
+ */
+export function stepTime(choice: { when: "now" | "earlier"; at: string }, zone: string, now: number): { value: string } | Extract<Outcome<never>, { kind: "refused" }> {
+  const moment = occurredAt(choice, zone, now);
+  if ("value" in moment) return moment;
+  return { kind: "refused", errors: [{ code: "VALIDATION", reason: null, message: moment.problem, field: ["at"] }], current: null };
+}
+
+/**
+ * The copy the page already has when a reload brings the same content, so what is drawn from it stays (#161: every live
+ * reload made all events of the calendar again, because time off came as a new array).
+ */
+export function sameOr<Value>(previous: Value | undefined, next: Value): Value {
+  return previous !== undefined && JSON.stringify(previous) === JSON.stringify(next) ? previous : next;
 }

@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { useState } from "react";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import { expect, userEvent } from "storybook/test";
 import { z } from "zod";
@@ -119,5 +120,114 @@ export const RefusalShownByPage: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Save" }));
     await new Promise((resolve) => setTimeout(resolve, 100));
     await expect(canvas.queryByText("This phone or email belongs to another customer.")).toBeNull();
+  },
+};
+
+// #172: the review of src/ui. Each story shows one finding fixed.
+const shell = { slug: "alpha", memberId: "member-1", tenantStatus: "ACTIVE", permissions: [] } as const;
+
+function KeyReused() {
+  const [keys, setKeys] = useState<string[]>([]);
+  return (
+    <ShellProvider value={shell}>
+      <div className="max-w-md">
+        <Form<Values>
+          id="key-reused"
+          schema={schema}
+          defaultValues={{ fullName: "Dina Roy", position: "" }}
+          submit={async (_values, attempt) => {
+            setKeys((all) => [...all, attempt.key]);
+            return { kind: "refused", errors: [{ code: "CONFLICT", reason: "key_reused", message: "m" }], current: null };
+          }}
+        >
+          <TextField name="fullName" label="Full name" required />
+        </Form>
+        <p>{new Set(keys).size} keys for {keys.length} saves</p>
+      </div>
+    </ShellProvider>
+  );
+}
+
+/** After `key_reused` the next save takes a new key, so it is not refused again until a reload. */
+export const NewKeyAfterKeyReused: Story = {
+  render: () => <KeyReused />,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+    await expect(await canvas.findByText(/An earlier save went through/)).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+    await expect(await canvas.findByText("2 keys for 2 saves")).toBeVisible();
+  },
+};
+
+function NewerVersion() {
+  const [version, setVersion] = useState(3);
+  const [sent, setSent] = useState<number | null | undefined>(undefined);
+  return (
+    <ShellProvider value={shell}>
+      <div className="max-w-md">
+        <Button onClick={() => setVersion(4)}>Reload</Button>
+        <Form<Values>
+          id="newer-version"
+          schema={schema}
+          defaultValues={{ fullName: "Dina Roy", position: "" }}
+          version={version}
+          submit={async (_values, attempt) => {
+            setSent(attempt.version);
+            return { kind: "ok", value: null };
+          }}
+        >
+          <TextField name="fullName" label="Full name" required />
+        </Form>
+        <p>Sent version {String(sent)}</p>
+      </div>
+    </ShellProvider>
+  );
+}
+
+/** A form that stays open sends the newer version that the page gives it after a reload. */
+export const NewerVersionAfterReload: Story = {
+  render: () => <NewerVersion />,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Reload" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+    await expect(await canvas.findByText("Sent version 4")).toBeVisible();
+  },
+};
+
+function RemovedField() {
+  const [shown, setShown] = useState(true);
+  return (
+    <ShellProvider value={shell}>
+      <div className="max-w-md">
+        <Button onClick={() => setShown(false)}>Hide position</Button>
+        <Form<Values>
+          id="removed-field"
+          schema={schema}
+          defaultValues={{ fullName: "Dina Roy", position: "" }}
+          submit={async () => ({
+            kind: "refused",
+            errors: [
+              { code: "VALIDATION", reason: "required", message: "m", field: ["input", "fullName"] },
+              { code: "VALIDATION", reason: "too_long", message: "m", field: ["input", "position"] },
+            ],
+            current: null,
+          })}
+        >
+          <TextField name="fullName" label="Full name" required />
+          {shown && <TextField name="position" label="Position" />}
+        </Form>
+      </div>
+    </ShellProvider>
+  );
+}
+
+/** An error of a field that is no longer on the form is shown as a text with the others, not lost. */
+export const ErrorOfRemovedField: Story = {
+  render: () => <RemovedField />,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Hide position" }));
+    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+    await expect(await canvas.findByText("Check the marked fields.")).toBeVisible();
+    await expect(await canvas.findByText("This is too long.")).toBeVisible();
   },
 };

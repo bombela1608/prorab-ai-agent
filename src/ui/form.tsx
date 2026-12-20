@@ -8,8 +8,9 @@ import type { z } from "zod";
 import { Button } from "./button";
 import { Callout } from "./callout";
 import { goToSignIn, newKey } from "./data/client";
-import { describeFailure, type Failure, type Outcome, type UserErrorShape } from "./data/outcome";
+import { describeFailure, KEY_REUSED, type Failure, type Outcome, type UserErrorShape } from "./data/outcome";
 import { useReadOnly } from "./data/shell";
+import { draftValues } from "./form-draft";
 import { t } from "./messages";
 
 /** What the submit function gets besides the values. */
@@ -23,7 +24,8 @@ export interface Attempt {
 interface FormState {
   pending: boolean;
   readOnly: boolean;
-  registerLabel: (name: string, label: string) => void;
+  /** Names the field in messages. Returns the call that forgets it, for a field that is removed (#172). */
+  registerLabel: (name: string, label: string) => () => void;
 }
 
 const FormContext = createContext<FormState | null>(null);
@@ -111,6 +113,10 @@ export function Form<Values extends FieldValues>({
   // For `version_old`: the saved record as values of the form, and the fields that differ from what the person typed.
   const [conflict, setConflict] = useState<{ current: unknown; values: Values | null; differences: Difference[] } | null>(null);
   const versionRef = useRef(version);
+  // A newer version from the page, such as after a reload while the form stays open, is the one the next save sends (#172).
+  useEffect(() => {
+    versionRef.current = version;
+  }, [version]);
   const labels = useRef(new Map<string, string>());
   const { isDirty } = methods.formState;
 
@@ -131,7 +137,12 @@ export function Form<Values extends FieldValues>({
     }
   }, [id, methods, defaultValues]);
 
-  const registerLabel = useCallback((name: string, label: string) => labels.current.set(name, label), []);
+  const registerLabel = useCallback((name: string, label: string) => {
+    labels.current.set(name, label);
+    return () => {
+      if (labels.current.get(name) === label) labels.current.delete(name);
+    };
+  }, []);
 
   const send = useCallback(
     async (values: Values) => {
@@ -151,6 +162,8 @@ export function Form<Values extends FieldValues>({
         onSaved?.(outcome.value);
         return;
       }
+      // The key saved other values before, whose answer was lost; the next save is a new attempt (#172).
+      if (outcome.kind === "refused" && outcome.errors.some((error) => error.reason === KEY_REUSED)) setKey(newKey());
       if (outcome.kind === "refused" && shownByPage?.(outcome.errors)) {
         setConflict(null);
         setFailure(null);
@@ -159,7 +172,8 @@ export function Form<Values extends FieldValues>({
       const described = describeFailure(outcome, new Set(labels.current.keys()));
       if (described.kind === "signIn") {
         try {
-          window.sessionStorage.setItem(draftKey(id), JSON.stringify(methods.getValues()));
+          const secrets = [...(document.getElementById(id)?.querySelectorAll<HTMLInputElement>("input[type=password][name]") ?? [])].map((input) => input.name);
+          window.sessionStorage.setItem(draftKey(id), JSON.stringify(draftValues(methods.getValues(), secrets)));
         } catch {
           // The draft cannot be kept; sign-in still opens.
         }
@@ -209,7 +223,8 @@ export function Form<Values extends FieldValues>({
           {readOnly && <Callout tone="warning">{t("errors.readOnly")}</Callout>}
           {failure?.kind === "fields" && (
             <Callout tone="danger" live>
-              {t("errors.fixFields")}
+              <p>{t("errors.fixFields")}</p>
+              {failure.others?.map((text) => <p key={text}>{text}</p>)}
             </Callout>
           )}
           {failure?.kind === "message" && (
