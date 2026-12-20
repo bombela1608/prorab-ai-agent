@@ -13,6 +13,7 @@ import { registerConversationHandlers } from "@/modules/conversations";
 import { deleteOldConversations } from "@/modules/conversations/retention";
 import { deleteUnkeptFiles, registerFileHandlers } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
+import { closeStuckImports, registerImportHandlers } from "@/modules/crm/import/job";
 import { registerKnowledgeHandlers } from "@/modules/knowledge/processing";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
 import { deleteOldNotifications, registerNotificationHandlers, sendNotificationEmails } from "@/modules/notifications";
@@ -58,7 +59,7 @@ async function otherWork(now: Date): Promise<boolean> {
   }
   if (now.getTime() - lastCleaning >= CLEANING_MS) {
     lastCleaning = now.getTime();
-    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now), conversations: await deleteOldConversations(now), notifications: await deleteOldNotifications(now) });
+    log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now), conversations: await deleteOldConversations(now), notifications: await deleteOldNotifications(now), imports: await closeStuckImports(now) });
   }
   return fired + mailed > 0;
 }
@@ -85,6 +86,7 @@ async function main() {
   registerFileHandlers(eventBus());
   registerConversationHandlers(eventBus());
   registerKnowledgeHandlers(eventBus());
+  registerImportHandlers(eventBus());
   registerNotificationHandlers(eventBus());
   const rounds = startRounds(eventBus(), otherWork);
 

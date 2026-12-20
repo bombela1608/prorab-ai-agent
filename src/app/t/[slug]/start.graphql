@@ -1,4 +1,4 @@
-# The start page: the steps of the setup for owner and admin, then today's visits.
+# The start page: the steps of the setup for owner and admin, then the numbers of the dashboard and today's visits.
 query Start {
   tenant { timeZone }
   onboarding { key done url }
@@ -29,4 +29,17 @@ mutation OnboardingClose {
 # The steps again after a step was saved, to open the next open one.
 query OnboardingNext {
   onboarding { key done url }
+}
+
+# The numbers of the dashboard (PILOT-F7), for owners and others with report.read once the setup is closed.
+query Dashboard($period: DateRange!) {
+  ownerDashboard(period: $period) {
+    revenue { amount currency }
+    revenueChange
+    activeOrders
+    newLeads
+    unpaid { amount currency }
+    overdue { amount currency }
+    attention { reason since subject { type id label } }
+  }
 }

@@ -124,7 +124,7 @@ Workflow state in the language of the company.
 
 One number with change and link.
 
-- Props: `label`, `value`, `change`, `href`
+- Props: `label`, `value`, `change`, `detail`, `href`
 - States: loading, no data
 
 ### Chart
@@ -266,7 +266,7 @@ Lines of quotes, orders and invoices with live prices from `pricing`.
 
 Drag, choose or take a photo; shows upload and scan.
 
-- Props: `accept`, `maxSize`
+- Props: `accept`, `maxSize`; `types` and `typeOf` for a page that also accepts endings, such as `.md`, for systems that give no type
 - States: uploading, scanning, refused
 
 ### RuleBuilder

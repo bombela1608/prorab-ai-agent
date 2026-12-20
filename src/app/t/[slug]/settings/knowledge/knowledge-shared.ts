@@ -8,6 +8,28 @@ import { hasMessage, t, type MessageKey } from "@/ui/messages";
  * docs/milestones/README.md and PILOT-B2.
  */
 export const KNOWLEDGE_TYPES = ["application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "text/plain", "text/markdown"];
+/**
+ * The type of each document file by its ending. Some systems give no type for a Markdown or text file, and the page
+ * then takes it from the ending, so a valid file is not refused.
+ */
+export const KNOWLEDGE_ENDINGS: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".txt": "text/plain",
+  ".md": "text/markdown",
+  ".markdown": "text/markdown",
+};
+
+/** What the picker offers: the types, and the endings for systems that know no type for them. */
+export const KNOWLEDGE_ACCEPT = [...KNOWLEDGE_TYPES, ...Object.keys(KNOWLEDGE_ENDINGS)].join(",");
+
+/** The type of a chosen file: the one the browser gives, else the one of its ending, else empty. */
+export function documentType(file: { name: string; type: string }): string {
+  if (file.type) return file.type;
+  const dot = file.name.lastIndexOf(".");
+  return dot >= 0 ? (KNOWLEDGE_ENDINGS[file.name.slice(dot).toLowerCase()] ?? "") : "";
+}
+
 /** Largest file: 25 MB, as "File" in the values. */
 export const KNOWLEDGE_MAX_BYTES = 25 * 1024 * 1024;
 /** How often the page loads the list again while a file is being read. Reading a page of text takes seconds. */

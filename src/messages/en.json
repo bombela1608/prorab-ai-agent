@@ -588,6 +588,24 @@
     "moreVisits": "Showing the first {shown} of {total} visits. The calendar shows all of them.",
     "openCalendar": "Open calendar",
     "nobody": "—",
+    "numbers": "This month",
+    "revenue": "Revenue",
+    "revenueChange": "{change} against the days before",
+    "activeOrders": "Active orders",
+    "newLeads": "New leads",
+    "unpaid": "Unpaid",
+    "overdue": "{amount} overdue",
+    "attention": "Needs attention",
+    "nothingWaits": "Nothing waits for you.",
+    "since": "since {moment}",
+    "reason": {
+      "CONVERSATION_WAITING": "Waits for an answer",
+      "QUOTE_ACCEPTED": "Quote accepted, no visit yet",
+      "ORDER_ON_HOLD": "On hold for more than 3 days",
+      "VISIT_CONFLICT": "Visit no longer fits",
+      "INVOICE_OVERDUE": "Overdue",
+      "PAYMENT_DISPUTED": "Payment disputed"
+    },
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
@@ -1723,7 +1741,10 @@
     "dueToday": "Today, {time}",
     "dueTomorrow": "Tomorrow, {time}",
     "dueYesterday": "Yesterday, {time}",
-    "dueOn": "{day}, {time}"
+    "dueOn": "{day}, {time}",
+    "system": {
+      "quoteClosed": "Follow up {name}: quote {number} has ended"
+    }
   },
   "authApi": {
     "fields": {
@@ -1781,6 +1802,8 @@
     "withdrawTitle": "Withdraw {title}?",
     "withdrawConsequence": "AI stops using it at once. The file is deleted after 7 days.",
     "withdrawn": "{title} was withdrawn.",
+    "alreadyWithdrawn": "{title} was already withdrawn or changed. The list now shows its state.",
+    "sendFailed": "The file could not be sent. If you changed it after choosing it, choose it again.",
     "tryTitle": "Try a question",
     "question": "Question",
     "askAs": "Ask as",
@@ -1798,6 +1821,24 @@
       "too_long": "The file is too long for AI. Split it into smaller documents and upload them.",
       "service_unavailable": "The file could not be read now. Choose Read again in a few minutes.",
       "unknown": "The file could not be read. Upload it again, or send it to support."
+    }
+  },
+  "import": {
+    "report": {
+      "line": "Line",
+      "reason": "Reason"
+    },
+    "reasons": {
+      "known": "Known: a customer has this phone or email. Nothing was changed.",
+      "name_missing": "The name is missing.",
+      "contact_missing": "Neither a phone nor an email.",
+      "phone_invalid": "The phone is not a phone number.",
+      "email_invalid": "The email is not an email address.",
+      "address_incomplete": "The address needs a street, a city, a state or region and a postal code.",
+      "too_long": "A value is too long.",
+      "file_refused": "The file cannot be read. Save it as CSV and upload it again.",
+      "too_many": "The file has more than {limit} rows. Split it and upload the parts.",
+      "failed": "This row could not be saved. Try it again in a new import."
     }
   }
 }

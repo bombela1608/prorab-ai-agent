@@ -9,7 +9,7 @@ import { lockCurrency } from "@/platform/tenancy";
 import { LEAD, transition, type TransitionData } from "@/platform/transitions";
 import { createLead } from "./new-lead";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
-import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
+import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, QUOTED_STAGE, normalContact, normalContactEmail, normalPhone } from "./rules";
 import { PENDING_STATUSES } from "@/modules/finance/rules";
 
 // Commands of customers, leads and notes: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
@@ -248,6 +248,27 @@ export async function customerForLead(scope: CommandScope, lead: { contactName: 
 // Leads
 
 /**
+ * The stage "Quoted" of a pipeline, made the first time a quote of one of its leads is sent (PILOT-B4): before the
+ * first "Won" stage, or last without one. A pipeline that has a stage for `quoted` already, under any name, keeps it.
+ * New companies get the stage with DEFAULT_STAGES. Returns the stage for `quoted`.
+ */
+export async function ensureQuotedStage(scope: CommandScope, pipelineId: string): Promise<{ id: string }> {
+  await scope.tx.$executeRaw`select 1 from pipeline where id = ${pipelineId}::uuid for update`;
+  const stages = await scope.tx.pipelineStage.findMany({ where: { pipelineId }, orderBy: { position: "asc" } });
+  const existing = stages.find((stage) => stage.leadStatus === QUOTED_STAGE.leadStatus);
+  if (existing) return existing;
+  const position = stages.find((stage) => stage.leadStatus === "won")?.position ?? (stages.at(-1)?.position ?? -1) + 1;
+  const names = new Set(stages.map((stage) => stage.name));
+  let name: string = QUOTED_STAGE.name;
+  for (let number = 2; names.has(name); number += 1) name = `${QUOTED_STAGE.name} ${number}`;
+  // The position of a stage is unique only at the end of the transaction, so the later stages move up in one step.
+  await scope.tx.pipelineStage.updateMany({ where: { pipelineId, position: { gte: position } }, data: { position: { increment: 1 }, updatedAt: scope.now, version: { increment: 1 } } });
+  const id = newId();
+  await scope.tx.pipelineStage.create({ data: { id, tenantId: scope.tenantId, pipelineId, name, position, leadStatus: QUOTED_STAGE.leadStatus, createdAt: scope.now, updatedAt: scope.now } });
+  return { id };
+}
+
+/**
  * Sends an event to a lead. Every change of a lead status goes through here, orders too:
  * - qualifying links the customer with the phone or email of the lead, or creates one;
  * - a lead that leaves Lost loses its reason;
@@ -267,7 +288,10 @@ export async function sendLeadEvent(scope: CommandScope, leadId: string, event: 
     await scope.tx.lead.update({ where: { id: leadId }, data: { customerId } });
   }
   if (result.to !== "disqualified" && lead.stage.leadStatus !== result.to) {
-    const stage = await scope.tx.pipelineStage.findFirst({ where: { pipelineId: lead.stage.pipelineId, leadStatus: result.to }, orderBy: { position: "asc" } });
+    const stage =
+      result.to === QUOTED_STAGE.leadStatus
+        ? await ensureQuotedStage(scope, lead.stage.pipelineId)
+        : await scope.tx.pipelineStage.findFirst({ where: { pipelineId: lead.stage.pipelineId, leadStatus: result.to }, orderBy: { position: "asc" } });
     if (stage) await scope.tx.lead.update({ where: { id: leadId }, data: { stageId: stage.id } });
   }
   return null;

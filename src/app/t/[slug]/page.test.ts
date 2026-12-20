@@ -1,0 +1,31 @@
+import { describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+
+// Review of #469: the numbers of the dashboard are extra. If their operation fails, the start page still shows today's
+// visits, and the error is reported.
+
+const reported: unknown[] = [];
+
+vi.mock("./shell-data", () => ({
+  staffOf: async () => ({ slug: "alpha", session: { requestId: "request", tenantId: "tenant", can: () => true } }),
+  shellOf: async () => ({ me: { role: { key: "owner", permissions: ["report.read", "schedule.read", "order.read", "lead.read", "tenant.manage"].map((permission) => ({ permission })) } } }),
+}));
+vi.mock("@/platform/error-reporter", () => ({ errorReporter: () => ({ report: (error: unknown) => void reported.push(error) }) }));
+vi.mock("@/platform/pages", () => ({
+  runOperation: async (_context: unknown, document: { definitions: { name?: { value: string } }[] }) => {
+    const name = document.definitions[0].name?.value;
+    if (name === "Start") return { tenant: { timeZone: "UTC" }, onboarding: [], settings: [{ key: "onboarding.closed", value: true }] };
+    if (name === "Today") return { appointments: { totalCount: 0, nodes: [] } };
+    throw new Error("The numbers failed");
+  },
+}));
+
+describe("the start page", () => {
+  it("shows today's visits when the numbers fail, and reports the error", async () => {
+    const { default: CompanyStart } = await import("./page");
+    const html = renderToStaticMarkup(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }) }));
+    expect(html).toContain("No visits today");
+    expect(html).not.toContain("Revenue");
+    expect(reported).toHaveLength(1);
+  });
+});

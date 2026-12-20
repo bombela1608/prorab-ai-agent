@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KnowledgeVersionStatus } from "@/generated/graphql/staff";
-import { anyReading, fixText, matchPercent, rowState, titleOf, type KnowledgeRow } from "./knowledge-shared";
+import { anyReading, documentType, fixText, matchPercent, rowState, titleOf, type KnowledgeRow } from "./knowledge-shared";
 
 // PILOT-F3: the rules of the knowledge page.
 
@@ -52,5 +52,15 @@ describe("upload and search", () => {
   it("shows a match as a share in percent", () => {
     expect(matchPercent(0.914)).toBe(91);
     expect(matchPercent(1.2)).toBe(100);
+  });
+});
+
+describe("the type of a chosen file", () => {
+  it("takes the type the browser gives, else the one of the ending", () => {
+    expect(documentType({ name: "rules.md", type: "text/x-markdown" })).toBe("text/x-markdown");
+    expect(documentType({ name: "Rules.MD", type: "" })).toBe("text/markdown");
+    expect(documentType({ name: "notes.txt", type: "" })).toBe("text/plain");
+    expect(documentType({ name: "photo.heic", type: "" })).toBe("");
+    expect(documentType({ name: "README", type: "" })).toBe("");
   });
 });

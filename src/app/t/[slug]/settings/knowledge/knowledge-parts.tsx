@@ -7,7 +7,7 @@ import { Button } from "@/ui/button";
 import { FileUpload, type UploadResult } from "@/ui/file-upload";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
-import { KNOWLEDGE_MAX_BYTES, KNOWLEDGE_TYPES, fixText, matchPercent, rowState, type KnowledgeRow } from "./knowledge-shared";
+import { KNOWLEDGE_ACCEPT, KNOWLEDGE_MAX_BYTES, KNOWLEDGE_TYPES, documentType, fixText, matchPercent, rowState, type KnowledgeRow } from "./knowledge-shared";
 
 // The parts of the knowledge page (PILOT-F3), without data access, so Storybook shows each state.
 
@@ -43,7 +43,9 @@ export function KnowledgeUpload({ upload }: { upload: (file: File, audience: Aud
         <FileUpload
           key={audience}
           label={audience === "STAFF" ? t("knowledge.uploadStaff") : t("knowledge.uploadCustomer")}
-          accept={KNOWLEDGE_TYPES.join(",")}
+          accept={KNOWLEDGE_ACCEPT}
+          types={KNOWLEDGE_TYPES}
+          typeOf={documentType}
           maxSize={KNOWLEDGE_MAX_BYTES}
           hint={t("knowledge.uploadHint")}
           upload={(file, report) => upload(file, audience, report)}

@@ -384,6 +384,7 @@ KPIs are computed from operational data outside the request path. `data_version`
 | [`example_record`](data-model/15-shared-infrastructure.md#example_record) | T | Record that belongs to the example data |
 | [`rate_limit`](data-model/15-shared-infrastructure.md#rate_limit) | G | Attempts per key and time window |
 | [`import_job`](data-model/15-shared-infrastructure.md#import_job) | T | Import of records from a file |
+| [`import_job_row`](data-model/15-shared-infrastructure.md#import_job_row) | T | Append-only known or refused row of an import, for its report |
 | [`data_export`](data-model/15-shared-infrastructure.md#data_export) | T | Export of a tenant or one customer |
 
 Links written as `subject_type` and `subject_id`, or `entity_type` and `entity_id`, can point at several tables, so a foreign key cannot check them. The command that writes one must load the subject through the tenant-scoped connection first.
