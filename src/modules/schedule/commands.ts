@@ -7,8 +7,7 @@ import { customersInRange } from "@/modules/crm/queries";
 import { employeesInRange } from "@/modules/team/queries";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { APPOINTMENT, created, HOLD_EXPIRED, mustTransition, startTimer, transition } from "@/platform/transitions";
-import { dateInZone } from "@/platform/time/zones";
-import { withinOpeningHours } from "./free-time";
+import { afterLastDay, withinOpeningHours } from "./free-time";
 import { ordersInRange, visitsInRange } from "./queries";
 import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX, visitStepRefusal } from "./rules";
 
@@ -40,10 +39,16 @@ const invalid = (field: string[], message: string, reason = "invalid"): UserErro
 const guard = (reason: string | null, message: string): UserError => ({ code: "GUARD_FAILED", ...(reason ? { reason } : {}), message });
 const TIME_TAKEN: UserError = { code: "CONFLICT", reason: "time_taken", message: "Someone on the team is not free at this time." };
 
-/** True for the error of the database when an employee would be at two visits at once. */
+/** The code of Postgres for a broken exclusion constraint. appointment_assignment_no_overlap is the only one. */
+const EXCLUSION_VIOLATION = "23P01";
+
+/**
+ * True for the error of the database when an employee would be at two visits at once: compared by its code, as the
+ * driver adapter of Prisma passes it on, not by its text.
+ */
 export function isDoubleBooking(error: unknown): boolean {
-  const text = JSON.stringify(error, Object.getOwnPropertyNames(error ?? {})) + String((error as { message?: unknown })?.message ?? "");
-  return text.includes("23P01") || text.includes("appointment_assignment_no_overlap");
+  const cause = (error as { meta?: { driverAdapterError?: { cause?: { originalCode?: unknown; code?: unknown } } } } | null)?.meta?.driverAdapterError?.cause;
+  return cause?.originalCode === EXCLUSION_VIOLATION || cause?.code === EXCLUSION_VIOLATION;
 }
 
 /**
@@ -68,6 +73,8 @@ async function releaseExpiredHolds(scope: CommandScope) {
  */
 async function employeeProblem(scope: CommandScope, input: { employeeIds: readonly string[]; startsAt: Date; endsAt: Date; locationId: string }): Promise<UserError | null> {
   const { tx } = scope;
+  // Each employee once: a repeated id would conflict with itself and answer time_taken.
+  if (new Set(input.employeeIds).size !== input.employeeIds.length) return invalid(["input", "employeeIds"], "An employee is chosen twice.");
   const location = await tx.location.findFirst({ where: { id: input.locationId, archivedAt: null } });
   if (!location) return invalid(["input", "locationId"], "The location does not exist.");
   // Only employees in the person's range who can work at this location, as free times offer them; another one is
@@ -75,9 +82,10 @@ async function employeeProblem(scope: CommandScope, input: { employeeIds: readon
   const reachable = employeesInRange(scopeFilter(scope, "schedule.manage"), [input.locationId]);
   const employees = await tx.employee.findMany({ where: { AND: [{ id: { in: [...input.employeeIds] } }, reachable] }, select: { id: true, leftOn: true } });
   if (employees.length !== new Set(input.employeeIds).size) return invalid(["input", "employeeIds"], "An employee does not exist.");
-  // The day of the location: an employee works to the end of their last day there, not to midnight UTC.
-  const day = dateInZone(input.startsAt, location.timeZone);
-  if (employees.some((employee) => employee.leftOn && employee.leftOn.toISOString().slice(0, 10) < day)) return guard("employee_left", "The employee has left the company.");
+  // The day of the location: an employee works to the end of their last day there, not to midnight UTC. The whole
+  // visit must end by then, as free times count it.
+  if (employees.some((employee) => employee.leftOn && input.endsAt.getTime() > afterLastDay(employee.leftOn, location.timeZone).getTime()))
+    return guard("employee_left", "The employee has left the company.");
   if (!withinOpeningHours(location.businessHours as BusinessHours, location.timeZone, input.startsAt, input.endsAt))
     return guard("outside_hours", "This time is outside the opening hours.");
   const away = await tx.timeOff.count({
@@ -229,12 +237,12 @@ export const saveTimeOff = defineCommand({
     const { tx, tenantId, now } = scope;
     if (!isTimeOffKind(input.kind)) return refused(invalid(["kind"], "This kind of time off does not exist."));
     if (input.endsAt <= input.startsAt) return refused(invalid(["endsAt"], "The end is before the start."));
-    // A change may move the time off to another employee: both are locked at once, in the order of lockEmployees, so
-    // two moves in opposite directions cannot wait for each other.
-    const before = input.id ? (await tx.timeOff.findUnique({ where: { id: input.id }, select: { employeeId: true } }))?.employeeId : undefined;
-    await lockEmployees(scope, before ? [input.employeeId, before] : [input.employeeId]);
     const employees = readable(scope, "employee.read", employeesInRange);
     if ((await tx.employee.count({ where: { AND: [{ id: input.employeeId }, employees] } })) === 0) return refused(invalid(["employeeId"], "The employee does not exist."));
+    // The time off first, then both employees at once in the order of lockEmployees: a change may move the time off to
+    // another employee, and two moves in opposite directions cannot wait for each other.
+    const before = input.id ? (await tx.$queryRaw<{ employee_id: string }[]>`select employee_id from time_off where id = ${input.id}::uuid for update`)[0]?.employee_id : undefined;
+    await lockEmployees(scope, before ? [input.employeeId, before] : [input.employeeId]);
     const fields = {
       employeeId: input.employeeId,
       kind: input.kind,
@@ -252,8 +260,6 @@ export const saveTimeOff = defineCommand({
     if (!current) return refused({ code: "NOT_FOUND", message: "No time off has this id.", field: ["id"] });
     if (input.version != null && input.version !== current.version)
       return refusedWith({ id: current.id }, { code: "CONFLICT", reason: "version_old", message: "The time off was changed in the meantime." });
-    // Moved by someone else between the first read and the lock: its employee is locked too.
-    if (current.employeeId !== before) await lockEmployees(scope, [current.employeeId]);
     await tx.timeOff.update({ where: { id: current.id }, data: { ...fields, version: { increment: 1 } } });
     return ok({ id: current.id });
   },
@@ -337,16 +343,28 @@ const HANDED_OVER = ["held", "scheduled"];
  */
 export async function handOverVisits(scope: CommandScope, fromEmployeeId: string, toEmployeeId: string): Promise<{ moved: string[]; stayed: string[] }> {
   const { tx, now } = scope;
+  // The visits first, in the order of their ids, then the employees, as reschedule, reassign and hold lock them; a
+  // removal at the same time as a change of the same visit cannot wait for each other.
+  const open = { status: { in: HANDED_OVER }, endsAt: { gt: now }, assignments: { some: { employeeId: fromEmployeeId } } };
+  const found = (await tx.appointment.findMany({ where: open, select: { id: true } })).map((visit) => visit.id).sort();
+  const locked = new Set(
+    found.length > 0 ? (await tx.$queryRaw<{ id: string }[]>`select id from appointment where id = any(${found}::uuid[]) order by id for update`).map((row) => row.id) : [],
+  );
   await lockEmployees(scope, [fromEmployeeId, toEmployeeId]);
   await releaseExpiredHolds(scope);
   const visits = await tx.appointment.findMany({
-    where: { status: { in: HANDED_OVER }, endsAt: { gt: now }, assignments: { some: { employeeId: fromEmployeeId } } },
+    where: open,
     include: { assignments: { orderBy: { isLead: "desc" } } },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
   });
   const moved: string[] = [];
   const stayed: string[] = [];
   for (const visit of visits) {
+    // Booked in the meantime: not locked in order, so it stays with the one who leaves, and the members page links to it.
+    if (!locked.has(visit.id)) {
+      stayed.push(visit.id);
+      continue;
+    }
     const [{ busy }] = await tx.$queryRaw<{ busy: number }[]>`
       select count(*)::int as busy from appointment_assignment
       where employee_id = ${toEmployeeId}::uuid and is_blocking and appointment_id <> ${visit.id}::uuid and period && tstzrange(${visit.startsAt}, ${visit.endsAt}, '[)')`;
