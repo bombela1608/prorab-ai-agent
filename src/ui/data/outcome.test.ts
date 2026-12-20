@@ -43,6 +43,24 @@ describe("describeFailure", () => {
     });
   });
 
+  // #172: an error that no field shows came only with the next save.
+  it("shows the errors of unknown fields with those of known ones", () => {
+    const outcome = {
+      kind: "refused" as const,
+      errors: [
+        { code: "VALIDATION", reason: "required", message: "m", field: ["input", "fullName"] },
+        { code: "VALIDATION", reason: "taken", message: "m", field: ["input", "other"] },
+      ],
+      current: null,
+    };
+    expect(describeFailure(outcome, new Set(["fullName"]))).toEqual({ kind: "fields", errors: [{ name: "fullName", text: "Fill this in." }], others: ["This is already in use."] });
+  });
+
+  // #172: the key saved other values before; the record is loaded again, and the form takes a new key.
+  it("loads the record again when the key was used with other values", () => {
+    expect(describeFailure(refused("CONFLICT", "key_reused"))).toMatchObject({ kind: "message", reload: true });
+  });
+
   it("shows VALIDATION of an unknown field as a message", () => {
     expect(describeFailure(refused("VALIDATION", "taken", ["input", "other"]), new Set(["fullName"]))).toEqual({ kind: "message", text: "This is already in use." });
   });

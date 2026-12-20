@@ -13,7 +13,7 @@ import { invoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure } from "@/ui/data/outcome";
-import { useCan, useReadOnly, useShell } from "@/ui/data/shell";
+import { useCan, usePermissions, useReadOnly } from "@/ui/data/shell";
 import { contactText, formatAddress, formatDay, formatMoment, formatMoney } from "@/ui/format";
 import { hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
@@ -23,7 +23,7 @@ import { Tabs } from "@/ui/tabs";
 import { useToast } from "@/ui/toast";
 import { NotesPanel } from "../../notes/notes-panel";
 import { RecordTasks } from "../../tasks/record-tasks";
-import { newOrderHref } from "../../orders/order-paths";
+import { newOrderHref, orderHref } from "../../orders/order-paths";
 import { CustomerDrawer, type Customer } from "../customer-form";
 import { customerHref, customersHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
 
@@ -58,10 +58,9 @@ export function CustomerView({
   const client = useClient();
   const run = useRunChange();
   const toast = useToast();
-  const shell = useShell();
   const readOnly = useReadOnly();
   const canManage = useCan("customer.manage") && !readOnly;
-  const can = (permission: string) => shell.permissions.includes(permission);
+  const can = usePermissions();
   const base = `/t/${encodeURIComponent(slug)}`;
   const pageOf = (path: string) => hasPage(slug, path, can);
   const [editing, setEditing] = useState(false);
@@ -129,7 +128,7 @@ export function CustomerView({
   ) : null;
 
   const orderColumns: Column<Order>[] = [
-    { key: "number", header: t("customers.orderNumber"), primary: true, cell: (order) => (pageOf("/orders") ? <Link href={`${base}/orders/${encodeURIComponent(order.id)}`} className="font-medium underline-offset-2 hover:underline">{order.number}</Link> : order.number) },
+    { key: "number", header: t("customers.orderNumber"), primary: true, cell: (order) => (pageOf("/orders") ? <Link href={orderHref(slug, order.id)} className="font-medium underline-offset-2 hover:underline">{order.number}</Link> : order.number) },
     { key: "status", header: t("customers.status"), cell: (order) => <StatusBadge machine="salesOrder" state={order.status} /> },
     { key: "date", header: t("customers.created"), cell: (order) => formatDay(order.createdAt, timeZone) },
     { key: "total", header: t("customers.total"), numeric: true, cell: (order) => formatMoney(order.total.amount, order.total.currency) },

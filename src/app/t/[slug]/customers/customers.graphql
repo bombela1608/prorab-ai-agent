@@ -10,9 +10,9 @@ fragment CustomerFields on Customer {
   lifetimeValue { amount currency }
 }
 
-# What the customer pages need of the company: the country of phones, the currency and the time zone.
+# What the list of customers needs of the company: the country of phones.
 query CustomerSetting {
-  tenant { country currency timeZone }
+  tenant { country }
 }
 
 query Customers($search: String, $after: String) {
@@ -24,7 +24,7 @@ query Customers($search: String, $after: String) {
 
 # The page of a customer: data, notes and the newest entries of the timeline.
 query CustomerPage($id: ID!, $subject: SubjectInput!) {
-  tenant { country currency timeZone }
+  tenant { country timeZone }
   customer(id: $id) { ...CustomerFields }
   notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
   customerTimeline(customerId: $id, first: 50) {

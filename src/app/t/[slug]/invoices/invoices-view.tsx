@@ -7,7 +7,7 @@ import { InvoicesDocument, type InvoiceRowFragment, type InvoicesQuery } from "@
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
-import { formatMoney } from "@/ui/format";
+import { formatDay, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
@@ -40,7 +40,7 @@ export function InvoicesView({
   const variables = useMemo(() => INVOICE_VIEWS[view], [view]);
   const pick = useCallback((result: InvoicesQuery) => result.invoices, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(InvoicesDocument, initial, variables, pick);
-  const day = (value: string | null | undefined) => (value ? new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "long", day: "numeric" }).format(new Date(value)) : "");
+  const day = (value: string | null | undefined) => (value ? formatDay(value, zone) : "");
 
   const columns: Column<InvoiceRowFragment>[] = [
     { key: "number", header: t("invoices.number"), primary: true, cell: (invoice) => invoice.number ?? t("invoices.draft") },

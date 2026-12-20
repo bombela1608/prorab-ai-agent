@@ -1,6 +1,6 @@
 import type { GraphQLFieldResolver } from "graphql";
 import type { z } from "zod";
-import { SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "@/modules/catalog/rules";
+import { durationProblem, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "@/modules/catalog/rules";
 import { CONTACT_SETTING } from "@/modules/company/contact";
 import { isSettingKey, SETTINGS } from "@/modules/company/settings";
 import { locationInput } from "@/modules/company/location-input";
@@ -187,8 +187,10 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         else if (unit.length > SERVICE_TEXT_MAX) errors.push(error("VALIDATION", "too_long", "The unit is too long.", ["input", "unit"]));
         // Only services can be ordered in the MVP.
         if (input.kind !== "SERVICE") errors.push(error("VALIDATION", "invalid", "Only services exist in the MVP.", ["input", "kind"]));
-        if (input.durationMinutes == null) errors.push(error("VALIDATION", "required", "Enter the duration.", ["input", "durationMinutes"]));
-        else if (input.durationMinutes < 1) errors.push(error("VALIDATION", "invalid", "The duration must be at least one minute.", ["input", "durationMinutes"]));
+        const duration = durationProblem(input.durationMinutes);
+        if (duration === "required") errors.push(error("VALIDATION", "required", "Enter the duration.", ["input", "durationMinutes"]));
+        else if (duration === "too_short") errors.push(error("VALIDATION", "invalid", "The duration must be at least one minute.", ["input", "durationMinutes"]));
+        else if (duration === "too_long") errors.push(error("VALIDATION", "too_long", `The duration can be at most ${SERVICE_DURATION_MAX_MINUTES} minutes.`, ["input", "durationMinutes"]));
         if (!input.price) errors.push(error("VALIDATION", "required", "Enter the price.", ["input", "price"]));
         else if (BigInt(input.price.amount) < BigInt(0)) errors.push(error("VALIDATION", "invalid", "The price cannot be negative.", ["input", "price"]));
         else if (input.price.currency !== tenant.currency) errors.push(error("VALIDATION", "wrong_currency", "The price must be in the currency of the company.", ["input", "price"]));
@@ -213,7 +215,7 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
           return { catalogItem: store.put({ __typename: "CatalogItem", id: newId(), createdAt: now, updatedAt: now, version: 1, archivedAt: null, ...fields }), errors: [] };
         }
         const current = store.get("CatalogItem", id);
-        if (!current) return { catalogItem: null, errors: [error("NOT_FOUND", null, "No service has this id.", ["id"])] };
+        if (!current || !isService(current)) return { catalogItem: null, errors: [error("NOT_FOUND", null, "No service has this id.", ["id"])] };
         if (typeof args.version === "number" && args.version !== current.version) {
           return { catalogItem: current, errors: [error("CONFLICT", "version_old", "The service was changed in the meantime.", null)] };
         }

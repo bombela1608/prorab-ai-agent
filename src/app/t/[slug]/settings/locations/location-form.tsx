@@ -6,6 +6,7 @@ import { useWatch } from "react-hook-form";
 import { z } from "zod";
 import { LocationArchiveDocument, LocationSaveDocument, type LocationFieldsFragment } from "@/generated/graphql/staff";
 import { CLOSED_EVERY_DAY } from "@/modules/company/business-hours";
+import { LOCATION_NAME_MAX } from "@/modules/company/location-input";
 import { ActionButton } from "@/ui/action-button";
 import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
@@ -18,11 +19,8 @@ import { useToast } from "@/ui/toast";
 import { useFromStart } from "../../back-to-start";
 import { LOCATION_PARAM } from "./location-paths";
 
-/** Longest name and address line. See "Texts" in docs/milestones/README.md#values. */
-const TEXT_MAX = 200;
-
 const text = (required: boolean) => {
-  const base = z.string().trim().max(TEXT_MAX, t("errors.too_long"));
+  const base = z.string().trim().max(LOCATION_NAME_MAX, t("errors.too_long"));
   return required ? base.min(1, t("errors.required")) : base;
 };
 

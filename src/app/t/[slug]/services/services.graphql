@@ -1,5 +1,6 @@
 fragment ServiceFields on CatalogItem {
   id
+  kind
   name
   unit
   durationMinutes
@@ -13,10 +14,14 @@ query Services($search: String, $archived: Boolean, $after: String) {
     nodes { ...ServiceFields }
     pageInfo { hasNextPage endCursor }
   }
+  # Whether services exist apart from those listed: without them, the list has no service yet (#167).
+  archivedServices: catalogItems(kind: SERVICE, archived: true, first: 0) { totalCount }
 }
 
-query Service($id: ID!) {
-  catalogItem(id: $id) { ...ServiceFields }
+# A new service needs only the currency; an existing one is loaded in the same operation.
+query Service($id: ID!, $existing: Boolean!) {
+  catalogItem(id: $id) @include(if: $existing) { ...ServiceFields }
+  tenant { currency }
 }
 
 mutation ServiceSave($id: ID, $input: CatalogItemInput!, $version: Int) {
