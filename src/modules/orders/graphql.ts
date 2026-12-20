@@ -1,3 +1,5 @@
+import type { GraphQLResolveInfo } from "graphql";
+import { asksOnlyCount } from "@/platform/graphql/resolvers";
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
@@ -23,7 +25,7 @@ function orderMutation(command: AnyCommand) {
 
 /** Resolvers of the order operations in docs/api/graphql/staff/01-mvp.graphql. */
 export const orderResolvers = {
-  orders: (_parent: unknown, args: Args, context: GraphQLContext) => readOrders(allowed(context, "order.read"), args),
+  orders: (_parent: unknown, args: Args, context: GraphQLContext, info?: GraphQLResolveInfo) => readOrders(allowed(context, "order.read"), args, { countOnly: asksOnlyCount(info) }),
   order: (_parent: unknown, args: Args, context: GraphQLContext) => readOrder(allowed(context, "order.read"), String(args.id)),
   orderCreate: orderMutation(createOrder as AnyCommand),
   orderUpdate: orderMutation(updateOrder as AnyCommand),

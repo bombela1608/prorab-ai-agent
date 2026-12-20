@@ -1,3 +1,4 @@
+import type { GraphQLResolveInfo } from "graphql";
 import { notImplemented } from "@/platform/errors";
 
 /** Resolver of a field that reads the property of the same name. */
@@ -27,4 +28,16 @@ export function notBuiltSubscription(operation: string) {
 /** Finds the GraphQL type of a value that names it in `__typename`. */
 export function typeName(value: unknown): string {
   return (value as { __typename: string }).__typename;
+}
+
+/** The fields of a list that need no rows. */
+const COUNT_FIELDS = new Set(["totalCount", "__typename"]);
+
+/**
+ * Whether the query asks a list only for its `totalCount`, as the numbers on the views do. Its resolver can then skip
+ * reading the rows (#359). A fragment or anything else counts as asking for rows.
+ */
+export function asksOnlyCount(info: GraphQLResolveInfo | undefined): boolean {
+  if (!info) return false;
+  return info.fieldNodes.every((node) => node.selectionSet?.selections.every((selection) => selection.kind === "Field" && COUNT_FIELDS.has(selection.name.value)) ?? false);
 }

@@ -1,3 +1,5 @@
+import type { GraphQLResolveInfo } from "graphql";
+import { asksOnlyCount } from "@/platform/graphql/resolvers";
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
@@ -44,7 +46,8 @@ function messageMutation(command: AnyCommand) {
 /** Resolvers of the channel, conversation and message operations in docs/api/graphql/staff/02-pilot.graphql. */
 export const conversationResolvers = {
   channels: (_parent: unknown, _args: Args, context: GraphQLContext) => readChannels(allowed(context, "channel.read")),
-  conversations: (_parent: unknown, args: Args, context: GraphQLContext) => readConversations(allowed(context, "conversation.read"), args),
+  conversations: (_parent: unknown, args: Args, context: GraphQLContext, info?: GraphQLResolveInfo) =>
+    readConversations(allowed(context, "conversation.read"), args, { countOnly: asksOnlyCount(info) }),
   conversation: (_parent: unknown, args: Args, context: GraphQLContext) => readConversation(allowed(context, "conversation.read"), String(args.id)),
   messages: (_parent: unknown, args: Args, context: GraphQLContext) =>
     readMessages(allowed(context, "conversation.read"), args as { conversationId: string; first?: number | null; after?: string | null }),

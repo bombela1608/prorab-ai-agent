@@ -208,12 +208,39 @@ export async function readEmployee(tx: Transaction, context: RequestContext, id:
   return row && employeeWithMembership(row, context);
 }
 
-/** Employees by id in the shape of the schema, such as the employees of visits. Cost: one query. */
-export async function employeesByIds(tx: Transaction, context: RequestContext, ids: readonly string[]): Promise<Map<string, ReturnType<typeof employeeWithMembership>>> {
+/** An employee named by another record. Its member is read when an operation asks for it (see employeesByIds). */
+export type NamedEmployee = Omit<ReturnType<typeof employeeOf>, "membership"> & { readonly membership: Promise<ReturnType<typeof membershipOf> | null> };
+
+/**
+ * Employees by id in the shape of the schema, such as the employees of visits and payments. Most pages ask for their
+ * names only, so the member behind each one, with its role, permissions and locations, is read only when a query asks
+ * for `membership`: then for all of them at once, in a transaction of its own (#359).
+ * Cost: one query; one more transaction if `membership` is asked for.
+ */
+export async function employeesByIds(tx: Transaction, context: RequestContext, ids: readonly string[]): Promise<Map<string, NamedEmployee>> {
   const wanted = [...new Set(ids)];
   if (wanted.length === 0) return new Map();
-  const rows = await tx.employee.findMany({ where: { id: { in: wanted } }, include: EMPLOYEE_INCLUDE });
-  return new Map(rows.map((row) => [row.id, employeeWithMembership(row, context)]));
+  const rows = await tx.employee.findMany({ where: { id: { in: wanted } } });
+  let members: Promise<Map<string, ReturnType<typeof membershipOf>>> | null = null;
+  const membersOfAll = () =>
+    (members ??= withTenant(context.tenantId, (next) =>
+      membershipsByIds(
+        next,
+        context,
+        rows.map((row) => row.membershipId),
+      ),
+    ));
+  return new Map(
+    rows.map((row) => {
+      const shaped = { ...row, hiredOn: day(row.hiredOn), leftOn: day(row.leftOn) };
+      // The resolver of Employee.membership reads this property; the getter runs only then.
+      const named = Object.defineProperty(shaped, "membership", {
+        enumerable: true,
+        get: () => (row.membershipId ? membersOfAll().then((found) => found.get(row.membershipId!) ?? null) : Promise.resolve(null)),
+      });
+      return [row.id, named as typeof shaped as NamedEmployee];
+    }),
+  );
 }
 
 /** Memberships by id in the shape of the schema, such as the owners of leads and customers. Cost: one query. */

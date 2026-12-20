@@ -97,7 +97,7 @@ async function conversationsOf(tx: Transaction, context: RequestContext, current
 type ConversationFilter = { status?: string[] | null; assigneeId?: string | null; channel?: string | null; customerId?: string | null; unassigned?: boolean | null };
 
 /** Customer conversations of the company, newest message first; OLDEST_FIRST puts the longest waiting first. */
-export async function readConversations(context: RequestContext, args: Record<string, unknown>) {
+export async function readConversations(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
   const first = pageSize(args.first, CONVERSATION_MAX_PAGE);
   const after = pageCursor(args.after);
   const input = (args.filter ?? {}) as ConversationFilter;
@@ -118,6 +118,8 @@ export async function readConversations(context: RequestContext, args: Record<st
       ? [{ waitingSince: { sort: "asc", nulls: "last" } }, { lastMessageAt: "asc" }, { id: "asc" }]
       : [{ lastMessageAt: "desc" }, { id: "desc" }];
   return withTenant(context.tenantId, async (tx) => {
+    // The badge of the inbox in the menu of every page asks for the count alone (#359).
+    if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await tx.conversation.count({ where }) };
     const rows = await tx.conversation.findMany({ where, include: CONVERSATION_INCLUDE, orderBy, take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
     const nodes = await conversationsOf(tx, context, rows.slice(0, first));
     return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.conversation.count({ where }) };

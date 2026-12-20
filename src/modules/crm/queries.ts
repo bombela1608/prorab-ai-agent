@@ -540,6 +540,7 @@ export function leadInRange(filter: ScopeFilter, lead: { ownerMembershipId: stri
 
 /** Customers by id in the shape of the schema, archived ones too, as documents show them. Cost: two queries. */
 export async function customersByIds(tx: Transaction, context: RequestContext, ids: readonly string[]) {
+  if (ids.length === 0) return new Map<string, Awaited<ReturnType<typeof customersOf>>[number]>();
   const rows = await tx.customer.findMany({ where: { id: { in: [...new Set(ids)] } }, include: CUSTOMER_INCLUDE });
   return new Map((await customersOf(tx, context, rows)).map((customer) => [customer.id, customer]));
 }

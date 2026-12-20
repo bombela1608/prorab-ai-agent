@@ -14,17 +14,21 @@ const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control bg-b
 
 /**
  * Invoices by view: Overdue, Open, Drafts, Paid and All. It opens with Overdue if there are any, otherwise with Open.
- * Cost: `InvoiceCounts` and `Invoices`.
+ * Cost: `InvoiceCounts` and `Invoices`; at the same time when the address names the view, else one after the other,
+ * because the counts choose the view (#359).
  */
 export default async function InvoicesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { slug } = await params;
   const query = await searchParams;
   const context = await requireStaff(slug, "invoice.read");
-  const counts = await runOperation(context, InvoiceCountsDocument, {});
+  const named = isInvoiceView(query[VIEW_PARAM]) ? query[VIEW_PARAM] : null;
+  const [counts, ofNamed] = await Promise.all([
+    runOperation(context, InvoiceCountsDocument, {}),
+    named ? runOperation(context, InvoicesDocument, INVOICE_VIEWS[named]) : null,
+  ]);
   const overdue = counts.overdue.totalCount ?? 0;
-  const view = isInvoiceView(query[VIEW_PARAM]) ? query[VIEW_PARAM] : firstView(overdue);
-  const filter = INVOICE_VIEWS[view];
-  const first = await runOperation(context, InvoicesDocument, filter);
+  const view = named ?? firstView(overdue);
+  const first = ofNamed ?? (await runOperation(context, InvoicesDocument, INVOICE_VIEWS[view]));
   return (
     <>
       <PageHeader
