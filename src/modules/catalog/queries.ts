@@ -8,13 +8,10 @@ import { withTenant } from "@/platform/tenancy";
 import { dateInZone } from "@/platform/time/zones";
 import { calculatePrice, grossOf, normalQuantity, quantityProblem, type PriceTotals } from "./pricing";
 import { STANDARD_TAX_CATEGORY } from "./rules";
+import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reads of services, price lists, tax rates and prices for docs/api/graphql/staff/01-mvp.graphql, in the shape of the
 // schema. Money is { amount, currency } with the amount in cents.
-
-/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
 
 const ITEM_INCLUDE = { prices: { where: { priceList: { isDefault: true } }, orderBy: { minQuantity: "asc" }, take: 1 } } satisfies Prisma.CatalogItemInclude;
 type ItemRow = Prisma.CatalogItemGetPayload<{ include: typeof ITEM_INCLUDE }>;
@@ -22,14 +19,14 @@ type ItemRow = Prisma.CatalogItemGetPayload<{ include: typeof ITEM_INCLUDE }>;
 export const moneyOf = (amount: bigint, currency: string) => ({ amount, currency });
 const day = (value: Date | null) => (value ? value.toISOString().slice(0, 10) : null);
 
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
+/** What pricing needs of the company: its currency and the country of its tax rates. */
+export interface Company {
+  currency: string;
+  country: string;
 }
 
-function cursor(after: unknown): string | null {
-  if (after == null) return null;
-  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
-  return after;
+async function companyOf(tx: Transaction, tenantId: string): Promise<Company> {
+  return tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true, country: true } });
 }
 
 async function currencyOf(tx: Transaction, tenantId: string): Promise<string> {
@@ -46,7 +43,7 @@ export function itemOf(row: ItemRow, currency: string) {
 export async function readCatalogItems(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "catalog.read");
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   const search = typeof args.search === "string" ? args.search.trim() : "";
   const where: Prisma.CatalogItemWhereInput = {
     ...(typeof args.kind === "string" ? { kind: args.kind.toLowerCase() } : {}),
@@ -100,7 +97,7 @@ function priceListOf(row: Prisma.PriceListGetPayload<{ include: typeof PRICE_LIS
 export async function readPriceLists(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "catalog.read");
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   return withTenant(context.tenantId, async (tx) => {
     const rows = await tx.priceList.findMany({
       include: PRICE_LIST_INCLUDE,
@@ -138,8 +135,8 @@ export async function readTaxRates(context: RequestContext) {
  * The tax rate of a category valid on a day: the newest first day on or before it, in the country of the company.
  * Zero if the company has none, which only a company made before MVP-B6 can be.
  */
-export async function rateOn(tx: Transaction, tenantId: string, date: string, taxCategory: string = STANDARD_TAX_CATEGORY): Promise<string> {
-  const { country } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { country: true } });
+export async function rateOn(tx: Transaction, tenantId: string, date: string, taxCategory: string = STANDARD_TAX_CATEGORY, known: { country: string } | null = null): Promise<string> {
+  const { country } = known ?? (await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { country: true } }));
   const row = await tx.taxRate.findFirst({
     where: { jurisdiction: country, taxCategory, validFrom: { lte: new Date(date) }, OR: [{ validTo: null }, { validTo: { gte: new Date(date) } }] },
     orderBy: { validFrom: "desc" },
@@ -175,9 +172,11 @@ export async function priceLines(
   tx: Transaction,
   tenantId: string,
   lines: readonly LineInput[],
-  options: { at: Date; timeZone: string; prefix: string[] },
+  options: { at: Date; timeZone: string; prefix: string[]; company?: Company },
 ): Promise<PricedLines | UserError[]> {
-  const currency = await currencyOf(tx, tenantId);
+  // The company is read once for all lines, or given by a caller that has read it already (#132).
+  const company = options.company ?? (await companyOf(tx, tenantId));
+  const { currency } = company;
   const itemIds = [...new Set(lines.flatMap((line) => (line.catalogItemId ? [line.catalogItemId] : [])))];
   const items = new Map((await tx.catalogItem.findMany({ where: { id: { in: itemIds } }, include: ITEM_INCLUDE })).map((item) => [item.id, item]));
   const date = dateInZone(options.at, options.timeZone);
@@ -191,6 +190,11 @@ export async function priceLines(
     const item = line.catalogItemId ? items.get(line.catalogItemId) : undefined;
     if (!line.catalogItemId || !item || item.kind !== "service") {
       invalid(index, "catalogItemId", "Choose a service.", line.catalogItemId ? "invalid" : "required");
+      continue;
+    }
+    // An archived service is no longer offered: a new line cannot have it, while a line that has it already stays (#132).
+    if (item.archivedAt && !line.id) {
+      invalid(index, "catalogItemId", "The service is archived. Choose another one.", "archived");
       continue;
     }
     const quantityIssue = quantityProblem(line.quantity);
@@ -208,7 +212,7 @@ export async function priceLines(
     }
     const description = line.description?.trim() || item.name;
     if (description.length > DESCRIPTION_MAX) invalid(index, "description", "The description is too long.", "too_long");
-    if (!rates.has(item.taxCategory)) rates.set(item.taxCategory, await rateOn(tx, tenantId, date, item.taxCategory));
+    if (!rates.has(item.taxCategory)) rates.set(item.taxCategory, await rateOn(tx, tenantId, date, item.taxCategory, company));
     if (!quantityIssue && unitPrice !== null) {
       priced.push({
         id: line.id && isUuid(line.id) ? line.id : newId(),
@@ -250,10 +254,10 @@ export function documentLineOf(line: PricedLines["lines"][number], currency: str
 export async function readPricing(context: RequestContext, input: { locationId?: string | null; at?: Date | null; lines: LineInput[] }) {
   scopeFilter(context, "catalog.read");
   return withTenant(context.tenantId, async (tx) => {
-    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true, timeZone: true } });
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true, country: true, timeZone: true } });
     const location = input.locationId && isUuid(input.locationId) ? await tx.location.findUnique({ where: { id: input.locationId }, select: { timeZone: true } }) : null;
     if (input.locationId && !location) throw new AppError("VALIDATION", "The location does not exist.");
-    const result = await priceLines(tx, context.tenantId, input.lines, { at: input.at ?? context.now, timeZone: location?.timeZone ?? tenant.timeZone, prefix: ["input", "lines"] });
+    const result = await priceLines(tx, context.tenantId, input.lines, { at: input.at ?? context.now, timeZone: location?.timeZone ?? tenant.timeZone, prefix: ["input", "lines"], company: tenant });
     if (Array.isArray(result)) throw new AppError("VALIDATION", result.map((error) => error.message).join(" "));
     const money = (amount: bigint) => moneyOf(amount, tenant.currency);
     return {

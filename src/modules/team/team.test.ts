@@ -215,6 +215,8 @@ describe("an invitation", () => {
     const timers = await owner.timer.findMany({ where: { tenantId, entityId: membershipId }, orderBy: { fireAt: "asc" } });
     expect(timers).toHaveLength(3);
     expect(timers[2].fireAt.getTime() - Date.now()).toBeGreaterThan((INVITATION_DAYS - 1) * DAY_MS);
+    // #137: a new invitation ends the timers of the earlier ones, rather than leaving them to be refused when they fire.
+    expect(timers.map((timer) => timer.doneAt !== null)).toEqual([true, true, false]);
     const due = (timer: { id: string }) => owner.timer.update({ where: { id: timer.id }, data: { fireAt: new Date(Date.now() - 1000) } });
     // The timer of the first invitation does nothing: the invitation was sent again since.
     await due(timers[0]);

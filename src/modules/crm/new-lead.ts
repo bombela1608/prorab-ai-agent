@@ -1,6 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { CommandScope } from "@/platform/commands";
 import { newId } from "@/platform/ids";
+import { lockCurrency } from "@/platform/tenancy";
 import { created, LEAD } from "@/platform/transitions";
 
 /** What the maker of a lead decides. The stage, status, currency and times are those of every new lead. */
@@ -14,6 +15,8 @@ export async function createLead(scope: CommandScope, lead: NewLead): Promise<st
   const { tx, tenantId, now } = scope;
   const first = await tx.pipelineStage.findFirst({ where: { pipeline: { isDefault: true } }, orderBy: { position: "asc" }, select: { id: true } });
   if (!first) throw new Error("The company has no default pipeline.");
+  // Held for share until the end, so a currency change waits for this lead and this lead for it (#114).
+  await lockCurrency(tx, tenantId);
   const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
   const id = newId();
   await tx.lead.create({ data: { ...lead, id, tenantId, stageId: first.id, status: LEAD.initial, currency, createdAt: now, updatedAt: now } });

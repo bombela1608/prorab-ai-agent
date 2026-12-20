@@ -38,7 +38,7 @@ type Details = { legalName: string; country: string; currency: string };
  * Changes the name, country or currency of the company. Returns the values before and after.
  * A field that is missing or equal to the current value stays. A change of nothing writes nothing.
  * The country moves the tax rates of the company with it, because a tax rate has the country of the company as
- * jurisdiction (MVP-B6). The currency can change only while no amount exists, because amounts are never converted:
+ * jurisdiction (MVP-B6), only while no invoice is issued: otherwise `GUARD_FAILED` with `country_in_use`. The currency can change only while no amount exists, because amounts are never converted:
  * otherwise `GUARD_FAILED` with `currency_in_use` and the counts in `details`.
  */
 export const changeCompanyDetails = defineCommand({
@@ -47,6 +47,10 @@ export const changeCompanyDetails = defineCommand({
   input: detailsInput,
   async run(scope, input) {
     const { tx, tenantId, now } = scope;
+    // Locks the company row first: a change that saves an amount holds it for share while it reads the currency
+    // (`lockCurrency`), so the count below sees every amount saved before, and no amount is saved in the old
+    // currency after it (#114).
+    await tx.$executeRaw`select 1 from tenant where id = ${tenantId}::uuid for update`;
     const { status, ...current }: Details & { status: string } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, country: true, currency: true, status: true } });
     // A company that is closing, being deleted or deleted keeps its details: they would come back on its tombstone.
     if (status !== ACTIVE) return refused({ code: "GUARD_FAILED", reason: "company_closing", message: `The company is ${status}; its details do not change.` });
@@ -81,11 +85,22 @@ export const changeCompanyDetails = defineCommand({
           details: amounts,
         });
       }
-      // "Standard" is the price list that new prices go to. Leads without a value carry the currency for a later value.
-      await tx.priceList.updateMany({ where: { isDefault: true, currency: current.currency }, data: { currency: next.currency, updatedAt: now, version: { increment: 1 } } });
+      // Every price list moves, not only "Standard" that new prices go to: no price exists, so all are empty (#114).
+      // Leads without a value carry the currency for a later value.
+      await tx.priceList.updateMany({ where: { currency: current.currency }, data: { currency: next.currency, updatedAt: now, version: { increment: 1 } } });
       await tx.lead.updateMany({ where: { currency: current.currency }, data: { currency: next.currency, updatedAt: now, version: { increment: 1 } } });
     }
     if (next.country !== current.country) {
+      // An issued invoice charged tax under the old country; moving its rates would file it under the new one (#134).
+      const issuedInvoices = await tx.invoice.count({ where: { issuedAt: { not: null } } });
+      if (issuedInvoices > 0) {
+        return refused({
+          code: "GUARD_FAILED",
+          reason: "country_in_use",
+          message: "The company has issued invoices with the tax of its country. Their tax would move to the new country, so the company needs a new workspace.",
+          details: { issuedInvoices },
+        });
+      }
       await tx.taxRate.updateMany({ where: { jurisdiction: current.country }, data: { jurisdiction: next.country, updatedAt: now, version: { increment: 1 } } });
     }
 

@@ -5,6 +5,7 @@ import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import { t, type MessageKey } from "@/ui/messages";
 import type { MockRecord, Store } from "./store";
+import { MINUTE_MS } from "@/platform/time/units";
 
 // The mock of the notices of PILOT-B10, for the bell and the page of notifications of PILOT-F9. It keeps what the pages
 // show: a member sees the topics their role may be told of; a notice of a record that is gone is not shown; reading
@@ -21,7 +22,6 @@ export interface NotificationDeps {
   isOwner: (context: GraphQLContext) => boolean;
 }
 
-const MINUTE_MS = 60_000;
 const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE_MS).toISOString();
 const STAFF_CHANNELS = ["IN_APP", "EMAIL"];
 

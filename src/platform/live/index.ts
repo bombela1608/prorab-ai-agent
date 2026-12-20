@@ -1,4 +1,5 @@
 import { config } from "@/platform/config";
+import type { Transaction } from "@/platform/db";
 import { createFakeLiveUpdates } from "./fake";
 import { createPostgresLiveUpdates } from "./postgres";
 
@@ -6,7 +7,7 @@ import { createPostgresLiveUpdates } from "./postgres";
 export interface LiveMessage {
   type: string;
   id: string;
-  /** The record it belongs to, such as the conversation of a message, so a listener can skip it before reading (#105). */
+  /** The record the changed one belongs to, such as the conversation of a message, so a listener can skip others before reading. */
   parentId?: string;
 }
 
@@ -16,6 +17,11 @@ export interface LiveMessage {
  */
 export interface LiveUpdates {
   notify(tenantId: string, topic: string, message: LiveMessage): Promise<void>;
+  /**
+   * Sends the message with the transaction: only if it commits, and after the commit where the adapter can. The event
+   * bus wakes the worker with it (#107). The fake has no transactions and sends at once.
+   */
+  notifyOnCommit(tx: Transaction, tenantId: string, topic: string, message: LiveMessage): Promise<void>;
   /** Starts to listen. Returns the function that stops listening. */
   listen(tenantId: string, topic: string, onMessage: (message: LiveMessage) => void): Promise<() => Promise<void>>;
   /** Ends all listening of this process. */

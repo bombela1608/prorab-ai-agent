@@ -26,9 +26,21 @@ const BUILD_MISSING_STATUS = 503;
 
 const KEY = /^wk_[A-Za-z0-9_-]{1,64}$/;
 
-/** The hosts whose https links the chat may make clickable: ours, and below them the address of each company. */
-function ourHosts(): string[] {
-  return [platformUrl().hostname];
+/**
+ * The hosts whose https links the chat may make clickable: ours, and below them the address of each company, and the
+ * websites that the owner allowed to show the chat, so links to the company's own site work (#151). Origins with a
+ * wildcard or without https give no host.
+ */
+function linkHosts(allowedOrigins: readonly string[]): string[] {
+  const sites = allowedOrigins.flatMap((origin) => {
+    if (!origin.startsWith("https://") || origin.includes("*")) return [];
+    try {
+      return [new URL(origin).hostname];
+    } catch {
+      return [];
+    }
+  });
+  return [...new Set([platformUrl().hostname, ...sites])];
 }
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
@@ -166,7 +178,7 @@ export async function chatFrame(request: Request): Promise<Response> {
   const [widget, assets] = await Promise.all([widgetOf(key), frameAssets()]);
   if (!assets) return new Response(text(locale, "unavailable"), { status: BUILD_MISSING_STATUS, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
   if (!widget) return new Response(framePage(locale, assets, { locale, unavailable: "1" }), { status: 404, headers: pageHeaders(await unavailablePolicy(key)) });
-  const body: Record<string, string> = { key: key!, locale, hosts: ourHosts().join(",") };
+  const body: Record<string, string> = { key: key!, locale, hosts: linkHosts(widget.allowedOrigins).join(",") };
   if (widget.mock) body.mock = "1";
   return new Response(framePage(locale, assets, body), { headers: pageHeaders(framePolicy(widget.allowedOrigins)) });
 }

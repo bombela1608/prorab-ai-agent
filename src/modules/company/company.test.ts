@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import type { RequestContext } from "@/platform/context";
 import { createDatabase } from "@/platform/db";
-import { companyOfStaffAddress } from "@/platform/graphql/endpoints";
+import { slugOfAddress } from "@/platform/company-address";
+import { companyOfStaffSession } from "@/platform/graphql/endpoints";
 import { createGraphQLServer } from "@/platform/graphql/server";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
@@ -29,8 +30,9 @@ function staffClient(company: Company, permissions: string[] | "all" = "all") {
   const server = createGraphQLServer({
     schema: staffSchema,
     endpoint: "/t/:slug/graphql",
-    authenticate: async () => ({ ...session, now: new Date() }),
-    companyOf: companyOfStaffAddress,
+    // As authenticateStaff: at the address of another or an unknown company, the login has no company.
+    authenticate: async (request) => ({ ...session, tenantId: slugOfAddress(request.url) === company.slug ? company.id : "", now: new Date() }),
+    companyOf: companyOfStaffSession,
   });
   const handle = withRequestId((request: Request) => server.handleRequest(request, {}));
   return async (query: string, variables: Record<string, unknown> = {}, options: { slug?: string; key?: string | null } = {}) => {

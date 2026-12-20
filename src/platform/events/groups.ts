@@ -1,6 +1,7 @@
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
 import type { DomainEvent, EventHandler, HandlerOptions } from "./index";
+import { MINUTE_MS } from "@/platform/time/units";
 
 /**
  * Handlers that may run at the same time in one worker, per group of jobs. Each group takes and runs its own events, so
@@ -19,7 +20,12 @@ export const JOB_GROUP_LIMITS = {
 
 export type JobGroup = keyof typeof JOB_GROUP_LIMITS;
 
-const MINUTE_MS = 60_000;
+/**
+ * Limits of a group across all workers together, where the per-worker limit is not enough: documents are read against
+ * one embeddings container, so two workers must not read two at once (#107). A worker takes such a job only while fewer
+ * run anywhere.
+ */
+export const JOB_GROUP_SHARED_LIMITS: Partial<Record<JobGroup, number>> = { knowledge: 1 };
 
 /**
  * Longest run of the handlers of one event, per group. A handler that hangs, such as on a dead socket, ends with

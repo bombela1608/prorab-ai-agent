@@ -5,23 +5,21 @@ import { allowed } from "@/platform/graphql/session";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
+import { hasMessage, t } from "@/ui/messages";
 
 // The operation `history`: the status changes of one record, newest first.
 
 /** Largest page of history. See "Order of lists" in docs/api/README.md#graphql-conventions. */
 export const HISTORY_MAX_PAGE = 100;
 
-/** Name of an actor that is not a member, or of a member whose membership is gone. */
-export const ACTOR_NAMES: Record<string, string> = {
-  member: "Member",
-  customer: "Customer",
-  visitor: "Visitor",
-  ai: "AI",
-  api_key: "API key",
-  workflow: "Workflow",
-  support: "Support",
-  system: "System",
-};
+/**
+ * Name of an actor that is not a member, or of a member whose membership is gone, from the message files (#137). The
+ * same names are in the timeline of a customer.
+ */
+export function actorName(type: string): string {
+  const key = `timeline.actor.${type}`;
+  return hasMessage(key) ? t(key) : type;
+}
 
 type Args = { subject: { type: string; id: string }; first?: number | null; after?: string | null };
 
@@ -88,7 +86,7 @@ export async function history(_parent: unknown, args: Args, context: GraphQLCont
     from: row.fromState,
     event: row.event,
     to: row.toState,
-    actor: { type: row.actorType.toUpperCase(), id: row.actorId, name: (row.actorId && names.get(row.actorId)) || (ACTOR_NAMES[row.actorType] ?? row.actorType) },
+    actor: { type: row.actorType.toUpperCase(), id: row.actorId, name: (row.actorId && names.get(row.actorId)) || actorName(row.actorType) },
     reason: row.reason,
     occurredAt: row.occurredAt,
   }));

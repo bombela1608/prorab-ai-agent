@@ -17,7 +17,8 @@ import {
   startReopenWindow,
   unassign,
 } from "@/modules/conversations/workflow";
-import { CLOSING_WINDOW_DAYS, rowsLeftToPurge } from "@/modules/company/purge";
+import { purgeFromOf, rowsLeftToPurge } from "@/modules/company/purge";
+import { fileStore } from "@/platform/files";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
 import { mustTransition } from "./index";
 
@@ -75,8 +76,6 @@ export interface Workflow {
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** A company with a platform hold stays held: in the MVP nothing sets it, v1.0 sends it to `suspended`. */
 const noPlatformHold: Guard = async ({ record }) =>
   record.platform_hold === true ? { code: "GUARD_FAILED", reason: "platform_hold", message: "The company is held by the platform." } : null;
@@ -85,17 +84,23 @@ const noPlatformHold: Guard = async ({ record }) =>
 const windowOver: Guard = async ({ scope, record }) => {
   if (record.legal_hold === true) return { code: "GUARD_FAILED", reason: "legal_hold", message: "A legal hold stops the deletion." };
   const closingAt = record.closing_at instanceof Date ? record.closing_at : null;
-  const purgeFrom = closingAt ? new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS) : null;
+  const purgeFrom = closingAt ? purgeFromOf(closingAt) : null;
   if (!purgeFrom || scope.now < purgeFrom) {
     return { code: "GUARD_FAILED", reason: "window_open", message: "The company can still cancel its deletion.", details: { purgeFrom: purgeFrom?.toISOString() ?? null } };
   }
   return null;
 };
 
-/** Every store of the company is empty: no row is left in its tables but the history of the company itself. */
+/**
+ * Every store of the company is empty: no row is left in its tables but the history of the company itself, and no file
+ * in its folder, such as one uploaded with a link made before the purge or left by a failed delete (#114). Invitation
+ * links and sessions are global rows that this transaction cannot read: the purge deletes them, and a company in
+ * `purging` makes no new ones, since its members have no access.
+ */
 const everyStoreEmpty: Guard = async ({ scope }) => {
-  const left = await rowsLeftToPurge(scope.tx, scope.tenantId);
-  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows of the company are left.", details: left };
+  const left: Record<string, number | boolean> = await rowsLeftToPurge(scope.tx, scope.tenantId);
+  if (!(await fileStore().folderEmpty(scope.tenantId))) left.files = true;
+  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows or files of the company are left.", details: left };
 };
 
 const setClosingAt =
@@ -143,8 +148,9 @@ export const notLastOwner: Guard = async ({ scope, record }) => {
 export const INVITATION_EXPIRED = "invitation_expired";
 
 /**
- * An invitation expires only by its newest timer: one sent again starts a newer timer. The event id of a timer is the id
- * of the timer (see timers.ts), which tells which one fires.
+ * An invitation expires only by its newest timer: one sent again starts a newer timer and ends the older ones. This
+ * guard still stops an older timer that was started before they were ended (#137). The event id of a timer is the id of
+ * the timer (see timers.ts), which tells which one fires.
  */
 const newestInvitation: Guard = async ({ scope, record, data }) => {
   const firing = data.eventId ? await scope.tx.timer.findUnique({ where: { id: data.eventId }, select: { createdAt: true } }) : null;
@@ -349,10 +355,17 @@ export const APPOINTMENT: Workflow = {
 
 const money = (value: unknown) => BigInt(value as bigint | number | string);
 
-/** Issuing needs lines with a total above zero, and an address of the location for the invoice (MVP-B8). */
+/**
+ * Issuing needs lines with a total above zero, an order that is not cancelled (#118: its drafts can only be thrown
+ * away), and an address of the location for the invoice (MVP-B8).
+ */
 const issuable: Guard = async ({ scope, record }) => {
   const lines = await scope.tx.invoiceLine.count({ where: { invoiceId: record.id } });
   if (lines === 0 || money(record.total) <= BigInt(0)) return { code: "GUARD_FAILED", reason: "total_not_positive", message: "The invoice has no lines or its total is zero." };
+  if (record.order_id) {
+    const order = await scope.tx.salesOrder.findUniqueOrThrow({ where: { id: record.order_id as string }, select: { status: true } });
+    if (order.status === "cancelled") return { code: "GUARD_FAILED", reason: "order_cancelled", message: "The order is cancelled. Throw the draft away instead." };
+  }
   const location = await locationOfInvoice(scope.tx, record.order_id as string | null);
   return location.address ? null : { code: "GUARD_FAILED", reason: "address_missing", message: "The location has no address, so no invoice can be issued." };
 };
@@ -369,7 +382,9 @@ const voidable: Guard = async (input) => {
 };
 
 // The guards of balance_changed choose the new status from the balance that refreshBalance has just saved.
-const balanceZero: Guard = async ({ record }) => (money(record.balance) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
+// A balance below zero, money on the invoice beyond its total, counts as paid. Payments are checked against the balance,
+// so it should not happen; if it does, the payment is kept rather than rolled back for want of a row (#137).
+const balanceZero: Guard = async ({ record }) => (money(record.balance) <= BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
 const partlyPaid: Guard = async ({ record }) =>
   money(record.balance) > BigInt(0) && money(record.balance) < money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
 const nothingPaid: Guard = async ({ record }) => (money(record.balance) >= money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." });

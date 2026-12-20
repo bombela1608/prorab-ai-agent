@@ -1,4 +1,4 @@
-import type { CommandScope } from "@/platform/commands";
+import { RefusedError, type CommandScope } from "@/platform/commands";
 import type { Actor } from "@/platform/context";
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
@@ -65,6 +65,15 @@ export async function fireDueTimers(now: Date, only: { tenantId?: string } = {})
       });
       handled += 1;
     } catch (error) {
+      if (error instanceof RefusedError) {
+        // An effect of the event refused, such as a second record that moved on meanwhile. As a refused event (rule 4):
+        // nothing of it is saved, the timer is done, and the refusal is reported once instead of every round (#137).
+        await withTenant(timer.tenant_id, (tx) => tx.timer.update({ where: { id: timer.id }, data: { doneAt: now, updatedAt: now, version: { increment: 1 } } }));
+        log.warn("Timer refused by an effect; nothing done", { timerId: timer.id, ...errorFields(error) });
+        errorReporter().report(error, { tenantId: timer.tenant_id });
+        handled += 1;
+        continue;
+      }
       // The hold ends after TIMER_RETRY_MS, and the next round takes the timer again.
       log.warn("Timer failed, tried again later", { timerId: timer.id, ...errorFields(error) });
       errorReporter().report(error, { tenantId: timer.tenant_id });

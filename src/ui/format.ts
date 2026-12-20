@@ -1,6 +1,7 @@
 import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
 import { MINUTES_PER_HOUR } from "@/modules/catalog/rules";
 import { t } from "./messages";
+import { MINUTE_MS } from "@/platform/time/units";
 
 // Money and durations as people read and type them. Money is an integer in cents; the product has only currencies
 // with two decimals. See "Database" in docs/milestones/README.md#decisions-for-all-stories.
@@ -79,12 +80,11 @@ export function formatMoment(value: string, timeZone: string, locale = "en-US"):
   return dateFormatter(locale, timeZone, MOMENT).format(new Date(value));
 }
 
-const MS_PER_MINUTE = 60_000;
 const MINUTES_PER_DAY = 1440;
 
 /** How long ago something happened, in its largest whole unit, such as "3 h" or "2 d". Under a minute is "now". */
 export function formatAge(value: string, now: number = Date.now()): string {
-  const minutes = Math.max(0, Math.floor((now - Date.parse(value)) / MS_PER_MINUTE));
+  const minutes = Math.max(0, Math.floor((now - Date.parse(value)) / MINUTE_MS));
   if (minutes < 1) return t("common.ageNow");
   if (minutes < MINUTES_PER_HOUR) return t("common.minutes", { minutes });
   if (minutes < MINUTES_PER_DAY) return t("common.hours", { hours: Math.floor(minutes / MINUTES_PER_HOUR) });

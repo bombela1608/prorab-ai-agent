@@ -9,6 +9,7 @@ import { ShellProvider } from "@/ui/data/shell";
 import { INBOX_MENU_KEY, staffMenu } from "@/ui/menu";
 import { ToastProvider } from "@/ui/toast";
 import { notificationSettingsHref } from "./me/notifications/notification-paths";
+import { MenuCountRefresh } from "./menu-count-refresh";
 import { ShellNotifications } from "./shell-notifications";
 import { ShellSearch } from "./shell-search";
 import { countOrNothing } from "./menu-counts";
@@ -23,7 +24,8 @@ const REPLY_PERMISSION = "conversation.reply";
  * Frame of every page of a company. `me` is loaded once here; useCan reads the permissions from it.
  * Cost: two operations per page load, `Shell` and `ShellAccount`, and `InboxWaitingCount` for those who read conversations,
  * all three at the same time. The start page shares `Shell` and the session through ./shell-data. The bell asks for
- * notices from the browser; see ShellNotifications.
+ * notices from the browser; see ShellNotifications. MenuCountRefresh counts the waiting conversations again after each
+ * move to another page.
  */
 export default async function CompanyLayout({ children, params }: { children: ReactNode; params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -49,6 +51,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
       <GraphQLProvider slug={slug}>
         <ToastProvider>
           <MenuCountsProvider loaded={counts}>
+            <MenuCountRefresh readsInbox={has.has(INBOX_PERMISSION)} />
             <AppShell
               menu={menu}
               tenant={{ name: shell.tenant.legalName, slug: shell.tenant.slug, status: shell.tenant.status }}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { landingTimes, nextInDirection, samePlace } from "./calendar-drag";
+import { landingTimes, lastByKey, nextInDirection, samePlace } from "./calendar-drag";
 
 const rect = (left: number, top: number, width = 100, height = 100) => ({ left, top, width, height, right: left + width, bottom: top + height });
 
@@ -52,5 +52,22 @@ describe("where a dragged visit lands", () => {
     expect(samePlace(move, { startsAt: "2026-12-15T06:00:00Z" })).toBe(true);
     expect(samePlace({ ...move, toResourceId: "f" }, { startsAt: "2026-12-15T06:00:00Z" })).toBe(false);
     expect(samePlace({ ...move, startsAt: "2026-12-15T06:15:00.000Z" }, { startsAt: "2026-12-15T06:00:00Z" })).toBe(false);
+  });
+});
+
+describe("one landing per move", () => {
+  // #196: onDragMove and the announcements of dnd-kit share the landing and its text of one move.
+  it("computes once for the same key and again for a new one", () => {
+    let computed = 0;
+    const landed = lastByKey((over: string, steps: number) => `${over}|${steps}`, (over: string, steps: number) => {
+      computed += 1;
+      return `${over} +${steps}`;
+    });
+    expect(landed("a", 1)).toBe("a +1");
+    expect(landed("a", 1)).toBe("a +1");
+    expect(computed).toBe(1);
+    expect(landed("a", 2)).toBe("a +2");
+    expect(landed("b", 2)).toBe("b +2");
+    expect(computed).toBe(3);
   });
 });

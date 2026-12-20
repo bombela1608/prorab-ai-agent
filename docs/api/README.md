@@ -32,6 +32,7 @@ Staff and customers have separate schemas, so a staff field cannot reach a custo
 - **Expected failures** of a mutation are returned in `errors` of the payload with a stable `code` and, where one code has several causes, a `reason`. See [reasons](#reasons).
 - **Top-level errors** are for everything else. `extensions.code` is `UNAUTHENTICATED`, `NOT_FOUND` for a company without access, `FORBIDDEN` or `VALIDATION` for a query, `RATE_LIMITED`, `NOT_IMPLEMENTED` or `INTERNAL`. `INTERNAL` never shows details.
 - **Request id.** Every answer has the header `X-Request-Id`. Top-level errors repeat it in `extensions.requestId`. The same id is in the log, and it is the reference number that a page shows.
+- **Scalars.** `DateTime` is ISO 8601 with `Z` or an offset, such as `2026-12-19T15:00:00Z`. A time without a zone is refused, because the server would read it in its own zone. `Date` is `YYYY-MM-DD`. `BigInt`, such as money in cents, is sent as a string; a JSON number is refused, because JSON rounds above 2^53.
 - **Records outside the range.** A query for one record returns null. A mutation returns `NOT_FOUND`. An input field that names another record, such as `orderId`, needs that record in the person's range of its read permission. Otherwise it returns `VALIDATION` with `invalid`, as an unknown id does. A `subject` is the exception: it returns `NOT_FOUND`, as in **Subjects**.
 - **Subjects.** An operation that takes a `subject` also needs the read permission of the subject type, and the record must be in the person's range of it. Otherwise it answers as for a record outside the range: a list is empty, one value is null, and a mutation returns `NOT_FOUND`. Adding a note, and adding or removing a file, also need the manage permission of the subject type, in its range. A file with the visibility `CUSTOMER` needs the same. The read permission of a type is the one of the query that reads such a record, such as `invoice` for `INVOICE` and `appointment` for `APPOINTMENT`. The manage permission is the one of the mutation that saves it, such as `invoiceSave`. A type without such operations has no subject operations yet, and is answered as not found.
 - **Nested fields** follow the permission of the query that lists their type. Without it a list is empty and a single value is null. The names of employees and members are visible to every member of the company. Through `me`, every member also reads their own role with its permissions, and their own locations. The author of a quote reads its `approval` without `approval.read`.
@@ -97,6 +98,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `time_future`, `time_too_old` | `occurredAt` is outside the allowed time, or `receivedOn` of a payment is after today |
 | `CONFLICT` | `version_old` | The record was changed in the meantime. The payload has the current one |
 | `CONFLICT` | `key_reused` | The idempotency key was used with another input |
+| `CONFLICT` | `event_id_reused` | An event id, such as the key of a transition, was used for another event of the record |
 | `CONFLICT` | `secret_shown` | The first answer held a secret that is shown only once. Create a new one |
 | `CONFLICT` | `time_taken` | An employee is not free at this time |
 | `CONFLICT` | `customer_known` | Phone or email belongs to another customer. The payload has this customer, if the person may see them |
@@ -117,6 +119,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `too_early` | The customer cannot be absent before the visit starts |
 | `GUARD_FAILED` | `address_missing` | The location has no address, so no invoice can be issued |
 | `GUARD_FAILED` | `total_not_positive` | The invoice has no lines or its total is zero |
+| `GUARD_FAILED` | `order_cancelled` | The order of the draft is cancelled; the draft can only be thrown away |
 | `GUARD_FAILED` | `has_payments` | The invoice has payments and cannot be voided |
 | `GUARD_FAILED` | `amount_too_high` | More than the balance of the invoice or order |
 | `GUARD_FAILED` | `travel_time`, `skill_missing` | Too little time to travel, or no employee of the visit has a needed skill |

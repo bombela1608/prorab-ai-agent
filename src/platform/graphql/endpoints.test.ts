@@ -110,3 +110,21 @@ describe("stored operations", () => {
     expect(body.errors?.[0].extensions.code).toBe("NOT_IMPLEMENTED");
   });
 });
+
+// #142: a subscription at the address of a company without access answered FORBIDDEN, which tells the company exists.
+describe("a subscription at the address of another company", () => {
+  it("answers NOT_FOUND, as a query does", async () => {
+    const elsewhere = createGraphQLServer({ schema: staffSchema, endpoint: "/t/:slug/graphql", authenticate: async () => signedIn, companyOf: async () => newId() });
+    const handle = withRequestId((request: Request) => elsewhere.handleRequest(request, {}));
+    const response = await handle(
+      new Request(STAFF_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+        body: JSON.stringify({ query: "subscription { scheduleChanged { id } }" }),
+      }),
+    );
+    const text = await response.text();
+    expect(text).toContain('"code":"NOT_FOUND"');
+    expect(text).not.toContain("FORBIDDEN");
+  });
+});

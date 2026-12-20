@@ -1,3 +1,5 @@
+import { ACCOUNT_PATHS } from "@/app/account/addresses";
+
 // Where sign-in leads back to. Only our own pages are allowed, so a link cannot send a person to another site.
 
 /** Header that the proxy sets on every page request of a company: the path and query of the page. */
@@ -14,7 +16,7 @@ export function safeReturnTo(value: string | null | undefined): string | null {
     if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/_next/")) return null;
     // Dot segments can turn "/.//evil.example" into "//evil.example", which a browser reads as another host.
     const path = `${url.pathname}${url.search}${url.hash}`;
-    if (path.startsWith("//") || url.pathname.includes("\\")) return null;
+    if (path.startsWith("//")) return null;
     return path;
   } catch {
     return null;
@@ -22,7 +24,7 @@ export function safeReturnTo(value: string | null | undefined): string | null {
 }
 
 /** The sign-in page. With the mock it also leads to the role choice of /mock/sign-in. */
-export const SIGN_IN_PATH = "/account/sign-in";
+export const SIGN_IN_PATH = ACCOUNT_PATHS.signIn;
 
 /** The sign-in page with the address to come back to. Pages of sign-in themselves are not returned to. */
 export function signInHref(returnTo: string | null | undefined): string {
@@ -31,7 +33,7 @@ export function signInHref(returnTo: string | null | undefined): string {
 }
 
 /** Pages a signed-out person uses, which make no sense to come back to after sign-in. */
-const SIGN_IN_FLOW = ["/account/sign-in", "/account/sign-up", "/account/check-email", "/account/verify/", "/account/forgot", "/account/reset/"];
+const SIGN_IN_FLOW = [ACCOUNT_PATHS.signIn, ACCOUNT_PATHS.signUp, ACCOUNT_PATHS.checkEmail, `${ACCOUNT_PATHS.verify}/`, ACCOUNT_PATHS.forgot, `${ACCOUNT_PATHS.reset}/`];
 
 function isSignInFlow(path: string): boolean {
   return SIGN_IN_FLOW.some((start) => path.startsWith(start));

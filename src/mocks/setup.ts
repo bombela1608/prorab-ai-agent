@@ -1,6 +1,6 @@
 import type { GraphQLFieldResolver } from "graphql";
 import type { z } from "zod";
-import { durationProblem, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "@/modules/catalog/rules";
+import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "@/modules/catalog/rules";
 import { CONTACT_SETTING } from "@/modules/company/contact";
 import { isSettingKey, SETTINGS } from "@/modules/company/settings";
 import { locationInput } from "@/modules/company/location-input";
@@ -10,6 +10,7 @@ import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import type { MockTenant } from "./fixtures";
 import type { MockRecord, Store } from "./store";
+import { DAY_MS } from "@/platform/time/units";
 
 // The mock of the company setup of MVP-F3: the start steps, settings, locations, services, tax and today's visits.
 // It keeps the rules of MVP-B2 and MVP-B6 that the pages show: checked opening hours, the last location, one tax rate
@@ -40,8 +41,6 @@ const settingsOf = (store: Store) => store.singleton("setup:settings", () => new
 export function markSetupDone(store: Store): void {
   savedOf(store).add("location").add("tax");
 }
-
-const MS_PER_DAY = 86_400_000;
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null) => ({ code, reason, message, field, details: null });
 
@@ -239,8 +238,13 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         const rate = String(args.rate);
         const validFrom = String(args.validFrom);
         // The data model keeps a rate as a fraction from 0 to below 1, with up to 6 decimals.
-        if (!/^0(\.\d{1,6})?$/.test(rate) || Number(rate) * 100 >= TAX_PERCENT_LIMIT) {
+        if (!new RegExp(`^0(\\.\\d{1,${RATE_DECIMALS}})?$`).test(rate)) {
           return { taxRate: null, errors: [error("VALIDATION", "invalid", "The rate must be from 0 to below 1, with up to 6 decimals.", ["rate"])] };
+        }
+        // As the server: only rates of the country of the company are used, so another jurisdiction is refused (#132).
+        const country = tenantOf(session.tenantId).country;
+        if (String(args.jurisdiction).trim() !== country) {
+          return { taxRate: null, errors: [error("VALIDATION", "invalid", `Only rates of the country of the company, ${country}, are used.`, ["jurisdiction"])] };
         }
         const now = store.now();
         const fields = { jurisdiction: String(args.jurisdiction), taxCategory: String(args.taxCategory), rate, validFrom };
@@ -270,7 +274,7 @@ export function visitsAroundToday(store: Store, locationId: string, zone: string
   const times = ["09:00", "10:00", "11:30", "13:30", "15:00", "16:00"];
   const visits = store.all("Appointment");
   visits.forEach((visit, index) => {
-    const date = index % 2 === 0 ? today : new Date(Date.parse(`${today}T12:00:00Z`) + MS_PER_DAY).toISOString().slice(0, 10);
+    const date = index % 2 === 0 ? today : new Date(Date.parse(`${today}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
     const starts = toUtc(date, times[index % times.length], zone);
     const minutes = index % 3 === 0 ? 90 : 60;
     Object.assign(visit, {

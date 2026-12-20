@@ -21,6 +21,7 @@ const ITEM = "catalogItem { id name unit durationMinutes kind version archivedAt
 const SAVE = `mutation($id: ID, $input: CatalogItemInput!, $version: Int) { catalogItemSave(id: $id, input: $input, version: $version) { ${ITEM} errors { code reason field } } }`;
 const ARCHIVE = `mutation($id: ID!) { catalogItemArchive(id: $id) { ${ITEM} errors { code reason } } }`;
 const TAX = `mutation($id: ID, $rate: Decimal!, $validFrom: Date!, $version: Int) { taxRateSave(id: $id, jurisdiction: "US", taxCategory: "standard", rate: $rate, validFrom: $validFrom, version: $version) { taxRate { id rate validFrom version } errors { code reason field } } }`;
+const TAX_IN = `mutation($jurisdiction: String!, $rate: Decimal!, $validFrom: Date!) { taxRateSave(jurisdiction: $jurisdiction, taxCategory: "standard", rate: $rate, validFrom: $validFrom) { taxRate { id } errors { code reason field } } }`;
 const RATES = "{ taxRates { id rate validFrom jurisdiction taxCategory } }";
 const LISTS = "{ priceLists { nodes { name currency prices { item { name } amount { amount } minQuantity } } } }";
 const PRICING = `query($input: PricingInput!) { pricing(input: $input) { lines { description quantity unitPrice { amount } discount { amount } taxRate total { amount } } subtotal { amount } discount { amount } tax { amount } total { amount } } }`;
@@ -167,6 +168,14 @@ describe("tax", () => {
       expect(impossible.data!.taxRateSave.errors, validFrom).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["validFrom"] }]);
     }
   });
+
+  // Issue #132: until regions come, only rates of the country of the company are used, so others are refused.
+  it("refuses a rate of another country", async () => {
+    const other = await run(TAX_IN, { jurisdiction: "CA", rate: "0.05", validFrom: today() });
+    expect(other.errors).toBeUndefined();
+    expect(other.data!.taxRateSave).toEqual({ taxRate: null, errors: [{ code: "VALIDATION", reason: "invalid", field: ["jurisdiction"] }] });
+    expect(((await run(RATES)).data!.taxRates as { jurisdiction: string }[]).every((rate) => rate.jurisdiction === "US")).toBe(true);
+  });
 });
 
 describe("pricing", () => {
@@ -185,6 +194,14 @@ describe("pricing", () => {
     const pricing = answer.data!.pricing;
     expect(pricing.lines.map((line: { total: { amount: string } }) => Number(line.total.amount))).toEqual(example.lineTotals);
     expect([pricing.subtotal.amount, pricing.discount.amount, pricing.tax.amount, pricing.total.amount].map(Number)).toEqual([example.subtotal, example.discount, example.tax, example.total]);
+  });
+
+  // Issue #132: a new line cannot take an archived service.
+  it("refuses an archived service", async () => {
+    const item = (await run(SAVE, { input: service("Old check", 5000) })).data!.catalogItemSave.catalogItem;
+    await run(ARCHIVE, { id: item.id });
+    const answer = await run(PRICING, { input: { lines: [{ catalogItemId: item.id, quantity: "1" }] } });
+    expect(answer.errors?.[0].extensions?.code).toBe("VALIDATION");
   });
 
   it("of a price list refuse a service twice from one quantity, a quantity of zero, and Standard without a service", async () => {

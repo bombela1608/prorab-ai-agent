@@ -5,6 +5,7 @@ import { COUNTING_PAYMENT_STATUSES } from "@/modules/finance/rules";
 import { dateInZone } from "@/platform/time/zones";
 import { formatCalendarDate } from "@/ui/format";
 import { t } from "@/ui/messages";
+import { DAY_MS } from "@/platform/time/units";
 
 // What the invoice pages show and offer (MVP-F9). The rules are those of MVP-B8; the server decides, these only show.
 
@@ -30,7 +31,6 @@ export function firstView(overdue: number): InvoiceView {
 
 /** An invoice is due 14 days after it is issued. See "Invoice due" in docs/milestones/README.md#values. */
 export const DUE_DAYS = 14;
-const DAY_MS = 86_400_000;
 
 const dayText = (date: string) => formatCalendarDate(date);
 

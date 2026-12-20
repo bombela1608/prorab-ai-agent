@@ -53,6 +53,7 @@ import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
 import { taskRecords, taskResolvers } from "./tasks";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
+import { slugOfAddress } from "@/platform/company-address";
 
 // The mock API of MVP-I1: every operation of the staff schema answers without a database, from example records of
 // the company alpha. It has no business rules: it checks types, permissions, versions and the MVP transitions only.
@@ -233,7 +234,7 @@ export async function mockAuthenticate(request: Request): Promise<RequestContext
 
 /** Finds the company of /t/{slug}/graphql among the mock companies. */
 export async function mockCompanyOf(request: Request): Promise<string | null> {
-  const slug = decodeURIComponent(new URL(request.url).pathname.split("/")[2] ?? "");
+  const slug = slugOfAddress(request.url);
   return mockTenants().find((tenant) => tenant.slug === slug)?.id ?? null;
 }
 
@@ -444,6 +445,13 @@ const orders = orderResolvers({
   },
   ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
   locationIdsOf: (context) => (context.session as MockSession).locationIds ?? null,
+  employeeInRange: (context, employee, locationId) => {
+    const session = context.session as MockSession;
+    if (roleByName(session.role).permissions.find((entry) => entry.permission === "schedule.read")?.scope === "OWN") {
+      if (ownEmployee(session, storeOf(session.tenantId).all("Employee"))?.id !== employee.id) return false;
+    }
+    return employeeAt(session.locationIds, employee) && employeeAt([locationId], employee);
+  },
 });
 
 const customers = customerResolvers({

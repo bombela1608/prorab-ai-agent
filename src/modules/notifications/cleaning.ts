@@ -1,8 +1,7 @@
 import { asSystem, withTenant } from "@/platform/tenancy";
+import { DAY_MS } from "@/platform/time/units";
 
 // Old notices are deleted in the hourly cleaning of MVP-B5, as "Decided" in PILOT-B10 says.
-
-const DAY_MS = 24 * 60 * 60_000;
 
 /** A notice, on the page or by email, is kept this long after it was made. */
 export const NOTIFICATION_KEPT_DAYS = 90;

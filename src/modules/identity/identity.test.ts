@@ -9,12 +9,14 @@ import { POST as verifyEmail } from "@/app/auth/verify-email/route";
 import { TERMS_VERSION } from "@/app/terms/version";
 import { provisionCompany } from "@/modules/company/provision";
 import { createDatabase } from "@/platform/db";
+import type { EmailSender } from "@/platform/email";
 import { createSmtpEmailSender } from "@/platform/email/smtp";
 import { accountGraphQL } from "@/platform/graphql/endpoints";
 import { newId } from "@/platform/ids";
 import { SESSION_COOKIE, SIGN_IN_WINDOW_MINUTES } from "./rules";
+import { HOUR_MS } from "@/platform/time/units";
 import * as passwords from "./secrets";
-import { sendAccountMessages } from "./send-messages";
+import { ACCOUNT_MESSAGE_LEASE_MS, sendAccountMessages } from "./send-messages";
 import { sessionOfToken } from "./sessions";
 
 // MVP-B3 through HTTP: the route handlers of /auth and the account GraphQL endpoint, with the database of the test
@@ -81,6 +83,17 @@ async function waitForMails(email: string, count: number): Promise<void> {
   throw new Error(`Fewer than ${count} emails were sent to ${email}.`);
 }
 
+/** Waits until a statement waits for another transaction, as an update of a login waits for a sign-up that has not committed. */
+async function waitForLockWait(): Promise<void> {
+  for (let attempt = 1; attempt <= MAIL_TRIES; attempt += 1) {
+    const [{ waiting }] = await owner.$queryRaw<{ waiting: number }[]>`
+      select count(*)::int as waiting from pg_locks where locktype = 'transactionid' and not granted`;
+    if (waiting > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, MAIL_WAIT_MS));
+  }
+  throw new Error("No update of a login waited for the lock.");
+}
+
 /** How often the test of the email order starts again when another test file sent its older email first. */
 const HOLD_TRIES = 5;
 
@@ -139,9 +152,7 @@ const ADDRESS = { line1: "12 Main St", line2: "", city: "Chicago", region: "IL",
 const workspaceInput = (slug: string) => ({ legalName: "Bright Home Services", slug, industry: "service_and_maintenance", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION, address: ADDRESS });
 const uniqueSlug = () => `bright-${newId().slice(-12)}`;
 
-
 const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
 /** Time a test of a limit needs to stay inside one window of it. */
 const WINDOW_LEFT_MS = 10_000;
 
@@ -443,6 +454,59 @@ describe("a known email", () => {
     expect((await post(verifyEmail, "/auth/verify-email", { token: newerLink, password: secondPassword })).status).toBe(200);
   });
 
+  it("keeps the link of an older email when the newer one failed for good", async () => {
+    const secondPassword = "the password of the failed sign-up";
+    secrets.add(secondPassword);
+    // As in the test above: the older email is held, so no other test file sends it before the newer one has failed.
+    let email = "";
+    let older: { id: string } | undefined;
+    for (let attempt = 1; attempt <= HOLD_TRIES && !older; attempt += 1) {
+      email = uniqueEmail("bounced");
+      await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Older", terms_version: TERMS_VERSION });
+      const [message] = await owner.accountMessage.findMany({ where: { email } });
+      expect(message, "the sign-up queued its email").toBeDefined();
+      const held = await owner.accountMessage.updateMany({
+        where: { id: message.id, sentAt: null, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }] },
+        data: { nextAttemptAt: new Date(Date.now() + HOUR_MS) },
+      });
+      if (!held.count) continue;
+      await post(signUp, "/auth/sign-up", { email, password: secondPassword, full_name: "Newer", terms_version: TERMS_VERSION });
+      const failed = await owner.accountMessage.updateMany({ where: { email, id: { not: message.id }, sentAt: null }, data: { failedAt: new Date(), nextAttemptAt: null } });
+      if (failed.count === 1) older = message;
+    }
+    if (!older) throw new Error(`Another test sent the emails first in ${HOLD_TRIES} tries.`);
+    await owner.accountMessage.update({ where: { id: older.id }, data: { nextAttemptAt: null } });
+    const link = await linkFor(email, "verify");
+    expect(await (await post(verifyEmail, "/auth/verify-email", { token: link, password: PASSWORD })).json()).toEqual({ status: "signed_in" });
+  });
+
+  it("holds a claimed email for the whole lease from the clock, also when the round started earlier", async () => {
+    // The round's time is older than one lease, so a hold measured from it would already be over.
+    const roundStarted = () => new Date(Date.now() - 2 * ACCOUNT_MESSAGE_LEASE_MS);
+    let hold: { until: Date; sentAt: number } | undefined;
+    for (let attempt = 1; attempt <= HOLD_TRIES && !hold; attempt += 1) {
+      const email = uniqueEmail("lease");
+      await post(signUp, "/auth/sign-up", { email, password: PASSWORD, full_name: "Lease", terms_version: TERMS_VERSION });
+      const watching: EmailSender = {
+        close: () => sender.close(),
+        async send(message) {
+          if (message.to === email) {
+            const row = await owner.accountMessage.findFirstOrThrow({ where: { email } });
+            hold = { until: row.nextAttemptAt!, sentAt: Date.now() };
+          }
+          return sender.send(message);
+        },
+      };
+      // Rounds until this email is sent, by this test or, then it starts again, by another test file.
+      for (let round = 1; round <= MAIL_TRIES && !hold; round += 1) {
+        await sendAccountMessages(roundStarted(), watching);
+        if (await owner.accountMessage.count({ where: { email, sentAt: { not: null } } })) break;
+      }
+    }
+    if (!hold) throw new Error(`Another test sent the email first in ${HOLD_TRIES} tries.`);
+    expect(hold.until.getTime()).toBeGreaterThan(hold.sentAt + ACCOUNT_MESSAGE_LEASE_MS - MINUTE_MS);
+  });
+
   it("answers like a new one once verified, and tells the owner of the email", async () => {
     const { email } = await verifiedLogin("known");
     const answer = await post(signUp, "/auth/sign-up", { email, password: "another long password", full_name: "Someone", terms_version: TERMS_VERSION });
@@ -640,6 +704,25 @@ describe("a new email", () => {
     expect((await post(verifyEmail, "/auth/verify-email", { token: await linkFor(newEmail, "verify") })).status).toBe(200);
     expect((await account(cookie, "{ account { email } }")).data?.account.email).toBe(newEmail);
     expect(await subjects(email)).toContain("Your email was changed");
+  });
+
+  it("answers that the link no longer works when a sign-up takes the new address at the same moment", async () => {
+    const { cookie } = await verifiedLogin("race");
+    const newEmail = uniqueEmail("raced");
+    const CHANGE = `mutation($e: String!, $current: String) { emailChange(newEmail: $e, current: $current) { errors { reason } } }`;
+    expect((await account(cookie, CHANGE, { e: newEmail, current: PASSWORD })).data?.emailChange.errors).toEqual([]);
+    const token = await linkFor(newEmail, "verify");
+    // The sign-up writes the address but has not committed: the check of the link finds it free, and its update waits.
+    const { verified } = await owner.$transaction(async (tx) => {
+      await tx.appUser.create({ data: { id: newId(), email: newEmail, fullName: "Signed Up" } });
+      const verifying = post(verifyEmail, "/auth/verify-email", { token });
+      await waitForLockWait();
+      // In an object, so the commit does not wait for the answer, which waits for the commit.
+      return { verified: verifying };
+    });
+    const answer = await verified;
+    expect(answer.status).toBe(400);
+    expect(await answer.json()).toMatchObject({ reason: "link_invalid" });
   });
 });
 
