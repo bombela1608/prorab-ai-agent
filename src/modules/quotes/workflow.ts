@@ -3,6 +3,7 @@ import { grossOf } from "@/modules/catalog/pricing";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone, endOfDayInZone } from "@/platform/time/zones";
 import { created, mustTransition, QUOTE, startTimer, type Effect, type Guard, type RecordRow } from "@/platform/transitions";
+import { roleOf } from "./limits";
 import { OPEN_QUOTE_STATUSES, QUOTE_LIMITS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS, VALIDITY_ELAPSED, withinLimit, type LimitLine } from "./rules";
 
 // Guards and effects of the quote workflow (docs/state-machines.md#quote), and of the quote rows of the lead workflow
@@ -28,16 +29,6 @@ export async function limitLinesOf(scope: Pick<CommandScope, "tx">, quoteId: str
     const listPrice = line.catalogItem?.prices[0]?.amount ?? line.unitPrice;
     return { listGross: grossOf(quantity, listPrice), charged: grossOf(quantity, line.unitPrice) - line.discount };
   });
-}
-
-/**
- * The key of the system role of a member, or null for AI, other actors and roles a company made, who always need an
- * approval: a role a company names "admin" gets no limits of its own (review of #468).
- */
-export async function roleOf(scope: Pick<CommandScope, "tx">, type: unknown, id: unknown): Promise<string | null> {
-  if (type !== "member" || typeof id !== "string") return null;
-  const member = await scope.tx.membership.findUnique({ where: { id }, select: { role: { select: { key: true, isSystem: true } } } });
-  return member?.role.isSystem ? member.role.key : null;
 }
 
 /** The member who sends the event, or null for AI, the system and other actors. */
