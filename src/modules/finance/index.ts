@@ -5,7 +5,8 @@ import { invoicesInRange, oldestLocationId, paymentsInRange } from "./queries";
 export { financeResolvers } from "./graphql";
 export { registerFinanceHandlers } from "./sending";
 export { billingOfOrders, linkInvoiceOrders } from "./queries";
-export { invoicesInRange, oldestLocationId } from "./queries";
+export { invoicesInRange, oldestLocationId, sumOfInvoiceBalances, sumOfPayments } from "./queries";
+export { COUNTING_PAYMENT_STATUSES, UNPAID_STATUSES } from "./rules";
 
 // The timeline of a customer shows the invoices and payments in the range of the reader.
 linkFinance({ invoicesInRange, paymentsInRange, oldestLocationId });

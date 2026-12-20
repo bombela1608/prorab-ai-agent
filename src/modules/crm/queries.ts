@@ -248,12 +248,23 @@ export function leadSearch(search: string): Prisma.LeadWhereInput {
   };
 }
 
-/** `leads`: newest first, or oldest first with `sort`, in the range of lead.read. */
-export async function readLeads(context: RequestContext, args: Record<string, unknown>) {
+/**
+ * `leads`: newest first, or oldest first with `sort`, in the range of lead.read. `period` finds the leads created in it.
+ * `countOnly` reads the count alone, for the numbers of the dashboard (PILOT-F7).
+ */
+export async function readLeads(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
   const filter = scopeFilter(context, "lead.read");
   const first = pageSize(args.first);
   const after = pageCursor(args.after);
-  const input = (args.filter ?? {}) as { pipelineId?: string | null; status?: string[] | null; stageId?: string | null; ownerId?: string | null; sourceId?: string | null; search?: string | null };
+  const input = (args.filter ?? {}) as {
+    pipelineId?: string | null;
+    status?: string[] | null;
+    stageId?: string | null;
+    ownerId?: string | null;
+    sourceId?: string | null;
+    search?: string | null;
+    period?: { from: Date | string; to: Date | string } | null;
+  };
   checkFilterIds(input.pipelineId, input.stageId, input.ownerId, input.sourceId);
   const search = input.search?.trim() ?? "";
   const where: Prisma.LeadWhereInput = {
@@ -265,8 +276,10 @@ export async function readLeads(context: RequestContext, args: Record<string, un
       input.ownerId ? { ownerMembershipId: input.ownerId } : {},
       input.sourceId ? { sourceId: input.sourceId } : {},
       search ? leadSearch(search) : {},
+      input.period ? { createdAt: { gte: new Date(input.period.from), lt: new Date(input.period.to) } } : {},
     ],
   };
+  if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await withTenant(context.tenantId, (tx) => tx.lead.count({ where })) };
   const direction = args.sort === "OLDEST_FIRST" ? "asc" : "desc";
   return withTenant(context.tenantId, async (tx) => {
     const rows = await tx.lead.findMany({ where, include: LEAD_INCLUDE, orderBy: [{ createdAt: direction }, { id: direction }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });

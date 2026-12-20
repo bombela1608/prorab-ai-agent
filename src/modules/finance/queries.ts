@@ -324,26 +324,40 @@ async function withOrders(tx: Transaction, context: RequestContext, orderIds: (s
   return read(known);
 }
 
+/** The invoices that `invoices` lists with these arguments, in the range of invoice.read. */
+async function invoicesWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<Prisma.InvoiceWhereInput> {
+  const filter = scopeFilter(context, "invoice.read");
+  const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
+  checkFilterIds(args.customerId, args.locationId);
+  const oldest = known ? known.oldest : await oldestLocationId(tx);
+  const locationId = args.locationId ? String(args.locationId) : null;
+  return {
+    AND: [
+      invoicesInRange(filter, oldest),
+      statuses?.length ? { status: { in: statuses } } : {},
+      args.overdue === true ? { status: { in: UNPAID_STATUSES }, dueAt: { lt: context.now } } : {},
+      args.overdue === false ? { NOT: { status: { in: UNPAID_STATUSES }, dueAt: { lt: context.now } } } : {},
+      args.customerId ? { customerId: String(args.customerId) } : {},
+      locationId ? { OR: [{ order: { locationId } }, locationId === oldest ? { orderId: null } : NONE] } : {},
+    ],
+  };
+}
+
+/**
+ * The sum of the balances of the invoices that `invoices` lists with these arguments (PILOT-F7). `known.oldest` is the
+ * oldest location, if the caller has read it already.
+ */
+export async function sumOfInvoiceBalances(context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<bigint> {
+  return withTenant(context.tenantId, async (tx) => (await tx.invoice.aggregate({ where: await invoicesWhere(tx, context, args, known), _sum: { balance: true } }))._sum.balance ?? ZERO);
+}
+
 /** `invoices`: newest first, in the range of invoice.read. */
 export async function readInvoices(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
-  const filter = scopeFilter(context, "invoice.read");
+  scopeFilter(context, "invoice.read");
   const first = pageSize(args.first);
   const after = pageCursor(args.after);
-  const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   return withTenant(context.tenantId, async (tx) => {
-    checkFilterIds(args.customerId, args.locationId);
-    const oldest = await oldestLocationId(tx);
-    const locationId = args.locationId ? String(args.locationId) : null;
-    const where: Prisma.InvoiceWhereInput = {
-      AND: [
-        invoicesInRange(filter, oldest),
-        statuses?.length ? { status: { in: statuses } } : {},
-        args.overdue === true ? { status: { in: UNPAID_STATUSES }, dueAt: { lt: context.now } } : {},
-        args.overdue === false ? { NOT: { status: { in: UNPAID_STATUSES }, dueAt: { lt: context.now } } } : {},
-        args.customerId ? { customerId: String(args.customerId) } : {},
-        locationId ? { OR: [{ order: { locationId } }, locationId === oldest ? { orderId: null } : NONE] } : {},
-      ],
-    };
+    const where = await invoicesWhere(tx, context, args);
     // The numbers on the views ask for the count alone (#359).
     if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await tx.invoice.count({ where }) };
     const rows = await tx.invoice.findMany({
@@ -376,27 +390,38 @@ export async function readInvoice(context: RequestContext, id: string) {
   });
 }
 
-/** `payments`: newest first, in the range of payment.read. `period` is the time the payment was recorded. */
-export async function readPayments(context: RequestContext, args: Record<string, unknown>) {
+/** The payments that `payments` lists with these arguments, in the range of payment.read. */
+async function paymentsWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<Prisma.PaymentWhereInput> {
   const filter = scopeFilter(context, "payment.read");
-  const first = pageSize(args.first);
-  const after = pageCursor(args.after);
   const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   const period = args.period as { from: Date | string; to: Date | string } | null | undefined;
+  const oldest = known ? known.oldest : await oldestLocationId(tx);
+  checkFilterIds(args.customerId, args.collectedById, args.locationId);
+  const locationId = args.locationId ? String(args.locationId) : null;
+  return {
+    AND: [
+      paymentsInRange(filter, oldest),
+      statuses?.length ? { status: { in: statuses } } : {},
+      args.customerId ? { customerId: String(args.customerId) } : {},
+      args.collectedById ? { collectedByEmployeeId: String(args.collectedById) } : {},
+      locationId ? paymentsInRange({ scope: "ALL", membershipId: null, employeeId: null, locationIds: [locationId] }, oldest) : {},
+      period ? { createdAt: { gte: new Date(period.from), lt: new Date(period.to) } } : {},
+    ],
+  };
+}
+
+/** The sum of the amounts of the payments that `payments` lists with these arguments (PILOT-F7). See sumOfInvoiceBalances. */
+export async function sumOfPayments(context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<bigint> {
+  return withTenant(context.tenantId, async (tx) => (await tx.payment.aggregate({ where: await paymentsWhere(tx, context, args, known), _sum: { amount: true } }))._sum.amount ?? ZERO);
+}
+
+/** `payments`: newest first, in the range of payment.read. `period` is the time the payment was recorded. */
+export async function readPayments(context: RequestContext, args: Record<string, unknown>) {
+  scopeFilter(context, "payment.read");
+  const first = pageSize(args.first);
+  const after = pageCursor(args.after);
   return withTenant(context.tenantId, async (tx) => {
-    const oldest = await oldestLocationId(tx);
-    checkFilterIds(args.customerId, args.collectedById, args.locationId);
-    const locationId = args.locationId ? String(args.locationId) : null;
-    const where: Prisma.PaymentWhereInput = {
-      AND: [
-        paymentsInRange(filter, oldest),
-        statuses?.length ? { status: { in: statuses } } : {},
-        args.customerId ? { customerId: String(args.customerId) } : {},
-        args.collectedById ? { collectedByEmployeeId: String(args.collectedById) } : {},
-        locationId ? paymentsInRange({ scope: "ALL", membershipId: null, employeeId: null, locationIds: [locationId] }, oldest) : {},
-        period ? { createdAt: { gte: new Date(period.from), lt: new Date(period.to) } } : {},
-      ],
-    };
+    const where = await paymentsWhere(tx, context, args);
     const rows = await tx.payment.findMany({
       where,
       select: { id: true, orderId: true },

@@ -325,6 +325,8 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 **Decided**
 - Numbers on the dashboard come from the same queries as the lists they open.
+- Revenue counts payments by the time they were recorded, as the Payments list filters them. A partially refunded payment counts in full until refunds exist; then the refunded part is subtracted.
+- The numbers of money are in the currency of the company. A company has one currency; payments and invoices in another are not converted.
 - The import accepts CSV files of up to 10,000 rows.
 - The preview is made in the browser. The server checks each row again.
 - The times of the reminders are fixed in the pilot.

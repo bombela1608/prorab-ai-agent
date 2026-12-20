@@ -588,6 +588,13 @@
     "moreVisits": "Showing the first {shown} of {total} visits. The calendar shows all of them.",
     "openCalendar": "Open calendar",
     "nobody": "—",
+    "numbers": "This month",
+    "revenue": "Revenue",
+    "revenueChange": "{change} against the days before",
+    "activeOrders": "Active orders",
+    "newLeads": "New leads",
+    "unpaid": "Unpaid",
+    "overdue": "{amount} overdue",
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
