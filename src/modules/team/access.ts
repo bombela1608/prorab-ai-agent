@@ -1,11 +1,11 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { RequestContext } from "@/platform/context";
-import { canOf, type Scope, type StaffAccess } from "@/platform/permissions";
-import { findCompany, withTenant } from "@/platform/tenancy";
+import { canOf, type MemberShown, type Scope, type StaffAccess } from "@/platform/permissions";
+import { asSystem, findCompany, withTenant } from "@/platform/tenancy";
 import { cookieValue } from "@/platform/auth/request";
 import { accountContext } from "@/modules/identity/graphql";
 import { LAST_SEEN_STEP_MINUTES, SESSION_COOKIE } from "@/modules/identity/rules";
-import { sessionOfToken } from "@/modules/identity/sessions";
+import { sessionIn, sessionOfToken, type CurrentSession } from "@/modules/identity/sessions";
 import { MINUTE_MS } from "@/platform/time/units";
 import { slugOfAddress } from "@/platform/company-address";
 
@@ -38,19 +38,47 @@ export function accessOf(membership: Prisma.MembershipGetPayload<{ select: typeo
 /**
  * The access of a login in a company, or null if the login is not an active member there. Saves when the member last
  * opened the company, at most every LAST_SEEN_STEP_MINUTES, as the session does (#258).
- * Cost: one company transaction with three short queries: the membership with its role ranges, its employee, its locations;
- * and an update at most every few minutes.
+ * Cost: one company transaction with short queries: the membership with its role and ranges, its employee, its
+ * locations and the name of its login, which the shell shows (#359); and an update at most every few minutes.
  */
 export async function staffAccess(tenantId: string, userId: string, now: Date = new Date()): Promise<StaffAccess | null> {
   return withTenant(tenantId, async (tx) => {
-    const membership = await tx.membership.findFirst({ where: { userId, status: "active" }, select: { ...MEMBER_ACCESS, lastSeenAt: true } });
+    const membership = await tx.membership.findFirst({ where: { userId, status: "active" }, select: MEMBER_ACCESS_SHOWN });
     if (!membership) return null;
     if (!membership.lastSeenAt || now.getTime() - membership.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MINUTE_MS) {
       // A note of use, like the session's: no command, no version, no history.
       await tx.membership.update({ where: { id: membership.id }, data: { lastSeenAt: now } });
     }
-    return accessOf(membership, userId);
+    return { ...accessOf(membership, userId), member: memberShownOf(membership) };
   });
+}
+
+/**
+ * MEMBER_ACCESS with what the shell shows of the member (#359): the same queries, a few more columns. The permissions
+ * in the order of readMe, the employee and the name as membershipOf in queries.ts takes them.
+ */
+const MEMBER_ACCESS_SHOWN = {
+  ...MEMBER_ACCESS,
+  lastSeenAt: true,
+  email: true,
+  status: true,
+  role: { select: { id: true, key: true, name: true, permissions: { select: { permission: true, scope: true }, orderBy: { permission: "asc" } } } },
+  employees: { select: { id: true, fullName: true }, take: 1 },
+  user: { select: { fullName: true } },
+} satisfies Prisma.MembershipSelect;
+
+function memberShownOf(membership: Prisma.MembershipGetPayload<{ select: typeof MEMBER_ACCESS_SHOWN }>): MemberShown {
+  return {
+    name: membership.employees[0]?.fullName ?? membership.user?.fullName ?? membership.email,
+    email: membership.email,
+    status: membership.status.toUpperCase(),
+    role: {
+      id: membership.role.id,
+      key: membership.role.key,
+      name: membership.role.name,
+      permissions: membership.role.permissions.map((entry) => ({ permission: entry.permission, scope: entry.scope.toUpperCase() })),
+    },
+  };
 }
 
 /** The status of a company in which its members work as usual. */
@@ -89,13 +117,41 @@ export async function staffContextOf(slug: string, session: { id: string; userId
 }
 
 /**
+ * The session of a cookie and the context of its login in the company of `slug`, as sessionOfToken and staffContextOf
+ * decide them, with the same checks. The session and the company are read in one system transaction (#359).
+ * `session` is null when nobody is signed in; `context` is null when the company is unknown or closed to the login.
+ * Cost: one system transaction (the session, its login, the company by slug) and staffAccess.
+ */
+export async function staffOfToken(
+  token: string | null | undefined,
+  slug: string,
+  requestId: string,
+  now: Date = new Date(),
+): Promise<{ session: CurrentSession | null; context: RequestContext | null }> {
+  if (!token) return { session: null, context: null };
+  const found = await asSystem(async (tx) => {
+    const session = await sessionIn(tx, token, now);
+    if (!session) return null;
+    const company = await tx.tenant.findUnique({ where: { slug }, select: { id: true, status: true } });
+    return { session, company };
+  });
+  if (!found) return { session: null, context: null };
+  const { session, company } = found;
+  if (!company || (company.status !== ACTIVE && company.status !== CLOSING)) return { session, context: null };
+  const access = await staffAccess(company.id, session.userId, now);
+  if (!access) return { session, context: null };
+  return { session, context: staffContext(company.id, company.status === CLOSING ? readOnly(access) : access, requestId, session.id) };
+}
+
+/**
  * Finds the member of a request to /t/{slug}/graphql from the session cookie. A signed-in login without access to the
  * company gets a context without company and rights, so the endpoint answers NOT_FOUND rather than UNAUTHENTICATED.
- * Cost: the session (one transaction), the company by slug, and staffAccess.
+ * Cost: staffOfToken.
  */
 export async function authenticateStaff(request: Request): Promise<RequestContext | null> {
-  const session = await sessionOfToken(cookieValue(request, SESSION_COOKIE));
-  if (!session) return null;
+  const token = cookieValue(request, SESSION_COOKIE);
   const slug = slugOfAddress(request.url);
-  return (slug && (await staffContextOf(slug, session, ""))) || accountContext(session, "");
+  if (!slug) return accountContext(await sessionOfToken(token), "");
+  const { session, context } = await staffOfToken(token, slug, "");
+  return context ?? accountContext(session, "");
 }
