@@ -371,7 +371,7 @@ const REASSIGN = `mutation($id: ID!, $employeeIds: [ID!]!) { appointmentReassign
 const CANCEL = `mutation($id: ID!, $reason: String!) { appointmentCancel(id: $id, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
 const ORDER_HISTORY = "query($subject: SubjectInput!) { history(subject: $subject) { nodes { subjectType event to actor { name } } } }";
 const DEPART = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentDepart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
-const START = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentStart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason } } }`;
+const START = `mutation($id: ID!, $occurredAt: DateTime!) { appointmentStart(id: $id, occurredAt: $occurredAt) { appointment { ${VISIT} } errors { code reason details } } }`;
 const FINISH = `mutation($id: ID!, $occurredAt: DateTime!, $note: String) { appointmentFinish(id: $id, occurredAt: $occurredAt, note: $note) { appointment { ${VISIT} } errors { code reason } } }`;
 const RETURN = `mutation($id: ID!, $occurredAt: DateTime!, $reason: String!) { appointmentReturnNeeded(id: $id, occurredAt: $occurredAt, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
 const ABSENT = `mutation($id: ID!, $occurredAt: DateTime!, $reason: String!) { appointmentCustomerAbsent(id: $id, occurredAt: $occurredAt, reason: $reason) { appointment { ${VISIT} } errors { code reason } } }`;
@@ -582,9 +582,10 @@ describe("the steps of a visit", () => {
     expect(strip((await run(START, { id: visits[0], occurredAt: new Date(Date.now() + 10 * MINUTE_MS).toISOString() })).data!.appointmentStart.errors)).toEqual([
       { code: "VALIDATION", reason: "time_future" },
     ]);
-    expect(strip((await run(START, { id: visits[0], occurredAt: new Date(Date.now() - 25 * 60 * MINUTE_MS).toISOString() })).data!.appointmentStart.errors)).toEqual([
-      { code: "VALIDATION", reason: "time_too_old" },
-    ]);
+    const old = (await run(START, { id: visits[0], occurredAt: new Date(Date.now() - 25 * 60 * MINUTE_MS).toISOString() })).data!.appointmentStart.errors;
+    expect(strip(old)).toEqual([{ code: "VALIDATION", reason: "time_too_old" }]);
+    // The text names the limit, so the answer gives it (#353).
+    expect(old[0].details).toEqual({ hours: 24 });
     expect(strip((await run(ABSENT, { id: visits[0], occurredAt: new Date().toISOString(), reason: "Nobody home." })).data!.appointmentCustomerAbsent.errors)).toEqual([
       { code: "GUARD_FAILED", reason: "too_early" },
     ]);

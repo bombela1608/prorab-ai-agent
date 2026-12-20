@@ -19,8 +19,8 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const date = z.string().refine((value) => value === "" || ISO_DATE.test(value), t("errors.invalid"));
 
 const schema = z.object({
-  fullName: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.too_long")),
-  position: z.string().trim().max(TEXT_MAX, t("errors.too_long")),
+  fullName: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })),
+  position: z.string().trim().max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })),
   hiredOn: date,
   leftOn: date,
 });

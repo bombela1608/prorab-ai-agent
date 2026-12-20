@@ -79,6 +79,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `skill_missing` | `skills`: names of the missing skills |
 | `too_many` | `limit` |
 | `too_many_attempts` | `minutes`: the wait, as `Retry-After` of a 429 gives it |
+| `time_too_old` | `hours`: how far back a step of a visit may be reported |
 | `currency_in_use` | `prices`, `leadsWithValue`, `orders`, `invoices`, `payments`: the counts of records with amounts |
 | `country_in_use` | `issuedInvoices` |
 | `purge_incomplete` | rows left by table |

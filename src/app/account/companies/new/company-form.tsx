@@ -21,12 +21,12 @@ import { t, type MessageKey } from "@/ui/messages";
 const SLUG_CHECK_DELAY_MS = 400;
 
 const addressPart = (required: boolean) => {
-  const text = z.string().trim().max(LOCATION_NAME_MAX, t("errors.too_long"));
+  const text = z.string().trim().max(LOCATION_NAME_MAX, t("errors.tooLongMax", { max: LOCATION_NAME_MAX }));
   return required ? text.min(1, t("errors.required")) : text;
 };
 
 const schema = z.object({
-  legalName: z.string().trim().min(1, t("errors.required")).max(FULL_NAME_MAX_LENGTH, t("errors.too_long")),
+  legalName: z.string().trim().min(1, t("errors.required")).max(FULL_NAME_MAX_LENGTH, t("errors.tooLongMax", { max: FULL_NAME_MAX_LENGTH })),
   slug: z.string().superRefine((slug, context) => {
     const problem = slugProblem(slug);
     if (problem) context.addIssue({ code: "custom", message: problem === "required" ? t("errors.required") : problem === "reserved" ? t("errors.taken") : t("account.newCompany.slugInvalid") });

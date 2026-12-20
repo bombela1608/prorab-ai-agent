@@ -163,7 +163,7 @@ export function NewOrderForm({
     const found: typeof errors = {};
     if (!customer) found.customer = t("newOrder.customerNeeded");
     if (complete.length === 0 || complete.length !== lines.length) found.lines = t("newOrder.linesNeeded");
-    if (name.trim().length > ORDER_NAME_MAX) found.name = t("errors.too_long");
+    if (name.trim().length > ORDER_NAME_MAX) found.name = t("errors.tooLongMax", { max: ORDER_NAME_MAX });
     setErrors(found);
     if (found.customer || found.lines || found.name) return;
     // Every location may be archived; an order needs one (#154).

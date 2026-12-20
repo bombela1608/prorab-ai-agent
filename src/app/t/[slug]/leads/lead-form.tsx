@@ -23,14 +23,14 @@ export interface SourceChoice {
 
 export const leadSchema = z
   .object({
-    contactName: z.string().trim().max(NAME_MAX, t("errors.too_long")),
+    contactName: z.string().trim().max(NAME_MAX, t("errors.tooLongMax", { max: NAME_MAX })),
     contactPhone: z.string().trim(),
     contactEmail: z
       .string()
       .trim()
       .refine((value) => value === "" || z.email().safeParse(value).success, t("errors.email")),
     sourceId: z.string().min(1, t("errors.required")),
-    need: z.string().trim().max(NEED_MAX, t("errors.too_long")),
+    need: z.string().trim().max(NEED_MAX, t("errors.tooLongMax", { max: NEED_MAX })),
     estimatedValue: z.string().refine((value) => value.trim() === "" || parseMoney(value) !== null, t("fields.money.invalid")),
   })
   .refine((values) => values.contactName !== "" || values.contactPhone !== "" || values.contactEmail !== "", { message: t("leads.nameNeeded"), path: ["contactName"] });

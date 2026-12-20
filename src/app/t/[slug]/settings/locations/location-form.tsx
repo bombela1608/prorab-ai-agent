@@ -20,7 +20,7 @@ import { useFromStart } from "../../back-to-start";
 import { LOCATION_PARAM } from "./location-paths";
 
 const text = (required: boolean) => {
-  const base = z.string().trim().max(LOCATION_NAME_MAX, t("errors.too_long"));
+  const base = z.string().trim().max(LOCATION_NAME_MAX, t("errors.tooLongMax", { max: LOCATION_NAME_MAX }));
   return required ? base.min(1, t("errors.required")) : base;
 };
 
