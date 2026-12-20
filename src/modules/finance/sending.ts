@@ -5,7 +5,7 @@ import type { DomainEvent, EventBus } from "@/platform/events";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
-import { companyStatus, SERVING_STATUS, withTenant } from "@/platform/tenancy";
+import { SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { readContact, type CompanyContact } from "@/modules/company/contact";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
@@ -119,23 +119,27 @@ export function questionsLine(contact: CompanyContact, company: string): string 
   return t("emails.invoice.questionsNone", values);
 }
 
+/** The answer of the read of an invoice email when the company does not serve its customers now. */
+const NOT_SERVING = "not_serving";
+
 /** Sends the PDF of an issued invoice: to `data.recipient` when it is sent again, otherwise to the main email of the customer. */
 export async function sendInvoice(event: DomainEvent): Promise<void> {
   const { tenantId } = event;
   const invoiceId = event.entity.id;
   const now = new Date();
-  // A company that is closing or deleted sends nothing to its customers, not even its PDF is made; the invoice stays
-  // issued and unsent (#325).
-  if ((await companyStatus(tenantId)) !== SERVING_STATUS) return;
-  const { file, content } = await invoicePdf(tenantId, invoiceId, now);
   const email = await withTenant(tenantId, async (tx) => {
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, status: true } });
+    if (tenant.status !== SERVING_STATUS) return NOT_SERVING;
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { customer: { select: { displayName: true } }, order: { select: { name: true } } } });
-    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true } });
     const location = await locationOfInvoice(tx, invoice.orderId);
     const to = event.type === INVOICE_SEND_REQUESTED && typeof event.data.recipient === "string" ? event.data.recipient : await mainEmail(tx, invoice.customerId);
     const contact = await readContact(tx);
     return to && { to, invoice, company: tenant.legalName, address: addressLines(location.address as Address | null).join("\n"), contact, timeZone: location.timeZone };
   });
+  // A company that is closing or deleted sends nothing to its customers, and no PDF is made: the invoice stays issued and
+  // unsent. The status is read in the transaction that reads the email, so it costs no query of its own (#325).
+  if (email === NOT_SERVING) return;
+  const { file, content } = await invoicePdf(tenantId, invoiceId, now);
   // Without an email the invoice stays issued, and nothing is sent.
   if (!email) return;
   const { invoice } = email;

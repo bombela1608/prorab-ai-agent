@@ -20,11 +20,20 @@ import { WAKE_TENANT_ID, WAKE_TOPIC } from "./wake";
 
 // Lets a test hold back the first renewal of a hold, as a slow database would (#148). Off, it changes nothing.
 const slowRenewal = vi.hoisted(() => ({ delayMs: 0 }));
+// Counts reads of the tenant table in system transactions: handling an event must not add one (#325 review).
+const systemTenantReads = vi.hoisted(() => ({ count: 0 }));
 vi.mock("@/platform/tenancy", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/platform/tenancy")>();
   const RENEWAL = "published_at is null and failed_at is null";
+  // A helper that reads the status of a company in a transaction of its own counts as such a read too.
+  const statusReads = Object.fromEntries(
+    Object.entries(actual)
+      .filter(([name, value]) => typeof value === "function" && /^company(Status|Statuses)$/.test(name))
+      .map(([name, value]) => [name, (...args: unknown[]) => ((systemTenantReads.count += 1), (value as (...a: unknown[]) => unknown)(...args))]),
+  );
   return {
     ...actual,
+    ...statusReads,
     asSystem: ((run, options) =>
       actual.asSystem(
         (tx) =>
@@ -32,6 +41,7 @@ vi.mock("@/platform/tenancy", async (importOriginal) => {
             new Proxy(tx, {
               get(target, property) {
                 const value = Reflect.get(target, property);
+                if (property === "tenant") systemTenantReads.count += 1;
                 if (property !== "$executeRaw" || slowRenewal.delayMs === 0) return value;
                 return async (strings: TemplateStringsArray, ...values: unknown[]) => {
                   const text = strings.join("?");
@@ -367,6 +377,19 @@ describe("postgres event bus", () => {
 });
 
 describe("a company that is being deleted (#325)", () => {
+  it("costs no extra transaction per event: the status of the company comes with the claim", async () => {
+    const bus = createPostgresEventBus();
+    const type = `test.${newId()}`;
+    let handled = 0;
+    bus.on(type, async () => void (handled += 1));
+    await drain(bus, new Date());
+    for (let index = 0; index < 10; index++) await withTenant(company.id, (tx) => bus.publish(tx, eventOf(type)));
+    systemTenantReads.count = 0;
+    await drain(bus, new Date());
+    expect(handled).toBe(10);
+    expect(systemTenantReads.count).toBe(0);
+  });
+
   it("runs no handler of its events and fires none of its timers; a closing company still runs both", async () => {
     const statusOf = (tenantId: string, status: string) => owner.tenant.update({ where: { id: tenantId }, data: { status } });
     const purging = await createCompany(database);
@@ -383,7 +406,9 @@ describe("a company that is being deleted (#325)", () => {
     const timerOf = (tenantId: string) => ({ id: newId(), tenantId, entityType: "test", entityId: newId(), event: "test_elapsed", fireAt: due });
     const purgingTimer = timerOf(purging.id);
     const closingTimer = timerOf(closing.id);
-    await owner.timer.createMany({ data: [purgingTimer, closingTimer] });
+    // A timer of the company itself still fires, as its events still run.
+    const companyTimer = { ...timerOf(purging.id), entityType: "tenant", entityId: purging.id };
+    await owner.timer.createMany({ data: [purgingTimer, closingTimer, companyTimer] });
     await statusOf(purging.id, "purging");
     await statusOf(closing.id, "closing");
 
@@ -392,8 +417,9 @@ describe("a company that is being deleted (#325)", () => {
     // The event is done, so it is not tried again.
     expect((await owner.outboxEvent.findUniqueOrThrow({ where: { id: purgingEvent.id } })).publishedAt).not.toBeNull();
 
-    expect(await fireDueTimers(new Date(), { tenantId: purging.id })).toBe(0);
+    expect(await fireDueTimers(new Date(), { tenantId: purging.id })).toBe(1);
     expect((await owner.timer.findUniqueOrThrow({ where: { id: purgingTimer.id } })).doneAt).toBeNull();
+    expect((await owner.timer.findUniqueOrThrow({ where: { id: companyTimer.id } })).doneAt).not.toBeNull();
     expect(await fireDueTimers(new Date(), { tenantId: closing.id })).toBe(1);
     expect((await owner.timer.findUniqueOrThrow({ where: { id: closingTimer.id } })).doneAt).not.toBeNull();
   });

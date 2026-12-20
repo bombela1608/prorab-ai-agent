@@ -43,8 +43,9 @@ export async function fireDueTimers(now: Date, only: { tenantId?: string } = {})
         select id from timer
         where done_at is null and fire_at <= ${now} and (claimed_until is null or claimed_until <= ${now})
           and (${tenantId}::uuid is null or tenant_id = ${tenantId}::uuid)
-          -- Timers of a company that is being deleted or deleted wait; the purge deletes them (#325).
-          and tenant_id not in (select id from tenant where status = any(${STOPPED_STATUSES as string[]}::text[]))
+          -- Timers of a company that is being deleted or deleted wait; the purge deletes them. Timers of the company
+          -- itself still fire, as its events still run (#325).
+          and (entity_type = 'tenant' or tenant_id not in (select id from tenant where status = any(${STOPPED_STATUSES as string[]}::text[])))
         order by fire_at
         limit ${TIMER_BATCH}
         for update skip locked

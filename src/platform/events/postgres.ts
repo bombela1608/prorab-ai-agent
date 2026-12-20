@@ -1,6 +1,6 @@
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
-import { asSystem, companyStatus, STOPPED_STATUSES } from "@/platform/tenancy";
+import { asSystem, STOPPED_STATUSES } from "@/platform/tenancy";
 import { createJobGroups, JOB_GROUP_SHARED_LIMITS, type JobGroup } from "./groups";
 import type { DomainEvent, EventBus, StartOptions } from "./index";
 import { liveUpdates, type LiveUpdates } from "@/platform/live";
@@ -33,6 +33,8 @@ interface OutboxRow {
   entity_id: string;
   payload: { occurredAt: string; data: Record<string, unknown> };
   attempts: number;
+  /** The status of the company when the event was claimed, read in the claim itself (#325). */
+  tenant_status: string | null;
 }
 
 const toEvent = (row: OutboxRow): DomainEvent => ({
@@ -145,7 +147,8 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
           limit ${take}
           for update skip locked
         )
-        returning id, tenant_id, event_type, entity_type, entity_id, payload, attempts`;
+        returning id, tenant_id, event_type, entity_type, entity_id, payload, attempts,
+          (select t.status from tenant t where t.id = outbox_event.tenant_id) as tenant_status`;
     });
   }
 
@@ -161,8 +164,10 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
       return false;
     }
     // Events of a company that is being deleted or deleted run no handler, so nothing is written behind the purge; the
-    // steps of the company itself still run (#325).
-    if (row.entity_type !== COMPANY_ENTITY && STOPPED_STATUSES.includes((await companyStatus(row.tenant_id)) ?? "")) {
+    // steps of the company itself still run (#325). The status comes with the claim, so it costs no query. A purge that
+    // starts between the claim and the handler is not seen: the handler may still write, and the guard of
+    // purge_completed then finds the rows and refuses until the purge runs again.
+    if (row.entity_type !== COMPANY_ENTITY && STOPPED_STATUSES.includes(row.tenant_status ?? "")) {
       log.info("Event of a company that is being deleted; no handler runs", { eventId: row.id, type: row.event_type });
       await settle(row, now, null);
       return true;

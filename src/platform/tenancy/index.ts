@@ -130,11 +130,6 @@ export const SERVING_STATUS = "active";
  */
 export const STOPPED_STATUSES: readonly string[] = ["purging", "deleted"];
 
-/** The status of a company, or null if it is unknown. Cost: one system read. */
-export async function companyStatus(tenantId: string): Promise<string | null> {
-  return (await asSystem((tx) => tx.tenant.findUnique({ where: { id: tenantId }, select: { status: true } })))?.status ?? null;
-}
-
 /** Returns the company with this slug, or null. Unknown and forbidden companies get the same answer from the caller. */
 export async function findCompany(slug: string, options: ScopeOptions = {}): Promise<Company | null> {
   return asSystem((tx) => tx.tenant.findUnique({ where: { slug }, select: { id: true, slug: true, status: true } }), options);

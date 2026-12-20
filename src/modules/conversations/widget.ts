@@ -85,7 +85,6 @@ interface Widget {
   companyName: string;
 }
 
-
 async function widgetBy(where: { publicKey: string } | { id: string }): Promise<Widget | null> {
   const row = await asSystem((tx) =>
     tx.channelAccount.findFirst({ where: { ...where, kind: WEB, active: true }, select: { id: true, tenantId: true, allowedOrigins: true, settings: true, tenant: { select: { legalName: true, status: true } } } }),
