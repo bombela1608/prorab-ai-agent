@@ -10,6 +10,7 @@ import { lockCurrency } from "@/platform/tenancy";
 import { addDays, dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, QUOTE, transition } from "@/platform/transitions";
 import { quotesInRange } from "./queries";
+import { lockLeadOfQuote } from "./workflow";
 import { QUOTABLE_LEAD_STATUSES, QUOTE_MESSAGE_MAX, QUOTE_NUMBERS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS } from "./rules";
 
 // Commands of quotes: PILOT-B4 in docs/milestones/pilot/backend.md. Each returns the id of its quote; the resolver reads
@@ -44,6 +45,8 @@ const notFound = (): UserError => ({ code: "NOT_FOUND", message: "No quote has t
 
 /** The quote of a change in the person's range, locked, with its version checked. */
 async function quoteFor(scope: CommandScope, quoteId: string, seen: number | null | undefined, permission: string) {
+  // The lead first, then the quote: the fixed order of locks (lockLeadOfQuote).
+  await lockLeadOfQuote(scope, quoteId);
   await scope.tx.$executeRaw`select 1 from quote where id = ${quoteId}::uuid for update`;
   const quote = await scope.tx.quote.findFirst({ where: { AND: [{ id: quoteId }, quotesInRange(scopeFilter(scope, permission))] }, include: { location: { select: { timeZone: true } } } });
   if (!quote) return { refusal: refused(notFound()) };

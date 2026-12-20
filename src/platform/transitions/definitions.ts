@@ -31,6 +31,7 @@ import {
   acceptedOrder,
   leadAccepted,
   leadQuoted,
+  lockLeadOfQuote,
   makeNextRevision,
   noQuoteSent,
   notTheAuthor,
@@ -93,6 +94,11 @@ export interface Workflow {
   initial: string;
   /** Rows with the same status and event are tried in this order; the first whose guard holds applies. */
   rows: TransitionRow[];
+  /**
+   * Locks the rows that come before this record in the fixed order of locks, such as the lead of a quote (review of
+   * #541). The transition calls it before it locks the record, so two changes never wait for each other.
+   */
+  lockFirst?: (scope: CommandScope, id: string) => Promise<void>;
 }
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
@@ -537,6 +543,7 @@ export const KNOWLEDGE_DOCUMENT_VERSION: Workflow = {
 export const QUOTE: Workflow = {
   machine: "quote",
   initial: "draft",
+  lockFirst: lockLeadOfQuote,
   rows: [
     { ...row("draft", "submitted", "sent"), guard: withinAuthorLimits, effects: [leadQuoted, freezeAndStartValidity] },
     { ...row("draft", "submitted", "pending_approval"), effects: [askForApproval] },

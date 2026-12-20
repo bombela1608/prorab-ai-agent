@@ -32,6 +32,18 @@ export async function limitLinesOf(scope: Pick<CommandScope, "tx">, quoteId: str
   });
 }
 
+/**
+ * The order of locks between leads and quotes (review of #541): first the lead, then its quotes, in the order of their
+ * ids. Every change of a quote locks its lead first, through QUOTE.lockFirst and quoteFor; a change of a lead that
+ * withdraws its quotes holds the lead already. So an acceptance and a lost lead never wait for each other.
+ * Cost: one read and one locked read.
+ */
+export async function lockLeadOfQuote(scope: Pick<CommandScope, "tx">, quoteId: string): Promise<void> {
+  const rows = await scope.tx.$queryRaw<{ lead_id: string | null }[]>`select lead_id from quote where id = ${quoteId}::uuid`;
+  const leadId = rows[0]?.lead_id;
+  if (leadId) await scope.tx.$executeRaw`select 1 from lead where id = ${leadId}::uuid for update`;
+}
+
 /** The member who sends the event, or null for AI, the system and other actors. */
 const memberOf = (scope: CommandScope) => (scope.actor.type === "member" ? scope.actor.id : null);
 
@@ -190,7 +202,10 @@ export const makeNextRevision: Effect = async ({ scope, record }) => {
  */
 export const leadAccepted: Effect = async ({ scope, record }) => {
   if (typeof record.lead_id !== "string") return;
-  const lead = await scope.tx.lead.findUnique({ where: { id: record.lead_id }, select: { status: true } });
+  const lead = await scope.tx.lead.findUnique({ where: { id: record.lead_id }, select: { status: true, customerId: true } });
+  // A won lead always has a customer: one without takes the customer of the accepted quote (review of #541, decided by
+  // team in owner's absence on #417). Saving a quote of a lead sets it already, so this covers a lead changed since.
+  if (lead && lead.customerId === null) await scope.tx.lead.update({ where: { id: record.lead_id }, data: { customerId: String(record.customer_id), updatedAt: scope.now } });
   if (lead?.status === "quoted") await (await leads()).mustSendLeadEvent(scope, record.lead_id, "quote_accepted", { values: { quoteId: record.id } });
 };
 
@@ -278,6 +293,7 @@ export const followUpTask: Effect = async ({ scope, record, data }) => {
  * nothing to the lead, which has left "quoted" already. Accepting a quote withdraws the others the same way.
  */
 export const withdrawOpenQuotes: Effect = async ({ scope, record }) => {
-  const open = await scope.tx.quote.findMany({ where: { leadId: record.id, status: { in: [...OPEN_QUOTE_STATUSES] } }, select: { id: true } });
+  // The lead is locked already; its quotes follow in the order of their ids, as every other change takes them.
+  const open = await scope.tx.quote.findMany({ where: { leadId: record.id, status: { in: [...OPEN_QUOTE_STATUSES] } }, select: { id: true }, orderBy: { id: "asc" } });
   for (const quote of open) await mustTransition(scope, { workflow: QUOTE, id: quote.id }, "withdrawn", { reason: "lead_closed" });
 };

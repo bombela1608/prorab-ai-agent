@@ -554,6 +554,43 @@ describe("acceptance", () => {
     expect(await owner.salesOrder.count({ where: { quoteId: quote.id } })).toBe(1);
   });
 
+  // Review of #541: the database itself refuses a second order of a quote (the partial unique index of
+  // 20261220100000_quotes), and no company has two.
+  it("cannot hold two orders of one quote", async () => {
+    const quote = await sent();
+    expect((await act(ACCEPT, { id: quote.id, note: "By phone" })).errors).toEqual([]);
+    const order = await owner.salesOrder.findFirstOrThrow({ where: { quoteId: quote.id } });
+    const second = { ...order, id: newId(), number: `${order.number}-2`, custom: {} };
+    await expect(owner.salesOrder.create({ data: second })).rejects.toMatchObject({ code: "P2002" });
+    const twice = await owner.$queryRaw<{ n: bigint }[]>`select count(*) as n from (select 1 from sales_order where quote_id is not null group by tenant_id, quote_id having count(*) > 1) as twice`;
+    expect(Number(twice[0].n)).toBe(0);
+  });
+
+  it("links the customer of the quote to a lead without one when the lead is won", async () => {
+    const leadId = await lead();
+    const quote = await sent({ leadId });
+    await owner.lead.update({ where: { id: leadId }, data: { customerId: null } });
+    expect((await act(ACCEPT, { id: quote.id, note: "By phone" })).errors).toEqual([]);
+    expect(await leadNow(leadId)).toMatchObject({ status: "WON", customer: { id: customerId } });
+  });
+
+  // Review of #541: the lead first, then its quotes. An acceptance and a lost lead at the same time both end, one after
+  // the other, and never wait for each other.
+  it("accepts a quote and loses its lead at the same time without a deadlock", async () => {
+    for (let round = 0; round < 3; round++) {
+      const leadId = await lead();
+      const [first, second] = [await sent({ leadId }), await sent({ leadId })];
+      const answers = await Promise.all([
+        run(ACCEPT, { id: first.id, note: "By phone" }),
+        run(LEAD_LOSE, { id: leadId, reason: "Went elsewhere" }),
+        run(ACCEPT, { id: second.id, note: "By phone" }),
+      ]);
+      for (const answer of answers) expect(answer.errors).toBeUndefined();
+      const statuses = (await owner.quote.findMany({ where: { leadId }, select: { status: true } })).map((row) => row.status).sort();
+      expect(statuses.filter((status) => status === "accepted").length).toBeLessThanOrEqual(1);
+    }
+  });
+
   // Done when 4.
   it("refuses a quote accepted after midnight of its last day, even before its timer has run", async () => {
     const quote = await sent({ validUntil: today() });
