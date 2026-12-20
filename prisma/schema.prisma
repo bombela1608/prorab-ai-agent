@@ -1000,6 +1000,7 @@ model Quote {
   @@unique([tenantId, id])
   @@unique([tenantId, number, revision])
   @@index([tenantId, customerId])
+  @@index([tenantId, leadId])
   @@index([tenantId, status, validUntil])
   @@map("quote")
 }

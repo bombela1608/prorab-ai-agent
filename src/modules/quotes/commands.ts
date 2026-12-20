@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { priceLines, type LineInput, type PricedLines } from "@/modules/catalog";
-import { customersInRange } from "@/modules/crm";
+import { customersInRange, leadsInRange, sendLeadEvent } from "@/modules/crm";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { UserError } from "@/platform/errors";
@@ -10,11 +10,12 @@ import { lockCurrency } from "@/platform/tenancy";
 import { addDays, dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, QUOTE, transition } from "@/platform/transitions";
 import { quotesInRange } from "./queries";
-import { QUOTE_MESSAGE_MAX, QUOTE_NUMBERS, QUOTE_VALID_DAYS } from "./rules";
+import { QUOTABLE_LEAD_STATUSES, QUOTE_MESSAGE_MAX, QUOTE_NUMBERS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS } from "./rules";
 
 // Commands of quotes: PILOT-B4 in docs/milestones/pilot/backend.md. Each returns the id of its quote; the resolver reads
 // it after the change. Sending submits the quote: within the limits of the author it is sent, otherwise it waits for an
-// approval (see the guards of QUOTE in src/platform/transitions/definitions.ts).
+// approval (see the guards of QUOTE in src/platform/transitions/definitions.ts), which another member approves or rejects.
+// A quote of a lead qualifies the lead when it is sent, and moves it to "quoted"; the lead rows do the rest.
 
 const id = z.uuid();
 const version = z.number().int().nullish();
@@ -70,8 +71,10 @@ async function checkInput(scope: CommandScope, input: QuoteInput, existingLineId
   const location = await tx.location.findFirst({ where: { id: input.locationId, archivedAt: null }, select: { id: true, timeZone: true } });
   const locations = scopeFilter(scope, "quote.manage").locationIds;
   if (!location || (locations !== null && !locations.includes(location.id))) errors.push(invalid(["input", "locationId"], "The location does not exist."));
-  // Quotes of leads move the lead to "quoted" and back; that part comes with the lead rows of the pilot (#380).
-  if (input.leadId) errors.push(invalid(["input", "leadId"], "Quotes for a lead come with the next part of quotes.", "not_yet"));
+  if (input.leadId) {
+    const problem = await leadProblem(scope, input.leadId, input.customerId);
+    if (problem) errors.push(invalid(["input", "leadId"], problem.message, problem.reason));
+  }
   const timeZone = location?.timeZone ?? "UTC";
   const today = todayAt(scope, timeZone);
   const validUntil = input.validUntil ?? addDays(today, QUOTE_VALID_DAYS);
@@ -85,6 +88,34 @@ async function checkInput(scope: CommandScope, input: QuoteInput, existingLineId
   if (Array.isArray(priced)) errors.push(...priced);
   if (errors.length > 0) return { errors };
   return { priced: priced as PricedLines, validUntil, message };
+}
+
+/**
+ * Why a lead cannot have a quote for this customer, or null: it is not in the person's range, it is won, lost or
+ * disqualified, or it belongs to another customer.
+ */
+async function leadProblem(scope: CommandScope, leadId: string, customerId: string): Promise<{ reason: string; message: string } | null> {
+  const lead = scope.can("lead.read")
+    ? await scope.tx.lead.findFirst({ where: { AND: [{ id: leadId }, leadsInRange(scopeFilter(scope, "lead.read"))] }, select: { status: true, customerId: true } })
+    : null;
+  if (!lead) return { reason: "invalid", message: "The lead does not exist." };
+  if (!QUOTABLE_LEAD_STATUSES.includes(lead.status)) return { reason: "lead_closed", message: "The lead is closed." };
+  if (lead.customerId && lead.customerId !== customerId) return { reason: "other_customer", message: "The lead belongs to another customer." };
+  return null;
+}
+
+/**
+ * Makes the lead of a quote ready for it, before the quote is sent: the lead gets the customer of the quote, and a new
+ * or contacted lead is qualified, which needs a need and a contact (`need_missing`, `contact_missing`).
+ */
+async function readyLead(scope: CommandScope, leadId: string, customerId: string): Promise<UserError[] | null> {
+  await scope.tx.$executeRaw`select 1 from lead where id = ${leadId}::uuid for update`;
+  const lead = await scope.tx.lead.findUniqueOrThrow({ where: { id: leadId }, select: { status: true, customerId: true } });
+  if (!QUOTABLE_LEAD_STATUSES.includes(lead.status)) return [{ code: "GUARD_FAILED", reason: "lead_closed", message: "The lead of the quote is closed." }];
+  if (lead.customerId && lead.customerId !== customerId) return [{ code: "GUARD_FAILED", reason: "other_customer", message: "The lead belongs to another customer." }];
+  if (!lead.customerId) await scope.tx.lead.update({ where: { id: leadId }, data: { customerId, updatedAt: scope.now, version: { increment: 1 } } });
+  if (lead.status === "new" || lead.status === "contacted") return sendLeadEvent(scope, leadId, "qualified");
+  return null;
 }
 
 /** Replaces the lines of a draft and sets its totals. */
@@ -135,7 +166,7 @@ export const saveQuote = defineCommand({
       const totals = await writeLines(scope, quoteId, checked.priced);
       await tx.quote.update({
         where: { id: quoteId },
-        data: { ...totals, locationId: input.locationId, addressId: input.addressId ?? null, validUntil: dateOf(checked.validUntil), message: checked.message, version: { increment: 1 }, updatedAt: now },
+        data: { ...totals, leadId: input.leadId ?? null, locationId: input.locationId, addressId: input.addressId ?? null, validUntil: dateOf(checked.validUntil), message: checked.message, version: { increment: 1 }, updatedAt: now },
       });
       return ok({ id: quoteId });
     }
@@ -150,6 +181,7 @@ export const saveQuote = defineCommand({
         id: newQuoteId,
         tenantId,
         number: await nextNumber(scope, QUOTE_NUMBERS),
+        leadId: input.leadId ?? null,
         customerId: input.customerId,
         locationId: input.locationId,
         addressId: input.addressId ?? null,
@@ -175,7 +207,8 @@ export const saveQuote = defineCommand({
 
 /**
  * Sends a draft: within the limits of its author it is sent and its lines are frozen, otherwise it waits for an
- * approval. A quote whose last day has passed while it waited is refused; the author sets a new date first.
+ * approval. A quote whose last day has passed while it waited is refused; the author sets a new date first. The lead of
+ * a quote is qualified first, so a lead without a need or a contact refuses the quote.
  */
 export const submitQuote = defineCommand({
   name: "quote.submit",
@@ -187,6 +220,10 @@ export const submitQuote = defineCommand({
     const { quote } = found;
     if (quote.status === "draft" && quote.validUntil.toISOString().slice(0, 10) < todayAt(scope, quote.location.timeZone)) {
       return refusedWith({ id: quoteId }, invalid(["validUntil"], "The quote is no longer valid. Set a new last day first.", "past"));
+    }
+    if (quote.status === "draft" && quote.leadId) {
+      const errors = await readyLead(scope, quote.leadId, quote.customerId);
+      if (errors) return refusedWith({ id: quoteId }, ...errors);
     }
     const result = await transition(scope, { workflow: QUOTE, id: quoteId }, "submitted", { version: seen });
     if (!result.ok) return refusedWith({ id: quoteId }, ...result.errors);
@@ -225,5 +262,68 @@ export const withdrawQuote = defineCommand({
     const result = await transition(scope, { workflow: QUOTE, id: quoteId }, "withdrawn", { version: seen, reason: text });
     if (!result.ok) return refusedWith({ id: quoteId }, ...result.errors);
     return ok({ id: quoteId });
+  },
+});
+
+/** Approves a quote that waits: it is sent as if within the limits. Only a member whose own limit covers it, not its author. */
+export const approveQuote = defineCommand({
+  name: "quote.approve",
+  permission: "quote.approve",
+  input: z.object({ id, version }),
+  async run(scope, { id: quoteId, version: seen }) {
+    const found = await quoteFor(scope, quoteId, seen, "quote.approve");
+    if (!found.quote) return found.refusal!;
+    const result = await transition(scope, { workflow: QUOTE, id: quoteId }, "approved", { version: seen });
+    if (!result.ok) return refusedWith({ id: quoteId }, ...result.errors);
+    return ok({ id: quoteId });
+  },
+});
+
+/** Rejects a quote that waits: it returns to its author as a draft, with the comment, which is needed. */
+export const rejectQuote = defineCommand({
+  name: "quote.reject",
+  permission: "quote.approve",
+  input: z.object({ id, comment: z.string(), version }),
+  async run(scope, { id: quoteId, comment, version: seen }) {
+    const text = comment.trim();
+    if (!text) return refused(invalid(["comment"], "Say what to change.", "required"));
+    if (text.length > QUOTE_MESSAGE_MAX) return refused(invalid(["comment"], `The comment has more than ${QUOTE_MESSAGE_MAX} characters.`, "too_long"));
+    const found = await quoteFor(scope, quoteId, seen, "quote.approve");
+    if (!found.quote) return found.refusal!;
+    const result = await transition(scope, { workflow: QUOTE, id: quoteId }, "rejected", { version: seen, reason: text });
+    if (!result.ok) return refusedWith({ id: quoteId }, ...result.errors);
+    return ok({ id: quoteId });
+  },
+});
+
+/**
+ * Decides an open request from the list of approvals: for a quote, the same as quoteApprove or quoteReject. The
+ * version is that of the request. Returns the id of the request.
+ */
+export const decideApproval = defineCommand({
+  name: "approval.decide",
+  permission: "approval.decide",
+  input: z.object({ id, decision: z.enum(["APPROVED", "REJECTED"]), comment: z.string().nullish(), version }),
+  async run(scope, { id: requestId, decision, comment, version: seen }) {
+    const notThere = (): UserError => ({ code: "NOT_FOUND", message: "No open request has this id.", field: ["id"] });
+    await scope.tx.$executeRaw`select 1 from approval_request where id = ${requestId}::uuid for update`;
+    const request = await scope.tx.approvalRequest.findUnique({ where: { id: requestId } });
+    if (!request || request.subjectType !== QUOTE.machine || request.action !== QUOTE_SEND_ACTION) return refused(notThere());
+    // A request is in the range of the person when its quote is (review of #481).
+    const inRange = await scope.tx.quote.count({ where: { AND: [{ id: request.subjectId }, quotesInRange(scopeFilter(scope, "approval.decide"))] } });
+    if (inRange === 0) return refused(notThere());
+    if (seen != null && seen !== request.version) return refusedWith({ id: requestId }, { code: "CONFLICT", reason: "version_old", message: "The request was changed in the meantime." });
+    if (request.decision !== null || (request.expiresAt && request.expiresAt <= scope.now)) {
+      return refusedWith({ id: requestId }, { code: "INVALID_TRANSITION", message: "The request is already decided or has ended." });
+    }
+    if (!scope.can("quote.approve")) return refusedWith({ id: requestId }, { code: "FORBIDDEN", message: "You cannot approve quotes." });
+    const text = comment?.trim() || null;
+    if (decision === "REJECTED" && !text) return refusedWith({ id: requestId }, invalid(["comment"], "Say what to change.", "required"));
+    if ((text ?? "").length > QUOTE_MESSAGE_MAX) return refusedWith({ id: requestId }, invalid(["comment"], `The comment has more than ${QUOTE_MESSAGE_MAX} characters.`, "too_long"));
+    const found = await quoteFor(scope, request.subjectId, null, "quote.approve");
+    if (!found.quote) return refused(notThere());
+    const result = await transition(scope, { workflow: QUOTE, id: request.subjectId }, decision === "APPROVED" ? "approved" : "rejected", { reason: text });
+    if (!result.ok) return refusedWith({ id: requestId }, ...result.errors);
+    return ok({ id: requestId });
   },
 });

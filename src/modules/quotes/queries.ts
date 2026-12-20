@@ -1,9 +1,9 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { moneyOf } from "@/modules/catalog";
 import { itemOf } from "@/modules/catalog/queries";
-import { customersByIds } from "@/modules/crm";
+import { customersByIds, LEAD_INCLUDE, leadsInRange, leadsOf } from "@/modules/crm";
 import { fileOf } from "@/modules/files/queries";
-import { memberNames } from "@/modules/team/queries";
+import { memberNames, membershipsByIds } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { checkFilterIds, isUuid } from "@/platform/ids";
@@ -12,7 +12,8 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { QUOTE } from "@/platform/transitions";
 import { actorName } from "@/platform/transitions/history";
-import { QUOTE_EVENT_PERMISSIONS } from "./rules";
+import { QUOTE_EVENT_PERMISSIONS, QUOTE_LIMITS, QUOTE_SEND_ACTION, withinLimit } from "./rules";
+import { limitLinesOf } from "./workflow";
 
 // Reads of quotes for docs/api/graphql/staff/02-pilot.graphql (PILOT-B4). "Own" quotes of a specialist are those they
 // wrote; a member limited to locations sees the quotes of these locations.
@@ -38,11 +39,68 @@ const QUOTE_INCLUDE = {
 } satisfies Prisma.QuoteInclude;
 type QuoteRow = Prisma.QuoteGetPayload<{ include: typeof QUOTE_INCLUDE }>;
 
-/** Quotes in the shape of the schema. Cost: one read each of customers and of the names of their authors. */
+type RequestRow = Prisma.ApprovalRequestGetPayload<object>;
+
+/**
+ * The members who can decide an open request for a quote: active members of a system role whose limit covers the
+ * quote, except its author. Cost: one read of the lines and one of the members.
+ */
+async function approversOf(tx: Transaction, context: RequestContext, request: RequestRow) {
+  if (request.decision !== null || (request.expiresAt && request.expiresAt <= context.now)) return [];
+  const quote = await tx.quote.findUnique({ where: { id: request.subjectId }, select: { total: true, createdById: true } });
+  const excluded = [quote?.createdById, request.requestedById].filter((id): id is string => typeof id === "string");
+  if (!quote) return [];
+  const lines = await limitLinesOf({ tx }, request.subjectId);
+  const roles = Object.keys(QUOTE_LIMITS).filter((key) => withinLimit(QUOTE_LIMITS[key], lines, quote.total));
+  const members = await tx.membership.findMany({
+    where: { status: "active", role: { isSystem: true, key: { in: roles } }, id: { notIn: excluded } },
+    select: { id: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const shown = await membershipsByIds(tx, context, members.map((member) => member.id));
+  return members.flatMap((member) => shown.get(member.id) ?? []);
+}
+
+/** Requests in the shape of the schema. The label of a quote is its number. */
+async function requestsOf(tx: Transaction, context: RequestContext, rows: RequestRow[]) {
+  if (rows.length === 0) return [];
+  const numbers = new Map((await tx.quote.findMany({ where: { id: { in: rows.map((row) => row.subjectId) } }, select: { id: true, number: true } })).map((quote) => [quote.id, quote.number]));
+  const names = await memberNames(tx, rows.map((row) => (row.requestedByType === "member" ? row.requestedById : null)));
+  const deciders = await membershipsByIds(tx, context, rows.map((row) => row.decidedBy));
+  return Promise.all(
+    rows.map(async (row) => ({
+      ...row,
+      subject: { type: row.subjectType.toUpperCase(), id: row.subjectId, label: numbers.get(row.subjectId) ?? row.summary },
+      requestedBy: { type: row.requestedByType.toUpperCase(), id: row.requestedById, name: (row.requestedById && names.get(row.requestedById)) || actorName(row.requestedByType) },
+      decidedBy: row.decidedBy ? (deciders.get(row.decidedBy) ?? null) : null,
+      decision: row.decision?.toUpperCase() ?? null,
+      approvers: await approversOf(tx, context, row),
+    })),
+  );
+}
+
+/** The leads of quotes that the person may read. */
+async function leadsOfQuotes(tx: Transaction, context: RequestContext, rows: QuoteRow[]) {
+  const ids = [...new Set(rows.flatMap((row) => (row.leadId ? [row.leadId] : [])))];
+  if (ids.length === 0 || !context.can("lead.read")) return new Map<string, unknown>();
+  const leads = await tx.lead.findMany({ where: { AND: [{ id: { in: ids } }, leadsInRange(scopeFilter(context, "lead.read"))] }, include: LEAD_INCLUDE });
+  return new Map((await leadsOf(tx, context, leads)).map((lead) => [lead.id, lead]));
+}
+
+/** Quotes in the shape of the schema. Cost: one read each of customers, leads, requests and the names of authors. */
 async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow[]) {
   if (rows.length === 0) return [];
   const customers = await customersByIds(tx, context, rows.map((row) => row.customerId));
   const names = await memberNames(tx, rows.map((row) => (row.createdByType === "member" ? row.createdById : null)));
+  const leads = await leadsOfQuotes(tx, context, rows);
+  // The latest request of each quote: after a rejection it holds the comment, which the author reads here.
+  const latest = new Map<string, RequestRow>();
+  const requests = await tx.approvalRequest.findMany({
+    where: { subjectType: QUOTE.machine, subjectId: { in: rows.map((row) => row.id) }, action: QUOTE_SEND_ACTION },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  for (const request of requests) latest.set(request.subjectId, request);
+  const approvals = new Map((await requestsOf(tx, context, [...latest.values()])).map((request) => [request.subjectId, request]));
   return rows.map((row) => {
     const money = (amount: bigint) => moneyOf(amount, row.currency);
     const events = [...new Set(QUOTE.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event))];
@@ -69,12 +127,12 @@ async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow
       createdBy: { type: row.createdByType.toUpperCase(), id: row.createdById, name: (row.createdById && names.get(row.createdById)) || actorName(row.createdByType) },
       // Null until the worker has made it, which comes with sending by email (#380).
       pdf: row.pdfFile ? fileOf(row.pdfFile, context) : null,
-      // The signed link, the lead, the order of an accepted quote, the approval and the chain of revisions come with the
-      // next parts of the story (#380).
+      lead: (row.leadId && leads.get(row.leadId)) ?? null,
+      approval: approvals.get(row.id) ?? null,
+      // The signed link, the order of an accepted quote and the chain of revisions come with the next parts of the
+      // story (#380).
       publicUrl: null,
-      lead: null,
       order: null,
-      approval: null,
       supersedes: null,
       supersededBy: null,
     };
@@ -116,5 +174,47 @@ export async function readQuote(context: RequestContext, id: string, permission 
   return withTenant(context.tenantId, async (tx) => {
     const row = await tx.quote.findFirst({ where: { AND: [{ id }, quotesInRange(filter)] }, include: QUOTE_INCLUDE });
     return row ? ((await quotesOf(tx, context, [row]))[0] ?? null) : null;
+  });
+}
+
+/**
+ * The requests in the range of the person: those of the quotes they may read with the permission, as quotes limit a
+ * member to their locations or to their own (review of #481).
+ */
+async function requestsInRange(tx: Transaction, context: RequestContext, permission: string): Promise<Prisma.ApprovalRequestWhereInput> {
+  const filter = scopeFilter(context, permission);
+  if (filter.scope !== "OWN" && filter.locationIds === null) return { subjectType: QUOTE.machine };
+  const quotes = await tx.quote.findMany({ where: quotesInRange(filter), select: { id: true } });
+  return { subjectType: QUOTE.machine, subjectId: { in: quotes.map((quote) => quote.id) } };
+}
+
+/**
+ * `approvals`: newest first. `open` keeps the requests without a decision that have not ended, as a withdrawn quote ends
+ * its request; `mine` keeps those the person asked for (decided by team in owner's absence, #413).
+ */
+export async function readApprovals(context: RequestContext, args: Record<string, unknown>) {
+  const first = pageSize(args.first);
+  const after = pageCursor(args.after);
+  const me = context.access?.membershipId ?? NO_ONE;
+  return withTenant(context.tenantId, async (tx) => {
+    const where: Prisma.ApprovalRequestWhereInput = {
+      AND: [
+        await requestsInRange(tx, context, "approval.read"),
+        args.open ? { decision: null, OR: [{ expiresAt: null }, { expiresAt: { gt: context.now } }] } : {},
+        args.mine ? { requestedByType: "member", requestedById: me } : {},
+      ],
+    };
+    const rows = await tx.approvalRequest.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+    const page = rows.slice(0, first);
+    return { nodes: await requestsOf(tx, context, page), pageInfo: { hasNextPage: rows.length > first, endCursor: page.at(-1)?.id ?? null }, totalCount: await tx.approvalRequest.count({ where }) };
+  });
+}
+
+/** One request in the range of a permission, or null. */
+export async function readApproval(context: RequestContext, id: string, permission = "approval.read") {
+  if (!isUuid(id)) return null;
+  return withTenant(context.tenantId, async (tx) => {
+    const row = await tx.approvalRequest.findFirst({ where: { AND: [{ id }, await requestsInRange(tx, context, permission)] } });
+    return row ? ((await requestsOf(tx, context, [row]))[0] ?? null) : null;
   });
 }
