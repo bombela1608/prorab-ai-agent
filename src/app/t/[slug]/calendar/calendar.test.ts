@@ -65,7 +65,7 @@ describe("calendar", () => {
 
   it("refuses a local time that is not complete", () => {
     expect(occurredAt({ when: "earlier", at: "2026-12-17T" }, ZONE, NOW)).toEqual({ problem: "Fill this in." });
-    expect(occurredAt({ when: "earlier", at: "2026-12-17T1" }, ZONE, NOW)).toEqual({ problem: "This value is not valid." });
+    expect(occurredAt({ when: "earlier", at: "2026-12-17T1" }, ZONE, NOW)).toEqual({ problem: "This value cannot be used. Check it and try again." });
   });
 
   it("replaces only the employee of the dragged column, and keeps the others", () => {
