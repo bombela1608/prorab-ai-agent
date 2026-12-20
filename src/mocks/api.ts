@@ -142,11 +142,22 @@ function tenantOf(context: RequestContext): MockTenant {
 
 const memberIdOf = (tenant: MockTenant, role: RoleName) => `${tenant.id.slice(0, -4)}${(ROLE_NAMES.indexOf(role) + 1).toString().padStart(4, "f")}`;
 
+/**
+ * The member id of a session: the example login has one per role, so each role of /mock/sign-in is its own person; any
+ * other login, such as one that joined in a test, is its own membership, so leads and visits tie to it (#159).
+ */
+function actorIdOf(tenant: MockTenant, role: RoleName, loginId: string): string {
+  if (loginId === MOCK_ACCOUNT.id) return memberIdOf(tenant, role);
+  const email = authState().logins.get(loginId)?.email;
+  const member = membersOf(teamDeps, tenant.id).find((candidate) => candidate.email === email);
+  return member ? String(member.id) : memberIdOf(tenant, role);
+}
+
 function companySession(tenant: MockTenant, role: RoleName, loginId: string, sessionId: string | null, requestId: string): MockSession {
   const permissions = new Set(roleByName(role).permissions.map((entry) => entry.permission));
   return {
     tenantId: tenant.id,
-    actor: { type: "member", id: memberIdOf(tenant, role) },
+    actor: { type: "member", id: actorIdOf(tenant, role, loginId) },
     requestId,
     now: new Date(),
     can: (permission) => permissions.has(permission),

@@ -1,7 +1,9 @@
 import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
-import { mockSession, mockStaffSchema, resetMock } from "./api";
+import { mockSession, mockSessionOf, mockStaffSchema, resetMock } from "./api";
+import { authState, startSession } from "./auth";
+import { MOCK_ACCOUNT, TENANTS } from "./fixtures";
 import type { RoleName } from "./roles";
 
 // #182: the team mock answers as the server (src/modules/team/commands.ts), so the members pages are tested as they run.
@@ -58,4 +60,14 @@ describe("team mock, as the server answers", () => {
     expect(errors(await run(INVITE, { email: sam.email, roleId: specialist }, "Admin"))).toEqual([{ code: "FORBIDDEN", reason: "owner_only" }]);
     expect(errors(await run(INVITE, { email: sam.email, roleId: specialist }))).toEqual([]);
   });
+
+  it("gives a login that joined its own member id, not the one of its role (#159)", async () => {
+    const login = { ...authState().logins.get(MOCK_ACCOUNT.id)!, id: "joined-login", email: "joined@alpha.example", fullName: "Jo Ined", memberships: [{ tenantId: TENANTS[0].id, role: "Specialist" as RoleName }] };
+    authState().logins.set(login.id, login);
+    const session = mockSessionOf(startSession(login.id, "Chrome, Mac").id, "alpha")!;
+    const joined = (await run<{ members: { nodes: Member[] } }>(MEMBERS)).members.nodes.find((node) => node.email === login.email)!;
+    expect(session.actor.id).toBe(joined.id);
+    expect(session.actor.id).not.toBe(mockSession("alpha", "Specialist")!.actor.id);
+  });
 });
+
