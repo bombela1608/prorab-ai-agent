@@ -79,6 +79,9 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `skill_missing` | `skills`: names of the missing skills |
 | `too_many` | `limit` |
 | `too_many_attempts` | `minutes`: the wait, as `Retry-After` of a 429 gives it |
+| `currency_in_use` | `prices`, `leadsWithValue`, `orders`, `invoices`, `payments`: the counts of records with amounts |
+| `country_in_use` | `issuedInvoices` |
+| `purge_incomplete` | rows left by table |
 
 | Code | Reason | Meaning |
 |---|---|---|
@@ -92,6 +95,15 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `same_email` | The new email is the current one |
 | `VALIDATION` | `after_midnight`, `ends_at_start`, `overlap` | An interval of opening hours goes past midnight, ends at its start, or overlaps another of the same day |
 | `VALIDATION` | `date_taken` | A date of opening hours has two special days |
+| `VALIDATION` | `archived` | The service is archived. A new line, a new order or a price check cannot have it; a line that has it already keeps it |
+| `VALIDATION` | `not_positive`, `too_high` | A quantity is not above zero, or a discount is more than the price of its line |
+| `VALIDATION` | `billed` | The line is on an invoice: it cannot be removed, and its quantity, price and discount cannot change until the invoice is voided |
+| `VALIDATION` | `currency_changed` | The currency of the company changed since the order was made, so it takes no new prices |
+| `VALIDATION` | `other_customer`, `lead_closed` | The lead of a new order belongs to another customer, or is closed already |
+| `VALIDATION` | `before_hired` | The last day of an employee is before their first |
+| `VALIDATION` | `country_mismatch` | The address of a new company is not in its country |
+| `VALIDATION` | `conflicting`, `use_complete` | A task names a record and clears it at once, or is finished through `taskSave` instead of `taskComplete` |
+| `VALIDATION` | `topic_unknown`, `channel_not_offered` | A notification setting names a topic the member does not have, or a channel staff do not get |
 | `RATE_LIMITED` | `proof_needed` | A new chat session needs a proof of work. The problem has `challenge` with `challenge` and `bits` |
 | `RATE_LIMITED` | `person_only` | The chat of the company is above its hourly messages. It offers only the button for a person |
 | `RATE_LIMITED` | `too_many_attempts` | Too many wrong sign-ins or current passwords, or too many email changes or attempts to create a company. The page shows the minutes to wait |
@@ -103,12 +115,15 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `CONFLICT` | `time_taken` | An employee is not free at this time |
 | `CONFLICT` | `customer_known` | Phone or email belongs to another customer. The payload has this customer, if the person may see them |
 | `CONFLICT` | `already_member` | The email is already invited or a member |
+| `CONFLICT` | `employee_linked` | The employee already has a login |
 | `CONFLICT` | `taken_by_other` | Another member has this conversation. The payload has it |
 | `CONFLICT` | `conversation_has_lead` | The conversation of a new lead has a lead already. The payload has that lead, if the person may see it |
 | `CONFLICT` | `import_running` | Another import of the company has not finished |
 | `CONFLICT` | `signed_in` | The browser has a session of a real login. The demo does not replace it |
 | `INVALID_TRANSITION` | — | The event is not allowed in the current status. The payload has the current record |
 | `GUARD_FAILED` | `last_owner`, `last_location` | The last one must stay |
+| `GUARD_FAILED` | `company_closing` | The company is closing or closed, so its details do not change |
+| `GUARD_FAILED` | `currency_in_use`, `country_in_use` | The currency cannot change once amounts exist, nor the country once invoices are issued. The company needs a new workspace |
 | `GUARD_FAILED` | `need_missing`, `contact_missing` | The lead has no need, or no phone and email |
 | `GUARD_FAILED` | `reason_missing` | A lost lead, a declined order and an order cancelled by the company need a reason; "not a request" needs spam, duplicate or not served |
 | `GUARD_FAILED` | `customer_in_use` | The customer has open orders or unpaid invoices |
@@ -148,11 +163,14 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `subscription_running` | A contract cannot start while the company pays for a plan |
 | `FORBIDDEN` | `confirm_identity` | The person must confirm who they are, then the same request works |
 | `FORBIDDEN` | `support_view` | Support can look but not change |
+| `FORBIDDEN` | `owner_only` | Only an owner makes, changes or removes an owner |
 | `FORBIDDEN` | `role_beyond_rights` | A person limited to locations gives only a role within their own rights: no permission they lack, no scope wider than theirs (#128) |
 | `LIMIT_REACHED` | `staff_users`, `integrations`, `lead_sources`, `workflow_editor` | The plan does not allow more of this feature |
 | `READ_ONLY` | `read_only`, `suspended`, `closing` | Status of the company |
 | `READ_ONLY` | `demo` | The demo company cannot be changed |
 | `GUARD_FAILED` | `file_refused` | The content does not match the allowed types, or the file is too large |
+| `GUARD_FAILED` | `hold_kept`, `invitation_sent_again`, `not_replaced` | Only the worker meets these: a timer finds the hold renewed, the invitation sent again, or no newer version of a document |
+| `GUARD_FAILED` | `platform_hold`, `legal_hold`, `purge_incomplete` | Only the deletion of a company meets these: a hold stops it, or rows or files are left. `details` of `purge_incomplete` counts them by table |
 
 ## REST conventions
 

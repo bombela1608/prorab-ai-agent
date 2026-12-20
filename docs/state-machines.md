@@ -25,11 +25,11 @@ Each workflow is a deterministic finite automaton extended with guards and effec
 
 1. One transition is one database transaction, inside the tenant's context: lock the row, check the guard, update `status` and `version`, insert `state_transition`, insert `outbox_event`.
 2. Effects that protect a rule, such as holding a slot, run in that transaction. Effects that leave the system, such as messages and payments, run afterwards in the worker and may be repeated.
-3. Every event has an `event_id`. A repeated event is recognised from `state_transition` and returns the earlier result, so duplicate webhooks and double clicks are harmless.
-4. Timers are events too. A timer is checked against the current state when it fires, so a late one is rejected rather than applied.
+3. Every event has an `event_id`. A repeated event is recognised from `state_transition` and returns the earlier result, so duplicate webhooks and double clicks are harmless. The row is locked before the `event_id` is looked up, so two sends of one id wait for each other. An `event_id` used before for another event of the record is refused with `CONFLICT` `event_id_reused` (#137).
+4. Timers are events too. A timer is checked against the current state when it fires, so a late one is rejected rather than applied. If an effect of a timer's transition refuses, the transition is rolled back, the timer is marked done, and the refusal is logged and reported once; other errors are tried again (#137).
 5. Machines communicate only through events. No machine writes another machine's status. If the other record must change together with the first, its event is sent through `transition` in the same transaction. If it is refused there, nothing is saved.
 6. AI issues the same events as people, under its own permissions. Where a guard requires approval, AI cannot approve its own request.
-7. Every transition needs the tenant to be `active`. From v1.0 there are exceptions: the tenant, subscription and membership workflows, facts reported by providers such as a captured payment or a settled refund, and cancellations caused by losing access.
+7. Every transition needs the tenant to be `active`. Not enforced yet, and the chat answers while a company is `closing`: see #346. From v1.0 there are exceptions: the tenant, subscription and membership workflows, facts reported by providers such as a captured payment or a settled refund, and cancellations caused by losing access.
 8. Nobody approves what they made. The approver of a quote, a purchase order, an expense or a knowledge document version is never its author or uploader. The approver of a step of a workflow run is never the person who published the workflow. The guard of each `approved` event checks this.
 9. Creating a record that has a status writes a `state_transition` with an empty `from_state` and the event `created`, and publishes `<table>.created`. This event is in no table below, because it is the same for every workflow.
 
@@ -266,7 +266,7 @@ Initial state: `invited`. Accepting states: `removed`.
 | `invited` | `owner_created` | Sent by provisioning for the person who signed up, email verified | `active` | Assign the owner role; set `is_owner` |
 | `invited` | `invitation_accepted` | Token valid, email verified, seat available | `active` | Link to employee |
 | `invited` | `invitation_revoked` | — | `removed` | Invalidate token |
-| `invited` | `invitation_expired` | 7 days passed | `removed` | — |
+| `invited` | `invitation_expired` | 7 days passed, by the newest timer: sending the invitation again ends the older timers | `removed` | — |
 | `active` | `access_suspended` | Not the last owner | `suspended` | Access to this company ends with the next request; close live subscriptions of the membership. Sessions stay, because a staff session is shared by all companies of the login |
 | `active` | `member_removed` | Not the last owner | `removed` | Access to this company ends with the next request; close live subscriptions of the membership; reassign open tasks and leads |
 | `removed` | `reinvited` | A role is given. Only an owner gives the owner role | `invited` | Set the role; clear `is_owner`; send new token |
@@ -583,23 +583,23 @@ Initial state: `draft`. Accepting states: `paid`, `void`, `uncollectible`.
 | `draft` | `issued` | Has lines; total is positive; its order is not cancelled | `open` | Assign number; a due date that has passed gives way to the default; freeze lines; send to customer |
 | `draft` | `discarded` | — | `void` | — |
 | `open` | `due_date_passed` | — | `open` | Start reminders |
-| `open` | `balance_changed` | Balance is zero | `paid` | Stop reminders; re-check order for `settled` |
+| `open` | `balance_changed` | Balance is zero or below | `paid` | Stop reminders; re-check order for `settled` |
 | `open` | `balance_changed` | Balance positive, net payments positive | `partially_paid` | — |
 | `open` | `balance_changed` | Balance positive, net payments zero | `open` | — |
 | `open` | `voided` | Net payments are zero | `void` | Notify customer; re-check order for `settled` |
 | `open` | `written_off` | Finance permission; reason given | `uncollectible` | Record loss; re-check order for `settled` |
 | `partially_paid` | `due_date_passed` | — | `partially_paid` | Start reminders |
-| `partially_paid` | `balance_changed` | Balance is zero | `paid` | Stop reminders; re-check order for `settled` |
+| `partially_paid` | `balance_changed` | Balance is zero or below | `paid` | Stop reminders; re-check order for `settled` |
 | `partially_paid` | `balance_changed` | Balance positive, net payments positive | `partially_paid` | — |
 | `partially_paid` | `balance_changed` | Balance positive, net payments zero | `open` | — |
 | `partially_paid` | `written_off` | Finance permission; reason given | `uncollectible` | Record loss; re-check order for `settled` |
 | `paid` | `balance_changed` | Balance positive, net payments positive | `partially_paid` | — |
 | `paid` | `balance_changed` | Balance positive, net payments zero | `open` | — |
-| `paid` | `balance_changed` | Balance is zero | `paid` | — |
-| `uncollectible` | `balance_changed` | Balance is zero | `paid` | Reverse the recorded loss |
+| `paid` | `balance_changed` | Balance is zero or below | `paid` | — |
+| `uncollectible` | `balance_changed` | Balance is zero or below | `paid` | Reverse the recorded loss |
 | `uncollectible` | `balance_changed` | Balance positive | `uncollectible` | Adjust the recorded loss |
 
-`balance_changed` is raised by any payment allocation, credit note, refund, returned payment or chargeback. A goodwill refund is paired with a credit note, so the invoice stays `paid`.
+`balance_changed` is raised by any payment allocation, credit note, refund, returned payment or chargeback. A balance below zero, more money than the total, counts as paid, so the payment is kept; payments are checked against the balance first, so it should not happen (#137). A goodwill refund is paired with a credit note, so the invoice stays `paid`.
 
 ## Payment
 
