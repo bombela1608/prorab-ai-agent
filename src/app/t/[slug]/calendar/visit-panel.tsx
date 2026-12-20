@@ -146,7 +146,7 @@ function ReassignForm({ visit, options, onSaved, onBack }: { visit: Visit; optio
 
 function CancelForm({ visit, onSaved, onBack }: { visit: Visit; onSaved: (visit: Visit) => void; onBack: () => void }) {
   const run = useRunChange();
-  const schema = useMemo(() => z.object({ reason: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.too_long")) }), []);
+  const schema = useMemo(() => z.object({ reason: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })) }), []);
   const defaults = useMemo(() => ({ reason: "" }), []);
   const submit = useCallback(
     (values: z.infer<typeof schema>, attempt: Attempt) =>
@@ -186,7 +186,7 @@ function StepForm({ visit, step, zone, onSaved, onBack }: { visit: Visit; step: 
         .object({
           when: z.enum(["now", "earlier"]),
           at: z.string(),
-          text: needsReason ? z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.too_long")) : z.string().trim().max(TEXT_MAX, t("errors.too_long")),
+          text: needsReason ? z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })) : z.string().trim().max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })),
         })
         .superRefine((values, context) => {
           const moment = occurredAt(values, zone, clock());

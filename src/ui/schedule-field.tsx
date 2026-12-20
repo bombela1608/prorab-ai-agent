@@ -45,7 +45,7 @@ export const scheduleSchema = z.object({
     .array(
       z.object({
         date: z.string().regex(ISO_DATE, t("errors.required")),
-        name: z.string().trim().min(1, t("errors.required")).max(EXCEPTION_NAME_MAX, t("errors.too_long")),
+        name: z.string().trim().min(1, t("errors.required")).max(EXCEPTION_NAME_MAX, t("errors.tooLongMax", { max: EXCEPTION_NAME_MAX })),
         hours: day,
       }),
     )

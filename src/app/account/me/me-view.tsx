@@ -19,13 +19,13 @@ import { Form } from "@/ui/form";
 import { t } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 
-const nameSchema = z.object({ fullName: z.string().trim().min(1, t("errors.required")).max(FULL_NAME_MAX_LENGTH, t("errors.too_long")) });
+const nameSchema = z.object({ fullName: z.string().trim().min(1, t("errors.required")).max(FULL_NAME_MAX_LENGTH, t("errors.tooLongMax", { max: FULL_NAME_MAX_LENGTH })) });
 const emailSchema = z.object({ newEmail: z.string().trim().min(1, t("errors.required")).email(t("errors.email")), current: z.string() });
 /** A login with a password confirms a new email with it; one without a password leaves the field out. */
 const emailWithPasswordSchema = emailSchema.extend({ current: z.string().min(1, t("errors.required")) });
 const passwordSchema = z.object({
   current: z.string().min(1, t("errors.required")),
-  new: z.string().min(PASSWORD_MIN_LENGTH, t("errors.password_short")).max(PASSWORD_MAX_LENGTH, t("errors.too_long")),
+  new: z.string().min(PASSWORD_MIN_LENGTH, t("errors.password_short")).max(PASSWORD_MAX_LENGTH, t("errors.tooLongMax", { max: PASSWORD_MAX_LENGTH })),
 });
 
 type Key = { key: string };

@@ -23,6 +23,11 @@ describe("messages", () => {
     expect(reasonText("too_many", "x", { limit: 5 })).toBe("The limit of 5 is reached.");
   });
 
+  it("uses the API message when a text names a value the answer does not give (#353)", () => {
+    expect(reasonText("time_too_old", "This time is too long ago.", { hours: 24 })).toBe("This time is too long ago. Choose a time in the last 24 hours.");
+    expect(reasonText("time_too_old", "This time is too long ago.")).toBe("This time is too long ago.");
+  });
+
   it("says what is wrong for the catch-all reason `invalid`, as the API names it (#258)", () => {
     expect(reasonText("invalid", "The current password is wrong.")).toBe("The current password is wrong.");
     expect(reasonText("invalid", "")).toBe("This value cannot be used. Check it and try again.");

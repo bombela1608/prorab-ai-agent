@@ -44,6 +44,8 @@ export function formatDuration(minutes: number): string {
 const DAY: Intl.DateTimeFormatOptions = { month: "long", day: "numeric" };
 const DATE: Intl.DateTimeFormatOptions = { year: "numeric", month: "long", day: "numeric" };
 const MOMENT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+const MOMENT_WITH_YEAR: Intl.DateTimeFormatOptions = { ...MOMENT, year: "numeric" };
+const YEAR: Intl.DateTimeFormatOptions = { year: "numeric" };
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 /** One formatter per language, zone and form: making one is slow, and a list formats a date per cell (#156). */
@@ -57,9 +59,18 @@ function dateFormatter(locale: string, timeZone: string, form: Intl.DateTimeForm
   return formatter;
 }
 
-/** A day such as "June 19", in the time zone of the company, so server and browser give the same text. */
-export function formatDay(value: string, timeZone: string, locale = "en-US"): string {
-  return dateFormatter(locale, timeZone, DAY).format(new Date(value));
+/** Whether a moment falls in the current year of the zone: only then can a date leave its year out. */
+function thisYear(value: string, timeZone: string, locale: string, now: number): boolean {
+  const year = dateFormatter(locale, timeZone, YEAR);
+  return year.format(new Date(value)) === year.format(new Date(now));
+}
+
+/**
+ * A day such as "June 19", in the time zone of the company, so server and browser give the same text. A day of another
+ * year keeps its year, "January 8, 2027": without it a due date next January reads as one in the past.
+ */
+export function formatDay(value: string, timeZone: string, locale = "en-US", now: number = Date.now()): string {
+  return dateFormatter(locale, timeZone, thisYear(value, timeZone, locale, now) ? DAY : DATE).format(new Date(value));
 }
 
 /** A date with its year, such as "June 19, 2026", for documents such as invoices, in the time zone of the company. */
@@ -75,9 +86,9 @@ export function formatCalendarDate(date: string, locale = "en-US"): string {
   return dateFormatter(locale, "UTC", DATE).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
 }
 
-/** A moment such as "Jun 12, 10:00", in the time zone of the company. */
-export function formatMoment(value: string, timeZone: string, locale = "en-US"): string {
-  return dateFormatter(locale, timeZone, MOMENT).format(new Date(value));
+/** A moment such as "Jun 12, 10:00", in the time zone of the company. One of another year keeps it: "Jan 8, 2027, 10:00". */
+export function formatMoment(value: string, timeZone: string, locale = "en-US", now: number = Date.now()): string {
+  return dateFormatter(locale, timeZone, thisYear(value, timeZone, locale, now) ? MOMENT : MOMENT_WITH_YEAR).format(new Date(value));
 }
 
 const MINUTES_PER_DAY = 1440;

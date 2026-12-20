@@ -103,7 +103,7 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
   const submit = async () => {
     setProblem(null);
     if (amount === null || amount <= ZERO) return setProblem(t("fields.money.invalid"));
-    if (note.length > TEXT_MAX) return setProblem(t("errors.too_long"));
+    if (note.length > TEXT_MAX) return setProblem(t("errors.tooLongMax", { max: TEXT_MAX }));
     // Dates in the form YYYY-MM-DD compare as text in calendar order. The server checks it again.
     if (receivedOn > dateInZone(new Date(), zone)) return setProblem(t("payments.receivedLater"));
     if (!forOrder) {

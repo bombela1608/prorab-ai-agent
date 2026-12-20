@@ -18,7 +18,7 @@ import { cancelChoices, openVisits, type Order } from "../order-actions";
 const REASON_MAX = 2000;
 
 const schema = z
-  .object({ who: z.enum(["customer", "company"]), reason: z.string().trim().max(REASON_MAX, t("errors.too_long")) })
+  .object({ who: z.enum(["customer", "company"]), reason: z.string().trim().max(REASON_MAX, t("errors.tooLongMax", { max: REASON_MAX })) })
   .refine((values) => values.who === "customer" || values.reason !== "", { message: t("errors.required"), path: ["reason"] });
 
 /** The money taken for the order, which has to be given back by hand in the MVP. */

@@ -13,9 +13,9 @@ import { TermsField } from "../terms-field";
 import { EMAIL_PARAM } from "../check-email/param";
 
 const schema = z.object({
-  fullName: z.string().trim().min(1, t("errors.required")).max(FULL_NAME_MAX_LENGTH, t("errors.too_long")),
+  fullName: z.string().trim().min(1, t("errors.required")).max(FULL_NAME_MAX_LENGTH, t("errors.tooLongMax", { max: FULL_NAME_MAX_LENGTH })),
   email: z.string().trim().min(1, t("errors.required")).email(t("errors.email")),
-  password: z.string().min(PASSWORD_MIN_LENGTH, t("errors.password_short")).max(PASSWORD_MAX_LENGTH, t("errors.too_long")),
+  password: z.string().min(PASSWORD_MIN_LENGTH, t("errors.password_short")).max(PASSWORD_MAX_LENGTH, t("errors.tooLongMax", { max: PASSWORD_MAX_LENGTH })),
   terms: z.boolean().refine((value) => value, t("errors.terms_needed")),
 });
 

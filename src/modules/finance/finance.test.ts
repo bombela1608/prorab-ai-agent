@@ -6,6 +6,7 @@ import { executeCommand, type Command } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
 import { middayZone } from "../../../test/midday-zone";
 import { addMember, contextOf, createLogin, createStaffCompany, staff, type Answer, type TestLogin } from "../../../test/staff";
+import { countQueries } from "../../../test/count-queries";
 import { recordOfflinePayment, returnPayment } from "./commands";
 
 // MVP-B8, invoices and recorded payments, through the staff GraphQL endpoint as the pages use it.
@@ -795,5 +796,21 @@ describe("the customer of an order paid at the visit", () => {
     } finally {
       customerId = shared;
     }
+  });
+});
+
+// #359, item 2: the page of an order shows its customer and its invoices, whose customer is the same one.
+describe("the page of an order", () => {
+  /** A read of customers by their ids, as customersByIds makes it. */
+  const CUSTOMER_READ = /FROM "public"\."customer" WHERE "public"\."customer"\."id" IN \(\$/;
+
+  it("reads the customer once for the order and its invoices", async () => {
+    const { orderId } = await completedOrder();
+    const query = "query($id: ID!) { order(id: $id) { customer { id displayName } invoices { id customer { id displayName } } } }";
+    const { result, count } = await countQueries(() => run(query, { id: orderId }));
+    const shown = result.data!.order;
+    expect(shown.invoices).toHaveLength(1);
+    expect(shown.invoices[0].customer).toEqual(shown.customer);
+    expect(count.statements.filter((text) => CUSTOMER_READ.test(text))).toHaveLength(1);
   });
 });

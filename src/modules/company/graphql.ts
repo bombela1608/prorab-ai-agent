@@ -1,6 +1,6 @@
 import { executeCommand, type CommandResult } from "@/platform/commands";
 import { AppError } from "@/platform/errors";
-import type { GraphQLContext } from "@/platform/graphql/context";
+import { onceForPage, type GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { isUuid } from "@/platform/ids";
 import { archiveLocation, saveLocation, setTenantSetting } from "./commands";
@@ -15,8 +15,10 @@ function payload(name: string, result: CommandResult<unknown>) {
 
 /** Resolvers of the operations of this module in docs/api/graphql/staff/01-mvp.graphql. */
 export const companyResolvers = {
+  // The shell of every page and most pages ask for the company; one page load reads it once.
   async tenant(_parent: unknown, _args: Args, context: GraphQLContext) {
-    const tenant = await readTenant(allowed(context, "tenant.read").tenantId);
+    const tenantId = allowed(context, "tenant.read").tenantId;
+    const tenant = await onceForPage(context, `tenant:${tenantId}`, () => readTenant(tenantId));
     return { ...tenant, status: tenant.status.toUpperCase() };
   },
 

@@ -16,7 +16,7 @@ import { dueAtOf, dueInput, isDueValue, type Person, type TaskRow } from "./task
 const TASK_TITLE_MAX = 200;
 
 const schema = z.object({
-  title: z.string().trim().min(1, t("errors.required")).max(TASK_TITLE_MAX, t("errors.too_long")),
+  title: z.string().trim().min(1, t("errors.required")).max(TASK_TITLE_MAX, t("errors.tooLongMax", { max: TASK_TITLE_MAX })),
   assigneeId: z.string(),
   dueAt: z.string().refine(isDueValue, t("errors.invalid")),
 });

@@ -48,7 +48,8 @@ async function checkCurrentPassword(userId: string, current: string | null, now:
 /**
  * The login with its sessions and companies. Memberships and company names are read with asSystem; the role name of
  * each company inside withTenant, because app_system may not read roles.
- * Cost: one system transaction, and one short company transaction per company.
+ * Cost: one system transaction; and one short company transaction per company only if the operation asks for roleName.
+ * The switch of companies in the top bar of every page does not.
  */
 export async function readAccount(userId: string, currentSessionId: string | null, now: Date = new Date()) {
   const { user, hasPassword, sessions, memberships } = await asSystem(async (tx) => {
@@ -62,9 +63,6 @@ export async function readAccount(userId: string, currentSessionId: string | nul
     });
     return { user, hasPassword: identity !== null, sessions, memberships };
   });
-  const roles = await Promise.all(
-    memberships.map((membership) => withTenant(membership.tenantId, (tx) => tx.role.findUnique({ where: { id: membership.roleId }, select: { name: true } }))),
-  );
   return {
     id: user.id,
     email: user.email,
@@ -76,11 +74,14 @@ export async function readAccount(userId: string, currentSessionId: string | nul
     hasPassword,
     linkedProviders: [],
     sessions: sessions.map((session) => ({ id: session.id, device: session.deviceName ?? "", lastSeenAt: session.lastSeenAt, current: session.id === currentSessionId })),
-    memberships: memberships.map((membership, index) => ({
+    memberships: memberships.map((membership) => ({
       id: membership.id,
       tenantSlug: membership.tenant.slug,
       tenantName: membership.tenant.legalName,
-      roleName: roles[index]?.name ?? "",
+      // Read when GraphQL resolves the field, not before: the resolver of roleName reads this property.
+      get roleName(): Promise<string> {
+        return withTenant(membership.tenantId, (tx) => tx.role.findUnique({ where: { id: membership.roleId }, select: { name: true } })).then((role) => role?.name ?? "");
+      },
       // A company that is not active can only be read: the member sees it as suspended.
       status: membership.status === "active" && membership.tenant.status === "active" ? "ACTIVE" : "SUSPENDED",
     })),

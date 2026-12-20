@@ -184,7 +184,7 @@ function SendDialog({ invoice, onClose, onSent }: { invoice: Invoice; onClose: (
 /** Voiding asks for the reason. */
 function VoidDialog({ invoice, onClose, onVoided }: { invoice: Invoice; onClose: () => void; onVoided: () => void }) {
   const run = useRunChange();
-  const schema = useMemo(() => z.object({ reason: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.too_long")) }), []);
+  const schema = useMemo(() => z.object({ reason: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })) }), []);
   const submit = useCallback(
     (values: { reason: string }, attempt: Attempt) =>
       run(InvoiceVoidDocument, { id: invoice.id, reason: values.reason.trim(), version: attempt.version }, "invoiceVoid", attempt.key),
@@ -334,12 +334,15 @@ export function InvoiceView({
         )}
         {invoice.order && (
           <div>
-            <dt className="text-sm text-text-muted">{t("invoices.order", { number: invoice.order.number })}</dt>
+            {/* "Order" over the number, not "Order SO-3" over "Open order SO-3"; without access, the number alone (MVP walk). */}
+            <dt className="text-sm text-text-muted">{t("invoices.orderTerm")}</dt>
             <dd>
-              {can.order && (
+              {can.order ? (
                 <Link href={`${base}/orders/${encodeURIComponent(invoice.order.id)}`} className="text-brand underline">
-                  {t("invoices.openOrder", { number: invoice.order.number })}
+                  {invoice.order.number}
                 </Link>
+              ) : (
+                invoice.order.number
               )}
             </dd>
           </div>

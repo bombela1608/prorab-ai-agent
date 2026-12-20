@@ -426,7 +426,7 @@ function stepCommand(name: string, event: string, text: "none" | "note" | "reaso
     async run(scope, input: { id: string; occurredAt: Date; version?: number | null; note?: string | null; reason?: string }) {
       const { tx, now } = scope;
       if (input.occurredAt.getTime() > now.getTime() + STEP_AHEAD_MINUTES * MINUTE_MS) return refused(invalid(["occurredAt"], "This time is in the future.", "time_future"));
-      if (input.occurredAt.getTime() < now.getTime() - STEP_LATE_HOURS * HOUR_MS) return refused(invalid(["occurredAt"], "This time is too long ago.", "time_too_old"));
+      if (input.occurredAt.getTime() < now.getTime() - STEP_LATE_HOURS * HOUR_MS) return refused({ ...invalid(["occurredAt"], "This time is too long ago.", "time_too_old"), details: { hours: STEP_LATE_HOURS } });
       const occurredAt = input.occurredAt > now ? now : input.occurredAt;
       const words = (text === "reason" ? (input.reason ?? "") : (input.note ?? "")).trim();
       if (text === "reason" && !words) return refused(invalid(["reason"], "Enter the reason.", "required"));

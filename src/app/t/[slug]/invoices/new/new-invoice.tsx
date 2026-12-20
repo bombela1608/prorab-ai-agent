@@ -119,7 +119,7 @@ export function NewInvoice({ slug, setting, order, customerId }: { slug: string;
         <h2 id="for-customer" className="text-lg font-semibold">
           {t("invoices.forCustomer")}
         </h2>
-        {!customerId && <EntityPicker label={t("invoices.chooseCustomer")} value={customer} search={search} onChange={setCustomer} />}
+        {!customerId && <EntityPicker label={t("invoices.chooseCustomer")} placeholder={t("invoices.customerPlaceholder")} value={customer} search={search} onChange={setCustomer} />}
         <label className="flex flex-col gap-1">
           {t("invoices.addLine")}
           <select
@@ -127,7 +127,7 @@ export function NewInvoice({ slug, setting, order, customerId }: { slug: string;
             value={serviceId}
             onChange={(event) => setServiceId(event.target.value)}
           >
-            <option value="">—</option>
+            <option value="">{t("invoices.chooseService")}</option>
             {services.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}

@@ -110,7 +110,7 @@ type Graph = { invoices: Map<string, Record<string, unknown>>; payments: Map<str
 export async function financeGraph(
   tx: Transaction,
   context: RequestContext,
-  wanted: { invoiceIds?: readonly string[]; paymentIds?: readonly string[]; orders?: ReadonlyMap<string, unknown> },
+  wanted: { invoiceIds?: readonly string[]; paymentIds?: readonly string[]; orders?: ReadonlyMap<string, unknown>; customers?: ReadonlyMap<string, unknown> },
 ): Promise<Graph> {
   const invoiceIds = [...new Set(wanted.invoiceIds ?? [])];
   const paymentIds = [...new Set(wanted.paymentIds ?? [])];
@@ -124,11 +124,16 @@ export async function financeGraph(
         });
   const invoiceRows = invoiceIds.length ? await tx.invoice.findMany({ where: { id: { in: invoiceIds } }, include: INVOICE_INCLUDE }) : [];
   const paymentRows = paymentIds.length ? await tx.payment.findMany({ where: { id: { in: paymentIds } } }) : [];
-  const customers = await customersByIds(
-    tx,
-    context,
-    [...invoiceRows, ...paymentRows].map((row) => row.customerId),
-  );
+  // The customers that the caller has already, such as that of the order of the page, are not read again (#359).
+  const knownCustomers = wanted.customers ?? new Map<string, unknown>();
+  const customers = new Map<string, unknown>([
+    ...knownCustomers,
+    ...(await customersByIds(
+      tx,
+      context,
+      [...invoiceRows, ...paymentRows].map((row) => row.customerId).filter((id) => !knownCustomers.has(id)),
+    )),
+  ]);
   const collectors = await employeesByIds(
     tx,
     context,
@@ -276,10 +281,17 @@ export async function billingOfOrders(tx: Transaction, context: RequestContext, 
   });
   const canInvoices = context.can("invoice.read");
   const canPayments = context.can("payment.read");
+  // The orders come with their customer, in the same shape as financeGraph gives it.
+  const customers = new Map<string, unknown>();
+  for (const order of shaped.values()) {
+    const customer = (order as { customer?: { id: string } }).customer;
+    if (customer) customers.set(customer.id, customer);
+  }
   const graph = await financeGraph(tx, context, {
     invoiceIds: canInvoices ? invoiceRows.map((row) => row.id) : [],
     paymentIds: canPayments ? paymentRows.map((row) => row.id) : [],
     orders: shaped,
+    customers,
   });
   const result = new Map<string, { invoices: unknown[]; payments: unknown[]; balance: bigint }>();
   for (const order of rows) {
@@ -305,7 +317,7 @@ async function withOrders(tx: Transaction, context: RequestContext, orderIds: (s
 }
 
 /** `invoices`: newest first, in the range of invoice.read. */
-export async function readInvoices(context: RequestContext, args: Record<string, unknown>) {
+export async function readInvoices(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
   const filter = scopeFilter(context, "invoice.read");
   const first = pageSize(args.first);
   const after = pageCursor(args.after);
@@ -324,6 +336,8 @@ export async function readInvoices(context: RequestContext, args: Record<string,
         locationId ? { OR: [{ order: { locationId } }, locationId === oldest ? { orderId: null } : NONE] } : {},
       ],
     };
+    // The numbers on the views ask for the count alone (#359).
+    if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await tx.invoice.count({ where }) };
     const rows = await tx.invoice.findMany({
       where,
       select: { id: true, orderId: true },
