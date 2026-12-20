@@ -105,6 +105,24 @@ test("works with the keyboard alone: J opens the next, T takes, R resolves", asy
   await expectNoAxeErrors(page);
 });
 
+// Issue #109: a change takes the answer of the server into the conversation, its row and the count, without loading
+// the page again.
+test("resolving updates the row and the count without loading the page again", async ({ page }) => {
+  const id = await fresh(page, "waiting");
+  await open(page, `${INBOX}/${id}`);
+  const tab = page.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Waiting/ });
+  const before = Number((await tab.innerText()).replace(/\D/g, ""));
+  let reloads = 0;
+  page.on("request", (request) => {
+    if (request.headers()["rsc"]) reloads++;
+  });
+  await page.getByRole("button", { name: "Resolve" }).click();
+  await expect(conversation(page).getByText("chat · Resolved")).toBeVisible();
+  await expect(page.locator(`a[href*="/inbox/${id}"]`)).toContainText("Resolved");
+  await expect(tab).toContainText(String(before - 1));
+  expect(reloads).toBe(0);
+});
+
 test("spam asks first and closes the conversation", async ({ page }) => {
   await open(page, `${INBOX}/${await fresh(page, "withAi")}`);
   await page.getByRole("button", { name: "Spam" }).click();

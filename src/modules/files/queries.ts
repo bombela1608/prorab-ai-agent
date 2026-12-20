@@ -8,11 +8,9 @@ import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { isAttachmentSubject, subjectLabel } from "./subjects";
 import { actorName } from "@/platform/transitions/history";
+import { pageSize } from "@/platform/paging";
 
 // Reads of files and attachments for docs/api/graphql/staff/01-mvp.graphql (MVP-B8).
-
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
 
 interface FileRow {
   id: string;
@@ -103,7 +101,7 @@ export async function attachmentById(tx: Transaction, context: RequestContext, i
 export async function readAttachments(context: RequestContext, args: { subject: { type: string; id: string }; first?: number | null; after?: string | null }) {
   scopeFilter(context, "file.read");
   const { type, id } = args.subject;
-  const first = Math.min(Math.max(Number(args.first ?? DEFAULT_PAGE), 0), MAX_PAGE);
+  const first = pageSize(args.first);
   if (args.after != null && !isUuid(String(args.after))) throw new AppError("VALIDATION", "The cursor is not valid.");
   const after = args.after == null ? null : String(args.after);
   const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 };

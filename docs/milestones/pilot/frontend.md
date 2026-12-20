@@ -70,7 +70,7 @@ Operations: REST `/widget/sessions`, `/widget/messages`, `/widget/stream`, `/wid
 **Behaviour**
 - One line of code adds the widget to any website. It must not slow the page or inherit its styles.
 - It says that an AI is answering, and always shows a button to reach a person. When a person answers, it shows their first name and no AI badge.
-- The visitor's message appears at once. Then the chat shows that an answer is being written.
+- The visitor's message appears at once. When the AI answers, the chat then shows that an answer is being written; when a person answers, it does not, because the answer may come hours later (#151, decided by team in owner's absence).
 - A booking is confirmed with a button that shows service, time, address and price, and the minutes left. After the end of the hold the button asks for a new time.
 - The card also asks for name and phone if they are missing, and shows the sentence about SMS. After the booking it shows the number of the order and what happens next.
 - If a person was called, the chat says whether the office is open, and asks for a phone or email. It can be skipped.
@@ -109,7 +109,7 @@ As an owner, I read conversations and take over when needed.
 Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `messageSend`, `messageAddInternal`, `conversationReturnToAi`, `conversationResolve`, `conversationSpam`, `conversationLinkCustomer`, `conversationUpdated`, `messageAdded`, `customers`, `aiRuns`
 
 **Behaviour**
-- The views are Waiting, Mine, With AI and All. "Waiting" opens first, with the longest waiting on top, loaded with `sort: OLDEST_FIRST`. The menu shows the number of waiting conversations.
+- The views are Waiting, Mine, With AI and All. "Waiting" opens first, with the longest waiting on top, loaded with `sort: OLDEST_FIRST`. The menu shows the number of waiting conversations. It changes without a page load: the inbox counts again on a live change, and the bell every 30 seconds; the menu, the tab of the inbox and the title of the browser tab show the same newest number (#164).
 - Opening one shows messages, the customer and the AI's summary. The customer part shows the next visit, the balance, leads, orders, and other conversations of the same customer.
 - Messages of AI have a badge. It opens the sources and the steps of the answer.
 - Writing into a conversation that AI handles first asks to take over. The text stays in the field.

@@ -14,8 +14,10 @@ import {
 import { INVITATION_DAYS } from "@/modules/team/rules";
 import { signUpCode } from "@/platform/config";
 import { newId } from "@/platform/ids";
-import { accepted, deviceOf, invalid, type AuthAnswer, type FieldError } from "@/modules/identity/answers";
+import { safeReturnTo } from "@/platform/pages/return-to";
+import { accepted, deviceOf, fieldProblem, invalid, tooManyAttempts, type AuthAnswer, type FieldError } from "@/modules/identity/answers";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/platform/time/units";
+import { t } from "@/ui/messages";
 export type { AuthAnswer, FieldError };
 import { MOCK_ACCOUNT, MOCK_NOW, TENANTS, type MockTenant } from "./fixtures";
 import type { RoleName } from "./roles";
@@ -168,7 +170,7 @@ const LINK_HOURS: Record<LinkKind, number> = { verify: VERIFY_LINK_HOURS, email:
 const limited = (mail: { kind: MailKind; link: unknown }) => Boolean(mail.link) || mail.kind === "already-registered";
 
 /** "Sends" an email. Emails that anyone can cause stay within ADDRESS_EMAILS_PER_HOUR per address; a new link ends the older ones of its kind. */
-function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: string; password?: string; fullName?: string } | null = null): void {
+function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: string; password?: string; fullName?: string } | null = null, next: string | null = null): void {
   const state = authState();
   const now = Date.now();
   if (limited({ kind, link })) {
@@ -182,7 +184,8 @@ function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: strin
   if (link) {
     const token = `${newId()}${newId()}`.replaceAll("-", "");
     state.links.set(token, { ...link, expiresAt: now + LINK_HOURS[link.kind] * HOUR_MS, used: false });
-    href = `${LINK_PAGES[link.kind]}/${token}`;
+    // The link of a sign-up leads back to the page the person came from, as in the worker (#169).
+    href = `${LINK_PAGES[link.kind]}/${token}${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   }
   state.mailbox.unshift({ id: newId(), to, kind, link: href, sentAt: new Date(now).toISOString() });
 }
@@ -232,17 +235,6 @@ export function mockOpenInvitation(token: string): MockInvitation | null {
 
 // ----- REST answers of /auth, as in docs/api/openapi.yaml -----
 
-const MESSAGES: Record<string, string> = {
-  required: "This field is needed.",
-  invalid: "The value is not valid.",
-  too_long: "The value is too long.",
-  password_short: `The password needs ${PASSWORD_MIN_LENGTH} characters or more.`,
-  terms_old: "The terms have changed. Load the page again.",
-  wrong_password: "This is not the password of the sign-up of this link.",
-};
-
-const fieldProblem = (field: string, reason: string): FieldError => ({ field, reason, message: MESSAGES[reason] ?? MESSAGES.invalid });
-
 function passwordErrors(password: unknown, field = "password"): FieldError[] {
   if (typeof password !== "string" || password.length === 0) return [fieldProblem(field, "required")];
   if (password.length < PASSWORD_MIN_LENGTH) return [fieldProblem(field, "password_short")];
@@ -263,9 +255,10 @@ export function mockSignUp(body: Record<string, unknown>, device = "Browser"): A
   if (!EMAIL_PATTERN.test(email)) errors.push(fieldProblem("email", email ? "invalid" : "required"));
   errors.push(...passwordErrors(body.password));
   if (body.terms_version !== TERMS_VERSION) errors.push(fieldProblem("terms_version", "terms_old"));
-  if (errors.length > 0) return invalid("The sign-up has errors.", errors);
+  if (errors.length > 0) return invalid(t("authApi.signUpErrors"), errors);
 
   const known = loginByEmail(email);
+  const next = safeReturnTo(typeof body.next === "string" ? body.next : null);
   // The link of an invitation proves its email: the login is confirmed and signed in at once, as in MVP-B4.
   const invited = typeof body.invitation_token === "string" && mockOpenInvitation(body.invitation_token)?.email === email;
   if (invited && !known?.verified) {
@@ -282,12 +275,12 @@ export function mockSignUp(body: Record<string, unknown>, device = "Browser"): A
   } else if (known) {
     // A login that was never confirmed keeps its password. The new link holds the new name and password, and its
     // button asks for that password, so nobody can set a password with the click of another person.
-    send(email, "verify-email", { kind: "verify", loginId: known.id, password: body.password as string, fullName });
+    send(email, "verify-email", { kind: "verify", loginId: known.id, password: body.password as string, fullName }, next);
   } else {
     const now = nowIso();
     const login: MockLogin = { id: newId(), email, fullName, password: body.password as string, verified: false, pendingEmail: null, memberships: [], version: 1, createdAt: now, updatedAt: now };
     authState().logins.set(login.id, login);
-    send(email, "verify-email", { kind: "verify", loginId: login.id, password: login.password, fullName });
+    send(email, "verify-email", { kind: "verify", loginId: login.id, password: login.password, fullName }, next);
   }
   return { status: 201, body: { status: "email_unverified" } };
 }
@@ -298,13 +291,13 @@ export function mockSignIn(body: Record<string, unknown>, device: string): AuthA
   const windowMs = SIGN_IN_WINDOW_MINUTES * MINUTE_MS;
   const failures = (authState().failures.get(email) ?? []).filter((time) => now - time < windowMs);
   if (failures.length >= SIGN_IN_ATTEMPTS) {
-    return { status: 429, code: "RATE_LIMITED", title: "Too many attempts.", retryAfter: Math.ceil((failures[0] + windowMs - now) / 1000) };
+    return tooManyAttempts(Math.ceil((failures[0] + windowMs - now) / 1000));
   }
   const login = loginByEmail(email);
   if (!login || login.password !== body.password) {
     authState().failures.set(email, [...failures, now]);
     // The same answer for an unknown email and a wrong password, and never a word about confirmation.
-    return invalid("The email or the password is wrong.", [], "wrong_sign_in");
+    return invalid(t("authApi.wrongSignIn"), [], "wrong_sign_in");
   }
   authState().failures.delete(email);
   if (!login.verified) return { status: 200, body: { status: "email_unverified" } };
@@ -315,11 +308,11 @@ export function mockVerifyEmail(body: Record<string, unknown>, device: string): 
   const token = text(body.token);
   const pending = openLink(token, ["verify"])?.link.password;
   if (pending !== undefined) {
-    if (typeof body.password !== "string" || !body.password) return invalid("The password is needed.", [fieldProblem("password", "required")]);
-    if (body.password !== pending) return invalid("The password is wrong.", [fieldProblem("password", "wrong_password")]);
+    if (typeof body.password !== "string" || !body.password) return invalid(t("authApi.passwordNeeded"), [fieldProblem("password", "required")]);
+    if (body.password !== pending) return invalid(t("authApi.passwordWrong"), [fieldProblem("password", "wrong_password")]);
   }
   const taken = takeLink(token, ["verify", "email"]);
-  if (!taken) return invalid("The link no longer works.", [], "link_invalid");
+  if (!taken) return invalid(t("authApi.linkInvalid"), [], "link_invalid");
   const { link, login } = taken;
   if (link.kind === "email" && login.pendingEmail) {
     send(login.email, "email-changed");
@@ -346,9 +339,9 @@ export function mockForgotPassword(body: Record<string, unknown>): AuthAnswer {
 
 export function mockResetPassword(body: Record<string, unknown>, device: string): AuthAnswer {
   const errors = passwordErrors(body.password);
-  if (errors.length > 0) return invalid("The password has errors.", errors);
+  if (errors.length > 0) return invalid(t("authApi.passwordErrors"), errors);
   const taken = takeLink(text(body.token), ["reset"]);
-  if (!taken) return invalid("The link no longer works.", [], "link_invalid");
+  if (!taken) return invalid(t("authApi.linkInvalid"), [], "link_invalid");
   const { login } = taken;
   // A reset ends all sessions; the person is signed in again on this device only.
   endSessions(login.id);
@@ -381,8 +374,8 @@ function touch(login: MockLogin) {
 
 export function saveName(login: MockLogin, fullName: string): AccountResult {
   const name = fullName.trim();
-  if (!name) return fieldError(["fullName"], "required", "Enter the name.");
-  if (name.length > FULL_NAME_MAX_LENGTH) return fieldError(["fullName"], "too_long", "The name is too long.");
+  if (!name) return fieldError(["fullName"], "required", t("authApi.nameRequired"));
+  if (name.length > FULL_NAME_MAX_LENGTH) return fieldError(["fullName"], "too_long", t("authApi.nameTooLong"));
   if (name !== login.fullName) {
     login.fullName = name;
     touch(login);
@@ -391,9 +384,9 @@ export function saveName(login: MockLogin, fullName: string): AccountResult {
 }
 
 export function changePassword(login: MockLogin, sessionId: string, current: string | null, next: string): AccountResult {
-  if (current !== login.password) return fieldError(["current"], "invalid", "The current password is wrong.");
+  if (current !== login.password) return fieldError(["current"], "invalid", t("authApi.currentPasswordWrong"));
   const errors = passwordErrors(next, "new");
-  if (errors.length > 0) return fieldError(["new"], errors[0].reason, "The new password is not allowed.");
+  if (errors.length > 0) return fieldError(["new"], errors[0].reason, t("authApi.newPasswordNotAllowed"));
   login.password = next;
   touch(login);
   // Changing the password ends all other sessions.
@@ -404,9 +397,9 @@ export function changePassword(login: MockLogin, sessionId: string, current: str
 
 export function changeEmail(login: MockLogin, newEmail: string, current: string | null): AccountResult {
   const email = normal(newEmail);
-  if (!EMAIL_PATTERN.test(email)) return fieldError(["newEmail"], email ? "invalid" : "required", "Enter a valid email.");
-  if (current !== login.password) return fieldError(["current"], "invalid", "The current password is wrong.");
-  if (email === login.email) return fieldError(["newEmail"], "same_email", "This is already the email of the login.");
+  if (!EMAIL_PATTERN.test(email)) return fieldError(["newEmail"], email ? "invalid" : "required", t("authApi.emailInvalid"));
+  if (current !== login.password) return fieldError(["current"], "invalid", t("authApi.currentPasswordWrong"));
+  if (email === login.email) return fieldError(["newEmail"], "same_email", t("authApi.sameEmail"));
   const other = loginByEmail(email);
   if (other) {
     // The answer does not tell that the address has a login; its owner is told instead.

@@ -16,7 +16,7 @@ export default async function SignUpPage({ searchParams }: { searchParams: Promi
   if (await currentAccount()) redirect(next);
   return (
     <AuthShell title={t("account.signUp.title")}>
-      <SignUpForm termsVersion={TERMS_VERSION} />
+      <SignUpForm termsVersion={TERMS_VERSION} next={next} />
       <p className="mt-6 text-base text-text-muted">
         {t("account.signUp.haveLogin")}{" "}
         <Link href={withNext(ACCOUNT_PATHS.signIn, next)} className="font-medium text-brand underline">

@@ -93,3 +93,22 @@ export function listPeriods(when: string | null, today: string, zone: string): {
   }
   return periods;
 }
+
+/**
+ * The visits of a saved entry as the page names them: the count of all of them, and the times of those loaded, with
+ * "…" when more were not loaded (#159).
+ */
+export function visitsInside(found: { nodes: readonly { startsAt: string }[]; totalCount?: number | null; pageInfo: { hasNextPage: boolean } }, zone: string): { count: number; times: string } {
+  const times = found.nodes.map((visit) => formatMoment(visit.startsAt, zone));
+  if (found.pageInfo.hasNextPage) times.push("…");
+  return { count: Math.max(found.totalCount ?? 0, found.nodes.length), times: times.join(", ") };
+}
+
+/**
+ * The employees of the filter: those who work today, and those who left within the past of the list, whose time off
+ * Past still shows (#159). New time off is only for those who work today.
+ */
+export function filterEmployees<T extends { leftOn: string | null }>(employees: readonly T[], today: string): T[] {
+  const firstPastDay = addDays(today, -LIST_DAYS);
+  return employees.filter((employee) => !employee.leftOn || employee.leftOn >= firstPastDay);
+}

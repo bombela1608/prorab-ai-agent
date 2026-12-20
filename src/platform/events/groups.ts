@@ -21,6 +21,13 @@ export const JOB_GROUP_LIMITS = {
 export type JobGroup = keyof typeof JOB_GROUP_LIMITS;
 
 /**
+ * Limits of a group across all workers together, where the per-worker limit is not enough: documents are read against
+ * one embeddings container, so two workers must not read two at once (#107). A worker takes such a job only while fewer
+ * run anywhere.
+ */
+export const JOB_GROUP_SHARED_LIMITS: Partial<Record<JobGroup, number>> = { knowledge: 1 };
+
+/**
  * Longest run of the handlers of one event, per group. A handler that hangs, such as on a dead socket, ends with
  * HandlerTimeoutError when its time is over: its place is free again and the event is tried again later. Its promise
  * cannot be stopped, so its work may still finish; handlers accept an event twice.

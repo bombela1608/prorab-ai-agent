@@ -1,6 +1,7 @@
 import { countAttempt, resetAttempts, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { queueMessage } from "./messages";
+import { t } from "@/ui/messages";
 import { EMAIL_CHANGES_PER_LOGIN_HOUR, PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW_MINUTES } from "./rules";
 import { emailProblem, fullNameProblem, normalEmail, passwordProblem, setPassword } from "./sign-in";
 import { hashPassword, passwordMatches } from "./secrets";
@@ -38,8 +39,8 @@ async function checkCurrentPassword(userId: string, current: string | null, now:
     count: await countAttempt(tx, key, PASSWORD_CHECK_WINDOW_MS, now),
     stored: await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { secretHash: true } }),
   }));
-  if (count > PASSWORD_CHECKS_PER_LOGIN) return tooMany("Too many wrong passwords.", now, PASSWORD_CHECK_WINDOW_MS);
-  if (!stored?.secretHash || !(await passwordMatches(stored.secretHash, current ?? ""))) return fieldError("current", "invalid", "The current password is wrong.");
+  if (count > PASSWORD_CHECKS_PER_LOGIN) return tooMany(t("authApi.tooManyWrongPasswords"), now, PASSWORD_CHECK_WINDOW_MS);
+  if (!stored?.secretHash || !(await passwordMatches(stored.secretHash, current ?? ""))) return fieldError("current", "invalid", t("authApi.currentPasswordWrong"));
   await asSystem((tx) => resetAttempts(tx, key, PASSWORD_CHECK_WINDOW_MS, now));
   return [];
 }
@@ -95,7 +96,7 @@ export async function readAccount(userId: string, currentSessionId: string | nul
 export async function saveAccountName(userId: string, fullName: string, now: Date = new Date()): Promise<AccountError[]> {
   const name = fullName.trim();
   const problem = fullNameProblem(name);
-  if (problem) return fieldError("fullName", problem, problem === "required" ? "Enter the name." : "The name is too long.");
+  if (problem) return fieldError("fullName", problem, problem === "required" ? t("authApi.nameRequired") : t("authApi.nameTooLong"));
   await asSystem(async (tx) => {
     const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId }, select: { fullName: true } });
     if (user.fullName !== name) await tx.appUser.update({ where: { id: userId }, data: { fullName: name, updatedAt: now, version: { increment: 1 } } });
@@ -108,7 +109,7 @@ export async function changeAccountPassword(userId: string, sessionId: string | 
   const wrong = await checkCurrentPassword(userId, current, now);
   if (wrong.length > 0) return wrong;
   const problem = passwordProblem(next);
-  if (problem) return fieldError("new", problem, "The new password is not allowed.");
+  if (problem) return fieldError("new", problem, t("authApi.newPasswordNotAllowed"));
   const secretHash = await hashPassword(next);
   await asSystem(async (tx) => {
     const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
@@ -127,7 +128,7 @@ export async function changeAccountPassword(userId: string, sessionId: string | 
 export async function changeAccountEmail(userId: string, newEmail: string, current: string | null, now: Date = new Date()): Promise<AccountError[]> {
   const email = normalEmail(newEmail);
   const problem = emailProblem(email);
-  if (problem) return fieldError("newEmail", problem, "Enter a valid email.");
+  if (problem) return fieldError("newEmail", problem, t("authApi.emailInvalid"));
   const hasPassword = await asSystem((tx) => tx.authIdentity.count({ where: { provider: "password", subject: userId } }));
   if (hasPassword > 0) {
     const wrong = await checkCurrentPassword(userId, current, now);
@@ -135,8 +136,8 @@ export async function changeAccountEmail(userId: string, newEmail: string, curre
   }
   return asSystem(async (tx) => {
     const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
-    if (email === user.email) return fieldError("newEmail", "same_email", "This is already the email of the login.");
-    if ((await countAttempt(tx, `email-change:user:${userId}`, HOUR_MS, now)) > EMAIL_CHANGES_PER_LOGIN_HOUR) return tooMany("Too many email changes.", now, HOUR_MS);
+    if (email === user.email) return fieldError("newEmail", "same_email", t("authApi.sameEmail"));
+    if ((await countAttempt(tx, `email-change:user:${userId}`, HOUR_MS, now)) > EMAIL_CHANGES_PER_LOGIN_HOUR) return tooMany(t("authApi.tooManyEmailChanges"), now, HOUR_MS);
     const other = await tx.appUser.findUnique({ where: { email }, select: { id: true } });
     if (other) await queueMessage(tx, { template: "already-registered", email, userId: other.id }, now);
     else await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName: user.fullName, newEmail: email } }, now);

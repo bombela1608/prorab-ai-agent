@@ -86,6 +86,9 @@ export class Chat {
     unread: 0,
   };
   private token: string | null = null;
+  /** The load of missed messages that runs, and whether events came during it. */
+  private loading: Promise<void> | null = null;
+  private loadAgain = false;
   private listeners = new Set<(state: ChatState) => void>();
   private stop = new AbortController();
   private readonly now: () => number;
@@ -163,7 +166,7 @@ export class Chat {
     } catch (error) {
       // Many new sessions at once ask for a proof of work. The chat solves it without asking the visitor.
       if (!(error instanceof ApiError) || error.reason !== "proof_needed" || !error.challenge) throw error;
-      const nonce = solveProof(error.challenge.challenge, error.challenge.bits);
+      const nonce = await solveProof(error.challenge.challenge, error.challenge.bits);
       session = await this.options.transport.start({ ...input, proof: { challenge: error.challenge.challenge, nonce } });
     }
     this.token = session.session_token;
@@ -202,11 +205,13 @@ export class Chat {
         if (!isNew) messages.splice(index, 1);
         continue;
       }
+      // An answer counts on the closed button once it is done, also when it was first being written (#151).
+      const doneNow = message.state === "done" && (isNew || messages[index].state !== "done");
       if (isNew) messages.push(message);
       else messages[index] = message;
       if (forVisitor(message)) {
         answered = true;
-        if (isNew && !this.state.open && message.state === "done") unread += 1;
+        if (doneNow && !this.state.open) unread += 1;
       }
     }
     messages = messages.sort((a, b) => a.created_at.localeCompare(b.created_at));
@@ -214,8 +219,14 @@ export class Chat {
     this.set({ messages, unread, answerPending: writing || (this.state.answerPending && !answered) });
   }
 
+  /**
+   * The message after which the chat loads what it missed: the last stored one, or the one before the first answer
+   * that is still being written, so that the answer is loaded again when it changes (#151).
+   */
   private lastId(): string | undefined {
-    return this.state.messages.filter((message) => !message.sending).at(-1)?.id;
+    const stored = this.state.messages.filter((message) => !message.sending);
+    const writing = stored.findIndex((message) => message.state === "writing");
+    return (writing < 0 ? stored.at(-1) : stored[writing - 1])?.id;
   }
 
   private async loadLatest() {
@@ -228,8 +239,29 @@ export class Chat {
     }
   }
 
-  /** Loads every message after the last one the chat has, also those missed while the connection was lost. */
-  async loadMissed(): Promise<void> {
+  /**
+   * Loads every message after the last one the chat has, also those missed while the connection was lost. A burst of
+   * stream events runs one load at a time: events during a load run one more load after it (#151).
+   */
+  loadMissed(): Promise<void> {
+    if (this.loading) {
+      this.loadAgain = true;
+      return this.loading;
+    }
+    this.loading = (async () => {
+      try {
+        do {
+          this.loadAgain = false;
+          await this.loadOnce();
+        } while (this.loadAgain);
+      } finally {
+        this.loading = null;
+      }
+    })();
+    return this.loading;
+  }
+
+  private async loadOnce(): Promise<void> {
     const after = this.lastId();
     if (!after) return this.loadLatest();
     let cursor: string | undefined = after;
@@ -273,7 +305,8 @@ export class Chat {
     const text = body.trim();
     if (!text || this.limited()) return;
     const local: ShownMessage = { id: clientId, client_id: clientId, author: "visitor", body: text, state: "done", created_at: new Date(this.now()).toISOString(), sending: true };
-    this.set({ messages: [...this.state.messages, local], failed: null, answerPending: true, limitUntil: null });
+    // Without AI a person answers, maybe hours later, so the chat does not say that an answer is being written (#151).
+    this.set({ messages: [...this.state.messages, local], failed: null, answerPending: this.state.aiAnswers, limitUntil: null });
     try {
       const stored = await this.authorized((token) => this.options.transport.send(token, { client_id: clientId, body: text }));
       this.merge([stored]);
@@ -313,7 +346,7 @@ export class Chat {
   /** Asks for a person. The chat then says whether the office is open and may ask for a contact. */
   async askPerson(): Promise<void> {
     const person = await this.authorized((token) => this.options.transport.person(token));
-    this.set({ person: person.contact_needed ? { kind: "asked", person } : { kind: "done" }, aiAnswers: false });
+    this.set({ person: person.contact_needed ? { kind: "asked", person } : { kind: "done" }, aiAnswers: false, answerPending: false });
     await this.loadMissed().catch(() => undefined);
   }
 

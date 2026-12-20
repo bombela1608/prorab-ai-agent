@@ -56,8 +56,12 @@ export function renderEmail(template: Template, to: string, values: { link?: str
   return { to, subject: t(`emails.${template}.subject` as MessageKey, fill), text: t(`emails.${template}.body` as MessageKey, fill) };
 }
 
+/**
+ * Claims the next batch of waiting emails. The hold starts at the clock, not at `now` of the round: the worker takes
+ * `now` before it fires the timers, so a slow round would otherwise shorten the hold.
+ */
 async function claim(now: Date): Promise<Row[]> {
-  const lease = new Date(now.getTime() + ACCOUNT_MESSAGE_LEASE_MS);
+  const lease = new Date(Math.max(now.getTime(), Date.now()) + ACCOUNT_MESSAGE_LEASE_MS);
   return asSystem(
     (tx) => tx.$queryRaw<Row[]>`
       update account_message set next_attempt_at = ${lease}
@@ -81,7 +85,8 @@ function subjectOf(row: Row & { template: keyof typeof LINKS }) {
 /**
  * Makes the token of the link of an email. Older links of the same kind and subject stop working. The order is that of
  * the emails, not of sending: a link of a login whose email has a newer one of the same kind is made already expired,
- * because two workers can send them in either order. Each link of a sign-up sets its own password, so this matters.
+ * because two workers can send them in either order, unless the newer one failed for good. Each link of a sign-up sets
+ * its own password, so this matters.
  */
 async function makeLink(row: Row & { template: keyof typeof LINKS }, now: Date): Promise<string> {
   const { purpose, page } = LINKS[row.template];
@@ -89,10 +94,16 @@ async function makeLink(row: Row & { template: keyof typeof LINKS }, now: Date):
   const token = newToken();
   await asSystem(async (tx) => {
     // Only links of a login: user_id names the subject. An invitation belongs to a membership and keeps the old rule.
+    // A newer email that failed for good brings no link, so it leaves this one working.
     const newer =
       subject.subjectType === "app_user" &&
       (await tx.accountMessage.count({
-        where: { userId: row.user_id, template: row.template, OR: [{ createdAt: { gt: row.created_at } }, { createdAt: row.created_at, id: { gt: row.id } }] },
+        where: {
+          userId: row.user_id,
+          template: row.template,
+          failedAt: null,
+          OR: [{ createdAt: { gt: row.created_at } }, { createdAt: row.created_at, id: { gt: row.id } }],
+        },
       })) > 0;
     if (!newer) {
       await tx.authToken.updateMany({
@@ -104,7 +115,8 @@ async function makeLink(row: Row & { template: keyof typeof LINKS }, now: Date):
     await tx.authToken.deleteMany({ where: { id: row.id } });
     await tx.authToken.create({ data: { id: row.id, tokenHash: hashToken(token), purpose, ...subject, expiresAt, createdAt: now, updatedAt: now } });
   });
-  return `${config().APP_URL}${page}/${token}`;
+  const back = row.template === "verify-email" && row.payload.next ? `?next=${encodeURIComponent(row.payload.next)}` : "";
+  return `${config().APP_URL}${page}/${token}${back}`;
 }
 
 async function failed(row: Row, error: unknown, now: Date): Promise<void> {

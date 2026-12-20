@@ -27,9 +27,9 @@ async function announceConversation(event: DomainEvent): Promise<void> {
 
 /** A new message changes its conversation too: its last message and its order in the inbox. */
 async function announceMessage(event: DomainEvent): Promise<void> {
-  await liveUpdates().notify(event.tenantId, CONVERSATION_TOPIC, { type: MESSAGE_TYPE, id: event.entity.id });
-  const conversationId = event.data.conversationId;
-  if (typeof conversationId === "string") await liveUpdates().notify(event.tenantId, CONVERSATION_TOPIC, { type: CONVERSATION_TYPE, id: conversationId });
+  const conversationId = typeof event.data.conversationId === "string" ? event.data.conversationId : undefined;
+  await liveUpdates().notify(event.tenantId, CONVERSATION_TOPIC, { type: MESSAGE_TYPE, id: event.entity.id, ...(conversationId ? { parentId: conversationId } : {}) });
+  if (conversationId) await liveUpdates().notify(event.tenantId, CONVERSATION_TOPIC, { type: CONVERSATION_TYPE, id: conversationId });
 }
 
 /** Called once by the worker. */

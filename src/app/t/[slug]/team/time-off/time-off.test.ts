@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isWholeDays, listPeriods, shownSpan, spanOf, valuesOf, type TimeOffRow } from "./time-off-model";
+import { formatMoment } from "@/ui/format";
+import { filterEmployees, isWholeDays, listPeriods, shownSpan, spanOf, valuesOf, visitsInside, type TimeOffRow } from "./time-off-model";
 
 const ZONE = "America/Los_Angeles";
 const entry = (startsAt: string, endsAt: string): TimeOffRow => ({ id: "t", version: 1, kind: "sick", startsAt, endsAt, employee: { id: "e", fullName: "Lee Chan" } });
@@ -55,5 +56,22 @@ describe("time off", () => {
       expect(Date.parse(period.to) - Date.parse(period.from)).toBeLessThanOrEqual(62 * 86_400_000);
       if (index > 0) expect(period.from).toBe(ahead[index - 1].to);
     }
+  });
+});
+
+describe("time off, #159", () => {
+  it("counts every visit inside an entry, past the 100 loaded", () => {
+    const nodes = [{ startsAt: "2026-12-21T17:00:00.000Z" }];
+    expect(visitsInside({ nodes, totalCount: 130, pageInfo: { hasNextPage: true } }, ZONE)).toEqual({ count: 130, times: `${formatMoment(nodes[0].startsAt, ZONE)}, …` });
+    expect(visitsInside({ nodes, totalCount: null, pageInfo: { hasNextPage: false } }, ZONE).count).toBe(1);
+  });
+
+  it("filters by those who left within the past year too, not by those who left before", () => {
+    const people = [
+      { id: "now", leftOn: null },
+      { id: "recent", leftOn: "2026-06-30" },
+      { id: "long-ago", leftOn: "2024-01-31" },
+    ];
+    expect(filterEmployees(people, "2026-12-19").map((person) => person.id)).toEqual(["now", "recent"]);
   });
 });

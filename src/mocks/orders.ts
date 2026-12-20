@@ -29,6 +29,11 @@ export interface OrderDeps {
   ownOnly: (context: GraphQLContext, permission: string) => boolean;
   /** The locations the person is limited to, or null for every location (#182). */
   locationIdsOf?: (context: GraphQLContext) => readonly string[] | null;
+  /**
+   * Whether an employee is in the person's range of schedule.read and can work at a location, as `employeesInRange`
+   * on the server: their own employee for "own", and those of the location for a member limited to locations.
+   */
+  employeeInRange?: (context: GraphQLContext, employee: MockRecord, locationId: string) => boolean;
 }
 
 /** A held time is kept this long. See "Values" in docs/milestones/README.md. */
@@ -527,13 +532,21 @@ export function orderResolvers(deps: OrderDeps) {
       const session = allowed(context, "schedule.read");
       const store = deps.storeOf(session.tenantId);
       expireHolds(store);
-      const search = args.search as { catalogItemIds: string[]; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
+      const search = args.search as { catalogItemIds: string[]; locationId?: string | null; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
       const items = search.catalogItemIds.map((id) => store.get("CatalogItem", id)).filter((item): item is MockRecord => item !== null);
       const minutes = search.durationMinutes ?? items.reduce((sum, item) => sum + Number(item.durationMinutes ?? 0), 0);
       if (minutes <= 0) return [];
-      const location = store.all("Location")[0];
+      // As `readSlots` on the server: the location asked for, or the oldest one in the person's range; none outside it.
+      const reach = deps.locationIdsOf?.(context) ?? null;
+      const inReach = (location: MockRecord) => location.archivedAt == null && (reach === null || reach.includes(location.id));
+      const location = search.locationId
+        ? store.get("Location", search.locationId)
+        : ([...store.all("Location")].filter(inReach).sort((a, b) => a.id.localeCompare(b.id))[0] ?? null);
+      if (!location || !inReach(location)) return [];
       const zone = String(location.timeZone);
-      const people = workers(store).filter((employee) => !search.employeeId || employee.id === search.employeeId);
+      const people = workers(store).filter(
+        (employee) => (!search.employeeId || employee.id === search.employeeId) && (deps.employeeInRange?.(context, employee, location.id) ?? true),
+      );
       const from = Math.max(new Date(search.period.from).getTime(), Date.now());
       const to = new Date(search.period.to).getTime();
       const step = SLOT_STEP_MINUTES * MINUTE_MS;
@@ -560,6 +573,8 @@ export function orderResolvers(deps: OrderDeps) {
       // a service is answered with that one too; an order needs one.
       const item = line.catalogItemId || lenient ? (store.get("CatalogItem", line.catalogItemId ?? "") ?? store.all("CatalogItem")[0] ?? null) : null;
       if (!item) errors.push(error("VALIDATION", "required", "Choose a service.", ["input", "lines", String(index), "catalogItemId"]));
+      // As the server: a new order cannot have an archived service (#132).
+      else if (!lenient && item.archivedAt) errors.push(error("VALIDATION", "archived", "The service is archived. Choose another one.", ["input", "lines", String(index), "catalogItemId"]));
       if (!/^\d+(\.\d{1,4})?$/.test(line.quantity) || Number(line.quantity) <= 0) errors.push(error("VALIDATION", "not_positive", "The quantity must be above zero.", ["input", "lines", String(index), "quantity"]));
       const unit = BigInt(line.unitPrice?.amount ?? (item?.basePrice as { amount: string } | undefined)?.amount ?? 0);
       const discount = BigInt(line.discount?.amount ?? 0);
@@ -678,6 +693,10 @@ export function orderResolvers(deps: OrderDeps) {
         bump(current, { status: "CANCELLED" });
         return { appointment: current, errors: [error("GUARD_FAILED", "hold_expired", "The held time is no longer kept.")] };
       }
+      // As the server: a move of a hold names the version it saw (#154).
+      if (current && typeof args.version === "number" && args.version !== current.version) {
+        return { appointment: current, errors: [error("CONFLICT", "version_old", "The visit was changed in the meantime.")] };
+      }
       if (input.employeeIds.length === 0) return { appointment: current, errors: [error("VALIDATION", "required", "Choose who comes.", ["input", "employeeIds"])] };
       if (input.employeeIds.some((employeeId) => overlaps(store, employeeId, startsAt, endsAt, id))) {
         return { appointment: current, errors: [error("CONFLICT", "time_taken", "Someone on the team is not free at this time.")] };
@@ -695,6 +714,9 @@ export function orderResolvers(deps: OrderDeps) {
         assignees: input.employeeIds.map((employeeId) => ref("Employee", employeeId)),
         followUpOf: input.followUpOfId ? ref("Appointment", input.followUpOfId) : null,
       };
+      // As the server: a hold moved without its order leaves the order (#154).
+      const before = current ? store.get("SalesOrder", idOf(current.order) ?? "") : null;
+      if (before && before.id !== order?.id) before.appointments = (before.appointments as { id: string }[]).filter((entry) => entry.id !== current!.id);
       const visit = current ? bump(current, fields) : store.put({ __typename: "Appointment", id: newId(), createdAt: nowIso(), updatedAt: nowIso(), version: 1, status: "HELD", ...fields });
       if (order && !(order.appointments as { id: string }[]).some((entry) => entry.id === visit.id)) (order.appointments as unknown[]).push(ref("Appointment", visit.id));
       return { appointment: visit, errors: [] };

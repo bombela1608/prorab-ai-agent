@@ -46,6 +46,8 @@ export interface MessagePayload {
   companyName?: string;
   membershipId?: string;
   tenantId?: string;
+  /** The link of a sign-up: the page of the app to open after confirming, as safeReturnTo allows it (#169). */
+  next?: string;
 }
 
 /**

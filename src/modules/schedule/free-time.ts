@@ -40,8 +40,47 @@ function exists(instant: Date, date: string, minutes: number, zone: string): boo
   return read === minutes;
 }
 
+/** The first instant after the last day of an employee, in the zone of the location: from then on they have no time. */
+export const afterLastDay = (leftOn: Date, zone: string): Date => zonedToUtcOrThrow(nextDate(leftOn.toISOString().slice(0, 10)), "00:00", zone);
+
+/** Busy times of one employee, sorted by start, with the latest end of each prefix. */
+interface BusyOf {
+  starts: number[];
+  latestEnds: number[];
+}
+
+/** Busy times grouped by employee and sorted, so a check costs a binary search instead of a walk of the whole list. */
+function busyIndex(busy: readonly Busy[]): Map<string, BusyOf> {
+  const groups = new Map<string, Busy[]>();
+  for (const entry of busy) {
+    const own = groups.get(entry.employeeId);
+    if (own) own.push(entry);
+    else groups.set(entry.employeeId, [entry]);
+  }
+  const index = new Map<string, BusyOf>();
+  for (const [employeeId, entries] of groups) {
+    entries.sort((a, b) => a.from - b.from);
+    const latestEnds: number[] = [];
+    for (const [position, entry] of entries.entries()) latestEnds.push(Math.max(entry.to, position > 0 ? latestEnds[position - 1] : Number.NEGATIVE_INFINITY));
+    index.set(employeeId, { starts: entries.map((entry) => entry.from), latestEnds });
+  }
+  return index;
+}
+
 /** True if a busy time of the employee overlaps the span. Touching ends do not overlap. */
-const isBusy = (busy: readonly Busy[], employeeId: string, from: number, to: number) => busy.some((entry) => entry.employeeId === employeeId && entry.from < to && from < entry.to);
+function isBusy(index: Map<string, BusyOf>, employeeId: string, from: number, to: number): boolean {
+  const own = index.get(employeeId);
+  if (!own) return false;
+  // The busy times that start before the span ends; one of them overlaps if the latest of their ends is after its start.
+  let low = 0;
+  let high = own.starts.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (own.starts[middle] < to) low = middle + 1;
+    else high = middle;
+  }
+  return low > 0 && own.latestEnds[low - 1] > from;
+}
 
 /**
  * The free starts in a period, earliest first, at most `limit`. A start before `earliest` (now, or the start of the
@@ -58,7 +97,8 @@ export function freeSlots(input: {
   busy: readonly Busy[];
   limit: number;
 }): FreeSlot[] {
-  const { hours, zone, durationMinutes, employeeIds, busy, limit } = input;
+  const { hours, zone, durationMinutes, employeeIds, limit } = input;
+  const busy = busyIndex(input.busy);
   const earliest = Math.max(input.from.getTime(), input.earliest.getTime());
   const slots: FreeSlot[] = [];
   const last = dateInZone(input.to, zone);

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { MemberChoicesDocument, MembersDocument } from "@/generated/graphql/staff";
+import { MemberChoicesDocument, MemberChoicesMoreDocument, MembersDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { InviteButton } from "./invite-button";
+import { allChoices } from "./members-shared";
 import { MembersView } from "./members-view";
 
 export const metadata: Metadata = { title: t("members.title") };
@@ -23,7 +24,13 @@ export default async function MembersPage({
   const { search } = await searchParams;
   const context = await requireStaff(slug, "member.read");
   const text = typeof search === "string" && search.trim() ? search.trim() : null;
-  const [first, choices] = await Promise.all([runOperation(context, MembersDocument, { search: text }), runOperation(context, MemberChoicesDocument, {})]);
+  const [first, choices] = await Promise.all([
+    runOperation(context, MembersDocument, { search: text }),
+    allChoices(
+      () => runOperation(context, MemberChoicesDocument, {}),
+      (variables) => runOperation(context, MemberChoicesMoreDocument, variables),
+    ),
+  ]);
 
   return (
     <>
@@ -32,3 +39,4 @@ export default async function MembersPage({
     </>
   );
 }
+

@@ -13,14 +13,8 @@ function orderMutation(command: AnyCommand) {
     const session = allowed(context, command.permission);
     const result = (await executeCommand(command, session, args, { idempotencyKey: context.idempotencyKey })) as CommandResult<{ id: string }>;
     // The change is saved already: a person who may change but not read orders gets no order, never an error, which
-    // would look like a failure and could make them create the order twice.
-    const read = async (id: string) => {
-      try {
-        return await readOrder(allowed(context, "order.read"), id);
-      } catch {
-        return null;
-      }
-    };
+    // would look like a failure and could make them create the order twice. Other failures of the read stay failures.
+    const read = (id: string) => (session.can("order.read") ? readOrder(allowed(context, "order.read"), id) : null);
     if (result.ok) return { salesOrder: await read(result.value.id), errors: [] };
     const id = (result.current as { id?: string } | undefined)?.id;
     return { salesOrder: id ? await read(id) : null, errors: result.errors };

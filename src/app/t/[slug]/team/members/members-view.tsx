@@ -22,6 +22,7 @@ import { formatDay, formatMoment } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
+import { INVITATION_DAYS } from "@/modules/team/rules";
 import { InviteButton } from "./invite-button";
 import { isLastOwner, roleSentence, type Choices, type Member } from "./members-shared";
 import { InviteDrawer } from "./invite-drawer";
@@ -191,7 +192,7 @@ export function MembersView({ initial, search, choices }: { initial: MembersQuer
           searchHref={(email) => `/t/${encodeURIComponent(shell.slug)}/team/members?search=${encodeURIComponent(email)}`}
           onClose={closeInvite}
           onSaved={(member) => {
-            toast({ tone: "success", message: t("members.sent", { email: member.email, days: 7 }) });
+            toast({ tone: "success", message: t("members.sent", { email: member.email, days: INVITATION_DAYS }) });
             upsert(member);
             closeInvite();
           }}

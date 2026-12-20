@@ -10,8 +10,10 @@ import { Button } from "@/ui/button";
 import { cn } from "@/ui/cn";
 import { useConnection } from "@/ui/data/client";
 import { useLive } from "@/ui/data/live";
+import { useMenuCount, useSetMenuCount } from "@/ui/data/menu-counts";
 import { EmptyState } from "@/ui/empty-state";
 import { formatAge } from "@/ui/format";
+import { INBOX_MENU_KEY } from "@/ui/menu";
 import { t, type MessageKey } from "@/ui/messages";
 import { SplitView } from "@/ui/split-view";
 import { Tabs } from "@/ui/tabs";
@@ -19,37 +21,36 @@ import { LiveRowsProvider } from "./inbox-live";
 import { conversationHref, INBOX_KEYS, inboxHref, inboxKeyActs, liveListChange, personOf, VIEWS, viewQuery, type InboxRow, type InboxViewName } from "./inbox-shared";
 
 // The list of the inbox (PILOT-F2) beside the chosen conversation. A live change of a conversation updates its row in
-// place and is shared with the open conversation; only a lost connection loads the page again (#164).
+// place and is shared with the open conversation; only a lost connection loads the page again (#164). The number of
+// waiting conversations is the one of the menu, which the layout loads with the page: the page does not count again (#109).
 
 export interface InboxViewProps {
   slug: string;
   view: InboxViewName;
   memberId: string;
   initial: InboxListQuery["conversations"];
-  /** The number of conversations that wait for a person, for the tab. */
-  waiting: number;
   selectedId: string | null;
   detail: ReactNode;
 }
 
-export function InboxView({ slug, view, memberId, initial, waiting, selectedId, detail }: InboxViewProps) {
+export function InboxView({ slug, view, memberId, initial, selectedId, detail }: InboxViewProps) {
   const router = useRouter();
   const query = useMemo(() => viewQuery(view, memberId), [view, memberId]);
   const pick = useCallback((result: InboxListQuery) => result.conversations, []);
   const { nodes, hasNextPage, loadMore, loadingMore, upsert } = useConnection(InboxListDocument, initial, query, pick);
   const client = useClient();
   const [live, setLive] = useState<ReadonlyMap<string, InboxRow>>(new Map());
-  // The number for the tab: the page's until a live change counts again.
-  const [counted, setCounted] = useState({ base: waiting, value: waiting });
-  const waitingNow = counted.base === waiting ? counted.value : waiting;
+  // The number for the tab, shared with the menu and the title of the tab (#164).
+  const waitingNow = useMenuCount(INBOX_MENU_KEY) ?? 0;
+  const setMenuCount = useSetMenuCount();
   const shown = useRef(nodes);
   useEffect(() => {
     shown.current = nodes;
   }, [nodes]);
 
-  const onChange = useCallback(
-    (data: InboxConversationUpdatedSubscription) => {
-      const incoming = data.conversationUpdated;
+  // A newer version of a conversation, live or from a change on this page: its row, and the count if a status changed.
+  const share = useCallback(
+    (incoming: InboxRow) => {
       setLive((current) => {
         const had = current.get(incoming.id);
         if (had && had.version >= incoming.version) return current;
@@ -63,14 +64,17 @@ export function InboxView({ slug, view, memberId, initial, waiting, selectedId, 
           .toPromise()
           .then((result) => {
             const total = result.data?.conversations.totalCount;
-            if (typeof total === "number") setCounted({ base: waiting, value: total });
+            if (typeof total === "number") setMenuCount(INBOX_MENU_KEY, total);
           });
       }
     },
-    [client, view, memberId, upsert, waiting],
+    [client, view, memberId, upsert, setMenuCount],
   );
+  const onChange = useCallback((data: InboxConversationUpdatedSubscription) => share(data.conversationUpdated), [share]);
   const refresh = useCallback(() => router.refresh(), [router]);
   useLive(InboxConversationUpdatedDocument, useMemo(() => ({}), []), onChange, refresh);
+
+  const shared = useMemo(() => ({ rows: live, share }), [live, share]);
 
   // J opens the next conversation of the list, when no field has the focus.
   useEffect(() => {
@@ -126,7 +130,7 @@ export function InboxView({ slug, view, memberId, initial, waiting, selectedId, 
   );
 
   return (
-    <LiveRowsProvider value={live}>
+    <LiveRowsProvider value={shared}>
       <SplitView list={list} detail={detail} selected={selectedId !== null} />
     </LiveRowsProvider>
   );

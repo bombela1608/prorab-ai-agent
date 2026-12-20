@@ -671,6 +671,12 @@ export function leadResolvers(deps: LeadDeps) {
       if (!(DISQUALIFY_REASONS as readonly string[]).includes(reason)) return refused(lead, "VALIDATION", "invalid", "Choose spam, duplicate or not served.", ["reason"]);
       const original = reason === "duplicate" ? store.get("Lead", String(args.duplicateOfId ?? "")) : null;
       if (reason === "duplicate" && (!original || original.id === lead.id)) return refused(lead, "VALIDATION", "required", "Choose the other lead.", ["duplicateOfId"]);
+      // As the server: no circle of duplicates of any length (#124).
+      const seen = new Set<string>();
+      for (let current: MockRecord | null = original; current && !seen.has(String(current.id)); current = store.get("Lead", String((current.duplicateOf as { id?: string } | null)?.id ?? ""))) {
+        if (current.id === lead.id) return refused(lead, "VALIDATION", "invalid", "The other lead does not exist.", ["duplicateOfId"]);
+        seen.add(String(current.id));
+      }
       // The link to the original is kept, though the schema does not show it yet.
       return send(context, store, lead, "disqualified", () => (lead.duplicateOf = original ? ref("Lead", original.id) : null), reason);
     },
