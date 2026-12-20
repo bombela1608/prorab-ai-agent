@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import en from "@/messages/en.json";
 import { hasMessage, reasonText, t } from "./messages";
 
 describe("messages", () => {
@@ -31,5 +32,10 @@ describe("messages", () => {
   it("says what is wrong for the catch-all reason `invalid`, as the API names it (#258)", () => {
     expect(reasonText("invalid", "The current password is wrong.")).toBe("The current password is wrong.");
     expect(reasonText("invalid", "")).toBe("This value cannot be used. Check it and try again.");
+  });
+
+  it("writes the channels as names, with a capital, since they stand alone as labels (#357)", () => {
+    const names = Object.values(en.inbox.channel);
+    expect(names.filter((name) => name[0] !== name[0].toUpperCase())).toEqual([]);
   });
 });

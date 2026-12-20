@@ -23,7 +23,7 @@ const note = (page: Page) => page.getByLabel("Internal note", { exact: true });
 const messages = (page: Page) => page.getByRole("list", { name: "Inbox" });
 /**
  * The open conversation, whose heading tells its status. The list beside it updates its row live and shows the same
- * text, such as "chat · With Dana Brooks" (#271).
+ * text, such as "Chat · With Dana Brooks" (#271).
  */
 const conversation = (page: Page) => page.getByRole("region");
 
@@ -49,7 +49,7 @@ test("Enter sends a reply and takes the waiting conversation; Shift with Enter a
   await reply(page).press("Enter");
   await expect(messages(page).getByText("Hi Maria\nFriday 14:00 works.")).toBeVisible();
   await expect(reply(page)).toHaveValue("");
-  await expect(conversation(page).getByText(/^chat · With /)).toBeVisible();
+  await expect(conversation(page).getByText(/^Chat · With /)).toBeVisible();
 });
 
 test("an internal note cannot reach the customer by any key of its field", async ({ page }) => {
@@ -99,9 +99,9 @@ test("works with the keyboard alone: J opens the next, T takes, R resolves", asy
   await expect(page).toHaveURL(/\/inbox\/[0-9a-f-]+\?view=all$/);
   await open(page, `${INBOX}/${await fresh(page, "waiting")}`);
   await page.locator("body").press("t");
-  await expect(conversation(page).getByText(/^chat · With /)).toBeVisible();
+  await expect(conversation(page).getByText(/^Chat · With /)).toBeVisible();
   await page.locator("body").press("r");
-  await expect(conversation(page).getByText("chat · Resolved")).toBeVisible();
+  await expect(conversation(page).getByText("Chat · Resolved")).toBeVisible();
   await expectNoAxeErrors(page);
 });
 
@@ -117,7 +117,7 @@ test("resolving updates the row and the count without loading the page again", a
     if (request.headers()["rsc"]) reloads++;
   });
   await page.getByRole("button", { name: "Resolve" }).click();
-  await expect(conversation(page).getByText("chat · Resolved")).toBeVisible();
+  await expect(conversation(page).getByText("Chat · Resolved")).toBeVisible();
   await expect(page.locator(`a[href*="/inbox/${id}"]`)).toContainText("Resolved");
   await expect(tab).toContainText(String(before - 1));
   expect(reloads).toBe(0);
@@ -129,7 +129,7 @@ test("spam asks first and closes the conversation", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Mark as spam?" });
   await expect(dialog).toContainText("Later messages of this sender are refused.");
   await dialog.getByRole("button", { name: "Mark as spam" }).click();
-  await expect(conversation(page).getByText("chat · Closed")).toBeVisible();
+  await expect(conversation(page).getByText("Chat · Closed")).toBeVisible();
 });
 
 test("the keys of the inbox do nothing while a dialog asks a question", async ({ page }) => {
