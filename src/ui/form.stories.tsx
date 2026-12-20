@@ -228,6 +228,6 @@ export const ErrorOfRemovedField: Story = {
     await userEvent.click(canvas.getByRole("button", { name: "Hide position" }));
     await userEvent.click(canvas.getByRole("button", { name: "Save" }));
     await expect(await canvas.findByText("Check the marked fields.")).toBeVisible();
-    await expect(await canvas.findByText("This is too long.")).toBeVisible();
+    await expect(await canvas.findByText("This is too long. Make it shorter.")).toBeVisible();
   },
 };

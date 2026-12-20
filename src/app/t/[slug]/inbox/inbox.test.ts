@@ -161,7 +161,7 @@ describe("a failed change in the inbox (#164)", () => {
     });
     expect(inboxFailure({ kind: "refused", errors: [{ code: "CONFLICT", reason: "version_old", message: "m" }], current: { id: "c1" } })).toEqual({
       kind: "message",
-      text: "This was changed in the meantime.",
+      text: "Someone changed this in the meantime. Load the page again to see the change.",
       reload: true,
     });
     expect(inboxFailure({ kind: "offline" })).toEqual({ kind: "message", text: "No connection. Your input is kept.", reload: false });
