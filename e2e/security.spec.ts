@@ -60,6 +60,22 @@ test("a page runs only the scripts with its nonce, and a script put into it does
   expect(await page.evaluate(() => (window as unknown as { injected?: boolean }).injected)).toBeUndefined();
 });
 
+// The page for an unknown address must be made per request too: a page built in advance has scripts without the nonce,
+// which 'strict-dynamic' refuses, and the page would not start.
+test("the page for an unknown address runs its scripts with the nonce", async ({ browser }) => {
+  const page = await open(browser, null);
+  const response = await page.goto("/no/such/page");
+  expect(response!.status()).toBe(404);
+  const nonce = /'nonce-([^']+)'/.exec(response!.headers()["content-security-policy"])?.[1];
+  const scripts = await page.locator("script").evaluateAll((elements) => elements.map((element) => (element as HTMLScriptElement).nonce));
+  expect(scripts.length).toBeGreaterThan(0);
+  expect(new Set(scripts)).toEqual(new Set([nonce]));
+  // The scripts of Next.js ran: they start its router on the window.
+  await expect.poll(() => page.evaluate(() => Boolean((window as unknown as { next?: { router?: unknown } }).next?.router))).toBe(true);
+  await expect(page.getByRole("link", { name: "Your companies" })).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});
+
 test("with the policy a photo is added on the phone and shown to the office, and nothing is refused", async ({ browser }) => {
   test.setTimeout(60_000);
   const phone = await open(browser, setup.specialist.cookie, true);
