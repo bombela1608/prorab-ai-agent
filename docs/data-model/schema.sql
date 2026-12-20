@@ -198,6 +198,7 @@ create table outbox_event (
   published_at timestamptz,
   attempts integer not null default 0,
   next_attempt_at timestamptz,
+  claimed_at timestamptz,
   failed_at timestamptz,
   last_error text,
   created_at timestamptz not null default now(),
