@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createDatabase } from "@/platform/db";
 import type { DomainEvent, EventBus, EventHandler } from "@/platform/events";
 import { newId } from "@/platform/ids";
 import { windowStart } from "@/platform/rate-limit";
+import { withTenant } from "@/platform/tenancy";
 import { createLogin, createStaffCompany, staff, type Answer, type TestLogin } from "../../../test/staff";
 import { registerConversationHandlers } from "./live";
 import { proofSolved, solveProof, VISITOR_SESSION_DAYS } from "./tokens";
@@ -23,6 +24,12 @@ import {
   streamWidget,
   VISITOR_MESSAGES_PER_COMPANY_HOUR,
 } from "./widget";
+
+// The scope of a company as it is, only watched: the test of the stream counts the queries of an open chat.
+vi.mock("@/platform/tenancy", async (original) => {
+  const tenancy = await original<typeof import("@/platform/tenancy")>();
+  return { ...tenancy, withTenant: vi.fn(tenancy.withTenant) };
+});
 
 // PILOT-B1, part widget: the REST paths of the chat on widget.<platform>, their tokens and limits, and the stream.
 
@@ -389,6 +396,27 @@ describe("the stream", () => {
     expect(text).toContain(`event: message\ndata: {"id":"${replyId}"}`);
     expect(text).not.toContain(noteId);
     expect(text.match(/event: message/g)).toHaveLength(1);
+  });
+});
+
+describe("the stream of an open chat", () => {
+  it("asks the database once for another visitor's conversation, not once per message of it (#103)", async () => {
+    const company = await companyWithWidget("Otto Open");
+    const token = await tokenOf(company);
+    await say(token, "Mine");
+    const otherToken = await tokenOf(company);
+    await say(otherToken, "Theirs 1");
+    const before = new Set((await owner.outboxEvent.findMany({ where: { tenantId: company.id }, select: { id: true } })).map((row) => row.id));
+    for (const body of ["Theirs 2", "Theirs 3", "Theirs 4"]) await say(otherToken, body);
+
+    const controller = new AbortController();
+    const answer = await streamWidget(new Request(`${WIDGET}/widget/stream`, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal }));
+    await answer.body!.getReader().read();
+    vi.mocked(withTenant).mockClear();
+    await announce(company.id, before);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    controller.abort();
+    expect(vi.mocked(withTenant).mock.calls.filter(([tenantId]) => tenantId === company.id)).toHaveLength(1);
   });
 });
 
