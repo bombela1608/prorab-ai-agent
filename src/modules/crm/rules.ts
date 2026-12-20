@@ -16,6 +16,7 @@ export const DEFAULT_STAGES = [
   { name: "New", leadStatus: "new" },
   { name: "Contacted", leadStatus: "contacted" },
   { name: "Qualified", leadStatus: "qualified" },
+  { name: "Quoted", leadStatus: "quoted" },
   { name: "Won", leadStatus: "won" },
   { name: "Lost", leadStatus: "lost" },
 ] as const;

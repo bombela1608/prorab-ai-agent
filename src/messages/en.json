@@ -1713,7 +1713,10 @@
     "dueToday": "Today, {time}",
     "dueTomorrow": "Tomorrow, {time}",
     "dueYesterday": "Yesterday, {time}",
-    "dueOn": "{day}, {time}"
+    "dueOn": "{day}, {time}",
+    "system": {
+      "quoteClosed": "Follow up {name}: quote {number} has ended"
+    }
   },
   "authApi": {
     "fields": {

@@ -9,6 +9,9 @@ export const QUOTE_VALID_DAYS = 30;
 /** Longest message to the customer, as a note in "Texts" of docs/milestones/README.md#values. */
 export const QUOTE_MESSAGE_MAX = 2000;
 
+/** A quote is open while it can still be sent, approved or accepted (docs/state-machines.md#lead). */
+export const OPEN_QUOTE_STATUSES = ["draft", "pending_approval", "sent"] as const;
+
 /** Statuses of a lead that a quote can be written for: not yet won, lost or disqualified. */
 export const QUOTABLE_LEAD_STATUSES = ["new", "contacted", "qualified", "quoted"];
 

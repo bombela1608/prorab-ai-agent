@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 // The staff endpoint first: it loads the modules in the order of the app, which their links to each other need.
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { createDatabase } from "@/platform/db";
+import { fireDueTimers } from "@/platform/transitions/timers";
 import { addDays, dateInZone, endOfDayInZone } from "@/platform/time/zones";
 import { QUOTE_SEND_ACTION, QUOTE_VALID_DAYS, VALIDITY_ELAPSED } from "./rules";
 
@@ -11,7 +12,7 @@ import { QUOTE_SEND_ACTION, QUOTE_VALID_DAYS, VALIDITY_ELAPSED } from "./rules";
 const owner = createDatabase(inject("ownerDatabaseUrl"));
 const ZONE = "America/Chicago";
 
-const QUOTE = "id number revision status version allowedEvents validUntil sentAt message subtotal { amount } discount { amount } tax { amount } total { amount currency } customer { id } location { id } createdBy { type id name } lines { id description quantity unitPrice { amount } discount { amount } taxRate total { amount } }";
+const QUOTE = "id number revision status version allowedEvents validUntil sentAt approval { id decision comment decidedBy { id } } lead { id status } message subtotal { amount } discount { amount } tax { amount } total { amount currency } customer { id } location { id } createdBy { type id name } lines { id description quantity unitPrice { amount } discount { amount } taxRate total { amount } }";
 const SAVE = `mutation($id: ID, $input: QuoteInput!, $version: Int) { quoteSave(id: $id, input: $input, version: $version) { quote { ${QUOTE} } errors { code reason field } } }`;
 const SUBMIT = `mutation($id: ID!, $version: Int) { quoteSubmit(id: $id, version: $version) { quote { ${QUOTE} } errors { code reason field } } }`;
 const REVISE = `mutation($id: ID!) { quoteRevise(id: $id) { quote { ${QUOTE} } errors { code reason field } } }`;
@@ -21,6 +22,14 @@ const LIST = "query($status: [QuoteStatus!], $customerId: ID) { quotes(status: $
 const SERVICE = "mutation($input: CatalogItemInput!) { catalogItemSave(input: $input) { catalogItem { id } errors { code } } }";
 const TAX = `mutation($rate: Decimal!, $validFrom: Date!) { taxRateSave(jurisdiction: "US", taxCategory: "standard", rate: $rate, validFrom: $validFrom) { errors { code } } }`;
 const CUSTOMER = "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } errors { code } } }";
+const APPROVE = `mutation($id: ID!) { quoteApprove(id: $id) { quote { ${QUOTE} } errors { code reason field } } }`;
+const REJECT = `mutation($id: ID!, $comment: String!) { quoteReject(id: $id, comment: $comment) { quote { ${QUOTE} } errors { code reason field } } }`;
+const APPROVALS = "query($open: Boolean, $mine: Boolean) { approvals(open: $open, mine: $mine) { nodes { id subject { type id label } decision approvers { id } requestedBy { id } } totalCount } }";
+const DECIDE = "mutation($id: ID!, $decision: ApprovalDecision!, $comment: String) { approvalDecide(id: $id, decision: $decision, comment: $comment) { approvalRequest { id decision comment } errors { code reason field } } }";
+const SOURCES = "{ leadSources { id name } }";
+const LEAD_SAVE = "mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } errors { code } } }";
+const LEAD = "query($id: ID!) { lead(id: $id) { status stage { name } customer { id } } }";
+const LEAD_LOSE = "mutation($id: ID!, $reason: String!) { leadLose(id: $id, reason: $reason) { errors { code reason } } }";
 
 type Quote = {
   id: string;
@@ -31,6 +40,8 @@ type Quote = {
   allowedEvents: string[];
   validUntil: string;
   sentAt: string | null;
+  approval: { id: string; decision: string | null; comment: string | null; decidedBy: { id: string } | null } | null;
+  lead: { id: string; status: string } | null;
   message: string | null;
   total: { amount: string; currency: string };
   lines: { id: string; description: string; quantity: string; unitPrice: { amount: string }; discount: { amount: string } | null; taxRate: string; total: { amount: string } }[];
@@ -78,6 +89,7 @@ beforeAll(async () => {
   founder = await createLogin(owner, "Quinn Quotes");
   company = await createStaffCompany(owner, founder);
   locationId = (await owner.location.findFirstOrThrow({ where: { tenantId: company.id } })).id;
+  members.founder = (await owner.membership.findFirstOrThrow({ where: { tenantId: company.id, isOwner: true } })).id;
   for (const [name, role] of [["ops", "operations"], ["sam", "specialist"], ["sid", "specialist"], ["admin", "admin"]]) {
     logins[name] = await createLogin(owner, `${name} Quotes`);
     members[name] = (await addMember(owner, company.id, logins[name], role)).membershipId;
@@ -111,13 +123,13 @@ describe("quoteSave", () => {
     expect(Number(next.number.slice(2))).toBe(Number(quote.number.slice(2)) + 1);
   });
 
-  it("refuses a quote without lines, a past last day, an unknown location, and a lead for now", async () => {
+  it("refuses a quote without lines, a past last day, an unknown location, and an unknown lead", async () => {
     const { errors } = await save({ lines: [], validUntil: addDays(today(), -1), locationId: customerId, leadId: customerId });
     expect(errors).toEqual(
       expect.arrayContaining([
         { code: "VALIDATION", reason: "required", field: ["input", "lines"] },
         { code: "VALIDATION", reason: "invalid", field: ["input", "locationId"] },
-        { code: "VALIDATION", reason: "not_yet", field: ["input", "leadId"] },
+        { code: "VALIDATION", reason: "invalid", field: ["input", "leadId"] },
       ]),
     );
     const past = await save({ lines: [{ catalogItemId: drain, quantity: "1" }], validUntil: addDays(today(), -1) });
@@ -239,5 +251,153 @@ describe("reading quotes", () => {
     expect((await run(ONE, { id: others.id }, logins.sid)).data!.quote).toBeNull();
     const ownerSees = (await run(LIST, { status: ["DRAFT"], customerId: ownCustomers.sid })).data!.quotes.nodes.map((node: { id: string }) => node.id);
     expect(ownerSees).toEqual(expect.arrayContaining([own.id, others.id]));
+  });
+});
+
+// PILOT-B4, second part (#413): approvals, the events to the lead, and the end of a sent quote.
+
+async function lead(fields: Record<string, unknown> = {}): Promise<string> {
+  const phone = (await run(SOURCES, {})).data!.leadSources.find((source: { name: string }) => source.name === "Phone").id;
+  const answer = await run(LEAD_SAVE, { input: { sourceId: phone, contactName: "Lee Lead", contactPhone: "+13125550100", need: "Drain", ownerId: members.ops, ...fields } });
+  expect(answer.data!.leadSave.errors).toEqual([]);
+  return answer.data!.leadSave.lead.id;
+}
+
+const leadNow = async (id: string) => (await run(LEAD, { id })).data!.lead as { status: string; stage: { name: string }; customer: { id: string } | null };
+
+async function sent(input: Record<string, unknown> = {}): Promise<Quote> {
+  const quote = await draft(input);
+  const answer = await act(SUBMIT, { id: quote.id });
+  expect(answer.errors).toEqual([]);
+  return answer.quote!;
+}
+
+describe("quotes of a lead", () => {
+  it("qualifies a new lead when its quote is sent, gives it the customer of the quote, and moves it to Quoted", async () => {
+    const leadId = await lead();
+    expect((await leadNow(leadId)).status).toBe("NEW");
+    const quote = await sent({ leadId });
+    expect(quote.lead).toEqual({ id: leadId, status: "QUOTED" });
+    expect(await leadNow(leadId)).toEqual({ status: "QUOTED", stage: { name: "Quoted" }, customer: { id: customerId } });
+  });
+
+  it("refuses to send the quote of a lead without a need, and keeps it a draft", async () => {
+    const leadId = await lead({ need: null });
+    const quote = await draft({ leadId });
+    const answer = await act(SUBMIT, { id: quote.id });
+    expect(answer.errors).toEqual([{ code: "GUARD_FAILED", reason: "need_missing", field: null }]);
+    expect(answer.quote!.status).toBe("DRAFT");
+    expect((await leadNow(leadId)).status).toBe("NEW");
+  });
+
+  it("refuses a lead that is closed or belongs to another customer", async () => {
+    const other = (await run(CUSTOMER, { input: { kind: "PERSON", displayName: "Lead Owner" } })).data!.customerSave.customer.id;
+    const theirs = await lead({ customerId: other });
+    expect((await save({ leadId: theirs, lines: [{ catalogItemId: drain, quantity: "1" }] })).errors).toEqual([{ code: "VALIDATION", reason: "other_customer", field: ["input", "leadId"] }]);
+    const gone = await lead();
+    expect((await run(LEAD_LOSE, { id: gone, reason: "Too far" })).data!.leadLose.errors).toEqual([]);
+    expect((await save({ leadId: gone, lines: [{ catalogItemId: drain, quantity: "1" }] })).errors).toEqual([{ code: "VALIDATION", reason: "lead_closed", field: ["input", "leadId"] }]);
+  });
+
+  // Done when 6, the part of withdrawing: the lead stays quoted until its last sent quote ends.
+  it("keeps a lead quoted while one of its quotes is sent, then returns it to Qualified with a task for its owner", async () => {
+    const leadId = await lead({ contactName: "Two Quotes" });
+    const first = await sent({ leadId });
+    const second = await sent({ leadId });
+    expect((await act(WITHDRAW, { id: first.id })).quote!.status).toBe("WITHDRAWN");
+    expect((await leadNow(leadId)).status).toBe("QUOTED");
+    expect(await owner.task.count({ where: { subjectType: "lead", subjectId: leadId } })).toBe(0);
+    expect((await act(WITHDRAW, { id: second.id })).quote!.status).toBe("WITHDRAWN");
+    expect(await leadNow(leadId)).toMatchObject({ status: "QUALIFIED", stage: { name: "Qualified" } });
+    const task = await owner.task.findFirstOrThrow({ where: { subjectType: "lead", subjectId: leadId } });
+    expect(task).toMatchObject({ title: `Follow up Two Quotes: quote ${second.number} has ended`, assigneeMembershipId: members.ops, createdByType: "system" });
+  });
+
+  it("withdraws the open quotes of a lead that is lost, and leaves the lead lost", async () => {
+    const leadId = await lead();
+    const quote = await sent({ leadId });
+    const waiting = await draft({ leadId });
+    expect((await run(LEAD_LOSE, { id: leadId, reason: "Chose another company" })).data!.leadLose.errors).toEqual([]);
+    for (const id of [quote.id, waiting.id]) expect((await run(ONE, { id })).data!.quote.status).toBe("WITHDRAWN");
+    expect((await leadNow(leadId)).status).toBe("LOST");
+  });
+
+  // Done when 4, the date: a sent quote ends at the end of its last day in the time zone of its location.
+  it("expires a sent quote after the end of its last day, and returns its lead to Qualified", async () => {
+    const leadId = await lead();
+    const quote = await sent({ leadId, validUntil: today() });
+    const end = endOfDayInZone(today(), ZONE);
+    await fireDueTimers(new Date(end.getTime() - 1_000), { tenantId: company.id });
+    expect((await run(ONE, { id: quote.id })).data!.quote.status).toBe("SENT");
+    await fireDueTimers(new Date(end.getTime() + 1_000), { tenantId: company.id });
+    expect((await run(ONE, { id: quote.id })).data!.quote.status).toBe("EXPIRED");
+    expect((await leadNow(leadId)).status).toBe("QUALIFIED");
+  });
+});
+
+describe("approvals", () => {
+  const waitingOf = async (login: TestLogin, input: Record<string, unknown> = {}) => {
+    const quote = await draft({ customerId: ownCustomers.sam, ...input }, login);
+    expect((await act(SUBMIT, { id: quote.id }, login)).quote!.status).toBe("PENDING_APPROVAL");
+    return quote;
+  };
+
+  it("lists an open request with the members whose limit covers it, tells them, and lets one of them approve", async () => {
+    const quote = await waitingOf(logins.sam);
+    const open = (await run(APPROVALS, { open: true })).data!.approvals.nodes as { id: string; subject: { id: string; label: string }; approvers: { id: string }[] }[];
+    const request = open.find((node) => node.subject.id === quote.id)!;
+    expect(request.subject.label).toBe(quote.number);
+    expect(request.approvers.map((member) => member.id).sort()).toEqual([members.admin, members.ops, members.founder].sort());
+    const told = await owner.notification.findMany({ where: { topic: "approval_needed", subjectType: "quote", subjectId: quote.id, channel: "in_app" } });
+    expect(told.map((notice) => notice.recipientId).sort()).toEqual([members.admin, members.ops, members.founder].sort());
+
+    const approved = await act(APPROVE, { id: quote.id }, logins.ops);
+    expect(approved.errors).toEqual([]);
+    expect(approved.quote).toMatchObject({ status: "SENT", sentAt: expect.any(String), approval: { decision: "APPROVED", decidedBy: { id: members.ops } } });
+    expect(await owner.timer.count({ where: { entityType: "quote", entityId: quote.id, event: VALIDITY_ELAPSED } })).toBe(1);
+    expect((await run(APPROVALS, { open: true })).data!.approvals.nodes.map((node: { id: string }) => node.id)).not.toContain(request.id);
+  });
+
+  it("lets nobody approve their own quote, nor one above their own limit", async () => {
+    const own = await draft({ lines: [{ catalogItemId: drain, quantity: "1", unitPrice: usd(5_000) }] }, logins.ops);
+    expect((await act(SUBMIT, { id: own.id }, logins.ops)).quote!.status).toBe("PENDING_APPROVAL");
+    expect((await act(APPROVE, { id: own.id }, logins.ops)).errors).toEqual([{ code: "GUARD_FAILED", reason: "own_quote", field: null }]);
+    const large = await waitingOf(logins.sam, { lines: [{ catalogItemId: drain, quantity: "200" }] });
+    expect((await act(APPROVE, { id: large.id }, logins.ops)).errors).toEqual([{ code: "GUARD_FAILED", reason: "above_limit", field: null }]);
+    expect((await act(APPROVE, { id: large.id })).quote!.status).toBe("SENT");
+  });
+
+  it("needs a comment to reject, and shows it to the author on the draft", async () => {
+    const quote = await waitingOf(logins.sam);
+    expect((await act(REJECT, { id: quote.id, comment: "  " }, logins.ops)).errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["comment"] }]);
+    const rejected = await act(REJECT, { id: quote.id, comment: "Use the list price." }, logins.ops);
+    expect(rejected.quote).toMatchObject({ status: "DRAFT", approval: { decision: "REJECTED", comment: "Use the list price." } });
+    const seen = (await run(ONE, { id: quote.id }, logins.sam)).data!.quote;
+    expect(seen.approval).toMatchObject({ decision: "REJECTED", comment: "Use the list price." });
+  });
+
+  it("decides from the list of approvals, and no longer lists the request of a withdrawn quote", async () => {
+    const quote = await waitingOf(logins.sam);
+    const requestId = (await owner.approvalRequest.findFirstOrThrow({ where: { subjectId: quote.id } })).id;
+    const without = (await run(DECIDE, { id: requestId, decision: "REJECTED" }, logins.ops)).data!.approvalDecide;
+    expect(without.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["comment"] }]);
+    const decided = (await run(DECIDE, { id: requestId, decision: "APPROVED" }, logins.ops)).data!.approvalDecide;
+    expect(decided).toEqual({ approvalRequest: { id: requestId, decision: "APPROVED", comment: null }, errors: [] });
+    expect((await run(ONE, { id: quote.id })).data!.quote.status).toBe("SENT");
+
+    const withdrawn = await waitingOf(logins.sam);
+    expect((await act(WITHDRAW, { id: withdrawn.id }, logins.sam)).quote!.status).toBe("WITHDRAWN");
+    const open = (await run(APPROVALS, { open: true })).data!.approvals.nodes.map((node: { subject: { id: string } }) => node.subject.id);
+    expect(open).not.toContain(withdrawn.id);
+    const mine = (await run(APPROVALS, { mine: true }, logins.ops)).data!.approvals.nodes.map((node: { requestedBy: { id: string } }) => node.requestedBy.id);
+    expect(new Set(mine)).toEqual(new Set([members.ops]));
+  });
+
+  it("expires a quote at once when it is approved after its last day", async () => {
+    const quote = await waitingOf(logins.sam, { validUntil: today() });
+    await owner.quote.update({ where: { id: quote.id }, data: { validUntil: new Date(`${addDays(today(), -1)}T00:00:00Z`) } });
+    const approved = await act(APPROVE, { id: quote.id }, logins.ops);
+    expect(approved.errors).toEqual([]);
+    expect(approved.quote).toMatchObject({ status: "EXPIRED", sentAt: expect.any(String) });
   });
 });

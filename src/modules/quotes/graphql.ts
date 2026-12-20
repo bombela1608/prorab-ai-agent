@@ -1,8 +1,8 @@
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
-import { reviseQuote, saveQuote, submitQuote, withdrawQuote } from "./commands";
-import { readQuote, readQuotes } from "./queries";
+import { approveQuote, decideApproval, rejectQuote, reviseQuote, saveQuote, submitQuote, withdrawQuote } from "./commands";
+import { readApproval, readApprovals, readQuote, readQuotes } from "./queries";
 
 type Args = Record<string, unknown>;
 type AnyCommand = Command<unknown, { id: string }>;
@@ -29,4 +29,13 @@ export const quoteResolvers = {
   quoteSubmit: quoteMutation(submitQuote as AnyCommand),
   quoteRevise: quoteMutation(reviseQuote as AnyCommand),
   quoteWithdraw: quoteMutation(withdrawQuote as AnyCommand),
+  quoteApprove: quoteMutation(approveQuote as AnyCommand),
+  quoteReject: quoteMutation(rejectQuote as AnyCommand),
+  approvals: (_parent: unknown, args: Args, context: GraphQLContext) => readApprovals(allowed(context, "approval.read"), args),
+  approvalDecide: async (_parent: unknown, args: Args, context: GraphQLContext) => {
+    const session = allowed(context, decideApproval.permission);
+    const result = (await executeCommand(decideApproval as AnyCommand, session, args, { idempotencyKey: context.idempotencyKey })) as CommandResult<{ id: string }>;
+    const id = result.ok ? result.value.id : (result.current as { id?: string } | undefined)?.id;
+    return { approvalRequest: id ? await readApproval(session, id) : null, errors: result.ok ? [] : result.errors };
+  },
 };

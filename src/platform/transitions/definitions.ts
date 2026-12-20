@@ -20,7 +20,22 @@ import {
 import { purgeFromOf, rowsLeftToPurge } from "@/modules/company/purge";
 import { fileStore } from "@/platform/files";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
-import { askForApproval, endOpenApproval, freezeAndStartValidity, makeNextRevision, withinAuthorLimits } from "@/modules/quotes/workflow";
+import {
+  approveRequest,
+  approverCovers,
+  askForApproval,
+  closeForLead,
+  endOpenApproval,
+  followUpTask,
+  freezeAndStartValidity,
+  leadQuoted,
+  makeNextRevision,
+  noQuoteSent,
+  notTheAuthor,
+  rejectRequest,
+  withdrawOpenQuotes,
+  withinAuthorLimits,
+} from "@/modules/quotes/workflow";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -192,15 +207,16 @@ export const DISQUALIFY_REASON_VALUES: readonly string[] = ["spam", "duplicate",
 const notARequest: Guard = async ({ data }) =>
   data.reason && DISQUALIFY_REASON_VALUES.includes(data.reason) ? null : { code: "GUARD_FAILED", reason: "reason_missing", message: "Spam, duplicate or not served is needed." };
 
-const lost = (from: string): TransitionRow => ({ ...row(from, "lead_lost", "lost"), guard: reasonGiven });
+const lost = (from: string): TransitionRow => ({ ...row(from, "lead_lost", "lost"), guard: reasonGiven, effects: [withdrawOpenQuotes] });
 const disqualified = (from: string): TransitionRow => ({ ...row(from, "disqualified", "disqualified"), guard: notARequest });
 const qualifiedFrom = (from: string): TransitionRow => ({ ...row(from, "qualified", "qualified"), guard: needAndContact });
 
 /** An order wins a lead only with a customer; orderCreate links the customer of the order first. */
 const customerLinked: Guard = async ({ record }) => (record.customer_id ? null : { code: "GUARD_FAILED", message: "The lead has no customer." });
-const won = (from: string): TransitionRow => ({ ...row(from, "order_created", "won"), guard: customerLinked });
+const won = (from: string): TransitionRow => ({ ...row(from, "order_created", "won"), guard: customerLinked, effects: [withdrawOpenQuotes] });
 
 // The customer of a qualified lead and its stage after a change follow in src/modules/crm, which sends every lead event.
+// The rows of "quoted" are those of the pilot (PILOT-B4): the quotes of the lead send quote_sent and quote_closed.
 export const LEAD: Workflow = {
   machine: "lead",
   initial: "new",
@@ -214,9 +230,15 @@ export const LEAD: Workflow = {
     won("contacted"),
     lost("contacted"),
     disqualified("contacted"),
+    row("qualified", "quote_sent", "quoted"),
     won("qualified"),
     lost("qualified"),
     disqualified("qualified"),
+    row("quoted", "quote_sent", "quoted"),
+    { ...row("quoted", "quote_closed", "qualified"), guard: noQuoteSent, effects: [followUpTask] },
+    { ...row("quoted", "quote_accepted", "won"), effects: [withdrawOpenQuotes] },
+    won("quoted"),
+    lost("quoted"),
     row("lost", "reopened", "contacted"),
   ],
 };
@@ -503,25 +525,26 @@ export const KNOWLEDGE_DOCUMENT_VERSION: Workflow = {
 
 /**
  * A quote (PILOT-B4), one row per revision. The rows are those of the pilot table of docs/state-machines.md. A quote within
- * the limits of its author is sent; otherwise the second row of `submitted` asks for an approval. Approving, rejecting,
- * the customer's answers and the events to the lead get their guards and effects in the next parts of the story (#380).
+ * the limits of its author and its sender is sent; otherwise the second row of `submitted` asks for an approval, which a
+ * member other than the author decides. Sending, and a quote that ends, tell its lead. The customer's answers get their
+ * effects in the next part of the story (#380).
  */
 export const QUOTE: Workflow = {
   machine: "quote",
   initial: "draft",
   rows: [
-    { ...row("draft", "submitted", "sent"), guard: withinAuthorLimits, effects: [freezeAndStartValidity] },
+    { ...row("draft", "submitted", "sent"), guard: withinAuthorLimits, effects: [leadQuoted, freezeAndStartValidity] },
     { ...row("draft", "submitted", "pending_approval"), effects: [askForApproval] },
-    row("draft", "withdrawn", "withdrawn"),
+    { ...row("draft", "withdrawn", "withdrawn"), effects: [closeForLead] },
     row("sent", "viewed", "sent"),
     row("sent", "accepted", "accepted"),
-    row("sent", "declined", "declined"),
-    row("sent", "validity_elapsed", "expired"),
+    { ...row("sent", "declined", "declined"), effects: [closeForLead] },
+    { ...row("sent", "validity_elapsed", "expired"), effects: [closeForLead] },
     { ...row("sent", "revised", "superseded"), effects: [makeNextRevision] },
-    row("sent", "withdrawn", "withdrawn"),
-    row("pending_approval", "approved", "sent"),
-    row("pending_approval", "rejected", "draft"),
-    { ...row("pending_approval", "withdrawn", "withdrawn"), effects: [endOpenApproval] },
+    { ...row("sent", "withdrawn", "withdrawn"), effects: [closeForLead] },
+    { ...row("pending_approval", "approved", "sent"), guard: approverCovers, effects: [approveRequest, leadQuoted, freezeAndStartValidity] },
+    { ...row("pending_approval", "rejected", "draft"), guard: notTheAuthor, effects: [rejectRequest] },
+    { ...row("pending_approval", "withdrawn", "withdrawn"), effects: [endOpenApproval, closeForLead] },
   ],
 };
 
@@ -529,7 +552,7 @@ export const QUOTE: Workflow = {
  * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
  * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
  */
-export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine]);
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine]);
 
 /** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
