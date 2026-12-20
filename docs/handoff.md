@@ -113,6 +113,27 @@ The owner allowed merges with green checks and releases of `main` overnight. The
 - The owner decided #57: the nonce of the CSP stays, and pages are not cached statically for now. On #64 he decided to remove the old generators; the wireframe generator and the three checks are still used and stay until he says otherwise.
 - Left for the owner on purpose: PILOT-I4 (staging, new hostnames and alarms add AWS cost and account changes) and the online embeddings container of PILOT-B2 under `infra/` (a paid container).
 
+## Night of 2026-12-19 to 2026-12-20
+
+- The owner approved the team's picks on #148 item 3, #177 items 1 to 4, #179 item 1, #184 and #65; they are built and merged. Most other decisions of the table below were made by the team in the owner's absence and recorded on each issue as "decided by team in owner's absence, owner may revisit".
+- Team: Саша coordinates, merges and releases; Игорь, Роман, Серёжа and Дима build; Анна Кинг (product manager) triages the QA issues of Стас; a code reviewer in soft mode holds a merge (label `review-hold`) only for a security hole, broken logic or data loss. PRs that touch access, tenancy, money or redirects were reviewed before the merge: #296, #309, #310, #311, #314.
+- PRs merged in batches (#290, #291, #298), then one at a time from a queue. All QA issues labelled MVP are closed: #274, #275, #276, #284.
+- Online: `3744e1e28a1f` since 01:21 UTC, checked: `/health`, upload, alarms.
+- The release of `9dc09ee` failed at the new check for a running release task: the GitHub release role has no `ecs:ListTasks`. The site went back to `98a96006bc6c` by itself and was checked. #307 lets the release go on with a warning; `infra/github.ts` adds the permission, which takes effect when the owner deploys the stack.
+- Releases wait while the queue merges: each merge starts a newer release, which cancels the one waiting for CI. Pause merging until a release is online.
+- The release loop was stopped at about 01:25 UTC because the SSO login ends at about 02:00. Merges go on; releases go on after `aws sso login --profile prorab`.
+- The pilot was not started: its gate is MVP-I5 Done. Done when 2, 3 and 5 were done on 2026-12-19 (#312 corrects the status). Open: 1 (inviting a colleague, owner) and 4 (SES production access).
+
+Left for the owner from the night:
+
+| Item | Issue |
+|---|---|
+| `WIDGET_TOKEN_KEYS` as a secret of the app and worker; until then the chat widget answers 404 online | #177 |
+| Rolling deploys of the chat: stickiness of the target group or keeping the old chat files | #179 |
+| Deploy the stack for `ecs:ListTasks` of the release role | #307 |
+| `@confirm` (a second check of identity on sensitive operations) | #142 |
+| `/t/none/` links: which page shows them; QA to say | #240 |
+
 ## Waiting for the owner
 
 Decisions that the reviews of 2026-12-19 left, each with its issue. The faults that needed none are fixed in PRs.
