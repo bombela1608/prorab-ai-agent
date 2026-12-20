@@ -5,7 +5,7 @@ import { dateInZone } from "@/platform/time/zones";
 import { CREATED_EVENT, INVOICE, LEAD, PAYMENT, SALES_ORDER } from "@/platform/transitions";
 import { countQueries } from "../../../test/count-queries";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
-import { BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, periodOfDays, weeksUpTo } from "./dashboard";
+import { BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, ORDER_STATUS_BARS, periodOfDays, weekOf, weeksUpTo } from "./dashboard";
 
 // PILOT-F7, "Done when" 2: each number of the dashboard equals the sum or count of the list that it opens, read with the
 // list's own query and the same filters.
@@ -333,7 +333,109 @@ describe("the change of revenue", () => {
   });
 });
 
+// PILOT-F7.D24: the block Orders, a bar per status, each the count of the orders list it opens, in a company of its own
+// so the numbers above keep their orders.
+describe("the orders by status of the dashboard", () => {
+  const STATUSES = "query($period: DateRange!, $locationId: ID) { ownerDashboard(period: $period, locationId: $locationId) { orderStatuses { status count waiting completedFrom completedTo } } }";
+  type Bar = { status: string; count: number; waiting: number; completedFrom: string | null; completedTo: string | null };
+  let shop: { id: string; slug: string };
+  let boss: TestLogin;
+  let here: string;
+  let there: string;
+  const inShop = (login: TestLogin, query: string, variables: Record<string, unknown> = {}) => staff(shop.slug, login.cookie, query, variables);
+  const bars = async (locationId: string | null = null) => {
+    const answer = await inShop(boss, STATUSES, { period, locationId });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.ownerDashboard.orderStatuses as Bar[];
+  };
+
+  beforeAll(async () => {
+    boss = await createLogin(owner, "Olga Orders");
+    shop = await createStaffCompany(owner, boss);
+    const tenantId = shop.id;
+    here = (await owner.location.findFirstOrThrow({ where: { tenantId } })).id;
+    there = newId();
+    await owner.location.create({ data: { id: there, tenantId, name: "South", timeZone: ZONE, businessHours: { weekly: {}, exceptions: [] } } });
+    await owner.tenant.update({ where: { id: tenantId }, data: { timeZone: ZONE } });
+    const customerId = newId();
+    await owner.customer.create({ data: { id: customerId, tenantId, kind: "person", displayName: "Olive Order" } });
+    let number = 0;
+    const order = async (status: string, locationId: string, fields: { completedAt?: Date; heldDaysAgo?: number } = {}) => {
+      const id = newId();
+      number += 1;
+      await owner.salesOrder.create({
+        data: {
+          id, tenantId, number: `SO-${number}`, customerId, locationId, status, holdReason: status === "on_hold" ? "parts" : null, completedAt: fields.completedAt ?? null,
+          subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member",
+        },
+      });
+      await owner.stateTransition.create({ data: { id: newId(), tenantId, entityType: "sales_order", entityId: id, event: CREATED_EVENT, toState: "requested", actorType: "system", eventId: newId(), occurredAt: LONG_AGO } });
+      if (fields.heldDaysAgo !== undefined) {
+        const occurredAt = new Date(Date.now() - fields.heldDaysAgo * DAY_MS);
+        await owner.stateTransition.create({ data: { id: newId(), tenantId, entityType: "sales_order", entityId: id, event: "hold_placed", fromState: "confirmed", toState: "on_hold", actorType: "system", eventId: newId(), occurredAt } });
+      }
+    };
+    await order("requested", here);
+    await order("requested", there);
+    await order("confirmed", here);
+    await order("in_progress", there);
+    // Held 5 days: waiting; held 1 day: not yet.
+    await order("on_hold", here, { heldDaysAgo: 5 });
+    await order("on_hold", there, { heldDaysAgo: 1 });
+    // Completed now: this week; completed 8 days ago: an earlier week, not counted.
+    await order("completed", here, { completedAt: new Date() });
+    await order("completed", here, { completedAt: new Date(Date.now() - 8 * DAY_MS) });
+    await order("cancelled", here);
+  });
+
+  for (const which of ["all", "one"] as const) {
+    it(`equal the orders list of each status, ${which === "all" ? "for all locations" : "for one location"}`, async () => {
+      const locationId = which === "one" ? here : null;
+      const answer = await bars(locationId);
+      expect(answer.map((bar) => bar.status)).toEqual([...ORDER_STATUS_BARS]);
+      for (const bar of answer) {
+        const completedIn = bar.completedFrom ? { from: bar.completedFrom, to: bar.completedTo } : null;
+        const list = (await inShop(boss, ORDERS, { filter: { status: [bar.status], locationId, completedIn } })).data!.orders;
+        expect(bar.count, bar.status).toBe(list.totalCount);
+        expect(bar.count, bar.status).toBe(list.nodes.length);
+      }
+    });
+  }
+
+  it("count completed orders of this week only, and mark the orders on hold for more than 3 days as waiting", async () => {
+    const all = await bars();
+    expect(all.map((bar) => [bar.status, bar.count, bar.waiting])).toEqual([
+      ["REQUESTED", 2, 0],
+      ["CONFIRMED", 1, 0],
+      ["IN_PROGRESS", 1, 0],
+      ["ON_HOLD", 2, 1],
+      ["COMPLETED", 1, 0],
+    ]);
+    const week = periodOfDays(weekOf(dateInZone(new Date(), ZONE)), ZONE);
+    expect(all.at(-1)).toMatchObject({ completedFrom: week.from.toISOString(), completedTo: week.to.toISOString() });
+    expect(all.slice(0, -1).every((bar) => bar.completedFrom === null && bar.completedTo === null)).toBe(true);
+    const south = await bars(there);
+    expect(south.map((bar) => [bar.count, bar.waiting])).toEqual([[1, 0], [0, 0], [1, 0], [1, 0], [0, 0]]);
+  });
+
+  it("are null without order.read", async () => {
+    const hr = await createLogin(owner, "Hugo HR");
+    await addMember(owner, shop.id, hr, "hr");
+    const role = await owner.role.findUniqueOrThrow({ where: { tenantId_key: { tenantId: shop.id, key: "hr" } }, include: { permissions: true } });
+    const answer = await inShop(hr, STATUSES, { period });
+    expect(answer.errors).toBeUndefined();
+    expect(answer.data!.ownerDashboard.orderStatuses === null).toBe(!role.permissions.some((entry) => entry.permission === "order.read"));
+  });
+});
+
 describe("the weeks of the sparklines", () => {
+  it("give the week of a day, Monday to Sunday", () => {
+    expect(weekOf("2026-12-20")).toEqual({ from: "2026-12-14", to: "2026-12-20" });
+    expect(weekOf("2026-12-14")).toEqual({ from: "2026-12-14", to: "2026-12-20" });
+    expect(weekOf("2026-12-16")).toEqual({ from: "2026-12-14", to: "2026-12-20" });
+  });
+
+
   it("are the 8 weeks from Monday up to the last day, the last one cut at that day", () => {
     const sunday = weeksUpTo("2026-12-20");
     expect(sunday).toHaveLength(DASHBOARD_WEEKS);

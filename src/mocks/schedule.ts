@@ -154,7 +154,7 @@ export function scheduleResolvers(deps: ScheduleDeps) {
     if (visits.some((visit) => OPEN_VISITS.includes(String(visit.status)))) return;
     const returned = visits.filter((visit) => visit.status === "INCOMPLETE");
     if (returned.some((visit) => !visits.some((other) => idOf(other.followUpOf) === visit.id && other.status === "COMPLETED"))) return;
-    bump(order, { status: "COMPLETED" });
+    bump(order, { status: "COMPLETED", completedAt: nowIso() });
   }
 
   /**

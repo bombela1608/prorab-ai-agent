@@ -518,6 +518,7 @@ const search = searchResolvers({ storeOf, lists: { customers: customers.Query.cu
 
 const dashboard = dashboardResolvers({
   lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations, pipelines: leads.Query.pipelines },
+  zoneOf: (context) => tenantOf(context.session as MockSession).timeZone,
 });
 
 const files = fileResolvers({

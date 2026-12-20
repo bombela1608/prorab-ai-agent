@@ -1,22 +1,28 @@
 "use client";
 
 import { ClipboardList } from "lucide-react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { OrdersDocument, type OrderRowFragment, type OrdersQuery, type SalesOrderFilter } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
-import { FilterBar, searchFilter, useUrlFilters } from "@/ui/filter-bar";
-import { formatMoment, formatMoney } from "@/ui/format";
+import { FilterBar, searchFilter, selectFilter, useUrlFilters } from "@/ui/filter-bar";
+import { formatDay, formatMoment, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
-import { orderHref, ordersHref, SEARCH_PARAM, VIEW_PARAM, type OrderView } from "./order-paths";
+import { COMPLETED_FROM_PARAM, COMPLETED_TO_PARAM, ORDER_STATUSES, orderHref, ordersHref, SEARCH_PARAM, STATUS_PARAM, VIEW_PARAM, type OrderView } from "./order-paths";
 import { OPEN_VISITS } from "./order-actions";
 
-const FILTERS = [searchFilter(SEARCH_PARAM, t("orders.searchLabel"), t("orders.searchPlaceholder"))];
+const SEARCH = searchFilter(SEARCH_PARAM, t("orders.searchLabel"), t("orders.searchPlaceholder"));
+const FILTERS = [SEARCH];
+/** The view "All" also chooses one status (PILOT-F7.D24). */
+const ALL_FILTERS = [SEARCH, selectFilter(STATUS_PARAM, t("orders.statusFilter"), t("orders.allStatuses"), ORDER_STATUSES.map((status) => ({ value: status, label: t(`status.salesOrder.${status}` as never) })))];
+/** The last instant before `to`, so a period that ends at midnight shows its last day. */
+const LAST_MS = 1;
 const VIEWS: OrderView[] = ["open", "toConfirm", "needsVisit", "done", "all"];
 
 /** The job name. It is optional (#236), so a card on phones leaves it out when there is none (#357). */
@@ -29,9 +35,10 @@ function nextVisit(order: OrderRowFragment, zone: string): string {
   return [formatMoment(next.startsAt, zone), next.assignees.map((employee) => employee.fullName).join(", ")].filter(Boolean).join(" · ");
 }
 
-export function OrdersView({ slug, view, filter, initial, counts, zone }: { slug: string; view: OrderView; filter: SalesOrderFilter; initial: OrdersQuery["orders"]; counts: { toConfirm: number; needsVisit: number }; zone: string }) {
+export function OrdersView({ slug, view, filter, completedIn = null, initial, counts, zone }: { slug: string; view: OrderView; filter: SalesOrderFilter; completedIn?: { from: string; to: string } | null; initial: OrdersQuery["orders"]; counts: { toConfirm: number; needsVisit: number }; zone: string }) {
   const router = useRouter();
-  const filters = useUrlFilters(FILTERS);
+  const params = useSearchParams();
+  const filters = useUrlFilters(view === "all" ? ALL_FILTERS : FILTERS);
   const variables = useMemo(() => ({ filter }), [filter]);
   const pick = useCallback((result: OrdersQuery) => result.orders, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(OrdersDocument, initial, variables, pick);
@@ -61,6 +68,14 @@ export function OrdersView({ slug, view, filter, initial, counts, zone }: { slug
     <>
       <Tabs label={t("orders.views")} value={view} items={VIEWS.map((target) => ({ key: target, label: t(`orders.view.${target}`), href: tabHref(target), count: count(target) }))} />
       {view === "toConfirm" && <p className="mb-4 text-text-muted">{t("orders.toConfirmHint")}</p>}
+      {completedIn && (
+        <p className="mb-4 flex flex-wrap items-center gap-x-3 text-text-muted">
+          {t("orders.completedIn", { from: formatDay(completedIn.from, zone), to: formatDay(new Date(Date.parse(completedIn.to) - LAST_MS).toISOString(), zone) })}
+          <Link href={withoutCompleted(params)} className="inline-flex min-h-control-touch items-center font-medium text-brand underline lg:min-h-control">
+            {t("orders.anyCompletion")}
+          </Link>
+        </p>
+      )}
       <FilterBar state={filters} />
       <DataTable
         caption={t(`orders.view.${view}`)}
@@ -78,4 +93,12 @@ export function OrdersView({ slug, view, filter, initial, counts, zone }: { slug
       />
     </>
   );
+}
+
+/** The same list without the period of completion. */
+function withoutCompleted(params: URLSearchParams): string {
+  const next = new URLSearchParams(params);
+  next.delete(COMPLETED_FROM_PARAM);
+  next.delete(COMPLETED_TO_PARAM);
+  return `?${next.toString()}`;
 }

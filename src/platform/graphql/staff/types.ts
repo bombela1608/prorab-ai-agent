@@ -1121,6 +1121,7 @@ SalesOrderFilterRef.implement({ fields: (t) => ({
     needsVisit: t.field({ type: "Boolean", required: false, description: "Orders in confirmed or in_progress without an open visit.", }),
     unbilled: t.field({ type: "Boolean", required: false, description: "Completed orders with a line that is not billed.", }),
     search: t.field({ type: "String", required: false, }),
+    completedIn: t.field({ type: DateTimeRangeRef, required: false, description: "Orders completed in this period.", }),
   }) });
 
 SalesOrderConnectionRef.implement({ fields: (t) => ({

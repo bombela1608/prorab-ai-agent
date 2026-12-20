@@ -11,6 +11,12 @@ export const RECEIVED_PAYMENT_STATUSES = COUNTING_PAYMENT_STATUSES.map((status) 
 /** Invoices with a balance left, as `invoices` takes its status filter. */
 export const UNPAID_INVOICE_STATUSES = UNPAID_STATUSES.map((status) => status.toUpperCase());
 
+/**
+ * The bars of the block Orders (PILOT-F7.D24), in the order of the work. COMPLETED counts the orders completed this
+ * week, so the bar does not grow for ever.
+ */
+export const ORDER_STATUS_BARS = ["REQUESTED", "CONFIRMED", "IN_PROGRESS", "ON_HOLD", "COMPLETED"] as const;
+
 /** The leads of the board: every status but disqualified, as `leads` takes its status filter (lead-shared BOARD_STATUSES). */
 export const BOARD_LEAD_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "QUOTED", "WON", "LOST"];
 
@@ -24,6 +30,12 @@ function mondayOf(date: string): string {
   // getUTCDay is 0 on Sunday; a week starts on Monday.
   const back = (new Date(instant).getUTCDay() + 6) % WEEK_DAYS;
   return new Date(instant - back * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The week of a calendar date, Monday to Sunday, as calendar days. */
+export function weekOf(date: string): { from: string; to: string } {
+  const from = mondayOf(date);
+  return { from, to: new Date(Date.parse(`${from}T00:00:00Z`) + (WEEK_DAYS - 1) * DAY_MS).toISOString().slice(0, 10) };
 }
 
 /** The last DASHBOARD_WEEKS weeks up to `to`, the oldest first, as calendar days; the last week ends on `to`. */

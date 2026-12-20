@@ -511,6 +511,11 @@ extend input LeadFilter {
   staleSince: DateTime
 }
 
+extend input SalesOrderFilter {
+  "Orders completed in this period."
+  completedIn: DateTimeRange
+}
+
 extend input CustomerInput {
   tagIds: [ID!]
 }
@@ -1098,6 +1103,17 @@ type DashboardStage {
   count: Int!
 }
 
+"One bar of the dashboard's orders: a status with the count of its orders list."
+type DashboardOrderStatus {
+  status: SalesOrderStatus!
+  count: Int!
+  "Orders on hold for more than 3 days, as Needs attention lists them; 0 for other statuses."
+  waiting: Int!
+  "For COMPLETED, the orders list of this week in the company's time zone: completedIn from completedFrom to completedTo. Null for other statuses."
+  completedFrom: DateTime
+  completedTo: DateTime
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1119,6 +1135,8 @@ type OwnerDashboard {
   weeks: [DashboardWeek!]!
   "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read."
   pipeline: [DashboardStage!]
+  "Requested, confirmed, in progress, on hold and completed this week, in that order, each counted as the orders list of that status. Null without order.read."
+  orderStatuses: [DashboardOrderStatus!]
 }
 
 "The steps of the card Getting started of the dashboard (PILOT-F7.D19), in their order."

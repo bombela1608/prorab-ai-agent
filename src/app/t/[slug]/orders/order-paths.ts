@@ -1,4 +1,4 @@
-import type { SalesOrderFilter } from "@/generated/graphql/staff";
+import type { SalesOrderFilter, SalesOrderStatus } from "@/generated/graphql/staff";
 
 /** The views of the order list, each with its filter. "To confirm" shows when each order is cancelled. */
 export const ORDER_VIEWS = {
@@ -14,7 +14,34 @@ export const VIEW_PARAM = "view";
 export const SEARCH_PARAM = "search";
 export const isOrderView = (value: unknown): value is OrderView => typeof value === "string" && value in ORDER_VIEWS;
 
+/** One status of the list, chosen in the view "All" or opened from a bar of the dashboard (PILOT-F7.D24). */
+export const STATUS_PARAM = "status";
+/** Orders completed in a period, as the bar "Completed" of the dashboard opens them: two instants, ISO 8601. */
+export const COMPLETED_FROM_PARAM = "completedFrom";
+export const COMPLETED_TO_PARAM = "completedTo";
+/** The statuses a person can choose, in the order of the work. */
+export const ORDER_STATUSES: readonly SalesOrderStatus[] = ["REQUESTED", "CONFIRMED", "IN_PROGRESS", "ON_HOLD", "COMPLETED", "CLOSED", "CANCELLED"];
+export const isOrderStatus = (value: unknown): value is SalesOrderStatus => typeof value === "string" && (ORDER_STATUSES as readonly string[]).includes(value);
+const isInstant = (value: unknown): value is string => typeof value === "string" && !Number.isNaN(Date.parse(value));
+
+/** The filter of the list in the URL: one status and the period of completion, each null when absent or not valid. */
+export function statusFilterOf(query: Record<string, string | string[] | undefined>): { status: SalesOrderStatus | null; completedIn: { from: string; to: string } | null } {
+  const status = isOrderStatus(query[STATUS_PARAM]) ? query[STATUS_PARAM] : null;
+  const from = query[COMPLETED_FROM_PARAM];
+  const to = query[COMPLETED_TO_PARAM];
+  return { status, completedIn: isInstant(from) && isInstant(to) ? { from, to } : null };
+}
+
 export const ordersHref = (slug: string) => `/t/${encodeURIComponent(slug)}/orders`;
+/** The list "All" of one status, and for completed orders the period of completion (PILOT-F7.D24). */
+export function statusListHref(slug: string, status: SalesOrderStatus, completedIn: { from: string; to: string } | null = null): string {
+  const query = new URLSearchParams({ [VIEW_PARAM]: "all", [STATUS_PARAM]: status });
+  if (completedIn) {
+    query.set(COMPLETED_FROM_PARAM, completedIn.from);
+    query.set(COMPLETED_TO_PARAM, completedIn.to);
+  }
+  return `${ordersHref(slug)}?${query.toString()}`;
+}
 export const orderHref = (slug: string, id: string) => `${ordersHref(slug)}/${encodeURIComponent(id)}`;
 
 /** True once the page of a new order exists (MVP-F6, part new order). */

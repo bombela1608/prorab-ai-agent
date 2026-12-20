@@ -142,7 +142,7 @@ export async function readOrders(context: RequestContext, args: Record<string, u
   const first = pageSize(args.first);
   const after = args.after == null ? null : String(args.after);
   if (after !== null && !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
-  const input = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; period?: unknown; needsVisit?: boolean | null; unbilled?: boolean | null; search?: string | null };
+  const input = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; period?: unknown; needsVisit?: boolean | null; unbilled?: boolean | null; completedIn?: unknown; search?: string | null };
   // The columns are UUIDs: anything else is the caller's mistake, which the database would answer as an internal error.
   for (const id of [input.customerId, input.locationId]) if (id && !isUuid(id)) throw new AppError("VALIDATION", "An id of the filter is not valid.");
   const search = input.search?.trim() ?? "";
@@ -153,6 +153,7 @@ export async function readOrders(context: RequestContext, args: Record<string, u
       input.customerId ? { customerId: input.customerId } : {},
       input.locationId ? { locationId: input.locationId } : {},
       input.period ? { appointments: { some: { startsAt: { lt: periodOf(input.period).to }, endsAt: { gt: periodOf(input.period).from } } } } : {},
+      input.completedIn ? { completedAt: { gte: periodOf(input.completedIn).from, lt: periodOf(input.completedIn).to } } : {},
       input.needsVisit ? { status: { in: ["confirmed", "in_progress"] }, appointments: { none: { status: { in: OPEN_STATUSES } } } } : {},
       input.unbilled ? { status: "completed", lines: { some: { removedAt: null, invoiceLines: { none: { invoice: { status: { not: "void" } } } } } } } : {},
       search ? orderSearch(search) : {},
