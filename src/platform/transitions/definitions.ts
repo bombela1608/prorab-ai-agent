@@ -28,6 +28,7 @@ import {
   endOpenApproval,
   followUpTask,
   freezeAndStartValidity,
+  leadAccepted,
   leadQuoted,
   makeNextRevision,
   noQuoteSent,
@@ -208,7 +209,7 @@ const notARequest: Guard = async ({ data }) =>
   data.reason && DISQUALIFY_REASON_VALUES.includes(data.reason) ? null : { code: "GUARD_FAILED", reason: "reason_missing", message: "Spam, duplicate or not served is needed." };
 
 const lost = (from: string): TransitionRow => ({ ...row(from, "lead_lost", "lost"), guard: reasonGiven, effects: [withdrawOpenQuotes] });
-const disqualified = (from: string): TransitionRow => ({ ...row(from, "disqualified", "disqualified"), guard: notARequest });
+const disqualified = (from: string): TransitionRow => ({ ...row(from, "disqualified", "disqualified"), guard: notARequest, effects: [withdrawOpenQuotes] });
 const qualifiedFrom = (from: string): TransitionRow => ({ ...row(from, "qualified", "qualified"), guard: needAndContact });
 
 /** An order wins a lead only with a customer; orderCreate links the customer of the order first. */
@@ -537,7 +538,7 @@ export const QUOTE: Workflow = {
     { ...row("draft", "submitted", "pending_approval"), effects: [askForApproval] },
     { ...row("draft", "withdrawn", "withdrawn"), effects: [closeForLead] },
     row("sent", "viewed", "sent"),
-    row("sent", "accepted", "accepted"),
+    { ...row("sent", "accepted", "accepted"), effects: [leadAccepted] },
     { ...row("sent", "declined", "declined"), effects: [closeForLead] },
     { ...row("sent", "validity_elapsed", "expired"), effects: [closeForLead] },
     { ...row("sent", "revised", "superseded"), effects: [makeNextRevision] },

@@ -78,11 +78,18 @@ export const freezeAndStartValidity: Effect = async ({ scope, record }) => {
   await startTimer(scope, { workflow: QUOTE, id: record.id }, VALIDITY_ELAPSED, end);
 };
 
-/** Nobody decides on their own quote. */
-export const notTheAuthor: Guard = async ({ scope, record }) =>
-  memberOf(scope) !== null && record.created_by_id !== memberOf(scope)
-    ? null
-    : { code: "GUARD_FAILED", reason: "own_quote", message: "Nobody approves or rejects their own quote." };
+/** The member who sent a quote for an approval, from its open request. */
+async function senderOf(scope: CommandScope, quoteId: string): Promise<string | null> {
+  const request = await scope.tx.approvalRequest.findFirst({ where: { subjectType: QUOTE.machine, subjectId: quoteId, action: QUOTE_SEND_ACTION, decision: null }, select: { requestedById: true } });
+  return request?.requestedById ?? null;
+}
+
+/** Nobody decides on a quote they wrote or sent for an approval (review of #481). */
+export const notTheAuthor: Guard = async ({ scope, record }) => {
+  const me = memberOf(scope);
+  if (me !== null && record.created_by_id !== me && (await senderOf(scope, record.id)) !== me) return null;
+  return { code: "GUARD_FAILED", reason: "own_quote", message: "Nobody approves or rejects their own quote." };
+};
 
 /** Only a member whose own limit covers the quote approves it, and never its author. */
 export const approverCovers: Guard = async (input) => {
@@ -180,6 +187,16 @@ export const makeNextRevision: Effect = async ({ scope, record }) => {
     data: sent.lines.map((line) => ({ ...line, id: newId(), quoteId: id, createdAt: now, updatedAt: now, version: 1 })),
   });
   await created(scope, { workflow: QUOTE, id });
+};
+
+/**
+ * Accepting a quote of a quoted lead wins the lead, which withdraws its other open quotes in the same transaction. The
+ * order from the quote follows with acceptance (#417).
+ */
+export const leadAccepted: Effect = async ({ scope, record }) => {
+  if (typeof record.lead_id !== "string") return;
+  const lead = await scope.tx.lead.findUnique({ where: { id: record.lead_id }, select: { status: true } });
+  if (lead?.status === "quoted") await (await leads()).mustSendLeadEvent(scope, record.lead_id, "quote_accepted", { values: { quoteId: record.id } });
 };
 
 /** Sending a quote of a lead moves the lead to "quoted". */

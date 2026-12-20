@@ -36,6 +36,6 @@ export const quoteResolvers = {
     const session = allowed(context, decideApproval.permission);
     const result = (await executeCommand(decideApproval as AnyCommand, session, args, { idempotencyKey: context.idempotencyKey })) as CommandResult<{ id: string }>;
     const id = result.ok ? result.value.id : (result.current as { id?: string } | undefined)?.id;
-    return { approvalRequest: id ? await readApproval(session, id) : null, errors: result.ok ? [] : result.errors };
+    return { approvalRequest: id ? await readApproval(session, id, decideApproval.permission) : null, errors: result.ok ? [] : result.errors };
   },
 };

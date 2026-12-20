@@ -21,6 +21,9 @@ export const DEFAULT_STAGES = [
   { name: "Lost", leadStatus: "lost" },
 ] as const;
 
+/** The stage of the leads with a sent quote (PILOT-B4). Pipelines made before it get it with their first sent quote. */
+export const QUOTED_STAGE = { name: "Quoted", leadStatus: "quoted" } as const;
+
 /** Name of the pipeline of a new company. */
 export const DEFAULT_PIPELINE = "Main pipeline";
 

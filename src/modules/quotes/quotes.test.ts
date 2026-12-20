@@ -2,6 +2,11 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 // The staff endpoint first: it loads the modules in the order of the app, which their links to each other need.
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { createDatabase } from "@/platform/db";
+import { ensureQuotedStage } from "@/modules/crm/commands";
+import type { CommandScope } from "@/platform/commands";
+import { newId } from "@/platform/ids";
+import { withTenant } from "@/platform/tenancy";
+import { QUOTE as QUOTE_FLOW, transition } from "@/platform/transitions";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { addDays, dateInZone, endOfDayInZone } from "@/platform/time/zones";
 import { QUOTE_SEND_ACTION, QUOTE_VALID_DAYS, VALIDITY_ELAPSED } from "./rules";
@@ -399,5 +404,86 @@ describe("approvals", () => {
     const approved = await act(APPROVE, { id: quote.id }, logins.ops);
     expect(approved.errors).toEqual([]);
     expect(approved.quote).toMatchObject({ status: "EXPIRED", sentAt: expect.any(String) });
+  });
+});
+
+// Review of #481.
+
+const systemScope = (tx: CommandScope["tx"], actor: CommandScope["actor"] = { type: "system", id: null }): CommandScope => ({ tx, tenantId: company.id, actor, requestId: newId(), now: new Date(), can: () => true });
+
+/** Sends a quote event as the customer would, until the portal of #417 does. */
+const asCustomer = (quoteId: string, event: string) => withTenant(company.id, (tx) => transition(systemScope(tx, { type: "customer", id: null }), { workflow: QUOTE_FLOW, id: quoteId }, event));
+
+const DISQUALIFY = "mutation($id: ID!, $reason: String!) { leadDisqualify(id: $id, reason: $reason) { errors { code reason } } }";
+
+describe("review of #481", () => {
+  /** A pipeline made before the stage Quoted existed, with these stages as name:status. */
+  async function oldPipeline(stages: string[]): Promise<string> {
+    const pipelineId = newId();
+    await owner.pipeline.create({ data: { id: pipelineId, tenantId: company.id, name: `Old ${pipelineId}` } });
+    await owner.pipelineStage.createMany({
+      data: stages.map((stage, position) => ({ id: newId(), tenantId: company.id, pipelineId, name: stage.split(":")[0], leadStatus: stage.split(":")[1], position })),
+    });
+    return pipelineId;
+  }
+  const stagesOf = async (pipelineId: string) =>
+    (await owner.pipelineStage.findMany({ where: { pipelineId }, orderBy: { position: "asc" } })).map((stage) => `${stage.position} ${stage.name}:${stage.leadStatus}`);
+  const ensure = (pipelineId: string) => withTenant(company.id, (tx) => ensureQuotedStage(systemScope(tx), pipelineId));
+
+  it("adds the stage Quoted to an older pipeline once: before Won, last without Won, and not where one exists", async () => {
+    const withWon = await oldPipeline(["New:new", "Qualified:qualified", "Won:won", "Lost:lost"]);
+    await ensure(withWon);
+    await ensure(withWon);
+    expect(await stagesOf(withWon)).toEqual(["0 New:new", "1 Qualified:qualified", "2 Quoted:quoted", "3 Won:won", "4 Lost:lost"]);
+    const withoutWon = await oldPipeline(["New:new", "Quoted:qualified"]);
+    await ensure(withoutWon);
+    expect(await stagesOf(withoutWon)).toEqual(["0 New:new", "1 Quoted:qualified", "2 Quoted 2:quoted"]);
+    const own = await oldPipeline(["New:new", "Offer sent:quoted", "Won:won"]);
+    const stage = await ensure(own);
+    expect(await stagesOf(own)).toEqual(["0 New:new", "1 Offer sent:quoted", "2 Won:won"]);
+    expect(stage.id).toBe((await owner.pipelineStage.findFirstOrThrow({ where: { pipelineId: own, leadStatus: "quoted" } })).id);
+  });
+
+  it("keeps approvals in the range of a member limited to another location", async () => {
+    const other = newId();
+    const first = await owner.location.findUniqueOrThrow({ where: { id: locationId } });
+    await owner.location.create({ data: { id: other, tenantId: company.id, name: "North", timeZone: first.timeZone, businessHours: first.businessHours ?? {} } });
+    logins.north = await createLogin(owner, "north Quotes");
+    members.north = (await addMember(owner, company.id, logins.north, "operations", { locationIds: [other] })).membershipId;
+    const quote = await draft({ customerId: ownCustomers.sam }, logins.sam);
+    await act(SUBMIT, { id: quote.id }, logins.sam);
+    const requestId = (await owner.approvalRequest.findFirstOrThrow({ where: { subjectId: quote.id } })).id;
+    const seen = (await run(APPROVALS, {}, logins.north)).data!.approvals.nodes.map((node: { id: string }) => node.id);
+    expect(seen).not.toContain(requestId);
+    const decided = (await run(DECIDE, { id: requestId, decision: "APPROVED" }, logins.north)).data!.approvalDecide;
+    expect(decided).toEqual({ approvalRequest: null, errors: [{ code: "NOT_FOUND", reason: null, field: ["id"] }] });
+    expect((await run(APPROVALS, {}, logins.ops)).data!.approvals.nodes.map((node: { id: string }) => node.id)).toContain(requestId);
+  });
+
+  it("lets nobody approve a quote they sent for an approval", async () => {
+    const quote = await draft({ customerId: ownCustomers.sam }, logins.sam);
+    expect((await act(SUBMIT, { id: quote.id }, logins.ops)).quote!.status).toBe("PENDING_APPROVAL");
+    expect((await act(APPROVE, { id: quote.id }, logins.ops)).errors).toEqual([{ code: "GUARD_FAILED", reason: "own_quote", field: null }]);
+    const open = (await run(APPROVALS, { open: true })).data!.approvals.nodes as { subject: { id: string }; approvers: { id: string }[] }[];
+    expect(open.find((node) => node.subject.id === quote.id)!.approvers.map((member) => member.id)).not.toContain(members.ops);
+  });
+
+  it("withdraws the open quotes of a lead that is disqualified", async () => {
+    const leadId = await lead();
+    const quote = await draft({ leadId });
+    expect((await run(DISQUALIFY, { id: leadId, reason: "spam" })).data!.leadDisqualify.errors).toEqual([]);
+    expect((await run(ONE, { id: quote.id })).data!.quote.status).toBe("WITHDRAWN");
+  });
+
+  // Done when 6: a lead has two sent quotes; one is accepted, the other is withdrawn and can no longer be accepted.
+  it("withdraws the other sent quote of a lead when one is accepted, and wins the lead", async () => {
+    const leadId = await lead();
+    const first = await sent({ leadId });
+    const second = await sent({ leadId });
+    expect((await asCustomer(first.id, "accepted")).ok).toBe(true);
+    expect((await run(ONE, { id: second.id })).data!.quote.status).toBe("WITHDRAWN");
+    expect((await asCustomer(second.id, "accepted")).ok).toBe(false);
+    expect((await leadNow(leadId)).status).toBe("WON");
+    expect(await owner.task.count({ where: { subjectType: "lead", subjectId: leadId } })).toBe(0);
   });
 });

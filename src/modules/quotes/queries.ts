@@ -48,11 +48,12 @@ type RequestRow = Prisma.ApprovalRequestGetPayload<object>;
 async function approversOf(tx: Transaction, context: RequestContext, request: RequestRow) {
   if (request.decision !== null || (request.expiresAt && request.expiresAt <= context.now)) return [];
   const quote = await tx.quote.findUnique({ where: { id: request.subjectId }, select: { total: true, createdById: true } });
+  const excluded = [quote?.createdById, request.requestedById].filter((id): id is string => typeof id === "string");
   if (!quote) return [];
   const lines = await limitLinesOf({ tx }, request.subjectId);
   const roles = Object.keys(QUOTE_LIMITS).filter((key) => withinLimit(QUOTE_LIMITS[key], lines, quote.total));
   const members = await tx.membership.findMany({
-    where: { status: "active", role: { isSystem: true, key: { in: roles } }, id: { not: quote.createdById ?? NO_ONE } },
+    where: { status: "active", role: { isSystem: true, key: { in: roles } }, id: { notIn: excluded } },
     select: { id: true },
     orderBy: { createdAt: "asc" },
   });
@@ -177,18 +178,28 @@ export async function readQuote(context: RequestContext, id: string, permission 
 }
 
 /**
+ * The requests in the range of the person: those of the quotes they may read with the permission, as quotes limit a
+ * member to their locations or to their own (review of #481).
+ */
+async function requestsInRange(tx: Transaction, context: RequestContext, permission: string): Promise<Prisma.ApprovalRequestWhereInput> {
+  const filter = scopeFilter(context, permission);
+  if (filter.scope !== "OWN" && filter.locationIds === null) return { subjectType: QUOTE.machine };
+  const quotes = await tx.quote.findMany({ where: quotesInRange(filter), select: { id: true } });
+  return { subjectType: QUOTE.machine, subjectId: { in: quotes.map((quote) => quote.id) } };
+}
+
+/**
  * `approvals`: newest first. `open` keeps the requests without a decision that have not ended, as a withdrawn quote ends
  * its request; `mine` keeps those the person asked for (decided by team in owner's absence, #413).
  */
 export async function readApprovals(context: RequestContext, args: Record<string, unknown>) {
-  scopeFilter(context, "approval.read");
   const first = pageSize(args.first);
   const after = pageCursor(args.after);
   const me = context.access?.membershipId ?? NO_ONE;
   return withTenant(context.tenantId, async (tx) => {
     const where: Prisma.ApprovalRequestWhereInput = {
       AND: [
-        { subjectType: QUOTE.machine },
+        await requestsInRange(tx, context, "approval.read"),
         args.open ? { decision: null, OR: [{ expiresAt: null }, { expiresAt: { gt: context.now } }] } : {},
         args.mine ? { requestedByType: "member", requestedById: me } : {},
       ],
@@ -199,11 +210,11 @@ export async function readApprovals(context: RequestContext, args: Record<string
   });
 }
 
-/** One request, or null. */
-export async function readApproval(context: RequestContext, id: string) {
+/** One request in the range of a permission, or null. */
+export async function readApproval(context: RequestContext, id: string, permission = "approval.read") {
   if (!isUuid(id)) return null;
   return withTenant(context.tenantId, async (tx) => {
-    const row = await tx.approvalRequest.findUnique({ where: { id } });
+    const row = await tx.approvalRequest.findFirst({ where: { AND: [{ id }, await requestsInRange(tx, context, permission)] } });
     return row ? ((await requestsOf(tx, context, [row]))[0] ?? null) : null;
   });
 }

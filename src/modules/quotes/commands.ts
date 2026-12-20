@@ -309,6 +309,9 @@ export const decideApproval = defineCommand({
     await scope.tx.$executeRaw`select 1 from approval_request where id = ${requestId}::uuid for update`;
     const request = await scope.tx.approvalRequest.findUnique({ where: { id: requestId } });
     if (!request || request.subjectType !== QUOTE.machine || request.action !== QUOTE_SEND_ACTION) return refused(notThere());
+    // A request is in the range of the person when its quote is (review of #481).
+    const inRange = await scope.tx.quote.count({ where: { AND: [{ id: request.subjectId }, quotesInRange(scopeFilter(scope, "approval.decide"))] } });
+    if (inRange === 0) return refused(notThere());
     if (seen != null && seen !== request.version) return refusedWith({ id: requestId }, { code: "CONFLICT", reason: "version_old", message: "The request was changed in the meantime." });
     if (request.decision !== null || (request.expiresAt && request.expiresAt <= scope.now)) {
       return refusedWith({ id: requestId }, { code: "INVALID_TRANSITION", message: "The request is already decided or has ended." });
