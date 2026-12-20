@@ -5,7 +5,8 @@ import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResu
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
-import { created, LEAD, transition, type TransitionData } from "@/platform/transitions";
+import { LEAD, transition, type TransitionData } from "@/platform/transitions";
+import { createLead } from "./new-lead";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
 import { PENDING_STATUSES } from "@/modules/finance/rules";
@@ -304,7 +305,7 @@ export const saveLead = defineCommand({
   permission: "lead.manage",
   input: z.object({ id: id.nullish(), input: leadInput, version }),
   async run(scope, { id: leadId, input, version: seen }) {
-    const { tx, tenantId, now } = scope;
+    const { tx, now } = scope;
     const { country, currency } = await companyOf(scope);
     const filter = scopeFilter(scope, "lead.manage");
     const name = input.contactName?.trim() || null;
@@ -352,24 +353,18 @@ export const saveLead = defineCommand({
       estimatedValue: input.estimatedValue?.amount ?? null,
       ...(input.customerId !== undefined ? { customerId: input.customerId ?? null } : {}),
       ...(input.custom ? { custom: input.custom as object } : {}),
-      updatedAt: now,
     };
     if (leadId) {
       const lead = await leadFor(scope, leadId, seen);
       if (isRefusal(lead)) return lead;
       const owner = input.ownerId === undefined || filter.scope === "OWN" ? lead.ownerMembershipId : await ownerFor(scope, filter, input.ownerId);
       if (isError(owner)) return refused(owner);
-      await tx.lead.update({ where: { id: leadId }, data: { ...data, ownerMembershipId: owner, version: { increment: 1 } } });
+      await tx.lead.update({ where: { id: leadId }, data: { ...data, ownerMembershipId: owner, updatedAt: now, version: { increment: 1 } } });
       return ok({ id: leadId });
     }
     const owner = await ownerFor(scope, filter, input.ownerId);
     if (isError(owner)) return refused(owner);
-    const first = await tx.pipelineStage.findFirst({ where: { pipeline: { isDefault: true } }, orderBy: { position: "asc" } });
-    if (!first) throw new Error("The company has no default pipeline.");
-    const createdId = newId();
-    await tx.lead.create({ data: { id: createdId, tenantId, ...data, conversationId, stageId: first.id, status: LEAD.initial, currency, ownerMembershipId: owner, createdAt: now } });
-    await created(scope, { workflow: LEAD, id: createdId });
-    return ok({ id: createdId });
+    return ok({ id: await createLead(scope, { ...data, conversationId, ownerMembershipId: owner }) });
   },
 });
 

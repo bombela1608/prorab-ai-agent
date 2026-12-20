@@ -66,8 +66,12 @@ function allowedEvents(status: string, context: RequestContext): string[] {
 }
 
 /** Conversations in the shape of the schema, with their customer, assignee, handoff and lead where the person may see them. */
-async function conversationsOf(tx: Transaction, context: RequestContext, rows: ConversationRow[]) {
-  if (rows.length === 0) return [];
+async function conversationsOf(tx: Transaction, context: RequestContext, current: ConversationRow[]) {
+  if (current.length === 0) return [];
+  // The previous conversations are shaped with the same lookups, so their assignee, customer and lead show where the
+  // person may see them (#105).
+  const previous = await tx.conversation.findMany({ where: { id: { in: current.flatMap((row) => (row.previousId ? [row.previousId] : [])) } }, include: CONVERSATION_INCLUDE });
+  const rows = [...current, ...previous];
   const members = await membershipsByIds(tx, context, [...rows.map((row) => row.assigneeMembershipId), ...rows.flatMap((row) => row.handoffs.map((handoff) => handoff.acceptedBy))]);
   const customerIds = rows.flatMap((row) => (row.customerId ? [row.customerId] : []));
   const visibleCustomers = context.can("customer.read") && customerIds.length > 0
@@ -78,7 +82,6 @@ async function conversationsOf(tx: Transaction, context: RequestContext, rows: C
     ? await tx.lead.findMany({ where: { AND: [{ conversationId: { in: rows.map((row) => row.id) } }, leadsInRange(scopeFilter(context, "lead.read"))] }, include: LEAD_INCLUDE })
     : [];
   const leads = new Map((await leadsOf(tx, context, leadRows)).map((lead) => [lead.conversationId as string, lead]));
-  const previous = await tx.conversation.findMany({ where: { id: { in: rows.flatMap((row) => (row.previousId ? [row.previousId] : [])) } }, include: CONVERSATION_INCLUDE });
   const previousShapes = new Map(previous.map((row) => [row.id, shape(row, null)]));
 
   function shape(row: ConversationRow, previousShape: unknown) {
@@ -98,7 +101,7 @@ async function conversationsOf(tx: Transaction, context: RequestContext, rows: C
     };
   }
 
-  return rows.map((row) => shape(row, row.previousId ? (previousShapes.get(row.previousId) ?? null) : null));
+  return current.map((row) => shape(row, row.previousId ? (previousShapes.get(row.previousId) ?? null) : null));
 }
 
 type ConversationFilter = { status?: string[] | null; assigneeId?: string | null; channel?: string | null; customerId?: string | null; unassigned?: boolean | null };
