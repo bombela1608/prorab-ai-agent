@@ -1,4 +1,5 @@
 import { FRAME_PARAMS, isMessage, SOURCE, type Body, type FrameMessage, type PageMessage } from "./protocol";
+import { localeOf } from "./frame/text";
 import en from "./messages/en.json";
 import es from "./messages/es.json";
 
@@ -30,7 +31,7 @@ export function start(config: LoaderConfig) {
     return;
   }
   const language = (document.documentElement.lang || navigator.language || "en").toLowerCase();
-  const locale = language.startsWith("es") ? "es" : "en";
+  const locale = localeOf(language);
   const texts = locale === "es" ? es : en;
 
   const host = document.createElement("div");

@@ -238,6 +238,76 @@ describe("receiving", () => {
   });
 });
 
+// #151: faults found in a review of the frame.
+describe("review of the frame", () => {
+  it("shows that an answer is being written only when the AI answers (item 1)", async () => {
+    const chat = chatWith(transport({ start: vi.fn(async () => ({ ...session, ai_answers: false })) }));
+    await chat.start();
+    await chat.send("Is Friday possible?", "c1");
+    chat.close();
+    expect(chat.current.answerPending).toBe(false);
+  });
+
+  it("loads again from before an answer that is still being written, so its change arrives (item 3)", async () => {
+    const messages = vi
+      .fn<Transport["messages"]>()
+      .mockResolvedValueOnce({ data: [message("m1", "visitor", "Hi", 1), message("m2", "ai", "", 2, { state: "writing" }), message("m3", "system", "Saved", 3)], has_more: false })
+      .mockResolvedValueOnce({ data: [message("m2", "ai", "Friday works", 2), message("m3", "system", "Saved", 3)], has_more: false });
+    const chat = chatWith(transport({ messages }));
+    await chat.start();
+    await chat.loadMissed();
+    chat.close();
+    expect(messages.mock.calls[1][1]).toBe("m1");
+    expect(chat.current.messages.find((shown) => shown.id === "m2")).toMatchObject({ body: "Friday works", state: "done" });
+  });
+
+  it("counts an answer on the closed button once it is done, also when it was first being written (item 4)", async () => {
+    const messages = vi
+      .fn<Transport["messages"]>()
+      .mockResolvedValueOnce({ data: [message("m1", "visitor", "Hi", 1)], has_more: false })
+      .mockResolvedValueOnce({ data: [message("m2", "ai", "", 2, { state: "writing" })], has_more: false })
+      .mockResolvedValueOnce({ data: [message("m2", "ai", "Hello", 2)], has_more: false })
+      .mockResolvedValueOnce({ data: [message("m2", "ai", "Hello", 2)], has_more: false });
+    const chat = chatWith(transport({ messages }));
+    await chat.start();
+    await chat.loadMissed();
+    expect(chat.current.unread).toBe(0);
+    await chat.loadMissed();
+    expect(chat.current.unread).toBe(1);
+    await chat.loadMissed();
+    chat.close();
+    expect(chat.current.unread).toBe(1);
+  });
+
+  it("joins a burst of stream events into one load at a time (item 7)", async () => {
+    let onMessage!: () => void;
+    const stream = vi.fn<Transport["stream"]>((_token, listener, signal) => {
+      onMessage = listener as () => void;
+      return new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+    });
+    let running = 0;
+    let most = 0;
+    const messages = vi.fn<Transport["messages"]>(async () => {
+      running += 1;
+      most = Math.max(most, running);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      running -= 1;
+      return { data: [message("m1", "visitor", "Hi", 1)], has_more: false };
+    });
+    const chat = chatWith(transport({ stream, messages }));
+    await chat.start();
+    await vi.waitFor(() => expect(stream).toHaveBeenCalled());
+    const before = messages.mock.calls.length;
+    for (let index = 0; index < 5; index++) onMessage();
+    await vi.waitFor(() => expect(running).toBe(0));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    chat.close();
+    expect(most).toBe(1);
+    // One load for the first event and one more for those that came during it.
+    expect(messages.mock.calls.length - before).toBeLessThanOrEqual(2);
+  });
+});
+
 describe("a person", () => {
   it("asks for a contact when the office needs one, and can be skipped", async () => {
     const chat = chatWith(transport());
@@ -276,8 +346,18 @@ describe("the hash of the proof", () => {
     }
   });
 
-  it("finds a nonce with the zero bits asked for", () => {
-    const nonce = solveProof("challenge", 12);
+  it("finds a nonce with the zero bits asked for", async () => {
+    const nonce = await solveProof("challenge", 12);
     expect(zeroBits(sha256Words(new TextEncoder().encode(`challenge${nonce}`)))).toBeGreaterThanOrEqual(12);
+  });
+
+  // #151 item 6: about a million hashes froze the frame on a slow phone.
+  it("lets the page run while it searches", async () => {
+    let ticks = 0;
+    const timer = setInterval(() => (ticks += 1), 0);
+    const nonce = await solveProof("challenge", 16);
+    clearInterval(timer);
+    expect(zeroBits(sha256Words(new TextEncoder().encode(`challenge${nonce}`)))).toBeGreaterThanOrEqual(16);
+    expect(ticks).toBeGreaterThan(0);
   });
 });

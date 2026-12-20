@@ -47,6 +47,23 @@ describe("free times", () => {
     expect(slots("2026-12-14", [{ from: "09:00", to: "10:00" }], 60, busy)).toEqual([]);
   });
 
+  // Issue #121: a long search of a busy team costs a binary search per employee and start, not a walk of all busy times.
+  it("search 62 busy days of a team quickly", () => {
+    const team = Array.from({ length: 12 }, (_, index) => `e${index}`);
+    const from = new Date("2027-01-01T00:00:00Z");
+    const to = new Date(from.getTime() + 62 * DAY_MS);
+    const quarter = 15 * 60_000;
+    const busy: Busy[] = [];
+    // Everyone is busy in every quarter hour, but the very last one: one free time at the end.
+    for (let start = from.getTime(); start < to.getTime() - quarter; start += quarter) for (const employeeId of team) busy.push({ employeeId, from: start, to: start + quarter });
+    const open = Object.fromEntries(Object.keys(closed).map((weekday) => [weekday, [{ from: "00:00", to: "24:00" }]]));
+    const started = performance.now();
+    const found = freeSlots({ hours: { weekly: open as typeof closed }, zone: "UTC", from, to, earliest: from, durationMinutes: 15, employeeIds: team, busy, limit: 50 });
+    const elapsed = performance.now() - started;
+    expect(found.map((slot) => slot.startsAt.getTime())).toEqual([to.getTime() - quarter]);
+    expect(elapsed).toBeLessThan(1000);
+  });
+
   it("knows whether a visit lies in the opening hours", () => {
     const hours = {
       weekly: {

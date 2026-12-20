@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { InboxConversationDocument, InboxCustomerDocument, InboxListDocument, InboxWaitingCountDocument } from "@/generated/graphql/staff";
+import { InboxConversationDocument, InboxCustomerDocument, InboxListDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -17,7 +17,8 @@ const DAY_MS = 86_400_000;
 
 /**
  * One conversation of the inbox beside the list of its view, with the customer.
- * Cost: `InboxList`, `InboxWaitingCount` and `InboxConversation`, and `InboxCustomer` for a linked customer.
+ * Cost: `InboxList` and `InboxConversation`, and `InboxCustomer` for a linked customer. The number of waiting
+ * conversations comes from the layout, which counts it for the menu.
  */
 export default async function ConversationPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { slug, id } = await params;
@@ -26,11 +27,7 @@ export default async function ConversationPage({ params, searchParams }: { param
   const can = (permission: string) => context.session.can(permission);
   const memberId = context.session.actor.id ?? "";
   const { filter, sort } = viewQuery(view, memberId);
-  const [list, waiting, detail] = await Promise.all([
-    runOperation(context, InboxListDocument, { filter, sort }),
-    runOperation(context, InboxWaitingCountDocument, {}),
-    runOperation(context, InboxConversationDocument, { id }),
-  ]);
+  const [list, detail] = await Promise.all([runOperation(context, InboxListDocument, { filter, sort }), runOperation(context, InboxConversationDocument, { id })]);
   const conversation = detail.conversation;
   if (!conversation) notFound();
   const now = new Date().getTime();
@@ -46,7 +43,6 @@ export default async function ConversationPage({ params, searchParams }: { param
         view={view}
         memberId={memberId}
         initial={list.conversations}
-        waiting={waiting.conversations.totalCount ?? 0}
         selectedId={conversation.id}
         detail={
           <div className="grid gap-6 xl:grid-cols-[1fr_20rem]">

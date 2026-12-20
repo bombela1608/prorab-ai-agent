@@ -71,6 +71,46 @@ async function hold(employeeIds: string[], startsAt: string, minutes = 60, extra
   return { ...payload, errors: payload.errors.map(({ code, reason }) => ({ code, reason })) };
 }
 
+/**
+ * Issue #121, the order of locks: while another transaction holds the row of `lockedSql`, runs `action`, and answers
+ * whether the employees were still free to lock once the action waited. A change that takes the row before the
+ * employees, as every command of the calendar does, waits without holding them, so it cannot deadlock.
+ */
+async function employeesFreeWhileWaiting(lock: (tx: { $queryRawUnsafe: typeof owner.$queryRawUnsafe }) => Promise<unknown>, action: () => Promise<unknown>, employeeIds: string[]) {
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  let locked!: () => void;
+  const isLocked = new Promise<void>((resolve) => (locked = resolve));
+  const holder = owner.$transaction(
+    async (tx) => {
+      await lock(tx);
+      locked();
+      await released;
+    },
+    { timeout: 30_000 },
+  );
+  await isLocked;
+  const running = action();
+  // Until the action waits for a lock.
+  for (let tries = 0; tries < 100; tries++) {
+    const [{ waiting }] = await owner.$queryRawUnsafe<{ waiting: number }[]>("select count(*)::int as waiting from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'");
+    if (waiting > 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  let free = true;
+  try {
+    await owner.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe("select id from employee where id = any($1::uuid[]) for update nowait", employeeIds);
+    });
+  } catch {
+    free = false;
+  }
+  release();
+  await holder;
+  await running;
+  return free;
+}
+
 beforeAll(async () => {
   founder = await createLogin(owner, "Sabine Schedule");
   company = await createStaffCompany(owner, founder);
@@ -97,6 +137,13 @@ describe("free times", () => {
     // 90 minutes: 08:00 to 08:30 still end before 10:00; 10:00 to 11:00 is held.
     expect(starts).toEqual([at(2, "08:00"), at(2, "08:15"), at(2, "08:30"), at(2, "11:00"), at(2, "11:15"), at(2, "11:30"), at(2, "11:45")]);
     expect(answer.data!.slots[0].endsAt).toBe(at(2, "09:30"));
+  });
+
+  // Issue #121: an employee named twice would conflict with themself; it is a field error instead.
+  it("refuse an employee named twice", async () => {
+    const tia = await employee("Tia Twice");
+    const answer = await run(HOLD, { input: input([tia, tia], at(2, "16:00"), 30) });
+    expect(answer.data!.appointmentHold.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "employeeIds"] }]);
   });
 
   // MVP-B7, done when 8.
@@ -234,6 +281,10 @@ describe("a member limited to one location", () => {
     const atSouthWith = (ids: string[]) => ({ ...input(ids, at(15, "10:00"), 60), locationId: south.id });
     expect(fields(await asOtto(HOLD, { input: atSouthWith([mainWorker]) }), "appointmentHold")).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "employeeIds"] }]);
     expect(fields(await asOtto(HOLD, { input: atSouthWith([southWorker]) }), "appointmentHold")).toEqual([]);
+
+    // Issue #121: free times without a location are those of the oldest location in his range, not of Main.
+    const search = { catalogItemIds: [], durationMinutes: 30, employeeId: southWorker, period: { from: at(16, "10:00"), to: at(16, "11:00") } };
+    expect((await asOtto(SLOTS, { search })).data!.slots).toHaveLength(4);
   });
 });
 
@@ -253,6 +304,20 @@ describe("visits and time off", () => {
     expect((await run(TIME_OFF, { period: { from: at(12, "00:00"), to: at(13, "00:00") } })).data!.timeOff).toEqual([{ id, kind: "vacation" }]);
     expect((await run(TIME_OFF_DELETE, { id })).data!.timeOffDelete.deletedId).toBe(id);
     expect((await run(TIME_OFF, { period: { from: at(12, "00:00"), to: at(13, "00:00") } })).data!.timeOff).toEqual([]);
+  });
+
+  // Issue #121: a change of time off locks its row first, then both employees at once.
+  it("moves time off to another employee, locking the time off before the employees", async () => {
+    const [ana, ben] = [await employee("Ana Away"), await employee("Ben Back")];
+    const saved = (await run(TIME_OFF_SAVE, { employeeId: ana, kind: "vacation", startsAt: at(30, "00:00"), endsAt: at(31, "00:00") })).data!.timeOffSave.timeOff.id as string;
+    const MOVE = "mutation($id: ID, $employeeId: ID!, $kind: String!, $startsAt: DateTime!, $endsAt: DateTime!) { timeOffSave(id: $id, employeeId: $employeeId, kind: $kind, startsAt: $startsAt, endsAt: $endsAt) { errors { code } } }";
+    const free = await employeesFreeWhileWaiting(
+      (tx) => tx.$queryRawUnsafe("select id from time_off where id = $1::uuid for update", saved),
+      () => run(MOVE, { id: saved, employeeId: ben, kind: "vacation", startsAt: at(30, "00:00"), endsAt: at(31, "00:00") }),
+      [ana, ben],
+    );
+    expect(free).toBe(true);
+    expect((await owner.timeOff.findUniqueOrThrow({ where: { id: saved } })).employeeId).toBe(ben);
   });
 });
 
@@ -358,6 +423,8 @@ describe("time off and free times of a long period", () => {
     expect(evening.length).toBeGreaterThan(0);
     expect((await hold([lee], at(11, "20:00"), 60)).errors).toEqual([]);
     expect((await hold([lee], at(12, "10:00"), 60)).errors).toEqual([{ code: "GUARD_FAILED", reason: "employee_left" }]);
+    // Issue #121: one rule for both, the whole visit within the last day, as free times count it.
+    expect((await hold([lee], at(11, "23:30"), 60)).errors).toEqual([{ code: "GUARD_FAILED", reason: "employee_left" }]);
   });
 
   it("refuse a period of more than 62 days, because the lists have no pages", async () => {
@@ -513,5 +580,19 @@ describe("removing a member", () => {
     expect((await owner.lead.findUniqueOrThrow({ where: { id: leadId } })).ownerMembershipId).toBe(taker.membershipId);
     const history = await owner.stateTransition.findMany({ where: { entityId: free.visits[0], event: "reassigned" } });
     expect(history).toHaveLength(1);
+  });
+
+  // Issue #121: the visit first, then the employees, as a reschedule of the same visit locks them.
+  it("locks the visits before the employees", async () => {
+    const leaver = await addMember(owner, company.id, await createLogin(owner, "Lou Leaves"), "specialist");
+    const taker = await addMember(owner, company.id, await createLogin(owner, "Tim Takes"), "specialist");
+    const visit = (await scheduled([leaver.employeeId], [at(21, "10:00")])).visits[0];
+    const free = await employeesFreeWhileWaiting(
+      (tx) => tx.$queryRawUnsafe("select id from appointment where id = $1::uuid for update", visit),
+      () => run(REMOVE, { id: leaver.membershipId, reassignToId: taker.membershipId }),
+      [leaver.employeeId, taker.employeeId],
+    );
+    expect(free).toBe(true);
+    expect((await owner.appointmentAssignment.findMany({ where: { appointmentId: visit } })).map((row) => row.employeeId)).toEqual([taker.employeeId]);
   });
 });

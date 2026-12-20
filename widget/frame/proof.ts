@@ -1,5 +1,6 @@
 // The proof of work of a new chat session (PILOT-B1): a nonce that makes sha256(challenge + nonce) start with `bits`
-// zero bits. About a million hashes, so the hash is computed here without awaiting `crypto.subtle` a million times.
+// zero bits. About a million hashes, so the hash is computed here without awaiting `crypto.subtle` a million times. A
+// Web Worker would keep the search off the page entirely; pauses between chunks keep the frame responsive with less.
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
@@ -15,18 +16,33 @@ const LENGTH_BYTES = 8;
 
 const rotate = (value: number, bits: number) => (value >>> bits) | (value << (32 - bits));
 
-/** SHA-256 of the bytes, as 8 words. */
-export function sha256Words(bytes: Uint8Array): Uint32Array {
+/** Buffers that a search reuses for every try, so it allocates nothing per hash (#151). */
+interface Scratch {
+  padded: Uint8Array;
+  view: DataView;
+  hash: Uint32Array;
+  w: Uint32Array;
+}
+
+function scratchFor(length: number): Scratch {
+  const padded = new Uint8Array(Math.ceil((length + 1 + LENGTH_BYTES) / BLOCK_BYTES) * BLOCK_BYTES);
+  return { padded, view: new DataView(padded.buffer), hash: new Uint32Array(8), w: new Uint32Array(64) };
+}
+
+/** SHA-256 of the bytes, as 8 words. With `scratch`, the words are in its buffer and change with its next use. */
+export function sha256Words(bytes: Uint8Array, scratch: Scratch = scratchFor(bytes.length)): Uint32Array {
   const blocks = Math.ceil((bytes.length + 1 + LENGTH_BYTES) / BLOCK_BYTES);
-  const padded = new Uint8Array(blocks * BLOCK_BYTES);
+  const padded = scratch.padded.length === blocks * BLOCK_BYTES ? scratch.padded : new Uint8Array(blocks * BLOCK_BYTES);
+  padded.fill(0);
   padded.set(bytes);
   padded[bytes.length] = 0x80;
-  const view = new DataView(padded.buffer);
+  const view = padded === scratch.padded ? scratch.view : new DataView(padded.buffer);
   view.setUint32(padded.length - 4, bytes.length * 8);
   view.setUint32(padded.length - 8, Math.floor((bytes.length * 8) / 2 ** 32));
 
-  const hash = Uint32Array.from(INITIAL);
-  const w = new Uint32Array(64);
+  const hash = scratch.hash;
+  hash.set(INITIAL);
+  const w = scratch.w;
   for (let offset = 0; offset < padded.length; offset += BLOCK_BYTES) {
     for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4);
     for (let i = 16; i < 64; i++) {
@@ -72,10 +88,29 @@ export function zeroBits(words: Uint32Array): number {
   return bits;
 }
 
-/** The first nonce, as decimal text, that solves the challenge. */
-export function solveProof(challenge: string, bits: number): string {
-  const encoder = new TextEncoder();
+/** Tries between two pauses, so the frame stays responsive on a slow phone while it searches (#151). */
+const TRIES_PER_CHUNK = 5_000;
+/** The longest nonce in decimal digits that a search reaches. */
+const NONCE_DIGITS = 16;
+
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/**
+ * The first nonce, as decimal text, that solves the challenge. It pauses every TRIES_PER_CHUNK tries, so the page of
+ * the frame keeps running, and writes each try into one buffer.
+ */
+export async function solveProof(challenge: string, bits: number): Promise<string> {
+  const prefix = new TextEncoder().encode(challenge);
+  const input = new Uint8Array(prefix.length + NONCE_DIGITS);
+  input.set(prefix);
+  const scratches = new Map<number, Scratch>();
   for (let nonce = 0; ; nonce++) {
-    if (zeroBits(sha256Words(encoder.encode(challenge + nonce))) >= bits) return String(nonce);
+    const digits = String(nonce);
+    for (let index = 0; index < digits.length; index++) input[prefix.length + index] = digits.charCodeAt(index);
+    const length = prefix.length + digits.length;
+    let scratch = scratches.get(length);
+    if (!scratch) scratches.set(length, (scratch = scratchFor(length)));
+    if (zeroBits(sha256Words(input.subarray(0, length), scratch)) >= bits) return digits;
+    if (nonce % TRIES_PER_CHUNK === TRIES_PER_CHUNK - 1) await pause();
   }
 }

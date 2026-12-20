@@ -1,33 +1,18 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
-import { AppError } from "@/platform/errors";
-import { isUuid } from "@/platform/ids";
 import type { StaffAccess } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { t, type MessageKey } from "@/ui/messages";
 import { channelsOf, filterOf, IN_APP, mayBeTold, SUBJECT_LABEL } from "./notify";
 import { visibleIds } from "./subjects";
 import { permissionOf, TOPIC_NAMES, TOPICS, type Topic, type TopicName } from "./topics";
+import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reading the notices and choices of the member (PILOT-B10). A notice is shown only while the member may still be told
 // of it: it is checked again on reading, so a notice of a record that left their range disappears.
 
-/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
-
 type Row = Prisma.NotificationGetPayload<object>;
-
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
-}
-
-function cursor(after: unknown): string | null {
-  if (after == null) return null;
-  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
-  return after;
-}
 
 /** The subject types of the GraphQL schema are the table names in capitals. */
 const subjectTypeOf = (table: string) => table.toUpperCase();
@@ -92,7 +77,7 @@ export async function readNotification(context: RequestContext, id: string) {
 export async function readNotifications(context: RequestContext, args: Record<string, unknown>) {
   const access = context.access;
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   if (!access) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: null };
   const where: Prisma.NotificationWhereInput = { recipientId: access.membershipId, channel: IN_APP, ...(args.unreadOnly ? { readAt: null } : {}) };
   return withTenant(context.tenantId, async (tx) => {

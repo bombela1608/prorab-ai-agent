@@ -6,11 +6,9 @@ import { isUuid } from "@/platform/ids";
 import { withTenant } from "@/platform/tenancy";
 import { AUDIENCES, type Audience } from "./rules";
 import { searchKnowledge } from "./search";
+import { pageSize } from "@/platform/paging";
 
 // Reads of documents for AI for docs/api/graphql/staff/02-pilot.graphql (PILOT-B2).
-
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
 
 const include = { versions: { include: { file: true, _count: { select: { chunks: true } } }, orderBy: { versionNo: "desc" as const } } };
 
@@ -68,7 +66,7 @@ const audienceOf = (value: unknown): Audience | null => {
 
 /** `knowledgeDocuments`: documents by title, with a filter on the title and the audience. */
 export async function readDocuments(context: RequestContext, args: { search?: string | null; audience?: string | null; first?: number | null; after?: string | null }) {
-  const first = Math.min(Math.max(Number(args.first ?? DEFAULT_PAGE), 0), MAX_PAGE);
+  const first = pageSize(args.first);
   if (args.after != null && !isUuid(String(args.after))) throw new AppError("VALIDATION", "The cursor is not valid.");
   const after = args.after == null ? null : String(args.after);
   const search = args.search?.trim();

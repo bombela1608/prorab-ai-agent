@@ -24,7 +24,7 @@ import { t, type MessageKey } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 import { keepDraft, readDraft } from "./drafts";
 import { Composer, MessageList, NoteField, type InboxMessage } from "./inbox-parts";
-import { useLiveRow } from "./inbox-live";
+import { useLiveRow, useShareRow } from "./inbox-live";
 import { conversationActions, INBOX_KEYS, inboxFailure, inboxKeyActs, newerRow, personOf, replyState, returnToAiBlock, type InboxViewName } from "./inbox-shared";
 
 // One conversation of the inbox (PILOT-F2): its messages live, the reply and the internal note, and its actions.
@@ -65,6 +65,7 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   const [ownRow, setRow] = useState<InboxRowFragment>(conversation);
   // The list hears live changes and shares them; only a newer version replaces what this page has (#164).
   const row = newerRow(ownRow, useLiveRow(conversation.id));
+  const share = useShareRow();
   const [messages, setMessages] = useState<InboxMessage[]>(() => merged([], firstPage.nodes));
   const [older, setOlder] = useState(firstPage.pageInfo);
   const [unseen, setUnseen] = useState(0);
@@ -139,9 +140,12 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
     setPending(null);
     if (failed(outcome)) return null;
     const taken = outcome.kind === "ok" ? (outcome.value as InboxRowFragment) : null;
-    if (taken) setRow(taken);
+    if (taken) {
+      setRow(taken);
+      share(taken);
+    }
     return taken;
-  }, [run, row, failed]);
+  }, [run, row, failed, share]);
 
   const send = useCallback(async () => {
     const body = reply.trim();
@@ -196,11 +200,14 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
             : await run(InboxSpamDocument, variables, "conversationSpam", newKey());
       setPending(null);
       if (failed(outcome)) return;
-      if (outcome.kind === "ok") setRow(outcome.value as InboxRowFragment);
+      // The answer is the conversation after the change: this page and the list take it, without loading again (#109).
+      if (outcome.kind === "ok") {
+        setRow(outcome.value as InboxRowFragment);
+        share(outcome.value as InboxRowFragment);
+      }
       toast({ tone: "success", message: t("inbox.saved") });
-      router.refresh();
     },
-    [run, row, failed, toast, router],
+    [run, row, failed, toast, share],
   );
   const resolve = useCallback(() => change("resolve"), [change]);
 

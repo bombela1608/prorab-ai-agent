@@ -204,6 +204,8 @@ What changes with each value:
 
 The currency changes only while the company has no prices, no leads with a value, no orders, no invoices and no payments. Otherwise the command refuses with `GUARD_FAILED (currency_in_use)` and the counts. Amounts are never converted, so the owner then creates a new company.
 
+The country changes only while the company has no issued invoice: the tax of an issued invoice belongs to the country it was charged in. Otherwise the command refuses with `GUARD_FAILED (country_in_use)` and the count. Draft invoices do not count: their tax rate moves with the company before they are issued.
+
 ## Deleting a company
 
 Until v1.0 a company cannot delete itself. Support deletes it when the owner asks ([multi-tenancy](multi-tenancy.md#life-of-a-company)). The company is `closing` for 30 days, so the request can still be cancelled. Then the purge deletes it.
