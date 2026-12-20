@@ -40,23 +40,29 @@ export interface CurrentSession {
 
 /**
  * The session of a cookie, or null. Saves the time of last use at most every LAST_SEEN_STEP_MINUTES.
- * Cost: one transaction with one query, and an update at most every few minutes.
+ * Cost: one transaction with two queries, and an update at most every few minutes.
  */
 export async function sessionOfToken(token: string | null | undefined, now: Date = new Date()): Promise<CurrentSession | null> {
   if (!token) return null;
-  return asSystem(async (tx) => {
-    const session = await tx.userSession.findFirst({
-      where: { tokenHash: hashToken(token), subjectType: "app_user", ...inUse(now) },
-      select: { id: true, subjectId: true, lastSeenAt: true },
-    });
-    if (!session) return null;
-    const user = await tx.appUser.findUnique({ where: { id: session.subjectId }, select: { disabledAt: true } });
-    if (!user || user.disabledAt) return null;
-    if (now.getTime() - session.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MINUTE_MS) {
-      await tx.userSession.update({ where: { id: session.id }, data: { lastSeenAt: now, updatedAt: now } });
-    }
-    return { id: session.id, userId: session.subjectId };
+  return asSystem((tx) => sessionIn(tx, token, now));
+}
+
+/**
+ * The session of a cookie inside a system transaction that the caller opened, so other system reads of the request can
+ * share it (staffOfToken). The same checks as sessionOfToken: in use, of a login that is not disabled.
+ */
+export async function sessionIn(tx: Transaction, token: string, now: Date): Promise<CurrentSession | null> {
+  const session = await tx.userSession.findFirst({
+    where: { tokenHash: hashToken(token), subjectType: "app_user", ...inUse(now) },
+    select: { id: true, subjectId: true, lastSeenAt: true },
   });
+  if (!session) return null;
+  const user = await tx.appUser.findUnique({ where: { id: session.subjectId }, select: { disabledAt: true } });
+  if (!user || user.disabledAt) return null;
+  if (now.getTime() - session.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MINUTE_MS) {
+    await tx.userSession.update({ where: { id: session.id }, data: { lastSeenAt: now, updatedAt: now } });
+  }
+  return { id: session.id, userId: session.subjectId };
 }
 
 /** The sessions of a login that are in use, the newest first. */

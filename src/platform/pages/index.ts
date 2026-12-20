@@ -1,6 +1,6 @@
 import type { TypedDocumentNode } from "@graphql-typed-document-node/core";
 import { accountContext } from "@/modules/identity/graphql";
-import { staffContextOf } from "@/modules/team/access";
+import { staffOfToken } from "@/modules/team/access";
 import { SESSION_COOKIE } from "@/modules/identity/rules";
 import { sessionOfToken } from "@/modules/identity/sessions";
 import { execute, GraphQLError, type GraphQLSchema } from "graphql";
@@ -54,8 +54,9 @@ export async function redirectToSignIn(): Promise<never> {
 /**
  * Returns the signed-in person of the company `slug`. Without a session sign-in opens.
  * An unknown company, a company of others and a missing permission all answer "not found", so the address reveals nothing.
- * Cost: the session, the company by slug and the membership with its role (see staffAccess), once per page load: the
- * layout and the page share them (#142). The shell loads `me` separately.
+ * Cost: one system transaction for the session and the company by slug, and one company transaction for the membership
+ * with its role (staffOfToken), once per page load: the layout and the page share them (#142). The shell's `me` comes
+ * from the same reads (#359).
  */
 export async function requireStaff(slug: string, permission?: string): Promise<StaffContext> {
   const context = await staffOfRequest(slug);
@@ -73,9 +74,9 @@ const staffOfRequest = cache(async (slug: string): Promise<StaffContext> => {
     session = mockSessionOf(sessionId, slug, requestId);
     if (!session) notFound();
   } else {
-    const signedIn = await sessionOfToken((await cookies()).get(SESSION_COOKIE)?.value);
-    if (!signedIn) return redirectToSignIn();
-    session = await staffContextOf(slug, signedIn, requestId);
+    const found = await staffOfToken((await cookies()).get(SESSION_COOKIE)?.value, slug, requestId);
+    if (!found.session) return redirectToSignIn();
+    session = found.context;
     if (!session) notFound();
   }
   return { slug, session };

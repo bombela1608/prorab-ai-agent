@@ -18,6 +18,20 @@ export interface StaffAccess {
   scopes: ReadonlyMap<string, Scope>;
   /** The locations the member is limited to, or null for every location. Applies on top of the range of the role. */
   locationIds: readonly string[] | null;
+  /**
+   * What the shell shows of the member, read with the access in the same query, so `me` of every page needs no read of
+   * its own (#359). Absent where the access was made another way, as in tests and the mock.
+   */
+  member?: MemberShown;
+}
+
+/** The fields of `me` that the shell of every page asks for (src/app/t/[slug]/shell.graphql). */
+export interface MemberShown {
+  name: string;
+  email: string;
+  /** As the schema writes it: ACTIVE. */
+  status: string;
+  role: { id: string; key: string; name: string; permissions: readonly { permission: string; scope: string }[] };
 }
 
 /**

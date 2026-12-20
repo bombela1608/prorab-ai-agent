@@ -48,21 +48,27 @@ async function checkCurrentPassword(userId: string, current: string | null, now:
 /**
  * The login with its sessions and companies. Memberships and company names are read with asSystem; the role name of
  * each company inside withTenant, because app_system may not read roles.
- * Cost: one system transaction; and one short company transaction per company only if the operation asks for roleName.
- * The switch of companies in the top bar of every page does not.
+ * Cost: one system transaction for the login and its companies. Only if the operation asks for them: one more system
+ * transaction for `hasPassword` and `sessions` together, and one short company transaction per company for roleName.
+ * The switch of companies in the top bar of every page asks for none of them (#359).
  */
 export async function readAccount(userId: string, currentSessionId: string | null, now: Date = new Date()) {
-  const { user, hasPassword, sessions, memberships } = await asSystem(async (tx) => {
+  const { user, memberships } = await asSystem(async (tx) => {
     const user = await tx.appUser.findUniqueOrThrow({ where: { id: userId } });
-    const identity = await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { id: true } });
-    const sessions = await sessionsOf(tx, userId, now);
     const memberships = await tx.membership.findMany({
       where: { userId, status: { in: ["active", "suspended"] } },
       select: { id: true, tenantId: true, roleId: true, status: true, tenant: { select: { slug: true, legalName: true, status: true } } },
       orderBy: { createdAt: "asc" },
     });
-    return { user, hasPassword: identity !== null, sessions, memberships };
+    return { user, memberships };
   });
+  let security: Promise<{ hasPassword: boolean; sessions: Awaited<ReturnType<typeof sessionsOf>> }> | undefined;
+  // The password record and the sessions, read once when GraphQL first asks for one of them.
+  const securityOf = () =>
+    (security ??= asSystem(async (tx) => {
+      const identity = await tx.authIdentity.findUnique({ where: { provider_subject: { provider: "password", subject: userId } }, select: { id: true } });
+      return { hasPassword: identity !== null, sessions: await sessionsOf(tx, userId, now) };
+    }));
   return {
     id: user.id,
     email: user.email,
@@ -71,9 +77,16 @@ export async function readAccount(userId: string, currentSessionId: string | nul
     updatedAt: user.updatedAt,
     version: user.version,
     emailVerified: user.emailVerifiedAt !== null,
-    hasPassword,
+    // Read when GraphQL resolves the field, not before: the resolvers of hasPassword and sessions read these properties.
+    get hasPassword(): Promise<boolean> {
+      return securityOf().then((found) => found.hasPassword);
+    },
     linkedProviders: [],
-    sessions: sessions.map((session) => ({ id: session.id, device: session.deviceName ?? "", lastSeenAt: session.lastSeenAt, current: session.id === currentSessionId })),
+    get sessions() {
+      return securityOf().then((found) =>
+        found.sessions.map((session) => ({ id: session.id, device: session.deviceName ?? "", lastSeenAt: session.lastSeenAt, current: session.id === currentSessionId })),
+      );
+    },
     memberships: memberships.map((membership) => ({
       id: membership.id,
       tenantSlug: membership.tenant.slug,

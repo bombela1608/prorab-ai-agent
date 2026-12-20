@@ -5,7 +5,7 @@ import { allowed } from "@/platform/graphql/session";
 import { withTenant } from "@/platform/tenancy";
 import { inviteMember, reinviteMember, removeMember, restoreMember, revokeInvitation, saveEmployee, setMemberRole, suspendMember } from "./commands";
 import { acceptInvitation, readInvitation } from "./invitations";
-import { readEmployee, readEmployees, readMe, readMembers, readMembership, readRoles } from "./queries";
+import { readEmployee, readEmployees, readMe, readMembers, readMembership, readRoles, shownMe } from "./queries";
 
 type Args = Record<string, unknown>;
 
@@ -25,10 +25,13 @@ function memberMutation(command: Command<never, { id: string }>) {
 
 /** Resolvers of the team operations in docs/api/graphql/staff/01-mvp.graphql. */
 export const teamResolvers = {
-  // The shell of every page asks for `me`, and some pages again; one page load reads it once.
+  // The shell of every page asks for `me`, and some pages again. Its fields come from the sign-in check of the request
+  // (#359); the rest is read once per page load.
   me: (_parent: unknown, _args: Args, context: GraphQLContext) => {
     const session = allowed(context, "self.read");
-    return onceForPage(context, `me:${session.tenantId}:${session.access?.membershipId ?? ""}`, () => readMe(session));
+    const load = () => onceForPage(context, `me:${session.tenantId}:${session.access?.membershipId ?? ""}`, () => readMe(session));
+    const access = session.access;
+    return access?.member ? shownMe(access.membershipId, access.member, load) : load();
   },
   members: (_parent: unknown, args: Args, context: GraphQLContext) => readMembers(allowed(context, "member.read"), args),
   roles: (_parent: unknown, _args: Args, context: GraphQLContext) => readRoles(allowed(context, "member.read")),
