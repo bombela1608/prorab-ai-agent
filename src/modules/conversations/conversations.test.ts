@@ -375,6 +375,21 @@ describe("handoffs, leads and the previous conversation (#105)", () => {
     expect((await HANDOFFS(conversationId)).every((handoff) => handoff.closedAt !== null)).toBe(true);
   });
 
+  it("closes a handoff left open by a resolved conversation when a person is asked for again (#535)", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = (await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: visitor }) as { value: { conversationId: string } }).value;
+    await write(visitor, "Anyone?");
+    expect((await run(RESOLVE, { id: conversationId })).data!.conversationResolve.errors).toEqual([]);
+    // As in production before #105: the data step of the migration saw no rows, so the handoff stayed open.
+    await owner.handoff.updateMany({ where: { conversationId }, data: { closedAt: null } });
+
+    expect((await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: visitor }, new Date(Date.now() + 1000))).ok).toBe(true);
+    const [stale, fresh] = await HANDOFFS(conversationId);
+    expect(stale.closedAt).not.toBeNull();
+    expect(fresh).toMatchObject({ reason: "requested", acceptedAt: null, closedAt: null });
+    expect(fresh.requestedAt.getTime()).toBeGreaterThan(stale.requestedAt.getTime());
+  });
+
   it("makes the lead when a contact is left after the conversation went to a person, or after it was resolved", async () => {
     const queued = newVisitor();
     const waiting = await write(queued, "My boiler is cold.");
