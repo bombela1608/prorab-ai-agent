@@ -58,6 +58,8 @@ export interface MockAuthSession {
   lastSeenAt: string;
   /** The role in alpha chosen on /mock/sign-in, in place of the role of the membership. */
   alphaRole: RoleName | null;
+  /** The locations of alpha the member is limited to, chosen on /mock/sign-in; null for every location (#182). */
+  alphaLocationIds: string[] | null;
 }
 
 type LinkKind = "verify" | "reset" | "email";
@@ -151,8 +153,8 @@ export function sessionById(id: string | null | undefined): MockAuthSession | nu
 
 export { deviceOf };
 
-export function startSession(loginId: string, device: string, alphaRole: RoleName | null = null): MockAuthSession {
-  const session = { id: newId(), loginId, device, lastSeenAt: nowIso(), alphaRole };
+export function startSession(loginId: string, device: string, alphaRole: RoleName | null = null, alphaLocationIds: string[] | null = null): MockAuthSession {
+  const session = { id: newId(), loginId, device, lastSeenAt: nowIso(), alphaRole, alphaLocationIds };
   authState().sessions.set(session.id, session);
   return session;
 }

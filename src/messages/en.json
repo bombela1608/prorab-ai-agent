@@ -218,6 +218,7 @@
     "title": "Sign in to the mock",
     "intro": "MOCK_API=1 is on. Choose the role to see the app with. Nothing is saved after a restart.",
     "role": "Role",
+    "limited": "Limited to the locations: {locations}.",
     "signIn": "Sign in",
     "mailbox": {
       "title": "Mailbox of the mock",

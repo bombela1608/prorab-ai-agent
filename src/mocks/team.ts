@@ -1,10 +1,11 @@
 import type { GraphQLFieldResolver } from "graphql";
-import { INVITATION_DAYS, MEMBER_EVENTS } from "@/modules/team/rules";
+import { INVITATION_DAYS, MEMBER_EVENTS, reachesMember } from "@/modules/team/rules";
 import { emailProblem, normalEmail } from "@/modules/identity/rules";
 import { AppError } from "@/platform/errors";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
+import type { ScopeFilter } from "@/platform/permissions";
 import { authState, loginByEmail, mockEndInvitations, mockOpenInvitation, mockSendInvitation, type MockLogin } from "./auth";
 import { MOCK_NOW, type MockTenant } from "./fixtures";
 import { mockRoles, type RoleName } from "./roles";
@@ -27,6 +28,8 @@ export interface TeamDeps {
   roleOf: (context: GraphQLContext) => RoleName;
   /** The signed-in login of an account operation. */
   loginOf: (context: GraphQLContext) => MockLogin;
+  /** The range of a permission for the signed-in person, as `scopeFilter` on the server. Missing: every member. */
+  filterOf?: (context: GraphQLContext, permission: string) => ScopeFilter;
 }
 
 const DAY_MS = 86_400_000;
@@ -83,10 +86,21 @@ export function membersOf(deps: TeamDeps, tenantId: string): MockRecord[] {
   return members;
 }
 
-/** A membership as the schema shows it: with the events that the person may send. */
-function view(record: MockRecord, context: GraphQLContext): MockRecord {
-  const events = context.session?.can("member.manage") ? (MEMBER_EVENTS[status(record).toLowerCase()] ?? []) : [];
-  return { ...record, allowedEvents: [...events] };
+/** The locations of a member for `reachesMember`: "all" when the member is not limited to locations. */
+const reachOf = (record: MockRecord) => {
+  const locations = ((record.locations as { id: string }[] | null) ?? []).map((location) => location.id);
+  return { membershipId: String(record.id), employeeId: null, locations: locations.length > 0 ? locations : ("all" as const) };
+};
+
+/**
+ * Does a member show in the range of member.read, as `membersInRange` on the server (#128)? A range of OWN shows only
+ * the person themselves; a person limited to locations sees members of every location and those sharing one of theirs.
+ */
+function seen(filter: ScopeFilter | null, record: MockRecord): boolean {
+  if (!filter) return true;
+  if (filter.scope === "OWN" && filter.membershipId !== record.id) return false;
+  const { locations } = reachOf(record);
+  return filter.locationIds === null || locations === "all" || locations.some((id) => filter.locationIds!.includes(id));
 }
 
 /** Keeps the login of a membership in step, so a suspended or removed person loses access with the next request. */
@@ -105,7 +119,18 @@ const isLastOwner = (members: MockRecord[], record: MockRecord) =>
   roleName(record) === OWNER && status(record) === "ACTIVE" && !members.some((other) => other !== record && roleName(other) === OWNER && status(other) === "ACTIVE");
 
 /** The team resolvers of the staff schema and the invitation resolvers of the account schema. */
-export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>; Mutation: Record<string, Resolver>; Account: { Query: Record<string, Resolver>; Mutation: Record<string, Resolver> } } {
+export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>; Mutation: Record<string, Resolver>; Account: { Query: Record<string, Resolver>; Mutation: Record<string, Resolver> }; eventsOf: (record: MockRecord, context: GraphQLContext) => string[] } {
+  /** Within the range of member.manage, as `reachesMember` on the server. */
+  const reaches = (context: GraphQLContext, record: MockRecord) => !deps.filterOf || reachesMember(deps.filterOf(context, "member.manage"), reachOf(record));
+
+  /** A membership as the schema shows it: with the events that the person may send, as `mayChange` on the server. */
+  function eventsOf(record: MockRecord, context: GraphQLContext): string[] {
+    const may = context.session?.can("member.manage") && (roleName(record) !== OWNER || deps.roleOf(context) === OWNER) && reaches(context, record);
+    return may ? [...(MEMBER_EVENTS[status(record).toLowerCase()] ?? [])] : [];
+  }
+
+  const view = (record: MockRecord, context: GraphQLContext): MockRecord => ({ ...record, allowedEvents: eventsOf(record, context) });
+
   const payload = (record: MockRecord | null, context: GraphQLContext, errors: unknown[] = []) => ({ membership: record && view(record, context), errors });
 
   /** The member of a change, with the owner rule. */
@@ -113,7 +138,7 @@ export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>
     const session = allowed(context, "member.manage");
     const members = membersOf(deps, session.tenantId);
     const record = members.find((member) => member.id === id) ?? null;
-    if (!record) return { session, members, record, refusal: [error("NOT_FOUND", null, "No member has this id.", ["id"])] };
+    if (!record || !reaches(context, record)) return { session, members, record: null, refusal: [error("NOT_FOUND", null, "No member has this id.", ["id"])] };
     if (roleName(record) === OWNER && deps.roleOf(context) !== OWNER) {
       return { session, members, record, refusal: [error("FORBIDDEN", "owner_only", "Only an owner can make, change or remove an owner.")] };
     }
@@ -160,12 +185,15 @@ export function teamResolvers(deps: TeamDeps): { Query: Record<string, Resolver>
   }
 
   return {
+    eventsOf,
     Query: {
       members: (_parent, args, context) => {
         const session = allowed(context, "member.read");
+        const filter = deps.filterOf?.(context, "member.read") ?? null;
         const search = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
         const list = membersOf(deps, session.tenantId).filter(
           (record) =>
+            seen(filter, record) &&
             (args.status ? status(record) === args.status : status(record) !== "REMOVED") &&
             (!search || String(record.name).toLowerCase().includes(search) || String(record.email).includes(search)),
         );
