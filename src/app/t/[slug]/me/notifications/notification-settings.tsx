@@ -31,7 +31,8 @@ const topicText = (topic: string) => {
   return hasMessage(key) ? t(key) : topic;
 };
 
-function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+/** A switch that saves at once, used by the notification settings and the reminders of Settings → Channels. */
+export function Switch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <label className="inline-flex min-h-control cursor-pointer items-center gap-3">
       <input type="checkbox" role="switch" className="peer sr-only" checked={checked} onChange={(event) => onChange(event.target.checked)} aria-label={label} />
