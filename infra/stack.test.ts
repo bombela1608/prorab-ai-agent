@@ -309,3 +309,10 @@ describe("the release from GitHub", () => {
     expect(JSON.stringify(assume.Resource)).not.toContain("cfn-exec-role");
   });
 });
+
+describe("the chat widget host (#177, #179)", () => {
+  it("is in the certificate of the load balancer and points at it", () => {
+    template.hasResourceProperties("AWS::CertificateManager::Certificate", { DomainName: "app.example.com", SubjectAlternativeNames: ["widget.example.com"] });
+    template.hasResourceProperties("AWS::Route53::RecordSet", { Name: "widget.example.com.", Type: "A" });
+  });
+});
