@@ -15,6 +15,13 @@ const balanceOf = (page: Page) =>
     .locator("xpath=following-sibling::dd")
     .first();
 
+/** The rows under the lines of an invoice, term and value, as the page shows them (#357). */
+const totalsOf = (page: Page) =>
+  page
+    .getByLabel("Totals", { exact: true })
+    .locator("dt")
+    .evaluateAll((terms) => terms.map((term) => [term.textContent, term.nextElementSibling?.textContent]));
+
 /** How long the first open of an invoice may take, while the dev server compiles its page. */
 const INVOICE_OPEN_MS = 30_000;
 
@@ -160,6 +167,29 @@ test("a new invoice starts from a finished order with nothing billed, and its dr
   // The line shows its discount, so quantity × price and the total agree (#251).
   await expect(page.getByRole("row", { name: /Camera check 2 .* −\$25\.00/ })).toBeVisible();
   expect(await scrollsSideways(page)).toBe(false);
+  // Under the lines, the money from the API (#357): 2 × $80.00 − $25.00 = $135.00, and 8.875 % tax on it.
+  await expect.poll(() => totalsOf(page)).toEqual([
+    ["Discounts on the lines", "−$25.00"],
+    ["Subtotal", "$135.00"],
+    ["Tax 8.875 %", "$11.98"],
+    ["Total", "$146.98"],
+    ["Paid", "$0.00"],
+    ["Balance", "$146.98"],
+  ]);
+});
+
+test("an invoice shows its subtotal, tax, total, what was paid and what is left under the lines (#357)", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/invoices");
+  await openInvoice(page, "all", /INV-5 /);
+  const rows = await totalsOf(page);
+  const value = (term: string) => rows.find(([name]) => name === term)?.[1] ?? null;
+  const cents = (text: string | null | undefined) => Math.round(Number((text ?? "").replace(/[$,−]/g, "")) * 100);
+  expect(rows.map(([term]) => term)).toEqual(["Subtotal", "Tax 8.875 %", "Total", "Paid", "Balance"]);
+  expect(cents(value("Subtotal")) + cents(value("Tax 8.875 %"))).toBe(cents(value("Total")));
+  // INV-5 is partly paid in cash: the paid row and the summary above agree, and paid and balance make the total.
+  expect(cents(value("Paid"))).toBeGreaterThan(0);
+  expect(cents(value("Paid")) + cents(value("Balance"))).toBe(cents(value("Total")));
+  await expect(page.locator("dt").filter({ hasText: /^Paid$/ }).first().locator("xpath=following-sibling::dd")).toHaveText(value("Paid")!);
 });
 
 test("send again asks for the address and says where it went", async ({ page }) => {

@@ -1,4 +1,4 @@
-import { taxOn } from "./rules";
+import { RATE_DECIMALS, taxOn } from "./rules";
 
 // The price of document lines, for orders, quotes, invoices and `pricing`. See MVP-B6 in docs/milestones/mvp/backend.md:
 // price of a line = quantity × unit price − discount, then tax on the result; each step is rounded half up to a cent,
@@ -75,4 +75,47 @@ export function calculatePrice(lines: readonly PriceLineInput[]): PriceTotals {
   const subtotal = sum((line) => line.total);
   const tax = sum((line) => line.tax);
   return { lines: priced, subtotal, discount: sum((line) => line.discount), tax, total: subtotal + tax };
+}
+
+/** The tax of one rate on a document, such as 8.875 % on all lines that have it. */
+export interface TaxOfRate {
+  /** A fraction in its shortest form, such as "0.08875". */
+  rate: string;
+  tax: bigint;
+}
+
+/** The totals of the stored lines of a document beside its subtotal and total: the discounts, and the tax of each rate. */
+export interface LineTotals {
+  discount: bigint;
+  /** Highest rate first. A rate of zero has no tax and is left out. */
+  taxes: TaxOfRate[];
+}
+
+/** A rate in its shortest form, "0.088750" → "0.08875", so lines with the same rate meet. */
+function shortRate(rate: string): string {
+  const [whole, fraction = ""] = rate.trim().split(".");
+  const short = fraction.replace(/0+$/, "");
+  return short ? `${BigInt(whole)}.${short}` : BigInt(whole).toString();
+}
+
+/**
+ * The discounts and the tax of each rate of stored lines, whose total is the price before tax. Tax is per line and
+ * rounded per line, as calculatePrice does, so the taxes add up to the tax total of the document.
+ */
+export function lineTotals(lines: readonly { total: bigint; discount: bigint; taxRate: string }[]): LineTotals {
+  const byRate = new Map<string, bigint>();
+  for (const line of lines) {
+    const rate = shortRate(line.taxRate);
+    byRate.set(rate, (byRate.get(rate) ?? BigInt(0)) + taxOn(line.total, rate));
+  }
+  // A rate in millionths, the precision of tax_rate, to compare without floating point.
+  const scaled = (rate: string) => {
+    const [whole, fraction = ""] = rate.split(".");
+    return BigInt(whole + fraction.padEnd(RATE_DECIMALS, "0"));
+  };
+  const taxes = [...byRate]
+    .filter(([rate]) => scaled(rate) > BigInt(0))
+    .map(([rate, tax]) => ({ rate, tax }))
+    .sort((a, b) => (scaled(b.rate) > scaled(a.rate) ? 1 : scaled(b.rate) < scaled(a.rate) ? -1 : 0));
+  return { discount: lines.reduce((sum, line) => sum + line.discount, BigInt(0)), taxes };
 }

@@ -38,7 +38,7 @@ import { dateInZone } from "@/platform/time/zones";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
-import { invoiceResolvers } from "./invoices";
+import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers } from "./setup";
@@ -103,6 +103,7 @@ export function storeOf(tenantId: string): Store {
   if (alpha) {
     markSetupDone(store);
     linkWonOrder(store);
+    settleCustomers(store);
   }
   stores.set(tenantId, { store, day: today });
   return store;
@@ -736,6 +737,8 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     if (field.name === "allowedEvents" && typeof record.__typename === "string" && typeof record.status === "string") {
       return allowedEvents(catalog, record as MockRecord, context.session);
     }
+    // The money of an invoice follows its lines, total and balance, which change with each payment (#357).
+    if (record.__typename === "Invoice" && INVOICE_MONEY_FIELDS.includes(field.name)) return invoiceMoney(record as MockRecord)[field.name];
     const value = record[field.name];
     // A field that the stored record lacks, such as one a later phase adds to a type, gets a generated value if it is
     // required, so the mock still answers every operation.

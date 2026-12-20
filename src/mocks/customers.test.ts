@@ -83,3 +83,32 @@ describe("customers mock, archiving (#124)", () => {
     expect(await archive()).toEqual([{ code: "GUARD_FAILED", reason: "customer_in_use" }]);
   });
 });
+
+// MVP walk (#357): the example customers show what they paid and what they owe from the first page load, not only
+// after a payment is recorded. Before, every example customer showed "Total spent $0.00" and a balance of $0.00.
+describe("customers mock, from the start", () => {
+  it("shows for each example customer the payments kept and the open invoices, as the server counts them", async () => {
+    const { customers } = await run<{ customers: { nodes: { id: string; displayName: string; lifetimeValue: { amount: string }; balance: { amount: string } }[] } }>(
+      "{ customers(first: 50) { nodes { id displayName lifetimeValue { amount } balance { amount } } } }",
+    );
+    const { payments } = await run<{ payments: { nodes: { status: string; amount: { amount: string }; unallocated: { amount: string }; order: { id: string } | null; customer: { id: string } }[] } }>(
+      "{ payments(first: 200) { nodes { status amount { amount } unallocated { amount } order { id } customer { id } } } }",
+    );
+    const { invoices } = await run<{ invoices: { nodes: { status: string; balance: { amount: string }; customer: { id: string } }[] } }>(
+      "{ invoices(first: 200) { nodes { status balance { amount } customer { id } } } }",
+    );
+    const sum = (values: string[]) => values.reduce((total, value) => total + BigInt(value), BigInt(0)).toString();
+    const kept = (id: string) => payments.nodes.filter((payment) => payment.customer.id === id && payment.status === "SUCCEEDED");
+    let paying = 0;
+    for (const customer of customers.nodes) {
+      const paid = sum(kept(customer.id).map((payment) => payment.amount.amount));
+      const open = invoices.nodes.filter((invoice) => invoice.customer.id === customer.id && ["OPEN", "PARTIALLY_PAID"].includes(invoice.status));
+      const owed = BigInt(sum(open.map((invoice) => invoice.balance.amount))) - BigInt(sum(kept(customer.id).filter((payment) => payment.order).map((payment) => payment.unallocated.amount)));
+      expect(customer.lifetimeValue.amount, customer.displayName).toBe(paid);
+      expect(customer.balance.amount, customer.displayName).toBe(owed.toString());
+      if (paid !== "0") paying += 1;
+    }
+    // The fixtures have kept payments, so the check above is not only of zeros.
+    expect(paying).toBeGreaterThan(0);
+  });
+});

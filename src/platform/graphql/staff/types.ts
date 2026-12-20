@@ -188,6 +188,7 @@ export const PriceRef = builder.objectRef<Record<string, unknown>>("Price");
 export const PriceInputRef = builder.inputRef<Record<string, unknown>>("PriceInput");
 export const PriceListInputRef = builder.inputRef<Record<string, unknown>>("PriceListInput");
 export const TaxRateRef = builder.objectRef<Record<string, unknown>>("TaxRate");
+export const TaxAmountRef = builder.objectRef<Record<string, unknown>>("TaxAmount");
 export const DocumentLineRef = builder.objectRef<Record<string, unknown>>("DocumentLine");
 export const DocumentLineInputRef = builder.inputRef<Record<string, unknown>>("DocumentLineInput");
 export const InvoiceLineInputRef = builder.inputRef<Record<string, unknown>>("InvoiceLineInput");
@@ -970,6 +971,11 @@ TaxRateRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     validFrom: t.field({ type: "Date", nullable: false, resolve: get("validFrom") }),
   }) });
 
+TaxAmountRef.implement({ description: "Tax of one rate on a document.", fields: (t) => ({
+    rate: t.field({ type: "Decimal", nullable: false, description: "A fraction, such as 0.08875.", resolve: get("rate") }),
+    amount: t.field({ type: MoneyRef, nullable: false, resolve: get("amount") }),
+  }) });
+
 DocumentLineRef.implement({ fields: (t) => ({
     id: t.field({ type: "ID", nullable: false, resolve: get("id") }),
     orderLineId: t.field({ type: "ID", nullable: true, description: "Order line that this invoice line bills. Null in quotes, in prices and for free lines.", resolve: get("orderLineId") }),
@@ -1211,7 +1217,12 @@ InvoiceRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     customer: t.field({ type: CustomerRef, nullable: false, resolve: get("customer") }),
     order: t.field({ type: SalesOrderRef, nullable: true, resolve: get("order") }),
     lines: t.field({ type: [DocumentLineRef], nullable: { list: false, items: false }, resolve: get("lines") }),
-    total: t.field({ type: MoneyRef, nullable: false, resolve: get("total") }),
+    subtotal: t.field({ type: MoneyRef, nullable: false, description: "Sum of the line totals, after their discounts, before tax.", resolve: get("subtotal") }),
+    discount: t.field({ type: MoneyRef, nullable: false, description: "Sum of the discounts of the lines. The line totals and the subtotal already have them taken off.", resolve: get("discount") }),
+    tax: t.field({ type: MoneyRef, nullable: false, description: "Tax of all lines.", resolve: get("tax") }),
+    taxes: t.field({ type: [TaxAmountRef], nullable: { list: false, items: false }, description: "Tax of each rate, highest rate first. Their sum is tax.", resolve: get("taxes") }),
+    total: t.field({ type: MoneyRef, nullable: false, description: "Subtotal and tax.", resolve: get("total") }),
+    paid: t.field({ type: MoneyRef, nullable: false, description: "Money on the invoice: total less balance once it is issued, zero for a draft or a void invoice.", resolve: get("paid") }),
     balance: t.field({ type: MoneyRef, nullable: false, resolve: get("balance") }),
     payments: t.field({ type: [PaymentRef], nullable: { list: false, items: false }, description: "Payments with a part on this invoice, also those taken back, newest first.", resolve: get("payments") }),
     issuedAt: t.field({ type: "DateTime", nullable: true, resolve: get("issuedAt") }),

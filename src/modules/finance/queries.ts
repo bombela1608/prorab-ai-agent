@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { moneyOf } from "@/modules/catalog";
+import { lineTotals } from "@/modules/catalog/pricing";
 import { itemOf } from "@/modules/catalog/queries";
 import { customersByIds } from "@/modules/crm";
 import { fileOf } from "@/modules/files/queries";
@@ -11,7 +12,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { INVOICE, PAYMENT } from "@/platform/transitions";
 import { ORDER_LINE_BILLING, orderBalance, unbilledAmount } from "./billing";
-import { COUNTING_PAYMENT_STATUSES, UNPAID_STATUSES } from "./rules";
+import { COUNTING_PAYMENT_STATUSES, paidOf, UNPAID_STATUSES } from "./rules";
 import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reads of invoices and payments for docs/api/graphql/staff/01-mvp.graphql (MVP-B8). An invoice belongs to the location
@@ -160,6 +161,7 @@ export async function financeGraph(
   for (const row of invoiceRows) {
     const money = (amount: bigint) => moneyOf(amount, row.currency);
     const events = [...new Set(INVOICE.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event))];
+    const totals = lineTotals(row.lines.map((line) => ({ total: line.total, discount: line.discount, taxRate: line.taxRate.toString() })));
     const invoice: Record<string, unknown> = {
       ...row,
       kind: row.kind.toUpperCase(),
@@ -176,7 +178,13 @@ export async function financeGraph(
         taxRate: line.taxRate.toString(),
         total: money(line.total),
       })),
+      // The subtotal and tax as stored; the discounts and the tax of each rate from the lines, which add up to them.
+      subtotal: money(row.subtotal),
+      discount: money(totals.discount),
+      tax: money(row.taxTotal),
+      taxes: totals.taxes.map((entry) => ({ rate: entry.rate, amount: money(entry.tax) })),
       total: money(row.total),
+      paid: money(paidOf(row.status, row.total, row.balance)),
       balance: money(row.balance),
       // Null until the worker has made it.
       pdf: row.pdfFile ? fileOf(row.pdfFile, context) : null,
