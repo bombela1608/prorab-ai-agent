@@ -119,6 +119,8 @@ export function Form<Values extends FieldValues>({
     versionRef.current = version;
   }, [version]);
   const labels = useRef(new Map<string, string>());
+  // The form itself, not document.getElementById: a heading may carry the same id, as on Settings → Locations.
+  const formRef = useRef<HTMLFormElement>(null);
   const { isDirty } = methods.formState;
 
   useEffect(() => {
@@ -173,7 +175,7 @@ export function Form<Values extends FieldValues>({
       const described = describeFailure(outcome, new Set(labels.current.keys()));
       if (described.kind === "signIn") {
         try {
-          const secrets = [...(document.getElementById(id)?.querySelectorAll<HTMLInputElement>("input[type=password][name]") ?? [])].map((input) => input.name);
+          const secrets = [...(formRef.current?.querySelectorAll<HTMLInputElement>("input[type=password][name]") ?? [])].map((input) => input.name);
           window.sessionStorage.setItem(draftKey(id), JSON.stringify(draftValues(methods.getValues(), secrets)));
         } catch {
           // The draft cannot be kept; sign-in still opens.
@@ -210,15 +212,14 @@ export function Form<Values extends FieldValues>({
       methods.handleSubmit(send, (errors) => {
         // An error on a value that no input shows, such as a stored value of a group, is named above the fields.
         // Without it the save stopped without a word (#378).
-        const form = document.getElementById(id);
-        const hasInput = (name: string) => Boolean(form?.querySelector(`[name="${CSS.escape(name)}"]`));
+        const hasInput = (name: string) => Boolean(formRef.current?.querySelector(`[name="${CSS.escape(name)}"]`));
         const hidden = errorsWithoutInput(errors, hasInput, labels.current);
         const shown = leafErrors(errors).filter((error) => hasInput(error.name)).map((error) => ({ name: error.name, text: error.message }));
         setFailure(hidden.length > 0 ? { kind: "fields", errors: shown, others: hidden } : null);
         const first = Object.keys(errors)[0];
         if (first) methods.setFocus(first as Path<Values>);
       })(event),
-    [methods, send, id],
+    [methods, send],
   );
 
   return (
@@ -226,7 +227,7 @@ export function Form<Values extends FieldValues>({
       <FormProvider {...methods}>
         {/* POST: a form sent before React has started is sent by the browser itself, and must not put its values,
             such as a password, into the address (issue #16). */}
-        <form id={id} method="post" noValidate onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={pending || undefined}>
+        <form ref={formRef} id={id} method="post" noValidate onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={pending || undefined}>
           {readOnly && <Callout tone="warning">{t("errors.readOnly")}</Callout>}
           {failure?.kind === "fields" && (
             <Callout tone="danger" live>
