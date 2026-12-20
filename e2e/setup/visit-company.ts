@@ -18,6 +18,7 @@ const HOLD = "mutation($input: AppointmentInput!) { appointmentHold(input: $inpu
 const ORDER = "mutation($input: SalesOrderInput!) { orderCreate(input: $input) { salesOrder { id number } errors { code reason message } } }";
 const CONFIRM = "mutation($id: ID!) { orderConfirm(id: $id) { errors { code reason message } } }";
 const SERVICE = "mutation($input: CatalogItemInput!) { catalogItemSave(input: $input) { catalogItem { id } errors { code } } }";
+const CLOSE_SETUP = 'mutation { tenantSettingSet(key: "onboarding.closed", value: true) { errors { code reason message } } }';
 const CUSTOMER = "mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id addresses { id } } errors { code } } }";
 
 async function main() {
@@ -107,6 +108,9 @@ async function main() {
     stays: await visit(people.leaver.employeeId, day(4, "13:00")),
     takerBusy: await visit(people.taker.employeeId, day(4, "13:15")),
   };
+  // The owner has closed the list of the setup, so the start page shows today's visits (e2e/visit.spec.ts, @release-gate).
+  const closed = (await run(CLOSE_SETUP, {})).tenantSettingSet;
+  if (closed.errors.length) throw new Error(JSON.stringify(closed.errors));
   await owner.$disconnect();
   process.stdout.write(`\n${JSON.stringify({ slug: company.slug, zone: ZONE, office: office.cookie, customer, service: "Pipe check", people, visits })}\n`);
   process.exit(0);
