@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { RequestContext } from "@/platform/context";
 import { newId } from "@/platform/ids";
 import { withRequestId } from "@/platform/request";
@@ -126,5 +126,30 @@ describe("a subscription at the address of another company", () => {
     const text = await response.text();
     expect(text).toContain('"code":"NOT_FOUND"');
     expect(text).not.toContain("FORBIDDEN");
+  });
+});
+
+// CloudWatch keeps each printed line as its own event. Yoga's own logger printed a request over several coloured lines,
+// so a search or an alarm on "level":"error" could not find them.
+describe("the log of a request", () => {
+  it("is one JSON line in the format of log()", async () => {
+    const printed: string[] = [];
+    const spies = (["log", "info", "debug", "warn", "error"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation((...args: unknown[]) => void printed.push(args.map(String).join(" "))),
+    );
+    try {
+      const sent = newId();
+      await signedInStaff(post(STAFF_URL, "query Plain { aiRuns { totalCount } }", { "X-Request-Id": sent }));
+      const lines = printed.flatMap((text) => text.split("\n"));
+      const processed = lines.find((line) => line.includes("Request processed"));
+      expect(processed).toBeDefined();
+      for (const line of lines) expect(() => JSON.parse(line), line).not.toThrow();
+      expect(JSON.parse(processed!)).toMatchObject({ level: "info", message: "Request processed", requestId: sent, status: 200, errorCount: 1 });
+      // The message of an error can hold personal data; the line keeps its path only.
+      expect(lines.join("\n")).not.toContain("is not built yet");
+      expect(lines.join("\n")).toContain('"path":["aiRuns"]');
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   });
 });
