@@ -189,7 +189,8 @@ test("only owner and admin see the steps; operations sees today's visits at once
   await expect(page).toHaveURL(/\/t\/alpha$/);
   await expect(page.getByRole("heading", { name: /^Today, / })).toBeVisible();
   await expect(page.getByRole("list", { name: "Get started" })).toHaveCount(0);
-  await expect(page.getByRole("table")).toBeVisible();
+  // At this width the visits show By crew (PILOT-F7.D14).
+  await expect(page.getByRole("list", { name: "Visits by crew" })).toBeVisible();
 
   await signIn(page, "Admin", "/t/alpha");
   await expect(page.getByRole("list", { name: "Get started" })).toBeVisible();

@@ -652,7 +652,14 @@
       "team": "Continue with the team"
     },
     "backToStart": "Back to Get started",
-    "todayBlock": "Today's visits"
+    "todayBlock": "Today's visits",
+    "crew": {
+      "view": "Show today's visits",
+      "list": "List",
+      "crew": "By crew",
+      "lanes": "Visits by crew",
+      "noOne": "No one yet"
+    }
   },
   "locations": {
     "title": "Locations",

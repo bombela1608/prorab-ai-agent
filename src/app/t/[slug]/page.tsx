@@ -189,7 +189,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
         )}
         {today && (
           <Suspense fallback={loading(t("start.todayBlock"), SLOT.today)}>
-            <TodayBlock today={today} href={hasPage(slug, "/calendar", can) ? `${base}/calendar` : undefined} date={day.date} zone={zone} caption={title} />
+            <TodayBlock today={today} href={hasPage(slug, "/calendar", can) ? `${base}/calendar` : undefined} date={day.date} zone={zone} caption={title} slug={slug} plan={hasPage(slug, "/calendar", can) && can("schedule.manage") ? `${base}/calendar` : null} />
           </Suspense>
         )}
         {week && (
@@ -289,18 +289,48 @@ async function AttentionBlock({ numbers, slug, zone }: { numbers: Numbers; slug:
   );
 }
 
-async function TodayBlock({ today, href, date, zone, caption }: { today: Promise<TodayQuery>; href: string | undefined; date: string; zone: string; caption: string }) {
+async function TodayBlock({
+  today,
+  href,
+  date,
+  zone,
+  caption,
+  slug,
+  plan,
+}: {
+  today: Promise<TodayQuery>;
+  href: string | undefined;
+  date: string;
+  zone: string;
+  caption: string;
+  slug: string;
+  /** The calendar, for a person who may plan visits (PILOT-F7.D14: "Plan a visit" in the empty state). */
+  plan: string | null;
+}) {
   const { appointments } = await today;
   const visits = appointments.nodes;
   return (
     <DashboardBlock
       title={t("start.todayBlock")}
       href={href}
-      empty={visits.length === 0 ? { text: t("start.noVisits"), action: <p className="text-sm text-text-muted">{t("start.noVisitsHint")}</p> } : null}
+      empty={
+        visits.length === 0
+          ? {
+              text: t("start.noVisits"),
+              action: plan ? (
+                <Link href={plan} className={LINK_BUTTON}>
+                  {t("start.planVisit")}
+                </Link>
+              ) : (
+                <p className="text-sm text-text-muted">{t("start.noVisitsHint")}</p>
+              ),
+            }
+          : null
+      }
       size="tall"
       className={SLOT.today}
     >
-      <TodayVisits visits={visits} total={appointments.totalCount ?? visits.length} date={date} zone={zone} caption={caption} />
+      <TodayVisits visits={visits} total={appointments.totalCount ?? visits.length} date={date} zone={zone} caption={caption} slug={slug} />
     </DashboardBlock>
   );
 }
