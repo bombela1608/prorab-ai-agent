@@ -9,6 +9,7 @@ import { eventsFrom, pilotMachines } from "@/platform/transitions/table";
 import { STAFF_EVENTS } from "@/modules/conversations/rules";
 import type { MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
+import { MINUTE_MS } from "@/platform/time/units";
 
 // The mock of the conversations of PILOT-B1, for the inbox of PILOT-F2. It keeps the rules that the inbox shows: only
 // the assignee answers, another member gets CONFLICT with taken_by_other; taking over from AI drops the answer it is
@@ -38,7 +39,6 @@ export interface ConversationDeps {
   live: () => LiveUpdates;
 }
 
-const MINUTE_MS = 60_000;
 const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE_MS).toISOString();
 const ref = (type: string, id: string) => ({ __ref: type, id });
 

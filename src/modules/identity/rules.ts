@@ -8,9 +8,6 @@ export const PASSWORD_MAX_LENGTH = 128;
 export const FULL_NAME_MAX_LENGTH = 200;
 
 /** How long the link of "Confirm your email" works. */
-/** An hour in milliseconds, for the windows of the limits and the lifetimes of links. */
-export const HOUR_MS = 3_600_000;
-
 export const VERIFY_LINK_HOURS = 24;
 /** How long the link of "Set a new password" works. Shorter, because it gives access to the login. */
 export const RESET_LINK_HOURS = 1;

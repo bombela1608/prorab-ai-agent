@@ -3,11 +3,10 @@ import { newId } from "@/platform/ids";
 import { lockCurrency } from "@/platform/tenancy";
 import { CONVERSATION, created, LEAD, startTimer, type Effect, type Guard, type RecordRow } from "@/platform/transitions";
 import { CHAT_SOURCE, MESSAGE_MAX, REOPEN_WINDOW_ELAPSED, REOPEN_WINDOW_HOURS } from "./rules";
+import { HOUR_MS } from "@/platform/time/units";
 
 // Guards and effects of the conversation workflow (docs/state-machines.md#conversation), PILOT-B1. The rows are in
 // src/platform/transitions/definitions.ts.
-
-const HOUR_MS = 60 * 60 * 1000;
 
 /** The status in which a conversation waits for a person. */
 export const QUEUED = "human_queued";

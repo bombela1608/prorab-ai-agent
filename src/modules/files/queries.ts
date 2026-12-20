@@ -6,8 +6,8 @@ import { fileStore } from "@/platform/files";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
-import { t } from "@/ui/messages";
 import { isAttachmentSubject, subjectLabel } from "./subjects";
+import { actorName } from "@/platform/transitions/history";
 import { pageSize } from "@/platform/paging";
 
 // Reads of files and attachments for docs/api/graphql/staff/01-mvp.graphql (MVP-B8).
@@ -84,7 +84,7 @@ export async function attachmentsOf(
     file: fileOf(row.file, context),
     subject: { type: row.subjectType.toUpperCase(), id: row.subjectId, label },
     visibility: row.visibility.toUpperCase(),
-    addedBy: { type: row.addedByType.toUpperCase(), id: row.addedById, name: (row.addedById && names.get(row.addedById)) ?? t(`timeline.actor.${row.addedByType}` as never) },
+    addedBy: { type: row.addedByType.toUpperCase(), id: row.addedById, name: (row.addedById && names.get(row.addedById)) || actorName(row.addedByType) },
   }));
 }
 

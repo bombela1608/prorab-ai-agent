@@ -3,15 +3,12 @@ import { newId } from "@/platform/ids";
 import { asSystem } from "@/platform/tenancy";
 import { LAST_SEEN_STEP_MINUTES, SESSION_IDLE_HOURS, SESSION_MAX_DAYS } from "./rules";
 import { hashToken, newToken } from "./secrets";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 // Sessions of staff logins in user_session. The cookie holds a random token; the table holds only its hash.
 
-const MS_PER_MINUTE = 60_000;
-const MS_PER_HOUR = 60 * MS_PER_MINUTE;
-const MS_PER_DAY = 24 * MS_PER_HOUR;
-
 /** How long the cookie lives in the browser: as long as the session can. */
-export const SESSION_MAX_AGE_SECONDS = (SESSION_MAX_DAYS * MS_PER_DAY) / 1000;
+export const SESSION_MAX_AGE_SECONDS = (SESSION_MAX_DAYS * DAY_MS) / 1000;
 
 /** Starts a session of a login. Returns the token for the cookie. */
 export async function startSession(tx: Transaction, userId: string, device: string, ip: string | null, now: Date): Promise<string> {
@@ -25,7 +22,7 @@ export async function startSession(tx: Transaction, userId: string, device: stri
       deviceName: device,
       ip,
       lastSeenAt: now,
-      expiresAt: new Date(now.getTime() + SESSION_MAX_DAYS * MS_PER_DAY),
+      expiresAt: new Date(now.getTime() + SESSION_MAX_DAYS * DAY_MS),
     },
   });
   return token;
@@ -33,7 +30,7 @@ export async function startSession(tx: Transaction, userId: string, device: stri
 
 /** A session that is in use: not ended, not expired, used within SESSION_IDLE_HOURS. */
 function inUse(now: Date) {
-  return { endedAt: null, expiresAt: { gt: now }, lastSeenAt: { gt: new Date(now.getTime() - SESSION_IDLE_HOURS * MS_PER_HOUR) } };
+  return { endedAt: null, expiresAt: { gt: now }, lastSeenAt: { gt: new Date(now.getTime() - SESSION_IDLE_HOURS * HOUR_MS) } };
 }
 
 export interface CurrentSession {
@@ -55,7 +52,7 @@ export async function sessionOfToken(token: string | null | undefined, now: Date
     if (!session) return null;
     const user = await tx.appUser.findUnique({ where: { id: session.subjectId }, select: { disabledAt: true } });
     if (!user || user.disabledAt) return null;
-    if (now.getTime() - session.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MS_PER_MINUTE) {
+    if (now.getTime() - session.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MINUTE_MS) {
       await tx.userSession.update({ where: { id: session.id }, data: { lastSeenAt: now, updatedAt: now } });
     }
     return { id: session.id, userId: session.subjectId };

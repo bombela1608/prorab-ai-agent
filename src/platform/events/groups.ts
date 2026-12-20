@@ -1,6 +1,7 @@
 import { errorReporter } from "@/platform/error-reporter";
 import { errorFields, log } from "@/platform/log";
 import type { DomainEvent, EventHandler, HandlerOptions } from "./index";
+import { MINUTE_MS } from "@/platform/time/units";
 
 /**
  * Handlers that may run at the same time in one worker, per group of jobs. Each group takes and runs its own events, so
@@ -25,8 +26,6 @@ export type JobGroup = keyof typeof JOB_GROUP_LIMITS;
  * run anywhere.
  */
 export const JOB_GROUP_SHARED_LIMITS: Partial<Record<JobGroup, number>> = { knowledge: 1 };
-
-const MINUTE_MS = 60_000;
 
 /**
  * Longest run of the handlers of one event, per group. A handler that hangs, such as on a dead socket, ends with

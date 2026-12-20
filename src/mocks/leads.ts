@@ -5,6 +5,7 @@ import { newId } from "@/platform/ids";
 import { mvpMachines, nextStatus } from "@/platform/transitions/table";
 import { orderHistoryOf } from "./visit-history";
 import type { MockRecord, Store } from "./store";
+import { HOUR_MS } from "@/platform/time/units";
 
 // The mock of the leads of MVP-F5. It keeps the rules of MVP-B6 that the pages show: a lead needs a name, a phone or an
 // email; a move sends the one event that leads to the status of the stage; qualifying needs a need and a contact and
@@ -32,7 +33,6 @@ export interface LeadDeps {
 /** Longest name; longest need, note and reason. See "Texts" in docs/milestones/README.md#values. */
 const NAME_MAX = 200;
 const TEXT_MAX = 2000;
-const HOUR_MS = 3_600_000;
 
 /** The reasons of "not a request", as the lead workflow names them. */
 export const DISQUALIFY_REASONS = ["spam", "duplicate", "not_served"] as const;

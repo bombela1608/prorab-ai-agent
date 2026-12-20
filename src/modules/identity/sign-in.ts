@@ -10,7 +10,6 @@ import { invitedEmail } from "@/modules/team/invitations";
 import { queueMessage, type MessagePayload } from "./messages";
 import {
   FULL_NAME_MAX_LENGTH,
-  HOUR_MS,
   LINK_REQUESTS_PER_IP_HOUR,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
@@ -24,12 +23,12 @@ import {
 } from "./rules";
 import { hashPassword, hashToken, passwordMatches, spendPasswordCheck } from "./secrets";
 import { endSessions, startSession } from "./sessions";
+import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 // The REST sign-in API under /auth, as in docs/api/openapi.yaml and MVP-B3 in docs/milestones/mvp/backend.md.
 // The mock in src/mocks/auth.ts gives the same answers without a database.
 
-const MS_PER_MINUTE = 60_000;
-const SIGN_IN_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * MS_PER_MINUTE;
+const SIGN_IN_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * MINUTE_MS;
 const SIGN_UP_WINDOW_MS = HOUR_MS;
 /** The code of PostgreSQL for a broken unique rule, as Prisma reports it. */
 const UNIQUE_VIOLATION = "P2002";

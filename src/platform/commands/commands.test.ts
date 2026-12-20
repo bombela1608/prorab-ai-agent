@@ -14,7 +14,7 @@ const owner = createDatabase(inject("ownerDatabaseUrl"));
 let companyIds: string[] = [];
 
 beforeAll(async () => {
-  companyIds = await Promise.all(Array.from({ length: 13 }, async () => (await createCompany(database)).id));
+  companyIds = await Promise.all(Array.from({ length: 14 }, async () => (await createCompany(database)).id));
 });
 
 afterAll(async () => {
@@ -73,6 +73,24 @@ describe("executeCommand", () => {
     expect(second).toEqual(first);
     expect(runs).toBe(1);
     expect(await rows(ctx.tenantId)).toBe(1);
+  });
+
+  // #137: JSON.stringify throws on a bigint, so a command that answered money in cents would fail after its change.
+  it("stores an answer with a bigint as its digits, the same for the first answer and a repeat", async () => {
+    const total = defineCommand({
+      name: "sample.total",
+      permission: "sample.manage",
+      input: z.object({}),
+      async run() {
+        return ok({ cents: BigInt("9007199254740993") });
+      },
+    });
+    const ctx = context();
+    const key = newId();
+    const first = await executeCommand(total, ctx, {}, { idempotencyKey: key, database });
+    const second = await executeCommand(total, { ...ctx, requestId: newId() }, {}, { idempotencyKey: key, database });
+    expect(first).toEqual({ ok: true, value: { cents: "9007199254740993" } });
+    expect(second).toEqual(first);
   });
 
   it("lets the second of two requests at the same time wait and return the answer of the first", async () => {

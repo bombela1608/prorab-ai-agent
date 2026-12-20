@@ -2,8 +2,7 @@ import { WorkSettingDocument, WorkVisitsDocument, type WorkVisitsQuery } from "@
 import { runOperation, type StaffContext } from "@/platform/pages";
 import { dayInZone } from "@/platform/time/zones";
 import { DAYS_AHEAD, type WorkVisit } from "./work-model";
-
-const DAY_MS = 86_400_000;
+import { DAY_MS } from "@/platform/time/units";
 
 /**
  * The visits of the person's employee from the start of today until the end of the 7th day ahead, in the time zone

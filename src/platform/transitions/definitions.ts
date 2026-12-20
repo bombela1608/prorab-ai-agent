@@ -146,8 +146,9 @@ export const notLastOwner: Guard = async ({ scope, record }) => {
 export const INVITATION_EXPIRED = "invitation_expired";
 
 /**
- * An invitation expires only by its newest timer: one sent again starts a newer timer. The event id of a timer is the id
- * of the timer (see timers.ts), which tells which one fires.
+ * An invitation expires only by its newest timer: one sent again starts a newer timer and ends the older ones. This
+ * guard still stops an older timer that was started before they were ended (#137). The event id of a timer is the id of
+ * the timer (see timers.ts), which tells which one fires.
  */
 const newestInvitation: Guard = async ({ scope, record, data }) => {
   const firing = data.eventId ? await scope.tx.timer.findUnique({ where: { id: data.eventId }, select: { createdAt: true } }) : null;
@@ -379,7 +380,9 @@ const voidable: Guard = async (input) => {
 };
 
 // The guards of balance_changed choose the new status from the balance that refreshBalance has just saved.
-const balanceZero: Guard = async ({ record }) => (money(record.balance) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
+// A balance below zero, money on the invoice beyond its total, counts as paid. Payments are checked against the balance,
+// so it should not happen; if it does, the payment is kept rather than rolled back for want of a row (#137).
+const balanceZero: Guard = async ({ record }) => (money(record.balance) <= BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
 const partlyPaid: Guard = async ({ record }) =>
   money(record.balance) > BigInt(0) && money(record.balance) < money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
 const nothingPaid: Guard = async ({ record }) => (money(record.balance) >= money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." });

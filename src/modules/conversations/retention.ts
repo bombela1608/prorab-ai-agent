@@ -1,8 +1,7 @@
 import { asSystem, withTenant } from "@/platform/tenancy";
+import { DAY_MS } from "@/platform/time/units";
 
 // Old conversations and their messages are deleted (PILOT-B1), as "Retention" in docs/data-model.md says.
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A conversation is kept 3 years after its last message. */
 export const CONVERSATION_KEPT_DAYS = 3 * 365;

@@ -9,6 +9,7 @@ import { scopeFilter } from "@/platform/permissions";
 import { lockCurrency } from "@/platform/tenancy";
 import { created, LEAD, SALES_ORDER, startTimer, transition } from "@/platform/transitions";
 import { ordersInRange } from "./queries";
+import { HOUR_MS } from "@/platform/time/units";
 import { REQUEST_EXPIRED } from "./rules";
 
 // Commands of orders: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its order; the resolver reads it
@@ -16,7 +17,6 @@ import { REQUEST_EXPIRED } from "./rules";
 
 /** An order that stays `requested` this long is cancelled by a timer. See "Values" in docs/milestones/README.md. */
 export const UNCONFIRMED_ORDER_HOURS = 48;
-const HOUR_MS = 3_600_000;
 /** Order numbers are SO-1, SO-2 and so on, per company. */
 const ORDER_NUMBERS = { kind: "sales_order", prefix: "SO-" };
 /** Statuses in which the lines of an order can change: until it is completed. The pilot adds on_hold. */

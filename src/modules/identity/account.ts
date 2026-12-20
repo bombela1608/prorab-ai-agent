@@ -2,10 +2,11 @@ import { countAttempt, resetAttempts, secondsLeft } from "@/platform/rate-limit"
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { queueMessage } from "./messages";
 import { t } from "@/ui/messages";
-import { EMAIL_CHANGES_PER_LOGIN_HOUR, HOUR_MS, PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW_MINUTES } from "./rules";
+import { EMAIL_CHANGES_PER_LOGIN_HOUR, PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW_MINUTES } from "./rules";
 import { emailProblem, fullNameProblem, normalEmail, passwordProblem, setPassword } from "./sign-in";
 import { hashPassword, passwordMatches } from "./secrets";
 import { endSessions, sessionsOf } from "./sessions";
+import { HOUR_MS } from "@/platform/time/units";
 
 // The operations of the account schema on the own login: docs/api/graphql/account.graphql and MVP-B3.
 

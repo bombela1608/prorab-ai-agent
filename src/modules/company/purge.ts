@@ -2,6 +2,7 @@ import { createDatabase, type Database, type Transaction } from "@/platform/db";
 import { config } from "@/platform/config";
 import { fileStore } from "@/platform/files";
 import { asPurge, asSystem } from "@/platform/tenancy";
+import { DAY_MS } from "@/platform/time/units";
 
 // Deleting a company on request (MVP-I5), after its 30 days in `closing`: every row of its tables, its files and its
 // one-time links. The row of the company and the history of its closing stay, as docs/state-machines.md#tenant says.
@@ -9,7 +10,6 @@ import { asPurge, asSystem } from "@/platform/tenancy";
 
 /** Days between the request to delete a company and its deletion, in which support can still cancel it. */
 export const CLOSING_WINDOW_DAYS = 30;
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** The first moment a company that started closing at `closingAt` may be deleted: the guard of `purge` and company:close use it. */
 export function purgeFromOf(closingAt: Date): Date {

@@ -7,7 +7,7 @@ import { AppError } from "@/platform/errors";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
-import { ACTOR_NAMES } from "@/platform/transitions/history";
+import { actorName } from "@/platform/transitions/history";
 import { CONVERSATION } from "@/platform/transitions";
 import { STAFF_EVENTS } from "./rules";
 import { pageCursor, pageSize } from "@/platform/paging";
@@ -135,7 +135,7 @@ async function messagesOf(tx: Transaction, rows: MessageRow[], visitorName: stri
   const names = await memberNames(tx, rows.flatMap((row) => (row.authorType === "staff" ? [row.authorId] : [])));
   return rows.map((row) => {
     const type = row.authorType === "staff" ? "member" : row.authorType === "customer" ? (row.authorId ? "customer" : "visitor") : row.authorType;
-    const name = (row.authorId && names.get(row.authorId)) || (type === "visitor" && visitorName) || ACTOR_NAMES[type] || type;
+    const name = (row.authorId && names.get(row.authorId)) || (type === "visitor" && visitorName) || actorName(type);
     return {
       ...row,
       author: { type: type.toUpperCase(), id: row.authorId, name },

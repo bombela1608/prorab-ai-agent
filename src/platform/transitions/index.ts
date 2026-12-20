@@ -48,23 +48,31 @@ async function record(scope: CommandScope, ref: RecordRef, lock: boolean): Promi
 
 const refused = (...errors: UserError[]): TransitionResult => ({ ok: false, errors });
 
+/** The reason of CONFLICT when an event id comes again with another event. */
+export const EVENT_ID_REUSED = "event_id_reused";
+
 /**
  * Sends an event to a record: locks its row, finds the row of the definition for its status and the event, checks the
  * guard, and saves status, history and event in the transaction of the scope. Then it runs the effects in the same
  * transaction. The same event id again returns the earlier result and changes nothing.
  * Must run inside withTenant, as every command does.
- * Cost: one read of state_transition, one locked read and one update of the record, two inserts.
+ * Cost: one locked read and one update of the record, one read of state_transition for a given event id, two inserts.
  */
 export async function transition(scope: CommandScope, ref: RecordRef, event: string, data: TransitionData = {}): Promise<TransitionResult> {
   const { workflow } = ref;
   const eventId = data.eventId ?? newId();
-  const earlier = await scope.tx.stateTransition.findUnique({
-    where: { tenantId_eventId_entityType_entityId: { tenantId: scope.tenantId, eventId, entityType: workflow.machine, entityId: ref.id } },
-  });
-  if (earlier) return { ok: true, from: earlier.fromState, to: earlier.toState, eventId, repeated: true };
-
+  // The lock comes first: a send of the same event id at the same time waits for it, then finds the earlier row (#137).
   const current = await record(scope, ref, true);
   if (!current) return refused({ code: "NOT_FOUND", message: `No ${workflow.machine} has this id.`, field: ["id"] });
+  if (data.eventId) {
+    const earlier = await scope.tx.stateTransition.findUnique({
+      where: { tenantId_eventId_entityType_entityId: { tenantId: scope.tenantId, eventId, entityType: workflow.machine, entityId: ref.id } },
+    });
+    if (earlier && earlier.event !== event) {
+      return refused({ code: "CONFLICT", reason: EVENT_ID_REUSED, message: `The event id was used for the event ${earlier.event}.` });
+    }
+    if (earlier) return { ok: true, from: earlier.fromState, to: earlier.toState, eventId, repeated: true };
+  }
   if (data.version != null && data.version !== current.version) {
     return refused({ code: "CONFLICT", reason: "version_old", message: `The ${workflow.machine} was changed in the meantime.` });
   }
@@ -160,6 +168,17 @@ export async function created(scope: CommandScope, ref: RecordRef): Promise<void
     occurredAt: scope.now,
     entity: { type: ref.workflow.machine, id: ref.id },
     data: { to: current.status, eventId },
+  });
+}
+
+/**
+ * Ends the open timers of a record for one event, as when a newer one replaces them: they are marked done and never
+ * fire (#137).
+ */
+export async function endTimers(scope: CommandScope, ref: RecordRef, event: string): Promise<void> {
+  await scope.tx.timer.updateMany({
+    where: { entityType: ref.workflow.machine, entityId: ref.id, event, doneAt: null },
+    data: { doneAt: scope.now, updatedAt: scope.now, version: { increment: 1 } },
   });
 }
 
