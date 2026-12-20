@@ -231,3 +231,59 @@ export const ErrorOfRemovedField: Story = {
     await expect(await canvas.findByText("This is too long. Make it shorter.")).toBeVisible();
   },
 };
+
+const hiddenSchema = z.object({ fullName: z.string().trim().min(1, "Fill this in."), hours: z.object({ sun: z.array(z.string(), "A list is needed.") }) });
+
+/** A value that the form checks but shows no input for, such as stored hours in an older shape (#378). */
+function HiddenValue() {
+  return (
+    <ShellProvider value={{ slug: "alpha", memberId: "member-1", tenantStatus: "ACTIVE", permissions: [] }}>
+      <div className="max-w-md">
+        <Form<z.infer<typeof hiddenSchema>>
+          id="hidden-value"
+          schema={hiddenSchema}
+          defaultValues={{ fullName: "Dina Roy", hours: { sun: null as unknown as string[] } }}
+          submit={async () => ({ kind: "ok", value: null })}
+        >
+          <TextField name="fullName" label="Full name" required />
+        </Form>
+      </div>
+    </ShellProvider>
+  );
+}
+
+/** Save does not stop without a word: the form says which value it cannot use. */
+export const ErrorOfValueWithoutInput: Story = {
+  render: () => <HiddenValue />,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+    await expect(await canvas.findByText("Some saved values cannot be used. Correct them, or tell support what this says:")).toBeVisible();
+    await expect(await canvas.findByText("A list is needed.")).toBeVisible();
+  },
+};
+
+const emailSchema = z.object({ email: z.string().email("Enter an email like office@example.com.") });
+
+/** A heading that shares the id of its form, as on Settings → Locations: the error stays at its field only. */
+function HeadingWithFormId() {
+  return (
+    <ShellProvider value={{ slug: "alpha", memberId: "member-1", tenantStatus: "ACTIVE", permissions: [] }}>
+      <section aria-labelledby="same-id" className="max-w-md">
+        <h2 id="same-id">Contact</h2>
+        <Form<z.infer<typeof emailSchema>> id="same-id" schema={emailSchema} defaultValues={{ email: "office@" }} submit={async () => ({ kind: "ok", value: null })}>
+          <TextField name="email" label="Email" />
+        </Form>
+      </section>
+    </ShellProvider>
+  );
+}
+
+/** An error of a field on the page is shown once, at the field, even when a heading carries the id of the form. */
+export const ErrorBesideHeadingWithFormId: Story = {
+  render: () => <HeadingWithFormId />,
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+    await expect(await canvas.findByText("Enter an email like office@example.com.")).toBeVisible();
+    await expect(canvas.queryByText(/Some saved values cannot be used/)).toBeNull();
+  },
+};

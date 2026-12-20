@@ -5,7 +5,7 @@ import { useCallback, useMemo } from "react";
 import { useWatch } from "react-hook-form";
 import { z } from "zod";
 import { LocationArchiveDocument, LocationSaveDocument, type LocationFieldsFragment } from "@/generated/graphql/staff";
-import { CLOSED_EVERY_DAY } from "@/modules/company/business-hours";
+import { CLOSED_EVERY_DAY, hoursForForm } from "@/modules/company/business-hours";
 import { LOCATION_NAME_MAX } from "@/modules/company/location-input";
 import { ActionButton } from "@/ui/action-button";
 import { Callout } from "@/ui/callout";
@@ -14,7 +14,7 @@ import { AddressField, SelectField, TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
 import { t } from "@/ui/messages";
 import { browserOptions, timeZoneOptions, useInBrowser } from "@/ui/places";
-import { ScheduleField, scheduleSchema, type ScheduleValue } from "@/ui/schedule-field";
+import { ScheduleField, scheduleSchema } from "@/ui/schedule-field";
 import { useToast } from "@/ui/toast";
 import { useFromStart } from "../../back-to-start";
 import { LOCATION_PARAM } from "./location-paths";
@@ -44,9 +44,11 @@ function toValues(location: LocationFieldsFragment | null, country: string, zone
       city: address?.city ?? "",
       region: address?.region ?? "",
       postalCode: address?.postalCode ?? "",
-      country: address?.country ?? country,
+      // A country stored in lowercase is still the country of the list (#378).
+      country: (address?.country || country).toUpperCase(),
     },
-    businessHours: (location?.businessHours as ScheduleValue | undefined) ?? CLOSED_EVERY_DAY,
+    // Hours stored in an older or partial shape get the shape of the form, so no hidden value stops the save (#378).
+    businessHours: location ? hoursForForm(location.businessHours) : CLOSED_EVERY_DAY,
   };
 }
 
