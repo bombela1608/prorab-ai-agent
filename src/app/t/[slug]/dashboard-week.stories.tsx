@@ -13,7 +13,7 @@ export default meta;
 type Story = StoryObj;
 
 export const Data: Story = {
-  render: () => <VisitsThisWeek days={days([5, 7, 3, 8, 6, 1, 0])} today="2026-12-17" base="/t/alpha" />,
+  render: () => <VisitsThisWeek days={days([5, 7, 3, 8, 6, 1, 0])} today="2026-12-17" base="/t/alpha" canPlan />,
   play: async ({ canvas }) => {
     await expect(within(canvas.getByRole("status")).getByText("8 visits")).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Thursday, December 17, Today: 8 visits" })).toHaveAttribute("href", "/t/alpha/calendar?day=2026-12-17");
@@ -23,13 +23,22 @@ export const Data: Story = {
 };
 
 export const Empty: Story = {
-  render: () => <VisitsThisWeek days={days([0, 0, 0, 0, 0, 0, 0])} today="2026-12-17" base="/t/alpha" />,
+  render: () => <VisitsThisWeek days={days([0, 0, 0, 0, 0, 0, 0])} today="2026-12-17" base="/t/alpha" canPlan />,
   play: async ({ canvas }) => {
     await expect(canvas.getByText("No visits this week.")).toBeVisible();
     await expect(canvas.getByRole("link", { name: "Plan a visit" })).toHaveAttribute("href", "/t/alpha/calendar");
   },
 };
 
+/** A person who reads the calendar but may not plan gets no "Plan a visit". */
+export const EmptyReadOnly: Story = {
+  render: () => <VisitsThisWeek days={days([0, 0, 0, 0, 0, 0, 0])} today="2026-12-17" base="/t/alpha" canPlan={false} />,
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("No visits this week.")).toBeVisible();
+    await expect(canvas.queryByRole("link", { name: "Plan a visit" })).toBeNull();
+  },
+};
+
 export const Loading: Story = { render: () => <DashboardBlock title="Visits this week" state="loading" size="tall" /> };
 
-export const Failed: Story = { render: () => <VisitsThisWeek days={null} today="2026-12-17" base="/t/alpha" /> };
+export const Failed: Story = { render: () => <VisitsThisWeek days={null} today="2026-12-17" base="/t/alpha" canPlan /> };

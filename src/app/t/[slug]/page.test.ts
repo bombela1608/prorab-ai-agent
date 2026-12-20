@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 // visits, and the error is reported.
 
 const reported: unknown[] = [];
+const dayVisits: Record<string, unknown>[] = [];
 
 vi.mock("./shell-data", () => ({
   staffOf: async () => ({ slug: "alpha", session: { requestId: "request", tenantId: "tenant", can: () => true } }),
@@ -12,8 +13,9 @@ vi.mock("./shell-data", () => ({
 }));
 vi.mock("@/platform/error-reporter", () => ({ errorReporter: () => ({ report: (error: unknown) => void reported.push(error) }) }));
 vi.mock("@/platform/pages", () => ({
-  runOperation: async (_context: unknown, document: { definitions: { name?: { value: string } }[] }) => {
+  runOperation: async (_context: unknown, document: { definitions: { name?: { value: string } }[] }, variables: Record<string, unknown>) => {
     const name = document.definitions[0].name?.value;
+    if (name === "DayVisits") dayVisits.push(variables);
     if (name === "Start") return { tenant: { timeZone: "UTC" }, onboarding: [], settings: [{ key: "onboarding.closed", value: true }] };
     if (name === "Today" || name === "DayVisits") return { appointments: { totalCount: 0, nodes: [] } };
     throw new Error("The numbers failed");
@@ -34,5 +36,16 @@ describe("the start page", () => {
     expect(html).toContain("Try again");
     expect(html).toContain("Open calendar");
     expect(reported).toHaveLength(1);
+  });
+
+  // Review of #509: a bar counts the visits that the calendar shows on that day, so cancelled ones are left out.
+  it("counts the visits of each day with the statuses of the calendar", async () => {
+    const { default: CompanyStart } = await import("./page");
+    const { SHOWN_STATUSES } = await import("./calendar/calendar-paths");
+    dayVisits.length = 0;
+    await CompanyStart({ params: Promise.resolve({ slug: "alpha" }) });
+    expect(dayVisits).toHaveLength(7);
+    for (const variables of dayVisits) expect(variables.status).toEqual(SHOWN_STATUSES);
+    expect(SHOWN_STATUSES).not.toContain("CANCELLED");
   });
 });

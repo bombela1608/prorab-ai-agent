@@ -12,6 +12,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
+import { SHOWN_STATUSES } from "./calendar/calendar-paths";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
 import { RevenueByWeek } from "./dashboard-revenue";
@@ -66,7 +67,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
     const days: WeekDay[] = [];
     for (const date of weekDates(day.date)) {
       const range = { from: zonedToUtcOrThrow(date, "00:00", zone).toISOString(), to: zonedToUtcOrThrow(addDays(date, 1), "00:00", zone).toISOString() };
-      days.push({ date, count: (await runOperation(context, DayVisitsDocument, { period: range })).appointments.totalCount ?? 0 });
+      days.push({ date, count: (await runOperation(context, DayVisitsDocument, { period: range, status: SHOWN_STATUSES })).appointments.totalCount ?? 0 });
     }
     return days;
   };
@@ -142,7 +143,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             <TodayVisits visits={visits} total={today.appointments.totalCount ?? visits.length} date={day.date} zone={zone} caption={title} />
           </DashboardBlock>
         )}
-        {can("schedule.read") && <VisitsThisWeek days={week} today={day.date} base={base} className={SLOT.week} />}
+        {can("schedule.read") && <VisitsThisWeek days={week} today={day.date} base={base} canPlan={can("schedule.manage")} className={SLOT.week} />}
       </div>
     </>
   );

@@ -26,8 +26,11 @@ export function weekBars(days: readonly WeekDay[], today: string, base: string):
   }));
 }
 
-/** The visits of this week in a block of the dashboard, or the next step when none is planned. `days` null means they failed. */
-export function VisitsThisWeek({ days, today, base, className }: { days: readonly WeekDay[] | null; today: string; base: string; className?: string }) {
+/**
+ * The visits of this week in a block of the dashboard, or the next step when none is planned. `days` null means they
+ * failed. "Plan a visit" shows only to a person who may plan (`canPlan`, schedule.manage).
+ */
+export function VisitsThisWeek({ days, today, base, canPlan, className }: { days: readonly WeekDay[] | null; today: string; base: string; canPlan: boolean; className?: string }) {
   return (
     <DashboardBlock
       title={t("start.weekVisits")}
@@ -37,11 +40,11 @@ export function VisitsThisWeek({ days, today, base, className }: { days: readonl
         days && days.every((day) => day.count === 0)
           ? {
               text: t("start.noVisitsWeek"),
-              action: (
+              action: canPlan ? (
                 <Link href={`${base}/calendar`} className={BUTTON}>
                   {t("start.planVisit")}
                 </Link>
-              ),
+              ) : undefined,
             }
           : null
       }

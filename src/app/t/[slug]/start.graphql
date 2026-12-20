@@ -47,7 +47,8 @@ query Dashboard($period: DateRange!) {
 }
 
 
-# The visits of one day of this week (PILOT-F7.D5): the count of the day's list, in the range of the person.
-query DayVisits($period: DateTimeRange!) {
-  appointments(period: $period, first: 1) { totalCount }
+# The visits of one day of this week (PILOT-F7.D5): the count of the day's list, in the range of the person, with the
+# statuses that the calendar shows.
+query DayVisits($period: DateTimeRange!, $status: [AppointmentStatus!]) {
+  appointments(period: $period, status: $status, first: 1) { totalCount }
 }
