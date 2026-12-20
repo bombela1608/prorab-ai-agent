@@ -12,6 +12,7 @@
     "check": "tsx scripts/check-operations.ts && npm run codegen && tsc --noEmit && eslint --max-warnings 0 && tsx scripts/check-graphql.ts && tsx scripts/check-transitions.ts && prisma validate && tsx scripts/check-migrations.ts",
     "test": "vitest run --project unit",
     "e2e": "playwright test",
+    "e2e:gate": "RELEASE_GATE=1 playwright test --project=integration --grep @release-gate",
     "postinstall": "prisma generate && npm run codegen",
     "codegen": "graphql-codegen --config codegen.ts",
     "storybook": "storybook dev -p 6006",
