@@ -1820,6 +1820,10 @@
   },
   "dashboard": {
     "seeAll": "See all",
-    "blockFailed": "{title} could not be loaded."
+    "blockFailed": "{title} could not be loaded.",
+    "myTasks": "My tasks",
+    "lateCount": "{count} late",
+    "late": "Late",
+    "addTask": "Add a task"
   }
 }

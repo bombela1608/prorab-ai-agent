@@ -33,13 +33,17 @@ test("at 1280 the cards fill row 1, and Needs attention stands right of Today's 
   expect(attention.x).toBeGreaterThan(cards.x + cards.width / 2);
   expect(today.x).toBeLessThan(attention.x);
   expect(today.width).toBeGreaterThan(attention.width * 1.5);
+  // My tasks (#488) is below Needs attention, in the same right column.
+  const tasks = await boxOf(page, "My tasks");
+  expect(tasks.y).toBeGreaterThan(attention.y + attention.height - 1);
+  expect(Math.abs(tasks.x - attention.x)).toBeLessThan(2);
   await expect(page.getByRole("link", { name: "New order" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open calendar" })).toBeVisible();
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 });
 
-test("at 390 the blocks are one column: the cards, Today's visits, then Needs attention", async ({ page }) => {
+test("at 390 the blocks are one column: the cards, Today's visits, Needs attention, then My tasks", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await openDashboard(page);
   const cards = await boxOf(page, "This month");
@@ -47,7 +51,9 @@ test("at 390 the blocks are one column: the cards, Today's visits, then Needs at
   const attention = await boxOf(page, "Needs attention");
   expect(today.y).toBeGreaterThan(cards.y);
   expect(attention.y).toBeGreaterThan(today.y);
-  for (const block of [cards, today, attention]) expect(block.width).toBeGreaterThan(PHONE.width / 2);
+  const tasks = await boxOf(page, "My tasks");
+  expect(tasks.y).toBeGreaterThan(attention.y);
+  for (const block of [cards, today, attention, tasks]) expect(block.width).toBeGreaterThan(PHONE.width / 2);
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 });
