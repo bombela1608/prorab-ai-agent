@@ -4,6 +4,7 @@ import { createCompany } from "../../../test/companies";
 import { createLogin, createStaffCompany, staff } from "../../../test/staff";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
+import { createFakeLiveUpdates } from "@/platform/live/fake";
 import { createPostgresLiveUpdates } from "@/platform/live/postgres";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
@@ -63,6 +64,8 @@ afterAll(async () => {
   await database.$disconnect();
   await owner.$disconnect();
 });
+
+const outboxOf = (id: string) => withTenant(company.id, (tx) => tx.outboxEvent.findUniqueOrThrow({ where: { id } }));
 
 const eventOf = (type: string, tenantId = company.id): DomainEvent => ({
   id: newId(),
@@ -360,6 +363,55 @@ describe("postgres event bus", () => {
     expect(wakes).toBe(1);
     await stop();
     await live.close();
+  });
+});
+
+describe("the postgres event bus with other adapters and workers", () => {
+  // #107: the wake went out as a postgres NOTIFY whatever LIVE_ADAPTER said, so another adapter never heard it.
+  it("wakes through the LiveUpdates adapter it is given", async () => {
+    const live = createFakeLiveUpdates();
+    const event = eventOf(`test.${newId()}`);
+    const woken: string[] = [];
+    const stop = await live.listen(WAKE_TENANT_ID, WAKE_TOPIC, (message) => void woken.push(message.id));
+    await withTenant(company.id, (tx) => createPostgresEventBus({ live }).publish(tx, event));
+    expect(woken).toEqual([event.id]);
+    await stop();
+  });
+
+  // #107: the limit of 1 of the knowledge group held per worker only; two workers read two documents at once.
+  it("runs one job of the knowledge group at a time across two workers", async () => {
+    const type = `test.knowledge.${newId()}`;
+    let running = 0;
+    let most = 0;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const workers = [createPostgresEventBus(), createPostgresEventBus()];
+    for (const bus of workers) {
+      bus.on(
+        type,
+        async () => {
+          running += 1;
+          most = Math.max(most, running);
+          await released;
+          running -= 1;
+        },
+        { group: "knowledge" },
+      );
+    }
+    const events = [eventOf(type), eventOf(type)];
+    await withTenant(company.id, async (tx) => {
+      for (const event of events) await workers[0].publish(tx, event);
+    });
+    const now = new Date();
+    const started = await Promise.all(workers.map((bus) => bus.start(now, { groups: ["knowledge"] })));
+    expect(started.reduce((sum, count) => sum + count, 0)).toBe(1);
+    release();
+    await Promise.all(workers.map((bus) => bus.idle()));
+    expect(most).toBe(1);
+    // With the first job done, the second document is taken.
+    await Promise.all(workers.map((bus) => bus.start(new Date(), { groups: ["knowledge"] })));
+    await Promise.all(workers.map((bus) => bus.idle()));
+    for (const event of events) expect((await outboxOf(event.id)).publishedAt).not.toBeNull();
   });
 });
 
