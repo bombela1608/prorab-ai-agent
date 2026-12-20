@@ -60,6 +60,7 @@ describe("a new company", () => {
       "New:NEW",
       "Contacted:CONTACTED",
       "Qualified:QUALIFIED",
+      "Quoted:QUOTED",
       "Won:WON",
       "Lost:LOST",
     ]);

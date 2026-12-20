@@ -6,7 +6,7 @@ import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
 import { lockCurrency } from "@/platform/tenancy";
-import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 // The workflows call these functions as guards and effects; the transitions are used only inside the functions.
 import { created, INVOICE, mustTransition, SALES_ORDER } from "@/platform/transitions";
 import { COUNTING_PAYMENT_STATUSES, INVOICE_DUE_DAYS, INVOICE_NUMBERS, ISSUED_STATUSES, PENDING_STATUSES, UNPAID_STATUSES } from "./rules";
@@ -158,9 +158,6 @@ export async function refreshBalance(scope: CommandScope, invoiceId: string): Pr
   if (balance < ZERO) log.warn("Invoice overpaid", { tenantId: scope.tenantId, invoiceId, overpaid: String(-balance) });
   if (ISSUED_STATUSES.includes(invoice.status)) await mustTransition(scope, { workflow: INVOICE, id: invoiceId }, "balance_changed");
 }
-
-const addDays = (date: string, days: number) =>
-  new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)) + days)).toISOString().slice(0, 10);
 
 /**
  * Before an invoice is issued: the next number, the issue time, and the due time, 14 days later at the end of the day

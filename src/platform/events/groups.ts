@@ -14,6 +14,8 @@ export const JOB_GROUP_LIMITS = {
   knowledge: 1,
   /** Emails and SMS. */
   send: 5,
+  /** Imports of records (PILOT-B9). One at a time: an import of 10,000 rows keeps one database connection busy. */
+  import: 1,
   /** Every other event, and events without a handler. */
   default: 5,
 } as const;
@@ -42,6 +44,8 @@ export const JOB_GROUP_TIME_LIMITS_MS: Record<JobGroup, number> = {
   knowledge: 30 * MINUTE_MS,
   /** One email or SMTP message with its attachment. */
   send: 2 * MINUTE_MS,
+  /** 10,000 rows take less than 5 minutes (PILOT-B9, done when 1); the rest is room for a slow database. */
+  import: 15 * MINUTE_MS,
   default: 5 * MINUTE_MS,
 };
 

@@ -20,8 +20,9 @@ import { DataTable, type Column } from "@/ui/data-table";
 import { EmptyState } from "@/ui/empty-state";
 import type { UploadResult } from "@/ui/file-upload";
 import { t } from "@/ui/messages";
+import { useToast } from "@/ui/toast";
 import { KnowledgeStatus, KnowledgeUpload, TryQuestion, type Citation } from "./knowledge-parts";
-import { READING_REFRESH_MS, anyReading, audienceLabel, rowState, titleOf, type KnowledgeRow } from "./knowledge-shared";
+import { READING_REFRESH_MS, anyReading, audienceLabel, documentType, rowState, titleOf, type KnowledgeRow } from "./knowledge-shared";
 
 type Connection = KnowledgeListQuery["knowledgeDocuments"];
 
@@ -53,12 +54,13 @@ export function KnowledgeView({ initial, canManage }: { initial: Connection; can
 
   const upload = useCallback(
     async (file: File, audience: Audience, report: (stage: "uploading" | "scanning") => void): Promise<UploadResult> => {
-      const ticket = await run(KnowledgeUploadCreateDocument, { name: file.name, mimeType: file.type, size: String(file.size) }, "uploadCreate", newKey());
+      const ticket = await run(KnowledgeUploadCreateDocument, { name: file.name, mimeType: documentType(file), size: String(file.size) }, "uploadCreate", newKey());
       if (ticket.kind !== "ok") return { ok: false, message: problemOf(ticket) };
       const { fileId, uploadUrl, headers } = ticket.value as { fileId: string; uploadUrl: string; headers: Record<string, string> };
       try {
         const sent = await fetch(uploadUrl, { method: "PUT", headers, body: file });
-        if (!sent.ok) return { ok: false, message: t("errors.unknown") };
+        // The link holds the size and type of the file as chosen; a file that changed since is refused by the store.
+        if (!sent.ok) return { ok: false, message: t("knowledge.sendFailed") };
       } catch {
         return { ok: false, message: t("errors.offline") };
       }
@@ -117,6 +119,7 @@ export function KnowledgeView({ initial, canManage }: { initial: Connection; can
 /** Retry for a failed file; withdraw for a document that AI may use, which asks first. */
 function RowActions({ row, onDone }: { row: KnowledgeRow; onDone: () => void }) {
   const run = useRunChange();
+  const toast = useToast();
   const state = rowState(row.current?.status);
   const versionId = row.current?.id;
   if (!versionId) return null;
@@ -130,10 +133,18 @@ function RowActions({ row, onDone }: { row: KnowledgeRow; onDone: () => void }) 
   if (state !== "ready" && state !== "review") return null;
   return (
     <ActionButton
-      run={(key) => run(KnowledgeWithdrawVersionDocument, { versionId }, "knowledgeWithdraw", key)}
+      run={async (key) => {
+        const outcome = await run(KnowledgeWithdrawVersionDocument, { versionId }, "knowledgeWithdraw", key);
+        if (outcome.kind === "ok") toast({ tone: "success", message: t("knowledge.withdrawn", { title: row.title }) });
+        // Withdrawn meanwhile, in another tab or by a colleague: nothing went wrong, the list is loaded again.
+        if (outcome.kind === "refused" && outcome.errors.some((error) => error.code === "INVALID_TRANSITION")) {
+          toast({ tone: "info", message: t("knowledge.alreadyWithdrawn", { title: row.title }) });
+          return { kind: "ok", value: null } as const;
+        }
+        return outcome;
+      }}
       onDone={onDone}
       onReload={onDone}
-      successMessage={t("knowledge.withdrawn", { title: row.title })}
       confirm={{ title: t("knowledge.withdrawTitle", { title: row.title }), consequence: t("knowledge.withdrawConsequence"), confirmLabel: t("knowledge.withdraw"), destructive: true }}
     >
       {t("knowledge.withdraw")}

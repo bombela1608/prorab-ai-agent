@@ -6,7 +6,7 @@ import { eventBus } from "@/platform/events";
 import { FileNotFoundError, fileStore } from "@/platform/files";
 import { isUuid, newId } from "@/platform/ids";
 import { log } from "@/platform/log";
-import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FILE_TYPES, isFileType, UNATTACHED_HOURS, UPLOAD_TYPES, type DocumentType, type FileType } from "./rules";
+import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FILE_TYPES, isFileType, UNATTACHED_HOURS, UPLOAD_TYPES, type DocumentType, type FileType, type IMPORT_TYPE } from "./rules";
 import { FILE_CHECKED } from "./events";
 import { checkedKeyOf, uploadKeyOf } from "./keys";
 import { isAttachmentSubject, subjectLabel } from "./subjects";
@@ -122,7 +122,7 @@ export const addAttachment = defineCommand({
 export async function checkPendingFile(
   scope: { tx: Transaction; tenantId: string; now: Date },
   file: { id: string; storageKey: string; sizeBytes: bigint },
-  type: FileType | DocumentType,
+  type: FileType | DocumentType | typeof IMPORT_TYPE,
 ): Promise<"clean" | "not_ready" | "not_matching"> {
   const { tx, tenantId, now } = scope;
   await tx.$executeRaw`select 1 from file_object where id = ${file.id}::uuid for update`;

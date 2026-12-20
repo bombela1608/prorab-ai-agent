@@ -73,3 +73,35 @@ test("a scanned file fails with the way to fix it, and a ready one can be withdr
   await page.getByRole("dialog").getByRole("button", { name: "Withdraw" }).click();
   await expect(ready.getByText("Withdrawn")).toBeVisible();
 });
+
+test("takes a Markdown file that the system gives no type", async ({ page }) => {
+  const id = unique();
+  await page.getByRole("radio", { name: /^Customers/ }).check();
+  // Playwright fills in a type from the name, so the file is dropped as a system without a type for Markdown gives it.
+  const name = `Prices ${id}.md`;
+  await page.getByLabel("Upload a document for customers").evaluate((input, fileName) => {
+    const data = new DataTransfer();
+    data.items.add(new File(["# Prices\n\nA visit costs $90."], fileName, { type: "" }));
+    input.closest("label")!.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, name);
+  await expect(page.getByText(`${name} was added.`)).toBeVisible();
+  await expect(documents(page).getByRole("row", { name: new RegExp(`Prices ${id}`) }).getByText("Ready")).toBeVisible({ timeout: 15_000 });
+});
+
+test("a document withdrawn in another tab is withdrawn again without an error", async ({ page }) => {
+  const id = unique();
+  await upload(page, "Customers", `Twice ${id}.txt`, "Open on Tuesdays.");
+  const row = documents(page).getByRole("row", { name: new RegExp(`Twice ${id}`) });
+  await expect(row.getByText("Ready")).toBeVisible({ timeout: 15_000 });
+
+  const other = await page.context().newPage();
+  await other.goto(KNOWLEDGE);
+  await documents(other).getByRole("row", { name: new RegExp(`Twice ${id}`) }).getByRole("button", { name: "Withdraw" }).click();
+  await other.getByRole("dialog").getByRole("button", { name: "Withdraw" }).click();
+  await expect(documents(other).getByRole("row", { name: new RegExp(`Twice ${id}`) }).getByText("Withdrawn")).toBeVisible();
+
+  await row.getByRole("button", { name: "Withdraw" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Withdraw" }).click();
+  await expect(page.getByText(`Twice ${id} was already withdrawn or changed.`, { exact: false })).toBeVisible();
+  await expect(row.getByText("Withdrawn")).toBeVisible();
+});
