@@ -444,6 +444,13 @@ const orders = orderResolvers({
   },
   ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
   locationIdsOf: (context) => (context.session as MockSession).locationIds ?? null,
+  employeeInRange: (context, employee, locationId) => {
+    const session = context.session as MockSession;
+    if (roleByName(session.role).permissions.find((entry) => entry.permission === "schedule.read")?.scope === "OWN") {
+      if (ownEmployee(session, storeOf(session.tenantId).all("Employee"))?.id !== employee.id) return false;
+    }
+    return employeeAt(session.locationIds, employee) && employeeAt([locationId], employee);
+  },
 });
 
 const customers = customerResolvers({
