@@ -80,6 +80,8 @@ model Tenant {
   knowledgeDocuments  KnowledgeDocument[]
   knowledgeVersions   KnowledgeDocumentVersion[]
   knowledgeChunks     KnowledgeChunk[]
+  importJobs          ImportJob[]
+  importJobRows       ImportJobRow[]
   leads               Lead[]
   notes               Note[]
   salesOrders         SalesOrder[]
@@ -1080,6 +1082,8 @@ model FileObject {
   attachments       Attachment[]
   invoicePdfs       Invoice[]
   knowledgeVersions KnowledgeDocumentVersion[]
+  importSources     ImportJob[]                @relation("ImportSource")
+  importReports     ImportJob[]                @relation("ImportReport")
 
   @@unique([tenantId, id])
   @@unique([tenantId, storageKey])
@@ -1366,4 +1370,46 @@ model Task {
   @@index([tenantId, assigneeMembershipId, doneAt, dueAt])
   @@index([tenantId, subjectType, subjectId])
   @@map("task")
+}
+
+/// Import of records from a file. See docs/data-model/15-shared-infrastructure.md#import_job.
+model ImportJob {
+  id           String         @id @db.Uuid
+  tenantId     String         @map("tenant_id") @db.Uuid
+  kind         String
+  fileId       String         @map("file_id") @db.Uuid
+  mapping      Json
+  total        Int            @default(0)
+  processed    Int            @default(0)
+  imported     Int            @default(0)
+  known        Int            @default(0)
+  rejected     Int            @default(0)
+  reportFileId String?        @map("report_file_id") @db.Uuid
+  finishedAt   DateTime?      @map("finished_at") @db.Timestamptz
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime       @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int            @default(1)
+  tenant       Tenant         @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  file         FileObject     @relation("ImportSource", fields: [tenantId, fileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  reportFile   FileObject?    @relation("ImportReport", fields: [tenantId, reportFileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  rows         ImportJobRow[]
+
+  @@unique([tenantId, id])
+  @@map("import_job")
+}
+
+/// A row of an import that was not imported: known or refused, for the report. See docs/data-model/15-shared-infrastructure.md#import_job_row.
+model ImportJobRow {
+  id        String    @id @db.Uuid
+  tenantId  String    @map("tenant_id") @db.Uuid
+  jobId     String    @map("job_id") @db.Uuid
+  line      Int
+  reason    String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  job       ImportJob @relation(fields: [tenantId, jobId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, jobId, line])
+  @@map("import_job_row")
 }

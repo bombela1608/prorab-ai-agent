@@ -638,7 +638,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 
 As a developer, I bring in the customers a company already has.
 
-**Status:** In progress. Built: reading the file (UTF-8 or Windows-1252, the separator, 5 MB and 10,000 rows), the mapping, and the checks of a row with their codes, in `src/modules/crm/import` (#426). Open: the import job and its report (#427), merging (#428) · **Needs:** MVP-I5
+**Status:** In progress. Built in `src/modules/crm/import`: reading the file (UTF-8 or Windows-1252, the separator, 5 MB and 10,000 rows), the mapping, the checks of a row with their codes (#426); `customerImport`, `importJob`, the import in the worker (job group `import`) and its report, with done when 1 and 2 tested (#427). Open: merging (#428) · **Needs:** MVP-I5
 
 **Read first:** [customer rules of the MVP](../mvp/backend.md#mvp-b6-leads-customers-services-orders)
 

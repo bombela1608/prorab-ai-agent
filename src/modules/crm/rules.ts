@@ -1,4 +1,7 @@
-import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js";
+import { parsePhoneNumberFromString, type CountryCode } from "libphonenumber-js/core";
+// The metadata is passed by hand: the default entry of the package loses it when tsx loads it as CommonJS, as the
+// worker and the reader of import files run (PILOT-B9).
+import metadata from "libphonenumber-js/min/metadata";
 import { emailProblem, normalEmail } from "@/modules/identity/rules";
 
 // Rules of customers and leads that the server and the pages share. See MVP-B6 in docs/milestones/mvp/backend.md.
@@ -37,7 +40,7 @@ export const DEFAULT_SOURCES = [
  * Null if it is not a possible phone number.
  */
 export function normalPhone(value: string, country: string): string | null {
-  const phone = parsePhoneNumberFromString(value.trim(), country as CountryCode);
+  const phone = parsePhoneNumberFromString(value.trim(), country as CountryCode, metadata);
   return phone && phone.isPossible() ? phone.number : null;
 }
 

@@ -1799,5 +1799,23 @@
       "service_unavailable": "The file could not be read now. Choose Read again in a few minutes.",
       "unknown": "The file could not be read. Upload it again, or send it to support."
     }
+  },
+  "import": {
+    "report": {
+      "line": "Line",
+      "reason": "Reason"
+    },
+    "reasons": {
+      "known": "Known: a customer has this phone or email. Nothing was changed.",
+      "name_missing": "The name is missing.",
+      "contact_missing": "Neither a phone nor an email.",
+      "phone_invalid": "The phone is not a phone number.",
+      "email_invalid": "The email is not an email address.",
+      "address_incomplete": "The address needs a street, a city, a state or region and a postal code.",
+      "too_long": "A value is too long.",
+      "file_refused": "The file cannot be read. Save it as CSV and upload it again.",
+      "too_many": "The file has more than {limit} rows. Split it and upload the parts.",
+      "failed": "This row could not be saved. Try it again in a new import."
+    }
   }
 }
