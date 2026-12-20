@@ -202,6 +202,9 @@ describe("pricing", () => {
     await run(ARCHIVE, { id: item.id });
     const answer = await run(PRICING, { input: { lines: [{ catalogItemId: item.id, quantity: "1" }] } });
     expect(answer.errors?.[0].extensions?.code).toBe("VALIDATION");
+    // A price check has no order, so an id on its line makes no kept line (code review of #320).
+    const withId = await run(PRICING, { input: { lines: [{ id: "01960000-0000-7000-8000-00000000dead", catalogItemId: item.id, quantity: "1" }] } });
+    expect(withId.errors?.[0].extensions?.code).toBe("VALIDATION");
   });
 
   it("of a price list refuse a service twice from one quantity, a quantity of zero, and Standard without a service", async () => {

@@ -4,6 +4,7 @@ import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { isDoubleBooking } from "./commands";
 import { HOLD_MINUTES } from "./rules";
 
 // MVP-B7, part free times and holds, through the staff endpoint with a session.
@@ -151,6 +152,27 @@ describe("free times", () => {
     expect(answer.data!.appointmentHold.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "employeeIds"] }]);
   });
 
+  // Code review of #323: the error of the database for a double booking, as the driver of Prisma passes it on, is the
+  // one isDoubleBooking knows; a change of its shape would turn time_taken into an error of the server.
+  it("know the error of the database for an employee at two visits at once", async () => {
+    const ida = await employee("Ida Twice");
+    const first = await hold([ida], at(2, "17:00"), 30);
+    const second = await hold([ida], at(2, "18:00"), 30);
+    let caught: unknown = null;
+    try {
+      await owner.$executeRawUnsafe(
+        "update appointment_assignment set period = (select period from appointment_assignment where appointment_id = $1::uuid) where appointment_id = $2::uuid",
+        first.appointment!.id,
+        second.appointment!.id,
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).not.toBeNull();
+    expect(isDoubleBooking(caught)).toBe(true);
+    expect(isDoubleBooking(new Error("23P01 appointment_assignment_no_overlap"))).toBe(false);
+  });
+
   // MVP-B7, done when 8.
   it("for moving a visit contain its present time", async () => {
     const lee = await employee("Lee Move");
@@ -278,7 +300,30 @@ describe("a member limited to one location", () => {
     expect((await asHana(TIME_OFF_DELETE, { id: southOff })).data!.timeOffDelete.errors).toEqual([{ code: "NOT_FOUND" }]);
     expect(await owner.timeOff.count({ where: { id: southOff } })).toBe(1);
     // An employee without a member works everywhere, so HR at Main reaches them.
-    expect(fields(await asHana(TIME_OFF_SAVE, { employeeId: await employee("Free Fred"), ...off }), "timeOffSave")).toEqual([]);
+    const fred = await employee("Free Fred");
+    expect(fields(await asHana(TIME_OFF_SAVE, { employeeId: fred, ...off }), "timeOffSave")).toEqual([]);
+    // Code review of #323: time off outside her range is refused before its row is locked, so she never waits for it.
+    const CHANGE = "mutation($id: ID, $employeeId: ID!, $kind: String!, $startsAt: DateTime!, $endsAt: DateTime!) { timeOffSave(id: $id, employeeId: $employeeId, kind: $kind, startsAt: $startsAt, endsAt: $endsAt) { errors { code reason field } } }";
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const holder = owner.$transaction(
+      async (tx) => {
+        await tx.$queryRawUnsafe("select id from time_off where id = $1::uuid for update", southOff);
+        locked();
+        await released;
+      },
+      { timeout: 30_000 },
+    );
+    await isLocked;
+    const answer = asHana(CHANGE, { id: southOff, employeeId: fred, ...off });
+    const WAIT_MS = 2_000;
+    const first = await Promise.race([answer.then(() => "answered"), new Promise((resolve) => setTimeout(() => resolve("waited"), WAIT_MS))]);
+    release();
+    await holder;
+    expect(first).toBe("answered");
+    expect(fields(await answer, "timeOffSave")).toEqual([{ code: "NOT_FOUND", reason: null, field: ["id"] }]);
 
     // Otto books at South, but not an employee who works only at Main: free times never offer them to him.
     const mia = await createLogin(owner, "Mia Mainonly");
