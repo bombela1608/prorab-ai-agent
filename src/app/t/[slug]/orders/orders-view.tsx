@@ -14,9 +14,9 @@ import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
 import { orderHref, ordersHref, SEARCH_PARAM, VIEW_PARAM, type OrderView } from "./order-paths";
+import { OPEN_VISITS } from "./order-actions";
 
 const FILTERS = [searchFilter(SEARCH_PARAM, t("orders.searchLabel"), t("orders.searchPlaceholder"))];
-const OPEN_VISITS = new Set(["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS"]);
 const VIEWS: OrderView[] = ["open", "toConfirm", "needsVisit", "done", "all"];
 
 /** The next open visit of an order, such as "Dec 18, 10:00 · Dina Roy". */

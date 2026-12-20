@@ -62,3 +62,20 @@ export function matching<T extends { fullName: string; position: string | null }
   const needle = search.toLowerCase();
   return needle ? employees.filter((employee) => `${employee.fullName} ${employee.position ?? ""}`.toLowerCase().includes(needle)) : employees;
 }
+
+/**
+ * The location the calendar shows (#161, decided by team in owner's absence, owner may revisit): one location at a
+ * time, in its zone and hours. It is the one in the address, else the first of the person's own locations, else the
+ * first. `shown` are the locations offered: the person's own, or all for a person of every location. `asked` is the
+ * location of the address only while it exists and is in reach, so links and live updates never keep a bad id.
+ */
+export function locationChoice<Location extends { id: string }>(
+  locations: readonly Location[],
+  asked: string | null,
+  own: readonly string[],
+): { location: Location | undefined; shown: Location[]; asked: string | null } {
+  const reachable = own.length > 0 ? locations.filter((location) => own.includes(location.id)) : [...locations];
+  const shown = reachable.length > 0 ? reachable : [...locations];
+  const found = asked ? shown.find((location) => location.id === asked) : undefined;
+  return { location: found ?? shown[0], shown, asked: found ? found.id : null };
+}

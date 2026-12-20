@@ -969,6 +969,7 @@
     }
   },
   "newOrder": {
+    "noLocation": "Every location is archived. Restore one in Settings → Locations to create an order.",
     "title": "New order",
     "customer": "Customer",
     "name": "Job name",
@@ -1352,6 +1353,7 @@
     "signIn": "Sign in",
     "stoppedTitle": "Steps were not sent",
     "removeStopped": "Remove these steps",
+    "stoppedBlocks": "Remove the steps that were not sent before reporting more.",
     "waitingMark": "Waiting",
     "signOutTitle": "Delete the steps that wait?",
     "signOutConsequence": "Steps of your visits that were not sent yet: {count}. Signing out deletes them from this phone.",

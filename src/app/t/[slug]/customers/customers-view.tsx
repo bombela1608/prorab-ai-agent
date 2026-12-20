@@ -53,7 +53,7 @@ export function NewCustomerButton() {
 }
 
 /** The customers of the company, without archived ones. A row opens the page of the customer. */
-export function CustomersView({ initial, search, country }: { initial: CustomersQuery["customers"]; search: string | null; country: string; timeZone: string }) {
+export function CustomersView({ initial, search, country }: { initial: CustomersQuery["customers"]; search: string | null; country: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
