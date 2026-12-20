@@ -14,7 +14,8 @@ const WITHOUT_PAGE_POLICY = /^\/(frame$|_next\/)/;
 const NOT_FOUND = 404;
 /** The GraphQL endpoint of the portal on a company host, and the route that answers it (PILOT-B4). */
 const PORTAL_GRAPHQL = "/graphql";
-const PORTAL_ROUTE = "/portal/";
+/** The portal routes, also written with encoded characters, doubled slashes or capitals (review of #564). */
+const PORTAL_ROUTE = /^\/+portal(\/|$)/i;
 const PORTAL_GRAPHQL_ROUTE = "/portal/graphql";
 
 let storeOrigin: { value: string | undefined } | undefined;
@@ -23,6 +24,15 @@ let storeOrigin: { value: string | undefined } | undefined;
 function storeOfThisServer(): string | undefined {
   storeOrigin ??= { value: fileStoreOrigin() };
   return storeOrigin.value;
+}
+
+/** The path with its encoded characters decoded, or as it is when it cannot be decoded. */
+function decodedPath(pathname: string): string {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return pathname;
+  }
 }
 
 /** A new nonce: 128 random bits, as the Next.js guide to the Content-Security-Policy makes it. */
@@ -43,7 +53,7 @@ export function proxy(request: NextRequest) {
   const host = requestHost(request);
   if (!hostServes(host, pathname)) return new NextResponse(null, { status: NOT_FOUND });
   // The portal routes are reached only through the host of a company, so the company always comes from the hostname.
-  if (pathname.startsWith(PORTAL_ROUTE)) return new NextResponse(null, { status: NOT_FOUND });
+  if (PORTAL_ROUTE.test(decodedPath(pathname))) return new NextResponse(null, { status: NOT_FOUND });
   if (pathname === PORTAL_GRAPHQL && companySlugOfHost(host)) return NextResponse.rewrite(new URL(PORTAL_GRAPHQL_ROUTE, request.url));
   const returns = RETURN_PATH.test(pathname);
   const policy = WITHOUT_PAGE_POLICY.test(pathname)

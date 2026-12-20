@@ -72,6 +72,10 @@ describe("proxy", () => {
     for (const url of ["http://localhost:3000/portal/graphql", "http://alpha.localhost:3000/portal/graphql", "http://app.localhost:3000/portal/graphql"]) {
       expect(proxy(new NextRequest(url)).status, url).toBe(404);
     }
+    // An encoded path names the same route, so it is refused as well (review of #564).
+    for (const url of ["http://localhost:3000/%70ortal/graphql", "http://localhost:3000/%2Fportal/graphql", "http://alpha.localhost:3000/Portal%2Fgraphql"]) {
+      expect(proxy(new NextRequest(url)).status, url).toBe(404);
+    }
     // The application host has no /graphql of its own: it is not sent to the portal.
     expect(proxy(new NextRequest("http://localhost:3000/graphql")).headers.get("x-middleware-rewrite")).toBeNull();
   });
