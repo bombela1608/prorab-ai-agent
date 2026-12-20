@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, userEvent } from "storybook/test";
 import { ActionButton } from "./action-button";
 import type { Outcome } from "./data/outcome";
 import { ToastProvider } from "./toast";
@@ -38,3 +39,24 @@ export const ApprovalNeeded: Story = { args: { answer: { kind: "refused", errors
 export const Conflict: Story = { args: { answer: { kind: "refused", errors: [{ code: "CONFLICT", reason: "version_old", message: "Changed" }], current: { version: 2 } } }, play: press };
 export const WithConfirmation: Story = { args: { confirm: true }, play: press };
 export const DisabledWithReason: Story = { args: { disabledReason: "The order has no held visit." } };
+
+/** A run that throws, such as an answer that is no JSON, ends the busy state and says so (#172). */
+export const RunThrows: Story = {
+  render: () => (
+    <ToastProvider>
+      <ActionButton
+        tone="primary"
+        run={async () => {
+          throw new SyntaxError("Unexpected token <");
+        }}
+      >
+        Confirm order
+      </ActionButton>
+    </ToastProvider>
+  ),
+  play: async ({ canvas }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Confirm order" }));
+    await expect(await canvas.findByText("Something went wrong on our side.")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Confirm order" })).not.toHaveAttribute("aria-busy", "true");
+  },
+};
