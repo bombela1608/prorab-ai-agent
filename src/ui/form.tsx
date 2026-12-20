@@ -11,6 +11,7 @@ import { goToSignIn, newKey } from "./data/client";
 import { describeFailure, KEY_REUSED, type Failure, type Outcome, type UserErrorShape } from "./data/outcome";
 import { useReadOnly } from "./data/shell";
 import { draftValues } from "./form-draft";
+import { errorsWithoutInput, leafErrors } from "./form-errors";
 import { t } from "./messages";
 
 /** What the submit function gets besides the values. */
@@ -207,11 +208,17 @@ export function Form<Values extends FieldValues>({
   const onSubmit = useCallback(
     (event?: React.BaseSyntheticEvent) =>
       methods.handleSubmit(send, (errors) => {
-        setFailure(null);
+        // An error on a value that no input shows, such as a stored value of a group, is named above the fields.
+        // Without it the save stopped without a word (#378).
+        const form = document.getElementById(id);
+        const hasInput = (name: string) => Boolean(form?.querySelector(`[name="${CSS.escape(name)}"]`));
+        const hidden = errorsWithoutInput(errors, hasInput, labels.current);
+        const shown = leafErrors(errors).filter((error) => hasInput(error.name)).map((error) => ({ name: error.name, text: error.message }));
+        setFailure(hidden.length > 0 ? { kind: "fields", errors: shown, others: hidden } : null);
         const first = Object.keys(errors)[0];
         if (first) methods.setFocus(first as Path<Values>);
       })(event),
-    [methods, send],
+    [methods, send, id],
   );
 
   return (
@@ -223,7 +230,7 @@ export function Form<Values extends FieldValues>({
           {readOnly && <Callout tone="warning">{t("errors.readOnly")}</Callout>}
           {failure?.kind === "fields" && (
             <Callout tone="danger" live>
-              <p>{t("errors.fixFields")}</p>
+              <p>{failure.errors.length === 0 && failure.others?.length ? t("errors.valuesNotShown") : t("errors.fixFields")}</p>
               {failure.others?.map((text) => <p key={text}>{text}</p>)}
             </Callout>
           )}
