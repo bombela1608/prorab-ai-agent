@@ -13,7 +13,7 @@ import { useCan } from "@/ui/data/shell";
 import { Dialog } from "@/ui/dialog";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
-import { formatAddress, formatCalendarDate, formatMoney } from "@/ui/format";
+import { formatAddress, formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
@@ -254,7 +254,7 @@ export function InvoiceView({
   const money = (amount: string | bigint) => formatMoney(amount, invoice.total.currency);
   // The discount column shows only when a line has one, as on the PDF (#251).
   const lineDiscounts = invoice.lines.some((line) => BigInt(line.discount?.amount ?? 0) > BigInt(0));
-  const day = (value: string) => new Intl.DateTimeFormat("en-US", { timeZone: zone, month: "long", day: "numeric", year: "numeric" }).format(new Date(value));
+  const day = (value: string) => formatDate(value, zone);
   const base = `/t/${encodeURIComponent(slug)}`;
   const isDraft = invoice.status === "DRAFT";
   const issued = !isDraft && invoice.status !== "VOID";

@@ -15,6 +15,16 @@ export const DEFAULT_SERVICE_UNIT = "visit";
 /** Longest name and unit of a service. See "Texts" in docs/milestones/README.md#values. */
 export const SERVICE_TEXT_MAX = 200;
 export const MINUTES_PER_HOUR = 60;
+/** Longest duration of a service: a week, 168 hours. Longer work is booked as several visits (#167). */
+export const SERVICE_DURATION_MAX_MINUTES = 7 * 24 * MINUTES_PER_HOUR;
+
+/** Why a duration of a service in minutes is refused, or null. The form, the server and the mock API use it. */
+export function durationProblem(minutes: number | null | undefined): "required" | "too_short" | "too_long" | null {
+  if (minutes == null) return "required";
+  if (minutes < 1) return "too_short";
+  if (minutes > SERVICE_DURATION_MAX_MINUTES) return "too_long";
+  return null;
+}
 
 const PERCENT = /^\d+(\.\d+)?$/;
 
@@ -55,4 +65,18 @@ export function rateToPercent(rate: string): string {
 export function taxOn(cents: bigint, rate: string): bigint {
   const scale = BigInt(10) ** BigInt(RATE_DECIMALS);
   return (cents * shift(rate, RATE_DECIMALS) + scale / BigInt(2)) / scale;
+}
+
+/**
+ * The rates of a company by their first day: the current one is the newest that has started, `upcoming` start after
+ * `today` (soonest first) and `earlier` are the ones it replaced (newest first). Days are ISO dates, which sort as text.
+ */
+export function ratesByDay<Rate extends { validFrom: string }>(rates: readonly Rate[], today: string) {
+  const newest = [...rates].sort((a, b) => b.validFrom.localeCompare(a.validFrom));
+  const started = newest.filter((rate) => rate.validFrom <= today);
+  return {
+    current: started[0] ?? null,
+    upcoming: newest.filter((rate) => rate.validFrom > today).reverse(),
+    earlier: started.slice(1),
+  };
 }

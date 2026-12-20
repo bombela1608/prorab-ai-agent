@@ -5,9 +5,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useClient } from "urql";
 import { InboxWaitingCountDocument, NotificationReadDocument, NotificationsDocument } from "@/generated/graphql/staff";
 import { newKey, useRunChange } from "@/ui/data/client";
+import { useMenuCount, useSetMenuCount } from "@/ui/data/menu-counts";
 import { useShell } from "@/ui/data/shell";
 import { playWaitingSound, waitingSoundOn } from "@/ui/data/waiting-sound";
 import { t } from "@/ui/messages";
+import { INBOX_MENU_KEY } from "@/ui/menu";
 import { NotificationBell } from "@/ui/notification-bell";
 import { useToast } from "@/ui/toast";
 import { inboxHref } from "./inbox/inbox-shared";
@@ -46,7 +48,9 @@ export function ShellNotifications({ waiting: firstWaiting, answersCustomers }: 
   const runChange = useRunChange();
   const { slug } = useShell();
   const [unread, setUnread] = useState({ count: 0, more: false });
-  const [waiting, setWaiting] = useState(firstWaiting);
+  // Shared with the menu and the inbox, so the three show one number (#164).
+  const waiting = useMenuCount(INBOX_MENU_KEY) ?? firstWaiting;
+  const setMenuCount = useSetMenuCount();
   const [list, setList] = useState<List | null>(null);
   const [failed, setFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -77,7 +81,7 @@ export function ShellNotifications({ waiting: firstWaiting, answersCustomers }: 
       client.query(NotificationsDocument, { unreadOnly: true, first: UNREAD_PAGE }, { requestPolicy: "network-only" }).toPromise(),
       answersCustomers ? client.query(InboxWaitingCountDocument, {}, { requestPolicy: "network-only" }).toPromise() : null,
     ]);
-    if (count?.data) setWaiting(count.data.conversations.totalCount ?? 0);
+    if (count?.data) setMenuCount(INBOX_MENU_KEY, count.data.conversations.totalCount ?? 0);
     // A failed look keeps what the bell showed; the next one tries again.
     if (!notices.data) return;
     const rows = notices.data.notifications.nodes;
@@ -88,7 +92,7 @@ export function ShellNotifications({ waiting: firstWaiting, answersCustomers }: 
     if (fresh.length === 0 || latest.current.onInbox) return;
     for (const row of fresh) latest.current.toast({ tone: "info", message: row.title, action: { label: t("notifications.open"), run: () => void latest.current.open(row) } });
     if (waitingSoundOn()) playWaitingSound();
-  }, [answersCustomers, client]);
+  }, [answersCustomers, client, setMenuCount]);
 
   useEffect(() => {
     const now = () => {

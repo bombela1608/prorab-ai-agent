@@ -21,7 +21,7 @@ import { NewOrderButton } from "../orders/new-order-button";
 import { newOrderHref } from "../orders/order-paths";
 import { failureText } from "../orders/slot-picker";
 import { calendarHref, EMPLOYEES_PER_PAGE, SEARCH_PARAM, type CalendarState } from "./calendar-paths";
-import { awayDuring, canMove, customerOf, servicesOf, type TimeOffEntry, type Visit } from "./visit-model";
+import { awayDuring, canMove, customerOf, sameOr, servicesOf, type TimeOffEntry, type Visit } from "./visit-model";
 import { VisitPanel } from "./visit-panel";
 
 /** Changes of others that come close together, such as the visits of one order, load the page once. */
@@ -130,7 +130,11 @@ export function movedAssignees(visit: Visit, move: CalendarMove, employees: { id
   return replaced.filter((employee, index) => replaced.findIndex((other) => other.id === employee.id) === index);
 }
 
-export function CalendarView({ slug, state, today, dates, zone, hours, locations, locationId, employees, pages, total, visits: loaded, timeOff, can }: CalendarViewProps) {
+export function CalendarView({ slug, state, today, dates, zone, hours, locations, locationId, employees, pages, total, visits: loaded, timeOff: loadedTimeOff, can }: CalendarViewProps) {
+  // The same time off again keeps its copy, so a live reload does not make every event again (#161).
+  const [keptTimeOff, setKeptTimeOff] = useState(loadedTimeOff);
+  const timeOff = sameOr(keptTimeOff, loadedTimeOff);
+  if (timeOff !== keptTimeOff) setKeptTimeOff(timeOff);
   const router = useRouter();
   const { view } = state;
   const filters = useUrlFilters(FILTERS);
@@ -157,7 +161,7 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
     window.clearTimeout(reloadTimer.current);
     reloadTimer.current = window.setTimeout(() => router.refresh(), LIVE_RELOAD_MS);
   }, [router]);
-  const liveVariables = useMemo(() => ({ locationId: state.location }), [state.location]);
+  const liveVariables = useMemo(() => ({ locationId }), [locationId]);
   useLive(ScheduleChangedDocument, liveVariables, reloadSoon, reloadSoon);
 
   const [pool] = useState(() => new VisitPool());
