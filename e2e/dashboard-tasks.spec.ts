@@ -30,13 +30,15 @@ test("My tasks shows a late task on top, and its checkbox finishes it with 5 sec
   const done = block.getByRole("checkbox", { name: `Mark done: ${title}` });
   await done.click();
   await expect(block.getByText(title)).toHaveCount(0);
-  await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
+  // Other messages, such as one of the bell about a waiting conversation, can show at the same time.
+  const finished = page.getByRole("status").filter({ hasText: `Finished: ${title}` });
+  await finished.getByRole("button", { name: "Undo" }).click();
   await expect(block.getByText(title)).toBeVisible();
 
   await block.getByRole("checkbox", { name: `Mark done: ${title}` }).click();
-  await expect(page.getByRole("status")).toContainText(`Finished: ${title}`);
+  await expect(finished).toBeVisible();
   // The finish is sent when the undo time is over; then it stays finished after a reload.
-  await expect(page.getByRole("status")).not.toContainText(`Finished: ${title}`, { timeout: 10_000 });
+  await expect(finished).toHaveCount(0, { timeout: 10_000 });
   await page.reload();
   await expect(block).toBeVisible();
   await expect(block.getByText(title)).toHaveCount(0);
