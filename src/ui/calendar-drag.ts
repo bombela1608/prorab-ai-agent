@@ -107,3 +107,16 @@ export function landingTimes(event: { startsAt: string; endsAt: string }, picked
 export function samePlace(move: { startsAt: string; fromResourceId: string; toResourceId: string }, event: { startsAt: string }): boolean {
   return move.toResourceId === move.fromResourceId && Date.parse(move.startsAt) === Date.parse(event.startsAt);
 }
+
+/**
+ * Remembers the last result by its key. During a drag dnd-kit calls onDragMove and the announcements for the same move,
+ * in an order of its own: the first call computes the landing and its text, the others reuse them.
+ */
+export function lastByKey<Args extends unknown[], Value>(keyOf: (...args: Args) => string, compute: (...args: Args) => Value): (...args: Args) => Value {
+  let last: { key: string; value: Value } | null = null;
+  return (...args) => {
+    const key = keyOf(...args);
+    if (last?.key !== key) last = { key, value: compute(...args) };
+    return last.value;
+  };
+}
