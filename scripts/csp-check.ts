@@ -62,6 +62,11 @@ async function checkHeaders(base: string): Promise<void> {
   if (nonce && scripts.includes("'strict-dynamic'") && forbidden.length === 0) report("PASS", "script-src with a nonce and 'strict-dynamic'", scripts.join(" "));
   else report("FAIL", "script-src with a nonce and 'strict-dynamic'", scripts.join(" ") || "no script-src");
 
+  // Workers fall back to script-src, where 'strict-dynamic' ignores 'self': the service worker of the work pages needs it.
+  const workers = directive(first.policies[0], "worker-src");
+  if (workers.includes("'self'")) report("PASS", "worker-src allows our own workers", workers.join(" "));
+  else report("FAIL", "worker-src allows our own workers", workers.join(" ") || "no worker-src");
+
   const second = await policies(`${base}${SIGN_IN}`);
   const again = directive(second.policies[0] ?? "", "script-src").find((source) => source.startsWith("'nonce-"));
   if (nonce && again && again !== nonce) report("PASS", "a new nonce for each request");

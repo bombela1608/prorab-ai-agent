@@ -117,6 +117,7 @@ npx tsx scripts/csp-check.ts https://app.prorabagent.com
 It only reads: it signs in to nothing and sends no form. It prints one line per check and ends with code 1 if one fails:
 
 - `/account/sign-in` has exactly one Content-Security-Policy, whose `script-src` has a nonce and `'strict-dynamic'` and neither `'unsafe-inline'` nor `'unsafe-eval'`.
+- `worker-src` allows `'self'`, for the service worker of the work pages.
 - Two requests get different nonces.
 - In Chromium, sign-in and an unknown address load with nothing refused, Next.js starts, and the email field takes input.
 - `/health` answers `ok`.
