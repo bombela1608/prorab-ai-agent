@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { dateInZone } from "@/platform/time/zones";
+import { countQueries } from "../../../test/count-queries";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { changeOf, periodOfDays } from "./dashboard";
 
@@ -138,6 +139,16 @@ describe("the numbers of the dashboard", () => {
     expect(dashboard.activeOrders === null).toBe(!may.has("order.read"));
     expect(dashboard.newLeads === null).toBe(!may.has("lead.read"));
     expect(dashboard.unpaid === null).toBe(!may.has("invoice.read"));
+  });
+
+  // Review of #469: the start page reads today's visits with its own operation, so the numbers must not read them again.
+  it("read today's visits only when the operation asks for them", async () => {
+    const VISIT_READ = /FROM "public"\."appointment"/;
+    const without = await countQueries(() => run(founder, DASHBOARD, { period }));
+    expect(without.count.statements.filter((text) => VISIT_READ.test(text))).toEqual([]);
+    const asked = await countQueries(() => run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { today { id } } }", { period }));
+    expect(asked.result.errors).toBeUndefined();
+    expect(asked.count.statements.some((text) => VISIT_READ.test(text))).toBe(true);
   });
 
   it("are refused without report.read", async () => {

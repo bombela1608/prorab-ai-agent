@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DashboardDocument, StartDocument, TodayDocument, type DashboardQuery } from "@/generated/graphql/staff";
+import { errorReporter } from "@/platform/error-reporter";
 import { runOperation } from "@/platform/pages";
 import { dayInZone } from "@/platform/time/zones";
 import { formatDay, formatMoney } from "@/ui/format";
@@ -55,7 +56,15 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
   const month = { from: `${day.date.slice(0, 8)}01`, to: day.date };
   const [today, numbers] = await Promise.all([
     can("schedule.read") ? runOperation(context, TodayDocument, { period, first: TODAY_VISITS_MAX }) : null,
-    can("report.read") ? runOperation(context, DashboardDocument, { period: month }).then((answer) => answer.ownerDashboard) : null,
+    // The numbers are extra: if they fail, the page still shows today's visits, and the error is reported.
+    can("report.read")
+      ? runOperation(context, DashboardDocument, { period: month })
+          .then((answer) => answer.ownerDashboard)
+          .catch((error: unknown) => {
+            errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
+            return null;
+          })
+      : null,
   ]);
   const base = `/t/${encodeURIComponent(slug)}`;
   const actions = (

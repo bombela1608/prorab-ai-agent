@@ -1,5 +1,5 @@
 import { readLeads } from "@/modules/crm";
-import { COUNTING_PAYMENT_STATUSES, sumOfInvoiceBalances, sumOfPayments, UNPAID_STATUSES } from "@/modules/finance";
+import { COUNTING_PAYMENT_STATUSES, oldestLocationId, sumOfInvoiceBalances, sumOfPayments, UNPAID_STATUSES } from "@/modules/finance";
 import { readOrders } from "@/modules/orders";
 import { readAppointments } from "@/modules/schedule/queries";
 import type { RequestContext } from "@/platform/context";
@@ -52,11 +52,16 @@ export function changeOf(now: bigint, before: bigint): string | null {
 /**
  * The numbers of the dashboard for a period of calendar days and, if given, one location. A number is null if the person
  * may not open its list. New leads are of all locations, because a lead has no location.
- * Cost: one read of the company, then one count or sum per number the person may see (revenue twice, for the change).
+ * Cost: one transaction for the company and its oldest location, then the counts and sums at the same time, one per
+ * number the person may see (revenue twice, for the change). Today's visits are read only if the operation asks for them.
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
-  const company = await withTenant(context.tenantId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { timeZone: true, currency: true } }));
+  const { company, oldest } = await withTenant(context.tenantId, async (tx) => ({
+    company: await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { timeZone: true, currency: true } }),
+    oldest: await oldestLocationId(tx),
+  }));
+  const known = { oldest };
   const asked = args.period as { from: string; to: string };
   const period = periodOfDays(asked, company.timeZone);
   const locationId = args.locationId == null ? null : String(args.locationId);
@@ -65,9 +70,8 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
 
   const revenue = async () => {
     if (!context.can("payment.read")) return { revenue: null, revenueChange: null };
-    const received = (range: { from: Date; to: Date }) => sumOfPayments(context, { status: RECEIVED_PAYMENT_STATUSES, locationId, period: instants(range) });
-    const now = await received(period);
-    const before = await received(periodOfDays(periodBefore(asked, period.days), company.timeZone));
+    const received = (range: { from: Date; to: Date }) => sumOfPayments(context, { status: RECEIVED_PAYMENT_STATUSES, locationId, period: instants(range) }, known);
+    const [now, before] = await Promise.all([received(period), received(periodOfDays(periodBefore(asked, period.days), company.timeZone))]);
     return { revenue: money(now), revenueChange: changeOf(now, before) };
   };
   const activeOrders = async () =>
@@ -75,10 +79,11 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   const newLeads = async () => (context.can("lead.read") ? ((await readLeads(context, { filter: { period: instants(period) } }, { countOnly: true })).totalCount ?? 0) : null);
   const unpaid = async () => {
     if (!context.can("invoice.read")) return { unpaid: null, overdue: null };
-    return {
-      unpaid: money(await sumOfInvoiceBalances(context, { status: UNPAID_INVOICE_STATUSES, locationId })),
-      overdue: money(await sumOfInvoiceBalances(context, { overdue: true, locationId })),
-    };
+    const [open, late] = await Promise.all([
+      sumOfInvoiceBalances(context, { status: UNPAID_INVOICE_STATUSES, locationId }, known),
+      sumOfInvoiceBalances(context, { overdue: true, locationId }, known),
+    ]);
+    return { unpaid: money(open), overdue: money(late) };
   };
   const today = async () => {
     if (!context.can("schedule.read")) return [];
@@ -86,5 +91,9 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
     return (await readAppointments(context, { period: { from: day.from, to: day.to }, locationId })).nodes;
   };
 
-  return { ...(await revenue()), activeOrders: await activeOrders(), newLeads: await newLeads(), ...(await unpaid()), today: await today(), attention: [] };
+  const [received, active, leads, owed] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid()]);
+  const dashboard: Record<string, unknown> = { ...received, activeOrders: active, newLeads: leads, ...owed, attention: [] };
+  // Read only when asked: the start page reads today's visits with their own operation.
+  Object.defineProperty(dashboard, "today", { enumerable: true, get: today });
+  return dashboard;
 }

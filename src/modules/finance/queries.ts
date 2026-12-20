@@ -325,11 +325,11 @@ async function withOrders(tx: Transaction, context: RequestContext, orderIds: (s
 }
 
 /** The invoices that `invoices` lists with these arguments, in the range of invoice.read. */
-async function invoicesWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>): Promise<Prisma.InvoiceWhereInput> {
+async function invoicesWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<Prisma.InvoiceWhereInput> {
   const filter = scopeFilter(context, "invoice.read");
   const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   checkFilterIds(args.customerId, args.locationId);
-  const oldest = await oldestLocationId(tx);
+  const oldest = known ? known.oldest : await oldestLocationId(tx);
   const locationId = args.locationId ? String(args.locationId) : null;
   return {
     AND: [
@@ -343,9 +343,12 @@ async function invoicesWhere(tx: Transaction, context: RequestContext, args: Rec
   };
 }
 
-/** The sum of the balances of the invoices that `invoices` lists with these arguments (PILOT-F7). */
-export async function sumOfInvoiceBalances(context: RequestContext, args: Record<string, unknown>): Promise<bigint> {
-  return withTenant(context.tenantId, async (tx) => (await tx.invoice.aggregate({ where: await invoicesWhere(tx, context, args), _sum: { balance: true } }))._sum.balance ?? ZERO);
+/**
+ * The sum of the balances of the invoices that `invoices` lists with these arguments (PILOT-F7). `known.oldest` is the
+ * oldest location, if the caller has read it already.
+ */
+export async function sumOfInvoiceBalances(context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<bigint> {
+  return withTenant(context.tenantId, async (tx) => (await tx.invoice.aggregate({ where: await invoicesWhere(tx, context, args, known), _sum: { balance: true } }))._sum.balance ?? ZERO);
 }
 
 /** `invoices`: newest first, in the range of invoice.read. */
@@ -388,11 +391,11 @@ export async function readInvoice(context: RequestContext, id: string) {
 }
 
 /** The payments that `payments` lists with these arguments, in the range of payment.read. */
-async function paymentsWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>): Promise<Prisma.PaymentWhereInput> {
+async function paymentsWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<Prisma.PaymentWhereInput> {
   const filter = scopeFilter(context, "payment.read");
   const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   const period = args.period as { from: Date | string; to: Date | string } | null | undefined;
-  const oldest = await oldestLocationId(tx);
+  const oldest = known ? known.oldest : await oldestLocationId(tx);
   checkFilterIds(args.customerId, args.collectedById, args.locationId);
   const locationId = args.locationId ? String(args.locationId) : null;
   return {
@@ -407,9 +410,9 @@ async function paymentsWhere(tx: Transaction, context: RequestContext, args: Rec
   };
 }
 
-/** The sum of the amounts of the payments that `payments` lists with these arguments (PILOT-F7). */
-export async function sumOfPayments(context: RequestContext, args: Record<string, unknown>): Promise<bigint> {
-  return withTenant(context.tenantId, async (tx) => (await tx.payment.aggregate({ where: await paymentsWhere(tx, context, args), _sum: { amount: true } }))._sum.amount ?? ZERO);
+/** The sum of the amounts of the payments that `payments` lists with these arguments (PILOT-F7). See sumOfInvoiceBalances. */
+export async function sumOfPayments(context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<bigint> {
+  return withTenant(context.tenantId, async (tx) => (await tx.payment.aggregate({ where: await paymentsWhere(tx, context, args, known), _sum: { amount: true } }))._sum.amount ?? ZERO);
 }
 
 /** `payments`: newest first, in the range of payment.read. `period` is the time the payment was recorded. */
