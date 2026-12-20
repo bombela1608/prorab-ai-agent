@@ -342,6 +342,91 @@ describe("asking for a person", () => {
   });
 });
 
+describe("handoffs, leads and the previous conversation (#105)", () => {
+  const HANDOFFS = (conversationId: string) => owner.handoff.findMany({ where: { conversationId }, orderBy: { requestedAt: "asc" } });
+  const contact = (visitorHash: string, fields: { name?: string; phone?: string; email?: string }, now = new Date()) =>
+    visitorDoes(saveVisitorContact, { channelId: widgetId, visitorHash, ...fields }, now);
+
+  it("makes a handoff with the reason requested when a person is asked for before any message", async () => {
+    const asked = await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: newVisitor() });
+    const { conversationId } = (asked as { value: { conversationId: string } }).value;
+    expect(await HANDOFFS(conversationId)).toMatchObject([{ reason: "requested", acceptedAt: null, closedAt: null }]);
+    // A first message routed to a person is no request for one.
+    const written = await write(newVisitor(), "Hello there");
+    expect(await HANDOFFS(written.conversationId)).toEqual([]);
+  });
+
+  it("closes an open handoff when the conversation is resolved or marked as spam unaccepted; the next request makes a new one", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = (await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: visitor }) as { value: { conversationId: string } }).value;
+    await write(visitor, "Anyone?");
+    expect((await run(RESOLVE, { id: conversationId })).data!.conversationResolve.errors).toEqual([]);
+    const [first] = await HANDOFFS(conversationId);
+    expect(first.closedAt).not.toBeNull();
+    expect(first.acceptedAt).toBeNull();
+
+    expect((await visitorDoes(requestPerson, { channelId: widgetId, visitorHash: visitor }, new Date(Date.now() + 1000))).ok).toBe(true);
+    const both = await HANDOFFS(conversationId);
+    expect(both).toHaveLength(2);
+    expect(both[1]).toMatchObject({ reason: "requested", acceptedAt: null, closedAt: null });
+    expect(both[1].requestedAt.getTime()).toBeGreaterThan(first.requestedAt.getTime());
+
+    expect((await run(SPAM, { id: conversationId })).data!.conversationSpam.errors).toEqual([]);
+    expect((await HANDOFFS(conversationId)).every((handoff) => handoff.closedAt !== null)).toBe(true);
+  });
+
+  it("makes the lead when a contact is left after the conversation went to a person, or after it was resolved", async () => {
+    const queued = newVisitor();
+    const waiting = await write(queued, "My boiler is cold.");
+    expect((await contact(queued, { phone: "(415) 555-0141" })).ok).toBe(true);
+    expect(await owner.lead.findFirst({ where: { conversationId: waiting.conversationId } })).toMatchObject({ contactPhone: "+14155550141", need: "My boiler is cold." });
+
+    const later = newVisitor();
+    const resolved = await write(later, "Quote for gutters?");
+    await run(RESOLVE, { id: resolved.conversationId });
+    expect(await owner.lead.count({ where: { conversationId: resolved.conversationId } })).toBe(0);
+    expect((await contact(later, { email: "gutters@example.com" })).ok).toBe(true);
+    expect(await owner.lead.count({ where: { conversationId: resolved.conversationId } })).toBe(1);
+  });
+
+  it("puts a contact left after the last conversation closed on that conversation, and refuses an empty form", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = await write(visitor, "Roof check please");
+    await run(RESOLVE, { id: conversationId });
+    const later = new Date(Date.now() + (REOPEN_WINDOW_HOURS + 1) * 3_600_000);
+    await fireDueTimers(later, { tenantId: company.id });
+    expect((await owner.conversation.findUniqueOrThrow({ where: { id: conversationId } })).status).toBe("closed");
+
+    expect(await contact(visitor, {}, later)).toMatchObject({ ok: false, errors: [{ code: "VALIDATION", reason: "required" }] });
+    expect(await contact(visitor, { phone: "(415) 555-0142" }, later)).toEqual({ ok: true, value: { conversationId } });
+    expect(await owner.conversation.count({ where: { visitorTokenHash: visitor } })).toBe(1);
+    expect(await owner.lead.findFirst({ where: { conversationId } })).toMatchObject({ contactPhone: "+14155550142" });
+  });
+
+  it("gives the lead of a conversation the customer that the conversation is linked to", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = await write(visitor, "Fix my fence");
+    await contact(visitor, { phone: "(415) 555-0143" });
+    const customerId = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Fence Owner" } })).data!.customerSave.customer.id;
+    expect((await run(LINK, { id: conversationId, customerId })).data!.conversationLinkCustomer.errors).toEqual([]);
+    expect((await owner.lead.findFirstOrThrow({ where: { conversationId } })).customerId).toBe(customerId);
+  });
+
+  it("shows the assignee and lead of the previous conversation", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = await write(visitor, "First visit");
+    await contact(visitor, { phone: "(415) 555-0144" });
+    const accepted = (await run(ACCEPT, { id: conversationId })).data!.conversationAccept.conversation;
+    await run(RESOLVE, { id: conversationId });
+    const lead = await owner.lead.findFirstOrThrow({ where: { conversationId } });
+    const later = new Date(Date.now() + (REOPEN_WINDOW_HOURS + 1) * 3_600_000);
+    await fireDueTimers(later, { tenantId: company.id });
+    const next = await write(visitor, "Back again", newId(), later);
+    const shown = (await run(`query($id: ID!) { conversation(id: $id) { previous { id assignee { id } lead { id } } } }`, { id: next.conversationId })).data!.conversation;
+    expect(shown.previous).toEqual({ id: conversationId, assignee: { id: accepted.assignee.id }, lead: { id: lead.id } });
+  });
+});
+
 describe("another company", () => {
   it("never sees the conversations of this one", async () => {
     const { conversationId } = await write(newVisitor(), "Private");

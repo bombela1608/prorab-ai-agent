@@ -61,7 +61,9 @@ describe("free times", () => {
     const found = freeSlots({ hours: { weekly: open as typeof closed }, zone: "UTC", from, to, earliest: from, durationMinutes: 15, employeeIds: team, busy, limit: 50 });
     const elapsed = performance.now() - started;
     expect(found.map((slot) => slot.startsAt.getTime())).toEqual([to.getTime() - quarter]);
-    expect(elapsed).toBeLessThan(1000);
+    // The walk of all busy times took about 16 s; the binary search takes well under 1 s, and a loaded CI runner needed 1.2 s.
+    const SEARCH_LIMIT_MS = 5_000;
+    expect(elapsed).toBeLessThan(SEARCH_LIMIT_MS);
   });
 
   it("knows whether a visit lies in the opening hours", () => {

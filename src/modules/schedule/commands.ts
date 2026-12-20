@@ -238,6 +238,9 @@ export const saveTimeOff = defineCommand({
     if (input.endsAt <= input.startsAt) return refused(invalid(["endsAt"], "The end is before the start."));
     const employees = readable(scope, "employee.read", employeesInRange);
     if ((await tx.employee.count({ where: { AND: [{ id: input.employeeId }, employees] } })) === 0) return refused(invalid(["employeeId"], "The employee does not exist."));
+    // Time off outside the person's range is refused before anything is locked, so they never wait for its row.
+    const notFound: UserError = { code: "NOT_FOUND", message: "No time off has this id.", field: ["id"] };
+    if (input.id && (await tx.timeOff.count({ where: { id: input.id, employee: employees } })) === 0) return refused(notFound);
     // The time off first, then both employees at once in the order of lockEmployees: a change may move the time off to
     // another employee, and two moves in opposite directions cannot wait for each other.
     const before = input.id ? (await tx.$queryRaw<{ employee_id: string }[]>`select employee_id from time_off where id = ${input.id}::uuid for update`)[0]?.employee_id : undefined;
@@ -256,7 +259,8 @@ export const saveTimeOff = defineCommand({
       return ok({ id: created.id });
     }
     const current = await tx.timeOff.findFirst({ where: { id: input.id, employee: employees } });
-    if (!current) return refused({ code: "NOT_FOUND", message: "No time off has this id.", field: ["id"] });
+    // Moved out of the range or deleted while this waited for the lock.
+    if (!current) return refused(notFound);
     if (input.version != null && input.version !== current.version)
       return refusedWith({ id: current.id }, { code: "CONFLICT", reason: "version_old", message: "The time off was changed in the meantime." });
     await tx.timeOff.update({ where: { id: current.id }, data: { ...fields, version: { increment: 1 } } });

@@ -2,7 +2,7 @@ import { Repeater } from "graphql-yoga";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
-import { liveUpdates } from "@/platform/live";
+import { liveUpdates, type LiveMessage } from "@/platform/live";
 import { CONVERSATION, CREATED_EVENT } from "@/platform/transitions";
 import { MESSAGE_CREATED } from "./commands";
 import { readConversation, readMessage } from "./queries";
@@ -38,12 +38,21 @@ export function registerConversationHandlers(bus: EventBus): void {
   bus.on(MESSAGE_CREATED, announceMessage);
 }
 
-/** Reads each announced record of one type and pushes those that the reader returns. */
-function subscribe<Value>(context: GraphQLContext, type: string, read: (id: string) => Promise<Value | null>, keep: (value: Value) => boolean = () => true): AsyncIterable<Value> {
+/**
+ * Reads each announced record of one type and pushes those that the reader returns. `skip` drops a note before any
+ * read, by what the note itself says, so a subscriber reads only what may concern it (#105).
+ */
+function subscribe<Value>(
+  context: GraphQLContext,
+  type: string,
+  read: (id: string) => Promise<Value | null>,
+  keep: (value: Value) => boolean = () => true,
+  skip: (message: LiveMessage) => boolean = () => false,
+): AsyncIterable<Value> {
   const session = allowed(context, "conversation.read");
   return new Repeater<Value>(async (push, stop) => {
     const stopListening = await liveUpdates().listen(session.tenantId, CONVERSATION_TOPIC, (message) => {
-      if (message.type !== type) return;
+      if (message.type !== type || skip(message)) return;
       void read(message.id)
         .then((value) => {
           if (value && keep(value)) void push(value);
@@ -65,5 +74,7 @@ export function subscribeMessageAdded(_parent: unknown, args: { conversationId: 
     MESSAGE_TYPE,
     (id) => readMessage(allowed(context, "conversation.read"), id),
     (message) => message.conversationId === args.conversationId,
+    // A note of a message of another conversation is skipped unread. A note without a parent, from an older worker, is read.
+    (note) => note.parentId !== undefined && note.parentId !== args.conversationId,
   );
 }

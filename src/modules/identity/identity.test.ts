@@ -356,6 +356,8 @@ describe("creating a company", () => {
     const second = await verifiedLogin("race-b");
     const slug = uniqueSlug();
     const answers = await Promise.all([account(first.cookie, WORKSPACE, { input: workspaceInput(slug) }), account(second.cookie, WORKSPACE, { input: workspaceInput(slug) })]);
+    // #14: an error of the request itself shows here with its message, not as a wrong count below.
+    expect(answers.map((answer) => answer.errors)).toEqual([undefined, undefined]);
     const errors = answers.flatMap((answer) => answer.data?.workspaceCreate.errors ?? []);
     expect(answers.filter((answer) => answer.data?.workspaceCreate.workspace).length).toBe(1);
     expect(errors).toEqual([{ code: "VALIDATION", reason: "taken", field: ["input", "slug"] }]);
