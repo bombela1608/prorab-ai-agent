@@ -73,3 +73,21 @@ query RecentPayments($status: [PaymentStatus!], $period: DateTimeRange!, $first:
 query DayVisits($period: DateTimeRange!, $status: [AppointmentStatus!]) {
   appointments(period: $period, status: $status, first: 1) { totalCount }
 }
+
+# "Quotes with customers" (PILOT-F7.D15): sent quotes from the quotes list, in the range of the person. The list is newest
+# first; the block shows the oldest of one page, and the count of all.
+query WaitingQuotes($status: [QuoteStatus!], $first: Int!) {
+  quotes(status: $status, first: $first) {
+    nodes {
+      id
+      number
+      status
+      sentAt
+      viewedAt
+      validUntil
+      customer { id displayName }
+      total { amount currency }
+    }
+    totalCount
+  }
+}

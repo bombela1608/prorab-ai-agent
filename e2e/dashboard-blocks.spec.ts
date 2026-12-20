@@ -64,3 +64,23 @@ test("a stage of leads by stage opens the list of its leads, as many as it says"
   await expect(page).toHaveURL(/\/t\/alpha\/leads\?view=list&stage=/);
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(count + 1);
 });
+
+// PILOT-F7.D15 (#525): "Quotes with customers" shows sent quotes with their words, or its empty state, on an office
+// screen and on a phone, without scrolling sideways.
+for (const width of [1280, 390]) {
+  test(`the block Quotes with customers shows sent quotes or its empty state, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    // Operations reads quotes and has no setup list, which the owner of alpha sees first.
+    await signIn(page, "Operations", "/t/alpha");
+    const quotes = page.getByRole("region", { name: "Quotes with customers" });
+    await quotes.scrollIntoViewIfNeeded();
+    const rows = quotes.getByRole("listitem");
+    await expect(rows.first().or(quotes.getByText("No quotes are waiting"))).toBeVisible();
+    for (const row of await rows.all()) await expect(row).toContainText(/(Opened|Not opened)/);
+    expect(await scrollsSideways(page)).toBe(false);
+    if (width === 390) {
+      const box = await quotes.boundingBox();
+      expect(Math.round(box!.width)).toBeGreaterThan(width - 64);
+    }
+  });
+}

@@ -7,6 +7,8 @@ import {
   DayVisitsDocument,
   InboxListDocument,
   RecentPaymentsDocument,
+  WaitingQuotesDocument,
+  type WaitingQuotesQuery,
   StartDocument,
   TasksPageDocument,
   TodayDocument,
@@ -30,6 +32,8 @@ import { AttentionList } from "./attention-list";
 import { SHOWN_STATUSES } from "./calendar/calendar-paths";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
+import { DashboardQuotes } from "./dashboard-quotes";
+import { WAITING_QUOTE_STATUSES, WAITING_QUOTES_READ } from "./dashboard-quotes-model";
 import { LeadsByStage } from "./dashboard-pipeline";
 import { RevenueByWeek } from "./dashboard-revenue";
 import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
@@ -112,6 +116,12 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
           .then((answer) => answer.payments.nodes)
           .catch(failed)
       : null;
+  // "Quotes with customers" (PILOT-F7.D15): the sent quotes of the quotes list, in the range of the person.
+  const quotes = can("quote.read")
+    ? runOperation(context, WaitingQuotesDocument, { status: [...WAITING_QUOTE_STATUSES], first: WAITING_QUOTES_READ })
+        .then((answer) => answer.quotes)
+        .catch(failed)
+    : null;
   // PILOT-F7.D5: the visits of each day of this week, from Monday, each the count of that day's list with the statuses
   // that the calendar shows, one after the other to hold one connection.
   const weekVisits = async (): Promise<WeekDay[]> => {
@@ -223,6 +233,18 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
               pages={{ LEAD: hasPage(slug, "/leads", can), SALES_ORDER: hasPage(slug, "/orders", can), INVOICE: hasPage(slug, "/invoices", can) }}
               newLead={hasPage(slug, "/leads", can) ? `${base}/leads?lead=new` : null}
               newOrder={hasPage(slug, "/orders", can) ? `${base}/orders/new` : null}
+            />
+          </Suspense>
+        )}
+        {quotes && (
+          <Suspense fallback={loading(t("start.quotesTitle"), SLOT.quotes)}>
+            <QuotesBlock
+              quotes={quotes}
+              slug={slug}
+              zone={zone}
+              now={now}
+              canOpen={hasPage(slug, "/quotes", can)}
+              newQuote={hasPage(slug, "/quotes", can) && hasPage(slug, "/customers", can) && can("quote.manage") ? `${base}/customers` : null}
             />
           </Suspense>
         )}
@@ -349,4 +371,19 @@ async function ActivityBlock({
 }) {
   const loaded = await numbers;
   return <RecentActivity entries={loaded?.recentActivity ?? []} state={loaded ? "ready" : "error"} className={SLOT.activity} {...rest} />;
+}
+
+async function QuotesBlock({
+  quotes,
+  ...rest
+}: {
+  quotes: Promise<WaitingQuotesQuery["quotes"] | null>;
+  slug: string;
+  zone: string;
+  now: number;
+  canOpen: boolean;
+  newQuote: string | null;
+}) {
+  const loaded = await quotes;
+  return <DashboardQuotes quotes={loaded?.nodes ?? []} total={loaded?.totalCount ?? 0} state={loaded ? "ready" : "error"} className={SLOT.quotes} {...rest} />;
 }

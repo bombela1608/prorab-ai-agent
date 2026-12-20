@@ -94,6 +94,9 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(recentPayments.getByRole("listitem").first().or(recentPayments.getByText("No payments yet", { exact: true }))).toBeVisible();
   // PILOT-F7.D10: the block Activity shows its changes or its empty state.
   await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem").first().or(page.getByText("Nothing has happened yet. Create a lead or an order."))).toBeVisible();
+  // PILOT-F7.D15: the block Quotes with customers shows its sent quotes or its empty state.
+  const waitingQuotes = page.getByRole("region", { name: "Quotes with customers" });
+  await expect(waitingQuotes.getByRole("listitem").first().or(waitingQuotes.getByText("No quotes are waiting"))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();
