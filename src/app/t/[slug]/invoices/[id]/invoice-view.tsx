@@ -334,12 +334,15 @@ export function InvoiceView({
         )}
         {invoice.order && (
           <div>
-            <dt className="text-sm text-text-muted">{t("invoices.order", { number: invoice.order.number })}</dt>
+            {/* "Order" over the number, not "Order SO-3" over "Open order SO-3"; without access, the number alone (MVP walk). */}
+            <dt className="text-sm text-text-muted">{t("invoices.orderTerm")}</dt>
             <dd>
-              {can.order && (
+              {can.order ? (
                 <Link href={`${base}/orders/${encodeURIComponent(invoice.order.id)}`} className="text-brand underline">
-                  {t("invoices.openOrder", { number: invoice.order.number })}
+                  {invoice.order.number}
                 </Link>
+              ) : (
+                invoice.order.number
               )}
             </dd>
           </div>

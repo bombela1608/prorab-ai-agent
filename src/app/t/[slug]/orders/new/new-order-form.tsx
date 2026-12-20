@@ -241,6 +241,7 @@ export function NewOrderForm({
         )}
         <EntityPicker
           label={t("newOrder.customer")}
+          labelHidden
           value={customer}
           search={searchCustomers}
           onChange={chooseCustomer}

@@ -179,7 +179,7 @@ test("recording a payment on an invoice suggests its balance and today, and the 
   await signIn(page, "Owner", "/t/alpha/invoices");
   await openInvoice(page, "open", /INV-1 /);
   const customerHref = (await page.getByRole("link", { name: "Jane Stone" }).getAttribute("href"))!;
-  const orderHref = (await page.getByRole("link", { name: /^Open order SO-/ }).getAttribute("href"))!;
+  const orderHref = (await page.getByRole("definition").getByRole("link", { name: /^SO-\d+$/ }).getAttribute("href"))!;
   const invoiceUrl = page.url();
   const customerBalance = async () => {
     await page.goto(customerHref);

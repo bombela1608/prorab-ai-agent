@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { currencySymbol, formatAddress, formatAge, formatCalendarDate, formatDate, formatDay, formatDuration, formatMoney, formatPhone, contactText, moneyText, parseMoney } from "./format";
+import { currencySymbol, formatAddress, formatAge, formatCalendarDate, formatDate, formatDay, formatDuration, formatMoment, formatMoney, formatPhone, contactText, moneyText, parseMoney } from "./format";
 
 describe("money", () => {
   it("reads what a person types as cents", () => {
@@ -82,14 +82,33 @@ describe("phones (#240)", () => {
   });
 });
 
+const JUNE_2026 = Date.parse("2026-06-19T12:00:00Z");
+const DECEMBER_2026 = Date.parse("2026-12-19T20:00:00Z");
+
+describe("dates of another year (MVP walk)", () => {
+  it("leave the year out only in the current year of the zone", () => {
+    expect(formatDay("2026-11-28T18:00:00Z", "America/Los_Angeles", "en-US", DECEMBER_2026)).toBe("November 28");
+    expect(formatDay("2027-01-08T18:00:00Z", "America/Los_Angeles", "en-US", DECEMBER_2026)).toBe("January 8, 2027");
+    expect(formatDay("2025-12-30T18:00:00Z", "America/Los_Angeles", "en-US", DECEMBER_2026)).toBe("December 30, 2025");
+    expect(formatMoment("2026-12-21T17:00:00Z", "America/Los_Angeles", "en-US", DECEMBER_2026)).toBe("Dec 21, 09:00");
+    expect(formatMoment("2027-01-08T18:00:00Z", "America/Los_Angeles", "en-US", DECEMBER_2026)).toBe("Jan 8, 2027, 10:00");
+  });
+
+  it("count the year in the zone of the company, not in UTC", () => {
+    // 2027-01-01 04:00 UTC is still December 31 in Los Angeles.
+    expect(formatDay("2027-01-01T04:00:00Z", "America/Los_Angeles", "en-US", DECEMBER_2026)).toBe("December 31");
+  });
+});
+
 describe("date formatters (#156)", () => {
   it("are made once per language, zone and form, not once per cell", () => {
     const made = vi.spyOn(Intl, "DateTimeFormat");
     try {
-      const days = Array.from({ length: 20 }, (_, index) => formatDay(`2026-06-${String(index + 1).padStart(2, "0")}T18:00:00Z`, "Pacific/Auckland"));
+      const days = Array.from({ length: 20 }, (_, index) => formatDay(`2026-06-${String(index + 1).padStart(2, "0")}T18:00:00Z`, "Pacific/Auckland", "en-US", JUNE_2026));
       for (let index = 0; index < 20; index += 1) formatDate("2026-06-19T18:00:00Z", "Pacific/Auckland");
       expect(days[0]).toBe("June 2");
-      expect(made.mock.calls.length).toBeLessThanOrEqual(2);
+      // The day, the date, and the year that tells whether the day may leave its year out.
+      expect(made.mock.calls.length).toBeLessThanOrEqual(3);
     } finally {
       made.mockRestore();
     }

@@ -80,7 +80,7 @@ export function CustomerPanel({ slug, view, timeZone, now, conversation, custome
       </h2>
       {customer?.customer ? (
         <dl className="divide-y divide-border">
-          <Row term={t("inbox.customer")}>
+          <Row term={t("inbox.customerName")}>
             <Link className="font-medium text-brand underline" href={customerHref(slug, customer.customer.id)}>
               {customer.customer.displayName}
             </Link>
