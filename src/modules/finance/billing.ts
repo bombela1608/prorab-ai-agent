@@ -4,6 +4,7 @@ import type { CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
+import { lockCurrency } from "@/platform/tenancy";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 // The workflows call these functions as guards and effects; the transitions are used only inside the functions.
 import { created, INVOICE, mustTransition, SALES_ORDER } from "@/platform/transitions";
@@ -63,6 +64,7 @@ export async function createInvoice(
   lines: InvoiceLineData[],
 ): Promise<string> {
   const { tx, tenantId, now } = scope;
+  await lockCurrency(tx, tenantId);
   const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
   const id = newId();
   await tx.invoice.create({

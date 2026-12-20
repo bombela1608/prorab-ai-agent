@@ -6,6 +6,7 @@ import { nextNumber } from "@/platform/commands/numbers";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
+import { lockCurrency } from "@/platform/tenancy";
 import { created, LEAD, SALES_ORDER, startTimer, transition } from "@/platform/transitions";
 import { ordersInRange } from "./queries";
 import { HOUR_MS } from "@/platform/time/units";
@@ -139,6 +140,7 @@ export const createOrder = defineCommand({
     if (errors.length > 0) return refused(...errors);
     const prices = priced as Priced;
 
+    await lockCurrency(tx, tenantId);
     const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
     const orderId = newId();
     await tx.salesOrder.create({

@@ -47,6 +47,10 @@ export const changeCompanyDetails = defineCommand({
   input: detailsInput,
   async run(scope, input) {
     const { tx, tenantId, now } = scope;
+    // Locks the company row first: a change that saves an amount holds it for share while it reads the currency
+    // (`lockCurrency`), so the count below sees every amount saved before, and no amount is saved in the old
+    // currency after it (#114).
+    await tx.$executeRaw`select 1 from tenant where id = ${tenantId}::uuid for update`;
     const { status, ...current }: Details & { status: string } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, country: true, currency: true, status: true } });
     // A company that is closing, being deleted or deleted keeps its details: they would come back on its tombstone.
     if (status !== ACTIVE) return refused({ code: "GUARD_FAILED", reason: "company_closing", message: `The company is ${status}; its details do not change.` });
@@ -81,8 +85,9 @@ export const changeCompanyDetails = defineCommand({
           details: amounts,
         });
       }
-      // "Standard" is the price list that new prices go to. Leads without a value carry the currency for a later value.
-      await tx.priceList.updateMany({ where: { isDefault: true, currency: current.currency }, data: { currency: next.currency, updatedAt: now, version: { increment: 1 } } });
+      // Every price list moves, not only "Standard" that new prices go to: no price exists, so all are empty (#114).
+      // Leads without a value carry the currency for a later value.
+      await tx.priceList.updateMany({ where: { currency: current.currency }, data: { currency: next.currency, updatedAt: now, version: { increment: 1 } } });
       await tx.lead.updateMany({ where: { currency: current.currency }, data: { currency: next.currency, updatedAt: now, version: { increment: 1 } } });
     }
     if (next.country !== current.country) {

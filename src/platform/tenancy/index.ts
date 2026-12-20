@@ -120,3 +120,13 @@ export interface Company {
 export async function findCompany(slug: string, options: ScopeOptions = {}): Promise<Company | null> {
   return asSystem((tx) => tx.tenant.findUnique({ where: { slug }, select: { id: true, slug: true, status: true } }), options);
 }
+
+/**
+ * Holds a share lock on the row of the company until the end of the transaction. Every change that saves an amount, or
+ * a record that carries the currency, takes it before it reads the currency; a change of the currency locks the row
+ * for update first, so it waits for them and they wait for it, and no amount stays in the old currency (#114).
+ * Cost: one statement.
+ */
+export async function lockCurrency(tx: Transaction, tenantId: string): Promise<void> {
+  await tx.$executeRaw`select 1 from tenant where id = ${tenantId}::uuid for share`;
+}
