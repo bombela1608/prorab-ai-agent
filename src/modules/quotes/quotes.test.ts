@@ -5,6 +5,7 @@ import { createDatabase } from "@/platform/db";
 import { ensureQuotedStage } from "@/modules/crm/commands";
 import type { CommandScope } from "@/platform/commands";
 import { newId } from "@/platform/ids";
+import { openLink } from "@/platform/links";
 import { withTenant } from "@/platform/tenancy";
 import { QUOTE as QUOTE_FLOW, transition } from "@/platform/transitions";
 import { fireDueTimers } from "@/platform/transitions/timers";
@@ -506,5 +507,19 @@ describe("revisions", () => {
     // A sent quote never changes: the superseded one cannot be revised or accepted again.
     expect((await act(REVISE, { id: quote.id })).errors[0].code).toBe("INVALID_TRANSITION");
     expect((await asCustomer(quote.id, "accepted")).ok).toBe(false);
+  });
+});
+
+// PILOT-B4, fifth part (#416): the customer link of a quote. The rules of links are tested in src/platform/links.
+describe("customer link", () => {
+  it("is null for a draft, and opens the sent quote on the host of its company", async () => {
+    const PUBLIC = "query($id: ID!) { quote(id: $id) { publicUrl } }";
+    const unsent = await draft();
+    expect((await run(PUBLIC, { id: unsent.id })).data!.quote.publicUrl).toBeNull();
+    const quote = await sent();
+    const url = new URL((await run(PUBLIC, { id: quote.id })).data!.quote.publicUrl);
+    expect(url.hostname.startsWith(`${company.slug}.`)).toBe(true);
+    const [, kind, token] = url.pathname.split("/");
+    expect(await openLink(company.slug, kind, token, new Date())).toEqual({ tenantId: company.id, kind: "q", recordId: quote.id });
   });
 });

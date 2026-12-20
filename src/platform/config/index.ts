@@ -27,9 +27,20 @@ const LOCAL_VERSION = "local";
  */
 export const EXAMPLE_WIDGET_SECRET = "bG9jYWwgd2lkZ2V0IGtleSwgbmV2ZXIgdXNlZCBvbmxpbmUgISEhISE";
 
+/** The secret of the link key in .env.example, refused by the image as EXAMPLE_WIDGET_SECRET is (PILOT-B4). */
+export const EXAMPLE_LINK_SECRET = "bG9jYWwgbGluayBrZXksIG5ldmVyIHVzZWQgb25saW5lICEhISEhISE";
+
+/** Settings that hold signing keys as `id:secret` pairs, with the secret of .env.example that the image refuses. */
+const KEY_SETTINGS = [
+  ["WIDGET_TOKEN_KEYS", EXAMPLE_WIDGET_SECRET],
+  ["LINK_SIGNING_KEYS", EXAMPLE_LINK_SECRET],
+] as const;
+
 /** Characters of a 32-byte secret in base64url without padding: the shortest widget key secret. */
 const WIDGET_SECRET_MIN_CHARS = 43;
 const WIDGET_KEY = `[a-z0-9-]+:[A-Za-z0-9_-]{${WIDGET_SECRET_MIN_CHARS},}`;
+const KEY_PAIRS = new RegExp(`^${WIDGET_KEY}(,${WIDGET_KEY})*$`);
+const KEY_PAIRS_MESSAGE = "must be id:secret pairs, each secret 32 bytes or more in base64url";
 
 /**
  * The process that reads the settings. Only the release task (`task`) may hold the purge login; the application and the
@@ -87,10 +98,13 @@ const schema = z
      * Keys that sign the tokens of chat visitors (PILOT-B1), as `id:secret` separated by commas. The first one signs;
      * each one checks, so a key change ends no session (PILOT-I4). Without it the widget endpoints answer 404.
      */
-    WIDGET_TOKEN_KEYS: z
-      .string()
-      .regex(new RegExp(`^${WIDGET_KEY}(,${WIDGET_KEY})*$`), "must be id:secret pairs, each secret 32 bytes or more in base64url")
-      .optional(),
+    WIDGET_TOKEN_KEYS: z.string().regex(KEY_PAIRS, KEY_PAIRS_MESSAGE).optional(),
+    /**
+     * Keys that sign the links of quotes, invoices and visits for customers (PILOT-B4), in the form of WIDGET_TOKEN_KEYS.
+     * The first one signs; each one checks, so links that were sent keep working during a key change (PILOT-I4).
+     * Without it no link is made, and every link answers "not found".
+     */
+    LINK_SIGNING_KEYS: z.string().regex(KEY_PAIRS, KEY_PAIRS_MESSAGE).optional(),
   })
   .superRefine((config, issues) => {
     const require = (name: keyof typeof config, when: string) => {
@@ -107,15 +121,18 @@ const schema = z
       require("SMTP_PORT", "EMAIL_ADAPTER is smtp");
     }
     if (config.EMBEDDINGS_ADAPTER === "tei") require("EMBEDDINGS_URL", "EMBEDDINGS_ADAPTER is tei");
-    // A token is checked only with the first key of its id, so a reused id would end every session of the other key.
-    const ids = (config.WIDGET_TOKEN_KEYS ?? "").split(",").filter(Boolean).map((pair) => pair.slice(0, pair.indexOf(":")));
-    for (const repeated of new Set(ids.filter((value, index) => ids.indexOf(value) !== index))) {
-      issues.addIssue({ code: "custom", path: ["WIDGET_TOKEN_KEYS"], message: `has the key id ${repeated} twice` });
+    for (const [name, example] of KEY_SETTINGS) {
+      const pairs = (config[name] ?? "").split(",").filter(Boolean);
+      // A token is checked only with the first key of its id, so a reused id would end every token of the other key.
+      const ids = pairs.map((pair) => pair.slice(0, pair.indexOf(":")));
+      for (const repeated of new Set(ids.filter((value, index) => ids.indexOf(value) !== index))) {
+        issues.addIssue({ code: "custom", path: [name], message: `has the key id ${repeated} twice` });
+      }
+      if (isImage(config) && pairs.some((pair) => pair.slice(pair.indexOf(":") + 1) === example)) {
+        issues.addIssue({ code: "custom", path: [name], message: "must not hold the key of .env.example" });
+      }
     }
     if (isImage(config)) {
-      if ((config.WIDGET_TOKEN_KEYS ?? "").split(",").some((pair) => pair.slice(pair.indexOf(":") + 1) === EXAMPLE_WIDGET_SECRET)) {
-        issues.addIssue({ code: "custom", path: ["WIDGET_TOKEN_KEYS"], message: "must not hold the key of .env.example" });
-      }
       if (LOOPBACK_HOSTS.includes(new URL(config.APP_URL).hostname)) {
         issues.addIssue({ code: "custom", path: ["APP_URL"], message: "must not be on this computer" });
       }

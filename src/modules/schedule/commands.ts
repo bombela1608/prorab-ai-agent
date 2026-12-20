@@ -308,7 +308,12 @@ export const rescheduleAppointment = defineCommand({
     const problem = await employeeProblem(scope, { employeeIds, startsAt: input.startsAt, endsAt: input.endsAt, locationId: visit.locationId });
     // Refusing throws, so the status and history written above are rolled back with the rest.
     if (problem) throw new RefusedError([problem]);
-    await tx.appointment.update({ where: { id: visit.id }, data: { startsAt: input.startsAt, endsAt: input.endsAt, departedAt: null, updatedAt: now } });
+    // A moved visit raises its link_version, so the link that was sent for the old time stops (PILOT-B4).
+    const moved = input.startsAt.getTime() !== visit.startsAt.getTime() || input.endsAt.getTime() !== visit.endsAt.getTime();
+    await tx.appointment.update({
+      where: { id: visit.id },
+      data: { startsAt: input.startsAt, endsAt: input.endsAt, departedAt: null, updatedAt: now, ...(moved ? { linkVersion: { increment: 1 } } : {}) },
+    });
     await assign(scope, visit.id, employeeIds, input.startsAt, input.endsAt);
     return ok({ id: visit.id });
   },

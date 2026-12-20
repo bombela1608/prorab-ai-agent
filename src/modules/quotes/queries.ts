@@ -7,6 +7,7 @@ import { memberNames, membershipsByIds } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { checkFilterIds, isUuid } from "@/platform/ids";
+import { quoteLinkEnds, recordLink } from "@/platform/links";
 import { pageCursor, pageSize } from "@/platform/paging";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
@@ -123,6 +124,15 @@ async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const request of requests) latest.set(request.subjectId, request);
+  // The customer link of each sent quote: two queries for the page, none per quote (PILOT-B4).
+  const company = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { id: true, slug: true } });
+  const zones = new Map(
+    (await tx.location.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.locationId))] } }, select: { id: true, timeZone: true } })).map((location) => [location.id, location.timeZone]),
+  );
+  const linkOf = (row: QuoteRow) => {
+    const zone = zones.get(row.locationId);
+    return row.sentAt && zone ? recordLink(company, "q", row.id, row.linkVersion, quoteLinkEnds(row.validUntil, zone), context.now) : null;
+  };
   const approvals = new Map((await requestsOf(tx, context, [...latest.values()])).map((request) => [request.subjectId, request]));
   return rows.map((row) => {
     const money = (amount: bigint) => moneyOf(amount, row.currency);
@@ -154,8 +164,8 @@ async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow
       approval: approvals.get(row.id) ?? null,
       supersedes: (row.supersedesId && revisions.before.get(row.supersedesId)) ?? null,
       supersededBy: revisions.after.get(row.id) ?? null,
-      // The signed link and the order of an accepted quote come with the next parts of the story (#380).
-      publicUrl: null,
+      publicUrl: linkOf(row),
+      // The order of an accepted quote comes with the next part of the story (#380).
       order: null,
     };
   });
