@@ -28,6 +28,11 @@ export interface OrderDeps {
   ownOnly: (context: GraphQLContext, permission: string) => boolean;
   /** The locations the person is limited to, or null for every location (#182). */
   locationIdsOf?: (context: GraphQLContext) => readonly string[] | null;
+  /**
+   * Whether an employee is in the person's range of schedule.read and can work at a location, as `employeesInRange`
+   * on the server: their own employee for "own", and those of the location for a member limited to locations.
+   */
+  employeeInRange?: (context: GraphQLContext, employee: MockRecord, locationId: string) => boolean;
 }
 
 const MINUTE_MS = 60_000;
@@ -528,13 +533,21 @@ export function orderResolvers(deps: OrderDeps) {
       const session = allowed(context, "schedule.read");
       const store = deps.storeOf(session.tenantId);
       expireHolds(store);
-      const search = args.search as { catalogItemIds: string[]; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
+      const search = args.search as { catalogItemIds: string[]; locationId?: string | null; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
       const items = search.catalogItemIds.map((id) => store.get("CatalogItem", id)).filter((item): item is MockRecord => item !== null);
       const minutes = search.durationMinutes ?? items.reduce((sum, item) => sum + Number(item.durationMinutes ?? 0), 0);
       if (minutes <= 0) return [];
-      const location = store.all("Location")[0];
+      // As `readSlots` on the server: the location asked for, or the oldest one in the person's range; none outside it.
+      const reach = deps.locationIdsOf?.(context) ?? null;
+      const inReach = (location: MockRecord) => location.archivedAt == null && (reach === null || reach.includes(location.id));
+      const location = search.locationId
+        ? store.get("Location", search.locationId)
+        : ([...store.all("Location")].filter(inReach).sort((a, b) => a.id.localeCompare(b.id))[0] ?? null);
+      if (!location || !inReach(location)) return [];
       const zone = String(location.timeZone);
-      const people = workers(store).filter((employee) => !search.employeeId || employee.id === search.employeeId);
+      const people = workers(store).filter(
+        (employee) => (!search.employeeId || employee.id === search.employeeId) && (deps.employeeInRange?.(context, employee, location.id) ?? true),
+      );
       const from = Math.max(new Date(search.period.from).getTime(), Date.now());
       const to = new Date(search.period.to).getTime();
       const step = SLOT_STEP_MINUTES * MINUTE_MS;
