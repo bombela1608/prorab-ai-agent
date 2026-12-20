@@ -318,3 +318,102 @@ describe("notes and the timeline", () => {
     expect((await run(NOTES, { subject: { type: "CUSTOMER", id: customer.id } })).data!.notes.totalCount).toBe(0);
   });
 });
+
+describe("leads and customers, #124", () => {
+  /** Runs a test while a role lacks a permission, and gives it back after. */
+  async function without(role: string, permission: string, body: () => Promise<void>) {
+    const { id: roleId } = await owner.role.findFirstOrThrow({ where: { tenantId: company.id, key: role } });
+    const removed = await owner.rolePermission.findFirstOrThrow({ where: { tenantId: company.id, roleId, permission } });
+    await owner.rolePermission.delete({ where: { id: removed.id } });
+    try {
+      await body();
+    } finally {
+      await owner.rolePermission.create({ data: { id: removed.id, tenantId: removed.tenantId, roleId: removed.roleId, permission: removed.permission, scope: removed.scope } });
+    }
+  }
+
+  it("lets two customers of different ranges that share a phone keep saving their contacts", async () => {
+    const specialist = await createLogin(owner, "Pia Phone");
+    await addMember(owner, company.id, specialist, "specialist");
+    const number = phone();
+    const other = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Pat Shared", contacts: [{ kind: "PHONE", value: number }] } })).data!.customerSave.customer;
+    const lead = await newLead({ contactName: "Pat", contactPhone: number, need: "Deck" }, specialist);
+    const own = (await run(LEAD_QUALIFY, { id: lead.id }, specialist)).data!.leadQualify.lead.customer;
+    expect(own.id).not.toBe(other.id);
+    const contacts = [{ kind: "PHONE", value: number }];
+    expect((await run(CUSTOMER_SAVE, { id: other.id, input: { kind: "PERSON", displayName: "Pat Shared", contacts } })).data!.customerSave.errors).toEqual([]);
+    expect((await run(CUSTOMER_SAVE, { id: own.id, input: { kind: "PERSON", displayName: "Pat", contacts } }, specialist)).data!.customerSave.errors).toEqual([]);
+    // A phone new to a customer is still checked.
+    const third = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Third" } })).data!.customerSave.customer;
+    expect((await run(CUSTOMER_SAVE, { id: third.id, input: { kind: "PERSON", displayName: "Third", contacts } })).data!.customerSave.errors).toEqual([{ code: "CONFLICT", reason: "customer_known", field: ["input", "contacts"] }]);
+  });
+
+  it("answers a known phone to a role without customer.read with the reason, not with FORBIDDEN", async () => {
+    const number = phone();
+    await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Known One", contacts: [{ kind: "PHONE", value: number }] } });
+    const operator = await createLogin(owner, "Olga Ops");
+    await addMember(owner, company.id, operator, "operations");
+    await without("operations", "customer.read", async () => {
+      const answer = await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Known Two", contacts: [{ kind: "PHONE", value: number }] } }, operator);
+      expect(answer.errors).toBeUndefined();
+      expect(answer.data!.customerSave).toEqual({ customer: null, errors: [{ code: "CONFLICT", reason: "customer_known", field: ["input", "contacts"] }] });
+    });
+  });
+
+  it("moves a lead only to a stage of its own pipeline", async () => {
+    const lead = await newLead({ contactName: "Pipe Lead", contactPhone: phone(), need: "Pool" });
+    const pipelineId = crypto.randomUUID();
+    const stageId = crypto.randomUUID();
+    await owner.pipeline.create({ data: { id: pipelineId, tenantId: company.id, name: `Other ${unique()}` } });
+    await owner.pipelineStage.create({ data: { id: stageId, tenantId: company.id, pipelineId, name: "Other new", position: 0, leadStatus: "new" } });
+    try {
+      const answer = await run(LEAD_MOVE, { id: lead.id, stageId });
+      expect(answer.data!.leadMove.errors).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
+    } finally {
+      await owner.pipelineStage.delete({ where: { id: stageId } });
+      await owner.pipeline.delete({ where: { id: pipelineId } });
+    }
+  });
+
+  it("refuses a circle of three duplicates, and disqualifies without lead.read", async () => {
+    const [a, b, c] = [await newLead({ contactName: "A", need: "X" }), await newLead({ contactName: "B", need: "X" }), await newLead({ contactName: "C", need: "X" })];
+    const reopen = (id: string) => run("mutation($id: ID!) { leadReopen(id: $id) { errors { code } } }", { id });
+    expect((await run(LEAD_DISQUALIFY, { id: a.id, reason: "duplicate", other: b.id })).data!.leadDisqualify.errors).toEqual([]);
+    await reopen(a.id);
+    expect((await run(LEAD_DISQUALIFY, { id: b.id, reason: "duplicate", other: c.id })).data!.leadDisqualify.errors).toEqual([]);
+    await reopen(b.id);
+    const circle = await run(LEAD_DISQUALIFY, { id: c.id, reason: "duplicate", other: a.id });
+    expect(circle.data!.leadDisqualify.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["duplicateOfId"] }]);
+
+    const operator = await createLogin(owner, "Otis Ops");
+    await addMember(owner, company.id, operator, "operations");
+    const lone = await newLead({ contactName: "Lone", need: "Y" });
+    const spam = await newLead({ contactName: "Spam", need: "Y" });
+    await without("operations", "lead.read", async () => {
+      const answer = await run("mutation($id: ID!, $other: ID) { leadDisqualify(id: $id, reason: \"duplicate\", duplicateOfId: $other) { errors { code reason field } } }", { id: spam.id, other: lone.id }, operator);
+      expect(answer.errors).toBeUndefined();
+      expect(answer.data!.leadDisqualify.errors).toEqual([]);
+    });
+  });
+
+  it("answers a change of a lead outside the range with NOT_FOUND before it checks the customer", async () => {
+    const specialist = await createLogin(owner, "Gus Guess");
+    await addMember(owner, company.id, specialist, "specialist");
+    const customer = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Guessed" } })).data!.customerSave.customer;
+    const foreign = await newLead({ contactName: "Foreign", customerId: customer.id, need: "Z" });
+    const answer = await run(LEAD_SAVE, { id: foreign.id, input: { sourceId: phoneSource, contactName: "Foreign", customerId: crypto.randomUUID() } }, specialist);
+    expect(answer.data!.leadSave.errors).toEqual([{ code: "NOT_FOUND", reason: null, field: ["id"] }]);
+  });
+
+  it("pages the timeline on when the last entry shown left the list", async () => {
+    const customer = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Paula Pages" } })).data!.customerSave.customer;
+    for (const body of ["one", "two", "three"]) await run(NOTE_ADD, { subject: { type: "CUSTOMER", id: customer.id }, body });
+    const query = "query($id: ID!, $after: String) { customerTimeline(customerId: $id, first: 1, after: $after) { nodes { id title } pageInfo { endCursor } } }";
+    const page = (await run(query, { id: customer.id })).data!.customerTimeline;
+    expect(page.nodes.map((node: { title: string }) => node.title)).toEqual(["three"]);
+    await owner.note.delete({ where: { id: page.nodes[0].id } });
+    const next = await run(query, { id: customer.id, after: page.pageInfo.endCursor });
+    expect(next.errors).toBeUndefined();
+    expect(next.data!.customerTimeline.nodes.map((node: { title: string }) => node.title)).toEqual(["two"]);
+  });
+});
