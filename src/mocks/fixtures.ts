@@ -149,6 +149,7 @@ export function alphaLocations(): Fixed[] {
 const service = (index: number, name: string, minutes: number, cents: number): Fixed =>
   record("CatalogItem", `01960000-0000-7000-8000-0000000f010${index}`, {
     kind: "SERVICE",
+    place: "CUSTOMER",
     sku: null,
     name,
     unit: "visit",

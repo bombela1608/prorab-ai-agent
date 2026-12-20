@@ -60,6 +60,8 @@ Each process connects with its own database login. A login belongs only to the r
 
 `withTenant` starts with `set local role app_runtime`, or `app_demo` for a demo session, and `asSystem` with `set local role app_system`. A query outside both fails.
 
+A migration runs as the owner of the schema, which is no superuser online, and company tables force row level security. So a data statement of a migration on a company table sees no rows there, although it sees all of them locally. A migration must not count on seeing rows. Prefer to apply a rule that old rows need at runtime, in the company's transaction, when the row is next used (#535).
+
 Uploaded PDF, DOCX and CSV files are read in a process without database credentials, from the pilot on. A parser that runs foreign code then reaches no data.
 
 `$queryRawUnsafe` and `$executeRawUnsafe` are allowed only in a fixed list of files, which take names from fixed maps. A lint rule fails the build in every other file.

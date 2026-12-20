@@ -1,7 +1,7 @@
 import { cn } from "./cn";
 import { t } from "./messages";
 
-export type SkeletonVariant = "text" | "table" | "page" | "block";
+export type SkeletonVariant = "text" | "table" | "page" | "block" | "list";
 
 function Bar({ className }: { className?: string }) {
   return <div className={cn("skeleton-shape rounded-control bg-surface-muted", className)} />;
@@ -21,6 +21,16 @@ export function Skeleton({ variant = "block", rows = 5, className }: { variant?:
         </div>
       )}
       {variant === "block" && <Bar className="h-24 w-full" />}
+      {variant === "list" && (
+        <div className="space-y-3">
+          {Array.from({ length: rows }, (_, index) => (
+            <div key={index} className="flex gap-4">
+              <Bar className="h-5 flex-[2]" />
+              <Bar className="h-5 flex-1" />
+            </div>
+          ))}
+        </div>
+      )}
       {(variant === "table" || variant === "page") && (
         <div className="space-y-4">
           {variant === "page" && (

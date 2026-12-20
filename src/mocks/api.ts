@@ -38,8 +38,10 @@ import { dateInZone } from "@/platform/time/zones";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
+import { importResolvers } from "./imports";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
 import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
+import { aiRecords, aiResolvers } from "./ai";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers } from "./setup";
@@ -50,6 +52,7 @@ import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { notificationRecords, notificationResolvers } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
+import { dashboardResolvers } from "./dashboard";
 import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
 import { quoteRecords } from "./quotes";
@@ -119,7 +122,7 @@ function alphaRecords(): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)), ...knowledgeRecords(), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, alphaOwner()) };
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, alphaOwner()) };
 }
 
 /** The owner of alpha as the example login signs in: the member of the session, for the example tasks. */
@@ -495,6 +498,7 @@ const conversations = conversationResolvers({
 });
 
 const knowledge = knowledgeResolvers({ storeOf, connection });
+const ai = aiResolvers({ storeOf, currencyOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!.currency });
 
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
@@ -516,6 +520,20 @@ const tasks = taskResolvers({
 const notifications = notificationResolvers({ storeOf, connection, isOwner: (context) => (context.session as MockSession).role === "Owner" });
 const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
 
+const dashboard = dashboardResolvers({
+  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations, pipelines: leads.Query.pipelines },
+});
+
+const imports = importResolvers({
+  storeOf,
+  actorOf: (context) => {
+    const session = context.session as MockSession;
+    return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
+  },
+  ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
+  countryOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)?.country ?? "US",
+});
+
 const files = fileResolvers({
   storeOf,
   actorOf: (context) => {
@@ -536,8 +554,11 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...conversations.Query,
     ...notifications.Query,
     ...search.Query,
+    ...dashboard.Query,
     ...tasks.Query,
     ...knowledge.Query,
+    ...ai.Query,
+    ...imports.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -584,6 +605,8 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...notifications.Mutation,
     ...tasks.Mutation,
     ...knowledge.Mutation,
+    ...ai.Mutation,
+    ...imports.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);
@@ -746,6 +769,8 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     // The money of an invoice follows its lines, total and balance, which change with each payment (#357).
     if (record.__typename === "Invoice" && INVOICE_MONEY_FIELDS.includes(field.name)) return invoiceMoney(record as MockRecord)[field.name];
     const value = record[field.name];
+    // A field with arguments that a mock gives as a function of them, such as recentActivity(first) of the dashboard.
+    if (typeof value === "function") return (value as (args: Record<string, unknown>) => unknown)(args as Record<string, unknown>);
     // A field that the stored record lacks, such as one a later phase adds to a type, gets a generated value if it is
     // required, so the mock still answers every operation.
     if (value === undefined && field.args.length === 0) return store && isNonNullType(field.type) ? store.generator.value(field.type, field.name, type.name, 0, 1) : null;

@@ -17,7 +17,24 @@ import { keepsRecord, type TaskRow } from "./task-model";
 import { tasksHref, TASK_VIEWS, type TaskView } from "./task-paths";
 
 /** The views of /tasks with their tasks; a task made or changed here shows at once. */
-export function TasksView({ slug, view, initial, zone, readsAll, now }: { slug: string; view: TaskView; initial: TasksPageQuery["tasks"]; zone: string; readsAll: boolean; now: number }) {
+export function TasksView({
+  slug,
+  view,
+  initial,
+  zone,
+  readsAll,
+  now,
+  startNew = false,
+}: {
+  slug: string;
+  view: TaskView;
+  initial: TasksPageQuery["tasks"];
+  zone: string;
+  readsAll: boolean;
+  now: number;
+  /** Opens the form of a new task at once, for "Add a task" of the first screen. */
+  startNew?: boolean;
+}) {
   const { memberId } = useShell();
   const readOnly = useReadOnly();
   const canManage = useCan("task.manage") && !readOnly;
@@ -28,7 +45,7 @@ export function TasksView({ slug, view, initial, zone, readsAll, now }: { slug: 
   const fits = useCallback((task: TaskRow) => (view === "done" ? task.doneAt !== null : task.doneAt === null && (view !== "mine" || task.assignee?.id === memberId)), [view, memberId]);
   const { rows, upsert, hide } = useTaskRows(list.nodes, fits);
   const { finish, reopen, save } = useTaskActions({ upsert, hide });
-  const [editing, setEditing] = useState<TaskRow | "new" | null>(null);
+  const [editing, setEditing] = useState<TaskRow | "new" | null>(startNew && canManage ? "new" : null);
   const people = useTaskPeople(editing !== null);
 
   const tabs = TASK_VIEWS.map((key) => ({ key, label: t(`tasks.views.${key}`), href: tasksHref(slug, key) }));

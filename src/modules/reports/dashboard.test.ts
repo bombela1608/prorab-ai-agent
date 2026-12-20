@@ -2,9 +2,10 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { dateInZone } from "@/platform/time/zones";
+import { CREATED_EVENT, INVOICE, LEAD, PAYMENT, SALES_ORDER } from "@/platform/transitions";
 import { countQueries } from "../../../test/count-queries";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
-import { changeOf, periodOfDays } from "./dashboard";
+import { BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, periodOfDays, weeksUpTo } from "./dashboard";
 
 // PILOT-F7, "Done when" 2: each number of the dashboard equals the sum or count of the list that it opens, read with the
 // list's own query and the same filters.
@@ -34,6 +35,28 @@ const sum = (nodes: { amount?: { amount: string }; balance?: { amount: string } 
 afterAll(async () => {
   await owner.$disconnect();
 });
+
+/** When the records made here directly were created, long before the changes the activity block shows. */
+const LONG_AGO = new Date(Date.now() - 800 * DAY_MS);
+
+/**
+ * Gives each lead, order, invoice and payment of the company that this file made directly its one `created` entry, as
+ * the modules do: the history check of src/platform/transitions runs over the whole database, alongside this file.
+ */
+async function giveCreated(tenantId: string) {
+  for (const flow of [LEAD, SALES_ORDER, INVOICE, PAYMENT]) {
+    const rows = await owner.$queryRawUnsafe<{ id: string }[]>(
+      `select r.id from "${flow.machine}" r where r.tenant_id = $1::uuid
+       and not exists (select 1 from state_transition s where s.entity_type = $2 and s.entity_id = r.id and s.event = $3)`,
+      tenantId,
+      flow.machine,
+      CREATED_EVENT,
+    );
+    await owner.stateTransition.createMany({
+      data: rows.map((row) => ({ id: newId(), tenantId, entityType: flow.machine, entityId: row.id, event: CREATED_EVENT, toState: flow.initial, actorType: "system", eventId: newId(), occurredAt: LONG_AGO })),
+    });
+  }
+}
 
 beforeAll(async () => {
   founder = await createLogin(owner, "Dana Dashboard");
@@ -95,6 +118,7 @@ beforeAll(async () => {
   for (const createdAt of [inPeriod, inPeriod, before]) {
     await owner.lead.create({ data: { id: newId(), tenantId, sourceId: source.id, stageId: stage.id, contactName: "Lena Lead", currency: "USD", createdAt } });
   }
+  await giveCreated(tenantId);
 });
 
 describe("the numbers of the dashboard", () => {
@@ -127,6 +151,31 @@ describe("the numbers of the dashboard", () => {
     expect(north).toMatchObject({ revenue: { amount: "0" }, activeOrders: 1, newLeads: 2, unpaid: { amount: "0" }, overdue: { amount: "0" } });
   });
 
+  // PILOT-F7.D8: the block "Unpaid" shows up to 5 open invoices, overdue ones first by due date, then the largest balance.
+  it("list the top unpaid invoices from the list of open invoices, overdue ones first", async () => {
+    const answer = await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id isOverdue balance { amount } } } }", { period });
+    expect(answer.errors).toBeUndefined();
+    const top = answer.data!.ownerDashboard.topUnpaid as { id: string; isOverdue: boolean; balance: { amount: string } }[];
+    expect(top.map((invoice) => [invoice.isOverdue, invoice.balance.amount])).toEqual([[true, "4000"], [false, "30000"]]);
+    const listed = (await run(founder, "query { invoices(status: [OPEN, PARTIALLY_PAID], first: 100) { nodes { id } } }")).data!.invoices.nodes.map((node: { id: string }) => node.id);
+    expect(top.every((invoice) => listed.includes(invoice.id))).toBe(true);
+  });
+
+  // Review of #506: issuing always sets a due date, but an open invoice without one must not drop out of the block.
+  it("keep an open invoice without a due date among the ones not overdue", async () => {
+    const TOP = "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id isOverdue balance { amount } } } }";
+    const before = (await run(founder, TOP, { period })).data!.ownerDashboard.topUnpaid as { id: string; isOverdue: boolean }[];
+    const notLate = before.find((invoice) => !invoice.isOverdue)!;
+    const { dueAt } = await owner.invoice.findUniqueOrThrow({ where: { id: notLate.id }, select: { dueAt: true } });
+    await owner.invoice.update({ where: { id: notLate.id }, data: { dueAt: null } });
+    try {
+      const after = (await run(founder, TOP, { period })).data!.ownerDashboard.topUnpaid as { id: string }[];
+      expect(after.map((invoice) => invoice.id)).toEqual(before.map((invoice) => invoice.id));
+    } finally {
+      await owner.invoice.update({ where: { id: notLate.id }, data: { dueAt } });
+    }
+  });
+
   it("leave out a number whose list the person may not open", async () => {
     const hr = await createLogin(owner, "Hana HR");
     await addMember(owner, company.id, hr, "hr");
@@ -139,6 +188,12 @@ describe("the numbers of the dashboard", () => {
     expect(dashboard.activeOrders === null).toBe(!may.has("order.read"));
     expect(dashboard.newLeads === null).toBe(!may.has("lead.read"));
     expect(dashboard.unpaid === null).toBe(!may.has("invoice.read"));
+    if (!may.has("invoice.read")) expect((await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id } } }", { period })).data!.ownerDashboard.topUnpaid).toEqual([]);
+    const weeks = (await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { newLeadsChange weeks { revenue { amount } newLeads } } }", { period })).data!.ownerDashboard;
+    expect(weeks.weeks.every((week: { revenue: unknown }) => (week.revenue === null) === !may.has("payment.read"))).toBe(true);
+    expect(weeks.weeks.every((week: { newLeads: unknown }) => (week.newLeads === null) === !may.has("lead.read"))).toBe(true);
+    const stages = (await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { pipeline { count } } }", { period })).data!.ownerDashboard;
+    expect(stages.pipeline === null).toBe(!may.has("lead.read"));
   });
 
   // Review of #469: the start page reads today's visits with its own operation, so the numbers must not read them again.
@@ -149,6 +204,54 @@ describe("the numbers of the dashboard", () => {
     const asked = await countQueries(() => run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { today { id } } }", { period }));
     expect(asked.result.errors).toBeUndefined();
     expect(asked.count.statements.some((text) => VISIT_READ.test(text))).toBe(true);
+  });
+
+  // PILOT-F7.D2: the sparklines. Each week equals its list, read for the days of that week.
+  it("give 8 weeks whose revenue and new leads equal the lists of each week", async () => {
+    const WEEKS = "query($period: DateRange!) { ownerDashboard(period: $period) { newLeads newLeadsChange weeks { start revenue { amount currency } newLeads } } }";
+    const answer = await run(founder, WEEKS, { period });
+    expect(answer.errors).toBeUndefined();
+    const { weeks } = answer.data!.ownerDashboard;
+    expect(weeks.map((week: { start: string }) => week.start)).toEqual(weeksUpTo(period.to).map((week) => week.from));
+    for (const [index, days] of weeksUpTo(period.to).entries()) {
+      const range = periodOfDays(days, ZONE);
+      const within = { from: range.from.toISOString(), to: range.to.toISOString() };
+      const payments = (await run(founder, PAYMENTS, { status: ["SUCCEEDED", "PARTIALLY_REFUNDED", "DISPUTED"], period: within })).data!.payments;
+      expect(BigInt(weeks[index].revenue.amount)).toBe(sum(payments.nodes));
+      expect(weeks[index].newLeads).toBe((await run(founder, LEADS, { filter: { period: within } })).data!.leads.totalCount);
+    }
+    // The days of this month hold 12,500 and 2 leads; the weeks hold them too, as the month ends in the last week.
+    expect(weeks.reduce((total: bigint, week: { revenue: { amount: string } }) => total + BigInt(week.revenue.amount), BigInt(0)) >= BigInt(12_500)).toBe(true);
+  });
+
+  it("give the change of new leads against the days right before", async () => {
+    const range = periodOfDays(period, ZONE);
+    const days = Math.round((range.to.getTime() - range.from.getTime()) / DAY_MS);
+    const before = { from: new Date(range.from.getTime() - days * DAY_MS).toISOString(), to: range.from.toISOString() };
+    const earlier = (await run(founder, LEADS, { filter: { period: before } })).data!.leads.totalCount;
+    const answer = (await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { newLeads newLeadsChange } }", { period })).data!.ownerDashboard;
+    expect(answer.newLeadsChange).toBe(changeOf(BigInt(answer.newLeads), BigInt(earlier)));
+  });
+
+  // PILOT-F7.D6: leads by stage. Each count equals the leads page as a list of that stage, which leaves out disqualified.
+  it("give the stages of the first pipeline in order, each equal to the leads list of the stage", async () => {
+    const stages = await owner.pipelineStage.findMany({ where: { tenantId: company.id }, orderBy: { position: "asc" } });
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
+    const lead = (stageId: string, status: string) =>
+      owner.lead.create({ data: { id: newId(), tenantId: company.id, sourceId: source.id, stageId, status, contactName: "Pia Pipeline", currency: "USD", createdAt: new Date(Date.now() - 400 * DAY_MS) } });
+    await lead(stages[1].id, "contacted");
+    await lead(stages[1].id, "disqualified");
+    await giveCreated(company.id);
+    const answer = await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { pipeline { stage { id name } count } } }", { period });
+    expect(answer.errors).toBeUndefined();
+    const { pipeline } = answer.data!.ownerDashboard;
+    expect(pipeline.map((row: { stage: { id: string } }) => row.stage.id)).toEqual(stages.map((stage) => stage.id));
+    const pipelineId = stages[0].pipelineId;
+    for (const row of pipeline) {
+      const list = (await run(founder, LEADS, { filter: { pipelineId, status: BOARD_LEAD_STATUSES, stageId: row.stage.id } })).data!.leads;
+      expect(row.count).toBe(list.totalCount);
+    }
+    expect(pipeline[1].count).toBe(1);
   });
 
   it("are refused without report.read", async () => {
@@ -166,11 +269,77 @@ describe("the numbers of the dashboard", () => {
   });
 });
 
+// PILOT-F7.D10: the block Activity, the newest changes of status the person may read.
+describe("the recent activity of the dashboard", () => {
+  const ACTIVITY = "query($period: DateRange!, $locationId: ID, $first: Int) { ownerDashboard(period: $period, locationId: $locationId) { recentActivity(first: $first) { title subject { type label } } } }";
+  type Entry = { title: string; subject: { type: string; label: string } };
+  const activity = async (login: TestLogin, variables: Record<string, unknown> = {}) => {
+    const answer = await run(login, ACTIVITY, { period, ...variables });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.ownerDashboard.recentActivity as Entry[];
+  };
+
+  beforeAll(async () => {
+    const tenantId = company.id;
+    const held = await owner.salesOrder.findFirstOrThrow({ where: { tenantId, status: "on_hold" } });
+    const open = await owner.invoice.findFirstOrThrow({ where: { tenantId, status: "open" } });
+    const paid = await owner.payment.findFirstOrThrow({ where: { tenantId, status: "succeeded", amount: BigInt(10_000) } });
+    const lead = await owner.lead.findFirstOrThrow({ where: { tenantId } });
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+    const change = (entityType: string, entityId: string, event: string, fromState: string | null, toState: string, minutesAgo: number) =>
+      owner.stateTransition.create({ data: { id: newId(), tenantId, entityType, entityId, event, fromState, toState, actorType: "system", eventId: newId(), occurredAt: at(minutesAgo) } });
+    // Newest first: the order (other location), the payment, the invoice issued, the lead; the draft is not shown.
+    await change("sales_order", held.id, "put_on_hold", "in_progress", "on_hold", 1);
+    await change("payment", paid.id, "recorded_offline", "pending", "succeeded", 2);
+    await change("invoice", open.id, "issued", "draft", "open", 3);
+    // The draft of the invoice: its `created` entry, moved to 4 minutes ago.
+    await owner.stateTransition.updateMany({ where: { tenantId, entityType: "invoice", entityId: open.id, event: CREATED_EVENT }, data: { occurredAt: at(4) } });
+    await change("lead", lead.id, "contact_made", "new", "contacted", 5);
+  });
+
+  it("lists the newest changes first, worded as on the timeline, without the drafts of invoices", async () => {
+    // The four newest; the `created` entries of the records made above are older.
+    const entries = await activity(founder, { first: 4 });
+    expect(entries.map((entry) => entry.subject.type)).toEqual(["SALES_ORDER", "PAYMENT", "INVOICE", "LEAD"]);
+    expect(entries[2].title).toMatch(/^Invoice INV-\d+ issued$/);
+    expect(entries[1].title).toBe("Payment of $100.00 received");
+    expect(entries[0].title).toMatch(/^Order SO-\d+: /);
+  });
+
+  it("follows the location of the dashboard and the number asked", async () => {
+    const held = await owner.salesOrder.findFirstOrThrow({ where: { tenantId: company.id, status: "on_hold" } });
+    expect((await activity(founder)).some((entry) => entry.title.includes(`${held.number}:`))).toBe(true);
+    expect((await activity(founder, { locationId: mainLocation })).some((entry) => entry.title.includes(`${held.number}:`))).toBe(false);
+    expect(await activity(founder, { first: 2 })).toHaveLength(2);
+  });
+
+  it("leaves out the kinds the person may not read", async () => {
+    const hr = await createLogin(owner, "Hal HR");
+    await addMember(owner, company.id, hr, "hr");
+    const role = await owner.role.findUniqueOrThrow({ where: { tenantId_key: { tenantId: company.id, key: "hr" } }, include: { permissions: true } });
+    const may = new Set(role.permissions.map((entry) => entry.permission));
+    const types = (await activity(hr)).map((entry) => entry.subject.type);
+    const READS: Record<string, string> = { SALES_ORDER: "order.read", PAYMENT: "payment.read", INVOICE: "invoice.read", LEAD: "lead.read" };
+    for (const [type, permission] of Object.entries(READS)) expect(types.includes(type)).toBe(may.has("history.read") && may.has(permission));
+  });
+});
+
 describe("the change of revenue", () => {
   it("is a fraction of the period before, and null without revenue before", () => {
     expect(changeOf(BigInt(12_500), BigInt(10_000))).toBe("0.2500");
     expect(changeOf(BigInt(5_000), BigInt(10_000))).toBe("-0.5000");
     expect(changeOf(BigInt(10_000), BigInt(10_000))).toBe("0.0000");
     expect(changeOf(BigInt(10_000), BigInt(0))).toBeNull();
+  });
+});
+
+describe("the weeks of the sparklines", () => {
+  it("are the 8 weeks from Monday up to the last day, the last one cut at that day", () => {
+    const sunday = weeksUpTo("2026-12-20");
+    expect(sunday).toHaveLength(DASHBOARD_WEEKS);
+    expect(sunday[0]).toEqual({ from: "2026-10-26", to: "2026-11-01" });
+    expect(sunday.at(-1)).toEqual({ from: "2026-12-14", to: "2026-12-20" });
+    expect(weeksUpTo("2026-12-16").at(-1)).toEqual({ from: "2026-12-14", to: "2026-12-16" });
+    expect(weeksUpTo("2026-12-14").at(-1)).toEqual({ from: "2026-12-14", to: "2026-12-14" });
   });
 });
