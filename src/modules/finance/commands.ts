@@ -10,7 +10,20 @@ import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
 import { dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platform/transitions";
-import { allocate, createInvoice, numberInvoice, hasUnpaidInvoice, locationOfInvoice, orderBalance, refreshBalance, unallocated, writeInvoiceLines, type InvoiceLineData } from "./billing";
+import {
+  allocate,
+  createInvoice,
+  numberInvoice,
+  hasUnpaidInvoice,
+  locationOfInvoice,
+  ORDER_LINE_BILLING,
+  orderBalance,
+  refreshBalance,
+  unallocated,
+  unbilledAmount,
+  writeInvoiceLines,
+  type InvoiceLineData,
+} from "./billing";
 import { invoicesInRange, oldestLocationId, ordersInRange, paymentsInRange } from "./queries";
 import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, ISSUED_STATUSES, REASON_MAX, UNPAID_STATUSES } from "./rules";
 import { INVOICE_SEND_REQUESTED, mainEmail } from "./sending";
@@ -326,8 +339,9 @@ export const recordOfflinePayment = defineCommand({
         const taken = await tx.payment.findMany({ where: { orderId: order.id, status: { in: COUNTING_PAYMENT_STATUSES } }, select: { id: true, amount: true, status: true } });
         const unallocatedOf = await unallocated(tx, taken);
         const forOrder = taken.map((payment) => ({ status: payment.status, unallocated: unallocatedOf.get(payment.id)! }));
-        const invoices = await tx.invoice.findMany({ where: { orderId: order.id }, select: { status: true, total: true, balance: true } });
-        if (input.amount.amount > orderBalance(order, invoices, forOrder))
+        const invoices = await tx.invoice.findMany({ where: { orderId: order.id }, select: { status: true, balance: true } });
+        const lines = await tx.orderLine.findMany({ where: { orderId: order.id, removedAt: null }, select: ORDER_LINE_BILLING });
+        if (input.amount.amount > orderBalance(order, invoices, unbilledAmount(lines), forOrder))
           guards.push({ code: "GUARD_FAILED", reason: "amount_too_high", message: "More than the balance of the order.", field: ["input", "amount"] });
       }
     }

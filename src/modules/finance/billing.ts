@@ -1,4 +1,5 @@
 import { calculatePrice } from "@/modules/catalog/pricing";
+import { taxOn } from "@/modules/catalog/rules";
 import type { CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { Transaction } from "@/platform/db";
@@ -202,20 +203,37 @@ export async function reverseAllocations(scope: CommandScope, paymentId: string)
   for (const invoiceId of invoiceIds) await refreshBalance(scope, invoiceId);
 }
 
+/** An order line with the statuses of the invoices that bill it, to tell what is still to bill. */
+export interface OrderLineBilling {
+  total: bigint;
+  taxRate: { toString(): string };
+  invoiceLines: { invoice: { status: string } }[];
+}
+
+/** What the order lines that no issued invoice bills cost, tax included, priced as the order prices them. */
+export function unbilledAmount(lines: OrderLineBilling[]): bigint {
+  return lines
+    .filter((line) => !line.invoiceLines.some((entry) => ISSUED_STATUSES.includes(entry.invoice.status)))
+    .reduce((sum, line) => sum + line.total + taxOn(line.total, line.taxRate.toString()), ZERO);
+}
+
+/** The lines of orders that count for their balance, with the invoices that bill them. */
+export const ORDER_LINE_BILLING = { total: true, taxRate: true, orderId: true, invoiceLines: { select: { invoice: { select: { status: true } } } } } as const;
+
 /**
- * Balance of an order: the balances of its issued invoices, plus the part of its total that no issued invoice bills yet,
+ * Balance of an order: the balances of its issued invoices, plus what its lines that no issued invoice bills cost,
  * minus the money taken for the order that is on no invoice yet. Zero when cancelled (#118: an order of 500 with a paid
- * invoice of 300 still has 200 to pay).
+ * invoice of 300 still has 200 to pay). The unbilled part comes from the order lines, tax included, so extra lines or
+ * changed prices on an invoice do not move it.
  */
 export function orderBalance(
-  order: { status: string; total: bigint },
-  invoices: { status: string; total: bigint; balance: bigint }[],
+  order: { status: string },
+  invoices: { status: string; balance: bigint }[],
+  unbilled: bigint,
   paymentsForOrder: { status: string; unallocated: bigint }[],
 ): bigint {
   if (order.status === "cancelled") return ZERO;
   const issued = invoices.filter((invoice) => ISSUED_STATUSES.includes(invoice.status));
-  const billed = issued.reduce((sum, invoice) => sum + invoice.total, ZERO);
-  const unbilled = order.total > billed ? order.total - billed : ZERO;
   const owed = issued.reduce((sum, invoice) => sum + invoice.balance, ZERO);
   const taken = paymentsForOrder.filter((payment) => COUNTING_PAYMENT_STATUSES.includes(payment.status)).reduce((sum, payment) => sum + payment.unallocated, ZERO);
   return owed + unbilled - taken;

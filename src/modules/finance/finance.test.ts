@@ -465,6 +465,16 @@ describe("payments", () => {
     expect((await order(orderId)).status).toBe("CLOSED");
   });
 
+  it("for an order count its lines that no issued invoice bills, also when an invoice has lines of its own", async () => {
+    const { orderId, lineIds } = await startedOrder([PRICE, 5_000]);
+    const lines = [{ orderLineId: lineIds[0], quantity: "1" }, { description: "Parts", quantity: "1", unitPrice: usd(3_000) }];
+    const invoiceId = (await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines } })).data!.invoiceSave.invoice.id as string;
+    await issue(invoiceId);
+    expect((await pay(PRICE + 3_000, [{ invoiceId, amount: PRICE + 3_000 }])).errors).toEqual([]);
+    // The line of 50.00 is not billed yet; the parts of 30.00 were never part of the order.
+    expect((await order(orderId)).balance.amount).toBe("5000");
+  });
+
   // #118, decided by team in owner's absence: a day is "after today" only when it is after today at every location of
   // the invoices, whatever their order in the list.
   it("on invoices of locations in other time zones take a day that is today at one of them, in any order", async () => {
