@@ -7,3 +7,4 @@ export type CustomerTab = (typeof CUSTOMER_TABS)[number];
 
 export const customersHref = (slug: string) => `/t/${encodeURIComponent(slug)}/customers`;
 export const customerHref = (slug: string, id: string) => `${customersHref(slug)}/${encodeURIComponent(id)}`;
+export const customerImportHref = (slug: string) => `${customersHref(slug)}/import`;
