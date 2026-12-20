@@ -222,7 +222,7 @@ function LinkCustomer({ conversation }: { conversation: Conversation }) {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t("inbox.searchCustomer")}
-          className="min-h-control flex-1 rounded-control border border-border-input bg-surface px-3"
+          className="min-h-control w-full min-w-0 flex-1 rounded-control border border-border-input bg-surface px-3"
         />
         <Button type="submit">{t("inbox.searchCustomer")}</Button>
       </form>

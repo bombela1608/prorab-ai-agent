@@ -48,6 +48,29 @@ const panel = (page: Page) => page.getByRole("dialog", { name: `Visit of ${setup
 /** Waits until a page listens to live updates (src/ui/data/live.ts). */
 const listening = (page: Page) => page.locator("html[data-live]").waitFor({ state: "attached" });
 
+// A release gate, after the broken release of 2026-12-20: the owner's start page, on the production build with its strict
+// Content-Security-Policy, shows today's visits with their data, its actions, and runs its scripts.
+test("the start page shows the owner today's visits and its actions, with no refused script @release-gate", async ({ browser }) => {
+  const page = await open(browser, setup.office);
+  const refused: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /Content Security Policy|Content-Security-Policy/i.test(message.text())) refused.push(message.text());
+  });
+  // The shell asks for its counts from the browser, so an answer to one of them shows that the scripts ran.
+  const fromBrowser = page.waitForResponse((response) => response.url().endsWith(`/t/${setup.slug}/graphql`) && response.ok());
+  await page.goto(`/t/${setup.slug}`);
+  await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+  const visits = page.getByRole("table");
+  await expect(visits.getByRole("row").filter({ hasText: setup.people.phone.name }).first()).toContainText(setup.customer);
+  await expect(visits.getByRole("row").filter({ hasText: setup.people.office.name }).first()).toContainText(setup.service);
+  await expect(page.getByText("No visits today")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "New order" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open calendar" })).toBeVisible();
+  await fromBrowser;
+  expect(refused).toEqual([]);
+  await page.context().close();
+});
+
 test("the office plans a visit that appears on the phone, and a time chosen twice is taken for the second", async ({ browser }) => {
   test.setTimeout(120_000);
   const phone = await open(browser, setup.people.planned.cookie, true);

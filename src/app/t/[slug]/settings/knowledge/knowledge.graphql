@@ -1,0 +1,65 @@
+# The knowledge of PILOT-F3: documents that AI may quote, for customers or for staff only, and a test search.
+
+fragment KnowledgeRow on KnowledgeDocument {
+  id
+  version
+  title
+  audience
+  current {
+    id
+    status
+    error
+    chunkCount
+    updatedAt
+    file { id name }
+  }
+}
+
+query KnowledgeList($after: String) {
+  knowledgeDocuments(first: 50, after: $after) {
+    nodes { ...KnowledgeRow }
+    pageInfo { hasNextPage endCursor }
+    totalCount
+  }
+}
+
+# "Try a question": the passages that AI would find, as a customer or as staff.
+query KnowledgeAsk($query: String!, $audience: Audience!) {
+  knowledgeSearch(query: $query, audience: $audience) {
+    documentTitle
+    excerpt
+    score
+  }
+}
+
+mutation KnowledgeUploadCreate($name: String!, $mimeType: String!, $size: BigInt!) {
+  uploadCreate(name: $name, mimeType: $mimeType, size: $size) {
+    uploadTicket {
+      fileId
+      uploadUrl
+      headers
+    }
+    errors { code reason message field details }
+  }
+}
+
+mutation KnowledgeAdd($title: String!, $audience: Audience!, $fileId: ID!) {
+  knowledgeUpload(title: $title, audience: $audience, fileId: $fileId) {
+    knowledgeDocument { ...KnowledgeRow }
+    errors { code reason message field details }
+  }
+}
+
+mutation KnowledgeWithdrawVersion($versionId: ID!) {
+  knowledgeWithdraw(versionId: $versionId) {
+    knowledgeVersion { id status }
+    errors { code reason message field details }
+  }
+}
+
+mutation KnowledgeRetryVersion($versionId: ID!) {
+  knowledgeRetry(versionId: $versionId) {
+    knowledgeVersion { id status error }
+    errors { code reason message field details }
+  }
+}

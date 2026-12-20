@@ -39,6 +39,7 @@ import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCO
 import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
+import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers } from "./setup";
@@ -117,7 +118,7 @@ function alphaRecords(): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)) };
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)), ...knowledgeRecords() };
 }
 
 /** The owner of alpha as the example login signs in: the member of the session, for the example tasks. */
@@ -492,6 +493,8 @@ const conversations = conversationResolvers({
   live: mockLive,
 });
 
+const knowledge = knowledgeResolvers({ storeOf, connection });
+
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
 const tasks = taskResolvers({
@@ -533,6 +536,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...notifications.Query,
     ...search.Query,
     ...tasks.Query,
+    ...knowledge.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -578,6 +582,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...conversations.Mutation,
     ...notifications.Mutation,
     ...tasks.Mutation,
+    ...knowledge.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);
