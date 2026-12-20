@@ -30,14 +30,21 @@ export type MappingProblem = { field: string[]; reason: "required" | "invalid" }
  * The columns of `mapping` in the header of the file. `mapping` names a column for each field, and for `address` an
  * object with a column for each part, such as `{ "name": "Full name", "address": { "line1": "Street", "city": "City" } }`.
  * A field that is left out is not imported. Unknown fields, and columns that the header does not have, are problems.
+ * With `missing: "empty"`, as the import job reads a file whose mapping was already checked, a column that the header
+ * does not have is read as empty cells instead: each row then says what it lacks in the report.
  */
-export function resolveMapping(header: readonly string[], mapping: unknown): { ok: true; columns: Columns } | { ok: false; problems: MappingProblem[] } {
+export function resolveMapping(
+  header: readonly string[],
+  mapping: unknown,
+  missing: "problem" | "empty" = "problem",
+): { ok: true; columns: Columns } | { ok: false; problems: MappingProblem[] } {
   if (!isRecord(mapping)) return { ok: false, problems: [{ field: ["mapping"], reason: "invalid" }] };
   const problems: MappingProblem[] = [];
   const columns: Columns = {};
   const columnOf = (name: unknown, field: string[]): number | undefined => {
+    if (typeof name !== "string") problems.push({ field, reason: "invalid" });
     const index = typeof name === "string" ? header.indexOf(name.trim()) : -1;
-    if (index < 0) problems.push({ field, reason: "invalid" });
+    if (index < 0 && typeof name === "string" && missing === "problem") problems.push({ field, reason: "invalid" });
     return index < 0 ? undefined : index;
   };
   for (const [field, value] of Object.entries(mapping)) {
@@ -58,8 +65,20 @@ export function resolveMapping(header: readonly string[], mapping: unknown): { o
       columns[field as Exclude<ImportField, "address">] = columnOf(value, ["mapping", field]);
     } else problems.push({ field: ["mapping", field], reason: "invalid" });
   }
-  if (columns.name === undefined && !problems.some((problem) => problem.field[1] === "name")) problems.push({ field: ["mapping", "name"], reason: "required" });
+  if (!("name" in mapping) || mapping.name === null || mapping.name === undefined || mapping.name === "") problems.push({ field: ["mapping", "name"], reason: "required" });
   return problems.length > 0 ? { ok: false, problems } : { ok: true, columns };
+}
+
+/** The problems of a mapping that do not need the file: a column for the name, known fields, names as text. */
+export function mappingProblems(mapping: unknown): MappingProblem[] {
+  const names: string[] = [];
+  const collect = (value: unknown) => {
+    if (typeof value === "string") names.push(value.trim());
+    else if (isRecord(value)) Object.values(value).forEach(collect);
+  };
+  collect(mapping);
+  const resolved = resolveMapping(names, mapping);
+  return resolved.ok ? [] : resolved.problems;
 }
 
 /** A customer as a row gives it: phone and email already as they are compared (E.164, lower case). */

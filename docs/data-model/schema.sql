@@ -1423,10 +1423,23 @@ create table import_job (
 create unique index on import_job (tenant_id) where finished_at is null;
 select apply_tenant_policy('import_job');
 
+create table import_job_row (
+  id uuid primary key,
+  tenant_id uuid not null references tenant (id),
+  job_id uuid not null,
+  line integer not null,
+  reason text not null check (reason in ('known', 'name_missing', 'contact_missing', 'phone_invalid', 'email_invalid', 'address_incomplete', 'too_long', 'file_refused', 'too_many')),
+  created_at timestamptz not null default now(),
+  unique (tenant_id, id),
+  unique (tenant_id, job_id, line)
+);
+select apply_tenant_policy('import_job_row', false);
+
 alter table task add foreign key (tenant_id, assignee_membership_id) references membership (tenant_id, id);
 alter table tagging add foreign key (tenant_id, tag_id) references tag (tenant_id, id);
 alter table import_job add foreign key (tenant_id, file_id) references file_object (tenant_id, id);
 alter table import_job add foreign key (tenant_id, report_file_id) references file_object (tenant_id, id);
+alter table import_job_row add foreign key (tenant_id, job_id) references import_job (tenant_id, id);
 
 create table skill (
   id uuid primary key,

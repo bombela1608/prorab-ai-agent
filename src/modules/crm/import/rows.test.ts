@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CRM_NAME_MAX, CRM_TEXT_MAX } from "../rules";
-import { checkRow, LANGUAGE_MAX, resolveMapping, type Columns } from "./rows";
+import { checkRow, LANGUAGE_MAX, mappingProblems, resolveMapping, type Columns } from "./rows";
 
 const HEADER = ["Name", "Type", "Phone", "Email", "Street", "Unit", "City", "State", "ZIP", "Country", "Language", "Gate code", "Notes"];
 const MAPPING = {
@@ -129,5 +129,23 @@ describe("checkRow", () => {
 
   it("reads a short row as empty cells", () => {
     expect(checkRow(["Ann Lee", "", "", "ann@example.com"], columns(), "US")).toMatchObject({ ok: true, customer: { address: null, note: null } });
+  });
+});
+
+describe("mappingProblems", () => {
+  it("checks a mapping without the file", () => {
+    expect(mappingProblems(MAPPING)).toEqual([]);
+    expect(mappingProblems({ phone: "Phone" })).toEqual([{ field: ["mapping", "name"], reason: "required" }]);
+    expect(mappingProblems({ name: 3, fax: "Fax" })).toEqual([
+      { field: ["mapping", "name"], reason: "invalid" },
+      { field: ["mapping", "fax"], reason: "invalid" },
+    ]);
+  });
+});
+
+describe("resolveMapping with missing columns read as empty", () => {
+  it("leaves out a column that the header does not have", () => {
+    expect(resolveMapping(["Name"], { name: "Name", phone: "Phone" }, "empty")).toEqual({ ok: true, columns: { name: 0 } });
+    expect(resolveMapping(["Phone"], { name: "Name" }, "empty")).toEqual({ ok: true, columns: {} });
   });
 });

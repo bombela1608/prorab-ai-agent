@@ -22,8 +22,14 @@ export const DOCUMENT_TYPES = ["application/pdf", DOCX, "text/plain", "text/mark
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 export const isDocumentType = (value: string): value is DocumentType => (DOCUMENT_TYPES as readonly string[]).includes(value);
 
+/**
+ * The type of import files (PILOT-B9): CSV. See "Files for documents" in docs/milestones/README.md#values. Only imports
+ * take it. Its text may be Windows-1252, so only zero bytes are refused at its start.
+ */
+export const IMPORT_TYPE = "text/csv";
+
 /** Every type that an upload link is made for. */
-export const UPLOAD_TYPES = [...new Set<string>([...FILE_TYPES, ...DOCUMENT_TYPES])];
+export const UPLOAD_TYPES = [...new Set<string>([...FILE_TYPES, ...DOCUMENT_TYPES, IMPORT_TYPE])];
 
 // The first bytes that each type starts with. HEIC is an ISO media file: "ftyp" at byte 4, then one of these brands.
 const PDF = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
@@ -49,8 +55,10 @@ const text = (bytes: Uint8Array, from: number, length: number) => String.fromCha
  * Does the content start as its declared type does? Text has no first bytes of its own: its start must be UTF-8 without
  * a zero byte.
  */
-export function contentMatches(type: FileType | DocumentType, bytes: Uint8Array): boolean {
+export function contentMatches(type: FileType | DocumentType | typeof IMPORT_TYPE, bytes: Uint8Array): boolean {
   switch (type) {
+    case IMPORT_TYPE:
+      return bytes.length > 0 && !bytes.slice(0, TEXT_CHECK_BYTES).includes(0);
     case DOCX:
       return startsWith(bytes, ZIP) || startsWith(bytes, OLE);
     case "text/plain":
