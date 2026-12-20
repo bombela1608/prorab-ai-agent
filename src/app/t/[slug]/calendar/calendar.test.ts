@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { movedAssignees } from "./calendar-view";
-import { calendarHref, calendarState, matching, worksOn } from "./calendar-paths";
-import { awayDuring, canMove, occurredAt, otherPlannedDay, stepsOf, type Visit } from "./visit-model";
+import { formatMoment } from "@/ui/format";
+import { calendarHref, calendarState, locationChoice, matching, worksOn } from "./calendar-paths";
+import { awayDuring, canMove, endText, occurredAt, otherPlannedDay, sameOr, stepsOf, stepTime, type Visit } from "./visit-model";
 
 const ZONE = "America/Los_Angeles";
 const NOW = Date.parse("2026-12-17T20:00:00Z"); // 12:00 in Los Angeles
@@ -85,5 +86,49 @@ describe("calendar", () => {
     expect(otherPlannedDay({ startsAt: "2026-12-17T23:30:00Z" }, ZONE, new Date(NOW))).toBeNull();
     expect(otherPlannedDay({ startsAt: "2026-12-18T09:00:00Z" }, ZONE, new Date(NOW))).toBe("December 18, 2026");
     expect(otherPlannedDay({ startsAt: "2026-12-16T20:00:00Z" }, ZONE, new Date(NOW))).toBe("December 16, 2026");
+  });
+});
+
+// #161: the review of the calendar.
+describe("the location of the calendar", () => {
+  const north = { id: "n", name: "North" };
+  const south = { id: "s", name: "South" };
+  it("is the one in the address, else the first of the person's own, else the first", () => {
+    expect(locationChoice([north, south], "s", [])).toEqual({ location: south, shown: [north, south], asked: "s" });
+    expect(locationChoice([north, south], null, [])).toEqual({ location: north, shown: [north, south], asked: null });
+    expect(locationChoice([north, south], null, ["s"])).toEqual({ location: south, shown: [south], asked: null });
+  });
+
+  it("forgets a location that no longer exists or is out of reach, so links and live updates do not keep it", () => {
+    expect(locationChoice([north, south], "gone", [])).toEqual({ location: north, shown: [north, south], asked: null });
+    expect(locationChoice([north, south], "n", ["s"])).toEqual({ location: south, shown: [south], asked: null });
+    expect(locationChoice([], "n", [])).toEqual({ location: undefined, shown: [], asked: null });
+  });
+});
+
+describe("the end of a visit", () => {
+  it("shows only the time on the day it starts, and the day too on another", () => {
+    expect(endText(visit({ startsAt: "2026-12-17T18:00:00Z", endsAt: "2026-12-17T19:30:00Z" }), ZONE)).toBe("11:30");
+    expect(endText(visit({ startsAt: "2026-12-17T18:00:00Z", endsAt: "2026-12-18T19:30:00Z" }), ZONE)).toBe(formatMoment("2026-12-18T19:30:00Z", ZONE));
+  });
+});
+
+describe("a step time chosen as earlier", () => {
+  it("that became too old by the time it is sent is refused on its field, not replaced by now", () => {
+    const choice = { when: "earlier" as const, at: "2026-12-16T12:05" };
+    const tooLate = NOW + 24 * 60 * 60 * 1000;
+    expect(stepTime(choice, ZONE, tooLate)).toEqual({ kind: "refused", errors: [{ code: "VALIDATION", reason: null, message: "Choose a time in the last 24 hours.", field: ["at"] }], current: null });
+    expect(stepTime(choice, ZONE, NOW)).toEqual({ value: "2026-12-16T20:05:00.000Z" });
+  });
+});
+
+describe("time off loaded again", () => {
+  it("keeps the copy the page has when nothing changed, so the calendar does not draw it again", () => {
+    const before = [{ id: "a", kind: "SICK", startsAt: "x", endsAt: "y", employee: { id: "e" } }];
+    const same = JSON.parse(JSON.stringify(before)) as typeof before;
+    expect(sameOr(before, same)).toBe(before);
+    const changed = [{ ...before[0], endsAt: "z" }];
+    expect(sameOr(before, changed)).toBe(changed);
+    expect(sameOr(undefined, changed)).toBe(changed);
   });
 });

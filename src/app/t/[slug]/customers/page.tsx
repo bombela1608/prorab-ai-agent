@@ -17,7 +17,7 @@ export default async function CustomersPage({ params, searchParams }: { params: 
   return (
     <>
       <PageHeader title={t("customers.title")} actions={<NewCustomerButton />} />
-      <CustomersView initial={first.customers} search={text} country={setting.tenant.country} timeZone={setting.tenant.timeZone} />
+      <CustomersView initial={first.customers} search={text} country={setting.tenant.country} />
     </>
   );
 }
