@@ -98,6 +98,34 @@ describe("signed links", () => {
     expect(await open((await link("v", records.visit, before))!, before)).not.toBeNull();
   });
 
+  // Review of #520: a link ends with its record as it is now, not only with the end written into the token.
+  it("end with the record as it is now: a shortened quote, an invoice paid after the link was made, a visit ended sooner", async () => {
+    const shortQuote = await owner.quote.create({
+      data: { id: newId(), tenantId: alpha.id, number: "Q-3", customerId, locationId, status: "sent", validUntil: new Date(`${VALID_UNTIL}T00:00:00Z`), sentAt: SENT, createdByType: "member", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD" },
+    });
+    const quote = (await link("q", shortQuote.id, SENT))!;
+    await owner.quote.update({ where: { id: shortQuote.id }, data: { validUntil: new Date("2027-03-05T00:00:00Z") } });
+    expect(await open(quote, new Date("2027-03-10T12:00:00Z"))).toBeNull();
+
+    const unpaid = await owner.invoice.create({
+      data: { id: newId(), tenantId: alpha.id, number: "INV-2", customerId, kind: "standalone", status: "open", issuedAt: SENT, balance: BigInt(100), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD" },
+    });
+    const invoice = (await link("i", unpaid.id, SENT))!;
+    await owner.invoice.update({ where: { id: unpaid.id }, data: { status: "paid", balance: BigInt(0) } });
+    await owner.stateTransition.create({
+      data: { id: newId(), tenantId: alpha.id, entityType: "invoice", entityId: unpaid.id, fromState: "open", event: "paid_in_full", toState: "paid", actorType: "system", eventId: newId(), occurredAt: PAID },
+    });
+    expect(await open(invoice, new Date(PAID.getTime() + (INVOICE_LINK_AFTER_END_DAYS + 1) * DAY_MS))).toBeNull();
+
+    const visitRow = await owner.appointment.create({
+      data: { id: newId(), tenantId: alpha.id, kind: "on_premises", status: "scheduled", startsAt: new Date(VISIT_ENDS.getTime() - HOUR_MS), endsAt: VISIT_ENDS, locationId },
+    });
+    const before = new Date(VISIT_ENDS.getTime() - 2 * HOUR_MS);
+    const visit = (await link("v", visitRow.id, before))!;
+    await owner.appointment.update({ where: { id: visitRow.id }, data: { startsAt: new Date(before.getTime() - 2 * HOUR_MS), endsAt: new Date(before.getTime() - HOUR_MS) } });
+    expect(await open(visit, before)).toBeNull();
+  });
+
   // Done when 9.
   it("signed with the old key work during a key change, and stop when the old key is removed", async () => {
     const token = signLink({ tenantId: alpha.id, kind: "q", recordId: records.quote, linkVersion: 1, expiresAt: new Date(SENT.getTime() + DAY_MS) }, linkKeys(KEY_OLD))!;

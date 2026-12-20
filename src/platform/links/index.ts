@@ -165,6 +165,8 @@ export async function openLink(
   const company = await findCompany(slug, options);
   if (!company || company.status !== "active" || company.id !== claims.tenantId) return null;
   const target = await withTenant(company.id, (tx) => targetOf(tx, claims.kind, claims.recordId, now), options);
-  if (!target || target.ended || target.linkVersion !== claims.linkVersion) return null;
+  // The token's own end is not enough: the record may end sooner since the link was made, such as a quote whose last
+  // day was moved earlier or an invoice paid since (review of #520). Its end now counts as well.
+  if (!target || target.ended || target.linkVersion !== claims.linkVersion || target.expiresAt.getTime() <= now.getTime()) return null;
   return { tenantId: company.id, kind: claims.kind, recordId: claims.recordId };
 }
