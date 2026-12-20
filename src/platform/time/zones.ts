@@ -73,11 +73,20 @@ export function zonedToUtcOrThrow(date: string, time: string, zone: string): Dat
   return instant;
 }
 
+/** A day of the calendar, YYYY-MM-DD, moved by a number of days. */
+export function addDays(date: string, days: number): string {
+  return new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)) + days)).toISOString().slice(0, 10);
+}
+
 /** The local day of an instant in a zone, from its start to the start of the next day. */
 export function dayInZone(instant: Date, zone: string): { date: string; from: Date; to: Date } {
   const date = dateInZone(instant, zone);
-  const next = new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)) + 1)).toISOString().slice(0, 10);
-  return { date, from: zonedToUtcOrThrow(date, "00:00", zone), to: zonedToUtcOrThrow(next, "00:00", zone) };
+  return { date, from: zonedToUtcOrThrow(date, "00:00", zone), to: zonedToUtcOrThrow(addDays(date, 1), "00:00", zone) };
+}
+
+/** The end of a day of the calendar in a zone: the start of the next day. */
+export function endOfDayInZone(date: string, zone: string): Date {
+  return zonedToUtcOrThrow(addDays(date, 1), "00:00", zone);
 }
 
 /**

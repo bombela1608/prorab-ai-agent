@@ -20,6 +20,7 @@ import {
 import { purgeFromOf, rowsLeftToPurge } from "@/modules/company/purge";
 import { fileStore } from "@/platform/files";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
+import { askForApproval, endOpenApproval, freezeAndStartValidity, makeNextRevision, withinAuthorLimits } from "@/modules/quotes/workflow";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -501,12 +502,36 @@ export const KNOWLEDGE_DOCUMENT_VERSION: Workflow = {
 };
 
 /**
+ * A quote (PILOT-B4), one row per revision. The rows are those of the pilot table of docs/state-machines.md. A quote within
+ * the limits of its author is sent; otherwise the second row of `submitted` asks for an approval. Approving, rejecting,
+ * the customer's answers and the events to the lead get their guards and effects in the next parts of the story (#380).
+ */
+export const QUOTE: Workflow = {
+  machine: "quote",
+  initial: "draft",
+  rows: [
+    { ...row("draft", "submitted", "sent"), guard: withinAuthorLimits, effects: [freezeAndStartValidity] },
+    { ...row("draft", "submitted", "pending_approval"), effects: [askForApproval] },
+    row("draft", "withdrawn", "withdrawn"),
+    row("sent", "viewed", "sent"),
+    row("sent", "accepted", "accepted"),
+    row("sent", "declined", "declined"),
+    row("sent", "validity_elapsed", "expired"),
+    { ...row("sent", "revised", "superseded"), effects: [makeNextRevision] },
+    row("sent", "withdrawn", "withdrawn"),
+    row("pending_approval", "approved", "sent"),
+    row("pending_approval", "rejected", "draft"),
+    { ...row("pending_approval", "withdrawn", "withdrawn"), effects: [endOpenApproval] },
+  ],
+};
+
+/**
  * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
  * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
  */
-export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine]);
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine]);
 
 /** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
-  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT, CONVERSATION, KNOWLEDGE_DOCUMENT_VERSION].map((workflow) => [workflow.machine, workflow]),
+  [TENANT, MEMBERSHIP, LEAD, SALES_ORDER, APPOINTMENT, INVOICE, PAYMENT, CONVERSATION, KNOWLEDGE_DOCUMENT_VERSION, QUOTE].map((workflow) => [workflow.machine, workflow]),
 );

@@ -97,6 +97,9 @@ model Tenant {
   notifications       Notification[]
   notificationPrefs   NotificationPreference[]
   tasks               Task[]
+  quotes              Quote[]
+  quoteLines          QuoteLine[]
+  approvalRequests    ApprovalRequest[]
 
   @@map("tenant")
 }
@@ -134,6 +137,7 @@ model Location {
   members       MembershipLocation[]
   priceLists    PriceList[]
   orders        SalesOrder[]
+  quotes        Quote[]
   appointments  Appointment[]
 
   @@unique([tenantId, id])
@@ -408,6 +412,7 @@ model Membership {
   knowledgeUploads      KnowledgeDocumentVersion[]
   notificationPrefs     NotificationPreference[]
   assignedTasks         Task[]
+  approvalsDecided      ApprovalRequest[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -498,6 +503,7 @@ model CatalogItem {
   prices          Price[]
   orderLines      OrderLine[]
   invoiceLines    InvoiceLine[]
+  quoteLines      QuoteLine[]
 
   @@unique([tenantId, id])
   @@map("catalog_item")
@@ -593,6 +599,7 @@ model Customer {
   orders            SalesOrder[]
   invoices          Invoice[]
   payments          Payment[]
+  quotes            Quote[]
   conversations     Conversation[]
   notificationPrefs NotificationPreference[]
 
@@ -640,6 +647,7 @@ model CustomerAddress {
   tenant       Tenant                @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   customer     Customer              @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   orders       SalesOrder[]
+  quotes       Quote[]
   appointments Appointment[]
 
   @@unique([tenantId, id])
@@ -738,6 +746,7 @@ model Lead {
   duplicates         Lead[]        @relation("LeadDuplicate")
   conversation       Conversation? @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   orders             SalesOrder[]
+  quotes             Quote[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, stageId])
@@ -775,6 +784,7 @@ model SalesOrder {
   leadId        String?          @map("lead_id") @db.Uuid
   sourceId      String?          @map("source_id") @db.Uuid
   addressId     String?          @map("address_id") @db.Uuid
+  quoteId       String?          @map("quote_id") @db.Uuid
   status        String           @default("requested")
   holdReason    String?          @map("hold_reason")
   cancelReason  String?          @map("cancel_reason")
@@ -799,6 +809,7 @@ model SalesOrder {
   lead          Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   source        LeadSource?      @relation(fields: [tenantId, sourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   address       CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  quote         Quote?           @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   lines         OrderLine[]
   appointments  Appointment[]
   invoices      Invoice[]
@@ -875,6 +886,7 @@ model Appointment {
   arrivedAt     DateTime?               @map("arrived_at") @db.Timestamptz
   startedAt     DateTime?               @map("started_at") @db.Timestamptz
   finishedAt    DateTime?               @map("finished_at") @db.Timestamptz
+  linkVersion   Int                     @default(1) @map("link_version")
   createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime                @default(now()) @map("updated_at") @db.Timestamptz
   version       Int                     @default(1)
@@ -938,6 +950,112 @@ model TimeOff {
 
 // Finance: MVP-B8. docs/data-model/07-finance.md.
 
+/// A priced offer, one row per revision. See docs/data-model/06-orders-and-scheduling.md#quote.
+model Quote {
+  id            String           @id @db.Uuid
+  tenantId      String           @map("tenant_id") @db.Uuid
+  number        String
+  revision      Int              @default(1)
+  leadId        String?          @map("lead_id") @db.Uuid
+  customerId    String           @map("customer_id") @db.Uuid
+  locationId    String           @map("location_id") @db.Uuid
+  addressId     String?          @map("address_id") @db.Uuid
+  status        String           @default("draft")
+  validUntil    DateTime         @map("valid_until") @db.Date
+  subtotal      BigInt
+  discountTotal BigInt           @default(0) @map("discount_total")
+  taxTotal      BigInt           @map("tax_total")
+  total         BigInt
+  currency      String           @db.Char(3)
+  message       String?
+  supersedesId  String?          @map("supersedes_id") @db.Uuid
+  sentAt        DateTime?        @map("sent_at") @db.Timestamptz
+  viewedAt      DateTime?        @map("viewed_at") @db.Timestamptz
+  acceptedName  String?          @map("accepted_name")
+  acceptedNote  String?          @map("accepted_note")
+  acceptedIp    String?          @map("accepted_ip") @db.Inet
+  acceptedAt    DateTime?        @map("accepted_at") @db.Timestamptz
+  declineReason String?          @map("decline_reason")
+  pdfFileId     String?          @map("pdf_file_id") @db.Uuid
+  pdfChecksum   String?          @map("pdf_checksum")
+  linkVersion   Int              @default(1) @map("link_version")
+  createdByType String           @map("created_by_type")
+  createdById   String?          @map("created_by_id") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int              @default(1)
+  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lead          Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  customer      Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location      Location         @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  address       CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  supersedes    Quote?           @relation("QuoteRevision", fields: [tenantId, supersedesId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy  Quote[]          @relation("QuoteRevision")
+  pdfFile       FileObject?      @relation(fields: [tenantId, pdfFileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lines         QuoteLine[]
+  orders        SalesOrder[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number, revision])
+  @@index([tenantId, customerId])
+  @@index([tenantId, status, validUntil])
+  @@map("quote")
+}
+
+/// Line of an offer. See docs/data-model/06-orders-and-scheduling.md#quote_line.
+model QuoteLine {
+  id            String       @id @db.Uuid
+  tenantId      String       @map("tenant_id") @db.Uuid
+  quoteId       String       @map("quote_id") @db.Uuid
+  position      Int
+  catalogItemId String?      @map("catalog_item_id") @db.Uuid
+  description   String
+  quantity      Decimal      @db.Decimal(14, 4)
+  unitPrice     BigInt       @map("unit_price")
+  discount      BigInt       @default(0)
+  taxRate       Decimal      @default(0) @map("tax_rate") @db.Decimal(7, 6)
+  total         BigInt
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int          @default(1)
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  quote         Quote        @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  catalogItem   CatalogItem? @relation(fields: [tenantId, catalogItemId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, quoteId, position])
+  @@map("quote_line")
+}
+
+/// Human decision before a risky action. See docs/data-model/12-automation-and-integrations.md#approval_request.
+model ApprovalRequest {
+  id              String      @id @db.Uuid
+  tenantId        String      @map("tenant_id") @db.Uuid
+  subjectType     String      @map("subject_type")
+  subjectId       String      @map("subject_id") @db.Uuid
+  action          String
+  summary         String
+  payload         Json        @default("{}")
+  /// The foreign key to ai_run follows with PILOT-B3, which adds that table.
+  aiRunId         String?     @map("ai_run_id") @db.Uuid
+  requestedByType String      @map("requested_by_type")
+  requestedById   String?     @map("requested_by_id") @db.Uuid
+  decision        String?
+  decidedBy       String?     @map("decided_by") @db.Uuid
+  decidedAt       DateTime?   @map("decided_at") @db.Timestamptz
+  comment         String?
+  expiresAt       DateTime?   @map("expires_at") @db.Timestamptz
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int         @default(1)
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  decider         Membership? @relation(fields: [tenantId, decidedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, decision, expiresAt])
+  @@map("approval_request")
+}
+
 model Invoice {
   id           String              @id @db.Uuid
   tenantId     String              @map("tenant_id") @db.Uuid
@@ -958,6 +1076,7 @@ model Invoice {
   sentAt       DateTime?           @map("sent_at") @db.Timestamptz
   sendFailedAt DateTime?           @map("send_failed_at") @db.Timestamptz
   voidReason   String?             @map("void_reason")
+  linkVersion  Int                 @default(1) @map("link_version")
   createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime            @default(now()) @map("updated_at") @db.Timestamptz
   version      Int                 @default(1)
@@ -1079,6 +1198,7 @@ model FileObject {
   tenant            Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   attachments       Attachment[]
   invoicePdfs       Invoice[]
+  quotePdfs         Quote[]
   knowledgeVersions KnowledgeDocumentVersion[]
 
   @@unique([tenantId, id])
