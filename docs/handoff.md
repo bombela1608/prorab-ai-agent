@@ -173,6 +173,17 @@ Left for the owner:
 | Hand tests of MVP-F3 and MVP-F6: see `docs/milestones/mvp/hand-tests.md` once #367 merges | #367 |
 | `/t/none/` links: which page shows them? | #240 |
 
+## Owner asks, start now
+
+The pilot started on 2026-12-20. These items come from the owner and take time, so ask for them first. The team builds with fakes meanwhile. Details are in [readiness](milestones/pilot/readiness.md#outside-items).
+
+- Twilio account with the company registered for SMS: weeks, the carriers decide.
+- Stripe platform account with Connect: days; test mode is enough to start.
+- OpenRouter key with a monthly spend limit: spends money.
+- Claude Haiku 5.5 in Amazon Bedrock, `us-east-1`: an AWS access change.
+- Legal texts for customers: terms, privacy and the sentence about SMS.
+- The 40 questions for the knowledge check of PILOT-B2.
+
 ## Waiting for the owner
 
 Decisions that the reviews of 2026-12-19 left, each with its issue. The faults that needed none are fixed in PRs.

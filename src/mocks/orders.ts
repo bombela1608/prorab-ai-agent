@@ -386,6 +386,9 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   if (input.south) {
     visit(order({ customer: rachel, status: "CONFIRMED", lines: [drain], hoursAgo: 11, at: input.south }), { status: "SCHEDULED", startsAt: at(weekday, "10:00"), minutes: 90, employee: person("Casey Diaz") });
   }
+  // For the walk on a phone (e2e/phone-flows.spec.ts): a visit of Dina Roy today that only that walk reports. After the
+  // others, so their numbers stay.
+  visit(order({ customer: rachel, status: "CONFIRMED", lines: [drain], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(0, "13:30"), minutes: 60, employee: dina });
   // Lines on an invoice that is not void are billed.
   const billed = new Set(invoices.filter((entry) => entry.status !== "VOID").flatMap((entry) => (entry.lines as { orderLineId: string }[]).map((line) => line.orderLineId)));
   for (const owner of orders) for (const line of owner.lines as MockRecord[]) line.isBilled = billed.has(line.id);

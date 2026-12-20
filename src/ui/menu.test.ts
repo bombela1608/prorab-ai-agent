@@ -35,6 +35,7 @@ describe("staffMenu", () => {
         children: [
           { key: "locations", label: "Locations", href: "/t/alpha/settings/locations" },
           { key: "tax", label: "Tax", href: "/t/alpha/settings/tax" },
+          { key: "knowledge", label: "Knowledge", href: "/t/alpha/settings/knowledge" },
         ],
       },
     ]);
@@ -43,11 +44,11 @@ describe("staffMenu", () => {
   // MVP-F4, done when 1: the menu of each role, from the permissions table. MVP-F5 and F6 add Leads, Orders and Customers, without HR;
   // MVP-F7 adds the calendar, without Finance, and time off for owner, admin and HR; MVP-F8 adds My visits for those who do work;
   // MVP-F9 adds Invoices and Payments for those who read them; PILOT-F2 adds the Inbox for those who read conversations;
-  // PILOT-F9 adds Tasks for those who read tasks.
+  // PILOT-F9 adds Tasks for those who read tasks; PILOT-F3 adds Knowledge for those who read it.
   it.each([
-    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
-    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax"]],
-    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax"]],
+    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge"]],
+    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge"]],
+    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax,knowledge"]],
     ["Finance", ["dashboard", "tasks", "leads", "orders", "customers", "services", "invoices", "payments"]],
     ["HR", ["dashboard", "calendar", "tasks", "services", "team:employees,timeOff"]],
     ["Specialist", ["dashboard", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees"]],

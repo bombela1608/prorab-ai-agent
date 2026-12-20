@@ -139,7 +139,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 
 As an owner, I tell the AI how to talk and what it may use.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. Open: `/settings/assistant` (settings, hours, the list before the first switch-on, the code for the website with its check, the test chat, the numbers of 7 days, and done when 1), which needs PILOT-B3; done when 2 is by hand · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B2](backend.md#pilot-b2-knowledge), [PILOT-B3](backend.md#pilot-b3-ai-assistant); wireframes [assistant](../../wireframes/agent-settings.svg), [knowledge](../../wireframes/knowledge.svg)
 

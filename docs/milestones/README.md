@@ -9,7 +9,7 @@ Phases and the reasons for them are in the [roadmap](../roadmap.md). Questions w
 | Phase | State | Specs |
 |---|---|---|
 | **MVP** | Specified in detail. In progress | [frontend](mvp/frontend.md), [backend](mvp/backend.md), [integration](mvp/integration.md) |
-| **Pilot** | Specified in detail. In progress since 2026-12-18, while the checks of MVP-I5 that need AWS access or the owner are open | [frontend](pilot/frontend.md), [backend](pilot/backend.md), [integration](pilot/integration.md) |
+| **Pilot** | Specified in detail. In progress by the owner's decision of 2026-12-20: the team starts now. MVP-I5 items 1 and 4 stay with the owner | [frontend](pilot/frontend.md), [backend](pilot/backend.md), [integration](pilot/integration.md) |
 | **v1.0** | Specified in detail. Starts after PILOT-I5. What the pilot teaches can change it | [frontend](v1.0/frontend.md), [backend](v1.0/backend.md), [integration](v1.0/integration.md) |
 
 The early prototype is kept under the Git tag `prototype`. MVP-B1 removed it from `src/` and `prisma/`.
@@ -36,7 +36,7 @@ It is read in the same way. The items [needed from the owner](pilot/integration.
 
 | Step | Backend | Frontend | Integration | Status |
 |---|---|---|---|---|
-| 1 | [B1 Conversations](pilot/backend.md#pilot-b1-conversations), [B2 Knowledge](pilot/backend.md#pilot-b2-knowledge), [B10 Tasks, notifications](pilot/backend.md#pilot-b10-tasks-notifications-and-search) | [F1 Chat](pilot/frontend.md#pilot-f1-chat-widget), [F2 Inbox](pilot/frontend.md#pilot-f2-inbox), [F3 AI settings](pilot/frontend.md#pilot-f3-ai-settings-and-knowledge), [F9 Tasks, search](pilot/frontend.md#pilot-f9-tasks-notifications-and-search) | [I4 Safe changes](pilot/integration.md#pilot-i4-safe-changes) | B1, B2, B10, F1, F2, F9 in progress |
+| 1 | [B1 Conversations](pilot/backend.md#pilot-b1-conversations), [B2 Knowledge](pilot/backend.md#pilot-b2-knowledge), [B10 Tasks, notifications](pilot/backend.md#pilot-b10-tasks-notifications-and-search) | [F1 Chat](pilot/frontend.md#pilot-f1-chat-widget), [F2 Inbox](pilot/frontend.md#pilot-f2-inbox), [F3 AI settings](pilot/frontend.md#pilot-f3-ai-settings-and-knowledge), [F9 Tasks, search](pilot/frontend.md#pilot-f9-tasks-notifications-and-search) | [I4 Safe changes](pilot/integration.md#pilot-i4-safe-changes) | B1, B2, B10, F1, F2, F3, F9 in progress |
 | 2 | [B3 AI](pilot/backend.md#pilot-b3-ai-assistant), [B4 Quotes](pilot/backend.md#pilot-b4-quotes), [B9 Import](pilot/backend.md#pilot-b9-import-and-clean-records) | [F4 Quotes](pilot/frontend.md#pilot-f4-quotes), [F7 Dashboard, import](pilot/frontend.md#pilot-f7-dashboard-import-and-messages), [F10 Demo](pilot/frontend.md#pilot-f10-demo) | | Not started |
 | 3 | [B5 Card payments](pilot/backend.md#pilot-b5-card-payments), [B6 Scheduling](pilot/backend.md#pilot-b6-scheduling-in-real-life) | [F5 Payments](pilot/frontend.md#pilot-f5-online-payments), [F8 Planning](pilot/frontend.md#pilot-f8-planning-in-the-office) | [I1 Chat booking](pilot/integration.md#pilot-i1-a-visit-through-the-chat) | Not started |
 | 4 | [B7 Customer access](pilot/backend.md#pilot-b7-customer-access), then [B8 SMS and email](pilot/backend.md#pilot-b8-sms-and-email) | [F6 Portal](pilot/frontend.md#pilot-f6-customer-portal) | [I2 Quote to payment](pilot/integration.md#pilot-i2-from-quote-to-card-payment) | Not started |

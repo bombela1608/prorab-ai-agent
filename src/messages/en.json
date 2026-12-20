@@ -56,7 +56,8 @@
       "timeOff": "Time off",
       "settings": "Settings",
       "locations": "Locations",
-      "tax": "Tax"
+      "tax": "Tax",
+      "knowledge": "Knowledge"
     },
     "personMenuPrefix": "Menu of",
     "navCount": "{count} waiting",
@@ -314,6 +315,14 @@
       "CANCELLED": "Cancelled",
       "AUTHORIZED": "Authorized",
       "DISPUTED": "Disputed"
+    },
+    "knowledgeVersion": {
+      "reading": "Being read",
+      "ready": "Ready",
+      "review": "In review",
+      "failed": "Failed",
+      "withdrawn": "Withdrawn",
+      "none": "No file"
     }
   },
   "employees": {
@@ -1739,5 +1748,55 @@
     "emailInvalid": "Enter a valid email.",
     "sameEmail": "This is already the email of the login.",
     "tooManyEmailChanges": "Too many email changes."
+  },
+  "knowledge": {
+    "title": "Knowledge",
+    "description": "Documents that AI may quote, such as a price list or the warranty. Prices always come from your services.",
+    "uploadTitle": "Upload a document",
+    "audienceQuestion": "Who may read it?",
+    "audience": {
+      "CUSTOMER": "Customers",
+      "STAFF": "Staff only"
+    },
+    "audienceHint": {
+      "CUSTOMER": "AI quotes it to customers in the chat.",
+      "STAFF": "AI uses it only for your team. Customers never see it."
+    },
+    "audienceFixed": "This cannot be changed later. If you choose the wrong one, withdraw the document and upload it again.",
+    "chooseFirst": "Choose who may read it, then choose the file.",
+    "uploadCustomer": "Upload a document for customers",
+    "uploadStaff": "Upload a document for staff only",
+    "uploadHint": "PDF, Word, text or Markdown, up to 25 MB.",
+    "listCaption": "Documents",
+    "document": "Document",
+    "audienceColumn": "Audience",
+    "status": "Status",
+    "actions": "Actions",
+    "passages": "Passages: {count}",
+    "emptyTitle": "No documents yet",
+    "emptyText": "Upload a price list, the warranty or your rules, so AI can answer with them.",
+    "retry": "Read again",
+    "withdraw": "Withdraw",
+    "withdrawTitle": "Withdraw {title}?",
+    "withdrawConsequence": "AI stops using it at once. The file is deleted after 7 days.",
+    "withdrawn": "{title} was withdrawn.",
+    "tryTitle": "Try a question",
+    "question": "Question",
+    "askAs": "Ask as",
+    "asCustomer": "Customer",
+    "asStaff": "Staff",
+    "search": "Find passages",
+    "found": "Passages found",
+    "match": "Match {percent}%",
+    "nothingFound": "No passage answers this question. Upload a document that does.",
+    "searchFailed": "The search did not work. Try again.",
+    "errors": {
+      "no_text": "This PDF is a scan without text. Save it as a PDF with text, or as a Word file, and upload it again.",
+      "password": "The file is protected with a password. Remove the password and upload it again.",
+      "damaged": "The file cannot be opened. Save it again from the program that made it, and upload it again.",
+      "too_long": "The file is too long for AI. Split it into smaller documents and upload them.",
+      "service_unavailable": "The file could not be read now. Choose Read again in a few minutes.",
+      "unknown": "The file could not be read. Upload it again, or send it to support."
+    }
   }
 }
