@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { createDatabase } from "@/platform/db";
-import type { DomainEvent, EventBus, EventHandler } from "@/platform/events";
+import { eventBus, type DomainEvent, type EventBus, type EventHandler } from "@/platform/events";
 import { newId } from "@/platform/ids";
+import { liveUpdates } from "@/platform/live";
 import { windowStart } from "@/platform/rate-limit";
 import { createLogin, createStaffCompany, staff, type Answer, type TestLogin } from "../../../test/staff";
 import { registerConversationHandlers } from "./live";
-import { proofSolved, solveProof, VISITOR_SESSION_DAYS } from "./tokens";
+import { solvedProofEnds, solveProof, VISITOR_SESSION_DAYS } from "./tokens";
 import {
   askForPerson,
   CHAT_SPIKE_EVENT,
@@ -163,6 +164,16 @@ describe("a widget session", () => {
     const later = new Date(Date.now() + (VISITOR_SESSION_DAYS + 1) * 24 * HOUR_MS);
     expect((await listWidgetMessages(request("/widget/messages", { token }), later)).status).toBe(401);
   });
+
+  it("ends 30 days after it started, also when it was resumed in between (#112)", async () => {
+    const started = new Date();
+    const token = await tokenOf(alpha);
+    const resumedAt = new Date(started.getTime() + (VISITOR_SESSION_DAYS - 1) * 24 * HOUR_MS);
+    const resumed = await session(alpha, { resume_token: token }, anIp(), resumedAt);
+    expect(resumed.status).toBe(201);
+    const after = new Date(started.getTime() + (VISITOR_SESSION_DAYS + 1) * 24 * HOUR_MS);
+    expect((await listWidgetMessages(request("/widget/messages", { token: resumed.body.session_token as string }), after)).status).toBe(401);
+  });
 });
 
 describe("messages", () => {
@@ -186,6 +197,14 @@ describe("messages", () => {
     expect((await owner.message.findUniqueOrThrow({ where: { id: fresh.body.id } })).conversationId).not.toBe(oldConversation);
     // The page still holds the last message of the old conversation as its cursor.
     expect((await messagesOf(token, old.body.id)).body.data.map((message) => message.body)).toContain("A new question");
+  });
+
+  it("refuses a limit that is not a whole number from 1 (#112)", async () => {
+    const token = await tokenOf(alpha);
+    for (const limit of ["0", "-1", "two", "1.5"]) {
+      expect((await listWidgetMessages(request(`/widget/messages?limit=${limit}`, { token }))).status).toBe(400);
+    }
+    expect((await listWidgetMessages(request("/widget/messages?limit=500", { token }))).status).toBe(200);
   });
 
   it("refuses an empty or too long message", async () => {
@@ -269,7 +288,7 @@ describe("limits of sessions", () => {
     const { challenge, bits } = asked.body.challenge as { challenge: string; bits: number };
     const nonce = solveProof(challenge, bits);
     // A nonce that does not solve it: nearly every one, so the first such of a few tries.
-    const wrong = ["a", "b", "c", "d"].find((candidate) => !proofSolved(challenge, candidate, new Date()))!;
+    const wrong = ["a", "b", "c", "d"].find((candidate) => !solvedProofEnds(challenge, candidate, new Date()))!;
     expect((await session(alpha, { proof: { challenge, nonce: wrong } }, ip)).body.reason).toBe("proof_needed");
     expect((await session(alpha, { proof: { challenge, nonce } }, ip)).status).toBe(201);
     expect((await session(alpha, { proof: { challenge, nonce } }, ip)).body.reason).toBe("proof_needed");
@@ -320,6 +339,21 @@ describe("limits of sessions", () => {
     expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
   }, PROOF_TEST_MS);
 
+  it("keeps the visitor's request when telling the owner fails, and tells the owner with the next request (#112)", async () => {
+    const company = await companyWithWidget("Fay Failing");
+    const token = await tokenOf(company);
+    await alreadyCounted(`widget-message:company:${company.id}`, VISITOR_MESSAGES_PER_COMPANY_HOUR);
+    const publish = vi.spyOn(eventBus(), "publish").mockRejectedValueOnce(new Error("The outbox is down."));
+    try {
+      expect((await say(token, "Hello")).body).toMatchObject({ status: 429, reason: "person_only" });
+    } finally {
+      publish.mockRestore();
+    }
+    expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(0);
+    expect((await say(token, "Hello again")).body).toMatchObject({ status: 429, reason: "person_only" });
+    expect(await owner.outboxEvent.count({ where: { tenantId: company.id, eventType: CHAT_SPIKE_EVENT } })).toBe(1);
+  });
+
   it("takes nothing from the messages of the company for a visitor above their limit", async () => {
     await insideOneMinute();
     const company = await companyWithWidget("Vera Visitor");
@@ -357,6 +391,29 @@ async function announce(tenantId: string, skip: Set<string>) {
 }
 
 describe("the stream", () => {
+  it("stops listening when the visitor left before it started (#112)", async () => {
+    const token = await tokenOf(alpha);
+    const stops: string[] = [];
+    const live = liveUpdates();
+    const original = live.listen.bind(live);
+    const listen = vi.spyOn(live, "listen").mockImplementation(async (tenantId, topic, onMessage) => {
+      const stop = await original(tenantId, topic, onMessage);
+      return async () => {
+        stops.push(topic);
+        await stop();
+      };
+    });
+    try {
+      const controller = new AbortController();
+      controller.abort();
+      const answer = await streamWidget(new Request(`${WIDGET}/widget/stream`, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal }));
+      await answer.body!.getReader().read().catch(() => undefined);
+      await vi.waitFor(() => expect(stops).toHaveLength(1));
+    } finally {
+      listen.mockRestore();
+    }
+  });
+
   it("names each new message of the visitor's conversation, and no internal note", async () => {
     const token = await tokenOf(alpha);
     const first = await say(token, "Is the stream on?");
