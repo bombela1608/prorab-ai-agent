@@ -65,6 +65,16 @@ describe("the database", () => {
   });
 });
 
+// #399: ECS sent SIGTERM to npm, which ended the worker by the signal, so its graceful stop (MVP-B1) never ran.
+describe("the containers", () => {
+  it("start the worker with node itself, so SIGTERM reaches it", () => {
+    const worker = Object.values(template.findResources("AWS::ECS::TaskDefinition") as Record<string, Resource>)
+      .map((task) => (task.Properties.ContainerDefinitions as { Name: string; Command?: string[] }[])[0])
+      .find((container) => container.Name === "worker");
+    expect(worker?.Command).toEqual(["node", "--import", "tsx", "src/worker.ts"]);
+  });
+});
+
 describe("sign-up", () => {
   it("is open: the app gets no SIGN_UP_CODE, and the code stays stored for closing it again", () => {
     expect(SIGN_UP_OPEN).toBe(true);

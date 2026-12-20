@@ -223,7 +223,9 @@ export class ProrabStack extends cdk.Stack {
     const workerTask = new ecs.FargateTaskDefinition(this, "WorkerTask", { cpu: TASK_CPU, memoryLimitMiB: TASK_MEMORY_MB, runtimePlatform: runtime });
     workerTask.addContainer("worker", {
       image,
-      command: ["npm", "run", "worker"],
+      // Node itself, not `npm run worker`: npm would take the SIGTERM of ECS and end the worker by the signal, so the
+      // worker would not finish its round and jobs before it stops (MVP-B1, #399).
+      command: ["node", "--import", "tsx", "src/worker.ts"],
       environment,
       secrets: appSecrets,
       logging: ecs.LogDrivers.awsLogs({ streamPrefix: "worker", logGroup: workerLogs }),
