@@ -21,7 +21,7 @@ const WHOLE = /^\d+$/;
 /** The duration a new service suggests: one hour. */
 const NEW_HOURS = "1";
 
-const text = z.string().trim().min(1, t("errors.required")).max(SERVICE_TEXT_MAX, t("errors.too_long"));
+const text = z.string().trim().min(1, t("errors.required")).max(SERVICE_TEXT_MAX, t("errors.tooLongMax", { max: SERVICE_TEXT_MAX }));
 
 const schema = z
   .object({

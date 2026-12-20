@@ -23,11 +23,11 @@ const CONTACT_KINDS = ["PHONE", "EMAIL"] as const;
 type ContactKind = (typeof CONTACT_KINDS)[number] | "MESSENGER";
 
 const addressSchema = z.object({
-  line1: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
-  line2: z.string().trim().max(CRM_NAME_MAX, t("errors.too_long")),
-  city: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
-  region: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
-  postalCode: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
+  line1: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })),
+  line2: z.string().trim().max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })),
+  city: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })),
+  region: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })),
+  postalCode: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })),
   country: z.string().regex(/^[A-Z]{2}$/, t("errors.required")),
 });
 
@@ -35,7 +35,7 @@ const addressSchema = z.object({
 function schemaOf(country: string) {
   return z.object({
     kind: z.enum(["PERSON", "COMPANY"]),
-    displayName: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.too_long")),
+    displayName: z.string().trim().min(1, t("errors.required")).max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })),
     contacts: z.array(
       z
         // `name` is not shown, but kept: the save replaces every contact with what the form sends.
@@ -46,7 +46,7 @@ function schemaOf(country: string) {
           if (problem) check.addIssue({ code: "custom", message: problem, path: ["value"] });
         }),
     ),
-    addresses: z.array(z.object({ id: z.string(), label: z.string().trim().max(CRM_NAME_MAX, t("errors.too_long")), address: addressSchema, accessNotes: z.string().trim().max(CRM_TEXT_MAX, t("errors.too_long")) })),
+    addresses: z.array(z.object({ id: z.string(), label: z.string().trim().max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })), address: addressSchema, accessNotes: z.string().trim().max(CRM_TEXT_MAX, t("errors.tooLongMax", { max: CRM_TEXT_MAX })) })),
     /** Contacts that the form does not show, such as messengers from conversations. They are sent back unchanged. */
     kept: z.array(z.object({ id: z.string(), kind: z.literal("MESSENGER"), value: z.string(), name: z.string(), isPrimary: z.boolean() })),
   });

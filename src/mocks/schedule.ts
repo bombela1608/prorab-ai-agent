@@ -165,7 +165,7 @@ export function scheduleResolvers(deps: ScheduleDeps) {
     return (_parent, args, context) => {
       const occurred = Date.parse(String(args.occurredAt));
       if (occurred > Date.now() + STEP_AHEAD_MINUTES * MINUTE_MS) return { appointment: null, errors: [error("VALIDATION", "time_future", "This time is in the future.", ["occurredAt"])] };
-      if (occurred < Date.now() - STEP_LATE_HOURS * HOUR_MS) return { appointment: null, errors: [error("VALIDATION", "time_too_old", "This time is too long ago.", ["occurredAt"])] };
+      if (occurred < Date.now() - STEP_LATE_HOURS * HOUR_MS) return { appointment: null, errors: [{ ...error("VALIDATION", "time_too_old", "This time is too long ago.", ["occurredAt"]), details: { hours: STEP_LATE_HOURS } }] };
       const wrongText = textProblem(text, args);
       if (wrongText) return { appointment: null, errors: [wrongText] };
       const loaded = load(context, args, "work.perform");

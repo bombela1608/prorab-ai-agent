@@ -44,7 +44,7 @@ export function VisitExtras({ visit, extras }: { visit: WorkVisit; extras: Extra
   const [notesSaved, setNotesSaved] = useState(0);
   const toast = useToast();
 
-  const noteSchema = useMemo(() => z.object({ body: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.too_long")) }), []);
+  const noteSchema = useMemo(() => z.object({ body: z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })) }), []);
   const addNote = useCallback(
     (values: { body: string }, attempt: Attempt) => run(WorkNoteAddDocument, { orderId: order.id, body: values.body.trim() }, "noteAdd", attempt.key),
     [run, order.id],

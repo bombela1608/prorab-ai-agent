@@ -12,7 +12,7 @@ import { AFTER_SIGN_IN } from "../../paths";
 
 const schema = z
   .object({
-    password: z.string().min(PASSWORD_MIN_LENGTH, t("errors.password_short")).max(PASSWORD_MAX_LENGTH, t("errors.too_long")),
+    password: z.string().min(PASSWORD_MIN_LENGTH, t("errors.password_short")).max(PASSWORD_MAX_LENGTH, t("errors.tooLongMax", { max: PASSWORD_MAX_LENGTH })),
     repeat: z.string().min(1, t("errors.required")),
   })
   .refine((values) => values.password === values.repeat, { message: t("errors.passwords_differ"), path: ["repeat"] });

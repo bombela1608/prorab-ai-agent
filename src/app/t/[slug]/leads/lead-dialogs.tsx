@@ -30,7 +30,7 @@ interface DialogProps {
 }
 
 const loseSchema = z.object({
-  reason: z.string().trim().min(1, t("errors.required")).max(REASON_MAX, t("errors.too_long")),
+  reason: z.string().trim().min(1, t("errors.required")).max(REASON_MAX, t("errors.tooLongMax", { max: REASON_MAX })),
 });
 
 /** Moving to Lost asks for the reason. */
@@ -143,7 +143,7 @@ export function DisqualifyDialog({ lead, onClose, onDone }: DialogProps) {
 
 const qualifySchema = z
   .object({
-    need: z.string().trim().min(1, t("errors.required")).max(NEED_MAX, t("errors.too_long")),
+    need: z.string().trim().min(1, t("errors.required")).max(NEED_MAX, t("errors.tooLongMax", { max: NEED_MAX })),
     contactPhone: z.string().trim(),
     contactEmail: z
       .string()

@@ -42,12 +42,12 @@ export const contactFields = {
   phone: z
     .string()
     .trim()
-    .max(COMPANY_PHONE_MAX, t("errors.too_long"))
+    .max(COMPANY_PHONE_MAX, t("errors.tooLongMax", { max: COMPANY_PHONE_MAX }))
     .refine((value) => companyPhone.safeParse(value).success, t("companyContact.phoneInvalid")),
   email: z
     .string()
     .trim()
-    .max(COMPANY_EMAIL_MAX, t("errors.too_long"))
+    .max(COMPANY_EMAIL_MAX, t("errors.tooLongMax", { max: COMPANY_EMAIL_MAX }))
     .refine((value) => companyEmail.safeParse(value).success, t("companyContact.emailInvalid")),
 };
 

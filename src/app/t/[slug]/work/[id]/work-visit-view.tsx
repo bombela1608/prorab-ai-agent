@@ -34,7 +34,7 @@ const isDialogStep = (step: Step): step is DialogStep => step === "finished" || 
 function StepDialog({ visit, step, steps, onClose, onSaved }: { visit: WorkVisit; step: DialogStep; steps: Steps; onClose: () => void; onSaved: () => void }) {
   const finishing = step === "finished";
   const schema = useMemo(
-    () => z.object({ text: finishing ? z.string().max(TEXT_MAX, t("errors.too_long")) : z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.too_long")) }),
+    () => z.object({ text: finishing ? z.string().max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })) : z.string().trim().min(1, t("errors.required")).max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })) }),
     [finishing],
   );
   // The step waits on the phone first, with the moment the person confirmed it, and is sent from there.

@@ -69,7 +69,7 @@ export function occurredAt(choice: { when: "now" | "earlier"; at: string }, zone
   if (!local) return { problem: t("errors.invalid") };
   const instant = local.getTime();
   if (instant > now + STEP_AHEAD_MINUTES * MINUTE_MS) return { problem: t("calendar.inFuture") };
-  if (instant < now - STEP_LATE_HOURS * HOUR_MS) return { problem: t("calendar.tooOld") };
+  if (instant < now - STEP_LATE_HOURS * HOUR_MS) return { problem: t("calendar.tooOld", { hours: STEP_LATE_HOURS }) };
   return { value: new Date(instant).toISOString() };
 }
 

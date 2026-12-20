@@ -37,9 +37,17 @@ export function hasMessage(key: string): key is MessageKey {
 /** The reason the API gives for any wrong value. Its own message says which, so it comes before the general text (#258). */
 const CATCH_ALL_REASON = "invalid";
 
-/** The text of an API reason, such as `errors.version_old`, or the fallback when there is none yet. */
+/** A `{name}` left in a text after its values are filled in. */
+const UNFILLED = /\{\w+\}/;
+
+/**
+ * The text of an API reason, such as `errors.version_old`, or the fallback when there is none yet. A text that names a
+ * value the answer does not give, such as the limit in `{hours}`, gives the fallback too, so no `{hours}` is shown.
+ */
 export function reasonText(reason: string | null | undefined, fallback: string, values?: Values): string {
   if (reason === CATCH_ALL_REASON && fallback) return fallback;
   const key = `errors.${reason}`;
-  return reason && hasMessage(key) ? t(key, values) : fallback;
+  if (!reason || !hasMessage(key)) return fallback;
+  const text = t(key, values);
+  return UNFILLED.test(text) && fallback ? fallback : text;
 }
