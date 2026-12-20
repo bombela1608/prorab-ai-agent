@@ -57,3 +57,37 @@ describe("the start page", () => {
     expect(SHOWN_STATUSES).not.toContain("CANCELLED");
   });
 });
+
+// PILOT-F7.D13: the slots of both waves and their order on the phone and at 1280 px.
+describe("the slots of the first screen", async () => {
+  const { DASHBOARD_GRID, SLOT } = await import("./dashboard-layout");
+  const ORDER = { "order-first": -1 } as Record<string, number>;
+  const orderOf = (classes: string, prefix: "" | "lg:") => {
+    const found = classes.split(" ").find((name) => name.startsWith(`${prefix}order-`) && (prefix || !name.includes(":")))!.slice(prefix.length);
+    return ORDER[found] ?? Number(found.slice("order-".length));
+  };
+  const sorted = (prefix: "" | "lg:") => (Object.keys(SLOT) as (keyof typeof SLOT)[]).sort((a, b) => orderOf(SLOT[a], prefix) - orderOf(SLOT[b], prefix));
+
+  it("puts the checklist first on the phone, follow-ups after My tasks, and the second wave last", () => {
+    expect(sorted("")).toEqual([
+      "gettingStarted", "numbers", "today", "attention", "tasks", "followUps", "waiting", "pipeline", "revenue", "week", "unpaid", "payments", "activity",
+      "quotes", "cashWeek", "conversion", "aiActivity",
+    ]);
+    expect(new Set(Object.values(SLOT).map((classes) => orderOf(classes, ""))).size).toBe(Object.keys(SLOT).length);
+  });
+
+  it("at 1280 px keeps rows 1 to 5 and adds row 6 (4, 4, 4) and row 7 (6, 6) under the checklist", () => {
+    expect(sorted("lg:")).toEqual([
+      "gettingStarted", "numbers", "revenue", "attention", "today", "week", "tasks", "pipeline", "waiting", "unpaid", "payments", "activity",
+      "quotes", "conversion", "cashWeek", "followUps", "aiActivity",
+    ]);
+    const span = (slot: keyof typeof SLOT) => Number(SLOT[slot].match(/lg:col-span-(\d+)/)![1]);
+    expect(span("gettingStarted")).toBe(12);
+    expect([span("quotes"), span("conversion"), span("cashWeek")]).toEqual([4, 4, 4]);
+    expect([span("followUps"), span("aiActivity")]).toEqual([6, 6]);
+  });
+
+  it("fills the gap of a missing block with the next one that fits", () => {
+    expect(DASHBOARD_GRID).toContain("lg:grid-flow-row-dense");
+  });
+});
