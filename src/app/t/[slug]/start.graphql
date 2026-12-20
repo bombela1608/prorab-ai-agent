@@ -45,3 +45,19 @@ query Dashboard($period: DateRange!) {
     topUnpaid { id number dueAt isOverdue customer { displayName } balance { amount currency } order { id location { id timeZone } } }
   }
 }
+
+# The block Recent payments (PILOT-F7.D9): the payments list with the filters of ./recent-payments-model.
+query RecentPayments($status: [PaymentStatus!], $period: DateTimeRange!, $first: Int!) {
+  payments(status: $status, period: $period, first: $first) {
+    nodes {
+      id
+      status
+      method
+      createdAt
+      customer { id displayName }
+      amount { amount currency }
+      order { id }
+      allocations { invoice { id } }
+    }
+  }
+}

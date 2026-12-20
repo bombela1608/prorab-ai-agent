@@ -54,4 +54,15 @@ describe("the top unpaid invoices of the mock (PILOT-F7.D8)", () => {
     const firstOnTime = top.findIndex((invoice) => !invoice.isOverdue);
     expect(firstOnTime === -1 || top.slice(firstOnTime).every((invoice) => !invoice.isOverdue)).toBe(true);
   });
+
+  it("lists recent payments only inside the period, like the server (PILOT-F7.D9)", async () => {
+    const PAYMENTS = `query($period: DateTimeRange) { payments(status: [SUCCEEDED, PARTIALLY_REFUNDED, DISPUTED], period: $period, first: 200) { nodes { createdAt } } }`;
+    type Payments = { payments: { nodes: { createdAt: string }[] } };
+    const all = (await run<Payments>(PAYMENTS, { period: null })).payments.nodes.map((payment) => payment.createdAt).sort();
+    expect(all.length).toBeGreaterThan(1);
+    const period = { from: all[1], to: all[all.length - 1] };
+    const some = (await run<Payments>(PAYMENTS, { period })).payments.nodes.map((payment) => payment.createdAt);
+    expect(some.length).toBe(all.filter((at) => at >= period.from && at < period.to).length);
+    expect(some.every((at) => at >= period.from && at < period.to)).toBe(true);
+  });
 });

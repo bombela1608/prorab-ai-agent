@@ -600,6 +600,9 @@
     "nothingUnpaid": "Nothing unpaid.",
     "createInvoice": "Create invoice",
     "overdueWord": "Overdue",
+    "paymentsTitle": "Recent payments",
+    "noPayments": "No payments yet",
+    "recordPayment": "Record a payment",
     "since": "since {moment}",
     "reason": {
       "CONVERSATION_WAITING": "Waits for an answer",

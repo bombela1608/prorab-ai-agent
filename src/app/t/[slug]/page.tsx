@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { DashboardDocument, StartDocument, TodayDocument, type DashboardQuery } from "@/generated/graphql/staff";
+import { DashboardDocument, RecentPaymentsDocument, StartDocument, TodayDocument, type DashboardQuery } from "@/generated/graphql/staff";
 import { errorReporter } from "@/platform/error-reporter";
 import { runOperation } from "@/platform/pages";
 import { dayInZone } from "@/platform/time/zones";
@@ -14,6 +14,8 @@ import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { shellOf, staffOf } from "./shell-data";
+import { RecentPayments } from "./recent-payments";
+import { RECENT_PAYMENT_STATUSES, RECENT_PAYMENTS_MAX, recentPaymentsPeriod } from "./recent-payments-model";
 import { isStepKey } from "./start-paths";
 import { StartSteps } from "./start-steps";
 import { TODAY_VISITS_MAX } from "./today-model";
@@ -58,16 +60,24 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
   const period = { from: day.from.toISOString(), to: day.to.toISOString() };
   // This month so far, in the time zone of the company (PILOT-F7). A choice of period and location comes with the lists.
   const month = { from: `${day.date.slice(0, 8)}01`, to: day.date };
-  const [today, numbers] = await Promise.all([
+  const now = new Date().getTime();
+  const report = (error: unknown) => {
+    errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
+    return null;
+  };
+  const [today, numbers, payments] = await Promise.all([
     can("schedule.read") ? runOperation(context, TodayDocument, { period, first: TODAY_VISITS_MAX }) : null,
     // The numbers are extra: if they fail, the page still shows today's visits, and the error is reported.
     can("report.read")
       ? runOperation(context, DashboardDocument, { period: month })
           .then((answer) => answer.ownerDashboard)
-          .catch((error: unknown) => {
-            errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
-            return null;
-          })
+          .catch(report)
+      : null,
+    // Recent payments come from the payments list (PILOT-F7.D9); like the numbers, a failure leaves the rest.
+    can("report.read") && can("payment.read")
+      ? runOperation(context, RecentPaymentsDocument, { status: [...RECENT_PAYMENT_STATUSES], period: recentPaymentsPeriod(now), first: RECENT_PAYMENTS_MAX })
+          .then((answer) => answer.payments.nodes)
+          .catch(report)
       : null,
   ]);
   const base = `/t/${encodeURIComponent(slug)}`;
@@ -116,9 +126,20 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             state={numbers ? "ready" : "error"}
             slug={slug}
             zone={zone}
-            now={new Date().getTime()}
+            now={now}
             canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")}
             className={SLOT.unpaid}
+          />
+        )}
+        {can("report.read") && can("payment.read") && (
+          <RecentPayments
+            payments={payments ?? []}
+            state={payments ? "ready" : "error"}
+            slug={slug}
+            zone={zone}
+            now={now}
+            canRecord={hasPage(slug, "/invoices", can) && can("payment.collect")}
+            className={SLOT.payments}
           />
         )}
         {today && (

@@ -19,3 +19,18 @@ for (const width of [1280, 390]) {
     await expectNoAxeErrors(page);
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`the block Recent payments lists payments that open what they paid, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "Operations", "/t/alpha");
+    const block = page.getByRole("region", { name: "Recent payments" });
+    await expect(block).toBeVisible();
+    const rows = block.getByRole("listitem");
+    await expect(rows.first()).toBeVisible();
+    expect(await rows.count()).toBeLessThanOrEqual(5);
+    await expect(rows.first().getByRole("link")).toHaveAttribute("href", /\/t\/alpha\/(invoices|orders|customers)\/[^/]+$/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expectNoAxeErrors(page);
+  });
+}
