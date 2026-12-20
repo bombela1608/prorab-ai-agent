@@ -24,6 +24,7 @@ import { useToast } from "@/ui/toast";
 import { NotesPanel } from "../../notes/notes-panel";
 import { RecordTasks } from "../../tasks/record-tasks";
 import { newOrderHref, orderHref } from "../../orders/order-paths";
+import { newQuoteHref } from "../../quotes/quote-paths";
 import { CustomerDrawer, type Customer } from "../customer-form";
 import { customerHref, customersHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
 
@@ -127,6 +128,14 @@ export function CustomerView({
     </Link>
   ) : null;
 
+  // A quote starts from the customer (PILOT-F4), once the quotes are in the menu.
+  const newQuote =
+    can("quote.manage") && pageOf("/quotes") ? (
+      <Link href={newQuoteHref(slug, customer.id)} className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted">
+        {t("quotes.newQuote")}
+      </Link>
+    ) : null;
+
   const orderColumns: Column<Order>[] = [
     { key: "number", header: t("customers.orderNumber"), primary: true, cell: (order) => (pageOf("/orders") ? <Link href={orderHref(slug, order.id)} className="font-medium underline-offset-2 hover:underline">{order.number}</Link> : order.number) },
     { key: "status", header: t("customers.status"), cell: (order) => <StatusBadge machine="salesOrder" state={order.status} /> },
@@ -154,6 +163,7 @@ export function CustomerView({
         actions={
           <>
             {canPay && <Button onClick={() => setPaying(true)}>{t("payments.record")}</Button>}
+            {newQuote}
             {newOrder}
           </>
         }

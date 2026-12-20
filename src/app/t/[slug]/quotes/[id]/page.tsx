@@ -7,11 +7,11 @@ import { QuoteView } from "./quote-view";
 
 export const metadata: Metadata = { title: t("quotes.title") };
 
-/** One quote. A draft is edited in place and saves itself (PILOT-F4.2). Cost: `QuotePage`. */
+/** One quote: a draft is edited and sent, a sent one is changed by a new revision (PILOT-F4.2, F4.3). Cost: `QuotePage`. */
 export default async function QuotePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const context = await requireStaff(slug, "quote.read");
   const data = await runOperation(context, QuotePageDocument, { id });
   if (!data.quote) notFound();
-  return <QuoteView slug={slug} data={data} canManage={context.session.can("quote.manage")} now={new Date().getTime()} />;
+  return <QuoteView key={`${data.quote.id}:${data.quote.version}`} slug={slug} data={{ ...data, quote: data.quote }} canManage={context.session.can("quote.manage")} now={new Date().getTime()} />;
 }

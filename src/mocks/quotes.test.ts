@@ -73,3 +73,51 @@ describe("quoteSave of the mock (PILOT-F4.2)", () => {
     expect(late.quote?.version).toBe(draft.version + 1);
   });
 });
+
+describe("sending and revising in the mock (PILOT-F4.3)", () => {
+  const STEP = (name: string) => `mutation ($id: ID!, $version: Int) { ${name}(id: $id, version: $version) { quote { id number revision status sentAt version } errors { code reason } } }`;
+
+  async function draftWith(role: "Owner" | "Operations", unitCents: string) {
+    const ctx = { ...context(), session: mockSession("alpha", role) };
+    const listed = await execute({ schema: mockStaffSchema, document: parse("{ quotes(status: [DRAFT]) { nodes { id version customer { id } location { id } lines { catalogItem { id basePrice { amount } } } } } }"), contextValue: ctx });
+    const draft = (listed.data as { quotes: { nodes: { id: string; version: number; customer: { id: string }; location: { id: string }; lines: { catalogItem: { id: string; basePrice: { amount: string } } }[] }[] } }).quotes.nodes[0];
+    const item = draft.lines[0].catalogItem;
+    const input = { customerId: draft.customer.id, locationId: draft.location.id, lines: [{ catalogItemId: item.id, quantity: "1", unitPrice: { amount: unitCents === "list" ? item.basePrice.amount : unitCents, currency: "USD" } }] };
+    const saved = await execute({ schema: mockStaffSchema, document: parse(SAVE), variableValues: { id: draft.id, input, version: draft.version }, contextValue: ctx });
+    const quote = (saved.data as { quoteSave: { quote: { id: string; version: number } } }).quoteSave.quote;
+    const send = async (name: string, id = quote.id, version?: number) =>
+      ((await execute({ schema: mockStaffSchema, document: parse(STEP(name)), variableValues: { id, version }, contextValue: ctx })).data as Record<string, { quote: { id: string; number: string; revision: number; status: string; sentAt: string | null; version: number }; errors: unknown[] }>)[name];
+    return { quote, send, list: item.basePrice.amount };
+  }
+
+  it("sends within the limits of the author and asks for an approval above them", async () => {
+    const owner = await draftWith("Owner", "1");
+    const sent = await owner.send("quoteSubmit", owner.quote.id, owner.quote.version);
+    expect(sent.quote.status).toBe("SENT");
+    expect(sent.quote.sentAt).not.toBeNull();
+
+    resetMock();
+    const cheap = await draftWith("Operations", "1");
+    expect((await cheap.send("quoteSubmit")).quote.status).toBe("PENDING_APPROVAL");
+    resetMock();
+    const listed = await draftWith("Operations", "list");
+    expect((await listed.send("quoteSubmit")).quote.status).toBe("SENT");
+  });
+
+  it("revises a sent quote into a new draft with the same number and the next revision", async () => {
+    const owner = await draftWith("Owner", "list");
+    const sent = await owner.send("quoteSubmit");
+    const next = await owner.send("quoteRevise", sent.quote.id);
+    expect(next.quote).toMatchObject({ number: sent.quote.number, revision: sent.quote.revision + 1, status: "DRAFT" });
+    expect((await quotes(["SUPERSEDED"])).nodes.some((quote) => quote.number === sent.quote.number && quote.revision === sent.quote.revision)).toBe(true);
+  });
+});
+
+describe("withdrawing in the mock (PILOT-F4.3)", () => {
+  it("withdraws a quote that waits for approval", async () => {
+    const waiting = (await execute({ schema: mockStaffSchema, document: parse("{ quotes(status: [PENDING_APPROVAL]) { nodes { id version } } }"), contextValue: context() })).data as { quotes: { nodes: { id: string; version: number }[] } };
+    const quote = waiting.quotes.nodes[0];
+    const result = await run("mutation ($id: ID!, $version: Int) { quoteWithdraw(id: $id, version: $version) { quote { id version status lines { description total { amount } } total { amount } } errors { code reason } } }", quote);
+    expect((result.quoteWithdraw.quote as unknown as { status: string }).status).toBe("WITHDRAWN");
+  });
+});
