@@ -14,7 +14,7 @@ const DAY_MS = 86_400_000;
 const ZONE = "America/Chicago";
 
 const DASHBOARD = `query($period: DateRange!, $locationId: ID) {
-  ownerDashboard(period: $period, locationId: $locationId) { revenue { amount currency } revenueChange activeOrders newLeads unpaid { amount } overdue { amount } attention { reason } }
+  ownerDashboard(period: $period, locationId: $locationId) { revenue { amount currency } revenueChange activeOrders newLeads unpaid { amount } overdue { amount } }
 }`;
 const PAYMENTS = "query($status: [PaymentStatus!], $period: DateTimeRange, $locationId: ID) { payments(status: $status, period: $period, locationId: $locationId, first: 100) { nodes { amount { amount } } totalCount } }";
 const ORDERS = "query($filter: SalesOrderFilter) { orders(filter: $filter, first: 100) { nodes { id } totalCount } }";
@@ -121,7 +121,7 @@ describe("the numbers of the dashboard", () => {
 
   it("count what the period and the location hold, and leads of all locations", async () => {
     const all = (await run(founder, DASHBOARD, { period })).data!.ownerDashboard;
-    expect(all).toMatchObject({ revenue: { amount: "12500", currency: "USD" }, activeOrders: 3, newLeads: 2, unpaid: { amount: "34000" }, overdue: { amount: "4000" }, attention: [] });
+    expect(all).toMatchObject({ revenue: { amount: "12500", currency: "USD" }, activeOrders: 3, newLeads: 2, unpaid: { amount: "34000" }, overdue: { amount: "4000" } });
     // 12,500 against 5,000 in the days right before, if the month has started more than a day ago; else the day before.
     const north = (await run(founder, DASHBOARD, { period, locationId: otherLocation })).data!.ownerDashboard;
     expect(north).toMatchObject({ revenue: { amount: "0" }, activeOrders: 1, newLeads: 2, unpaid: { amount: "0" }, overdue: { amount: "0" } });

@@ -10,6 +10,7 @@ import { KpiCard } from "@/ui/kpi-card";
 import { firstPagePath, hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
+import { AttentionList } from "./attention-list";
 import { shellOf, staffOf } from "./shell-data";
 import { isStepKey } from "./start-paths";
 import { StartSteps } from "./start-steps";
@@ -86,6 +87,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
     <>
       <PageHeader title={title} actions={actions} />
       {numbers && <DashboardNumbers numbers={numbers} base={base} />}
+      {numbers && <AttentionList entries={numbers.attention} slug={slug} zone={zone} />}
       {today && <TodayVisits visits={today.appointments.nodes} total={today.appointments.totalCount ?? today.appointments.nodes.length} date={day.date} zone={zone} caption={title} />}
       {hasPage(slug, "/calendar", can) && (
         <p className="mt-4">

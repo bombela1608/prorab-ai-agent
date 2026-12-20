@@ -40,5 +40,6 @@ query Dashboard($period: DateRange!) {
     newLeads
     unpaid { amount currency }
     overdue { amount currency }
+    attention { reason since subject { type id label } }
   }
 }
