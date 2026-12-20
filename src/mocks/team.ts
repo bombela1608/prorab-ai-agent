@@ -10,6 +10,7 @@ import { authState, loginByEmail, mockEndInvitations, mockOpenInvitation, mockSe
 import { MOCK_NOW, type MockTenant } from "./fixtures";
 import { mockRoles, type RoleName } from "./roles";
 import type { MockRecord, Store } from "./store";
+import { DAY_MS } from "@/platform/time/units";
 
 // The mock of the team of MVP-F4: members, roles, invitations and their links. It keeps the rules of MVP-B4 that the
 // pages show: one membership per email, the last owner, changes of owners only by an owner, and an invitation that
@@ -32,7 +33,6 @@ export interface TeamDeps {
   filterOf?: (context: GraphQLContext, permission: string) => ScopeFilter;
 }
 
-const DAY_MS = 86_400_000;
 const OWNER: RoleName = "Owner";
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null = null, details: Record<string, unknown> | null = null) => ({

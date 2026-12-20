@@ -49,6 +49,8 @@ export interface FileStore {
    * A key that only starts with the same letters, such as `<folder>-2/a`, stays. Throws on an empty folder: a defect.
    */
   deleteFolder(folder: string): Promise<number>;
+  /** True if no file's key starts with `<folder>/`. Throws on an empty folder, as deleteFolder. Cost: one list of one key. */
+  folderEmpty(folder: string): Promise<boolean>;
 }
 
 /** The start of every key in the folder. Refuses an empty name, which would mean every file. */

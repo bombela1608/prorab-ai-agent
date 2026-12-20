@@ -9,6 +9,7 @@ import { isAppError } from "@/platform/errors";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { asPurge } from "@/platform/tenancy";
+import { staffContextOf } from "@/modules/team";
 import { contextOf, createLogin, createStaffCompany } from "../../../test/staff";
 import { CLOSING_ACTIONS, companyTablesInDeletionOrder, KEPT, LegalHoldError, NotPurgingError, purgeCompany, purgeFromOf, rowsLeftToPurge } from "./purge";
 import { cancelCompanyClosure, closeCompany, completeCompanyPurge, OPERATOR_PERMISSION, startCompanyPurge } from "./support";
@@ -137,6 +138,41 @@ describe("deleting a company on request", () => {
     for (const key of staying.files) expect((await fileStore().read(key)).length).toBeGreaterThan(0);
     expect(await owner.authToken.count({ where: { tenantId: staying.company.id } })).toBe(1);
     expect(await owner.userSession.count({ where: { tenantId: staying.company.id } })).toBe(1);
+  });
+
+  it("is not finished while a file of the company is left, such as one uploaded with an older link (#114)", async () => {
+    const { company } = deleting;
+    const closedAt = new Date();
+    const later = new Date(closedAt.getTime() + 31 * DAY_MS);
+    expect(await asSupport(closeCompany, company, closedAt)).toMatchObject({ ok: true });
+    expect(await asSupport(startCompanyPurge, company, later)).toMatchObject({ ok: true });
+    await purgeCompany(company.id, { purgeDatabase: purgeLogin });
+    await fileStore().write({ key: `${company.id}/files/${newId()}`, content: new TextEncoder().encode("late"), contentType: "image/jpeg" });
+
+    expect(await asSupport(completeCompanyPurge, company, later)).toMatchObject({
+      ok: false,
+      errors: [{ code: "GUARD_FAILED", reason: "purge_incomplete", details: { files: true } }],
+    });
+    await purgeCompany(company.id, { purgeDatabase: purgeLogin });
+    expect(await asSupport(completeCompanyPurge, company, later)).toMatchObject({ ok: true, value: { status: "deleted" } });
+  });
+
+  it("leaves its members only reading while closing, and nothing once the purge starts (#114)", async () => {
+    const { company, founder } = deleting;
+    const session = { id: newId(), userId: founder.userId };
+    const closedAt = new Date();
+    expect(await asSupport(closeCompany, company, closedAt)).toMatchObject({ ok: true });
+
+    const closing = await staffContextOf(company.slug, session, newId());
+    expect(closing?.can("customer.read")).toBe(true);
+    expect(closing?.can("customer.manage")).toBe(false);
+    expect(closing?.can("file.manage")).toBe(false);
+    expect(closing?.can("member.invite")).toBe(false);
+
+    expect(await asSupport(startCompanyPurge, company, new Date(closedAt.getTime() + 31 * DAY_MS))).toMatchObject({ ok: true });
+    expect(await staffContextOf(company.slug, session, newId())).toBeNull();
+    // The other company is open as before.
+    expect((await staffContextOf(staying.company.slug, { id: newId(), userId: staying.founder.userId }, newId()))?.can("customer.manage")).toBe(true);
   });
 
   it("is undone within the 30 days, and nothing is deleted", async () => {

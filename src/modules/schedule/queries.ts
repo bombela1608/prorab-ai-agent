@@ -11,13 +11,13 @@ import { APPOINTMENT } from "@/platform/transitions";
 import { dateInZone } from "@/platform/time/zones";
 import { afterLastDay, freeSlots, type Busy } from "./free-time";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION, visitStepRefusal } from "./rules";
+import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
 import { pageSize } from "@/platform/paging";
 
 // Reads of visits, time off and free times for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema.
 // "Own" for a specialist: the visits of their employee. A member limited to locations sees the visits there.
 
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
-const MINUTE_MS = 60_000;
 
 /** Visits that still take the time of their employees. A hold counts only until it expires. */
 export const OPEN_STATUSES = ["held", "scheduled", "en_route", "arrived", "in_progress"];
@@ -133,8 +133,6 @@ function period(value: unknown): { from: Date; to: Date } {
   if (Number.isNaN(range.from.getTime()) || Number.isNaN(range.to.getTime()) || range.to <= range.from) throw new AppError("VALIDATION", "The period ends before it starts.");
   return range;
 }
-
-const DAY_MS = 86_400_000;
 
 /** A period for a list without pages: at most LIST_PERIOD_MAX_DAYS long. */
 function shortPeriod(value: unknown): { from: Date; to: Date } {

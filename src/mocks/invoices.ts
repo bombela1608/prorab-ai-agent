@@ -4,6 +4,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import type { MockRecord, Store } from "./store";
+import { DAY_MS } from "@/platform/time/units";
 
 // Invoices and payments of the mock (MVP-F9), with the rules of MVP-B8: numbers on issue, due after 14 days, money
 // taken for an order put on its invoice, payments on invoices or kept for an order, and taking them back. After every
@@ -19,7 +20,6 @@ interface InvoiceDeps {
   actorName: (context: GraphQLContext) => string;
 }
 
-const DAY_MS = 86_400_000;
 const DUE_DAYS = 14;
 /** The rate of alpha for free text, as its tax rate of now. */
 const COMPANY_RATE = "0.08875";

@@ -4,6 +4,7 @@ import { overlaps } from "@/ui/calendar-layout";
 import type { Outcome } from "@/ui/data/outcome";
 import { formatDate, formatMoment } from "@/ui/format";
 import { t } from "@/ui/messages";
+import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 export type Visit = CalendarVisitFragment;
 
@@ -34,8 +35,6 @@ export function otherPlannedDay(visit: { startsAt: string }, zone: string, now: 
 export const STEP_LATE_HOURS = 24;
 /** A time up to this far ahead counts as now. See MVP-B7. */
 export const STEP_AHEAD_MINUTES = 5;
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
 
 /** Visits whose time and employees can still change. See MVP-B7. */
 const MOVABLE = new Set(["SCHEDULED", "EN_ROUTE"]);

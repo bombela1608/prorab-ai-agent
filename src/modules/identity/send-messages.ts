@@ -6,8 +6,9 @@ import { asSystem } from "@/platform/tenancy";
 import { t, type MessageKey } from "@/ui/messages";
 import { hasLink, LINKS, type MessagePayload, type Template } from "./messages";
 import { INVITATION_DAYS } from "@/modules/team/rules";
-import { HOUR_MS, RESET_LINK_HOURS, VERIFY_LINK_HOURS } from "./rules";
+import { RESET_LINK_HOURS, VERIFY_LINK_HOURS } from "./rules";
 import { hashToken, newToken } from "./secrets";
+import { HOUR_MS } from "@/platform/time/units";
 
 /**
  * How long a worker holds the account emails it claimed. One claim takes a batch of MESSAGE_BATCH, sent one after

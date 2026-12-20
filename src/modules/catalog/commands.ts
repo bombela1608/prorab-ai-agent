@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
+import { lockCurrency } from "@/platform/tenancy";
 import { dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "./rules";
 import { quantityProblem } from "./pricing";
@@ -27,6 +28,7 @@ const notFound = (what: string): UserError => ({ code: "NOT_FOUND", message: `No
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
 
 async function companyOf(scope: CommandScope) {
+  await lockCurrency(scope.tx, scope.tenantId);
   return scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { currency: true, country: true, timeZone: true } });
 }
 

@@ -8,6 +8,7 @@ import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
+import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 // The orders and visits of alpha for MVP-F6, one order in each state the pages show, and the mock of the order
 // operations. It keeps the rules of MVP-B6 and MVP-B7 that the pages show: an order is confirmed only with a held visit,
@@ -35,8 +36,6 @@ export interface OrderDeps {
   employeeInRange?: (context: GraphQLContext, employee: MockRecord, locationId: string) => boolean;
 }
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
 /** A held time is kept this long. See "Values" in docs/milestones/README.md. */
 export const HOLD_MINUTES = 10;
 /** Free times are offered in steps of this many minutes, at most this many in one answer. */

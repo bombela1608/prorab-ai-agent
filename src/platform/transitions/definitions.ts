@@ -16,6 +16,7 @@ import {
   unassign,
 } from "@/modules/conversations/workflow";
 import { purgeFromOf, rowsLeftToPurge } from "@/modules/company/purge";
+import { fileStore } from "@/platform/files";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
 import { mustTransition } from "./index";
 
@@ -88,10 +89,16 @@ const windowOver: Guard = async ({ scope, record }) => {
   return null;
 };
 
-/** Every store of the company is empty: no row is left in its tables but the history of the company itself. */
+/**
+ * Every store of the company is empty: no row is left in its tables but the history of the company itself, and no file
+ * in its folder, such as one uploaded with a link made before the purge or left by a failed delete (#114). Invitation
+ * links and sessions are global rows that this transaction cannot read: the purge deletes them, and a company in
+ * `purging` makes no new ones, since its members have no access.
+ */
 const everyStoreEmpty: Guard = async ({ scope }) => {
-  const left = await rowsLeftToPurge(scope.tx, scope.tenantId);
-  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows of the company are left.", details: left };
+  const left: Record<string, number | boolean> = await rowsLeftToPurge(scope.tx, scope.tenantId);
+  if (!(await fileStore().folderEmpty(scope.tenantId))) left.files = true;
+  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows or files of the company are left.", details: left };
 };
 
 const setClosingAt =
@@ -139,8 +146,9 @@ export const notLastOwner: Guard = async ({ scope, record }) => {
 export const INVITATION_EXPIRED = "invitation_expired";
 
 /**
- * An invitation expires only by its newest timer: one sent again starts a newer timer. The event id of a timer is the id
- * of the timer (see timers.ts), which tells which one fires.
+ * An invitation expires only by its newest timer: one sent again starts a newer timer and ends the older ones. This
+ * guard still stops an older timer that was started before they were ended (#137). The event id of a timer is the id of
+ * the timer (see timers.ts), which tells which one fires.
  */
 const newestInvitation: Guard = async ({ scope, record, data }) => {
   const firing = data.eventId ? await scope.tx.timer.findUnique({ where: { id: data.eventId }, select: { createdAt: true } }) : null;
@@ -372,7 +380,9 @@ const voidable: Guard = async (input) => {
 };
 
 // The guards of balance_changed choose the new status from the balance that refreshBalance has just saved.
-const balanceZero: Guard = async ({ record }) => (money(record.balance) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
+// A balance below zero, money on the invoice beyond its total, counts as paid. Payments are checked against the balance,
+// so it should not happen; if it does, the payment is kept rather than rolled back for want of a row (#137).
+const balanceZero: Guard = async ({ record }) => (money(record.balance) <= BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
 const partlyPaid: Guard = async ({ record }) =>
   money(record.balance) > BigInt(0) && money(record.balance) < money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
 const nothingPaid: Guard = async ({ record }) => (money(record.balance) >= money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." });

@@ -128,8 +128,9 @@ export async function executeCommand<Input, Value>(
         const result = await command.run({ ...context, tx }, parsed.data);
         if (!result.ok) throw new Refusal(result);
 
-        // The answer is stored as JSON, so the first answer and every repeat are the same.
-        const value = JSON.parse(JSON.stringify(result.value ?? null)) as Value;
+        // The answer is stored as JSON, so the first answer and every repeat are the same. A bigint, such as money in
+        // cents, is stored as its digits, as the BigInt scalar sends it (#137).
+        const value = JSON.parse(JSON.stringify(result.value ?? null, (_key, item: unknown) => (typeof item === "bigint" ? item.toString() : item))) as Value;
         await tx.idempotencyRecord.create({
           data: {
             id: newId(),

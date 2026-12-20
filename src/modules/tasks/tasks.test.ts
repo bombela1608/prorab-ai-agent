@@ -191,7 +191,7 @@ describe("tasks of the system", () => {
     const title = titleOf("chat_spike", {});
     const mine = (await list(logins.admin, { assigneeId: members.admin })).filter((entry) => entry.title === title);
     expect(mine).toHaveLength(1);
-    expect(mine[0].createdBy).toEqual({ type: "SYSTEM", id: null, name: "System" });
+    expect(mine[0].createdBy).toEqual({ type: "SYSTEM", id: null, name: "ProRab" });
     expect(await notified(logins.admin, title)).toBe(1);
     const sender = createFakeEmailSender();
     await sendNotificationEmails(new Date(), sender, { tenantId: company.id });

@@ -4,18 +4,17 @@ import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResu
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
-import { created, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, otherActiveOwners, startTimer, transition } from "@/platform/transitions";
+import { created, endTimers, INVITATION_EXPIRED, MEMBERSHIP, mustTransition, otherActiveOwners, startTimer, transition } from "@/platform/transitions";
 import { emailProblem, normalEmail } from "@/modules/identity/rules";
 import { handOverVisits } from "@/modules/schedule/commands";
 import { INVITATION_DAYS, OWNER_ROLE_KEY, reachesMember, roleWithinRights } from "./rules";
+import { DAY_MS } from "@/platform/time/units";
 
 /** Leads that are still being worked on; finished ones keep their owner. */
 const OPEN_LEAD_STATUSES = ["new", "contacted", "qualified"];
 
 // Commands of members and employees: MVP-B4 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
 // resolver reads the record after the change, so a repeated request shows the current state.
-
-const DAY_MS = 86_400_000;
 
 /** The longest name and position of an employee. */
 export const EMPLOYEE_TEXT_MAX = 200;
@@ -72,8 +71,12 @@ async function locationsOf(scope: CommandScope, membershipId: string): Promise<s
   return rows.map((row) => row.locationId);
 }
 
-/** Starts the timer that ends an invitation after INVITATION_DAYS. The worker sends the email on the event. */
+/**
+ * Starts the timer that ends an invitation after INVITATION_DAYS, and ends the timers of earlier invitations of the
+ * member. The worker sends the email on the event.
+ */
 async function startInvitationTimer(scope: CommandScope, membershipId: string): Promise<void> {
+  await endTimers(scope, { workflow: MEMBERSHIP, id: membershipId }, INVITATION_EXPIRED);
   await startTimer(scope, { workflow: MEMBERSHIP, id: membershipId }, INVITATION_EXPIRED, new Date(scope.now.getTime() + INVITATION_DAYS * DAY_MS));
 }
 

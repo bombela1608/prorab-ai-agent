@@ -8,6 +8,7 @@ import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/pl
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
+import { lockCurrency } from "@/platform/tenancy";
 import { dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platform/transitions";
 import {
@@ -172,6 +173,7 @@ export const saveInvoice = defineCommand({
   input: z.object({ id: id.nullish(), input: invoiceInput, version }),
   async run(scope, { id: invoiceId, input, version: seen }) {
     const { tx, tenantId, now } = scope;
+    await lockCurrency(tx, tenantId);
     const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
     const kind = input.kind.toLowerCase();
     if (invoiceId) {
@@ -289,6 +291,7 @@ export const recordOfflinePayment = defineCommand({
   input: z.object({ input: paymentInput }),
   async run(scope, { input }) {
     const { tx, tenantId, now } = scope;
+    await lockCurrency(tx, tenantId);
     const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
     const errors: UserError[] = [];
     const method = input.method.toLowerCase();

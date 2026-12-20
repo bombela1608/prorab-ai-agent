@@ -5,8 +5,7 @@ import { AUTH_PATHS, RESEND_WAIT_SECONDS } from "@/modules/identity/rules";
 import { ActionButton } from "@/ui/action-button";
 import { postAuth } from "@/ui/data/auth";
 import { t } from "@/ui/messages";
-
-const SECOND_MS = 1000;
+import { SECOND_MS } from "@/platform/time/units";
 
 /** Sends the link again, after RESEND_WAIT_SECONDS since the page opened or since the last link. */
 export function ResendButton({ email }: { email: string }) {

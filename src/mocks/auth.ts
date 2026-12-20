@@ -16,6 +16,7 @@ import { signUpCode } from "@/platform/config";
 import { newId } from "@/platform/ids";
 import { safeReturnTo } from "@/platform/pages/return-to";
 import { accepted, deviceOf, fieldProblem, invalid, tooManyAttempts, type AuthAnswer, type FieldError } from "@/modules/identity/answers";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 import { t } from "@/ui/messages";
 export type { AuthAnswer, FieldError };
 import { MOCK_ACCOUNT, MOCK_NOW, TENANTS, type MockTenant } from "./fixtures";
@@ -33,9 +34,6 @@ export const MOCK_PASSWORD = "alpha-example-password";
 
 /** Emails that anyone can cause to one address within an hour, as ADDRESS_EMAILS_PER_HOUR of the server. */
 const ADDRESS_EMAILS_PER_HOUR = 3;
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-const MINUTE_MS = 60 * 1000;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

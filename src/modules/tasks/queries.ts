@@ -5,7 +5,7 @@ import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
-import { ACTOR_NAMES } from "@/platform/transitions/history";
+import { actorName } from "@/platform/transitions/history";
 import { withTenant } from "@/platform/tenancy";
 import { pageCursor, pageSize } from "@/platform/paging";
 
@@ -67,7 +67,7 @@ async function shape(tx: Transaction, context: RequestContext, rows: { row: Task
     createdBy: {
       type: row.createdByType.toUpperCase(),
       id: row.createdById,
-      name: (row.createdById && names.get(row.createdById)) || (ACTOR_NAMES[row.createdByType] ?? row.createdByType),
+      name: (row.createdById && names.get(row.createdById)) || actorName(row.createdByType),
     },
   }));
 }

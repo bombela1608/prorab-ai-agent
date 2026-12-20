@@ -1,6 +1,7 @@
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { ADDRESS_EMAILS_PER_HOUR, HOUR_MS } from "./rules";
+import { ADDRESS_EMAILS_PER_HOUR } from "./rules";
+import { HOUR_MS } from "@/platform/time/units";
 
 // Emails to a login wait in account_message; the worker sends them (send-messages.ts). A row with a link holds the kind
 // of link and the login, and for a sign-up the hash of its password: the worker makes the token when it sends.
