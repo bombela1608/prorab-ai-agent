@@ -72,9 +72,13 @@ export interface VisitorToken {
   expiresAt: Date;
 }
 
-/** A new token for a visitor of a channel. */
-export function visitorToken(channelId: string, now: Date, visitorId: string = newId()): { token: string; visitorId: string } {
-  const expiresAt = now.getTime() + VISITOR_SESSION_DAYS * DAY_MS;
+/**
+ * A token for a visitor of a channel. A new visitor's session lasts VISITOR_SESSION_DAYS; a resumed one keeps the end of
+ * the session it resumes, so renewing the token never makes the session longer.
+ */
+export function visitorToken(channelId: string, now: Date, resumed?: { visitorId: string; expiresAt: Date }): { token: string; visitorId: string } {
+  const visitorId = resumed?.visitorId ?? newId();
+  const expiresAt = resumed?.expiresAt.getTime() ?? now.getTime() + VISITOR_SESSION_DAYS * DAY_MS;
   return { token: signed({ ch: channelId, vid: visitorId, exp: expiresAt }), visitorId };
 }
 
@@ -109,17 +113,14 @@ function zeroBits(hash: Buffer): number {
   return bits;
 }
 
-/** True when the nonce solves a valid challenge of ours: sha256(challenge + nonce) starts with the needed zero bits. */
-export function proofSolved(challenge: string, nonce: string, now: Date): boolean {
+/**
+ * When the nonce solves a valid challenge of ours (sha256(challenge + nonce) starts with the needed zero bits): the end of
+ * the challenge, from its own content. Null when it does not.
+ */
+export function solvedProofEnds(challenge: string, nonce: string, now: Date): Date | null {
   const payload = verified<{ exp?: unknown; bits?: unknown }>(challenge);
-  if (!payload || typeof payload.exp !== "number" || typeof payload.bits !== "number" || payload.exp <= now.getTime()) return false;
-  return zeroBits(createHash("sha256").update(challenge + nonce).digest()) >= payload.bits;
-}
-
-/** When a challenge ends, from its own content, or null if it is not one of ours. */
-export function proofExpiresAt(challenge: string): Date | null {
-  const payload = verified<{ exp?: unknown }>(challenge);
-  return payload && typeof payload.exp === "number" ? new Date(payload.exp) : null;
+  if (!payload || typeof payload.exp !== "number" || typeof payload.bits !== "number" || payload.exp <= now.getTime()) return null;
+  return zeroBits(createHash("sha256").update(challenge + nonce).digest()) >= payload.bits ? new Date(payload.exp) : null;
 }
 
 /** Solves a challenge, as the browser does. Used by tests and by our own scripts. */
