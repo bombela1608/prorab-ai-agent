@@ -66,6 +66,17 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(page.getByText("No visits today")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "New order" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open calendar" })).toBeVisible();
+  // PILOT-F7: the blocks of the dashboard. "Needs attention" shows its entries or its empty state, never its error.
+  await expect(page.getByRole("heading", { level: 2, name: "Today's visits" })).toBeVisible();
+  const attention = page.getByRole("region", { name: "Needs attention" });
+  await expect(attention).toBeVisible();
+  await expect(attention.getByRole("listitem").first().or(attention.getByText("Nothing waits for you."))).toBeVisible();
+  // PILOT-F7.D8: the block Unpaid shows its invoices or its empty state.
+  await expect(page.getByRole("region", { name: "Unpaid invoices" }).getByRole("listitem").first().or(page.getByText("Nothing unpaid."))).toBeVisible();
+  // PILOT-F7.D9: the block Recent payments shows its payments or its empty state.
+  await expect(page.getByRole("region", { name: "Recent payments" }).getByRole("listitem").first().or(page.getByText("No payments yet"))).toBeVisible();
+  // PILOT-F7.D10: the block Activity shows its changes or its empty state.
+  await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem").first().or(page.getByText("Nothing has happened yet. Create a lead or an order."))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();

@@ -1,0 +1,253 @@
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { createDatabase } from "@/platform/db";
+import { newId } from "@/platform/ids";
+import { dateInZone } from "@/platform/time/zones";
+import { countQueries } from "../../../test/count-queries";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { changeOf, periodOfDays } from "./dashboard";
+
+// PILOT-F7, "Done when" 2: each number of the dashboard equals the sum or count of the list that it opens, read with the
+// list's own query and the same filters.
+
+const owner = createDatabase(inject("ownerDatabaseUrl"));
+const DAY_MS = 86_400_000;
+const ZONE = "America/Chicago";
+
+const DASHBOARD = `query($period: DateRange!, $locationId: ID) {
+  ownerDashboard(period: $period, locationId: $locationId) { revenue { amount currency } revenueChange activeOrders newLeads unpaid { amount } overdue { amount } }
+}`;
+const PAYMENTS = "query($status: [PaymentStatus!], $period: DateTimeRange, $locationId: ID) { payments(status: $status, period: $period, locationId: $locationId, first: 100) { nodes { amount { amount } } totalCount } }";
+const ORDERS = "query($filter: SalesOrderFilter) { orders(filter: $filter, first: 100) { nodes { id } totalCount } }";
+const LEADS = "query($filter: LeadFilter) { leads(filter: $filter, first: 100) { nodes { id } totalCount } }";
+const INVOICES = "query($status: [InvoiceStatus!], $overdue: Boolean, $locationId: ID) { invoices(status: $status, overdue: $overdue, locationId: $locationId, first: 100) { nodes { balance { amount } } totalCount } }";
+
+let founder: TestLogin;
+let company: { id: string; slug: string };
+let mainLocation: string;
+let otherLocation: string;
+let period: { from: string; to: string };
+let instants: { from: string; to: string };
+
+const run = (login: TestLogin, query: string, variables: Record<string, unknown> = {}) => staff(company.slug, login.cookie, query, variables);
+const sum = (nodes: { amount?: { amount: string }; balance?: { amount: string } }[]) => nodes.reduce((total, node) => total + BigInt((node.amount ?? node.balance)!.amount), BigInt(0));
+
+afterAll(async () => {
+  await owner.$disconnect();
+});
+
+beforeAll(async () => {
+  founder = await createLogin(owner, "Dana Dashboard");
+  company = await createStaffCompany(owner, founder);
+  const tenantId = company.id;
+  mainLocation = (await owner.location.findFirstOrThrow({ where: { tenantId } })).id;
+  otherLocation = newId();
+  await owner.location.create({ data: { id: otherLocation, tenantId, name: "North", timeZone: ZONE, businessHours: { weekly: {}, exceptions: [] } } });
+  const customerId = newId();
+  await owner.customer.create({ data: { id: customerId, tenantId, kind: "person", displayName: "Carl Customer" } });
+
+  // This month so far, in the zone of the company: from the first day to today.
+  const today = dateInZone(new Date(), ZONE);
+  period = { from: `${today.slice(0, 8)}01`, to: today };
+  const range = periodOfDays(period, ZONE);
+  instants = { from: range.from.toISOString(), to: range.to.toISOString() };
+  const inPeriod = new Date(range.from.getTime() + 60_000);
+  const before = new Date(range.from.getTime() - DAY_MS);
+
+  let number = 0;
+  const order = async (status: string, locationId: string) => {
+    const id = newId();
+    number += 1;
+    await owner.salesOrder.create({
+      data: { id, tenantId, number: `SO-${number}`, customerId, locationId, status, holdReason: status === "on_hold" ? "parts" : null, subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" },
+    });
+    return id;
+  };
+  const activeHere = await order("confirmed", mainLocation);
+  await order("in_progress", mainLocation);
+  await order("on_hold", otherLocation);
+  await order("requested", mainLocation);
+  await order("completed", mainLocation);
+
+  const payment = (amount: number, status: string, createdAt: Date, orderId: string | null = null) =>
+    owner.payment.create({
+      data: { id: newId(), tenantId, customerId, orderId, method: "cash", status, amount: BigInt(amount), currency: "USD", receivedOn: createdAt, idempotencyKey: newId(), createdAt },
+    });
+  await payment(10_000, "succeeded", inPeriod);
+  await payment(2_500, "succeeded", inPeriod, activeHere);
+  await payment(700, "cancelled", inPeriod);
+  await payment(5_000, "succeeded", before);
+
+  const invoice = async (status: string, balance: number, dueAt: Date, orderId: string | null = null) => {
+    number += 1;
+    await owner.invoice.create({
+      data: {
+        id: newId(), tenantId, number: `INV-${number}`, customerId, orderId, kind: "standalone", status, issuedAt: before, dueAt,
+        subtotal: BigInt(balance), taxTotal: BigInt(0), total: BigInt(balance), balance: BigInt(balance), currency: "USD",
+      },
+    });
+  };
+  await invoice("open", 30_000, new Date(Date.now() + 10 * DAY_MS));
+  await invoice("partially_paid", 4_000, new Date(Date.now() - DAY_MS), activeHere);
+  await invoice("paid", 0, before);
+
+  const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId } });
+  const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId } });
+  for (const createdAt of [inPeriod, inPeriod, before]) {
+    await owner.lead.create({ data: { id: newId(), tenantId, sourceId: source.id, stageId: stage.id, contactName: "Lena Lead", currency: "USD", createdAt } });
+  }
+});
+
+describe("the numbers of the dashboard", () => {
+  for (const locationId of [null, "main"] as const) {
+    it(`equal the lists they open, ${locationId ? "for one location" : "for all locations"}`, async () => {
+      const location = locationId ? mainLocation : null;
+      const answer = await run(founder, DASHBOARD, { period, locationId: location });
+      expect(answer.errors).toBeUndefined();
+      const dashboard = answer.data!.ownerDashboard;
+
+      const payments = (await run(founder, PAYMENTS, { status: ["SUCCEEDED", "PARTIALLY_REFUNDED", "DISPUTED"], period: instants, locationId: location })).data!.payments;
+      expect(BigInt(dashboard.revenue.amount)).toBe(sum(payments.nodes));
+      const orders = (await run(founder, ORDERS, { filter: { status: ["CONFIRMED", "IN_PROGRESS", "ON_HOLD"], locationId: location } })).data!.orders;
+      expect(dashboard.activeOrders).toBe(orders.totalCount);
+      expect(dashboard.activeOrders).toBe(orders.nodes.length);
+      const leads = (await run(founder, LEADS, { filter: { period: instants } })).data!.leads;
+      expect(dashboard.newLeads).toBe(leads.totalCount);
+      const unpaid = (await run(founder, INVOICES, { status: ["OPEN", "PARTIALLY_PAID"], locationId: location })).data!.invoices;
+      expect(BigInt(dashboard.unpaid.amount)).toBe(sum(unpaid.nodes));
+      const overdue = (await run(founder, INVOICES, { overdue: true, locationId: location })).data!.invoices;
+      expect(BigInt(dashboard.overdue.amount)).toBe(sum(overdue.nodes));
+    });
+  }
+
+  it("count what the period and the location hold, and leads of all locations", async () => {
+    const all = (await run(founder, DASHBOARD, { period })).data!.ownerDashboard;
+    expect(all).toMatchObject({ revenue: { amount: "12500", currency: "USD" }, activeOrders: 3, newLeads: 2, unpaid: { amount: "34000" }, overdue: { amount: "4000" } });
+    // 12,500 against 5,000 in the days right before, if the month has started more than a day ago; else the day before.
+    const north = (await run(founder, DASHBOARD, { period, locationId: otherLocation })).data!.ownerDashboard;
+    expect(north).toMatchObject({ revenue: { amount: "0" }, activeOrders: 1, newLeads: 2, unpaid: { amount: "0" }, overdue: { amount: "0" } });
+  });
+
+  // PILOT-F7.D8: the block "Unpaid" shows up to 5 open invoices, overdue ones first by due date, then the largest balance.
+  it("list the top unpaid invoices from the list of open invoices, overdue ones first", async () => {
+    const answer = await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id isOverdue balance { amount } } } }", { period });
+    expect(answer.errors).toBeUndefined();
+    const top = answer.data!.ownerDashboard.topUnpaid as { id: string; isOverdue: boolean; balance: { amount: string } }[];
+    expect(top.map((invoice) => [invoice.isOverdue, invoice.balance.amount])).toEqual([[true, "4000"], [false, "30000"]]);
+    const listed = (await run(founder, "query { invoices(status: [OPEN, PARTIALLY_PAID], first: 100) { nodes { id } } }")).data!.invoices.nodes.map((node: { id: string }) => node.id);
+    expect(top.every((invoice) => listed.includes(invoice.id))).toBe(true);
+  });
+
+  // Review of #506: issuing always sets a due date, but an open invoice without one must not drop out of the block.
+  it("keep an open invoice without a due date among the ones not overdue", async () => {
+    const TOP = "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id isOverdue balance { amount } } } }";
+    const before = (await run(founder, TOP, { period })).data!.ownerDashboard.topUnpaid as { id: string; isOverdue: boolean }[];
+    const notLate = before.find((invoice) => !invoice.isOverdue)!;
+    const { dueAt } = await owner.invoice.findUniqueOrThrow({ where: { id: notLate.id }, select: { dueAt: true } });
+    await owner.invoice.update({ where: { id: notLate.id }, data: { dueAt: null } });
+    try {
+      const after = (await run(founder, TOP, { period })).data!.ownerDashboard.topUnpaid as { id: string }[];
+      expect(after.map((invoice) => invoice.id)).toEqual(before.map((invoice) => invoice.id));
+    } finally {
+      await owner.invoice.update({ where: { id: notLate.id }, data: { dueAt } });
+    }
+  });
+
+  it("leave out a number whose list the person may not open", async () => {
+    const hr = await createLogin(owner, "Hana HR");
+    await addMember(owner, company.id, hr, "hr");
+    const answer = await run(hr, DASHBOARD, { period });
+    expect(answer.errors).toBeUndefined();
+    const role = await owner.role.findUniqueOrThrow({ where: { tenantId_key: { tenantId: company.id, key: "hr" } }, include: { permissions: true } });
+    const may = new Set(role.permissions.map((entry) => entry.permission));
+    const dashboard = answer.data!.ownerDashboard;
+    expect(dashboard.revenue === null).toBe(!may.has("payment.read"));
+    expect(dashboard.activeOrders === null).toBe(!may.has("order.read"));
+    expect(dashboard.newLeads === null).toBe(!may.has("lead.read"));
+    expect(dashboard.unpaid === null).toBe(!may.has("invoice.read"));
+    if (!may.has("invoice.read")) expect((await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id } } }", { period })).data!.ownerDashboard.topUnpaid).toEqual([]);
+  });
+
+  // Review of #469: the start page reads today's visits with its own operation, so the numbers must not read them again.
+  it("read today's visits only when the operation asks for them", async () => {
+    const VISIT_READ = /FROM "public"\."appointment"/;
+    const without = await countQueries(() => run(founder, DASHBOARD, { period }));
+    expect(without.count.statements.filter((text) => VISIT_READ.test(text))).toEqual([]);
+    const asked = await countQueries(() => run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { today { id } } }", { period }));
+    expect(asked.result.errors).toBeUndefined();
+    expect(asked.count.statements.some((text) => VISIT_READ.test(text))).toBe(true);
+  });
+
+  it("are refused without report.read", async () => {
+    const specialist = await createLogin(owner, "Sam Specialist");
+    await addMember(owner, company.id, specialist, "specialist");
+    const answer = await run(specialist, DASHBOARD, { period });
+    expect(answer.errors?.[0].extensions?.code).toBe("FORBIDDEN");
+  });
+
+  it("refuse a period that ends before it starts or is longer than a year", async () => {
+    for (const wrong of [{ from: "2026-12-10", to: "2026-12-09" }, { from: "2025-01-01", to: "2026-12-31" }]) {
+      const answer = await run(founder, DASHBOARD, { period: wrong });
+      expect(answer.errors?.[0].extensions?.code).toBe("VALIDATION");
+    }
+  });
+});
+
+// PILOT-F7.D10: the block Activity, the newest changes of status the person may read.
+describe("the recent activity of the dashboard", () => {
+  const ACTIVITY = "query($period: DateRange!, $locationId: ID, $first: Int) { ownerDashboard(period: $period, locationId: $locationId) { recentActivity(first: $first) { title subject { type label } } } }";
+  type Entry = { title: string; subject: { type: string; label: string } };
+  const activity = async (login: TestLogin, variables: Record<string, unknown> = {}) => {
+    const answer = await run(login, ACTIVITY, { period, ...variables });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.ownerDashboard.recentActivity as Entry[];
+  };
+
+  beforeAll(async () => {
+    const tenantId = company.id;
+    const held = await owner.salesOrder.findFirstOrThrow({ where: { tenantId, status: "on_hold" } });
+    const open = await owner.invoice.findFirstOrThrow({ where: { tenantId, status: "open" } });
+    const paid = await owner.payment.findFirstOrThrow({ where: { tenantId, status: "succeeded", amount: BigInt(10_000) } });
+    const lead = await owner.lead.findFirstOrThrow({ where: { tenantId } });
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+    const change = (entityType: string, entityId: string, event: string, fromState: string | null, toState: string, minutesAgo: number) =>
+      owner.stateTransition.create({ data: { id: newId(), tenantId, entityType, entityId, event, fromState, toState, actorType: "system", eventId: newId(), occurredAt: at(minutesAgo) } });
+    // Newest first: the order (other location), the payment, the invoice issued, the lead; the draft is not shown.
+    await change("sales_order", held.id, "put_on_hold", "in_progress", "on_hold", 1);
+    await change("payment", paid.id, "recorded_offline", "pending", "succeeded", 2);
+    await change("invoice", open.id, "issued", "draft", "open", 3);
+    await change("invoice", open.id, "created", null, "draft", 4);
+    await change("lead", lead.id, "contact_made", "new", "contacted", 5);
+  });
+
+  it("lists the newest changes first, worded as on the timeline, without the drafts of invoices", async () => {
+    const entries = await activity(founder);
+    expect(entries.map((entry) => entry.subject.type)).toEqual(["SALES_ORDER", "PAYMENT", "INVOICE", "LEAD"]);
+    expect(entries[2].title).toMatch(/^Invoice INV-\d+ issued$/);
+    expect(entries[1].title).toBe("Payment of $100.00 received");
+    expect(entries[0].title).toMatch(/^Order SO-\d+: /);
+  });
+
+  it("follows the location of the dashboard and the number asked", async () => {
+    expect((await activity(founder, { locationId: mainLocation })).map((entry) => entry.subject.type)).not.toContain("SALES_ORDER");
+    expect(await activity(founder, { first: 2 })).toHaveLength(2);
+  });
+
+  it("leaves out the kinds the person may not read", async () => {
+    const hr = await createLogin(owner, "Hal HR");
+    await addMember(owner, company.id, hr, "hr");
+    const role = await owner.role.findUniqueOrThrow({ where: { tenantId_key: { tenantId: company.id, key: "hr" } }, include: { permissions: true } });
+    const may = new Set(role.permissions.map((entry) => entry.permission));
+    const types = (await activity(hr)).map((entry) => entry.subject.type);
+    const READS: Record<string, string> = { SALES_ORDER: "order.read", PAYMENT: "payment.read", INVOICE: "invoice.read", LEAD: "lead.read" };
+    for (const [type, permission] of Object.entries(READS)) expect(types.includes(type)).toBe(may.has("history.read") && may.has(permission));
+  });
+});
+
+describe("the change of revenue", () => {
+  it("is a fraction of the period before, and null without revenue before", () => {
+    expect(changeOf(BigInt(12_500), BigInt(10_000))).toBe("0.2500");
+    expect(changeOf(BigInt(5_000), BigInt(10_000))).toBe("-0.5000");
+    expect(changeOf(BigInt(10_000), BigInt(10_000))).toBe("0.0000");
+    expect(changeOf(BigInt(10_000), BigInt(0))).toBeNull();
+  });
+});

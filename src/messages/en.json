@@ -588,13 +588,41 @@
     "moreVisits": "Showing the first {shown} of {total} visits. The calendar shows all of them.",
     "openCalendar": "Open calendar",
     "nobody": "—",
+    "numbers": "This month",
+    "revenue": "Revenue",
+    "revenueChange": "{change} against the days before",
+    "activeOrders": "Active orders",
+    "newLeads": "New leads",
+    "unpaid": "Unpaid",
+    "overdue": "{amount} overdue",
+    "attention": "Needs attention",
+    "nothingWaits": "Nothing waits for you.",
+    "unpaidTitle": "Unpaid invoices",
+    "nothingUnpaid": "Nothing unpaid.",
+    "createInvoice": "Create invoice",
+    "overdueWord": "Overdue",
+    "paymentsTitle": "Recent payments",
+    "noPayments": "No payments yet",
+    "recordPayment": "Record a payment",
+    "activityTitle": "Activity",
+    "nothingHappened": "Nothing has happened yet. Create a lead or an order.",
+    "since": "since {moment}",
+    "reason": {
+      "CONVERSATION_WAITING": "Waits for an answer",
+      "QUOTE_ACCEPTED": "Quote accepted, no visit yet",
+      "ORDER_ON_HOLD": "On hold for more than 3 days",
+      "VISIT_CONFLICT": "Visit no longer fits",
+      "INVOICE_OVERDUE": "Overdue",
+      "PAYMENT_DISPUTED": "Payment disputed"
+    },
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
       "tax": "Continue with tax",
       "team": "Continue with the team"
     },
-    "backToStart": "Back to Get started"
+    "backToStart": "Back to Get started",
+    "todayBlock": "Today's visits"
   },
   "locations": {
     "title": "Locations",
@@ -1799,5 +1827,9 @@
       "service_unavailable": "The file could not be read now. Choose Read again in a few minutes.",
       "unknown": "The file could not be read. Upload it again, or send it to support."
     }
+  },
+  "dashboard": {
+    "seeAll": "See all",
+    "blockFailed": "{title} could not be loaded."
   }
 }

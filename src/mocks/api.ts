@@ -37,6 +37,7 @@ import {
 import { dateInZone } from "@/platform/time/zones";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
+import { dashboardResolvers } from "./dashboard";
 import { fileResolvers } from "./files";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
 import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
@@ -515,6 +516,10 @@ const tasks = taskResolvers({
 const notifications = notificationResolvers({ storeOf, connection, isOwner: (context) => (context.session as MockSession).role === "Owner" });
 const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
 
+const dashboard = dashboardResolvers({
+  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations },
+});
+
 const files = fileResolvers({
   storeOf,
   actorOf: (context) => {
@@ -537,6 +542,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...search.Query,
     ...tasks.Query,
     ...knowledge.Query,
+    ...dashboard.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);
@@ -745,6 +751,8 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     // The money of an invoice follows its lines, total and balance, which change with each payment (#357).
     if (record.__typename === "Invoice" && INVOICE_MONEY_FIELDS.includes(field.name)) return invoiceMoney(record as MockRecord)[field.name];
     const value = record[field.name];
+    // A field with arguments that a mock gives as a function of them, such as recentActivity(first) of the dashboard.
+    if (typeof value === "function") return (value as (args: Record<string, unknown>) => unknown)(args as Record<string, unknown>);
     // A field that the stored record lacks, such as one a later phase adds to a type, gets a generated value if it is
     // required, so the mock still answers every operation.
     if (value === undefined && field.args.length === 0) return store && isNonNullType(field.type) ? store.generator.value(field.type, field.name, type.name, 0, 1) : null;

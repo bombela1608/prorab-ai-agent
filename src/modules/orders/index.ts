@@ -2,7 +2,7 @@
 export { orderResolvers } from "./graphql";
 export { UNCONFIRMED_ORDER_HOURS } from "./commands";
 export { REQUEST_EXPIRED } from "./rules";
-export { ordersInRange } from "./queries";
+export { ordersInRange, readOrders } from "./queries";
 
 import { linkOrders } from "@/modules/crm";
 import { linkInvoiceOrders } from "@/modules/finance";

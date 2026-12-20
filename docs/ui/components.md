@@ -89,7 +89,7 @@ Progress of a longer flow or a workflow.
 
 Table with sorting, filters, paging, row actions. Cards on phones.
 
-- Props: `columns`, `connection`, `onLoadMore`
+- Props: `columns`, `connection`, `onLoadMore`, `framed` (false inside a DashboardBlock)
 - States: loading, empty, no results, error, selected rows
 
 ### Board
@@ -124,8 +124,16 @@ Workflow state in the language of the company.
 
 One number with change and link.
 
-- Props: `label`, `value`, `change`, `href`
+- Props: `label`, `value`, `change`, `detail`, `href`
 - States: loading, no data
+
+### DashboardBlock
+
+One block of the dashboard: a title, the link to its list ("See all", or a label of its own), and its content. All blocks of the first screen use it, so they look and behave the same.
+
+- Props: `title`, `href`, `linkLabel`, `badge`, `state`, `empty`, `allowed`, `onRetry`, `reference`, `size`
+- States: loading (a skeleton of the same height as the content, so the page does not jump), empty (what it means and the next step), error (with Try again), hidden (`allowed` is false when the person may not open its list)
+- The content has a least height by `size` (`short` or `tall`) in every state. Colours, space and type only from the tokens.
 
 ### Chart
 
@@ -367,7 +375,7 @@ Explains a plan limit and who can change the plan.
 
 Shape of the page while it loads.
 
-- Props: `variant`
+- Props: `variant` (`text`, `table`, `page`, `block`, `list`), `rows`
 - States: —
 
 ## Conversation
