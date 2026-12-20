@@ -28,4 +28,9 @@ describe("address of a company", () => {
       expect(slugProblem(slug), slug).toBe("reserved");
     }
   });
+
+  // Refs #240: an address that reads as an empty value would hide a link built without the company.
+  it("keeps words that stand for no value", () => {
+    for (const slug of ["none", "null", "undefined"]) expect(slugProblem(slug), slug).toBe("reserved");
+  });
 });
