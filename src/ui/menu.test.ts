@@ -36,6 +36,7 @@ describe("staffMenu", () => {
           { key: "locations", label: "Locations", href: "/t/alpha/settings/locations" },
           { key: "tax", label: "Tax", href: "/t/alpha/settings/tax" },
           { key: "knowledge", label: "Knowledge", href: "/t/alpha/settings/knowledge" },
+          { key: "websiteChat", label: "Website chat", href: "/t/alpha/settings/assistant/website" },
         ],
       },
     ]);
@@ -46,9 +47,9 @@ describe("staffMenu", () => {
   // MVP-F9 adds Invoices and Payments for those who read them; PILOT-F2 adds the Inbox for those who read conversations;
   // PILOT-F9 adds Tasks for those who read tasks; PILOT-F3 adds Knowledge for those who read it.
   it.each([
-    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge"]],
-    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge"]],
-    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax,knowledge"]],
+    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge,websiteChat"]],
+    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge,websiteChat"]],
+    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax,knowledge,websiteChat"]],
     ["Finance", ["dashboard", "tasks", "leads", "orders", "customers", "services", "invoices", "payments"]],
     ["HR", ["dashboard", "calendar", "tasks", "services", "team:employees,timeOff"]],
     ["Specialist", ["dashboard", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees"]],

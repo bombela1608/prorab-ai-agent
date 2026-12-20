@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { calculatePrice, priceLines, type LineInput } from "@/modules/catalog";
 import { customersInRange, leadsInRange, mustSendLeadEvent } from "@/modules/crm";
+import { beyondLimit } from "@/modules/quotes/limits";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { UserError } from "@/platform/errors";
@@ -139,6 +140,9 @@ export const createOrder = defineCommand({
     if (Array.isArray(priced)) errors.push(...priced);
     if (errors.length > 0) return refused(...errors);
     const prices = priced as Priced;
+    // The limits of quotes count for the lines of an order too (PILOT-B4).
+    const limit = await beyondLimit(scope, prices.lines.map((line) => ({ ...line, changed: true })), prices.totals.total);
+    if (limit) return refused(limit);
 
     await lockCurrency(tx, tenantId);
     const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
@@ -261,6 +265,18 @@ export const updateOrder = defineCommand({
     const totals = calculatePrice(prices.lines);
     prices.lines.forEach((line, index) => (line.total = totals.lines[index].total));
     const repriced = { totals, lines: prices.lines };
+    // A line is changed when it is new or its quantity, price or discount differ; a removed line changes the order too.
+    const changedLine = (line: Priced["lines"][number]) => {
+      const old = kept.get(line.id);
+      return !old || Number(line.quantity) !== Number(old.quantity.toString()) || line.unitPrice !== old.unitPrice || line.discount !== old.discount;
+    };
+    const linesChanged = repriced.lines.some(changedLine) || existing.some((line) => !repriced.lines.some((entry) => entry.id === line.id));
+    // The lines and prices of an order from a quote stay as accepted: only a person who approves quotes changes them.
+    if (order.quoteId && linesChanged && !scope.can("quote.approve")) {
+      return refusedWith({ id: orderId }, { code: "FORBIDDEN", reason: "from_quote", message: "The lines of an order from a quote change only with the right to approve quotes.", field: ["input", "lines"] });
+    }
+    const limit = await beyondLimit(scope, repriced.lines.map((line) => ({ ...line, changed: changedLine(line) })), totals.total, order.total);
+    if (limit) return refusedWith({ id: orderId }, limit);
 
     const stay = new Set(prices.lines.map((line) => line.id));
     await tx.orderLine.updateMany({ where: { orderId, removedAt: null, id: { notIn: [...stay] } }, data: { removedAt: now, updatedAt: now } });
