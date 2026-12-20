@@ -8,8 +8,8 @@ import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { APPOINTMENT } from "@/platform/transitions";
-import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { freeSlots, type Busy } from "./free-time";
+import { dateInZone } from "@/platform/time/zones";
+import { afterLastDay, freeSlots, type Busy } from "./free-time";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION, visitStepRefusal } from "./rules";
 
 // Reads of visits, time off and free times for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema.
@@ -307,9 +307,10 @@ export async function readSlots(context: RequestContext, args: Record<string, un
     if (id != null && !isUuid(id)) throw new AppError("VALIDATION", "An id is not valid.");
   }
   return withTenant(context.tenantId, async (tx) => {
+    // Without a location: the oldest one in the reader's range, not the oldest of the company, which may be outside it.
     const location = search.locationId
       ? await tx.location.findFirst({ where: { id: search.locationId, archivedAt: null } })
-      : await tx.location.findFirst({ where: { archivedAt: null }, orderBy: { createdAt: "asc" } });
+      : await tx.location.findFirst({ where: { archivedAt: null, ...(filter.locationIds !== null ? { id: { in: [...filter.locationIds] } } : {}) }, orderBy: { createdAt: "asc" } });
     if (!location || (filter.locationIds !== null && !filter.locationIds.includes(location.id))) return [];
     // Days are days of the location: an employee works to the end of their last day there, not to midnight UTC.
     const today = dateInZone(context.now, location.timeZone);
@@ -333,10 +334,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
     });
     // After the last day an employee has no time, from the next day on, as booking checks it (employee_left).
     for (const employee of employees) {
-      if (employee.leftOn) {
-        const dayAfter = new Date(employee.leftOn.getTime() + DAY_MS).toISOString().slice(0, 10);
-        busy.push({ employeeId: employee.id, from: zonedToUtcOrThrow(dayAfter, "00:00", location.timeZone).getTime(), to: Number.POSITIVE_INFINITY });
-      }
+      if (employee.leftOn) busy.push({ employeeId: employee.id, from: afterLastDay(employee.leftOn, location.timeZone).getTime(), to: Number.POSITIVE_INFINITY });
     }
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,
