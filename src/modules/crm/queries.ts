@@ -10,14 +10,12 @@ import { CREATED_EVENT, HOLD_EXPIRED, LEAD } from "@/platform/transitions";
 import { formatMoney } from "@/ui/format";
 import { t, type MessageKey } from "@/ui/messages";
 import { searchDigits } from "./rules";
+import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reads of customers, leads, sources, pipelines, notes and the timeline for docs/api/graphql/staff/01-mvp.graphql, in
 // the shape of the schema. "Own" for a specialist: customers and leads that they own (MVP-B4); MVP-B6 orders add the
 // customers of their orders.
 
-/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
 
 /** Events of a lead that people send through an operation. order_created comes with an order, timers with none. */
@@ -31,16 +29,6 @@ type CustomerRow = Prisma.CustomerGetPayload<{ include: typeof CUSTOMER_INCLUDE 
 
 export const LEAD_INCLUDE = { stage: true, source: true, customer: { include: CUSTOMER_INCLUDE } } satisfies Prisma.LeadInclude;
 type LeadRow = Prisma.LeadGetPayload<{ include: typeof LEAD_INCLUDE }>;
-
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
-}
-
-function cursor(after: unknown): string | null {
-  if (after == null) return null;
-  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
-  return after;
-}
 
 const money = (amount: bigint, currency: string) => ({ amount, currency });
 
@@ -160,7 +148,7 @@ export function customerSearch(search: string): Prisma.CustomerWhereInput {
 export async function readCustomers(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "customer.read");
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   const input = (args.filter ?? {}) as { search?: string | null; ownerId?: string | null; kind?: string | null };
   checkFilterIds(input.ownerId);
   const search = input.search?.trim() ?? "";
@@ -263,7 +251,7 @@ export function leadSearch(search: string): Prisma.LeadWhereInput {
 export async function readLeads(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "lead.read");
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   const input = (args.filter ?? {}) as { pipelineId?: string | null; status?: string[] | null; stageId?: string | null; ownerId?: string | null; sourceId?: string | null; search?: string | null };
   checkFilterIds(input.pipelineId, input.stageId, input.ownerId, input.sourceId);
   const search = input.search?.trim() ?? "";
@@ -359,7 +347,7 @@ export async function readNotes(context: RequestContext, args: { subject: { type
   scopeFilter(context, "note.read");
   const { type, id } = args.subject;
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 };
   if (!isNoteSubject(type) || !isUuid(id)) return empty;
   return withTenant(context.tenantId, async (tx) => {

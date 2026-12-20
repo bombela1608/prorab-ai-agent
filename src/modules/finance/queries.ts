@@ -6,21 +6,19 @@ import { fileOf } from "@/modules/files/queries";
 import { employeesByIds } from "@/modules/team";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
-import { AppError } from "@/platform/errors";
 import { checkFilterIds, isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { INVOICE, PAYMENT } from "@/platform/transitions";
 import { ORDER_LINE_BILLING, orderBalance, unbilledAmount } from "./billing";
 import { COUNTING_PAYMENT_STATUSES, UNPAID_STATUSES } from "./rules";
+import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reads of invoices and payments for docs/api/graphql/staff/01-mvp.graphql (MVP-B8). An invoice belongs to the location
 // of its order, otherwise to the oldest location; "own" invoices are those of own orders. A payment belongs to its
 // order, otherwise to the order of an invoice it pays, otherwise to the oldest location; "own" payments are those the
 // person collected or of own orders.
 
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
 const NONE = { id: { in: [] as string[] } };
 const ZERO = BigInt(0);
 
@@ -299,16 +297,6 @@ export async function billingOfOrders(tx: Transaction, context: RequestContext, 
   return { byOrder: result, billedLineIds: new Set(billed.map((line) => line.orderLineId!)) };
 }
 
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
-}
-
-function cursorOf(after: unknown): string | null {
-  if (after == null) return null;
-  if (!isUuid(String(after))) throw new AppError("VALIDATION", "The cursor is not valid.");
-  return String(after);
-}
-
 /** The orders of the shown records, read once, so the main records show their order without another request. */
 async function withOrders(tx: Transaction, context: RequestContext, orderIds: (string | null)[], read: (orders: ReadonlyMap<string, unknown>) => ReturnType<typeof financeGraph>) {
   const ids = [...new Set(orderIds.filter((id): id is string => id !== null))];
@@ -320,7 +308,7 @@ async function withOrders(tx: Transaction, context: RequestContext, orderIds: (s
 export async function readInvoices(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "invoice.read");
   const first = pageSize(args.first);
-  const after = cursorOf(args.after);
+  const after = pageCursor(args.after);
   const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   return withTenant(context.tenantId, async (tx) => {
     checkFilterIds(args.customerId, args.locationId);
@@ -370,7 +358,7 @@ export async function readInvoice(context: RequestContext, id: string) {
 export async function readPayments(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "payment.read");
   const first = pageSize(args.first);
-  const after = cursorOf(args.after);
+  const after = pageCursor(args.after);
   const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   const period = args.period as { from: Date | string; to: Date | string } | null | undefined;
   return withTenant(context.tenantId, async (tx) => {

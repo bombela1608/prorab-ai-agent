@@ -12,14 +12,12 @@ import { searchDigits } from "@/modules/crm/rules";
 import { billingOfOrders } from "@/modules/finance";
 import { OPEN_STATUSES, visitsOfOrders } from "@/modules/schedule";
 import { ORDER_EVENT_PERMISSIONS, REQUEST_EXPIRED } from "./rules";
+import { pageSize } from "@/platform/paging";
 
 // Reads of orders for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema. "Own" for a specialist: orders
 // they created, and orders with a visit of their employee (MVP-B7). A member limited to locations sees the orders of
 // these locations.
 
-/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
 
 const ORDER_INCLUDE = {
@@ -41,10 +39,6 @@ export function ordersInRange(filter: ScopeFilter): Prisma.SalesOrderWhereInput 
       filter.locationIds !== null ? { locationId: { in: [...filter.locationIds] } } : {},
     ],
   };
-}
-
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
 }
 
 const money = (amount: bigint, currency: string) => ({ amount, currency });

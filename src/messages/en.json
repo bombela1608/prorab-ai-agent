@@ -125,6 +125,7 @@
     "taken": "This is already in use.",
     "version_old": "This was changed in the meantime.",
     "key_reused": "An earlier save went through with the values sent then. Check them on the page, then save again for your newest changes.",
+    "archived": "This is archived. Choose another one.",
     "secret_shown": "This was already created, and its secret is shown only once. Create a new one.",
     "last_owner": "The last owner must stay.",
     "last_location": "The last location must stay.",

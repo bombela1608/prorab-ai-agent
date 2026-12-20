@@ -203,6 +203,21 @@ describe("changing an order", () => {
 });
 
 describe("the lines of an order that changes", () => {
+  // Issue #132: a new line cannot take an archived service; a line already on the order keeps it.
+  it("refuse an archived service on a new line and keep it on a kept line", async () => {
+    const itemId = await service("Retired", 2000);
+    const customerId = await customer("Rita Retired");
+    const { salesOrder } = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
+    await run("mutation($id: ID!) { catalogItemArchive(id: $id) { errors { code } } }", { id: itemId });
+    const fresh = await order({ customerId, lines: [{ catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] });
+    expect(fresh.errors).toEqual([{ code: "VALIDATION", reason: "archived", field: ["input", "lines", "0", "catalogItemId"] }]);
+    const kept = [{ id: salesOrder.lines[0].id, catalogItemId: itemId, quantity: "2", fulfilment: "APPOINTMENT" }];
+    const updated = await run(UPDATE, { id: salesOrder.id, input: { customerId, locationId, lines: kept } });
+    expect(updated.data!.orderUpdate.errors).toEqual([]);
+    const added = await run(UPDATE, { id: salesOrder.id, input: { customerId, locationId, lines: [...kept, { catalogItemId: itemId, quantity: "1", fulfilment: "APPOINTMENT" }] } });
+    expect(added.data!.orderUpdate.errors).toEqual([{ code: "VALIDATION", reason: "archived", field: ["input", "lines", "1", "catalogItemId"] }]);
+  });
+
   it("refuse a line named twice, so the totals always match the lines", async () => {
     const itemId = await service("Twice", 1000);
     const customerId = await customer("Tess Twice");

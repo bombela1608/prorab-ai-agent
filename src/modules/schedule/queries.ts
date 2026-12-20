@@ -11,13 +11,11 @@ import { APPOINTMENT } from "@/platform/transitions";
 import { dateInZone } from "@/platform/time/zones";
 import { afterLastDay, freeSlots, type Busy } from "./free-time";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION, visitStepRefusal } from "./rules";
+import { pageSize } from "@/platform/paging";
 
 // Reads of visits, time off and free times for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema.
 // "Own" for a specialist: the visits of their employee. A member limited to locations sees the visits there.
 
-/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
-const MAX_PAGE = 100;
-const DEFAULT_PAGE = 50;
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
 const MINUTE_MS = 60_000;
 
@@ -127,10 +125,6 @@ export async function visitsOfOrders(tx: Transaction, context: RequestContext, o
   });
   for (const visit of await visitsOf(tx, context, rows, { orders })) byOrder.get(visit.orderId!)!.push(visit);
   return byOrder;
-}
-
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
 }
 
 function period(value: unknown): { from: Date; to: Date } {
