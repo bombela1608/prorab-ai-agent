@@ -122,6 +122,21 @@ The owner allowed merges with green checks and releases of `main` overnight. The
 - The release of `9dc09ee` failed at the new check for a running release task: the GitHub release role has no `ecs:ListTasks`. The site went back to `98a96006bc6c` by itself and was checked. #307 lets the release go on with a warning; `infra/github.ts` adds the permission, which takes effect when the owner deploys the stack.
 - Releases wait while the queue merges: each merge starts a newer release, which cancels the one waiting for CI. Pause merging until a release is online.
 - The release loop was stopped at about 01:25 UTC because the SSO login ends at about 02:00. Merges go on; releases go on after `aws sso login --profile prorab`.
+- Later in the night, the review issues were worked through, one PR each. Each PR touching access, money, locks or migrations had the code reviewer first:
+  - #132 → #320
+  - #124 → #319
+  - #121 → #323
+  - #112 → #324
+  - #118 → #322 (the reviewer's question found a balance bug, fixed in e6c4bd3)
+  - #114 → #326
+  - #109 → #327
+  - #103 → #328
+  - #107 → #329 (adds the nullable column `outbox_event.claimed_at`)
+  - #196 → #321
+  - #205 → #331 (team picked option 3: the search stays without a trigram index and the decision text now says so)
+  - mock `slots` → #330
+  - #169, #159, #154 and #182 were already fixed and are closed.
+- The merge queue updates each PR to main and waits for CI, about 12 minutes a PR.
 - The pilot was not started: its gate is MVP-I5 Done. Done when 2, 3 and 5 were done on 2026-12-19 (#312 corrects the status). Open: 1 (inviting a colleague, owner) and 4 (SES production access).
 
 Left for the owner from the night:
@@ -133,6 +148,7 @@ Left for the owner from the night:
 | Deploy the stack for `ecs:ListTasks` of the release role | #307 |
 | `@confirm` (a second check of identity on sensitive operations) | #142 |
 | `/t/none/` links: which page shows them; QA to say | #240 |
+| Purge of very large companies (policy per statement, batch deletes; RLS and `app_purge` grant change), and a file uploaded through a link issued before `closing` | #325 |
 
 ## Waiting for the owner
 
@@ -150,7 +166,6 @@ Decisions that the reviews of 2026-12-19 left, each with its issue. The faults t
 | A timer whose effect refuses: drop or keep retrying | #137 |
 | DateTime without a zone, BigInt as a JSON number | #142 |
 | Rollbacks and releases in one concurrency group, `--back` and the migration waiter | #184 |
-| Search without the decided trigram index, which row security keeps from use | #205 |
 
 - SES production access: the answer of AWS to the support case. Then items 1 and 4 of MVP-I5.
 - Stopping the site once more shows how soon `SiteDown` comes with #99, about 3 minutes expected. It stops the site, so it waits for the owner.
