@@ -1,8 +1,9 @@
 import { execute, parse } from "graphql";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { mockSession, mockStaffSchema, resetMock } from "./api";
 import { mockFile, putMockFile } from "./files";
+import { MOCK_IMPORT_ROWS_PER_SECOND } from "./imports";
 import type { RoleName } from "./roles";
 
 // PILOT-F7: the mock of customerImport and importJob answers as PILOT-B9 does, for the import page.
@@ -18,7 +19,7 @@ const UPLOAD = `mutation($name: String!, $size: BigInt!) { uploadCreate(name: $n
 const IMPORT = `mutation($fileId: ID!, $mapping: JSON!) { customerImport(fileId: $fileId, mapping: $mapping) {
   importJob { id total processed imported known rejected finishedAt reportFile { name downloadUrl } } errors { code reason field }
 } }`;
-const JOB = `query($id: ID!) { importJob(id: $id) { id total imported known rejected finishedAt } }`;
+const JOB = `query($id: ID!) { importJob(id: $id) { id total processed imported known rejected finishedAt reportFile { name downloadUrl } } }`;
 const CUSTOMERS = `query($search: String) { customers(filter: { search: $search }) { nodes { displayName contacts { kind value } addresses { address { city country } } } } }`;
 
 type Payload = {
@@ -46,26 +47,52 @@ const CSV = [
   "Twice Other,,TWICE@example.com,,,,",
 ].join("\n");
 
-beforeEach(() => resetMock());
+beforeEach(() => {
+  resetMock();
+  vi.useFakeTimers({ toFake: ["Date"] });
+});
+afterEach(() => vi.useRealTimers());
+
+/** The job as the page reads it after `seconds`. */
+async function jobAfter(id: string, seconds: number) {
+  vi.setSystemTime(Date.now() + seconds * 1000);
+  return (await run<{ importJob: NonNullable<Payload["importJob"]> }>(JOB, { id })).importJob;
+}
 
 describe("customer import mock", () => {
   it("imports good rows, reports known and refused ones, and offers the report", async () => {
     const answer = await start(await uploaded(CSV), MAPPING);
     expect(answer.errors).toEqual([]);
-    expect(answer.importJob).toMatchObject({ total: 5, processed: 5, imported: 2, known: 2, rejected: 1, reportFile: { name: "import-report.csv" } });
-    expect(answer.importJob!.finishedAt).not.toBeNull();
+    expect(answer.importJob).toMatchObject({ total: 5, processed: 0, finishedAt: null, reportFile: null });
+    const job = await jobAfter(answer.importJob!.id, 1);
+    expect(job).toMatchObject({ total: 5, processed: 5, imported: 2, known: 2, rejected: 1, reportFile: { name: "import-report.csv" } });
+    expect(job.finishedAt).not.toBeNull();
 
     const found = (await run<{ customers: { nodes: { displayName: string; contacts: { kind: string; value: string }[]; addresses: { address: { city: string; country: string } }[] }[] } }>(CUSTOMERS, { search: "Imke" })).customers.nodes;
     expect(found).toEqual([{ displayName: "Imke Import", contacts: [{ kind: "PHONE", value: "+14155550187" }], addresses: [{ address: { city: "Oakland", country: "US" } }] }]);
 
-    const reportId = answer.importJob!.reportFile!.downloadUrl.split("/").at(-1)!;
+    const reportId = job.reportFile!.downloadUrl.split("/").at(-1)!;
     const report = new TextDecoder().decode(mockFile(reportId)!.content);
     expect(report).toContain("3,Known: a customer has this phone or email. Nothing was changed.,Jane Again");
     expect(report).toContain("4,The name is missing.");
     expect(report).toContain("6,Known");
+  });
 
-    const job = await run<{ importJob: { id: string; imported: number } }>(JOB, { id: answer.importJob!.id });
-    expect(job.importJob).toMatchObject({ imported: 2 });
+  it("imports a little at a time, so the page can show the progress", async () => {
+    const rows = Array.from({ length: MOCK_IMPORT_ROWS_PER_SECOND * 3 }, (_, index) => `Row ${index},,row${index}@progress.example`);
+    const answer = await start(await uploaded(["Full Name,Mobile,E-mail", ...rows].join("\n")), { name: "Full Name", email: "E-mail" });
+    const id = answer.importJob!.id;
+    expect(await jobAfter(id, 1)).toMatchObject({ total: rows.length, processed: MOCK_IMPORT_ROWS_PER_SECOND, finishedAt: null });
+    const done = await jobAfter(id, 2);
+    expect(done).toMatchObject({ processed: rows.length, imported: rows.length, reportFile: null });
+    expect(done.finishedAt).not.toBeNull();
+  });
+
+  it("allows one import at a time", async () => {
+    const first = await start(await uploaded(CSV), MAPPING);
+    expect((await start(await uploaded(CSV), MAPPING)).errors).toEqual([{ code: "CONFLICT", reason: "import_running", field: null }]);
+    await jobAfter(first.importJob!.id, 1);
+    expect((await start(await uploaded(CSV), MAPPING)).errors).toEqual([]);
   });
 
   it("needs a column for the name, and an upload of a CSV file", async () => {

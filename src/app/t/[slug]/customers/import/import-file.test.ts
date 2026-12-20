@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exampleOf, guessTargets, mappingOf, PREVIEW_ROWS, previewOf, readFile, type Target } from "./import-file";
+import { exampleOf, guessTargets, mappingOf, PREVIEW_ROWS, previewOf, readFile, withSaved, type Target } from "./import-file";
 
 // PILOT-F7, import in the browser: columns with known names match by themselves, in English and Spanish; files of
 // Excel and of Google Sheets, with accents and commas in the cells, are read correctly (Done when 3); the preview shows
@@ -88,5 +88,19 @@ describe("the preview", () => {
   it("needs a column for the name", () => {
     const file = read(utf8(csv));
     expect(previewOf(file, [null, "phone"], "US")).toBeNull();
+  });
+});
+
+describe("a corrected report", () => {
+  it("is read with the fields chosen for the file, and its added columns are left out", () => {
+    const header = ["Line", "Reason", "Who", "Mobile", "Since"];
+    const saved = { Who: "name", Mobile: "phone" } as const;
+    expect(withSaved(header, guessTargets(header), saved)).toEqual([null, null, "name", "phone", null]);
+  });
+
+  it("keeps a choice of the person over a guess of the same field", () => {
+    const header = ["Name", "Company"];
+    expect(withSaved(header, guessTargets(header), { Company: "name" })).toEqual([null, "name"]);
+    expect(withSaved(header, guessTargets(header), null)).toEqual(["name", null]);
   });
 });
