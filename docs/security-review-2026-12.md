@@ -422,13 +422,13 @@ Branch `fix/security-review` does the items above. These parts remain:
 
 - [x] **C-09** A checked file can be replaced by a file of the same size while its upload link works, for up to 15 minutes. Copy the checked file to a final key on attach. Fixed for issue #55: `attachmentAdd` checks a copy at `<company>/checked/<file>` and deletes the upload key.
 - [x] **C-08** An Admin limited to some locations can still change members of other locations. Fixed for issue #56: `memberFor` answers `NOT_FOUND` for a member whose locations are not all among the caller's own.
-- [ ] **C-13** `script-src` keeps `'unsafe-inline'`. Add a nonce from `src/proxy.ts`.
-- [ ] **C-13** The headers allow framing nowhere. The chat widget of the pilot needs its own `frame-ancestors` rule.
+- [x] **C-13** `script-src` keeps `'unsafe-inline'`. Add a nonce from `src/proxy.ts`. Fixed for issue #57: `src/proxy.ts` gives every page but `/frame` a policy with a new nonce and `'strict-dynamic'`, and every page renders on request, as the owner accepted. `e2e/security.spec.ts` checks that an injected inline handler does not run.
+- [x] **C-13** The headers allow framing nowhere. The chat widget of the pilot needs its own `frame-ancestors` rule. Fixed for issue #58 by #76: `/frame` sends its own policy, whose `frame-ancestors` name the websites of the widget's key.
 - [x] **C-13** `next build` writes the file store address into the CSP. A build without the `FILES_*` settings blocks uploads. Fixed for issue #59: the pages of a company get their CSP from `src/proxy.ts` with the settings of the running server.
-- [ ] **C-14** `package.json` overrides `effect` for `@prisma/config`, because no stable Prisma has the fixed version. Remove the override when Prisma ships it.
+- [ ] **C-14** `package.json` overrides `effect` for `@prisma/config`, because no stable Prisma has the fixed version. Remove the override when Prisma ships it. Still waiting on 2026-12-20: 7.10.1 is the latest stable Prisma, and its `@prisma/config` asks for `effect` 3.20.0. Issue #60.
 - [x] **C-14** Development packages still have 13 advisories: `brace-expansion`, `browserslist`, `js-yaml`, `minimatch`, `semver`. Fixed for issue #61: each updated in the lock file, and `minimatch` 11.0.18 is an override for `graphql-config` 6.0.0, whose latest version still asks for 10. `npm audit` reports none.
-- [ ] **C-14** Remove the override of `minimatch` for `graphql-config` when a version of it accepts a fixed `minimatch`.
+- [ ] **C-14** Remove the override of `minimatch` for `graphql-config` when a version of it accepts a fixed `minimatch`. Still waiting on 2026-12-20: `graphql-config` 6.0.0 is the latest, and it asks for `minimatch` ^10. Issue #349.
 - [x] **S-17** The new checks on lines and totals fail on a database that already holds lines that break them. Check existing data before the migration runs online. Done: the migration ran online on 2026-12-18 without a failing row (issue #62).
-- [ ] `attachmentAdd` answers `NOT_FOUND` for a file outside the range. The range rule in `api/README.md` asks for `VALIDATION invalid`.
+- [x] `attachmentAdd` answers `NOT_FOUND` for a file outside the range. The range rule in `api/README.md` asks for `VALIDATION invalid`. Fixed for issue #63 by #88.
 - [x] `docs/tools/src` was further behind the published documents. The generators were removed (#64); the published files are the source.
 - [x] `next dev` and `next build` of version 16.5 rewrite the Next.js block of `AGENTS.md`. Decided by the owner on 2026-12-19 (#65): `experimental.agentUpgrade: false` turns off the block of upgrade reminders. `agentRules` stays on, because turning it off deletes the Next.js block, and `git checkout -- AGENTS.md` before a commit keeps the file as committed.
