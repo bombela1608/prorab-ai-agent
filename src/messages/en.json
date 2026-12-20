@@ -1802,6 +1802,8 @@
     "withdrawTitle": "Withdraw {title}?",
     "withdrawConsequence": "AI stops using it at once. The file is deleted after 7 days.",
     "withdrawn": "{title} was withdrawn.",
+    "alreadyWithdrawn": "{title} was already withdrawn or changed. The list now shows its state.",
+    "sendFailed": "The file could not be sent. If you changed it after choosing it, choose it again.",
     "tryTitle": "Try a question",
     "question": "Question",
     "askAs": "Ask as",

@@ -12,6 +12,10 @@ export interface FileUploadProps {
   label: string;
   /** Types the picker offers, such as `image/jpeg,image/png`. A phone also offers its camera for images. */
   accept: string;
+  /** Types a file may have, when `accept` also lists endings such as `.md`. Without it, the types of `accept`. */
+  types?: readonly string[];
+  /** The type of a file, for a page that knows types by ending. Without it, the type the browser gives. */
+  typeOf?: (file: File) => string;
   /** Largest file in bytes. A larger one is refused before it is sent. */
   maxSize: number;
   /** Sends one file: asks for the link, uploads, and attaches it, which checks it. Use useRunChange inside. */
@@ -25,7 +29,7 @@ const MEGABYTE = 1024 * 1024;
  * Drag, choose or take a photo; shows upload and check, and a refused file with its reason. One file at a time.
  * See docs/ui/components.md#fileupload.
  */
-export function FileUpload({ label, accept, maxSize, upload, hint }: FileUploadProps) {
+export function FileUpload({ label, accept, types, typeOf = (file) => file.type, maxSize, upload, hint }: FileUploadProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<{ stage: "idle" | "uploading" | "scanning" | "refused" | "done"; name?: string; message?: string }>({ stage: "idle" });
@@ -34,8 +38,8 @@ export function FileUpload({ label, accept, maxSize, upload, hint }: FileUploadP
 
   const send = async (file: File | undefined) => {
     if (!file || busy) return;
-    const types = accept.split(",").map((type) => type.trim());
-    if (!types.includes(file.type)) return setState({ stage: "refused", name: file.name, message: t("files.wrongType") });
+    const allowed = types ?? accept.split(",").map((type) => type.trim());
+    if (!allowed.includes(typeOf(file))) return setState({ stage: "refused", name: file.name, message: t("files.wrongType") });
     if (file.size > maxSize) return setState({ stage: "refused", name: file.name, message: t("files.tooLarge", { megabytes: Math.floor(maxSize / MEGABYTE) }) });
     setState({ stage: "uploading", name: file.name });
     const result = await upload(file, (stage) => setState({ stage, name: file.name }));
