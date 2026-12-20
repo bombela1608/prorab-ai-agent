@@ -72,6 +72,11 @@ export function createFakeFileStore(): FakeFileStore {
       return keys.length;
     },
 
+    async folderEmpty(folder) {
+      const prefix = folderPrefix(folder);
+      return ![...files.keys()].some((key) => key.startsWith(prefix));
+    },
+
     async fetch(url, init = {}) {
       const found = links.get(url);
       const method = init.method ?? "GET";

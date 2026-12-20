@@ -99,6 +99,41 @@ describe("changing a company on request", () => {
     expect(refused).toMatchObject({ ok: false, errors: [{ code: "GUARD_FAILED", reason: "currency_in_use", details: { leadsWithValue: 1 } }] });
   });
 
+  it("moves every empty price list of the company, not only Standard (#114)", async () => {
+    const other = await owner.priceList.create({ data: { id: newId(), tenantId: company.id, name: "Wholesale", currency: "USD" } });
+    const moved = await executeCommand(changeCompanyDetails, supportContext(company.id), { currency: "EUR", reason: "Request 51" }, { idempotencyKey: newId() });
+    expect(moved.ok).toBe(true);
+    expect((await owner.priceList.findUniqueOrThrow({ where: { id: other.id } })).currency).toBe("EUR");
+  });
+
+  it("waits for a change that saves an amount, so no amount stays in the old currency (#114)", async () => {
+    const founderContext = await contextOf(company.id, founder);
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
+    // Another change that saves an amount holds the company row for share; the currency change starts meanwhile.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const writer = owner.$transaction(async (tx) => {
+      await tx.$executeRaw`select 1 from tenant where id = ${company.id}::uuid for share`;
+      locked();
+      await held;
+    }, { timeout: 20_000 });
+    await lockTaken;
+    const change = executeCommand(changeCompanyDetails, supportContext(company.id), { currency: "EUR", reason: "Request 52" }, { idempotencyKey: newId() });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const lead = executeCommand(saveLead, { ...founderContext, now: new Date() }, { input: { sourceId: source.id, contactName: "Lee", contactPhone: "+14155550134", estimatedValue: { amount: BigInt(50000), currency: "USD" } } }, { idempotencyKey: newId() });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    await writer;
+    await Promise.allSettled([change, lead]);
+
+    // Whichever ran first, the lead and the company end in the same currency.
+    const tenant = await tenantOf(company.id);
+    const saved = await owner.lead.findMany({ where: { tenantId: company.id, estimatedValue: { not: null } }, select: { currency: true } });
+    for (const row of saved) expect(row.currency).toBe(tenant.currency);
+  });
+
   it("changes the country of a company that has amounts, because nothing is converted", async () => {
     const founderContext = await contextOf(company.id, founder);
     await executeCommand(

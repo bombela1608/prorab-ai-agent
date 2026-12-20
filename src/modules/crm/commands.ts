@@ -5,6 +5,7 @@ import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResu
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { lockCurrency } from "@/platform/tenancy";
 import { created, LEAD, transition, type TransitionData } from "@/platform/transitions";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, normalContact, normalContactEmail, normalPhone } from "./rules";
@@ -22,6 +23,7 @@ const invalid = (field: string[], message: string, reason = "invalid"): UserErro
 const versionOld = (current: unknown, what: string) => refusedWith(current, { code: "CONFLICT", reason: "version_old", message: `The ${what} was changed in the meantime.` });
 
 async function companyOf(scope: CommandScope) {
+  await lockCurrency(scope.tx, scope.tenantId);
   return scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { currency: true, country: true } });
 }
 

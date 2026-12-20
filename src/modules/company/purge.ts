@@ -9,6 +9,12 @@ import { asPurge, asSystem } from "@/platform/tenancy";
 
 /** Days between the request to delete a company and its deletion, in which support can still cancel it. */
 export const CLOSING_WINDOW_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The first moment a company that entered `closing` at `closingAt` may be purged. */
+export function purgeFrom(closingAt: Date): Date {
+  return new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS);
+}
 
 /** The audit actions of the closing and the deletion. Their entries stay with the row of the company. */
 export const CLOSING_ACTIONS = {
@@ -30,17 +36,21 @@ const KEPT: Record<string, { column: string; values: string[] }> = {
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /**
- * The company tables, children before the tables they reference, so each delete leaves no reference behind. A company
- * table has `tenant_id not null`; the list comes from the catalog, so a new table needs no change here.
+ * The company tables by name. A company table has `tenant_id not null`; the list comes from the catalog, so a new table
+ * needs no change here. The one query of the code for it (#114); the RLS test reads the catalog on its own on purpose.
  */
+export async function companyTables(tx: Transaction): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ name: string }[]>`
+    select c.table_name as name from information_schema.columns c
+    join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+    where c.table_schema = 'public' and c.column_name = 'tenant_id' and c.is_nullable = 'NO' and t.table_type = 'BASE TABLE'
+    order by c.table_name`;
+  return rows.map((row) => row.name);
+}
+
+/** The company tables, children before the tables they reference, so each delete leaves no reference behind. */
 export async function companyTablesInDeletionOrder(tx: Transaction): Promise<string[]> {
-  const tables = (
-    await tx.$queryRaw<{ name: string }[]>`
-      select c.table_name as name from information_schema.columns c
-      join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
-      where c.table_schema = 'public' and c.column_name = 'tenant_id' and c.is_nullable = 'NO' and t.table_type = 'BASE TABLE'
-      order by c.table_name`
-  ).map((row) => row.name);
+  const tables = await companyTables(tx);
   const references = await tx.$queryRaw<{ source: string; target: string }[]>`
     select distinct src.relname as source, tgt.relname as target from pg_constraint con
     join pg_class src on src.oid = con.conrelid join pg_class tgt on tgt.oid = con.confrelid

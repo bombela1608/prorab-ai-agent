@@ -15,7 +15,8 @@ import {
   startReopenWindow,
   unassign,
 } from "@/modules/conversations/workflow";
-import { CLOSING_WINDOW_DAYS, rowsLeftToPurge } from "@/modules/company/purge";
+import { purgeFrom, rowsLeftToPurge } from "@/modules/company/purge";
+import { fileStore } from "@/platform/files";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
 import { mustTransition } from "./index";
 
@@ -73,8 +74,6 @@ export interface Workflow {
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** A company with a platform hold stays held: in the MVP nothing sets it, v1.0 sends it to `suspended`. */
 const noPlatformHold: Guard = async ({ record }) =>
   record.platform_hold === true ? { code: "GUARD_FAILED", reason: "platform_hold", message: "The company is held by the platform." } : null;
@@ -83,17 +82,23 @@ const noPlatformHold: Guard = async ({ record }) =>
 const windowOver: Guard = async ({ scope, record }) => {
   if (record.legal_hold === true) return { code: "GUARD_FAILED", reason: "legal_hold", message: "A legal hold stops the deletion." };
   const closingAt = record.closing_at instanceof Date ? record.closing_at : null;
-  const purgeFrom = closingAt ? new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS) : null;
-  if (!purgeFrom || scope.now < purgeFrom) {
-    return { code: "GUARD_FAILED", reason: "window_open", message: "The company can still cancel its deletion.", details: { purgeFrom: purgeFrom?.toISOString() ?? null } };
+  const from = closingAt ? purgeFrom(closingAt) : null;
+  if (!from || scope.now < from) {
+    return { code: "GUARD_FAILED", reason: "window_open", message: "The company can still cancel its deletion.", details: { purgeFrom: from?.toISOString() ?? null } };
   }
   return null;
 };
 
-/** Every store of the company is empty: no row is left in its tables but the history of the company itself. */
+/**
+ * Every store of the company is empty: no row is left in its tables but the history of the company itself, and no file
+ * in its folder, such as one uploaded with a link made before the purge or left by a failed delete (#114). Invitation
+ * links and sessions are global rows that this transaction cannot read: the purge deletes them, and a company in
+ * `purging` makes no new ones, since its members have no access.
+ */
 const everyStoreEmpty: Guard = async ({ scope }) => {
-  const left = await rowsLeftToPurge(scope.tx, scope.tenantId);
-  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows of the company are left.", details: left };
+  const left: Record<string, number | boolean> = await rowsLeftToPurge(scope.tx, scope.tenantId);
+  if (!(await fileStore().folderEmpty(scope.tenantId))) left.files = true;
+  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows or files of the company are left.", details: left };
 };
 
 const setClosingAt =
