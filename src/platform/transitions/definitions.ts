@@ -1,6 +1,5 @@
 import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
-import { DAY_MS } from "@/platform/time/units";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
 import { applyOrderMoney, billCompletedOrder, locationOfInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
 import {
