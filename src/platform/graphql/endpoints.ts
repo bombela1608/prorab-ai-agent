@@ -6,7 +6,7 @@ import { authenticateAccount } from "@/modules/identity/graphql";
 import { authenticateStaff } from "@/modules/team/access";
 import { accountSchema } from "./account/schema";
 import { portalSchema } from "./portal/schema";
-import { portalLimit } from "./portal/limit";
+import { PORTAL_MAX_DEPTH, PORTAL_MAX_FIELDS, portalLimit } from "./portal/limit";
 import { createGraphQLServer } from "./server";
 import { staffSchema } from "./staff/schema";
 
@@ -55,6 +55,7 @@ const portal = createGraphQLServer({
   storedOperations: (storedOperations as Record<string, Record<string, string>>).portal ?? {},
   onlyStoredOperations,
   publicLimit: portalLimit,
+  selectionLimit: { depth: PORTAL_MAX_DEPTH, fields: PORTAL_MAX_FIELDS },
 });
 
 /** Route handler of the staff GraphQL endpoint. Only members of the company of the slug get answers. */

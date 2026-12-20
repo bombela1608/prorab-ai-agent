@@ -154,7 +154,8 @@ export async function linkFor(tx: Transaction, company: LinkCompany, kind: LinkK
 /**
  * The record that a link opens: its company and id. The company comes only from the hostname, as `slug`; the token must
  * name the same company, kind, record and the current link_version, and must not have ended. Null otherwise, which the
- * page answers with "not found". `endedToo` accepts an ended link, only for answers whose record refuses them itself.
+ * page answers with "not found". `endedToo` also returns an ended link, marked `ended`, so that an answer to it can name
+ * the reason; the caller then changes nothing and shows nothing of the record (review of #564).
  */
 export async function openLink(
   slug: string,
@@ -162,7 +163,7 @@ export async function openLink(
   token: string,
   now: Date,
   options: ScopeOptions & { keys?: Key[]; endedToo?: boolean } = {},
-): Promise<{ tenantId: string; kind: LinkKind; recordId: string } | null> {
+): Promise<{ tenantId: string; kind: LinkKind; recordId: string; ended: boolean } | null> {
   const claims = readLink(token, now, options.keys, options.endedToo);
   if (!claims || claims.kind !== kind) return null;
   const company = await findCompany(slug, options);
@@ -173,6 +174,7 @@ export async function openLink(
   if (!target || target.linkVersion !== claims.linkVersion) return null;
   // An answer to a quote from a page opened before its end gets quote_expired from the quote, not "not found" from the
   // link (PILOT-B4, Done when 4): with endedToo the end of the link is left to the record.
-  if (!options.endedToo && (target.ended || target.expiresAt.getTime() <= now.getTime())) return null;
-  return { tenantId: company.id, kind: claims.kind, recordId: claims.recordId };
+  const ended = target.ended || target.expiresAt.getTime() <= now.getTime() || claims.expiresAt.getTime() <= now.getTime();
+  if (!options.endedToo && ended) return null;
+  return { tenantId: company.id, kind: claims.kind, recordId: claims.recordId, ended };
 }

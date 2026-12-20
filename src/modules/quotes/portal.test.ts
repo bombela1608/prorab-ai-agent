@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { IDEMPOTENCY_KEY_HEADER } from "@/platform/commands";
 import { createDatabase } from "@/platform/db";
 import { portalGraphQL } from "@/platform/graphql/endpoints";
-import { PORTAL_PUBLIC_PER_MINUTE } from "@/platform/graphql/portal/limit";
+import { PORTAL_MAX_DEPTH, PORTAL_MAX_FIELDS, PORTAL_PUBLIC_PER_MINUTE } from "@/platform/graphql/portal/limit";
 import { platformUrl } from "@/platform/hosts";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone } from "@/platform/time/zones";
@@ -153,6 +153,8 @@ describe("quoteAcceptByToken", () => {
     await owner.quote.update({ where: { id: quote.id }, data: { validUntil: new Date(`${yesterday}T00:00:00Z`) } });
     const answer = (await portal(ACCEPT, { token: quote.token, name: "Maria Perez" })).data!.quoteAcceptByToken;
     expect(answer.errors).toEqual([{ code: "GUARD_FAILED", reason: "quote_expired", field: null }]);
+    // An ended link learns only the reason, not the quote (review of #564).
+    expect(answer.quote).toBeNull();
     expect((await portal(OPEN, { token: quote.token })).data!.quoteByToken).toBeNull();
     expect(await owner.salesOrder.count({ where: { quoteId: quote.id } })).toBe(0);
   });
@@ -162,9 +164,13 @@ describe("quoteAcceptByToken", () => {
     const next = (await run(REVISE, { id: quote.id })).data!.quoteRevise.quote.id as string;
     const replaced = (await portal(ACCEPT, { token: quote.token, name: "Maria Perez" })).data!.quoteAcceptByToken;
     expect(replaced.errors).toEqual([{ code: "GUARD_FAILED", reason: "quote_replaced", field: null }]);
+    expect(replaced.quote).toBeNull();
     expect((await portal(OPEN, { token: quote.token })).data!.quoteByToken).toMatchObject({ status: "SUPERSEDED", replacedByToken: null });
 
     expect((await run(SUBMIT, { id: next })).data!.quoteSubmit.errors).toEqual([]);
+    // Only quoteByToken leads on; a refused answer gives no token of the new revision (review of #564).
+    const declined = (await portal(DECLINE, { token: quote.token })).data!.quoteDeclineByToken;
+    expect(declined).toEqual({ quote: null, errors: [{ code: "GUARD_FAILED", reason: "quote_replaced" }] });
     const token = (await portal(OPEN, { token: quote.token })).data!.quoteByToken.replacedByToken as string;
     expect((await portal(OPEN, { token })).data!.quoteByToken).toMatchObject({ id: next, status: "SENT" });
   });
@@ -178,6 +184,15 @@ describe("quoteDeclineByToken", () => {
     expect((await owner.quote.findUniqueOrThrow({ where: { id: quote.id } })).declineReason).toBe("Too expensive for now.");
     const accept = (await portal(ACCEPT, { token: quote.token, name: "Maria Perez" })).data!.quoteAcceptByToken;
     expect(accept.errors[0].code).toBe("INVALID_TRANSITION");
+  });
+
+  it("refuses to decline after the link has ended, while the quote still waits to expire, and shows no quote", async () => {
+    const quote = await sent();
+    const yesterday = addDays(dateInZone(new Date(), ZONE), -1);
+    await owner.quote.update({ where: { id: quote.id }, data: { validUntil: new Date(`${yesterday}T00:00:00Z`) } });
+    const answer = (await portal(DECLINE, { token: quote.token, reason: "Old email" })).data!.quoteDeclineByToken;
+    expect(answer).toEqual({ quote: null, errors: [{ code: "GUARD_FAILED", reason: "quote_expired" }] });
+    expect((await owner.quote.findUniqueOrThrow({ where: { id: quote.id } })).status).toBe("sent");
   });
 });
 
@@ -193,6 +208,25 @@ describe("the endpoint", () => {
       expect((await portal(OPEN, { token: "wrong.token" }, { ip })).errors).toBeUndefined();
     }
     expect((await portal(OPEN, { token: "wrong.token" }, { ip })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
+    expect((await portal(OPEN, { token: "wrong.token" })).errors).toBeUndefined();
+  });
+
+  it("counts every root field of a request, aliases too (review of #564)", async () => {
+    const ip = nextAddress();
+    const aliases = (count: number) => `{ ${Array.from({ length: count }, (_, at) => `q${at}: quoteByToken(token: "wrong.token") { id }`).join(" ")} }`;
+    expect((await portal(aliases(PORTAL_PUBLIC_PER_MINUTE + 1), {}, { ip })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
+    const other = nextAddress();
+    expect((await portal(aliases(PORTAL_PUBLIC_PER_MINUTE - 1), {}, { ip: other })).errors).toBeUndefined();
+    expect((await portal(aliases(2), {}, { ip: other })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
+  });
+
+  it(`refuses a request deeper than ${PORTAL_MAX_DEPTH} or with more than ${PORTAL_MAX_FIELDS} fields`, async () => {
+    const many = `{ quoteByToken(token: "wrong.token") { ${Array.from({ length: PORTAL_MAX_FIELDS }, (_, at) => `f${at}: id`).join(" ")} } }`;
+    expect((await portal(many)).errors?.[0]?.extensions?.code).toBe("VALIDATION");
+    // Fragments count where they are spread.
+    const nested = (depth: number): string => (depth === 0 ? "name" : `ofType { ${nested(depth - 1)} }`);
+    const deep = `{ __type(name: "Quote") { ...T } } fragment T on __Type { fields { type { ${nested(PORTAL_MAX_DEPTH)} } } }`;
+    expect((await portal(deep)).errors?.[0]?.extensions?.code).toBe("VALIDATION");
     expect((await portal(OPEN, { token: "wrong.token" })).errors).toBeUndefined();
   });
 });

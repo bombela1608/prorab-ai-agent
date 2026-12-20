@@ -126,8 +126,12 @@ async function replacedByToken(tx: Transaction, tenantId: string, quoteId: strin
   return signLink({ tenantId, kind: "q", recordId: newest.id, linkVersion: newest.linkVersion, expiresAt });
 }
 
-/** The quote of a link as the portal schema shows it. Cost: one read with the lines, and the reads of replacedByToken. */
-export async function portalQuote(tx: Transaction, context: RequestContext, quoteId: string): Promise<Record<string, unknown> | null> {
+/**
+ * The quote of a link as the portal schema shows it. `leadOn` gives a replaced quote the token of its newest revision:
+ * only for the opening of a link that is still open (review of #564). Cost: one read with the lines, and the reads of
+ * replacedByToken.
+ */
+export async function portalQuote(tx: Transaction, context: RequestContext, quoteId: string, { leadOn }: { leadOn: boolean }): Promise<Record<string, unknown> | null> {
   const row = await tx.quote.findUnique({ where: { id: quoteId }, include: { lines: { orderBy: { position: "asc" } } } });
   if (!row) return null;
   const money = (amount: bigint) => moneyOf(amount, row.currency);
@@ -150,6 +154,6 @@ export async function portalQuote(tx: Transaction, context: RequestContext, quot
     pdfUrl: null,
     acceptedName: row.acceptedName,
     acceptedAt: row.acceptedAt,
-    replacedByToken: row.status === "superseded" ? await replacedByToken(tx, context.tenantId, row.id, context.now) : null,
+    replacedByToken: leadOn && row.status === "superseded" ? await replacedByToken(tx, context.tenantId, row.id, context.now) : null,
   };
 }

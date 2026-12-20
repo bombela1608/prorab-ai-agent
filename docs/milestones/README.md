@@ -127,7 +127,7 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Message in the chat | 2,000 characters, 10 a minute, 60 an hour |
 | New chat sessions | 30 per IP in an hour; 300 per company in an hour. Proof of work above 10 per IP or half of the company limit |
 | Visitor messages of a company | 1,000 an hour |
-| Public operations of the portal | 60 per IP in a minute |
+| Public operations of the portal | 60 per IP in a minute; each root field of a request counts, aliases too. A request has at most 8 levels and 150 fields |
 | Conversation without an answer | Resolved after 30 minutes, closed after 72 hours |
 | Answer of AI | 6 steps, 30 seconds, 10 seconds for the first model |
 | Cost of AI | 1 US dollar a day per company |
