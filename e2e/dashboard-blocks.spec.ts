@@ -11,9 +11,10 @@ for (const width of [1280, 390]) {
     const numbers = page.getByRole("region", { name: "This month" });
     await expect(numbers).toBeVisible();
     for (const [label, list] of [
-      ["Active orders", "/t/alpha/orders"],
-      ["New leads", "/t/alpha/leads"],
-    ]) {
+      ["Active orders", /^\/t\/alpha\/orders$/],
+      // PILOT-F7.D25: the leads created in the period of the numbers.
+      ["New leads", /^\/t\/alpha\/leads\?view=list&from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}&step=created$/],
+    ] as const) {
       const card = numbers.getByRole("link", { name: new RegExp(`^${label}`) });
       await expect(card).toBeVisible();
       await expect(card).toHaveAttribute("href", list);

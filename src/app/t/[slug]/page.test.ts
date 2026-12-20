@@ -7,16 +7,23 @@ import { renderToReadableStream } from "react-dom/server";
 
 const reported: unknown[] = [];
 const dayVisits: Record<string, unknown>[] = [];
+/** The variables of each operation the page ran, by name. */
+const asked = new Map<string, Record<string, unknown>>();
 
 vi.mock("./shell-data", () => ({
   staffOf: async () => ({ slug: "alpha", session: { requestId: "request", tenantId: "tenant", can: () => true } }),
-  shellOf: async () => ({ me: { role: { key: "owner", permissions: ["report.read", "schedule.read", "order.read", "lead.read", "tenant.manage"].map((permission) => ({ permission })) } } }),
+  shellOf: async () => ({ me: { id: "member", role: { key: "owner", permissions: ["report.read", "schedule.read", "order.read", "lead.read", "tenant.manage"].map((permission) => ({ permission })) } } }),
 }));
+const saved = new Map<string, string>();
+// The choice of period and location is a client component; outside the app router it gets a router that does nothing.
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ push: () => undefined }) }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => (saved.has(name) ? { name, value: saved.get(name) } : undefined) }) }));
 vi.mock("@/platform/error-reporter", () => ({ errorReporter: () => ({ report: (error: unknown) => void reported.push(error) }) }));
 vi.mock("@/platform/pages", () => ({
   runOperation: async (_context: unknown, document: { definitions: { name?: { value: string } }[] }, variables: Record<string, unknown>) => {
     const name = document.definitions[0].name?.value;
     if (name === "DayVisits") dayVisits.push(variables);
+    if (name) asked.set(name, variables);
     if (name === "Start") return { tenant: { timeZone: "UTC" }, onboarding: [], settings: [{ key: "onboarding.closed", value: true }] };
     if (name === "Today" || name === "DayVisits") return { appointments: { totalCount: 0, nodes: [] } };
     throw new Error("The numbers failed");
@@ -33,7 +40,7 @@ async function html(node: ReactNode): Promise<string> {
 describe("the start page", () => {
   it("shows today's visits when the numbers fail, and reports the error", async () => {
     const { default: CompanyStart } = await import("./page");
-    const page = await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }) }));
+    const page = await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({}) }));
     expect(page).toContain("No visits today");
     expect(page).not.toContain("Revenue");
     // PILOT-F7 D1: the blocks that need the numbers show their error with Try again; the header keeps its links.
@@ -51,10 +58,42 @@ describe("the start page", () => {
     const { default: CompanyStart } = await import("./page");
     const { SHOWN_STATUSES } = await import("./calendar/calendar-paths");
     dayVisits.length = 0;
-    await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }) }));
+    await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({}) }));
     expect(dayVisits).toHaveLength(7);
     for (const variables of dayVisits) expect(variables.status).toEqual(SHOWN_STATUSES);
     expect(SHOWN_STATUSES).not.toContain("CANCELLED");
+  });
+});
+
+// PILOT-F7.D25: the period and location of the first screen go to the numbers and to every block that takes them.
+describe("the choice of period and location", () => {
+  const today = new Date().toISOString().slice(0, 10);
+
+  it("is this month so far without a choice", async () => {
+    const { default: CompanyStart } = await import("./page");
+    saved.clear();
+    await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({}) }));
+    expect(asked.get("Dashboard")).toEqual({ period: { from: `${today.slice(0, 8)}01`, to: today }, locationId: undefined });
+  });
+
+  it("takes the period of the address, else the one the member's cookie kept", async () => {
+    const { default: CompanyStart } = await import("./page");
+    const { periodDays, filtersCookie } = await import("./dashboard-filters-model");
+    saved.clear();
+    saved.set(filtersCookie("member"), "period=quarter");
+    const page = await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({}) }));
+    expect(asked.get("Dashboard")!.period).toEqual(periodDays("quarter", today));
+    expect(page).toContain('aria-current="true"');
+    await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({ period: "last30" }) }));
+    expect(asked.get("Dashboard")!.period).toEqual(periodDays("last30", today));
+  });
+
+  it("offers no location to a person who may not read the locations, and asks for none", async () => {
+    const { default: CompanyStart } = await import("./page");
+    saved.clear();
+    const page = await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({ location: "elsewhere" }) }));
+    expect(page).not.toContain("<select");
+    for (const name of ["Dashboard", "Today", "DayVisits"]) expect(asked.get(name)!.locationId).toBeUndefined();
   });
 });
 
@@ -70,7 +109,7 @@ describe("the slots of the first screen", async () => {
 
   it("puts the checklist first on the phone, follow-ups after My tasks, and the second wave last", () => {
     expect(sorted("")).toEqual([
-      "gettingStarted", "numbers", "today", "attention", "tasks", "followUps", "waiting", "pipeline", "revenue", "week", "unpaid", "payments", "activity",
+      "gettingStarted", "filters", "numbers", "today", "attention", "tasks", "followUps", "waiting", "pipeline", "revenue", "week", "unpaid", "payments", "activity",
       "quotes", "cashWeek", "conversion", "aiActivity",
     ]);
     expect(new Set(Object.values(SLOT).map((classes) => orderOf(classes, ""))).size).toBe(Object.keys(SLOT).length);
@@ -78,7 +117,7 @@ describe("the slots of the first screen", async () => {
 
   it("at 1280 px keeps rows 1 to 5 and adds row 6 (4, 4, 4) and row 7 (6, 6) under the checklist", () => {
     expect(sorted("lg:")).toEqual([
-      "gettingStarted", "numbers", "revenue", "attention", "today", "week", "tasks", "pipeline", "waiting", "unpaid", "payments", "activity",
+      "gettingStarted", "filters", "numbers", "revenue", "attention", "today", "week", "tasks", "pipeline", "waiting", "unpaid", "payments", "activity",
       "quotes", "conversion", "cashWeek", "followUps", "aiActivity",
     ]);
     const span = (slot: keyof typeof SLOT) => Number(SLOT[slot].match(/lg:col-span-(\d+)/)![1]);

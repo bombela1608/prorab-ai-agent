@@ -662,7 +662,8 @@
       "team": "Continue with the team"
     },
     "backToStart": "Back to Get started",
-    "todayBlock": "Today's visits"
+    "todayBlock": "Today's visits",
+    "newLeadsAllLocations": "New leads: all locations"
   },
   "locations": {
     "title": "Locations",
@@ -1891,7 +1892,19 @@
     "waiting": "Waiting for you",
     "openInbox": "Open inbox",
     "waitingCount": "{count} waiting",
-    "noOneWaiting": "No one is waiting."
+    "noOneWaiting": "No one is waiting.",
+    "filters": {
+      "label": "Period and location",
+      "period": "Period",
+      "location": "Location",
+      "allLocations": "All locations",
+      "periods": {
+        "week": "This week",
+        "month": "This month",
+        "last30": "Last 30 days",
+        "quarter": "This quarter"
+      }
+    }
   },
   "import": {
     "report": {

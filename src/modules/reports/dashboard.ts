@@ -65,6 +65,9 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   const period = periodOfDays(asked, company.timeZone);
   const locationId = args.locationId == null ? null : String(args.locationId);
   if (locationId !== null && !isUuid(locationId)) throw new AppError("VALIDATION", "The location id is not valid.");
+  // A person limited to some locations may choose only those (D25); their lists would show nothing of another one.
+  const reach = context.access?.locationIds ?? null;
+  if (locationId !== null && reach !== null && !reach.includes(locationId)) throw new AppError("FORBIDDEN", "The location is outside the locations of the person.");
   const money = (amount: bigint) => ({ amount, currency: company.currency });
   const instants = (range: { from: Date; to: Date }) => ({ from: range.from.toISOString(), to: range.to.toISOString() });
 
