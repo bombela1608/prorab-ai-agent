@@ -14,6 +14,7 @@ import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { shellOf, staffOf } from "./shell-data";
+import { RecentActivity } from "./recent-activity";
 import { RecentPayments } from "./recent-payments";
 import { RECENT_PAYMENT_STATUSES, RECENT_PAYMENTS_MAX, recentPaymentsPeriod } from "./recent-payments-model";
 import { isStepKey } from "./start-paths";
@@ -141,6 +142,19 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             canRecord={hasPage(slug, "/invoices", can) && can("payment.collect")}
             pages={{ invoices: hasPage(slug, "/invoices", can), orders: hasPage(slug, "/orders", can), customers: hasPage(slug, "/customers", can) }}
             className={SLOT.payments}
+          />
+        )}
+        {can("report.read") && can("history.read") && (
+          <RecentActivity
+            entries={numbers?.recentActivity ?? []}
+            state={numbers ? "ready" : "error"}
+            slug={slug}
+            zone={zone}
+            now={now}
+            pages={{ LEAD: hasPage(slug, "/leads", can), SALES_ORDER: hasPage(slug, "/orders", can), INVOICE: hasPage(slug, "/invoices", can) }}
+            newLead={hasPage(slug, "/leads", can) ? `${base}/leads?lead=new` : null}
+            newOrder={hasPage(slug, "/orders", can) ? `${base}/orders/new` : null}
+            className={SLOT.activity}
           />
         )}
         {today && (

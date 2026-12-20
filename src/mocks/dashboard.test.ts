@@ -65,4 +65,14 @@ describe("the top unpaid invoices of the mock (PILOT-F7.D8)", () => {
     expect(some.length).toBe(all.filter((at) => at >= period.from && at < period.to).length);
     expect(some.every((at) => at >= period.from && at < period.to)).toBe(true);
   });
+
+  it("lists recent activity newest first, as many as asked (PILOT-F7.D10)", async () => {
+    const ACTIVITY = `query($period: DateRange!, $first: Int) { ownerDashboard(period: $period) { recentActivity(first: $first) { title occurredAt subject { type } } } }`;
+    type Answer = { ownerDashboard: { recentActivity: { title: string; occurredAt: string; subject: { type: string } }[] } };
+    const entries = (await run<Answer>(ACTIVITY, { period: YEAR })).ownerDashboard.recentActivity;
+    expect(entries).toHaveLength(10);
+    expect(entries.map((entry) => entry.occurredAt)).toEqual([...entries.map((entry) => entry.occurredAt)].sort().reverse());
+    expect(new Set(entries.map((entry) => entry.subject.type)).size).toBeGreaterThan(0);
+    expect((await run<Answer>(ACTIVITY, { period: YEAR, first: 3 })).ownerDashboard.recentActivity).toHaveLength(3);
+  });
 });

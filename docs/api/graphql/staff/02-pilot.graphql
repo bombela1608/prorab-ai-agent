@@ -1096,6 +1096,8 @@ type OwnerDashboard {
   topUnpaid: [Invoice!]!
   today: [Appointment!]!
   attention: [AttentionItem!]!
+  "The newest changes of status of leads, orders, invoices and payments, newest first, worded as on the timeline of a customer. Only kinds and records the person may read; empty without history.read. At most 20."
+  recentActivity(first: Int = 10): [TimelineItem!]!
 }
 
 type SearchResult {

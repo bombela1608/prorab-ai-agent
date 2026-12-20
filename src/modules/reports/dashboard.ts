@@ -7,6 +7,7 @@ import { AppError } from "@/platform/errors";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
+import { readRecentActivity } from "./activity";
 import { readAttention } from "./attention";
 import { dayInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
 
@@ -56,7 +57,8 @@ export function changeOf(now: bigint, before: bigint): string | null {
  * may not open its list. New leads are of all locations, because a lead has no location.
  * Cost: one transaction for the company and its oldest location, then the counts and sums at the same time, one per
  * number the person may see (revenue twice, for the change). "Needs attention" (./attention.ts) and today's visits are
- * read only if the operation asks for them, and so are the top unpaid invoices of the block "Unpaid" (D8).
+ * read only if the operation asks for them, and so are the top unpaid invoices of the block "Unpaid" (D8) and the recent
+ * activity (D10).
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
@@ -100,6 +102,8 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   Object.defineProperty(dashboard, "attention", { enumerable: true, get: () => readAttention(context, { locationId, known }) });
   // The block "Unpaid" (D8), read only when asked.
   Object.defineProperty(dashboard, "topUnpaid", { enumerable: true, get: () => (context.can("invoice.read") ? readTopUnpaid(context, { locationId }, known) : []) });
+  // The block Activity (D10), read only when asked; a field with an argument, so a function of it.
+  dashboard.recentActivity = (first: number | null | undefined) => readRecentActivity(context, { locationId, known }, first);
   // Read only when asked: the start page reads today's visits with their own operation.
   Object.defineProperty(dashboard, "today", { enumerable: true, get: today });
   return dashboard;

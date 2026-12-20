@@ -603,6 +603,8 @@
     "paymentsTitle": "Recent payments",
     "noPayments": "No payments yet",
     "recordPayment": "Record a payment",
+    "activityTitle": "Activity",
+    "nothingHappened": "Nothing has happened yet. Create a lead or an order.",
     "since": "since {moment}",
     "reason": {
       "CONVERSATION_WAITING": "Waits for an answer",

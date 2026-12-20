@@ -34,3 +34,20 @@ for (const width of [1280, 390]) {
     await expectNoAxeErrors(page);
   });
 }
+
+for (const width of [1280, 390]) {
+  test(`the block Activity lists the newest changes with who and when, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "Operations", "/t/alpha");
+    const block = page.getByRole("region", { name: "Activity" });
+    await expect(block).toBeVisible();
+    const rows = block.getByRole("listitem");
+    await expect(rows.first()).toBeVisible();
+    expect(await rows.count()).toBeLessThanOrEqual(10);
+    await expect(rows.first()).toContainText(" · ");
+    const link = block.getByRole("link").first();
+    await expect(link).toHaveAttribute("href", /\/t\/alpha\/(leads|orders|invoices)\//);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await expectNoAxeErrors(page);
+  });
+}

@@ -1,6 +1,8 @@
 import type { GraphQLFieldResolver } from "graphql";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
+import { formatMoney } from "@/ui/format";
+import { hasMessage, t } from "@/ui/messages";
 import type { MockRecord } from "./store";
 
 // The mock of ownerDashboard for the first screen of PILOT-F7. As the server, each number comes from the records of the
@@ -17,6 +19,9 @@ const UNPAID = ["OPEN", "PARTIALLY_PAID"];
 const ATTENTION_MAX = 10;
 /** Invoices of the block Unpaid invoices, as TOP_UNPAID_MAX of the server (PILOT-F7.D8). */
 const TOP_UNPAID_MAX = 5;
+/** Entries of the block Activity, as ACTIVITY_DEFAULT and ACTIVITY_MAX of the server (PILOT-F7.D10). */
+const ACTIVITY_DEFAULT = 10;
+const ACTIVITY_MAX = 20;
 const DAY_MS = 86_400_000;
 
 const cents = (value: unknown) => BigInt(String((value as { amount?: string } | null)?.amount ?? "0"));
@@ -73,6 +78,33 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
         ]
           .sort((a, b) => a.since.localeCompare(b.since))
           .slice(0, ATTENTION_MAX);
+        // The block Activity: the mock keeps no history of most records, so each record gives its last change, its
+        // present status when it last changed, worded as the timeline of the server words it.
+        const activityOf = async () => {
+          if (!session.can("history.read")) return [];
+          const all = async (permission: string, list: Resolver) => (session.can(permission) ? await rows(list, {}) : []);
+          const [leadRows, orderRows, invoiceRows, paymentRows] = await Promise.all([
+            all("lead.read", deps.lists.leads),
+            all("order.read", deps.lists.orders),
+            all("invoice.read", deps.lists.invoices),
+            all("payment.read", deps.lists.payments),
+          ]);
+          return [
+            ...leadRows.map((lead) => activity(lead, "LEAD", String(lead.contactName ?? "—"), t("timeline.leadStatus", { status: word("lead", lead.status) }))),
+            ...orderRows.map((order) => activity(order, "SALES_ORDER", String(order.number), t("timeline.orderStatus", { number: String(order.number), status: word("salesOrder", order.status) }))),
+            ...invoiceRows
+              .filter((invoice) => invoice.status !== "DRAFT")
+              .map((invoice) => {
+                const number = String(invoice.number ?? invoice.id);
+                return activity(invoice, "INVOICE", number, invoice.status === "OPEN" ? t("timeline.invoiceIssued", { number }) : t("timeline.invoiceStatus", { number, status: word("invoice", invoice.status) }));
+              }),
+            ...paymentRows.map((payment) => {
+              const amount = (payment.amount ?? {}) as { amount?: string; currency?: string };
+              const label = formatMoney(amount.amount ?? "0", amount.currency ?? "USD");
+              return activity(payment, "PAYMENT", label, payment.status === "SUCCEEDED" ? t("timeline.paymentReceived", { amount: label }) : t("timeline.paymentStatus", { amount: label, status: word("payment", payment.status) }));
+            }),
+          ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
+        };
         const sum = (records: MockRecord[]) => money(records.reduce((total, invoice) => total + cents(invoice.balance), BigInt(0)));
         return {
           __typename: "OwnerDashboard",
@@ -84,6 +116,8 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
           overdue: open ? sum(overdue) : null,
           today: [],
           attention,
+          // A field with an argument: the default resolver calls it with the arguments.
+          recentActivity: async ({ first }: { first?: number | null }) => (await activityOf()).slice(0, Math.min(Math.max(first ?? ACTIVITY_DEFAULT, 1), ACTIVITY_MAX)),
           // Overdue ones first by due date, then the largest balance, as readTopUnpaid of the server.
           topUnpaid: [
             ...[...overdue].sort((a, b) => String(a.dueAt).localeCompare(String(b.dueAt))),
@@ -97,4 +131,22 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
 
 function entry(reason: string, type: string, record: MockRecord, label: string, since: unknown) {
   return { __typename: "AttentionItem", reason, since: String(since ?? record.createdAt), subject: { __typename: "Subject", type, id: record.id, label } };
+}
+
+/** The word of a status, as the status badges show it. */
+function word(machine: string, status: unknown): string {
+  const key = `status.${machine}.${String(status)}`;
+  return hasMessage(key) ? t(key as never) : String(status);
+}
+
+function activity(record: MockRecord, type: string, label: string, title: string) {
+  return {
+    __typename: "TimelineItem",
+    id: `activity-${record.id}`,
+    kind: `${type.toLowerCase()}.status`,
+    title,
+    subject: { __typename: "Subject", type, id: record.id, label },
+    actor: { __typename: "Actor", type: "SYSTEM", id: null, name: t("timeline.actor.system") },
+    occurredAt: String(record.updatedAt ?? record.createdAt),
+  };
 }

@@ -75,6 +75,8 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(page.getByRole("region", { name: "Unpaid invoices" }).getByRole("listitem").first().or(page.getByText("Nothing unpaid."))).toBeVisible();
   // PILOT-F7.D9: the block Recent payments shows its payments or its empty state.
   await expect(page.getByRole("region", { name: "Recent payments" }).getByRole("listitem").first().or(page.getByText("No payments yet"))).toBeVisible();
+  // PILOT-F7.D10: the block Activity shows its changes or its empty state.
+  await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem").first().or(page.getByText("Nothing has happened yet. Create a lead or an order."))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();

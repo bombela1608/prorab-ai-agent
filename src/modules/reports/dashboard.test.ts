@@ -192,6 +192,57 @@ describe("the numbers of the dashboard", () => {
   });
 });
 
+// PILOT-F7.D10: the block Activity, the newest changes of status the person may read.
+describe("the recent activity of the dashboard", () => {
+  const ACTIVITY = "query($period: DateRange!, $locationId: ID, $first: Int) { ownerDashboard(period: $period, locationId: $locationId) { recentActivity(first: $first) { title subject { type label } } } }";
+  type Entry = { title: string; subject: { type: string; label: string } };
+  const activity = async (login: TestLogin, variables: Record<string, unknown> = {}) => {
+    const answer = await run(login, ACTIVITY, { period, ...variables });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.ownerDashboard.recentActivity as Entry[];
+  };
+
+  beforeAll(async () => {
+    const tenantId = company.id;
+    const held = await owner.salesOrder.findFirstOrThrow({ where: { tenantId, status: "on_hold" } });
+    const open = await owner.invoice.findFirstOrThrow({ where: { tenantId, status: "open" } });
+    const paid = await owner.payment.findFirstOrThrow({ where: { tenantId, status: "succeeded", amount: BigInt(10_000) } });
+    const lead = await owner.lead.findFirstOrThrow({ where: { tenantId } });
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
+    const change = (entityType: string, entityId: string, event: string, fromState: string | null, toState: string, minutesAgo: number) =>
+      owner.stateTransition.create({ data: { id: newId(), tenantId, entityType, entityId, event, fromState, toState, actorType: "system", eventId: newId(), occurredAt: at(minutesAgo) } });
+    // Newest first: the order (other location), the payment, the invoice issued, the lead; the draft is not shown.
+    await change("sales_order", held.id, "put_on_hold", "in_progress", "on_hold", 1);
+    await change("payment", paid.id, "recorded_offline", "pending", "succeeded", 2);
+    await change("invoice", open.id, "issued", "draft", "open", 3);
+    await change("invoice", open.id, "created", null, "draft", 4);
+    await change("lead", lead.id, "contact_made", "new", "contacted", 5);
+  });
+
+  it("lists the newest changes first, worded as on the timeline, without the drafts of invoices", async () => {
+    const entries = await activity(founder);
+    expect(entries.map((entry) => entry.subject.type)).toEqual(["SALES_ORDER", "PAYMENT", "INVOICE", "LEAD"]);
+    expect(entries[2].title).toMatch(/^Invoice INV-\d+ issued$/);
+    expect(entries[1].title).toBe("Payment of $100.00 received");
+    expect(entries[0].title).toMatch(/^Order SO-\d+: /);
+  });
+
+  it("follows the location of the dashboard and the number asked", async () => {
+    expect((await activity(founder, { locationId: mainLocation })).map((entry) => entry.subject.type)).not.toContain("SALES_ORDER");
+    expect(await activity(founder, { first: 2 })).toHaveLength(2);
+  });
+
+  it("leaves out the kinds the person may not read", async () => {
+    const hr = await createLogin(owner, "Hal HR");
+    await addMember(owner, company.id, hr, "hr");
+    const role = await owner.role.findUniqueOrThrow({ where: { tenantId_key: { tenantId: company.id, key: "hr" } }, include: { permissions: true } });
+    const may = new Set(role.permissions.map((entry) => entry.permission));
+    const types = (await activity(hr)).map((entry) => entry.subject.type);
+    const READS: Record<string, string> = { SALES_ORDER: "order.read", PAYMENT: "payment.read", INVOICE: "invoice.read", LEAD: "lead.read" };
+    for (const [type, permission] of Object.entries(READS)) expect(types.includes(type)).toBe(may.has("history.read") && may.has(permission));
+  });
+});
+
 describe("the change of revenue", () => {
   it("is a fraction of the period before, and null without revenue before", () => {
     expect(changeOf(BigInt(12_500), BigInt(10_000))).toBe("0.2500");

@@ -43,6 +43,8 @@ query Dashboard($period: DateRange!) {
     attention { reason since subject { type id label } }
     # The block Unpaid (PILOT-F7.D8).
     topUnpaid { id number dueAt isOverdue customer { displayName } balance { amount currency } order { id location { id timeZone } } }
+    # The block Activity (PILOT-F7.D10).
+    recentActivity(first: 10) { id title occurredAt actor { name } subject { type id label } }
   }
 }
 

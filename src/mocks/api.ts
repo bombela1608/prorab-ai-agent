@@ -751,6 +751,8 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     // The money of an invoice follows its lines, total and balance, which change with each payment (#357).
     if (record.__typename === "Invoice" && INVOICE_MONEY_FIELDS.includes(field.name)) return invoiceMoney(record as MockRecord)[field.name];
     const value = record[field.name];
+    // A field with arguments that a mock gives as a function of them, such as recentActivity(first) of the dashboard.
+    if (typeof value === "function") return (value as (args: Record<string, unknown>) => unknown)(args as Record<string, unknown>);
     // A field that the stored record lacks, such as one a later phase adds to a type, gets a generated value if it is
     // required, so the mock still answers every operation.
     if (value === undefined && field.args.length === 0) return store && isNonNullType(field.type) ? store.generator.value(field.type, field.name, type.name, 0, 1) : null;

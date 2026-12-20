@@ -5,7 +5,7 @@ import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
 import { knowledgeResolvers } from "@/modules/knowledge";
 import { searchResolvers } from "@/modules/search/graphql";
-import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
+import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, TimelineItemRef, UserErrorRef } from "./types";
 import { get, notBuilt } from "../resolvers";
 import { notificationResolvers } from "@/modules/notifications/graphql";
 import { reportResolvers } from "@/modules/reports";
@@ -1056,6 +1056,7 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     topUnpaid: t.field({ type: [InvoiceRef], nullable: { list: false, items: false }, description: "Up to 5 open invoices: the overdue ones first, by due date, then the largest balance. Empty without invoice.read.", resolve: get("topUnpaid") }),
     today: t.field({ type: [AppointmentRef], nullable: { list: false, items: false }, resolve: get("today") }),
     attention: t.field({ type: [AttentionItemRef], nullable: { list: false, items: false }, resolve: get("attention") }),
+    recentActivity: t.field({ type: [TimelineItemRef], nullable: { list: false, items: false }, description: "The newest changes of status of leads, orders, invoices and payments, newest first, worded as on the timeline of a customer. Only kinds and records the person may read; empty without history.read. At most 20.", args: { first: t.arg({ type: "Int", required: false, defaultValue: 10, }) }, resolve: (parent, args) => (parent.recentActivity as (first: number | null | undefined) => unknown)(args.first) as never }),
   }) });
 
 SearchResultRef.implement({ fields: (t) => ({
