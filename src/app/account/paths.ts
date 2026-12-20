@@ -16,6 +16,9 @@ export function nextOf(value: string | string[] | undefined): string {
   return safeReturnTo(typeof value === "string" ? value : null) ?? AFTER_SIGN_IN;
 }
 
+/** The start page of a company. */
+export const companyHref = (slug: string) => `/t/${encodeURIComponent(slug)}`;
+
 /** Adds `?next=` to a page of the sign-in flow when it differs from AFTER_SIGN_IN. */
 export function withNext(path: string, next: string): string {
   return next === AFTER_SIGN_IN ? path : `${path}?next=${encodeURIComponent(next)}`;

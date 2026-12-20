@@ -15,6 +15,7 @@ import { LineItemsEditor, type LineDraft } from "@/ui/line-items-editor";
 import { t } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
 import { CustomerDrawer, type CustomerPrefill } from "../../customers/customer-form";
+import { suggestedMinutes } from "../order-actions";
 import { orderHref } from "../order-paths";
 import { failureText, SlotPicker, useMinutesLeft, type Hold } from "../slot-picker";
 
@@ -140,8 +141,8 @@ export function NewOrderForm({
     return byKey;
   }, [complete, services]);
   const itemIds = useMemo(() => [...new Set(complete.map((entry) => entry.input!.catalogItemId))], [complete]);
-  // Each line counts once, whatever its quantity (MVP-B7).
-  const suggested = itemIds.reduce((sum, id) => sum + (services.find((item) => item.id === id)?.durationMinutes ?? 0), 0);
+  // Each line counts once, whatever its quantity, as on the page of the order (MVP-B7).
+  const suggested = suggestedMinutes(complete.map((entry) => services.find((item) => item.id === entry.input!.catalogItemId)?.durationMinutes));
 
   const searchCustomers = useCallback(
     async (text: string) => {
@@ -165,6 +166,8 @@ export function NewOrderForm({
     if (name.trim().length > ORDER_NAME_MAX) found.name = t("errors.too_long");
     setErrors(found);
     if (found.customer || found.lines || found.name) return;
+    // Every location may be archived; an order needs one (#154).
+    if (!location) return setProblem(t("newOrder.noLocation"));
     setSaving(true);
     setProblem(null);
     const state = progress.current;
@@ -197,6 +200,8 @@ export function NewOrderForm({
         state.keys.hold = newKey();
         return setProblem(t("newOrder.savedRequested", { number: order.number, reason: failureText(attached) }));
       }
+      // The hold now belongs to the order and has a new version: a later choice of time moves it with both (#154).
+      setHold(attached.value as Hold);
       state.holdAttached = true;
     }
     if (planned) {
@@ -218,6 +223,7 @@ export function NewOrderForm({
 
   return (
     <div className="flex max-w-4xl flex-col gap-8">
+      {!location && <Callout tone="warning">{t("newOrder.noLocation")}</Callout>}
       {lead?.need && <Callout tone="info">{t("newOrder.leadNeeds", { need: lead.need })}</Callout>}
       <section aria-labelledby="new-order-customer" className="flex flex-col gap-3">
         <h2 id="new-order-customer" className="text-lg font-semibold">
@@ -328,7 +334,7 @@ export function NewOrderForm({
             {withoutTime ? (
               <p className="text-text-muted">{t("newOrder.withoutTimeHint")}</p>
             ) : location ? (
-              <SlotPicker zone={zone} itemIds={itemIds} suggestedMinutes={suggested} locationId={location.id} addressId={addressId || null} orderId={null} hold={hold} onHold={setHold} start={start} />
+              <SlotPicker zone={zone} itemIds={itemIds} suggestedMinutes={suggested} locationId={location.id} addressId={addressId || null} orderId={created?.id ?? null} hold={hold} onHold={setHold} start={start} />
             ) : null}
           </>
         )}

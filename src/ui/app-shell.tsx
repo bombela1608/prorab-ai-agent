@@ -27,6 +27,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { Callout } from "./callout";
 import { ConfirmDialog } from "./confirm-dialog";
 import { clearOffline, waitingCount } from "./data/offline-store";
+import { useMenuCounts } from "./data/menu-counts";
 import { clearRecentRecords } from "./data/recent-records";
 import { useOptionalShell } from "./data/shell";
 import { cn } from "./cn";
@@ -67,6 +68,8 @@ export interface AppShellProps {
 
 function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () => void }) {
   const currentLink = currentHref(menu, usePathname() ?? "");
+  // A number counted again on the page is newer than the one of the page load (#164).
+  const counts = useMenuCounts();
   const link = (href: string, text: string, icon?: LucideIcon, nested = false, count?: number) => {
     const Icon = icon;
     const current = href === currentLink;
@@ -115,7 +118,7 @@ function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () =
                 </ul>
               </>
             ) : (
-              link(group.href, group.label, ICONS[group.key], false, group.count)
+              link(group.href, group.label, ICONS[group.key], false, counts[group.key] ?? group.count)
             )}
           </li>
         ))}

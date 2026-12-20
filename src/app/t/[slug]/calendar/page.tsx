@@ -11,7 +11,7 @@ import { requireStaff, runOperation, type StaffContext } from "@/platform/pages"
 import { dateInZone } from "@/platform/time/zones";
 import { periodOf, weekDates, type BusinessHours } from "@/ui/calendar-layout";
 import { t } from "@/ui/messages";
-import { calendarState, EMPLOYEES_PER_PAGE, matching, worksOn } from "./calendar-paths";
+import { calendarState, EMPLOYEES_PER_PAGE, locationChoice, matching, worksOn } from "./calendar-paths";
 import { allEmployees } from "./load";
 import { CalendarView } from "./calendar-view";
 
@@ -40,12 +40,16 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   const query = await searchParams;
   const context = await requireStaff(slug, "schedule.read");
   const [setting, employees] = await Promise.all([runOperation(context, CalendarSettingDocument, {}), allEmployees(context)]);
-  const locations = setting.locations.nodes.filter((location) => !location.archivedAt);
-  const chosen = typeof query.location === "string" ? locations.find((location) => location.id === query.location) : undefined;
-  const location = chosen ?? locations[0];
+  const active = setting.locations.nodes.filter((location) => !location.archivedAt);
+  // One location at a time, in its zone and hours (#161); a location that is gone or out of reach leaves the address.
+  const { location, shown: locations, asked } = locationChoice(
+    active,
+    typeof query.location === "string" ? query.location : null,
+    setting.me.locations.map((entry) => entry.id),
+  );
   const zone = location?.timeZone ?? setting.tenant.timeZone;
   const today = dateInZone(new Date(), zone);
-  const state = calendarState(query, today);
+  const state = { ...calendarState(query, today), location: asked };
   const dates = state.view === "week" ? weekDates(state.day) : [state.day];
   const period = periodOf(dates, zone);
 
@@ -60,7 +64,7 @@ export default async function CalendarPage({ params, searchParams }: { params: P
   const [visits, timeOff] =
     employeeIds.length > 0
       ? await Promise.all([
-          allVisits(context, { period, employeeIds, locationId: chosen ? chosen.id : null }),
+          allVisits(context, { period, employeeIds, locationId: location?.id ?? null }),
           runOperation(context, CalendarTimeOffDocument, { period, employeeIds }),
         ])
       : [[], { timeOff: [] }];

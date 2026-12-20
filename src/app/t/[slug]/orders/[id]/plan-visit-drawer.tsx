@@ -7,7 +7,7 @@ import { Callout } from "@/ui/callout";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { Drawer } from "@/ui/drawer";
 import { t } from "@/ui/messages";
-import type { Order } from "../order-actions";
+import { suggestedMinutes, type Order } from "../order-actions";
 import { failureText, SlotPicker, useMinutesLeft, type Hold } from "../slot-picker";
 
 /**
@@ -22,7 +22,7 @@ export function PlanVisitDrawer({ order, followUpOfId, onClose, onDone }: { orde
   const minutesLeft = useMinutesLeft(hold?.holdExpiresAt ?? null);
   const itemIds = useMemo(() => [...new Set(order.lines.flatMap((line) => (line.catalogItem ? [line.catalogItem.id] : [])))], [order.lines]);
   // Each line counts once, whatever its quantity (MVP-B7).
-  const suggested = order.lines.reduce((sum, line) => sum + (line.catalogItem?.durationMinutes ?? 0), 0);
+  const suggested = suggestedMinutes(order.lines.map((line) => line.catalogItem?.durationMinutes));
 
   const plan = async () => {
     if (!hold) return;

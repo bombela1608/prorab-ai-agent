@@ -17,7 +17,7 @@ const withPassword = z.object({ password: z.string().min(1, t("errors.required")
  * One button: confirms the email, signs in and leads to the company form or the list of companies. The link of a
  * sign-up also asks for the password chosen at that sign-up, so only who chose it can confirm with it.
  */
-export function ConfirmEmail({ token, asksPassword }: { token: string; asksPassword: boolean }) {
+export function ConfirmEmail({ token, asksPassword, next = AFTER_SIGN_IN }: { token: string; asksPassword: boolean; next?: string }) {
   const [expired, setExpired] = useState(false);
   const submit = useCallback(
     async (values: { password: string }) => {
@@ -31,7 +31,7 @@ export function ConfirmEmail({ token, asksPassword }: { token: string; asksPassw
   return (
     <div className="flex flex-col gap-2">
       <p className="text-base text-text-muted">{t(asksPassword ? "account.verify.introPassword" : "account.verify.intro")}</p>
-      <Form id="verify-email" schema={asksPassword ? withPassword : schema} defaultValues={{ password: "" }} submit={submit} onSaved={() => window.location.assign(AFTER_SIGN_IN)} submitLabel={t("account.verify.submit")}>
+      <Form id="verify-email" schema={asksPassword ? withPassword : schema} defaultValues={{ password: "" }} submit={submit} onSaved={() => window.location.assign(next)} submitLabel={t("account.verify.submit")}>
         {asksPassword && <TextField name="password" label={t("account.verify.password")} type="password" autoComplete="current-password" hint={t("account.verify.passwordHint")} required />}
       </Form>
     </div>

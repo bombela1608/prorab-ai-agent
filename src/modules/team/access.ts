@@ -6,6 +6,7 @@ import { cookieValue } from "@/platform/auth/request";
 import { accountContext } from "@/modules/identity/graphql";
 import { LAST_SEEN_STEP_MINUTES, SESSION_COOKIE } from "@/modules/identity/rules";
 import { sessionOfToken } from "@/modules/identity/sessions";
+import { slugOfAddress } from "@/platform/company-address";
 
 const MS_PER_MINUTE = 60_000;
 
@@ -70,12 +71,6 @@ export async function staffContextOf(slug: string, session: { id: string; userId
   return access ? staffContext(company.id, access, requestId, session.id) : null;
 }
 
-/** The slug of an address `/t/{slug}/...`, or null. */
-function slugOf(request: Request): string | null {
-  const slug = new URL(request.url).pathname.split("/")[2];
-  return slug ? decodeURIComponent(slug) : null;
-}
-
 /**
  * Finds the member of a request to /t/{slug}/graphql from the session cookie. A signed-in login without access to the
  * company gets a context without company and rights, so the endpoint answers NOT_FOUND rather than UNAUTHENTICATED.
@@ -84,6 +79,6 @@ function slugOf(request: Request): string | null {
 export async function authenticateStaff(request: Request): Promise<RequestContext | null> {
   const session = await sessionOfToken(cookieValue(request, SESSION_COOKIE));
   if (!session) return null;
-  const slug = slugOf(request);
+  const slug = slugOfAddress(request.url);
   return (slug && (await staffContextOf(slug, session, ""))) || accountContext(session, "");
 }

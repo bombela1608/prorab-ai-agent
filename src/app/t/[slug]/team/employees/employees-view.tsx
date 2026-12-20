@@ -20,6 +20,7 @@ import { useToast } from "@/ui/toast";
 import { AddEmployeeButton, EMPLOYEE_PARAM } from "./add-employee-button";
 import { EmployeeDrawer, type EmployeeRow } from "./employee-drawer";
 import { inviteHref } from "../members/member-paths";
+import { invitable } from "../members/members-shared";
 
 const FILTERS = [searchFilter("search", t("employees.searchLabel"), t("employees.searchPlaceholder"))];
 
@@ -30,11 +31,12 @@ const columns = (inviteHref: ((row: EmployeeRow) => string) | null): Column<Empl
     key: "login",
     header: t("employees.columnLogin"),
     cell: (row) =>
-      row.membership ? (
+      !invitable(row) && row.membership ? (
         <StatusBadge machine="membership" state={row.membership.status} label={row.membership.status === "ACTIVE" ? row.membership.role.name : undefined} />
       ) : (
+        // A removed login can be invited again, as the invitation drawer offers it (#159).
         <span className="inline-flex items-center gap-3">
-          <StatusBadge machine="membership" state="NONE" />
+          <StatusBadge machine="membership" state={row.membership?.status ?? "NONE"} />
           {inviteHref && (
             <Link href={inviteHref(row)} aria-label={t("employees.inviteLabel", { name: row.fullName })} className="font-medium text-brand underline" onClick={(event) => event.stopPropagation()}>
               {t("employees.invite")}

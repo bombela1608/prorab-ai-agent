@@ -265,6 +265,26 @@ describe("sign-up to an active company", () => {
   });
 });
 
+describe("sign-up from another page (#169)", () => {
+  /** The query of the confirm link sent to the address, or "" without one. */
+  async function linkQuery(email: string): Promise<string> {
+    await linkFor(email, "verify");
+    const search = await fetch(`${mail.api}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`);
+    const { messages } = (await search.json()) as { messages: { ID: string }[] };
+    const { Text } = (await (await fetch(`${mail.api}/api/v1/message/${messages[0].ID}`)).json()) as { Text: string };
+    return new RegExp(`${APP}/account/verify/[A-Za-z0-9_-]+(\\?next=\\S+)?`).exec(Text)?.[1] ?? "";
+  }
+
+  it("keeps the page to come back to in the confirm link, and only a page of the app", async () => {
+    const back = uniqueEmail("back");
+    expect((await post(signUp, "/auth/sign-up", { email: back, password: PASSWORD, full_name: "Ben Back", terms_version: TERMS_VERSION, next: "/t/alpha/orders?view=open" })).status).toBe(201);
+    expect(await linkQuery(back)).toBe(`?next=${encodeURIComponent("/t/alpha/orders?view=open")}`);
+    const elsewhere = uniqueEmail("away");
+    expect((await post(signUp, "/auth/sign-up", { email: elsewhere, password: PASSWORD, full_name: "Ada Away", terms_version: TERMS_VERSION, next: "//evil.example/x" })).status).toBe(201);
+    expect(await linkQuery(elsewhere)).toBe("");
+  });
+});
+
 describe("creating a company", () => {
   it("allows 10 attempts per login in an hour", async () => {
     await insideOneWindow(HOUR_MS);

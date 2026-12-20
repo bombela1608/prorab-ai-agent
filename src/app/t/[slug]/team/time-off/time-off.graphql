@@ -21,6 +21,8 @@ query TimeOffList($period: DateTimeRange!, $employeeIds: [ID!]) {
 query TimeOffVisits($period: DateTimeRange!, $employeeIds: [ID!]) {
   appointments(period: $period, employeeIds: $employeeIds, status: [HELD, SCHEDULED, EN_ROUTE, ARRIVED, IN_PROGRESS], first: 100) {
     nodes { id startsAt }
+    totalCount
+    pageInfo { hasNextPage }
   }
 }
 

@@ -15,14 +15,13 @@ import { DataTable, type Column } from "@/ui/data-table";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
 import { FilterBar, selectFilter, useUrlFilters } from "@/ui/filter-bar";
-import { formatMoment } from "@/ui/format";
 import { hasMessage, t, type MessageKey } from "@/ui/messages";
 import { useToast } from "@/ui/toast";
-import { calendarHref } from "../../calendar/calendar-paths";
+import { calendarHref, worksOn } from "../../calendar/calendar-paths";
 import { failureText } from "../../orders/slot-picker";
 import { AddTimeOffButton, ENTRY_PARAM } from "./add-time-off-button";
 import { TimeOffDrawer } from "./time-off-drawer";
-import { EMPLOYEE_PARAM, PAST, shownSpan, WHEN_PARAM, type TimeOffRow } from "./time-off-model";
+import { EMPLOYEE_PARAM, PAST, shownSpan, visitsInside, WHEN_PARAM, type TimeOffRow } from "./time-off-model";
 
 const kindText = (kind: string) => (hasMessage(`timeOff.kind.${kind}`) ? t(`timeOff.kind.${kind}` as MessageKey) : kind);
 
@@ -30,6 +29,9 @@ const kindText = (kind: string) => (hasMessage(`timeOff.kind.${kind}`) ? t(`time
 interface Inside {
   name: string;
   visits: { id: string; startsAt: string }[];
+  /** All visits inside, also those past the first page. */
+  count: number;
+  times: string;
   /** The check of the visits failed: the page cannot say that there are none. */
   unknown?: boolean;
 }
@@ -46,7 +48,8 @@ export function TimeOffView({
   rows: TimeOffRow[];
   zone: string;
   today: string;
-  employees: { id: string; fullName: string }[];
+  /** Those who work today and those who left within the past of the list. */
+  employees: { id: string; fullName: string; leftOn: string | null }[];
   filtered: boolean;
 }) {
   const pathname = usePathname();
@@ -92,8 +95,8 @@ export function TimeOffView({
     const result = await client
       .query(TimeOffVisitsDocument, { period: { from: entry.startsAt, to: entry.endsAt }, employeeIds: [entry.employee.id] }, { requestPolicy: "network-only" })
       .toPromise();
-    if (result.error || !result.data) setInside({ name: entry.employee.fullName, visits: [], unknown: true });
-    else setInside({ name: entry.employee.fullName, visits: result.data.appointments.nodes });
+    if (result.error || !result.data) setInside({ name: entry.employee.fullName, visits: [], count: 0, times: "", unknown: true });
+    else setInside({ name: entry.employee.fullName, visits: result.data.appointments.nodes, ...visitsInside(result.data.appointments, zone) });
   };
 
   const remove = async () => {
@@ -135,7 +138,6 @@ export function TimeOffView({
     },
   ];
 
-  const times = inside?.visits.map((visit) => formatMoment(visit.startsAt, zone)).join(", ") ?? "";
   return (
     <>
       {inside && (
@@ -143,11 +145,11 @@ export function TimeOffView({
           <p>
             {inside.unknown
               ? t("timeOff.visitsUnknown", { name: inside.name })
-              : inside.visits.length === 0
+              : inside.count === 0
                 ? t("timeOff.noVisitsInside", { name: inside.name })
-                : inside.visits.length === 1
-                  ? t("timeOff.visitInside", { name: inside.name, times })
-                  : t("timeOff.visitsInside", { name: inside.name, count: inside.visits.length, times })}
+                : inside.count === 1
+                  ? t("timeOff.visitInside", { name: inside.name, times: inside.times })
+                  : t("timeOff.visitsInside", { name: inside.name, count: inside.count, times: inside.times })}
           </p>
           {inside.visits.length > 0 && (
             <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
@@ -185,7 +187,7 @@ export function TimeOffView({
           entry={editing}
           zone={zone}
           today={today}
-          employees={employees}
+          employees={employees.filter((employee) => worksOn(employee, today))}
           employeeId={filters.values[EMPLOYEE_PARAM] ?? ""}
           listHref={openUrl(null)}
           onClose={() => window.history.pushState(null, "", openUrl(null))}
