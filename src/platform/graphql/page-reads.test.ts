@@ -86,4 +86,20 @@ describe("numbers on the views", () => {
     const { count } = await countQueries(() => operation(session, "{ orders(first: 1) { totalCount nodes { id } } }"));
     expect(count.statements.filter((text) => ROW_READ.test(text)).length).toBeGreaterThan(0);
   });
+
+  // A page may select the nodes of a list through a fragment. asksOnlyCount must not take that for a count, or the
+  // list would answer with no rows.
+  it("still read the rows when a named or inline fragment asks for them", async () => {
+    const session = await setup();
+    await owner.conversation.create({ data: { id: newId(), tenantId: session.tenantId, audience: "customer", status: "human_queued", visitorName: "Fran", lastMessageAt: new Date() } });
+    for (const query of [
+      "{ conversations(first: 5) { ...Rows } } fragment Rows on ConversationConnection { totalCount nodes { id } }",
+      "{ conversations(first: 5) { totalCount ... on ConversationConnection { nodes { id } } } }",
+      "{ conversations(first: 5) { totalCount ...Rows } } fragment Rows on ConversationConnection { nodes { id } }",
+    ]) {
+      const answer = (await operation(session, query)) as unknown as { data?: { conversations: { totalCount: number; nodes: unknown[] } }; errors?: unknown };
+      expect(answer.errors, query).toBeUndefined();
+      expect(answer.data?.conversations, query).toMatchObject({ totalCount: 1, nodes: [{ id: expect.any(String) }] });
+    }
+  });
 });
