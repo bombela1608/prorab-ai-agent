@@ -1689,5 +1689,30 @@
     "dueTomorrow": "Tomorrow, {time}",
     "dueYesterday": "Yesterday, {time}",
     "dueOn": "{day}, {time}"
+  },
+  "authApi": {
+    "fields": {
+      "required": "This field is needed.",
+      "invalid": "The value is not valid.",
+      "too_long": "The value is too long.",
+      "password_short": "The password needs {min} characters or more.",
+      "terms_old": "The terms have changed. Load the page again.",
+      "wrong_password": "This is not the password of the sign-up of this link."
+    },
+    "signUpErrors": "The sign-up has errors.",
+    "tooManyAttempts": "Too many attempts.",
+    "wrongSignIn": "The email or the password is wrong.",
+    "linkInvalid": "The link no longer works.",
+    "passwordNeeded": "The password is needed.",
+    "passwordWrong": "The password is wrong.",
+    "passwordErrors": "The password has errors.",
+    "tooManyWrongPasswords": "Too many wrong passwords.",
+    "currentPasswordWrong": "The current password is wrong.",
+    "nameRequired": "Enter the name.",
+    "nameTooLong": "The name is too long.",
+    "newPasswordNotAllowed": "The new password is not allowed.",
+    "emailInvalid": "Enter a valid email.",
+    "sameEmail": "This is already the email of the login.",
+    "tooManyEmailChanges": "Too many email changes."
   }
 }
