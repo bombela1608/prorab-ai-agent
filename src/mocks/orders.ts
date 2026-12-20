@@ -568,13 +568,12 @@ export function orderResolvers(deps: OrderDeps) {
   function priceInput(store: Store, lenient: boolean, lines: { catalogItemId?: string | null; description?: string | null; quantity: string; unitPrice?: { amount: bigint | string } | null; discount?: { amount: bigint | string } | null }[]) {
     const errors: ReturnType<typeof error>[] = [];
     const entries = lines.map((line, index) => {
-      // As elsewhere in the mock, an id it does not know stands for its first record of the type.
       // As elsewhere in the mock, an id it does not know stands for its first record of the type. A price check without
       // a service is answered with that one too; an order needs one.
       const item = line.catalogItemId || lenient ? (store.get("CatalogItem", line.catalogItemId ?? "") ?? store.all("CatalogItem")[0] ?? null) : null;
       if (!item) errors.push(error("VALIDATION", "required", "Choose a service.", ["input", "lines", String(index), "catalogItemId"]));
-      // As the server: a new order cannot have an archived service (#132).
-      else if (!lenient && item.archivedAt) errors.push(error("VALIDATION", "archived", "The service is archived. Choose another one.", ["input", "lines", String(index), "catalogItemId"]));
+      // As the server: a new order or a price check cannot have an archived service (#132).
+      else if ((!lenient || line.catalogItemId) && item.archivedAt) errors.push(error("VALIDATION", "archived", "The service is archived. Choose another one.", ["input", "lines", String(index), "catalogItemId"]));
       if (!/^\d+(\.\d{1,4})?$/.test(line.quantity) || Number(line.quantity) <= 0) errors.push(error("VALIDATION", "not_positive", "The quantity must be above zero.", ["input", "lines", String(index), "quantity"]));
       const unit = BigInt(line.unitPrice?.amount ?? (item?.basePrice as { amount: string } | undefined)?.amount ?? 0);
       const discount = BigInt(line.discount?.amount ?? 0);
