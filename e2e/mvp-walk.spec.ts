@@ -26,8 +26,9 @@ test("the customer of a new order is named once, by its heading", async ({ page 
 });
 
 test("an invoice names its order once", async ({ page }) => {
-  await signIn(page, "Owner", "/t/alpha/invoices?view=overdue");
-  await page.getByRole("row", { name: /INV-6/ }).first().getByRole("button").first().click();
+  // The view of all invoices: another test may pay INV-6, which then leaves the overdue view.
+  await signIn(page, "Owner", "/t/alpha/invoices?view=all");
+  await page.getByRole("row", { name: /INV-6 / }).first().getByRole("button").first().click();
   await expect(page.getByRole("heading", { name: "Invoice INV-6", level: 1 })).toBeVisible();
   const order = page.locator("dt").filter({ hasText: /^Order$/ }).locator("xpath=following-sibling::dd").first();
   await expect(order.getByRole("link", { name: /^SO-\d+$/ })).toBeVisible();
