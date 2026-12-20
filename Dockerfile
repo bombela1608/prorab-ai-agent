@@ -1,6 +1,6 @@
-# One image for the application and the worker (MVP-I5). The application starts with `npm start`, the worker with
-# `npm run worker`, and the release runs migrations with `npx prisma migrate deploy`. The worker and the migrations
-# need tools of the dev dependencies, tsx and prisma, so the image keeps all of them.
+# One image for the application and the worker (MVP-I5). The application starts with `next start`, the worker with
+# `src/worker.ts`, each run by node itself; the release runs migrations with `npx prisma migrate deploy`. The worker and
+# the migrations need tools of the dev dependencies, tsx and prisma, so the image keeps all of them.
 # Built for linux/arm64, as the Fargate tasks run on ARM.
 
 FROM node:26.15.1-bookworm-slim AS build
@@ -34,4 +34,6 @@ USER node
 EXPOSE 3000
 # Builds the database addresses from the values that ECS gives online; see docker/entrypoint.sh.
 ENTRYPOINT ["/app/docker/entrypoint.sh"]
-CMD ["npm", "start"]
+# Node itself, not `npm start`: npm would take the SIGTERM of ECS and end Next.js by the signal, before it closes its
+# server (#399).
+CMD ["node", "node_modules/next/dist/bin/next", "start"]
