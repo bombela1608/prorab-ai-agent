@@ -38,6 +38,8 @@ export interface OrderDeps {
 
 /** A held time is kept this long. See "Values" in docs/milestones/README.md. */
 export const HOLD_MINUTES = 10;
+/** The example hold of order SO-2 in the mock: long enough for a whole e2e run against one mock server. */
+const SEEDED_HOLD_MINUTES = 120;
 /** Free times are offered in steps of this many minutes, at most this many in one answer. */
 const SLOT_STEP_MINUTES = 15;
 const SLOT_LIMIT = 50;
@@ -223,7 +225,9 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
 
   order({ customer: jane, status: "REQUESTED", lines: [drain], hoursAgo: 18, expiresAt: new Date(now + 30 * HOUR_MS).toISOString() });
   const held = order({ customer: rachel, status: "REQUESTED", lines: [camera], hoursAgo: 1, expiresAt: new Date(now + 47 * HOUR_MS).toISOString() });
-  visit(held, { status: "HELD", startsAt: at(1, "11:00"), minutes: 30, employee: lee, holdMinutes: 8 });
+  // The example hold of SO-2 counts from the start of the mock, and the whole e2e run needs it (main went red when it
+  // ended after 8 minutes, CI run 50657882368). New holds last HOLD_MINUTES as on the server.
+  visit(held, { status: "HELD", startsAt: at(1, "11:00"), minutes: 30, employee: lee, holdMinutes: SEEDED_HOLD_MINUTES });
   const confirmed = order({ customer: kim, status: "CONFIRMED", lines: [ac], hoursAgo: 30, name: "Upstairs AC tune-up" });
   visit(confirmed, { status: "SCHEDULED", startsAt: at(1, "10:00"), minutes: 120, employee: dina });
   const today1330 = order({ customer: jane, status: "CONFIRMED", lines: [camera, drain], hoursAgo: 50 });

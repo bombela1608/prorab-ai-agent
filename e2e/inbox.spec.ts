@@ -13,6 +13,18 @@ async function fresh(page: Page, kind: "waiting" | "withAi" | "colleague"): Prom
   return ((await answer.json()) as { id: string }).id;
 }
 
+/** The number of waiting conversations that the server counts now, as the menu asks for it. */
+async function waitingOnServer(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const answer = await fetch("/t/alpha/graphql", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query: "{ conversations(filter: { status: [HUMAN_QUEUED] }, first: 1) { totalCount } }" }),
+    });
+    return ((await answer.json()) as { data: { conversations: { totalCount: number } } }).data.conversations.totalCount;
+  });
+}
+
 async function open(page: Page, path: string) {
   await page.goto(path);
   await reactStarted(page);
@@ -111,7 +123,6 @@ test("resolving updates the row and the count without loading the page again", a
   const id = await fresh(page, "waiting");
   await open(page, `${INBOX}/${id}`);
   const tab = page.getByRole("navigation", { name: "Conversations" }).getByRole("link", { name: /Waiting/ });
-  const before = Number((await tab.innerText()).replace(/\D/g, ""));
   let reloads = 0;
   page.on("request", (request) => {
     if (request.headers()["rsc"]) reloads++;
@@ -119,7 +130,9 @@ test("resolving updates the row and the count without loading the page again", a
   await page.getByRole("button", { name: "Resolve" }).click();
   await expect(conversation(page).getByText("Chat · Resolved")).toBeVisible();
   await expect(page.locator(`a[href*="/inbox/${id}"]`)).toContainText("Resolved");
-  await expect(tab).toContainText(String(before - 1));
+  // Other specs add waiting conversations at the same time, so the count is compared with the server, not with the
+  // count before (main went red on this, CI run 50657882368).
+  await expect.poll(async () => Number((await tab.innerText()).replace(/\D/g, "")) === (await waitingOnServer(page))).toBe(true);
   expect(reloads).toBe(0);
 });
 
