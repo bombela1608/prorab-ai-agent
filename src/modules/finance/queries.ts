@@ -15,7 +15,7 @@ import { ORDER_LINE_BILLING, orderBalance, unbilledAmount } from "./billing";
 import { COUNTING_PAYMENT_STATUSES, paidOf, UNPAID_STATUSES } from "./rules";
 import { pageCursor, pageSize } from "@/platform/paging";
 import { AppError } from "@/platform/errors";
-import { addDays, dateInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { addDays, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
 
 // Reads of invoices and payments for docs/api/graphql/staff/01-mvp.graphql (MVP-B8). An invoice belongs to the location
 // of its order, otherwise to the oldest location; "own" invoices are those of own orders. A payment belongs to its
@@ -342,9 +342,9 @@ export function daysOfRange(range: { from: string; to: string }): string[] {
  * The invoices due on the calendar days of `due`, each in the time zone of the location of its order; one without an
  * order in that of the oldest location, as the list shows its due date (#156, PILOT-F7.D17). One read of the locations.
  */
-async function dueWhere(tx: Transaction, due: { from: string; to: string }, oldest: string | null): Promise<Prisma.InvoiceWhereInput> {
+async function dueWhere(tx: Transaction, due: { from: string; to: string }, oldest: string | null, known?: readonly { id: string; timeZone: string }[]): Promise<Prisma.InvoiceWhereInput> {
   daysOfRange(due);
-  const locations = await tx.location.findMany({ select: { id: true, timeZone: true } });
+  const locations = known ?? (await tx.location.findMany({ select: { id: true, timeZone: true } }));
   return {
     OR: locations.map((location) => ({
       dueAt: { gte: zonedToUtcOrThrow(due.from, "00:00", location.timeZone), lt: zonedToUtcOrThrow(addDays(due.to, 1), "00:00", location.timeZone) },
@@ -373,25 +373,30 @@ export async function invoicesWhere(tx: Transaction, context: RequestContext, ar
   };
 }
 
+/** The longest range of `dueByDay`: one sum per day, so a week or a month, not a year. */
+const DUE_BY_DAY_MAX = 31;
+
 /**
- * The open balance due on each day of `due`, from the list `invoices(status: OPEN, PARTIALLY_PAID, due)`; each invoice
- * on its day in the time zone of its location, as `due` reads it (PILOT-F7.D17).
- * Cost: one transaction with the read of the locations and one read of the invoices due in the range.
+ * The open balance due on each day of `due`, each the sum of the list `invoices(status: OPEN, PARTIALLY_PAID, due: that
+ * day)`, so a bar equals its list (PILOT-F7.D17). At most 31 days.
+ * Cost: one transaction with the reads of the oldest location and of the locations, then one sum per day.
  */
 export async function dueByDay(context: RequestContext, args: { due: { from: string; to: string }; locationId: string | null }, known?: { oldest: string | null }) {
   scopeFilter(context, "invoice.read");
   const days = daysOfRange(args.due);
+  if (days.length > DUE_BY_DAY_MAX) throw new AppError("VALIDATION", `The due days are longer than ${DUE_BY_DAY_MAX} days.`);
   return withTenant(context.tenantId, async (tx) => {
     const oldest = known ? known.oldest : await oldestLocationId(tx);
-    const where = await invoicesWhere(tx, context, { status: UNPAID_STATUSES.map((status) => status.toUpperCase()), due: args.due, locationId: args.locationId }, { oldest });
-    const rows = await tx.invoice.findMany({ where, select: { dueAt: true, balance: true, order: { select: { location: { select: { timeZone: true } } } } } });
-    const oldestZone = oldest ? (await tx.location.findUniqueOrThrow({ where: { id: oldest }, select: { timeZone: true } })).timeZone : null;
-    const sums = new Map(days.map((day) => [day, BigInt(0)]));
-    for (const row of rows) {
-      const day = dateInZone(row.dueAt!, row.order?.location.timeZone ?? oldestZone!);
-      sums.set(day, (sums.get(day) ?? BigInt(0)) + row.balance);
+    const locations = await tx.location.findMany({ select: { id: true, timeZone: true } });
+    const statuses = UNPAID_STATUSES.map((status) => status.toUpperCase());
+    const where = await invoicesWhere(tx, context, { status: statuses, locationId: args.locationId }, { oldest });
+    const rows = [];
+    for (const date of days) {
+      const day = await dueWhere(tx, { from: date, to: date }, oldest, locations);
+      const sum = await tx.invoice.aggregate({ where: { AND: [where, day] }, _sum: { balance: true } });
+      rows.push({ date, amount: sum._sum.balance ?? ZERO });
     }
-    return days.map((date) => ({ date, amount: sums.get(date)! }));
+    return rows;
   });
 }
 

@@ -48,8 +48,8 @@ function periodBefore(period: { from: string; to: string }, days: number): { fro
  * visits, the weeks, the pipeline, the top unpaid invoices of the block "Unpaid" (D8) and the recent activity (D10) are
  * read only if the operation asks for them; the weeks cost one sum of payments and one count of leads per week, 16 in
  * all, read a week at a time so they hold at most two connections; the pipeline costs the read of the pipelines and one
- * count per stage of the first, one at a time; cash this week costs the zone of the location and one read of the invoices
- * due that week (D17).
+ * count per stage of the first, one at a time; cash this week costs the zone of the location, the locations and one sum of
+ * balances per day, 7 in all (D17).
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
