@@ -1,3 +1,5 @@
+import type { GraphQLResolveInfo } from "graphql";
+import { asksOnlyCount } from "@/platform/graphql/resolvers";
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
@@ -21,7 +23,7 @@ function mutation(command: AnyCommand, field: "invoice" | "payment") {
 
 /** Resolvers of the invoice and payment operations in docs/api/graphql/staff/01-mvp.graphql. */
 export const financeResolvers = {
-  invoices: (_parent: unknown, args: Args, context: GraphQLContext) => readInvoices(allowed(context, "invoice.read"), args),
+  invoices: (_parent: unknown, args: Args, context: GraphQLContext, info?: GraphQLResolveInfo) => readInvoices(allowed(context, "invoice.read"), args, { countOnly: asksOnlyCount(info) }),
   invoice: (_parent: unknown, args: Args, context: GraphQLContext) => readInvoice(allowed(context, "invoice.read"), String(args.id)),
   payments: (_parent: unknown, args: Args, context: GraphQLContext) => readPayments(allowed(context, "payment.read"), args),
   payment: (_parent: unknown, args: Args, context: GraphQLContext) => readPayment(allowed(context, "payment.read"), String(args.id)),

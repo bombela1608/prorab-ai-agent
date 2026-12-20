@@ -137,7 +137,7 @@ function orderSearch(search: string): Prisma.SalesOrderWhereInput {
  * `orders`: newest first, in the range of order.read. `period` finds orders with a visit in it; `needsVisit` finds
  * confirmed and started orders without an open visit; `unbilled` finds completed orders with a line on no invoice.
  */
-export async function readOrders(context: RequestContext, args: Record<string, unknown>) {
+export async function readOrders(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
   const filter = scopeFilter(context, "order.read");
   const first = pageSize(args.first);
   const after = args.after == null ? null : String(args.after);
@@ -159,6 +159,8 @@ export async function readOrders(context: RequestContext, args: Record<string, u
     ],
   };
   return withTenant(context.tenantId, async (tx) => {
+    // The numbers on the views ask for the count alone (#359).
+    if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await tx.salesOrder.count({ where }) };
     const rows = await tx.salesOrder.findMany({ where, include: ORDER_INCLUDE, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
     const nodes = await ordersOf(tx, context, rows.slice(0, first));
     return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.salesOrder.count({ where }) };
