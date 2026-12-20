@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { expect, screen, userEvent, within } from "storybook/test";
 import { AppShell } from "./app-shell";
-import { staffMenu } from "./menu";
+import { Button } from "./button";
+import { MenuCountsProvider, useSetMenuCount } from "./data/menu-counts";
+import { INBOX_MENU_KEY, staffMenu } from "./menu";
 import { NotificationBell } from "./notification-bell";
 import { PageHeader } from "./page-header";
 import { SearchDialog } from "./search-dialog";
@@ -31,3 +34,27 @@ export const Desktop: Story = {};
 export const OneCompany: Story = { args: { companies: [{ slug: "alpha", name: "Alpha Home Services LLC" }] } };
 export const ReadOnly: Story = { args: { tenant: { name: "Alpha Home Services LLC", slug: "alpha", status: "READ_ONLY" } } };
 export const Phone: Story = { globals: { viewport: { value: "phone" } } };
+
+const LOADED = { [INBOX_MENU_KEY]: 2 };
+
+/** Stands in for the inbox or the bell, which count the waiting conversations again while the page stays open. */
+function CountAgain() {
+  const setMenuCount = useSetMenuCount();
+  return <Button onClick={() => setMenuCount(INBOX_MENU_KEY, 5)}>Count again</Button>;
+}
+
+/** #164: a number counted again on the page replaces the one of the page load in the menu. */
+export const LiveCount: Story = {
+  args: { menu: staffMenu("alpha", everything, LOADED), children: <CountAgain /> },
+  render: (args) => (
+    <MenuCountsProvider loaded={LOADED}>
+      <AppShell {...args} />
+    </MenuCountsProvider>
+  ),
+  play: async () => {
+    const menu = screen.getAllByRole("navigation", { name: "Main menu" })[0];
+    await expect(within(menu).getByRole("link", { name: /Inbox/ })).toHaveTextContent("2");
+    await userEvent.click(screen.getByRole("button", { name: "Count again" }));
+    await expect(within(menu).getByRole("link", { name: /Inbox/ })).toHaveTextContent("5");
+  },
+};

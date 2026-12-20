@@ -24,9 +24,12 @@ interface Definition {
   children?: Definition[];
 }
 
+/** The key of the inbox in the menu; its number is the conversations that wait for a person. */
+export const INBOX_MENU_KEY = "inbox";
+
 const DEFINITIONS: Definition[] = [
   { key: "dashboard", path: "", permission: "tenant.read", built: true },
-  { key: "inbox", path: "/inbox", permission: "conversation.read", built: true },
+  { key: INBOX_MENU_KEY, path: "/inbox", permission: "conversation.read", built: true },
   { key: "calendar", path: "/calendar", permission: "schedule.read", built: true },
   { key: "myVisits", path: "/work", permission: "work.perform", built: true },
   { key: "tasks", path: "/tasks", permission: "task.read", built: true },

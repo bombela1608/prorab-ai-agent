@@ -4,8 +4,9 @@ import { InboxWaitingCountDocument } from "@/generated/graphql/staff";
 import { runOperation } from "@/platform/pages";
 import { AppShell } from "@/ui/app-shell";
 import { GraphQLProvider } from "@/ui/data/client";
+import { MenuCountsProvider } from "@/ui/data/menu-counts";
 import { ShellProvider } from "@/ui/data/shell";
-import { staffMenu } from "@/ui/menu";
+import { INBOX_MENU_KEY, staffMenu } from "@/ui/menu";
 import { ToastProvider } from "@/ui/toast";
 import { notificationSettingsHref } from "./me/notifications/notification-paths";
 import { ShellNotifications } from "./shell-notifications";
@@ -37,7 +38,8 @@ export default async function CompanyLayout({ children, params }: { children: Re
   const permissions = shell.me.role.permissions.map((entry) => entry.permission);
   const has = new Set(permissions);
   const waiting = waitingCount?.conversations.totalCount ?? 0;
-  const menu = staffMenu(slug, (permission) => has.has(permission), { inbox: waiting });
+  const counts = { [INBOX_MENU_KEY]: waiting };
+  const menu = staffMenu(slug, (permission) => has.has(permission), counts);
   const companies = account.account.memberships
     .filter((membership) => membership.status === "ACTIVE")
     .map((membership) => ({ slug: membership.tenantSlug, name: membership.tenantName }));
@@ -46,17 +48,19 @@ export default async function CompanyLayout({ children, params }: { children: Re
     <ShellProvider value={{ slug, memberId: shell.me.id, tenantStatus: shell.tenant.status, permissions }}>
       <GraphQLProvider slug={slug}>
         <ToastProvider>
-          <AppShell
-            menu={menu}
-            tenant={{ name: shell.tenant.legalName, slug: shell.tenant.slug, status: shell.tenant.status }}
-            member={{ name: shell.me.name, email: shell.me.email }}
-            companies={companies}
-            search={<ShellSearch menu={menu} />}
-            notifications={<ShellNotifications waiting={waiting} answersCustomers={has.has(REPLY_PERMISSION)} />}
-            notificationSettingsHref={notificationSettingsHref(slug)}
-          >
-            {children}
-          </AppShell>
+          <MenuCountsProvider loaded={counts}>
+            <AppShell
+              menu={menu}
+              tenant={{ name: shell.tenant.legalName, slug: shell.tenant.slug, status: shell.tenant.status }}
+              member={{ name: shell.me.name, email: shell.me.email }}
+              companies={companies}
+              search={<ShellSearch menu={menu} />}
+              notifications={<ShellNotifications waiting={waiting} answersCustomers={has.has(REPLY_PERMISSION)} />}
+              notificationSettingsHref={notificationSettingsHref(slug)}
+            >
+              {children}
+            </AppShell>
+          </MenuCountsProvider>
         </ToastProvider>
       </GraphQLProvider>
     </ShellProvider>
