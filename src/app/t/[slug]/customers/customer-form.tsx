@@ -31,6 +31,15 @@ const addressSchema = z.object({
   country: z.string().regex(/^[A-Z]{2}$/, t("errors.required")),
 });
 
+/** The address of a row before it is checked: an empty new row is allowed. */
+const looseAddress = z.object({ line1: z.string(), line2: z.string(), city: z.string(), region: z.string(), postalCode: z.string(), country: z.string() });
+
+/** A row without an id, with nothing typed in it. The country is filled in by the form, so it does not count. */
+function isBlankAddress(row: { id: string; label: string; address: z.infer<typeof looseAddress>; accessNotes: string }): boolean {
+  const { line1, line2, city, region, postalCode } = row.address;
+  return !row.id && [row.label, row.accessNotes, line1, line2, city, region, postalCode].every((value) => !value.trim());
+}
+
 /** The schema of the form; phones are checked in the country of the company. */
 function schemaOf(country: string) {
   return z.object({
@@ -46,7 +55,15 @@ function schemaOf(country: string) {
           if (problem) check.addIssue({ code: "custom", message: problem, path: ["value"] });
         }),
     ),
-    addresses: z.array(z.object({ id: z.string(), label: z.string().trim().max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })), address: addressSchema, accessNotes: z.string().trim().max(CRM_TEXT_MAX, t("errors.tooLongMax", { max: CRM_TEXT_MAX })) })),
+    addresses: z.array(
+      z
+        .object({ id: z.string(), label: z.string().trim().max(CRM_NAME_MAX, t("errors.tooLongMax", { max: CRM_NAME_MAX })), address: looseAddress, accessNotes: z.string().trim().max(CRM_TEXT_MAX, t("errors.tooLongMax", { max: CRM_TEXT_MAX })) })
+        // A new row left empty is dropped at saving, so it asks for nothing (#366); a started row needs a full address.
+        .superRefine((row, check) => {
+          if (isBlankAddress(row)) return;
+          for (const issue of addressSchema.safeParse(row.address).error?.issues ?? []) check.addIssue({ code: "custom", message: issue.message, path: ["address", ...issue.path] });
+        }),
+    ),
     /** Contacts that the form does not show, such as messengers from conversations. They are sent back unchanged. */
     kept: z.array(z.object({ id: z.string(), kind: z.literal("MESSENGER"), value: z.string(), name: z.string(), isPrimary: z.boolean() })),
   });
@@ -72,7 +89,7 @@ function inputOf(values: Values) {
     kind: values.kind,
     displayName: values.displayName.trim(),
     contacts: [...shown, ...kept],
-    addresses: values.addresses.map((entry) => ({
+    addresses: values.addresses.filter((entry) => !isBlankAddress(entry)).map((entry) => ({
       ...(entry.id ? { id: entry.id } : {}),
       label: entry.label.trim() || null,
       address: { ...entry.address, line2: entry.address.line2.trim() || null },
@@ -129,7 +146,7 @@ function AddressRows({ country }: { country: string }) {
         </div>
       ))}
       <div>
-        <Button tone="quiet" icon={<Plus aria-hidden size={16} />} onClick={() => append({ id: "", label: "", address: { line1: "", line2: "", city: "", region: "", postalCode: "", country }, accessNotes: "" })}>
+        <Button tone="quiet" icon={<Plus aria-hidden size={16} />} onClick={() => append(emptyAddress(country))}>
           {t("customers.addAddress")}
         </Button>
       </div>
@@ -161,7 +178,7 @@ export function CustomerDrawer({
   const [dirty, setDirty] = useState(false);
   const [known, setKnown] = useState<{ id: string; name: string } | null | "hidden">(null);
   const schema = useMemo(() => schemaOf(country), [country]);
-  const defaults = useMemo(() => customerValues(customer, prefill), [customer, prefill]);
+  const defaults = useMemo(() => customerValues(customer, prefill, country), [customer, prefill, country]);
   const submit = useCallback(
     async (values: Values, attempt: Attempt): Promise<Outcome<unknown>> => {
       setKnown(null);
@@ -220,10 +237,15 @@ export interface CustomerPrefill {
   displayName?: string | null;
   phone?: string | null;
   email?: string | null;
+  /** Start with one empty address row, as for a new order, whose visit is mostly at the customer's home (#366). */
+  withAddress?: boolean;
 }
 
-/** The values of the form for a customer, or for a new one with a phone and email, empty or from `prefill`. */
-export function customerValues(customer: Customer | null, prefill: CustomerPrefill = {}): Values {
+/**
+ * The values of the form for a customer, or for a new one with a phone and email, empty or from `prefill`. `country` is
+ * that of the company, for the empty address row that `prefill.withAddress` asks for.
+ */
+export function customerValues(customer: Customer | null, prefill: CustomerPrefill = {}, country = ""): Values {
   return {
     kind: customer?.kind ?? "PERSON",
     displayName: customer?.displayName ?? prefill.displayName ?? "",
@@ -238,11 +260,18 @@ export function customerValues(customer: Customer | null, prefill: CustomerPrefi
     kept: (customer?.contacts ?? [])
       .filter((contact) => contact.kind === "MESSENGER")
       .map((contact) => ({ id: contact.id, kind: "MESSENGER" as const, value: contact.value, name: contact.name ?? "", isPrimary: contact.isPrimary })),
-    addresses: (customer?.addresses ?? []).map((entry) => ({
-      id: entry.id,
-      label: entry.label ?? "",
-      address: { ...entry.address, line2: entry.address.line2 ?? "" },
-      accessNotes: entry.accessNotes ?? "",
-    })),
+    addresses: customer
+      ? customer.addresses.map((entry) => ({
+          id: entry.id,
+          label: entry.label ?? "",
+          address: { ...entry.address, line2: entry.address.line2 ?? "" },
+          accessNotes: entry.accessNotes ?? "",
+        }))
+      : prefill.withAddress && country
+        ? [emptyAddress(country)]
+        : [],
   };
 }
+
+/** A new, empty address row in the country of the company. */
+const emptyAddress = (country: string) => ({ id: "", label: "", address: { line1: "", line2: "", city: "", region: "", postalCode: "", country }, accessNotes: "" });

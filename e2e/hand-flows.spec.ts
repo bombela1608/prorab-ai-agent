@@ -35,16 +35,16 @@ class Person {
 }
 
 /**
- * The counts of 2026-12-20. The setup: one service with name, duration and price; the tax rate; one employee; close the
+ * The counts after #366. The setup: one service with name, duration and price; the tax rate; one employee; close the
  * list. The first step is done when the company is created.
  */
-const SETUP_BUDGET = { clicks: 11, typed: 5 };
+const SETUP_BUDGET = { clicks: 8, typed: 5 };
 
 /**
- * The counts of 2026-12-20. An order for a new customer at their home: the name, a phone and the address of the
+ * The counts after #366. An order for a new customer at their home: the name, a phone and the address of the
  * customer, one service, the first free time, and save.
  */
-const NEW_ORDER_BUDGET = { clicks: 8, typed: 6 };
+const NEW_ORDER_BUDGET = { clicks: 7, typed: 6 };
 
 /** Signs in as Dana and creates a new company, which opens on its start page. Not counted: MVP-F2 is not timed here. */
 async function newCompany(page: Page) {
@@ -78,11 +78,9 @@ test("MVP-F3: the setup takes no more clicks and typed fields than today", async
   await person.type(page.getByLabel("Hours"), "1");
   await person.type(page.getByLabel("Price"), "120");
   await person.click(page.getByRole("button", { name: "Save" }));
-  await expect(page.getByRole("row", { name: /Window cleaning/ })).toBeVisible();
-  await person.click(page.getByRole("link", { name: "Back to Get started" }));
 
-  // 3. Tax.
-  await person.click(page.getByRole("link", { name: "Continue with tax" }));
+  // 3. Tax. Saving the service opened it at once (#366).
+  await expect(page.getByLabel("Tax rate in percent")).toBeVisible();
   await person.type(page.getByLabel("Tax rate in percent"), "8.875");
   await person.click(page.getByRole("button", { name: "Save" }));
 
@@ -92,11 +90,15 @@ test("MVP-F3: the setup takes no more clicks and typed fields than today", async
   await person.type(page.getByLabel("Full name"), "Ivy Long");
   await person.click(page.getByRole("button", { name: "Save" }));
   await expect(page.getByText("Ivy Long is added.")).toBeVisible();
-  await person.click(page.getByRole("link", { name: "Back to Get started" }));
+  // The last step is done, so the start page opened at once (#366).
 
   await expect(steps.getByRole("listitem")).toHaveText([/, done$/, /, done$/, /, done$/, /, done$/]);
   await person.click(page.getByRole("button", { name: "Close the list" }));
   await expect(page.getByRole("heading", { name: /^Today, / })).toBeVisible();
+
+  // With one service, a new order starts with it (#366). Not counted: it is the next flow.
+  await page.goto(`${new URL(page.url()).pathname}/orders/new`);
+  await expect(page.getByLabel("Service 1", { exact: true }).locator("option:checked")).toHaveText("Window cleaning");
 
   test.info().annotations.push({ type: "count", description: JSON.stringify(person.count) });
   expect(person.clicks, `clicks of the setup, budget ${SETUP_BUDGET.clicks}`).toBeLessThanOrEqual(SETUP_BUDGET.clicks);
@@ -115,7 +117,7 @@ test("MVP-F6: an order for a new customer takes no more clicks and typed fields 
   const drawer = page.getByRole("dialog", { name: "New customer" });
   await expect(drawer.getByLabel("Name", { exact: true })).toHaveValue(name);
   await person.type(drawer.getByLabel("Phone"), `415 55${Math.floor(Math.random() * 10)} ${String(Math.floor(Math.random() * 1e4)).padStart(4, "0")}`);
-  await person.click(drawer.getByRole("button", { name: "Add address" }));
+  // From a new order, the drawer opens with an empty address row (#366).
   await person.type(drawer.getByLabel("Street and number"), "4 Main St");
   await person.type(drawer.getByLabel("City"), "Oakland");
   await person.type(drawer.getByLabel("State or region"), "CA");

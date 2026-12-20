@@ -2,7 +2,10 @@
 
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useCallback } from "react";
+import { useClient } from "urql";
+import { OnboardingNextDocument } from "@/generated/graphql/staff";
 import { t } from "@/ui/messages";
 import { FROM_PARAM, FROM_START } from "./start-paths";
 
@@ -22,4 +25,19 @@ export function BackToStart() {
 /** True on a page opened from the start page: saving its step leads back there. */
 export function useFromStart(): boolean {
   return useSearchParams().get(FROM_PARAM) === FROM_START;
+}
+
+/**
+ * Opens the next open step of the setup, or the start page when all are done, so a saved step needs no way back and
+ * no "Continue" (#366). Costs one query of the steps.
+ */
+export function useNextStep(): () => Promise<void> {
+  const client = useClient();
+  const router = useRouter();
+  const { slug } = useParams<{ slug: string }>();
+  return useCallback(async () => {
+    const answer = await client.query(OnboardingNextDocument, {}, { requestPolicy: "network-only" }).toPromise();
+    const next = answer.data?.onboarding.find((step) => !step.done);
+    router.push(next ? `${next.url}?${FROM_PARAM}=${FROM_START}` : `/t/${encodeURIComponent(slug)}`);
+  }, [client, router, slug]);
 }

@@ -20,6 +20,7 @@ import { useToast } from "@/ui/toast";
 import { AddEmployeeButton, EMPLOYEE_PARAM } from "./add-employee-button";
 import { EmployeeDrawer, type EmployeeRow } from "./employee-drawer";
 import { inviteHref } from "../members/member-paths";
+import { useFromStart, useNextStep } from "../../back-to-start";
 import { invitable } from "../members/members-shared";
 
 const FILTERS = [searchFilter("search", t("employees.searchLabel"), t("employees.searchPlaceholder"))];
@@ -56,6 +57,8 @@ export function EmployeesView({ initial, search }: { initial: EmployeesQuery["em
   const pathname = usePathname();
   const params = useSearchParams();
   const toast = useToast();
+  const fromStart = useFromStart();
+  const nextStep = useNextStep();
   const canManage = useCan("employee.manage");
   const shell = useShell();
   // "Invite" opens the invitation of the members page, if the person may invite.
@@ -119,6 +122,8 @@ export function EmployeesView({ initial, search }: { initial: EmployeesQuery["em
           onSaved={(saved, created) => {
             toast({ tone: "success", message: t(created ? "employees.added" : "employees.saved", { name: saved.fullName }) });
             upsert(saved);
+            // From the setup, a new employee completes the team step, so the next step opens at once (#366).
+            if (created && fromStart) return void nextStep();
             window.history.replaceState(null, "", openUrl(null));
           }}
         />

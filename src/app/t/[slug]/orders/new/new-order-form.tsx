@@ -105,7 +105,8 @@ export function NewOrderForm({
   const [name, setName] = useState("");
   const [addressId, setAddressId] = useState<string>(initialCustomer?.addresses[0]?.id ?? "");
   const [locationId, setLocationId] = useState(locations[0]?.id ?? "");
-  const [lines, setLines] = useState<LineDraft[]>(() => [{ key: "line-0", itemId: "", quantity: "1", unitPrice: "", discount: "" }]);
+  // A company with one service sells only that, so its first line starts with it (#366).
+  const [lines, setLines] = useState<LineDraft[]>(() => [{ key: "line-0", itemId: services.length === 1 ? services[0].id : "", quantity: "1", unitPrice: "", discount: "" }]);
   const [withoutTime, setWithoutTime] = useState(!canPlan);
   const [hold, setHold] = useState<Hold | null>(null);
   const [creating, setCreating] = useState<CustomerPrefill | null>(null);
@@ -233,7 +234,7 @@ export function NewOrderForm({
           <Callout
             tone="info"
             action={
-              <Button onClick={() => setCreating({ displayName: lead.contactName, phone: lead.contactPhone, email: lead.contactEmail })}>{t("newOrder.customerFromLead")}</Button>
+              <Button onClick={() => setCreating({ displayName: lead.contactName, phone: lead.contactPhone, email: lead.contactEmail, withAddress: true })}>{t("newOrder.customerFromLead")}</Button>
             }
           >
             {t("newOrder.leadWithoutCustomer")}
@@ -247,7 +248,7 @@ export function NewOrderForm({
           onChange={chooseCustomer}
           placeholder={t("newOrder.customerPlaceholder")}
           createLabel={canCreateCustomer ? (text) => (text ? t("newOrder.newCustomerNamed", { name: text }) : t("newOrder.newCustomer")) : undefined}
-          onCreate={canCreateCustomer ? (text) => setCreating({ displayName: text }) : undefined}
+          onCreate={canCreateCustomer ? (text) => setCreating({ displayName: text, withAddress: true }) : undefined}
           error={errors.customer}
         />
         {customer && (
