@@ -279,6 +279,37 @@ export const approveQuote = defineCommand({
   },
 });
 
+/** The longest note of an acceptance by phone. */
+export const ACCEPT_NOTE_MAX = 2000;
+
+/** What an ended quote answers when someone accepts it (PILOT-B4): replaced, or simply ended. */
+const ENDED_REFUSALS: Readonly<Record<string, { reason: string; message: string }>> = {
+  superseded: { reason: "quote_replaced", message: "A newer revision of the quote replaced it." },
+  expired: { reason: "quote_expired", message: "The quote has ended." },
+};
+
+/**
+ * Records an agreement that the customer gave outside the platform, such as by phone (PILOT-B4). It needs a note, and
+ * the history keeps the member in place of the customer's name. The order is made as on the portal.
+ */
+export const acceptQuote = defineCommand({
+  name: "quote.accept",
+  permission: "quote.manage",
+  input: z.object({ id, note: z.string(), version }),
+  async run(scope, { id: quoteId, note, version: seen }) {
+    const text = note.trim();
+    if (!text) return refused(invalid(["note"], "Say how the customer agreed.", "required"));
+    if (text.length > ACCEPT_NOTE_MAX) return refused(invalid(["note"], `The note has more than ${ACCEPT_NOTE_MAX} characters.`, "too_long"));
+    const found = await quoteFor(scope, quoteId, seen, "quote.manage");
+    if (!found.quote) return found.refusal!;
+    const ended = ENDED_REFUSALS[found.quote.status];
+    if (ended) return refusedWith({ id: quoteId }, { code: "GUARD_FAILED", ...ended });
+    const result = await transition(scope, { workflow: QUOTE, id: quoteId }, "accepted", { version: seen, values: { note: text } });
+    if (!result.ok) return refusedWith({ id: quoteId }, ...result.errors);
+    return ok({ id: quoteId });
+  },
+});
+
 /** Rejects a quote that waits: it returns to its author as a draft, with the comment, which is needed. */
 export const rejectQuote = defineCommand({
   name: "quote.reject",

@@ -523,3 +523,70 @@ describe("customer link", () => {
     expect(await openLink(company.slug, kind, token, new Date())).toEqual({ tenantId: company.id, kind: "q", recordId: quote.id });
   });
 });
+
+// PILOT-B4, sixth part (#417, first PR): accepting by phone and the order of an accepted quote. Done when 1, 4 and 5.
+describe("acceptance", () => {
+  const ACCEPT = `mutation($id: ID!, $note: String!, $version: Int) { quoteAccept(id: $id, note: $note, version: $version) { quote { ${QUOTE} acceptedAt order { id status } } errors { code reason field } } }`;
+  const atTime = (now: Date) => (quoteId: string) =>
+    withTenant(company.id, (tx) => transition({ ...systemScope(tx, { type: "customer", id: null }), now }, { workflow: QUOTE_FLOW, id: quoteId }, "accepted"));
+
+  it("records an agreement by phone with a note, keeps the member, and makes one requested order with the lines of the quote", async () => {
+    const quote = await sent({ lines: [{ catalogItemId: drain, quantity: "2", unitPrice: usd(9_500) }] });
+    expect((await act(ACCEPT, { id: quote.id, note: "  " })).errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["note"] }]);
+    const accepted = await act(ACCEPT, { id: quote.id, note: "Agreed by phone with Maria, 10:30." });
+    expect(accepted.errors).toEqual([]);
+    expect(accepted.quote).toMatchObject({ status: "ACCEPTED", order: { status: "REQUESTED" } });
+    const stored = await owner.quote.findUniqueOrThrow({ where: { id: quote.id } });
+    expect(stored).toMatchObject({ acceptedNote: "Agreed by phone with Maria, 10:30.", acceptedName: null });
+    expect(stored.acceptedAt).not.toBeNull();
+    const history = await owner.stateTransition.findFirstOrThrow({ where: { entityId: quote.id, toState: "accepted" } });
+    expect(history).toMatchObject({ actorType: "member" });
+    const order = await owner.salesOrder.findFirstOrThrow({ where: { quoteId: quote.id }, include: { lines: true } });
+    expect(order).toMatchObject({ status: "requested", total: stored.total, customerId: stored.customerId, locationId: stored.locationId });
+    expect(order.lines.map((line) => [line.quantity.toString(), line.unitPrice])).toEqual([["2", BigInt(9_500)]]);
+  });
+
+  // Done when 1.
+  it("makes one order when two people accept the same quote at the same time", async () => {
+    const quote = await sent();
+    const answers = await Promise.all([act(ACCEPT, { id: quote.id, note: "First call" }), act(ACCEPT, { id: quote.id, note: "Second call" }, logins.ops)]);
+    expect(answers.filter((answer) => answer.errors.length === 0)).toHaveLength(1);
+    expect(await owner.salesOrder.count({ where: { quoteId: quote.id } })).toBe(1);
+  });
+
+  // Done when 4.
+  it("refuses a quote accepted after midnight of its last day, even before its timer has run", async () => {
+    const quote = await sent({ validUntil: today() });
+    const end = endOfDayInZone(today(), ZONE);
+    const late = await atTime(new Date(end.getTime() + 60_000))(quote.id);
+    expect(late.ok).toBe(false);
+    expect(late.ok ? null : late.errors[0]).toMatchObject({ code: "GUARD_FAILED", reason: "quote_expired" });
+    expect(await owner.salesOrder.count({ where: { quoteId: quote.id } })).toBe(0);
+    expect((await atTime(new Date(end.getTime() - 60_000))(quote.id)).ok).toBe(true);
+  });
+
+  it("answers quote_replaced for a revised quote and quote_expired for an ended one", async () => {
+    const revised = await sent();
+    await act(REVISE, { id: revised.id });
+    expect((await act(ACCEPT, { id: revised.id, note: "By phone" })).errors).toEqual([{ code: "GUARD_FAILED", reason: "quote_replaced", field: null }]);
+    const ended = await sent();
+    await owner.quote.update({ where: { id: ended.id }, data: { status: "expired" } });
+    expect((await act(ACCEPT, { id: ended.id, note: "By phone" })).errors).toEqual([{ code: "GUARD_FAILED", reason: "quote_expired", field: null }]);
+  });
+
+  // Done when 5.
+  it("keeps the order of an accepted quote requested after 49 hours", async () => {
+    const quote = await sent();
+    expect((await act(ACCEPT, { id: quote.id, note: "By phone" })).errors).toEqual([]);
+    const order = await owner.salesOrder.findFirstOrThrow({ where: { quoteId: quote.id } });
+    await fireDueTimers(new Date(Date.now() + 49 * 60 * 60 * 1000), { tenantId: company.id });
+    expect((await owner.salesOrder.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("requested");
+  });
+
+  it("tells the author when another member takes the agreement", async () => {
+    const quote = await draft({}, logins.ops);
+    expect((await act(SUBMIT, { id: quote.id }, logins.ops)).quote!.status).toBe("SENT");
+    expect((await act(ACCEPT, { id: quote.id, note: "By phone" })).errors).toEqual([]);
+    expect(await owner.notification.count({ where: { topic: "quote_answered", subjectId: quote.id, recipientId: members.ops, channel: "in_app" } })).toBe(1);
+  });
+});

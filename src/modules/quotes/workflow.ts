@@ -14,6 +14,7 @@ import { OPEN_QUOTE_STATUSES, QUOTE_LIMITS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS,
 const leads = () => import("@/modules/crm/commands");
 const notices = () => import("@/modules/notifications/notify");
 const tasks = () => import("@/modules/tasks/commands");
+const orders = () => import("@/modules/orders/commands");
 
 /**
  * The lines of a quote as the limits see them: the list price of the service, and what the line charges. A line without
@@ -191,6 +192,49 @@ export const leadAccepted: Effect = async ({ scope, record }) => {
   if (typeof record.lead_id !== "string") return;
   const lead = await scope.tx.lead.findUnique({ where: { id: record.lead_id }, select: { status: true } });
   if (lead?.status === "quoted") await (await leads()).mustSendLeadEvent(scope, record.lead_id, "quote_accepted", { values: { quoteId: record.id } });
+};
+
+/** The moment a sent quote ends: the end of its last day in the time zone of its location. */
+async function validityEnd(scope: CommandScope, record: RecordRow): Promise<Date> {
+  return endOfDayInZone((record.valid_until as Date).toISOString().slice(0, 10), await zoneOf(scope, record));
+}
+
+/**
+ * A quote is accepted only before its end, even if its timer has not fired yet, such as from a page opened before
+ * midnight of its last day (PILOT-B4, Done when 4).
+ */
+export const stillValid: Guard = async ({ scope, record }) =>
+  scope.now.getTime() < (await validityEnd(scope, record)).getTime() ? null : { code: "GUARD_FAILED", reason: "quote_expired", message: "The quote has ended." };
+
+/**
+ * Accepting stores who agreed, when and how: the name and address of the customer on the portal, or the note of the
+ * member who took the agreement by phone, whose id the history keeps (PILOT-B4).
+ */
+export const recordAcceptance: Effect = async ({ scope, record, data }) => {
+  const values = data.values ?? {};
+  await scope.tx.quote.update({
+    where: { id: record.id },
+    data: {
+      acceptedAt: scope.now,
+      acceptedName: typeof values.signedName === "string" ? values.signedName : null,
+      acceptedNote: typeof values.note === "string" ? values.note : null,
+      acceptedIp: typeof values.ip === "string" ? values.ip : null,
+      updatedAt: scope.now,
+    },
+  });
+};
+
+/** The accepted quote becomes an order in `requested` that the office plans (PILOT-B4, Done when 5). */
+export const acceptedOrder: Effect = async ({ scope, record }) => {
+  await (await orders()).orderFromQuote(scope, record.id);
+};
+
+/** The author hears that the quote was answered, unless the author took the answer by phone themselves. */
+export const tellAuthor: Effect = async ({ scope, record, to }) => {
+  const author = record.created_by_type === "member" && typeof record.created_by_id === "string" ? record.created_by_id : null;
+  if (!author || author === memberOf(scope)) return;
+  const number = String(record.number);
+  await (await notices()).notify(scope.tx, scope, { topic: "quote_answered", subject: { type: QUOTE.machine, id: record.id, label: number }, cause: `${record.id}:${to}`, values: { number }, to: [author] });
 };
 
 /** Sending a quote of a lead moves the lead to "quoted". */
