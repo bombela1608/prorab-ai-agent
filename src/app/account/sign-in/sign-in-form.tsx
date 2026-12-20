@@ -24,7 +24,9 @@ const EMPTY: Values = { email: "", password: "" };
 /** The form of sign-in. An unconfirmed email gets the offer of a new link. */
 export function SignInForm({ next }: { next: string }) {
   const [unverified, setUnverified] = useState<string | null>(null);
-  const [resent, setResent] = useState(false);
+  // The address the new link went to: another unconfirmed email signing in has not been sent one (#169).
+  const [resentTo, setResentTo] = useState<string | null>(null);
+  const resent = unverified !== null && resentTo === unverified;
   const submit = useCallback(async (values: Values) => {
     const outcome = await postAuth(AUTH_PATHS.signIn, { email: values.email.trim(), password: values.password });
     if (outcome.kind === "ok" && outcome.value === "email_unverified") setUnverified(values.email.trim());
@@ -48,7 +50,7 @@ export function SignInForm({ next }: { next: string }) {
               <ActionButton
                 run={async () => {
                   const outcome = await postAuth(AUTH_PATHS.resendVerification, { email: unverified });
-                  if (outcome.kind === "ok") setResent(true);
+                  if (outcome.kind === "ok") setResentTo(unverified);
                   return outcome;
                 }}
               >

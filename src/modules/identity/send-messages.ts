@@ -104,7 +104,8 @@ async function makeLink(row: Row & { template: keyof typeof LINKS }, now: Date):
     await tx.authToken.deleteMany({ where: { id: row.id } });
     await tx.authToken.create({ data: { id: row.id, tokenHash: hashToken(token), purpose, ...subject, expiresAt, createdAt: now, updatedAt: now } });
   });
-  return `${config().APP_URL}${page}/${token}`;
+  const back = row.template === "verify-email" && row.payload.next ? `?next=${encodeURIComponent(row.payload.next)}` : "";
+  return `${config().APP_URL}${page}/${token}${back}`;
 }
 
 async function failed(row: Row, error: unknown, now: Date): Promise<void> {

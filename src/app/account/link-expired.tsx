@@ -38,6 +38,8 @@ export function LinkExpired({ kind }: { kind: "verify" | "reset" }) {
           <TextField name="email" label={t("account.expired.email")} type="email" autoComplete="username" inputMode="email" required />
         </Form>
       )}
+      {/* A new link is sent only to a login that waits for confirmation, not for a change of email (#169). */}
+      {kind === "verify" && <p className="text-text-muted">{t("account.expired.changeHint")}</p>}
       <Link href={ACCOUNT_PATHS.signIn} className="self-start font-medium text-brand underline">
         {t("account.expired.backToSignIn")}
       </Link>
