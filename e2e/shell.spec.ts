@@ -133,3 +133,18 @@ test("the frame works with the keyboard alone", async ({ page }) => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add employee" })).toBeFocused();
 });
+
+// #174 item 2: the layout loads the waiting count once, and moving between pages does not load the layout again.
+test("the waiting count of the inbox in the menu follows new conversations when moving to another page", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  const menu = page.getByRole("navigation", { name: "Main menu" });
+  const badge = menu.getByText(/^\d+ waiting$/);
+  // No badge when nobody waits.
+  const waiting = async () => ((await badge.count()) === 0 ? 0 : Number((await badge.textContent())!.replace(/\D/g, "")));
+  const before = await waiting();
+  // Other tests may take or close their own conversations meanwhile, so three new ones show at least one more.
+  for (let index = 0; index < 3; index++) expect((await page.request.post("/mock/conversations", { data: { kind: "waiting" } })).ok()).toBe(true);
+  await menu.getByRole("link", { name: "Orders" }).click();
+  await expect(page).toHaveURL(/\/t\/alpha\/orders$/);
+  await expect.poll(waiting).toBeGreaterThanOrEqual(before + 1);
+});
