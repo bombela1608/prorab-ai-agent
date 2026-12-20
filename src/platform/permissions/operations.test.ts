@@ -25,6 +25,11 @@ import { ROLE_NAMES, roleKey, systemRoles, type RoleName } from "./index";
 // story only builds its own and this test checks it too.
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
+/**
+ * Every built operation as every role, one after another: some thousand requests. Alone they take 3 seconds; while the
+ * whole suite runs, the database answers each one later, and the test took over 30.
+ */
+const ALL_OPERATIONS_TEST_MS = 120_000;
 const contexts = new Map<RoleName, RequestContext>();
 
 beforeAll(async () => {
@@ -98,7 +103,7 @@ async function codeOf(kind: "query" | "mutation", field: GraphQLField<unknown, u
 }
 
 describe("each built operation with each role", () => {
-  it("is refused with FORBIDDEN exactly when the permissions table does not give the role its permission", async () => {
+  it("is refused with FORBIDDEN exactly when the permissions table does not give the role its permission", { timeout: ALL_OPERATIONS_TEST_MS }, async () => {
     const table = systemRoles();
     const built: string[] = [];
     const differences: string[] = [];
