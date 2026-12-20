@@ -106,6 +106,16 @@ A release of a merge first waits until CI passed on the same commit (job `wait-c
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
 
+### The release gate
+
+Before a commit is released, the main flows of an owner must pass on a production build with the strict Content-Security-Policy, the real database and the worker:
+
+```bash
+npx playwright test --project=integration --grep @release-gate
+```
+
+The tests are in `e2e/release-gate.spec.ts`: the setup from Get started (the address, a service, the tax rate, an employee, then Today), a new order through to Confirmed, and an invoice that is issued and paid. CI runs them in its e2e job with the other integration tests. A commit on which they fail is not released (owner's rule after the release of 2026-12-20).
+
 ### Checking the Content-Security-Policy after a release
 
 After a release, check from your computer that the pages run only scripts with the nonce of their answer (#50):
