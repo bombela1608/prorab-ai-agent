@@ -1,4 +1,4 @@
-import type { LeadCardFragment, LeadInput, LeadStatus } from "@/generated/graphql/staff";
+import type { LeadCardFragment, LeadFilter, LeadInput, LeadStatus } from "@/generated/graphql/staff";
 import { t } from "@/ui/messages";
 import { formatPhone } from "@/ui/format";
 
@@ -26,6 +26,21 @@ export const SEARCH_PARAM = "search";
 export const leadsHref = (slug: string) => `/t/${encodeURIComponent(slug)}/leads`;
 export const leadHref = (slug: string, id: string) => `${leadsHref(slug)}/${encodeURIComponent(id)}`;
 export const stageListHref = (slug: string, stageId: string) => `${leadsHref(slug)}?${VIEW_PARAM}=${LIST_VIEW}&${STAGE_PARAM}=${encodeURIComponent(stageId)}`;
+
+// The list of the dashboard's Conversion (PILOT-F7.D16): the leads created on these days, of every status and pipeline,
+// as the dashboard counts them; or only those with a sent quote, or only the won ones.
+export const FROM_PARAM = "from";
+export const TO_PARAM = "to";
+export const STEP_PARAM = "step";
+export type FunnelStep = "created" | "quoted" | "won";
+export const isFunnelStep = (value: unknown): value is FunnelStep => value === "created" || value === "quoted" || value === "won";
+export const funnelHref = (slug: string, days: { from: string; to: string }, step: FunnelStep) =>
+  `${leadsHref(slug)}?${VIEW_PARAM}=${LIST_VIEW}&${FROM_PARAM}=${days.from}&${TO_PARAM}=${days.to}&${STEP_PARAM}=${step}`;
+
+/** The filter of a step of the funnel: no pipeline and no status but its own, so the list counts as the dashboard. */
+export function funnelFilter(step: FunnelStep, period: { from: string; to: string }): LeadFilter {
+  return { pipelineId: null, status: step === "won" ? ["WON"] : null, period, quoted: step === "quoted" ? true : null };
+}
 
 /** The name a person sees for a lead: the contact name, else the phone or email. */
 export function leadName(lead: Pick<LeadCard, "contactName" | "contactPhone" | "contactEmail">): string {

@@ -182,6 +182,7 @@ export const AttentionItemRef = builder.objectRef<Record<string, unknown>>("Atte
 export const DashboardWeekRef = builder.objectRef<Record<string, unknown>>("DashboardWeek");
 export const DashboardStageRef = builder.objectRef<Record<string, unknown>>("DashboardStage");
 export const DashboardDayRef = builder.objectRef<Record<string, unknown>>("DashboardDay");
+export const DashboardConversionRef = builder.objectRef<Record<string, unknown>>("DashboardConversion");
 export const OwnerDashboardRef = builder.objectRef<Record<string, unknown>>("OwnerDashboard");
 export const SearchResultRef = builder.objectRef<Record<string, unknown>>("SearchResult");
 
@@ -1067,6 +1068,14 @@ DashboardDayRef.implement({ description: "One day of the dashboard's cash this w
     amount: t.field({ type: MoneyRef, nullable: false, resolve: get("amount") }),
   }) });
 
+DashboardConversionRef.implement({ description: "The conversion of the dashboard: leads created in the last 30 days, of all locations, as the leads list counts them.", fields: (t) => ({
+    from: t.field({ type: "Date", nullable: false, description: "The first day, 29 days before today, in the company's time zone.", resolve: get("from") }),
+    to: t.field({ type: "Date", nullable: false, description: "Today in the company's time zone.", resolve: get("to") }),
+    leads: t.field({ type: "Int", nullable: false, resolve: get("leads") }),
+    quoted: t.field({ type: "Int", nullable: true, description: "Of these, the leads with a sent quote. Null without quote.read.", resolve: get("quoted") }),
+    won: t.field({ type: "Int", nullable: false, description: "Of these, the leads won.", resolve: get("won") }),
+  }) });
+
 OwnerDashboardRef.implement({ description: "A number is null if the person may not open its list.", fields: (t) => ({
     revenue: t.field({ type: MoneyRef, nullable: true, resolve: get("revenue") }),
     revenueChange: t.field({ type: "Decimal", nullable: true, resolve: get("revenueChange") }),
@@ -1082,6 +1091,7 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     weeks: t.field({ type: [DashboardWeekRef], nullable: { list: false, items: false }, description: "The last 8 weeks, the oldest first; the last is the week of the end of the period, up to that day.", resolve: get("weeks") }),
     pipeline: t.field({ type: [DashboardStageRef], nullable: { list: true, items: false }, description: "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read.", resolve: get("pipeline") }),
     cashWeek: t.field({ type: [DashboardDayRef], nullable: { list: true, items: false }, description: "Monday to Sunday of this week in the time zone of the location (of the company without one), each day the list invoices(status: OPEN, PARTIALLY_PAID, due: that day). Null without invoice.read.", resolve: get("cashWeek") }),
+    conversion: t.field({ type: DashboardConversionRef, nullable: true, description: "The last 30 days, whatever the period and location. Null without lead.read.", resolve: get("conversion") }),
   }) });
 
 SearchResultRef.implement({ fields: (t) => ({

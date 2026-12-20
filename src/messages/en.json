@@ -649,6 +649,12 @@
     "nothingDue": "Nothing is due this week",
     "amountDue": "Due",
     "overdueSum": "Overdue: {amount}",
+    "last30Days": "Last 30 days",
+    "noLeads30": "No leads in the last 30 days",
+    "funnelStep": "Step",
+    "funnelCreated": "Leads created",
+    "funnelQuoted": "Quote sent",
+    "funnelWon": "Won",
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
@@ -785,6 +791,12 @@
     }
   },
   "leads": {
+    "funnel": {
+      "created": "Leads created from {from} to {to}",
+      "quoted": "Leads created from {from} to {to} with a sent quote",
+      "won": "Leads created from {from} to {to} and won",
+      "all": "All leads"
+    },
     "title": "Leads",
     "leadTitle": "Lead",
     "newLead": "New lead",
