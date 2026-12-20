@@ -1,6 +1,6 @@
 "use client";
 
-import { Circle, RotateCcw } from "lucide-react";
+import { CircleCheck, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { DataTable, type Column } from "@/ui/data-table";
@@ -50,7 +50,8 @@ export function TaskList({ slug, rows, zone, now, showAbout = true, canManage, o
                 )
               ) : (
                 <button type="button" className={ACTION} onClick={() => onFinish(task)} aria-label={t("tasks.finishLabel", { title: task.title })}>
-                  <Circle aria-hidden size={20} />
+                  <CircleCheck aria-hidden size={18} />
+                  {t("tasks.finish")}
                 </button>
               ),
           },

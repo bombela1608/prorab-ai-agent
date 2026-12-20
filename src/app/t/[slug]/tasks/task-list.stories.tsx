@@ -25,13 +25,16 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** Late tasks are on top and marked; finishing and opening a task are buttons. */
+/** Late tasks are on top and marked; finishing and opening a task are buttons with words. */
 export const Open: Story = {
   play: async ({ canvas, args }) => {
     const titles = canvas.getAllByRole("button", { name: /^(Call|Decide|Give)/ });
     await expect(titles[0]).toHaveTextContent("Decide: late cancelling");
     await expect(canvas.getAllByText(/· late/)[0]).toHaveTextContent("Today, 08:00 · late");
-    await userEvent.click(canvas.getByRole("button", { name: "Finish: Give back $50.00" }));
+    // The toggle says what it does, not only a round mark that reads like an empty field (#357).
+    const finish = canvas.getByRole("button", { name: "Mark done: Give back $50.00" });
+    await expect(finish).toHaveTextContent("Mark done");
+    await userEvent.click(finish);
     await expect(args.onFinish).toHaveBeenCalledWith(rows[2]);
   },
 };

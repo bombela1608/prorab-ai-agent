@@ -3,7 +3,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 import { isUuid } from "@/platform/ids";
-import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { scopeFilter, type MemberShown, type ScopeFilter } from "@/platform/permissions";
 import { INVITATION_EXPIRED } from "@/platform/transitions";
 import { withTenant } from "@/platform/tenancy";
 import { MEMBER_EVENTS, reachesMember } from "./rules";
@@ -104,6 +104,29 @@ export async function readMe(context: RequestContext) {
   const membershipId = context.access?.membershipId;
   if (!membershipId) throw new AppError("NOT_FOUND", "No membership in this company.");
   return membershipById(context, membershipId, {});
+}
+
+/** The fields of Membership that need the whole record; `me` of the shell reads it only when one of them is asked. */
+const MEMBERSHIP_READ_FIELDS = ["createdAt", "updatedAt", "version", "locations", "allowedEvents", "employee", "lastSeenAt", "invitationExpiresAt"] as const;
+/** The same for Role. */
+const ROLE_READ_FIELDS = ["createdAt", "updatedAt", "version", "isSystem"] as const;
+
+/** `known` with a getter for each of `fields` that takes the value from `load`, read only when GraphQL asks for it. */
+function withLater(known: Record<string, unknown>, fields: readonly string[], load: () => Promise<Record<string, unknown>>) {
+  for (const field of fields) Object.defineProperty(known, field, { enumerable: true, get: () => load().then((full) => full[field]) });
+  return known;
+}
+
+/**
+ * `me` from what the sign-in check of the request read with the access (MemberShown), with no read of its own: the shell
+ * of every page asks only for these fields (#359). A field beyond them reads the whole membership once, through `load`,
+ * which is readMe.
+ */
+export function shownMe(membershipId: string, member: MemberShown, load: () => Promise<Record<string, unknown>>) {
+  const role = withLater({ ...member.role, permissions: member.role.permissions.map((entry) => ({ ...entry })) }, ROLE_READ_FIELDS, () =>
+    load().then((full) => full.role as Record<string, unknown>),
+  );
+  return withLater({ id: membershipId, name: member.name, email: member.email, status: member.status, role }, MEMBERSHIP_READ_FIELDS, load);
 }
 
 /** One membership in the range of member.read, or NOT_FOUND. */

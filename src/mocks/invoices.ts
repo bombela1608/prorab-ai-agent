@@ -1,5 +1,6 @@
 import type { GraphQLFieldResolver } from "graphql";
-import { calculatePrice } from "@/modules/catalog/pricing";
+import { calculatePrice, lineTotals } from "@/modules/catalog/pricing";
+import { paidOf } from "@/modules/finance/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
@@ -53,18 +54,28 @@ function parts(store: Store) {
     );
 }
 
+/** The money fields of an invoice that the mock works out from its lines, as the server does. */
+export const INVOICE_MONEY_FIELDS = ["subtotal", "discount", "tax", "taxes", "paid"];
+
+/** Subtotal, discounts, tax of each rate and money paid of an invoice, from its lines, total and balance (#357). */
+export function invoiceMoney(invoice: MockRecord): Record<string, unknown> {
+  const lines = ((invoice.lines ?? []) as { total: Money; discount?: Money | null; taxRate?: string }[]).map((line) => ({
+    total: cents(line.total),
+    discount: cents(line.discount),
+    taxRate: String(line.taxRate ?? "0"),
+  }));
+  const totals = lineTotals(lines);
+  return {
+    subtotal: money(lines.reduce((sum, line) => sum + line.total, ZERO)),
+    discount: money(totals.discount),
+    tax: money(totals.taxes.reduce((sum, entry) => sum + entry.tax, ZERO)),
+    taxes: totals.taxes.map((entry) => ({ __typename: "TaxAmount", rate: entry.rate, amount: money(entry.tax) })),
+    paid: money(paidOf(String(invoice.status), cents(invoice.total), cents(invoice.balance))),
+  };
+}
+
 /** Balance and status of each invoice, then of orders and customers, from the payments. */
 export function settleBalances(store: Store): void {
-  // As the server: what a customer has paid is their payments that are not taken back (#233).
-  const paidBy = new Map<string, bigint>();
-  for (const payment of store.all("Payment")) {
-    const customerId = idOf(payment.customer);
-    if (customerId) paidBy.set(customerId, (paidBy.get(customerId) ?? ZERO) + (payment.status === "SUCCEEDED" ? cents(payment.amount) : ZERO));
-  }
-  for (const [customerId, paid] of paidBy) {
-    const customer = store.get("Customer", customerId);
-    if (customer) customer.lifetimeValue = money(paid);
-  }
   const paidOn = new Map<string, bigint>();
   for (const part of parts(store)) paidOn.set(part.invoiceId, (paidOn.get(part.invoiceId) ?? ZERO) + part.amount);
   for (const invoice of store.all("Invoice")) {
@@ -107,15 +118,25 @@ export function settleBalances(store: Store): void {
       bump(order, { status: "CLOSED" });
     }
   }
+  settleCustomers(store);
+}
+
+/**
+ * What each customer has paid and owes, as the server counts them. Runs after each change of money, and once when the
+ * example company is made, so its customers show their payments and open invoices from the first page (#357).
+ */
+export function settleCustomers(store: Store): void {
+  const invoices = store.all("Invoice");
+  const payments = store.all("Payment");
   for (const customer of store.all("Customer")) {
+    const own = payments.filter((payment) => idOf(payment.customer) === customer.id && payment.status === "SUCCEEDED");
+    // As the server: what a customer has paid is their payments that are not taken back (#233).
+    customer.lifetimeValue = money(own.reduce((sum, payment) => sum + cents(payment.amount), ZERO));
     const owed = invoices
       .filter((invoice) => idOf(invoice.customer) === customer.id && UNPAID.includes(String(invoice.status)))
       .reduce((sum, invoice) => sum + cents(invoice.balance), ZERO);
     // As the server (#244): less the money taken for orders that is not on an invoice yet.
-    const taken = store
-      .all("Payment")
-      .filter((payment) => idOf(payment.customer) === customer.id && idOf(payment.order) && payment.status === "SUCCEEDED")
-      .reduce((sum, payment) => sum + cents(payment.unallocated), ZERO);
+    const taken = own.filter((payment) => idOf(payment.order)).reduce((sum, payment) => sum + cents(payment.unallocated), ZERO);
     customer.balance = money(owed - taken);
   }
 }

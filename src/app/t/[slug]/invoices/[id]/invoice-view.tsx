@@ -13,6 +13,7 @@ import { useCan } from "@/ui/data/shell";
 import { Dialog } from "@/ui/dialog";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
+import { rateToPercent } from "@/modules/catalog/rules";
 import { formatAddress, formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -217,6 +218,33 @@ function VoidDialog({ invoice, onClose, onVoided }: { invoice: Invoice; onClose:
 /** One invoice with its document, money and sending, and the steps its status allows for this person. */
 type OrderFile = { id: string; file: { id: string; name: string; mimeType: string; downloadUrl?: string | null } };
 
+/**
+ * The money under the lines, as the API gives it (#357): the discounts already in the lines, the subtotal, the tax of
+ * each rate, the total, what was paid and what is left. The PDF shows the same rows.
+ */
+function InvoiceTotals({ invoice, money }: { invoice: Invoice; money: (amount: string) => string }) {
+  const rows: [string, string, boolean?][] = [
+    ...(BigInt(invoice.discount.amount) > BigInt(0) ? [[t("invoices.lineDiscounts"), `−${money(invoice.discount.amount)}`] as [string, string]] : []),
+    [t("invoices.subtotal"), money(invoice.subtotal.amount)],
+    ...(invoice.taxes.length > 0
+      ? invoice.taxes.map((entry) => [t("invoices.taxAt", { rate: rateToPercent(entry.rate) }), money(entry.amount.amount)] as [string, string])
+      : [[t("invoices.tax"), money(invoice.tax.amount)] as [string, string]]),
+    [t("invoices.total"), money(invoice.total.amount), true],
+    [t("invoices.paid"), money(invoice.paid.amount)],
+    [t("invoices.balance"), money(invoice.balance.amount), true],
+  ];
+  return (
+    <dl aria-label={t("invoices.totals")} className="mt-3 ml-auto grid w-full max-w-xs grid-cols-[1fr_auto] gap-x-6 gap-y-1 border-t border-border pt-3">
+      {rows.map(([term, value, strong]) => (
+        <div key={term} className="contents">
+          <dt className={strong ? "font-semibold" : "text-text-muted"}>{term}</dt>
+          <dd className={strong ? "text-right font-semibold" : "text-right"}>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function InvoiceView({
   slug,
   data,
@@ -320,7 +348,7 @@ export function InvoiceView({
         </div>
         <div>
           <dt className="text-sm text-text-muted">{t("invoices.paid")}</dt>
-          <dd className="text-lg font-semibold">{money(paidOn(invoice))}</dd>
+          <dd className="text-lg font-semibold">{money(invoice.paid.amount)}</dd>
         </div>
         <div>
           <dt className="text-sm text-text-muted">{t("invoices.balance")}</dt>
@@ -429,6 +457,7 @@ export function InvoiceView({
               ))}
             </tbody>
           </table>
+          <InvoiceTotals invoice={invoice} money={money} />
         </section>
       )}
 

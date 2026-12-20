@@ -16,6 +16,8 @@ export interface Column<Row> {
   primary?: boolean;
   /** Right-aligned, for numbers and money. */
   numeric?: boolean;
+  /** True when the row has no value here. The card on phones leaves the term out; the table keeps its cell (#357). */
+  isEmpty?: (row: Row) => boolean;
 }
 
 export interface DataTableProps<Row extends { id: string }> {
@@ -115,12 +117,14 @@ export function DataTable<Row extends { id: string }>({
               {onOpen && <ChevronRight aria-hidden size={16} className="shrink-0 text-text-muted" />}
             </div>
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              {others.map((column) => (
-                <div key={column.key} className="contents">
-                  <dt className="text-text-muted">{column.header}</dt>
-                  <dd className="text-text">{column.cell(row)}</dd>
-                </div>
-              ))}
+              {others
+                .filter((column) => !column.isEmpty?.(row))
+                .map((column) => (
+                  <div key={column.key} className="contents">
+                    <dt className="text-text-muted">{column.header}</dt>
+                    <dd className="text-text">{column.cell(row)}</dd>
+                  </div>
+                ))}
             </dl>
           </li>
         ))}

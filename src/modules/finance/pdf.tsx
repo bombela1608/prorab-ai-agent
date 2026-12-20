@@ -1,6 +1,8 @@
 import { Document, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { rateToPercent } from "@/modules/catalog/rules";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
+import { paidOf } from "./rules";
 
 // The PDF of an invoice (MVP-B8): name, address, phone and email (#243) of the company, number, dates, customer, lines, tax, total and
 // balance. A logo comes in the pilot. The texts come from the message files.
@@ -26,8 +28,14 @@ export interface InvoiceDocument {
   currency: string;
   customer: { name: string; address: Address | null };
   lines: { description: string; quantity: string; unitPrice: bigint; discount: bigint; total: bigint }[];
+  /** Status of the invoice, as stored: what was paid follows it (paidOf). */
+  status: string;
   subtotal: bigint;
+  /** Sum of the discounts of the lines, which their amounts already have taken off. */
+  discount: bigint;
   taxTotal: bigint;
+  /** Tax of each rate, highest first; a rate of zero is left out. */
+  taxes: { rate: string; tax: bigint }[];
   total: bigint;
   balance: bigint;
 }
@@ -63,6 +71,23 @@ export const addressLines = (address: Address | null) =>
 
 /** The lines under the name of the company: its address, then its phone and email when it gave them (#243). */
 export const companyLines = (company: InvoiceDocument["company"]) => [...addressLines(company.address), company.phone, company.email].filter(Boolean);
+
+/**
+ * The rows above the balance due, as on the invoice page (#357): the discounts already in the line amounts, the subtotal,
+ * the tax of each rate, the total and what was paid.
+ */
+export function totalRows(invoice: Pick<InvoiceDocument, "status" | "currency" | "subtotal" | "discount" | "taxTotal" | "taxes" | "total" | "balance">): [string, string][] {
+  const money = (cents: bigint) => formatMoney(cents, invoice.currency);
+  return [
+    ...(invoice.discount > BigInt(0) ? [[t("invoicePdf.lineDiscounts"), `−${money(invoice.discount)}`] as [string, string]] : []),
+    [t("invoicePdf.subtotal"), money(invoice.subtotal)],
+    ...(invoice.taxes.length > 0
+      ? invoice.taxes.map((entry) => [t("invoicePdf.taxAt", { rate: rateToPercent(entry.rate) }), money(entry.tax)] as [string, string])
+      : [[t("invoicePdf.tax"), money(invoice.taxTotal)] as [string, string]]),
+    [t("invoicePdf.total"), money(invoice.total)],
+    [t("invoicePdf.paid"), money(paidOf(invoice.status, invoice.total, invoice.balance))],
+  ];
+}
 
 function Cell({ index, children, head = false }: { index: number; children: string; head?: boolean }) {
   return <Text style={[{ flex: COLUMNS[index] }, index > 0 ? styles.right : {}, head ? styles.label : {}]}>{children}</Text>;
@@ -120,15 +145,10 @@ function InvoicePdf({ invoice }: { invoice: InvoiceDocument }) {
           </View>
         ))}
         <View style={styles.totals}>
-          {[
-            ["subtotal", invoice.subtotal],
-            ["tax", invoice.taxTotal],
-            ["total", invoice.total],
-            ["paid", invoice.total - invoice.balance],
-          ].map(([key, value]) => (
-            <View key={key as string} style={styles.totalRow}>
-              <Text>{t(`invoicePdf.${key as "subtotal"}`)}</Text>
-              <Text>{money(value as bigint)}</Text>
+          {totalRows(invoice).map(([term, value]) => (
+            <View key={term} style={styles.totalRow}>
+              <Text>{term}</Text>
+              <Text>{value}</Text>
             </View>
           ))}
           <View style={styles.totalRow}>
