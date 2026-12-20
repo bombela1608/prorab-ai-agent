@@ -97,7 +97,7 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
 
   const [received, active, leads, owed] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid()]);
   const dashboard: Record<string, unknown> = { ...received, activeOrders: active, newLeads: leads, ...owed };
-  Object.defineProperty(dashboard, "attention", { enumerable: true, get: () => readAttention(context, { locationId }) });
+  Object.defineProperty(dashboard, "attention", { enumerable: true, get: () => readAttention(context, { locationId, known }) });
   // Read only when asked: the start page reads today's visits with their own operation.
   Object.defineProperty(dashboard, "today", { enumerable: true, get: today });
   return dashboard;

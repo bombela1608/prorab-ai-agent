@@ -7,7 +7,7 @@ import { invoicesWhere, paymentsWhere } from "./queries";
 export const overdueInvoices: AttentionPart = async (tx, context, filter) => {
   if (!context.can("invoice.read")) return [];
   const rows = await tx.invoice.findMany({
-    where: await invoicesWhere(tx, context, { overdue: true, locationId: filter.locationId }),
+    where: await invoicesWhere(tx, context, { overdue: true, locationId: filter.locationId }, filter.known),
     select: { id: true, number: true, dueAt: true },
     orderBy: [{ dueAt: "asc" }, { id: "asc" }],
     take: ATTENTION_MAX,
@@ -18,7 +18,7 @@ export const overdueInvoices: AttentionPart = async (tx, context, filter) => {
 export const disputedPayments: AttentionPart = async (tx, context, filter) => {
   if (!context.can("payment.read")) return [];
   const rows = await tx.payment.findMany({
-    where: await paymentsWhere(tx, context, { status: ["DISPUTED"], locationId: filter.locationId }),
+    where: await paymentsWhere(tx, context, { status: ["DISPUTED"], locationId: filter.locationId }, filter.known),
     select: { id: true, updatedAt: true, customer: { select: { displayName: true } } },
   });
   const disputed = await enteredState(tx, "payment", rows.map((row) => row.id), "disputed");

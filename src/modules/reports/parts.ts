@@ -19,6 +19,8 @@ export interface Attention {
 /** The filter of the dashboard: one location, or all. Parts without a location, such as conversations, ignore it. */
 export interface AttentionFilter {
   locationId: string | null;
+  /** What the dashboard has read already: the oldest location, which the lists of finance need. */
+  known?: { oldest: string | null };
 }
 
 /** The part of one module: at most ATTENTION_MAX records, oldest first, and none without the permission to read them. */

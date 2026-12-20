@@ -19,13 +19,14 @@ const ATTENTION = `query($period: DateRange!, $locationId: ID) {
 const PERIOD = { from: "2026-12-01", to: "2026-12-20" };
 
 let founder: TestLogin;
+let worker: TestLogin;
 let company: { id: string; slug: string };
 let mainLocation: string;
 let otherLocation: string;
 const ids: Record<string, string> = {};
 
-const attention = async (login: TestLogin, locationId: string | null = null) => {
-  const answer = await staff(company.slug, login.cookie, ATTENTION, { period: PERIOD, locationId });
+const attention = async (login: TestLogin, locationId: string | null = null, slug = company.slug) => {
+  const answer = await staff(slug, login.cookie, ATTENTION, { period: PERIOD, locationId });
   expect(answer.errors).toBeUndefined();
   return answer.data!.ownerDashboard.attention as { reason: string; since: string; subject: { type: string; id: string; label: string } }[];
 };
@@ -72,19 +73,22 @@ beforeAll(async () => {
   await order("heldNorth", "on_hold", otherLocation, ago(4 * DAY_MS));
   await order("forVisits", "confirmed", mainLocation);
 
-  const worker = await createLogin(owner, "Will Worker");
+  const addressId = newId();
+  await owner.customerAddress.create({ data: { id: addressId, tenantId, customerId, address: { line1: "1 Main St", city: "Austin", region: "TX", postalCode: "78701", country: "US" } } });
+  worker = await createLogin(owner, "Will Worker");
   const { employeeId } = await addMember(owner, tenantId, worker, "specialist");
-  const visit = async (key: string, startsAt: Date, assigned: boolean) => {
+  const visit = async (key: string, startsAt: Date, assigned: boolean, withOrder = true) => {
     ids[key] = newId();
     const endsAt = new Date(startsAt.getTime() + HOUR_MS);
-    await owner.appointment.create({ data: { id: ids[key], tenantId, orderId: ids.forVisits, kind: "on_premises", status: "scheduled", startsAt, endsAt, locationId: mainLocation } });
+    const of = withOrder ? { orderId: ids.forVisits } : { addressId };
+    await owner.appointment.create({ data: { id: ids[key], tenantId, ...of, kind: "on_premises", status: "scheduled", startsAt, endsAt, locationId: mainLocation } });
     if (assigned) {
       await owner.$executeRaw`INSERT INTO appointment_assignment (id, tenant_id, appointment_id, employee_id, period) VALUES (${newId()}::uuid, ${tenantId}::uuid, ${ids[key]}::uuid, ${employeeId}::uuid, tstzrange(${startsAt}, ${endsAt}))`;
     }
   };
   await visit("away", ahead(DAY_MS), true);
   await visit("fits", ahead(3 * DAY_MS), true);
-  await visit("nobody", ahead(5 * DAY_MS), false);
+  await visit("nobody", ahead(5 * DAY_MS), false, false);
   await owner.timeOff.create({ data: { id: newId(), tenantId, employeeId, kind: "sick", startsAt: ahead(DAY_MS - HOUR_MS), endsAt: ahead(2 * DAY_MS), decision: "approved", createdAt: ago(3 * HOUR_MS) } });
 
   const invoice = async (key: string, status: string, dueAt: Date) => {
@@ -128,6 +132,8 @@ describe("needs attention", () => {
     expect(since[ids.waiting]).toBe(ago(2 * HOUR_MS).getTime());
     expect(found.find((entry) => entry.subject.id === ids.heldLong)?.subject).toMatchObject({ type: "SALES_ORDER", label: "SO-1" });
     expect(found.find((entry) => entry.subject.id === ids.waiting)?.subject).toMatchObject({ type: "CONVERSATION", label: "Visitor waiting" });
+    // A visit without an order is named by its customer, not by its id.
+    expect(found.find((entry) => entry.subject.id === ids.nobody)?.subject).toMatchObject({ type: "APPOINTMENT", label: "Carl Customer" });
   });
 
   it("keeps to one location, except conversations, which have none", async () => {
@@ -154,14 +160,40 @@ describe("needs attention", () => {
   });
 
   it("leaves out the kinds that the person may not read", async () => {
+    // HR reads the schedule and the reports, but no orders, invoices, payments or conversations.
     const hr = await createLogin(owner, "Hana HR");
     await addMember(owner, company.id, hr, "hr");
-    const role = await owner.role.findUniqueOrThrow({ where: { tenantId_key: { tenantId: company.id, key: "hr" } }, include: { permissions: true } });
-    const may = new Set(role.permissions.map((entry) => entry.permission));
-    const reasons = new Set((await attention(hr)).map((entry) => entry.reason));
-    expect(reasons.has("INVOICE_OVERDUE")).toBe(may.has("invoice.read"));
-    expect(reasons.has("ORDER_ON_HOLD")).toBe(may.has("order.read"));
-    expect(reasons.has("CONVERSATION_WAITING")).toBe(may.has("conversation.read"));
-    expect(reasons.has("PAYMENT_DISPUTED")).toBe(may.has("payment.read"));
+    const found = await attention(hr);
+    expect(found.map((entry) => [entry.reason, entry.subject.id])).toEqual([
+      ["VISIT_CONFLICT", ids.away],
+      ["VISIT_CONFLICT", ids.nobody],
+    ]);
+  });
+
+  it("keeps to the own range of a person", async () => {
+    // The specialist reads orders, visits, invoices and payments in the own range; here it also gets the reports.
+    const role = await owner.role.findUniqueOrThrow({ where: { tenantId_key: { tenantId: company.id, key: "specialist" } } });
+    await owner.rolePermission.create({ data: { id: newId(), tenantId: company.id, roleId: role.id, permission: "report.read", scope: "all" } });
+    const found = await attention(worker);
+    expect(found.map((entry) => [entry.reason, entry.subject.id])).toEqual([["VISIT_CONFLICT", ids.away]]);
+  });
+
+  it("shows nothing of another company", async () => {
+    const other = await createLogin(owner, "Olga Other");
+    const otherCompany = await createStaffCompany(owner, other);
+    const tenantId = otherCompany.id;
+    const customerId = newId();
+    await owner.customer.create({ data: { id: customerId, tenantId, kind: "person", displayName: "Other Customer" } });
+    const invoiceId = newId();
+    await owner.invoice.create({
+      data: {
+        id: invoiceId, tenantId, number: "INV-O1", customerId, kind: "standalone", status: "open", issuedAt: ago(30 * DAY_MS), dueAt: ago(9 * DAY_MS),
+        subtotal: BigInt(1), taxTotal: BigInt(0), total: BigInt(1), balance: BigInt(1), currency: "USD",
+      },
+    });
+    const mine = await attention(founder);
+    expect(mine.map((entry) => entry.subject.id)).not.toContain(invoiceId);
+    const theirs = await attention(other, null, otherCompany.slug);
+    expect(theirs.map((entry) => [entry.reason, entry.subject.id])).toEqual([["INVOICE_OVERDUE", invoiceId]]);
   });
 });
