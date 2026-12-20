@@ -142,6 +142,26 @@ describe("customerImport", () => {
     expect(await reportOf(job.id)).toContain(`'=SUM(A1),+1 206 555 0199,'@x`);
   });
 
+  it("takes a corrected report again as it is", async () => {
+    const first = await finished(
+      (
+        await startImport(
+          ["Name,Phone,Email,Street,City,State,ZIP,Notes", "Cy Fixme,,,,,,,", `=Eq Name,,eq-at-${stamp},,,,,`, `Kay Kept,,kay-${stamp}@company.example,,,,,`].join("\n"),
+        )
+      ).id,
+    );
+    expect(first).toMatchObject({ imported: 1, rejected: 2 });
+    // The person fills in what each row lacks in a spreadsheet and saves the report with its Line and Reason columns.
+    const corrected = (await reportOf(first.id))
+      .replace("Cy Fixme,,,", `Cy Fixme,,cy-${stamp}@company.example,`)
+      .replace(`eq-at-${stamp}`, `eq-${stamp}@company.example`);
+    const again = await finished((await startImport(corrected)).id);
+    expect(again).toMatchObject({ total: 2, imported: 2, known: 0, rejected: 0 });
+    expect(await customersNamed("Cy Fixme")).toBe(1);
+    // The apostrophe that the report put before the name is taken off again.
+    expect(await customersNamed("=Eq Name")).toBe(1);
+  });
+
   it("imports 10,000 rows in less than 5 minutes, and the same file again adds nothing (done when 1)", async () => {
     const file = bigFile("Big", IMPORT_MAX_ROWS);
     const started = Date.now();
