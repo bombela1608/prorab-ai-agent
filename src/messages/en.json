@@ -652,7 +652,13 @@
       "team": "Continue with the team"
     },
     "backToStart": "Back to Get started",
-    "todayBlock": "Today's visits"
+    "todayBlock": "Today's visits",
+    "approvals": "To approve",
+    "approvalsAll": "All quotes to approve",
+    "approvalRow": "{customer} · {total}",
+    "approvalBy": "By {author}",
+    "approvalDiscount": "{discount} off",
+    "approvalNoDiscount": "No discount"
   },
   "locations": {
     "title": "Locations",
