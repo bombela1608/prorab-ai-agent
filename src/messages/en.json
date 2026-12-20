@@ -1824,6 +1824,10 @@
     "myTasks": "My tasks",
     "lateCount": "{count} late",
     "late": "Late",
-    "addTask": "Add a task"
+    "addTask": "Add a task",
+    "waiting": "Waiting for you",
+    "openInbox": "Open inbox",
+    "waitingCount": "{count} waiting",
+    "noOneWaiting": "No one is waiting."
   }
 }

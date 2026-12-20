@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { DashboardDocument, StartDocument, TasksPageDocument, TodayDocument, type DashboardQuery } from "@/generated/graphql/staff";
+import { DashboardDocument, InboxListDocument, StartDocument, TasksPageDocument, TodayDocument, type DashboardQuery } from "@/generated/graphql/staff";
 import { errorReporter } from "@/platform/error-reporter";
 import { runOperation } from "@/platform/pages";
 import { dayInZone } from "@/platform/time/zones";
@@ -14,6 +14,8 @@ import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { MyTasks } from "./my-tasks";
+import { viewQuery } from "./inbox/inbox-shared";
+import { WaitingConversations } from "./waiting-conversations";
 import { shellOf, staffOf } from "./shell-data";
 import { isStepKey } from "./start-paths";
 import { StartSteps } from "./start-steps";
@@ -29,7 +31,7 @@ const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control bord
  * The start page. Owner and admin see the steps of the setup until they close the list; then, and for everyone else,
  * it shows the numbers of this month to those with report.read (PILOT-F7), and today's visits. A role with its own first
  * page, such as Finance, goes there once that page is built.
- * Cost: one operation, then today's visits, the numbers and the person's open tasks together; `Shell` comes from the layout through ./shell-data.
+ * Cost: one operation, then today's visits, the numbers, the person's open tasks and the waiting conversations together; `Shell` comes from the layout through ./shell-data.
  */
 export default async function CompanyStart({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -59,7 +61,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
   // This month so far, in the time zone of the company (PILOT-F7). A choice of period and location comes with the lists.
   const month = { from: `${day.date.slice(0, 8)}01`, to: day.date };
   const report = (error: unknown) => errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
-  const [today, numbers, tasks] = await Promise.all([
+  const [today, numbers, tasks, waiting] = await Promise.all([
     can("schedule.read") ? runOperation(context, TodayDocument, { period, first: TODAY_VISITS_MAX }) : null,
     // The numbers are extra: if they fail, the page still shows today's visits, and the error is reported.
     can("report.read")
@@ -74,6 +76,15 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
     can("task.read")
       ? runOperation(context, TasksPageDocument, { assigneeId: me.id, done: false })
           .then((answer) => answer.tasks.nodes)
+          .catch((error: unknown) => {
+            report(error);
+            return null;
+          })
+      : undefined,
+    // "Waiting for you" (#491): the Waiting view of the inbox, for those who answer customers.
+    can("conversation.read") && can("conversation.reply")
+      ? runOperation(context, InboxListDocument, viewQuery("waiting", me.id))
+          .then((answer) => answer.conversations)
           .catch((error: unknown) => {
             report(error);
             return null;
@@ -134,6 +145,10 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
         {tasks !== undefined && (
           // eslint-disable-next-line react-hooks/purity -- the time of this page, so late tasks read the same on server and browser
           <MyTasks initial={tasks} slug={slug} zone={zone} now={Date.now()} className={SLOT.tasks} />
+        )}
+        {waiting !== undefined && (
+          // eslint-disable-next-line react-hooks/purity -- the time of this page, so the waits read the same on server and browser
+          <WaitingConversations initial={waiting} slug={slug} now={Date.now()} className={SLOT.waiting} />
         )}
       </div>
     </>

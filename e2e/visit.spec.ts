@@ -74,6 +74,9 @@ test("the start page shows the owner today's visits and its actions, with no ref
   // PILOT-F7 D4: "My tasks" shows the person's open tasks or its empty state.
   const tasks = page.getByRole("region", { name: "My tasks" });
   await expect(tasks.getByRole("listitem").first().or(tasks.getByText("Nothing waits for you."))).toBeVisible();
+  // PILOT-F7 D7: "Waiting for you" shows the conversations that wait for a person or its empty state.
+  const waiting = page.getByRole("region", { name: "Waiting for you" });
+  await expect(waiting.getByRole("listitem").first().or(waiting.getByText("No one is waiting."))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();
