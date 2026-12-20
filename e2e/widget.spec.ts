@@ -76,9 +76,9 @@ test.describe("the chat on the website of a company", () => {
     const frame = chat(page);
     await frame.getByLabel("Message").fill("My sink is blocked");
     await frame.getByRole("button", { name: "Send" }).click();
-    // The message appears at once, then the chat shows that an answer is being written.
+    // The message appears at once. No AI answers yet, so the chat does not say that an answer is being written (#151).
     await expect(frame.getByText("My sink is blocked")).toBeVisible();
-    await expect(frame.getByText("An answer is being written…")).toBeVisible();
+    await expect(frame.getByText("An answer is being written…")).toHaveCount(0);
     await expect(frame.getByRole("button", { name: "Talk to a person" })).toBeVisible();
 
     answer("Hi, Ben here. Friday at 14:00 works.");

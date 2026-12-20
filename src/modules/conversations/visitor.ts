@@ -4,9 +4,10 @@ import { defineCommand, ok, refused, type CommandResult, type CommandScope } fro
 import type { RequestContext } from "@/platform/context";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
-import { CONVERSATION, created, mustTransition, transition } from "@/platform/transitions";
+import { CONVERSATION, created, mustTransition, transition, type TransitionData } from "@/platform/transitions";
 import { addMessage } from "./commands";
 import { MESSAGE_MAX, WEB } from "./rules";
+import { leadFromConversation, WENT_TO_PERSON } from "./workflow";
 
 // What a visitor does in the chat of a widget (PILOT-B1): writes, asks for a person, leaves a contact. The widget
 // endpoints run these commands after they checked the token; the visitor is known only by the hash of their id.
@@ -45,6 +46,8 @@ async function isSpam(scope: CommandScope, visitorHash: string): Promise<boolean
   return (await scope.tx.conversation.count({ where: { visitorTokenHash: visitorHash, isSpam: true } })) > 0;
 }
 
+const CLOSED = "closed";
+
 /** The latest conversation of the visitor in this channel, open or closed. */
 async function latestConversation(scope: CommandScope, channelId: string, visitorHash: string) {
   return scope.tx.conversation.findFirst({ where: { channelAccountId: channelId, visitorTokenHash: visitorHash }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
@@ -56,7 +59,7 @@ async function latestConversation(scope: CommandScope, channelId: string, visito
  */
 async function openConversation(scope: CommandScope, channelId: string, visitorHash: string): Promise<{ id: string; status: string; isNew: boolean }> {
   const latest = await latestConversation(scope, channelId, visitorHash);
-  if (latest && latest.status !== "closed") return { id: latest.id, status: latest.status, isNew: false };
+  if (latest && latest.status !== CLOSED) return { id: latest.id, status: latest.status, isNew: false };
   const id = newId();
   await scope.tx.conversation.create({
     data: {
@@ -79,9 +82,12 @@ async function openConversation(scope: CommandScope, channelId: string, visitorH
   return { id, status: CONVERSATION.initial, isNew: true };
 }
 
-async function routeIfNew(scope: CommandScope, conversation: { id: string; isNew: boolean }) {
-  if (conversation.isNew) await mustTransition(scope, { workflow: CONVERSATION, id: conversation.id }, "routed");
+async function routeIfNew(scope: CommandScope, conversation: { id: string; isNew: boolean }, data: TransitionData = {}) {
+  if (conversation.isNew) await mustTransition(scope, { workflow: CONVERSATION, id: conversation.id }, "routed", data);
 }
+
+/** The reason of a handoff that the visitor asked for. */
+const REQUESTED = { values: { handoffReason: "requested" } };
 
 /**
  * A message of the visitor. Opening the chat stores nothing: the first message creates the conversation. The same
@@ -129,17 +135,23 @@ export const requestPerson = defineCommand({
     const problem = await refusal(scope, input.channelId, input.visitorHash);
     if (problem) return refused(problem);
     const conversation = await openConversation(scope, input.channelId, input.visitorHash);
-    await routeIfNew(scope, conversation);
+    // Routed to a person at once, the request makes its handoff on that row (#105).
+    await routeIfNew(scope, conversation, REQUESTED);
     const current = await scope.tx.conversation.findUniqueOrThrow({ where: { id: conversation.id }, select: { status: true } });
     if (!WITH_PERSON.has(current.status)) {
-      const result = await transition(scope, { workflow: CONVERSATION, id: conversation.id }, "handoff_required", { values: { handoffReason: "requested" } });
+      const result = await transition(scope, { workflow: CONVERSATION, id: conversation.id }, "handoff_required", REQUESTED);
       if (!result.ok) return refused(...result.errors);
     }
     return ok({ conversationId: conversation.id });
   },
 });
 
-/** The visitor leaves a name, phone or email. The phone is read as a number of the company's country. */
+/**
+ * The visitor leaves a name, phone or email. The phone is read as a number of the company's country. A form without
+ * any of them is refused. Once the conversation went to a person, the contact makes its lead at once; after the last
+ * conversation closed, the contact goes to that conversation and makes its lead, and no empty conversation opens
+ * (#105, decided by team in owner's absence).
+ */
 export const saveVisitorContact = defineCommand({
   name: "conversation.visitor.contact",
   permission: VISITOR_ACCESS,
@@ -157,13 +169,17 @@ export const saveVisitorContact = defineCommand({
     if (input.phone?.trim() && !phone) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not a phone number.", field: ["phone"] });
     const email = input.email?.trim() ? normalContactEmail(input.email) : null;
     if (input.email?.trim() && !email) errors.push({ code: "VALIDATION", reason: "invalid", message: "This is not an email address.", field: ["email"] });
+    if (!name && !input.phone?.trim() && !input.email?.trim()) errors.push({ code: "VALIDATION", reason: "required", message: "Leave a name, phone or email.", field: ["phone"] });
     if (errors.length > 0) return refused(...errors);
-    const conversation = await openConversation(scope, input.channelId, input.visitorHash);
+    const latest = await latestConversation(scope, input.channelId, input.visitorHash);
+    const conversation = latest?.status === CLOSED ? { id: latest.id, isNew: false } : await openConversation(scope, input.channelId, input.visitorHash);
     await scope.tx.conversation.update({
       where: { id: conversation.id },
       data: { ...(name ? { visitorName: name } : {}), ...(phone ? { visitorPhone: phone } : {}), ...(email ? { visitorEmail: email } : {}), version: { increment: 1 }, updatedAt: scope.now },
     });
     await routeIfNew(scope, conversation);
+    const { status } = await scope.tx.conversation.findUniqueOrThrow({ where: { id: conversation.id }, select: { status: true } });
+    if (WENT_TO_PERSON.has(status) || status === CLOSED) await leadFromConversation(scope, conversation.id);
     return ok({ conversationId: conversation.id });
   },
 });

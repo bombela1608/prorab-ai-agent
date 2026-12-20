@@ -12,10 +12,10 @@ import { Dialog } from "@/ui/dialog";
 import { formatMoment } from "@/ui/format";
 import { t } from "@/ui/messages";
 import type { Member } from "./members-shared";
+import { DAY_MS } from "@/platform/time/units";
 
 /** How far ahead the dialog looks for open visits. Visits later than this are rare and stay where they are. */
 const OPEN_WORK_DAYS = 90;
-const DAY_MS = 86_400_000;
 
 type Visit = OpenWorkQuery["appointments"]["nodes"][number];
 

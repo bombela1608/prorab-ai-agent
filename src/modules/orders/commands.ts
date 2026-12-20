@@ -6,21 +6,21 @@ import { nextNumber } from "@/platform/commands/numbers";
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
-import { created, SALES_ORDER, startTimer, transition } from "@/platform/transitions";
+import { lockCurrency } from "@/platform/tenancy";
+import { created, LEAD, SALES_ORDER, startTimer, transition } from "@/platform/transitions";
 import { ordersInRange } from "./queries";
+import { HOUR_MS } from "@/platform/time/units";
+import { REQUEST_EXPIRED } from "./rules";
 
 // Commands of orders: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its order; the resolver reads it
 // after the change.
 
 /** An order that stays `requested` this long is cancelled by a timer. See "Values" in docs/milestones/README.md. */
 export const UNCONFIRMED_ORDER_HOURS = 48;
-const HOUR_MS = 3_600_000;
-/** The event of the timer of an unconfirmed order. */
-export const REQUEST_EXPIRED = "request_expired";
 /** Order numbers are SO-1, SO-2 and so on, per company. */
 const ORDER_NUMBERS = { kind: "sales_order", prefix: "SO-" };
-/** Statuses in which the lines of an order can change: until it is completed. */
-const CHANGEABLE = new Set(["requested", "confirmed", "in_progress", "on_hold"]);
+/** Statuses in which the lines of an order can change: until it is completed. The pilot adds on_hold. */
+const CHANGEABLE = new Set(["requested", "confirmed", "in_progress"]);
 /** Longest reason. See "Texts" in docs/milestones/README.md#values. */
 const REASON_MAX = 2000;
 /** Longest name of a job, as a name in "Texts" of docs/milestones/README.md#values. */
@@ -62,16 +62,18 @@ const invalid = (field: string[], message: string, reason = "invalid"): UserErro
 
 /**
  * The checks of an order input that do not depend on the order: the customer and its address, the location, the lead,
- * the fulfilment, and the requested time. Only services with visits exist in the MVP.
+ * the fulfilment, and the requested time. Only services with visits exist in the MVP. The customer of an existing order
+ * cannot change, so it is not checked again: an order of a customer archived since, or changed by a member who cannot
+ * read customers, can still change (#126).
  */
-async function checkInput(scope: CommandScope, input: OrderInput): Promise<{ errors: UserError[]; timeZone: string | null }> {
+async function checkInput(scope: CommandScope, input: OrderInput, customerFixed = false): Promise<{ errors: UserError[]; timeZone: string | null }> {
   const { tx } = scope;
   const errors: UserError[] = [];
   // Without the permission to read customers, or the one to change leads below, the id is unknown to the person: a
   // refusal of the field, not a failure of the whole request.
-  const customer = scope.can("customer.read")
-    ? await tx.customer.findFirst({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } })
-    : null;
+  const customer =
+    customerFixed ||
+    (scope.can("customer.read") && (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } })) > 0);
   if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
   if (input.addressId && (await tx.customerAddress.count({ where: { id: input.addressId, customerId: input.customerId, archivedAt: null } })) === 0) {
     errors.push(invalid(["input", "addressId"], "The address is not one of the customer."));
@@ -126,6 +128,10 @@ export const createOrder = defineCommand({
     const { errors, timeZone } = await checkInput(scope, input);
     const lead = input.leadId && scope.can("lead.manage") ? await tx.lead.findFirst({ where: { AND: [{ id: input.leadId }, leadsInRange(scopeFilter(scope, "lead.manage"))] } }) : null;
     if (input.leadId && !lead) errors.push(invalid(["input", "leadId"], "The lead does not exist."));
+    // A lead of another customer stays on that customer's timeline: the order does not take it over (#126, decided by
+    // team in owner's absence). A won or closed lead cannot be won again.
+    else if (lead && lead.customerId !== null && lead.customerId !== input.customerId) errors.push(invalid(["input", "leadId"], "The lead belongs to another customer.", "other_customer"));
+    else if (lead && !LEAD.rows.some((row) => row.from === lead.status && row.event === "order_created")) errors.push(invalid(["input", "leadId"], "The lead is closed already.", "lead_closed"));
     // The lines of a new order get ids of the server: ids from the request could collide with each other or with lines
     // of other orders, which the database answers as an internal error.
     const lines = (input.lines as LineInput[]).map((line) => ({ ...line, id: null }));
@@ -134,6 +140,7 @@ export const createOrder = defineCommand({
     if (errors.length > 0) return refused(...errors);
     const prices = priced as Priced;
 
+    await lockCurrency(tx, tenantId);
     const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
     const orderId = newId();
     await tx.salesOrder.create({
@@ -181,6 +188,36 @@ async function orderFor(scope: CommandScope, orderId: string, seen: number | nul
   return { order };
 }
 
+type ExistingLine = { id: string; quantity: { toString(): string }; unitPrice: bigint; discount: bigint; invoiceLines: unknown[] };
+
+/**
+ * What cannot change on the lines of an order (#126, decided by team in owner's absence):
+ * - a line on an invoice that is not void keeps its service, quantity, price and discount, and stays, so the order and
+ *   the invoice agree; void the invoice first;
+ * - after the company's currency changed, the order keeps its own currency: it takes no new line and no entered price,
+ *   which would be in the new currency. Its other fields still change.
+ */
+function linesFixed(input: OrderInput["lines"], lines: { id?: string | null }[], existing: ExistingLine[], otherCurrency: boolean): UserError[] {
+  const errors: UserError[] = [];
+  const staying = new Set(lines.flatMap((line) => (line.id ? [line.id] : [])));
+  if (existing.some((line) => line.invoiceLines.length > 0 && !staying.has(line.id))) {
+    errors.push(invalid(["input", "lines"], "A line on an invoice cannot be removed or get another service. Void the invoice first.", "billed"));
+  }
+  input.forEach((line, index) => {
+    const old = existing.find((entry) => entry.id === line.id && staying.has(entry.id));
+    const field = ["input", "lines", String(index)];
+    if (old && old.invoiceLines.length > 0) {
+      const changed =
+        Number(line.quantity) !== Number(old.quantity.toString()) ||
+        (line.unitPrice != null && line.unitPrice.amount !== old.unitPrice) ||
+        (line.discount?.amount ?? BigInt(0)) !== old.discount;
+      if (changed) errors.push(invalid(field, "The line is on an invoice. Void the invoice first.", "billed"));
+    }
+    if (otherCurrency && (!old || line.unitPrice != null)) errors.push(invalid(field, "The company's currency changed since this order was made, so it takes no new prices.", "currency_changed"));
+  });
+  return errors;
+}
+
 /**
  * Changes an order until it is completed. The customer cannot change. Lines that stay keep their tax rate and, unless
  * a person enters another, their price; new lines copy those of the service. Lines left out are removed.
@@ -196,19 +233,22 @@ export const updateOrder = defineCommand({
     const { order } = found;
     if (!CHANGEABLE.has(order.status)) return refusedWith({ id: orderId }, { code: "INVALID_TRANSITION", message: `A ${order.status} order cannot change.` });
     if (input.customerId !== order.customerId) return refusedWith({ id: orderId }, invalid(["input", "customerId"], "The customer of an order cannot change."));
-    const { errors, timeZone } = await checkInput(scope, input);
+    const { errors, timeZone } = await checkInput(scope, input, true);
     // A line named twice would count twice in the totals but be written once.
     const named = input.lines.flatMap((line) => (line.id ? [line.id] : []));
     if (new Set(named).size !== named.length) errors.push(invalid(["input", "lines"], "A line is named twice."));
-    const existing = await tx.orderLine.findMany({ where: { orderId, removedAt: null } });
+    const existing = await tx.orderLine.findMany({ where: { orderId, removedAt: null }, include: { invoiceLines: { where: { invoice: { status: { not: "void" } } }, select: { id: true } } } });
     const kept = new Map(existing.map((line) => [line.id, line]));
+    const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
     // A line that stays keeps its rate; its price stays unless a person enters another. A line given another service
-    // is a new line of that service: the old one is removed, as any line left out.
+    // is a new line of that service: the old one is removed, as any line left out. The kept price is the stored amount
+    // of the order's currency, never a price the person sent.
     const lines = input.lines.map((line) => {
       const old = line.id ? kept.get(line.id) : undefined;
       if (old && (line.catalogItemId ?? null) !== old.catalogItemId) return { ...line, id: null };
-      return old ? { ...line, unitPrice: line.unitPrice ?? { amount: old.unitPrice, currency: order.currency } } : { ...line, id: null };
+      return old ? { ...line, unitPrice: line.unitPrice ?? { amount: old.unitPrice, currency } } : { ...line, id: null };
     });
+    errors.push(...linesFixed(input.lines, lines, existing, order.currency !== currency));
     const priced = await priceLines(tx, tenantId, lines as LineInput[], { at: now, timeZone: timeZone ?? "UTC", prefix: ["input", "lines"] });
     if (Array.isArray(priced)) errors.push(...priced);
     if (errors.length > 0) return refusedWith({ id: orderId }, ...errors);

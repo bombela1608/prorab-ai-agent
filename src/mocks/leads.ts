@@ -5,6 +5,7 @@ import { newId } from "@/platform/ids";
 import { mvpMachines, nextStatus } from "@/platform/transitions/table";
 import { orderHistoryOf } from "./visit-history";
 import type { MockRecord, Store } from "./store";
+import { HOUR_MS } from "@/platform/time/units";
 
 // The mock of the leads of MVP-F5. It keeps the rules of MVP-B6 that the pages show: a lead needs a name, a phone or an
 // email; a move sends the one event that leads to the status of the stage; qualifying needs a need and a contact and
@@ -32,7 +33,6 @@ export interface LeadDeps {
 /** Longest name; longest need, note and reason. See "Texts" in docs/milestones/README.md#values. */
 const NAME_MAX = 200;
 const TEXT_MAX = 2000;
-const HOUR_MS = 3_600_000;
 
 /** The reasons of "not a request", as the lead workflow names them. */
 export const DISQUALIFY_REASONS = ["spam", "duplicate", "not_served"] as const;
@@ -671,6 +671,12 @@ export function leadResolvers(deps: LeadDeps) {
       if (!(DISQUALIFY_REASONS as readonly string[]).includes(reason)) return refused(lead, "VALIDATION", "invalid", "Choose spam, duplicate or not served.", ["reason"]);
       const original = reason === "duplicate" ? store.get("Lead", String(args.duplicateOfId ?? "")) : null;
       if (reason === "duplicate" && (!original || original.id === lead.id)) return refused(lead, "VALIDATION", "required", "Choose the other lead.", ["duplicateOfId"]);
+      // As the server: no circle of duplicates of any length (#124).
+      const seen = new Set<string>();
+      for (let current: MockRecord | null = original; current && !seen.has(String(current.id)); current = store.get("Lead", String((current.duplicateOf as { id?: string } | null)?.id ?? ""))) {
+        if (current.id === lead.id) return refused(lead, "VALIDATION", "invalid", "The other lead does not exist.", ["duplicateOfId"]);
+        seen.add(String(current.id));
+      }
       // The link to the original is kept, though the schema does not show it yet.
       return send(context, store, lead, "disqualified", () => (lead.duplicateOf = original ? ref("Lead", original.id) : null), reason);
     },

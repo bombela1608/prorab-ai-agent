@@ -314,7 +314,7 @@ Initial state: `received`. Accepting states: `closed`.
 | From | Event | Guard | To | Effects |
 |---|---|---|---|---|
 | `received` | `routed` | AI agent enabled and within its hours | `ai_active` | Start AI run |
-| `received` | `routed` | AI disabled or outside its hours | `human_queued` | Notify team; send expected reply time |
+| `received` | `routed` | AI disabled or outside its hours | `human_queued` | Notify team; send expected reply time; create handoff if the customer asked for a person |
 | `received` | `marked_spam` | — | `closed` | Block sender |
 | `ai_active` | `ai_replied` | Confidence at or above threshold, answer grounded | `waiting_customer` | Send reply; save citations |
 | `ai_active` | `handoff_required` | Low confidence, complaint, request for a person, or tool failure | `human_queued` | Create handoff with transcript summary |
@@ -325,8 +325,8 @@ Initial state: `received`. Accepting states: `closed`.
 | `human_queued` | `staff_accepted` | Member has permission | `human_active` | Cancel AI run; assign member |
 | `human_queued` | `customer_message` | — | `human_queued` | Append message |
 | `human_queued` | `queue_sla_breached` | — | `human_queued` | Escalate to a manager |
-| `human_queued` | `staff_resolved` | — | `resolved` | Request rating |
-| `human_queued` | `marked_spam` | — | `closed` | Block sender |
+| `human_queued` | `staff_resolved` | — | `resolved` | Close the open handoff; request rating |
+| `human_queued` | `marked_spam` | — | `closed` | Close the open handoff; block sender |
 | `waiting_customer` | `customer_message` | — | `ai_active` | Start AI run |
 | `waiting_customer` | `idle_elapsed` | No reply in the channel's idle period | `resolved` | — |
 | `waiting_customer` | `handoff_required` | The customer asked for a person | `human_queued` | Create handoff with transcript summary |
@@ -580,7 +580,7 @@ Initial state: `draft`. Accepting states: `paid`, `void`, `uncollectible`.
 
 | From | Event | Guard | To | Effects |
 |---|---|---|---|---|
-| `draft` | `issued` | Has lines; total is positive | `open` | Assign number; freeze lines; send to customer |
+| `draft` | `issued` | Has lines; total is positive; its order is not cancelled | `open` | Assign number; a due date that has passed gives way to the default; freeze lines; send to customer |
 | `draft` | `discarded` | — | `void` | — |
 | `open` | `due_date_passed` | — | `open` | Start reminders |
 | `open` | `balance_changed` | Balance is zero | `paid` | Stop reminders; re-check order for `settled` |

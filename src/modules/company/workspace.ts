@@ -13,6 +13,7 @@ import { COUNTRIES, CURRENCIES, INDUSTRIES, slugProblem } from "./lists";
 import { contactProblems, CONTACT_SETTING, type CompanyContact } from "./contact";
 import { addressProblems, cleanAddress, type AddressValues } from "./first-address";
 import { provisionCompany } from "./provision";
+import { HOUR_MS } from "@/platform/time/units";
 
 // workspaceCreate of MVP-B3: a company with its six roles, the owner, their employee and the location "Main" with the
 // address given, in one transaction. See docs/milestones/mvp/backend.md#mvp-b3-sign-up-and-sign-in.
@@ -28,7 +29,6 @@ const UNIQUE_VIOLATION = "P2002";
  * stops guessing SIGN_UP_CODE and filling the platform with companies.
  */
 export const WORKSPACE_ATTEMPTS_PER_LOGIN_HOUR = 10;
-const HOUR_MS = 3_600_000;
 const SECONDS_PER_MINUTE = 60;
 
 const OFFICE_DAY = [{ from: "09:00", to: "17:00" }];

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { createCompany } from "../../../test/companies";
-import { asSystem, findCompany, TenantScopeError, withTenant } from "./index";
+import { asPurge, asSystem, findCompany, TenantScopeError, withTenant } from "./index";
 
 const databaseUrl = inject("databaseUrl");
 const database = createDatabase(databaseUrl);
@@ -189,5 +189,18 @@ describe("asSystem and findCompany", () => {
     await expect(withTenant(alpha.id, () => asSystem(async () => null, { database }), { database })).rejects.toBeInstanceOf(
       TenantScopeError,
     );
+  });
+});
+
+// #137: asPurge did not enter the scope, so a nested call opened a second transaction unnoticed.
+describe("asPurge", () => {
+  it("throws for withTenant or asSystem inside it", async () => {
+    const purgeLogin = createDatabase(inject("purgeDatabaseUrl"));
+    try {
+      await expect(asPurge(alpha.id, purgeLogin, () => withTenant(alpha.id, async () => null, { database }))).rejects.toBeInstanceOf(TenantScopeError);
+      await expect(asPurge(alpha.id, purgeLogin, () => asSystem(async () => null, { database }))).rejects.toBeInstanceOf(TenantScopeError);
+    } finally {
+      await purgeLogin.$disconnect();
+    }
   });
 });

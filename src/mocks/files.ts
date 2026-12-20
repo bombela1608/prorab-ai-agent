@@ -5,6 +5,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import type { MockRecord, Store } from "./store";
+import { MINUTE_MS } from "@/platform/time/units";
 
 // Uploads of the mock (MVP-F8): files go to /mock/files/{id} in this process, and attaching one checks its size and
 // first bytes as the server does (MVP-B8).
@@ -27,7 +28,6 @@ export function mockFileUrl(request: Request, fileId: string): string {
 }
 /** How long an upload link of the mock works, as UPLOAD_LINK_MINUTES of the file store. */
 const UPLOAD_MINUTES = 15;
-const MINUTE_MS = 60_000;
 
 /** Content of uploaded files, by id. The process keeps them until it ends. */
 const contents = new Map<string, { content: Uint8Array; mimeType: string }>();

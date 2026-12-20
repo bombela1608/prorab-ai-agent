@@ -7,26 +7,16 @@ import { AppError } from "@/platform/errors";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
-import { ACTOR_NAMES } from "@/platform/transitions/history";
+import { actorName } from "@/platform/transitions/history";
 import { CONVERSATION } from "@/platform/transitions";
 import { STAFF_EVENTS } from "./rules";
+import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reads of channels, conversations and messages for docs/api/graphql/staff/02-pilot.graphql (PILOT-B1), in the shape of
 // the schema. Internal notes are read only here, in the staff schema.
 
-/** Rows of a page when `first` is missing, and the most a page holds. See "Page of a list" in the milestones. */
-const DEFAULT_PAGE = 50;
-const MAX_PAGE = 50;
-
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? DEFAULT_PAGE), 0), MAX_PAGE);
-}
-
-function cursor(after: unknown): string | null {
-  if (after == null) return null;
-  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
-  return after;
-}
+/** The most a page of conversations or messages holds. See "Page of a list" in the milestones. */
+const CONVERSATION_MAX_PAGE = 50;
 
 /** An id of a filter, checked: the column is a UUID, and the database refuses anything else as an internal error. */
 function filterId(value: string | null | undefined, what: string): string | null {
@@ -66,8 +56,12 @@ function allowedEvents(status: string, context: RequestContext): string[] {
 }
 
 /** Conversations in the shape of the schema, with their customer, assignee, handoff and lead where the person may see them. */
-async function conversationsOf(tx: Transaction, context: RequestContext, rows: ConversationRow[]) {
-  if (rows.length === 0) return [];
+async function conversationsOf(tx: Transaction, context: RequestContext, current: ConversationRow[]) {
+  if (current.length === 0) return [];
+  // The previous conversations are shaped with the same lookups, so their assignee, customer and lead show where the
+  // person may see them (#105).
+  const previous = await tx.conversation.findMany({ where: { id: { in: current.flatMap((row) => (row.previousId ? [row.previousId] : [])) } }, include: CONVERSATION_INCLUDE });
+  const rows = [...current, ...previous];
   const members = await membershipsByIds(tx, context, [...rows.map((row) => row.assigneeMembershipId), ...rows.flatMap((row) => row.handoffs.map((handoff) => handoff.acceptedBy))]);
   const customerIds = rows.flatMap((row) => (row.customerId ? [row.customerId] : []));
   const visibleCustomers = context.can("customer.read") && customerIds.length > 0
@@ -78,7 +72,6 @@ async function conversationsOf(tx: Transaction, context: RequestContext, rows: C
     ? await tx.lead.findMany({ where: { AND: [{ conversationId: { in: rows.map((row) => row.id) } }, leadsInRange(scopeFilter(context, "lead.read"))] }, include: LEAD_INCLUDE })
     : [];
   const leads = new Map((await leadsOf(tx, context, leadRows)).map((lead) => [lead.conversationId as string, lead]));
-  const previous = await tx.conversation.findMany({ where: { id: { in: rows.flatMap((row) => (row.previousId ? [row.previousId] : [])) } }, include: CONVERSATION_INCLUDE });
   const previousShapes = new Map(previous.map((row) => [row.id, shape(row, null)]));
 
   function shape(row: ConversationRow, previousShape: unknown) {
@@ -98,15 +91,15 @@ async function conversationsOf(tx: Transaction, context: RequestContext, rows: C
     };
   }
 
-  return rows.map((row) => shape(row, row.previousId ? (previousShapes.get(row.previousId) ?? null) : null));
+  return current.map((row) => shape(row, row.previousId ? (previousShapes.get(row.previousId) ?? null) : null));
 }
 
 type ConversationFilter = { status?: string[] | null; assigneeId?: string | null; channel?: string | null; customerId?: string | null; unassigned?: boolean | null };
 
 /** Customer conversations of the company, newest message first; OLDEST_FIRST puts the longest waiting first. */
 export async function readConversations(context: RequestContext, args: Record<string, unknown>) {
-  const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const first = pageSize(args.first, CONVERSATION_MAX_PAGE);
+  const after = pageCursor(args.after);
   const input = (args.filter ?? {}) as ConversationFilter;
   const assigneeId = filterId(input.assigneeId, "member");
   const customerId = filterId(input.customerId, "customer");
@@ -145,7 +138,7 @@ async function messagesOf(tx: Transaction, rows: MessageRow[], visitorName: stri
   const names = await memberNames(tx, rows.flatMap((row) => (row.authorType === "staff" ? [row.authorId] : [])));
   return rows.map((row) => {
     const type = row.authorType === "staff" ? "member" : row.authorType === "customer" ? (row.authorId ? "customer" : "visitor") : row.authorType;
-    const name = (row.authorId && names.get(row.authorId)) || (type === "visitor" && visitorName) || ACTOR_NAMES[type] || type;
+    const name = (row.authorId && names.get(row.authorId)) || (type === "visitor" && visitorName) || actorName(type);
     return {
       ...row,
       author: { type: type.toUpperCase(), id: row.authorId, name },
@@ -159,8 +152,8 @@ async function messagesOf(tx: Transaction, rows: MessageRow[], visitorName: stri
 
 /** The messages of a conversation, newest first, with internal notes. */
 export async function readMessages(context: RequestContext, args: { conversationId: string; first?: number | null; after?: string | null }) {
-  const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const first = pageSize(args.first, CONVERSATION_MAX_PAGE);
+  const after = pageCursor(args.after);
   if (!isUuid(args.conversationId)) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 };
   return withTenant(context.tenantId, async (tx) => {
     const conversation = await tx.conversation.findFirst({ where: { id: args.conversationId, audience: "customer" }, select: { id: true, visitorName: true } });

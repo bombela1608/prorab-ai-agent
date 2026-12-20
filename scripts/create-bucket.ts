@@ -1,16 +1,13 @@
 // Creates the bucket of FILES_BUCKET in the local S3 service. Online AWS CDK makes it.
 import { config } from "@/platform/config";
 import { createBucketIfMissing } from "@/platform/files/s3";
+import { loadLocalEnvironment } from "./local-environment";
 
 /** The production build that the integration tests run against, as REAL_PORT in playwright.config.ts. */
 const INTEGRATION_ORIGIN = "http://localhost:3001";
 
 async function main() {
-  try {
-    process.loadEnvFile(".env.local");
-  } catch {
-    // Without the file the environment alone is used.
-  }
+  loadLocalEnvironment();
   const settings = config();
   if (settings.FILES_ADAPTER === "s3") {
     await createBucketIfMissing({

@@ -144,6 +144,11 @@ export function createS3FileStore(settings: S3Settings): FileStore {
         deleted += keys.length;
       }
     },
+
+    async folderEmpty(folder) {
+      const list = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: folderPrefix(folder), MaxKeys: 1 }));
+      return (list.Contents ?? []).length === 0;
+    },
   };
 }
 

@@ -99,6 +99,41 @@ describe("changing a company on request", () => {
     expect(refused).toMatchObject({ ok: false, errors: [{ code: "GUARD_FAILED", reason: "currency_in_use", details: { leadsWithValue: 1 } }] });
   });
 
+  it("moves every empty price list of the company, not only Standard (#114)", async () => {
+    const other = await owner.priceList.create({ data: { id: newId(), tenantId: company.id, name: "Wholesale", currency: "USD" } });
+    const moved = await executeCommand(changeCompanyDetails, supportContext(company.id), { currency: "EUR", reason: "Request 51" }, { idempotencyKey: newId() });
+    expect(moved.ok).toBe(true);
+    expect((await owner.priceList.findUniqueOrThrow({ where: { id: other.id } })).currency).toBe("EUR");
+  });
+
+  it("waits for a change that saves an amount, so no amount stays in the old currency (#114)", async () => {
+    const founderContext = await contextOf(company.id, founder);
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
+    // Another change that saves an amount holds the company row for share; the currency change starts meanwhile.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const writer = owner.$transaction(async (tx) => {
+      await tx.$executeRaw`select 1 from tenant where id = ${company.id}::uuid for share`;
+      locked();
+      await held;
+    }, { timeout: 20_000 });
+    await lockTaken;
+    const change = executeCommand(changeCompanyDetails, supportContext(company.id), { currency: "EUR", reason: "Request 52" }, { idempotencyKey: newId() });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const lead = executeCommand(saveLead, { ...founderContext, now: new Date() }, { input: { sourceId: source.id, contactName: "Lee", contactPhone: "+14155550134", estimatedValue: { amount: BigInt(50000), currency: "USD" } } }, { idempotencyKey: newId() });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    await writer;
+    await Promise.allSettled([change, lead]);
+
+    // Whichever ran first, the lead and the company end in the same currency.
+    const tenant = await tenantOf(company.id);
+    const saved = await owner.lead.findMany({ where: { tenantId: company.id, estimatedValue: { not: null } }, select: { currency: true } });
+    for (const row of saved) expect(row.currency).toBe(tenant.currency);
+  });
+
   it("changes the country of a company that has amounts, because nothing is converted", async () => {
     const founderContext = await contextOf(company.id, founder);
     await executeCommand(
@@ -110,6 +145,21 @@ describe("changing a company on request", () => {
     const run = companyChange(company.slug, "--country", "PR", "--reason", "Request 46");
     expect(run.status).toBe(0);
     expect(await tenantOf(company.id)).toMatchObject({ country: "PR", currency: "USD" });
+  });
+
+  it("refuses a new country once an invoice is issued, so its tax stays under the country it was charged in", async () => {
+    const customerId = newId();
+    await owner.customer.create({ data: { id: customerId, tenantId: company.id, displayName: "Lee" } });
+    const invoice = { tenantId: company.id, customerId, kind: "standalone", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), balance: BigInt(0), currency: "USD" };
+    await owner.invoice.create({ data: { ...invoice, id: newId() } });
+    // A draft has no tax charged yet: it gets the rate of the new country when it is issued.
+    expect((await executeCommand(changeCompanyDetails, supportContext(company.id), { country: "CA", reason: "Request 48" }, { idempotencyKey: newId() })).ok).toBe(true);
+
+    await owner.invoice.create({ data: { ...invoice, id: newId(), status: "open", number: "INV-1", issuedAt: new Date() } });
+    const refused = await executeCommand(changeCompanyDetails, supportContext(company.id), { country: "US", legalName: "Other", reason: "Request 49" }, { idempotencyKey: newId() });
+    expect(refused).toMatchObject({ ok: false, errors: [{ code: "GUARD_FAILED", reason: "country_in_use", details: { issuedInvoices: 1 } }] });
+    expect(await tenantOf(company.id)).toMatchObject({ country: "CA", legalName: `Company ${company.slug}` });
+    expect((await owner.taxRate.findMany({ where: { tenantId: company.id } })).map((rate) => rate.jurisdiction)).toEqual(["CA"]);
   });
 
   it("refuses a request without a reason, an unknown code or an unknown company", async () => {

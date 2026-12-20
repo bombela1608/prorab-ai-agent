@@ -1,7 +1,8 @@
 import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
-import { mockSession, mockStaffSchema, resetMock } from "./api";
+import { mockSession, mockStaffSchema, resetMock, storeOf } from "./api";
+import { TENANTS } from "./fixtures";
 
 // #233: the mock shows what a customer paid and their invoices and payments on the timeline, as the server does.
 
@@ -67,3 +68,18 @@ describe("customers mock, with an order in progress", () => {
   });
 });
 
+describe("customers mock, archiving (#124)", () => {
+  it("keeps a customer with a completed order or a draft invoice, as the server", async () => {
+    const store = storeOf(TENANTS[0].id);
+    const order = store.all("SalesOrder")[0];
+    const customerId = (order.customer as { id: string }).id;
+    for (const other of store.all("SalesOrder")) if ((other.customer as { id: string }).id === customerId) other.status = "CLOSED";
+    order.status = "COMPLETED";
+    const ARCHIVE = "mutation($id: ID!) { customerArchive(id: $id) { errors { code reason } } }";
+    const archive = async () => (await run<{ customerArchive: { errors: { code: string; reason: string }[] } }>(ARCHIVE, { id: customerId })).customerArchive.errors;
+    expect(await archive()).toEqual([{ code: "GUARD_FAILED", reason: "customer_in_use" }]);
+    order.status = "CLOSED";
+    store.put({ __typename: "Invoice", id: crypto.randomUUID(), status: "DRAFT", customer: { __ref: "Customer", id: customerId } });
+    expect(await archive()).toEqual([{ code: "GUARD_FAILED", reason: "customer_in_use" }]);
+  });
+});

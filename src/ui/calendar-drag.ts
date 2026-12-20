@@ -1,6 +1,7 @@
 import { closestCenter, KeyboardCode, pointerWithin, type ClientRect, type CollisionDetection, type KeyboardCoordinateGetter, type Modifier } from "@dnd-kit/core";
 import { dateInZone } from "@/platform/time/zones";
 import { instantOf, minutesInDay, MINUTES_PER_DAY, STEP_MINUTES } from "./calendar-layout";
+import { DAY_MS } from "@/platform/time/units";
 
 // Dragging in the calendar with the pointer and the keyboard: the time snaps to steps of 15 minutes, and the arrows
 // move a step in time or to the next column or cell. See "Done when" 1 of MVP-F7.
@@ -79,8 +80,7 @@ export function arrowMoves(view: "day" | "week", step: () => number, onStep: (st
   };
 }
 
-const MS_PER_DAY = 86_400_000;
-const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / MS_PER_DAY);
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 
 /** Minutes from the local midnight of `date` to an instant: below 0 for an instant of an earlier day, past 1440 for a later one. */
 function minutesFrom(instant: string, date: string, zone: string): number {
@@ -106,4 +106,17 @@ export function landingTimes(event: { startsAt: string; endsAt: string }, picked
 /** True if a move ends where the event is: the same resource and the same instant, however it is written. */
 export function samePlace(move: { startsAt: string; fromResourceId: string; toResourceId: string }, event: { startsAt: string }): boolean {
   return move.toResourceId === move.fromResourceId && Date.parse(move.startsAt) === Date.parse(event.startsAt);
+}
+
+/**
+ * Remembers the last result by its key. During a drag dnd-kit calls onDragMove and the announcements for the same move,
+ * in an order of its own: the first call computes the landing and its text, the others reuse them.
+ */
+export function lastByKey<Args extends unknown[], Value>(keyOf: (...args: Args) => string, compute: (...args: Args) => Value): (...args: Args) => Value {
+  let last: { key: string; value: Value } | null = null;
+  return (...args) => {
+    const key = keyOf(...args);
+    if (last?.key !== key) last = { key, value: compute(...args) };
+    return last.value;
+  };
 }

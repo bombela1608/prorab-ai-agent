@@ -2,8 +2,7 @@
 // location. See "Database" in docs/milestones/README.md#decisions-for-all-stories.
 
 import { AppError } from "@/platform/errors";
-
-const MS_PER_MINUTE = 60_000;
+import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
 
 const partsFormat = new Map<string, Intl.DateTimeFormat>();
 
@@ -26,7 +25,7 @@ function wallClock(instant: Date, zone: string) {
 function offsetMinutes(instant: Date, zone: string): number {
   const clock = wallClock(instant, zone);
   const asUtc = Date.UTC(clock.year, clock.month - 1, clock.day, clock.hour, clock.minute, clock.second);
-  return Math.round((asUtc - instant.getTime()) / MS_PER_MINUTE);
+  return Math.round((asUtc - instant.getTime()) / MINUTE_MS);
 }
 
 /** The local date "YYYY-MM-DD" of an instant in a zone. */
@@ -35,7 +34,6 @@ export function dateInZone(instant: Date, zone: string): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-const MS_PER_DAY = 86_400_000;
 const HOURS_PER_DAY = 24;
 const MINUTES_PER_HOUR = 60;
 const LOCAL_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -58,14 +56,14 @@ export function zonedToUtc(date: string, time: string, zone: string): Date | nul
   const asUtc = new Date(guess);
   if (asUtc.getUTCFullYear() !== year || asUtc.getUTCMonth() !== month - 1 || asUtc.getUTCDate() !== day) return null;
   // The offsets a day before and a day after cover both sides of a clock change.
-  const before = offsetMinutes(new Date(guess - MS_PER_DAY), zone);
-  const after = offsetMinutes(new Date(guess + MS_PER_DAY), zone);
-  const candidates = [...new Set([before, after])].map((offset) => guess - offset * MS_PER_MINUTE).sort((a, b) => a - b);
+  const before = offsetMinutes(new Date(guess - DAY_MS), zone);
+  const after = offsetMinutes(new Date(guess + DAY_MS), zone);
+  const candidates = [...new Set([before, after])].map((offset) => guess - offset * MINUTE_MS).sort((a, b) => a - b);
   const reads = (instant: number) => {
     const clock = wallClock(new Date(instant), zone);
     return clock.year === year && clock.month === month && clock.day === day && clock.hour === hour && clock.minute === minute;
   };
-  return new Date(candidates.find(reads) ?? guess - before * MS_PER_MINUTE);
+  return new Date(candidates.find(reads) ?? guess - before * MINUTE_MS);
 }
 
 /** As zonedToUtc, for a date and time the code made itself: one that does not exist is a defect, so it is thrown. */

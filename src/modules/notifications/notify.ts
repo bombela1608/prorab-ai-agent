@@ -7,14 +7,13 @@ import type { ScopeFilter, StaffAccess } from "@/platform/permissions";
 import { accessOf, MEMBER_ACCESS } from "@/modules/team/access";
 import { visibleIds } from "./subjects";
 import { permissionOf, TOPICS, type Topic, type TopicName } from "./topics";
+import { MINUTE_MS } from "@/platform/time/units";
 
 // Making notices for members (PILOT-B10). Who is told comes from the topic, the permissions and the range of the record;
 // how, from the choices of each member.
 
 /** Several events of one record and topic within this time give one email. */
 export const EMAIL_BATCH_MINUTES = 5;
-
-const MINUTE_MS = 60_000;
 
 /** The channels of the page and of email, as stored. SMS and push for staff are not offered. */
 export const IN_APP = "in_app";

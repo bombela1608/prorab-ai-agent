@@ -8,6 +8,7 @@ import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
+import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 // The orders and visits of alpha for MVP-F6, one order in each state the pages show, and the mock of the order
 // operations. It keeps the rules of MVP-B6 and MVP-B7 that the pages show: an order is confirmed only with a held visit,
@@ -28,10 +29,13 @@ export interface OrderDeps {
   ownOnly: (context: GraphQLContext, permission: string) => boolean;
   /** The locations the person is limited to, or null for every location (#182). */
   locationIdsOf?: (context: GraphQLContext) => readonly string[] | null;
+  /**
+   * Whether an employee is in the person's range of schedule.read and can work at a location, as `employeesInRange`
+   * on the server: their own employee for "own", and those of the location for a member limited to locations.
+   */
+  employeeInRange?: (context: GraphQLContext, employee: MockRecord, locationId: string) => boolean;
 }
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
 /** A held time is kept this long. See "Values" in docs/milestones/README.md. */
 export const HOLD_MINUTES = 10;
 /** Free times are offered in steps of this many minutes, at most this many in one answer. */
@@ -528,13 +532,21 @@ export function orderResolvers(deps: OrderDeps) {
       const session = allowed(context, "schedule.read");
       const store = deps.storeOf(session.tenantId);
       expireHolds(store);
-      const search = args.search as { catalogItemIds: string[]; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
+      const search = args.search as { catalogItemIds: string[]; locationId?: string | null; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
       const items = search.catalogItemIds.map((id) => store.get("CatalogItem", id)).filter((item): item is MockRecord => item !== null);
       const minutes = search.durationMinutes ?? items.reduce((sum, item) => sum + Number(item.durationMinutes ?? 0), 0);
       if (minutes <= 0) return [];
-      const location = store.all("Location")[0];
+      // As `readSlots` on the server: the location asked for, or the oldest one in the person's range; none outside it.
+      const reach = deps.locationIdsOf?.(context) ?? null;
+      const inReach = (location: MockRecord) => location.archivedAt == null && (reach === null || reach.includes(location.id));
+      const location = search.locationId
+        ? store.get("Location", search.locationId)
+        : ([...store.all("Location")].filter(inReach).sort((a, b) => a.id.localeCompare(b.id))[0] ?? null);
+      if (!location || !inReach(location)) return [];
       const zone = String(location.timeZone);
-      const people = workers(store).filter((employee) => !search.employeeId || employee.id === search.employeeId);
+      const people = workers(store).filter(
+        (employee) => (!search.employeeId || employee.id === search.employeeId) && (deps.employeeInRange?.(context, employee, location.id) ?? true),
+      );
       const from = Math.max(new Date(search.period.from).getTime(), Date.now());
       const to = new Date(search.period.to).getTime();
       const step = SLOT_STEP_MINUTES * MINUTE_MS;
@@ -561,6 +573,8 @@ export function orderResolvers(deps: OrderDeps) {
       // a service is answered with that one too; an order needs one.
       const item = line.catalogItemId || lenient ? (store.get("CatalogItem", line.catalogItemId ?? "") ?? store.all("CatalogItem")[0] ?? null) : null;
       if (!item) errors.push(error("VALIDATION", "required", "Choose a service.", ["input", "lines", String(index), "catalogItemId"]));
+      // As the server: a new order cannot have an archived service (#132).
+      else if (!lenient && item.archivedAt) errors.push(error("VALIDATION", "archived", "The service is archived. Choose another one.", ["input", "lines", String(index), "catalogItemId"]));
       if (!/^\d+(\.\d{1,4})?$/.test(line.quantity) || Number(line.quantity) <= 0) errors.push(error("VALIDATION", "not_positive", "The quantity must be above zero.", ["input", "lines", String(index), "quantity"]));
       const unit = BigInt(line.unitPrice?.amount ?? (item?.basePrice as { amount: string } | undefined)?.amount ?? 0);
       const discount = BigInt(line.discount?.amount ?? 0);

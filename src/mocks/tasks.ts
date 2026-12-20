@@ -5,6 +5,8 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import type { MockRecord, Store } from "./store";
+import { DAY_MS, HOUR_MS } from "@/platform/time/units";
+import { t } from "@/ui/messages";
 
 // The mock of the tasks of PILOT-B10, for the page of tasks and the tasks of records of PILOT-F9. It keeps what the pages
 // show: a person sees their own tasks; with the range "all" also those of others whose record they may read; a task
@@ -26,9 +28,6 @@ export interface TaskDeps {
   /** The person who changes, as an Actor. */
   actorOf: (context: GraphQLContext) => { type: string; id: string; name: string };
 }
-
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
 
 /** The type of the record in the store and the label of the record, by subject type. */
 const RECORDS: Record<string, { typename: string; label: (record: MockRecord) => string }> = {
@@ -65,7 +64,7 @@ function seedTask(seed: Seed, index: number): MockRecord | null {
     assignee: seed.assignee && { __typename: "Membership", ...seed.assignee },
     dueAt: seed.dueInMs === null ? null : new Date(now + seed.dueInMs).toISOString(),
     doneAt: seed.done ? new Date(now - HOUR_MS).toISOString() : null,
-    createdBy: { __typename: "Actor", type: "MEMBER", id: seed.assignee?.id ?? null, name: seed.assignee?.name ?? "System" },
+    createdBy: { __typename: "Actor", type: "MEMBER", id: seed.assignee?.id ?? null, name: seed.assignee?.name ?? t("timeline.actor.system") },
   };
 }
 

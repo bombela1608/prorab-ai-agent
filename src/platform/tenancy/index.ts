@@ -5,9 +5,11 @@ import { isUuid } from "@/platform/ids";
 // How long one transaction of a company may run. Long work is split into jobs of the worker.
 export const TENANT_TRANSACTION_TIMEOUT_MS = 30_000;
 
-type Scope = { kind: "tenant"; tenantId: string; tx: Transaction } | { kind: "system"; tx: Transaction };
+type Scope = { kind: "tenant"; tenantId: string; tx: Transaction } | { kind: "system"; tx: Transaction } | { kind: "purge"; tenantId: string; tx: Transaction };
 
 const open = new AsyncLocalStorage<Scope>();
+
+const scopeName = (scope: Scope): string => ({ tenant: "withTenant", system: "asSystem", purge: "asPurge" })[scope.kind];
 
 /** Thrown when code mixes companies, or mixes company work with system work, in one call chain. A defect. */
 export class TenantScopeError extends Error {
@@ -32,7 +34,7 @@ export async function withTenant<T>(tenantId: string, run: (tx: Transaction) => 
   if (current) {
     if (current.kind === "tenant" && current.tenantId === tenantId) return run(current.tx);
     throw new TenantScopeError(
-      current.kind === "tenant" ? "withTenant was called for another company inside withTenant." : "withTenant was called inside asSystem.",
+      current.kind === "tenant" ? "withTenant was called for another company inside withTenant." : `withTenant was called inside ${scopeName(current)}.`,
     );
   }
   // The id is checked before it reaches the database, so a wrong value can never select a company.
@@ -55,7 +57,7 @@ export async function asSystem<T>(run: (tx: Transaction) => Promise<T>, options:
   const current = open.getStore();
   if (current) {
     if (current.kind === "system") return run(current.tx);
-    throw new TenantScopeError("asSystem was called inside withTenant.");
+    throw new TenantScopeError(`asSystem was called inside ${scopeName(current)}.`);
   }
   return (options.database ?? db()).$transaction(
     async (tx) => {
@@ -72,12 +74,13 @@ export async function asSystem<T>(run: (tx: Transaction) => Promise<T>, options:
  * company is in `purging`, and read no content. Cost: one transaction and two `set_config` statements.
  */
 export async function asPurge<T>(tenantId: string, database: Database, run: (tx: Transaction) => Promise<T>): Promise<T> {
-  if (open.getStore()) throw new TenantScopeError("asPurge was called inside withTenant or asSystem.");
+  if (open.getStore()) throw new TenantScopeError("asPurge was called inside withTenant, asSystem or asPurge.");
   if (!isUuid(tenantId)) throw new TenantScopeError("asPurge needs the id of a company as a UUID.");
   return database.$transaction(
     async (tx) => {
       await tx.$executeRaw`select set_config('role', 'app_purge', true), set_config('app.tenant_id', ${tenantId}, true)`;
-      return run(tx);
+      // Entered as a scope too, so a withTenant or asSystem inside it throws instead of opening a second transaction (#137).
+      return open.run({ kind: "purge", tenantId, tx }, () => run(tx));
     },
     { timeout: TENANT_TRANSACTION_TIMEOUT_MS, maxWait: TENANT_TRANSACTION_TIMEOUT_MS },
   );
@@ -94,7 +97,7 @@ export async function inNewCompany<T>(
   company: (tx: Transaction) => Promise<T>,
   options: ScopeOptions = {},
 ): Promise<T> {
-  if (open.getStore()) throw new TenantScopeError("inNewCompany was called inside withTenant or asSystem.");
+  if (open.getStore()) throw new TenantScopeError("inNewCompany was called inside withTenant, asSystem or asPurge.");
   if (!isUuid(tenantId)) throw new TenantScopeError("inNewCompany needs the id of a company as a UUID.");
   return (options.database ?? db()).$transaction(
     async (tx) => {
@@ -116,4 +119,14 @@ export interface Company {
 /** Returns the company with this slug, or null. Unknown and forbidden companies get the same answer from the caller. */
 export async function findCompany(slug: string, options: ScopeOptions = {}): Promise<Company | null> {
   return asSystem((tx) => tx.tenant.findUnique({ where: { slug }, select: { id: true, slug: true, status: true } }), options);
+}
+
+/**
+ * Holds a share lock on the row of the company until the end of the transaction. Every change that saves an amount, or
+ * a record that carries the currency, takes it before it reads the currency; a change of the currency locks the row
+ * for update first, so it waits for them and they wait for it, and no amount stays in the old currency (#114).
+ * Cost: one statement.
+ */
+export async function lockCurrency(tx: Transaction, tenantId: string): Promise<void> {
+  await tx.$executeRaw`select 1 from tenant where id = ${tenantId}::uuid for share`;
 }

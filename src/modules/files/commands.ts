@@ -10,11 +10,11 @@ import { CONTENT_CHECK_BYTES, contentMatches, FILE_MAX_BYTES, FILE_NAME_MAX, FIL
 import { FILE_CHECKED } from "./events";
 import { checkedKeyOf, uploadKeyOf } from "./keys";
 import { isAttachmentSubject, subjectLabel } from "./subjects";
+import { HOUR_MS } from "@/platform/time/units";
 
 // Commands of files and attachments: MVP-B8. The browser sends a file straight to the file store with an upload link;
 // the server checks it when it is attached.
 
-const HOUR_MS = 3_600_000;
 const id = z.uuid();
 
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });

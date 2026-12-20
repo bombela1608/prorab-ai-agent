@@ -2,6 +2,7 @@ import { createDatabase, type Database, type Transaction } from "@/platform/db";
 import { config } from "@/platform/config";
 import { fileStore } from "@/platform/files";
 import { asPurge, asSystem } from "@/platform/tenancy";
+import { DAY_MS } from "@/platform/time/units";
 
 // Deleting a company on request (MVP-I5), after its 30 days in `closing`: every row of its tables, its files and its
 // one-time links. The row of the company and the history of its closing stay, as docs/state-machines.md#tenant says.
@@ -9,6 +10,11 @@ import { asPurge, asSystem } from "@/platform/tenancy";
 
 /** Days between the request to delete a company and its deletion, in which support can still cancel it. */
 export const CLOSING_WINDOW_DAYS = 30;
+
+/** The first moment a company that started closing at `closingAt` may be deleted: the guard of `purge` and company:close use it. */
+export function purgeFromOf(closingAt: Date): Date {
+  return new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS);
+}
 
 /** The audit actions of the closing and the deletion. Their entries stay with the row of the company. */
 export const CLOSING_ACTIONS = {
@@ -20,9 +26,10 @@ export const CLOSING_ACTIONS = {
 
 /**
  * Rows that stay in a purged table: the history of the company itself, which names no person. The column and its
- * values come from this map only, never from a request.
+ * values come from this map only, never from a request. app_purge may read exactly these columns (migration
+ * company_deletion); purge.test.ts checks that both name the same.
  */
-const KEPT: Record<string, { column: string; values: string[] }> = {
+export const KEPT: Record<string, { column: string; values: string[] }> = {
   state_transition: { column: "entity_type", values: ["tenant"] },
   audit_log: { column: "action", values: Object.values(CLOSING_ACTIONS) },
 };
@@ -30,17 +37,21 @@ const KEPT: Record<string, { column: string; values: string[] }> = {
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /**
- * The company tables, children before the tables they reference, so each delete leaves no reference behind. A company
- * table has `tenant_id not null`; the list comes from the catalog, so a new table needs no change here.
+ * The company tables by name. A company table has `tenant_id not null`; the list comes from the catalog, so a new table
+ * needs no change here. The one query of the code for it (#114); the RLS test reads the catalog on its own on purpose.
  */
+export async function companyTables(tx: Transaction): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ name: string }[]>`
+    select c.table_name as name from information_schema.columns c
+    join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+    where c.table_schema = 'public' and c.column_name = 'tenant_id' and c.is_nullable = 'NO' and t.table_type = 'BASE TABLE'
+    order by c.table_name`;
+  return rows.map((row) => row.name);
+}
+
+/** The company tables, children before the tables they reference, so each delete leaves no reference behind. */
 export async function companyTablesInDeletionOrder(tx: Transaction): Promise<string[]> {
-  const tables = (
-    await tx.$queryRaw<{ name: string }[]>`
-      select c.table_name as name from information_schema.columns c
-      join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
-      where c.table_schema = 'public' and c.column_name = 'tenant_id' and c.is_nullable = 'NO' and t.table_type = 'BASE TABLE'
-      order by c.table_name`
-  ).map((row) => row.name);
+  const tables = await companyTables(tx);
   const references = await tx.$queryRaw<{ source: string; target: string }[]>`
     select distinct src.relname as source, tgt.relname as target from pg_constraint con
     join pg_class src on src.oid = con.conrelid join pg_class tgt on tgt.oid = con.confrelid
@@ -158,6 +169,8 @@ export async function purgeCompany(tenantId: string, options: { purgeDatabase?: 
     const rows: Record<string, number> = {};
     const tables = await asPurge(tenantId, database, (tx) => companyTablesInDeletionOrder(tx));
     for (const table of tables) {
+      // One statement per table, also for rows that reference rows of the same table: their keys are checked at the
+      // end of the statement. purge.test.ts keeps out keys of RESTRICT, which would need two steps.
       const kept = keptCondition(table);
       const params: unknown[] = [tenantId, ...(kept.sql ? [kept.values] : [])];
       const deleted = await asPurge(tenantId, database, (tx) => tx.$executeRawUnsafe(`delete from ${quoted(table)} where tenant_id = $1::uuid${kept.sql}`, ...params));
