@@ -112,8 +112,11 @@ export function WorkVisitView({
     );
   }
   // Steps that wait on the phone show at once, also without a connection.
-  const visit = withWaiting(steps.latest(loaded), steps.waiting);
-  const waitingHere = steps.waiting.filter((entry) => entry.visitId === visit.id);
+  // Steps of a stopped visit are left out: the server refused one, so the visit stays where the server has it (#154).
+  const visit = withWaiting(steps.latest(loaded), steps.sending);
+  const waitingHere = steps.sending.filter((entry) => entry.visitId === visit.id);
+  // A new step would join the stopped ones and be removed with them, so none can be added until they are removed.
+  const stopped = steps.isStopped(visit.id);
 
   const reported = (step: Step) => {
     setDialog(null);
@@ -136,7 +139,7 @@ export function WorkVisitView({
   const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
   const stepButton = (step: Step, main: boolean) => (
-    <Button key={step} tone={main ? "primary" : "secondary"} touch onClick={() => press(step)} className={main ? "w-full text-lg" : "w-full"}>
+    <Button key={step} tone={main ? "primary" : "secondary"} touch disabledReason={stopped ? t("work.stoppedBlocks") : undefined} onClick={() => press(step)} className={main ? "w-full text-lg" : "w-full"}>
       {t(`work.step.${step}`)}
     </Button>
   );
@@ -179,6 +182,7 @@ export function WorkVisitView({
       </section>
 
       <section aria-label={t("work.more")} className="flex flex-col gap-2">
+        {stopped && <p className="text-sm text-text-muted">{t("work.stoppedBlocks")}</p>}
         {next ? <div className="[&>button]:w-full [&>button]:text-lg">{stepButton(next, true)}</div> : <p className="text-text-muted">{t("work.nothingLeft")}</p>}
         {others.length > 0 && (
           <>

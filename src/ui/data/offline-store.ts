@@ -66,9 +66,13 @@ export function offlineStore<Payload>(memberId: string): OfflineStore<Payload> {
   return {
     changes,
     async add(change) {
-      const all = await changes();
-      const saved = { ...change, seq: (all.at(-1)?.seq ?? 0) + 1 };
-      await run(CHANGES, "readwrite", (store) => store.put(saved));
+      // The last seq is read and the change written in one transaction: two quick adds then never get the same seq (#172).
+      database ??= open(memberId);
+      const transaction = (await database).transaction(CHANGES, "readwrite");
+      const store = transaction.objectStore(CHANGES);
+      const all = (await done(store.getAll())) as WaitingChange<Payload>[];
+      const saved = { ...change, seq: Math.max(0, ...all.map((entry) => entry.seq)) + 1 };
+      await done(store.put(saved));
       return saved;
     },
     async remove(key) {

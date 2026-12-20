@@ -149,12 +149,19 @@ test("a wrong sign-in says the same for unknown emails and waits after too many 
 
 test("signing in before confirming offers a new link", async ({ page }) => {
   const email = uniqueEmail("unconfirmed");
+  const other = uniqueEmail("unconfirmed-other");
   await signUp(page, email);
+  await signUp(page, other);
   await page.goto("/account/sign-in");
   await signInWithPassword(page, email, PASSWORD);
   await expect(page.getByText("Your email is not confirmed yet.", { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Send the link again" }).click();
   await expect(page.getByText(`We sent a new link to ${email}.`)).toBeVisible();
+
+  // Another unconfirmed email on the same form is not told that a link went to it (#169).
+  await signInWithPassword(page, other, PASSWORD);
+  await expect(page.getByRole("button", { name: "Send the link again" })).toBeVisible();
+  await expect(page.getByText(`We sent a new link to ${other}.`)).toHaveCount(0);
 });
 
 test("forgot password answers the same for every email, and the link sets a new password once", async ({ page }) => {
@@ -203,6 +210,23 @@ test("a used link to confirm an email offers a new link", async ({ page }) => {
   await page.getByLabel("Email").fill(email);
   await page.getByRole("button", { name: "Send a new link" }).click();
   await expect(page.getByText("If this email still waits for confirmation, a new link is on its way.")).toBeVisible();
+  // A changed email gets no new link here, and the page says where to go instead (#169).
+  await expect(page.getByText("Were you changing the email of your login?", { exact: false })).toBeVisible();
+});
+
+test("a sign-up started from another page leads back to it after confirming (#169)", async ({ page }) => {
+  const email = uniqueEmail("back");
+  await page.goto("/account/sign-up?next=%2Faccount%2Fme");
+  await page.getByLabel("Full name").fill("Ben Back");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel(/I accept the terms/).check();
+  await page.getByRole("button", { name: "Create login" }).click();
+  await expect(page).toHaveURL(/\/account\/check-email\?email=/);
+  await openLink(page, email);
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Confirm email" }).click();
+  await expect(page).toHaveURL(/\/account\/me$/);
 });
 
 test("after sign-in, several companies show the list", async ({ page }) => {

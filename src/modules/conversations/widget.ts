@@ -7,6 +7,7 @@ import { requestHost, widgetHost } from "@/platform/hosts";
 import { isUuid, newId } from "@/platform/ids";
 import { liveUpdates } from "@/platform/live";
 import { log } from "@/platform/log";
+import { PROBLEM_TYPE } from "@/platform/request";
 import { countAttempt, forgetAttempt, ipSubject, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { CONVERSATION_TOPIC } from "./live";
@@ -41,7 +42,6 @@ const MESSAGES_PAGE = 50;
 /** The event of a company above its hourly chat limits. PILOT-B10 tells the owner with the topic chat_spike. */
 export const CHAT_SPIKE_EVENT = "channel_account.chat_spike";
 
-const PROBLEM_TYPE = "application/problem+json";
 const BEARER = /^Bearer (.+)$/;
 
 function problem(status: number, code: string, title: string, extra: Record<string, unknown> = {}, retryAfter?: number): Response {

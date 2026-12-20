@@ -285,6 +285,22 @@ test("a step that the server refuses as a whole stops with the reason instead of
   await expect(page.getByText(/steps? will be sent later/)).toHaveCount(0);
 });
 
+// #154 item 2: a refused step must not move the visit on, or the next step would join the stopped ones and be removed
+// with them.
+test("a refused step leaves the visit as it was, and no new step can join the stopped ones", async ({ page }) => {
+  await signIn(page, "Specialist", "/t/alpha/work");
+  await visitLink(page, /11:30 · AC repair.*Rachel Cole/).click();
+  await expect(page.getByRole("heading", { name: "AC repair", level: 1 })).toBeVisible();
+  await mockErrorOnce(page, "NOT_IMPLEMENTED");
+  await page.getByRole("button", { name: "On my way", exact: true }).click();
+  await expect(page.getByText("Steps were not sent")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Arrived", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "On my way", exact: true })).toBeDisabled();
+  await expect(page.getByText("Remove the steps that were not sent before reporting more.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remove these steps" }).click();
+  await expect(page.getByRole("button", { name: "On my way", exact: true })).toBeEnabled();
+});
+
 test("My visits opens again without a connection, with the time of its data", async ({ page }) => {
   await signIn(page, "Specialist", "/t/alpha/work");
   await page.evaluate(() => navigator.serviceWorker.ready);

@@ -5,6 +5,7 @@ import { SESSION_COOKIE } from "@/modules/identity/rules";
 import { sessionOfToken } from "@/modules/identity/sessions";
 import { execute, GraphQLError, type GraphQLSchema } from "graphql";
 import { cookies, headers } from "next/headers";
+import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { MOCK_ERROR_HEADER, MOCK_SESSION_COOKIE, mockAccountSchema, mockEnabled, mockSessionOf, mockStaffSchema } from "@/mocks/api";
 import type { RequestContext } from "@/platform/context";
@@ -15,6 +16,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
+import { pageFailure } from "./failure";
 import { RETURN_TO_HEADER, signInHref } from "./return-to";
 
 // Helpers of the server components of the staff app: who is signed in, and running an operation in the same process.
@@ -52,9 +54,17 @@ export async function redirectToSignIn(): Promise<never> {
 /**
  * Returns the signed-in person of the company `slug`. Without a session sign-in opens.
  * An unknown company, a company of others and a missing permission all answer "not found", so the address reveals nothing.
- * Cost: the session, the company by slug and the membership with its role (see staffAccess); the shell loads `me` separately.
+ * Cost: the session, the company by slug and the membership with its role (see staffAccess), once per page load: the
+ * layout and the page share them (#142). The shell loads `me` separately.
  */
 export async function requireStaff(slug: string, permission?: string): Promise<StaffContext> {
+  const context = await staffOfRequest(slug);
+  if (permission && !context.session.can(permission)) notFound();
+  return context;
+}
+
+// React's cache() keeps the answer for one request of a page, so the layout and the page look the session up once.
+const staffOfRequest = cache(async (slug: string): Promise<StaffContext> => {
   const requestId = newId();
   let session: RequestContext | null = null;
   if (mockEnabled()) {
@@ -68,13 +78,12 @@ export async function requireStaff(slug: string, permission?: string): Promise<S
     session = await staffContextOf(slug, signedIn, requestId);
     if (!session) notFound();
   }
-  if (permission && !session.can(permission)) notFound();
   return { slug, session };
-}
+});
 
 /**
  * Returns the signed-in login for the pages under /account. Without a session sign-in opens and leads back.
- * Cost: no query.
+ * Cost: the session, one short transaction.
  */
 export async function requireAccount(): Promise<StaffContext> {
   return (await currentAccount()) ?? redirectToSignIn();
@@ -122,9 +131,8 @@ export async function runOperation<Result, Variables extends Record<string, unkn
   // (found by MVP-I2: the company layout loads the account of the person).
   const access = context.session.access;
   const session: RequestContext =
-    options.surface === "account" && access
-      ? { tenantId: "", actor: { type: "member", id: access.userId }, requestId, now: new Date(), can: () => false, sessionId: context.session.sessionId ?? null }
-      : { ...context.session, requestId };
+    (options.surface === "account" && access && accountContext({ id: context.session.sessionId ?? null, userId: access.userId }, requestId)) ||
+    { ...context.session, requestId };
   const contextValue: GraphQLContext = {
     requestId,
     request,
@@ -137,22 +145,12 @@ export async function runOperation<Result, Variables extends Record<string, unkn
   // GraphQL makes objects without a prototype, which cannot be passed to client components. JSON makes them plain.
   if (!error) return JSON.parse(JSON.stringify(result.data)) as Result;
 
-  const code = codeOf(error);
-  if (code === "UNAUTHENTICATED") return redirectToSignIn();
-  if (code === "NOT_FOUND" || code === "FORBIDDEN") notFound();
-  if (code === "INTERNAL") {
-    errorReporter().report(new AppError("INTERNAL", "A page operation failed", { cause: error.originalError ?? error }), {
-      requestId,
-      tenantId: context.session.tenantId,
-    });
-  } else {
-    log.warn("page operation refused", { requestId, code, message: error.message });
-  }
-  throw new OperationError(code, code === "INTERNAL" ? "Something went wrong." : error.message, requestId);
+  return failed(error, requestId, context.session.tenantId);
 }
 
 /**
- * Runs a public operation of a page, such as `invitation`, without a session. Errors go to error.tsx with a reference.
+ * Runs a public operation of a page, such as `invitation`, without a session. Errors are handled as in runOperation:
+ * NOT_FOUND shows "not found", RATE_LIMITED its own text, and only INTERNAL is reported (#142).
  * Cost: the operation itself.
  */
 export async function runPublicOperation<Result, Variables extends Record<string, unknown>>(
@@ -165,6 +163,18 @@ export async function runPublicOperation<Result, Variables extends Record<string
   const result = await execute({ schema: schemaOf(options.surface ?? "account"), document, variableValues: variables, contextValue });
   const error = result.errors?.[0];
   if (!error) return JSON.parse(JSON.stringify(result.data)) as Result;
-  errorReporter().report(new AppError("INTERNAL", "A public page operation failed", { cause: error.originalError ?? error }), { requestId, tenantId: undefined });
-  throw new OperationError(codeOf(error), "Something went wrong.", requestId);
+  return failed(error, requestId, undefined);
+}
+
+async function failed(error: GraphQLError, requestId: string, tenantId: string | undefined): Promise<never> {
+  const code = codeOf(error);
+  const failure = pageFailure(code);
+  if (failure === "sign-in") return redirectToSignIn();
+  if (failure === "not-found") notFound();
+  if (failure === "report") {
+    errorReporter().report(new AppError("INTERNAL", "A page operation failed", { cause: error.originalError ?? error }), { requestId, tenantId });
+  } else {
+    log.warn("page operation refused", { requestId, code, message: error.message });
+  }
+  throw new OperationError(code, failure === "report" ? "Something went wrong." : error.message, requestId);
 }

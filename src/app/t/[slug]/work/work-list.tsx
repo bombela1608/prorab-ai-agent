@@ -58,7 +58,7 @@ export function WorkList({
   useKeptPages(slug);
   const steps = useSteps(memberId);
   // Steps that wait on the phone show at once.
-  const visits = loaded.map((visit) => withWaiting(steps.latest(visit), steps.waiting));
+  const visits = loaded.map((visit) => withWaiting(steps.latest(visit), steps.sending));
   const labelOf = (visitId: string) => {
     const visit = visits.find((entry) => entry.id === visitId);
     return visit ? servicesOf(visit) || customerOf(visit) : null;

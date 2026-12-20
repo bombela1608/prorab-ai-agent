@@ -124,7 +124,7 @@
     "country_mismatch": "The address must be in the country of the company.",
     "taken": "This is already in use.",
     "version_old": "This was changed in the meantime.",
-    "key_reused": "This change was already sent with other values. Reload the page and try again.",
+    "key_reused": "An earlier save went through with the values sent then. Check them on the page, then save again for your newest changes.",
     "secret_shown": "This was already created, and its secret is shown only once. Create a new one.",
     "last_owner": "The last owner must stay.",
     "last_location": "The last location must stay.",
@@ -211,13 +211,13 @@
     "role_beyond_rights": "You can give only a role with rights that you have yourself.",
     "employee_linked": "This employee already has a login.",
     "other_email": "This invitation is for another email.",
-    "email_unverified": "Confirm your email first.",
-    "have_login": "This email already has a login. Choose \"I have a login\" and sign in."
+    "email_unverified": "Confirm your email first."
   },
   "mock": {
     "title": "Sign in to the mock",
     "intro": "MOCK_API=1 is on. Choose the role to see the app with. Nothing is saved after a restart.",
     "role": "Role",
+    "limited": "Limited to the locations: {locations}.",
     "signIn": "Sign in",
     "mailbox": {
       "title": "Mailbox of the mock",
@@ -377,6 +377,7 @@
       "intro": "It was already used, or it is too old.",
       "email": "Email",
       "sendNew": "Send a new link",
+      "changeHint": "Were you changing the email of your login? A new link for that is not sent here: sign in with your current email and change it again on My account.",
       "sent": "If this email still waits for confirmation, a new link is on its way.",
       "backToSignIn": "Back to sign-in"
     },
@@ -611,6 +612,8 @@
     "columnPrice": "Price",
     "empty": "No services yet",
     "emptyHint": "Add what you sell, with how long it takes and its price.",
+    "allArchived": "All services are archived",
+    "allArchivedHint": "Show the archived ones to open one again, or add a new service.",
     "noResults": "No service matches",
     "showArchived": "Show archived services",
     "name": "Name",
@@ -631,6 +634,7 @@
     "added": "{name} is added.",
     "backToList": "All services",
     "durationNeeded": "Enter how long it takes.",
+    "durationTooLong": "A service takes at most {hours} hours. Book longer work as several visits.",
     "minutesRange": "Enter 0 to 59 minutes.",
     "wholeNumber": "Enter a whole number.",
     "isArchived": "This service is archived. It stays on existing orders but cannot be chosen for new ones."
@@ -650,7 +654,9 @@
     "too_many_decimals": "Use up to 4 decimals.",
     "too_high": "The rate must be below 100.",
     "current": "Current rate: {rate} since {date}",
-    "noEarlier": "No earlier rates."
+    "noEarlier": "No earlier rates.",
+    "noCurrent": "No rate has started yet. Until one starts, orders get no tax.",
+    "upcoming": "Rates that start later"
   },
   "emails": {
     "verify-email": {
@@ -963,6 +969,7 @@
     }
   },
   "newOrder": {
+    "noLocation": "Every location is archived. Restore one in Settings → Locations to create an order.",
     "title": "New order",
     "customer": "Customer",
     "name": "Job name",
@@ -1346,6 +1353,7 @@
     "signIn": "Sign in",
     "stoppedTitle": "Steps were not sent",
     "removeStopped": "Remove these steps",
+    "stoppedBlocks": "Remove the steps that were not sent before reporting more.",
     "waitingMark": "Waiting",
     "signOutTitle": "Delete the steps that wait?",
     "signOutConsequence": "Steps of your visits that were not sent yet: {count}. Signing out deletes them from this phone.",

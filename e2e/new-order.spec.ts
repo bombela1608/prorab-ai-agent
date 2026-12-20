@@ -99,6 +99,35 @@ test("if confirming fails after the order was created, trying again creates no s
   await expect(page.getByRole("row", { name: new RegExp(name) })).toHaveCount(1);
 });
 
+// #154 item 3: after the hold was attached, a new time moved it with the old version and no order, which detached the
+// visit, and trying again confirmed an order without its visit.
+test("another time chosen after confirming failed keeps the visit on the order", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/orders/new");
+  await newCustomer(page, unique("Moved"));
+  await chooseService(page, "Drain cleaning");
+  const times = page.getByRole("group", { name: "Free times" }).getByRole("button");
+  await times.first().click();
+  await expect(page.getByText(/Held for you/)).toBeVisible();
+  let failed = false;
+  await page.route("**/t/alpha/graphql", async (route) => {
+    const body = route.request().postDataJSON() as { operationName?: string } | null;
+    if (!failed && body?.operationName === "OrderConfirm") {
+      failed = true;
+      return route.abort("connectionfailed");
+    }
+    return route.continue();
+  });
+  await page.getByRole("button", { name: "Create and confirm" }).click();
+  await expect(page.getByText(/Order SO-\d+ is saved as requested\./)).toBeVisible();
+  const second = times.nth(1);
+  await second.click();
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Try again" }).click();
+  await page.waitForURL(/\/orders\/[0-9a-f-]{36}$/);
+  await expect(page.locator("main").getByText("Confirmed", { exact: true }).first()).toBeVisible();
+  await expect(page.locator("main").getByText("Scheduled").first()).toBeVisible();
+});
+
 test("an order from a lead shows its need and makes the customer from the lead", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/leads");
   await page.getByRole("link", { name: "Maria Perez", exact: true }).click();

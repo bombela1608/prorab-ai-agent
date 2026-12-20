@@ -6,9 +6,8 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { BackToStart } from "../../back-to-start";
 import { allEmployees } from "../../calendar/load";
-import { worksOn } from "../../calendar/calendar-paths";
 import { AddTimeOffButton } from "./add-time-off-button";
-import { EMPLOYEE_PARAM, listPeriods, PAST, WHEN_PARAM } from "./time-off-model";
+import { EMPLOYEE_PARAM, filterEmployees, listPeriods, PAST, WHEN_PARAM } from "./time-off-model";
 import { TimeOffView } from "./time-off-view";
 
 export const metadata: Metadata = { title: t("timeOff.title") };
@@ -45,7 +44,7 @@ export default async function TimeOffPage({ params, searchParams }: { params: Pr
         rows={rows}
         zone={zone}
         today={today}
-        employees={employees.filter((employee) => worksOn(employee, today)).sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id))}
+        employees={filterEmployees(employees, today).sort((a, b) => a.fullName.localeCompare(b.fullName) || a.id.localeCompare(b.id))}
         filtered={employeeId !== null || when !== null}
       />
     </>

@@ -120,7 +120,10 @@ const WORKDAY = [{ from: "08:00", to: "18:00" }];
 /** The hours of the location of a new company, as MVP-B3 creates it. */
 const OFFICE_DAY = [{ from: "09:00", to: "17:00" }];
 
-/** The location of alpha, as in the wireframe of locations. One location, so no other page asks for one. */
+/**
+ * The locations of alpha: North, as in the wireframe of locations, and South for members limited to a location (#182).
+ * South's id is older, so North comes first in `locations` (newest first) and stays the one the pages choose.
+ */
 export function alphaLocations(): Fixed[] {
   return [
     record("Location", "01960000-0000-7000-8000-0000000f0001", {
@@ -131,6 +134,13 @@ export function alphaLocations(): Fixed[] {
         weekly: { mon: WORKDAY, tue: WORKDAY, wed: WORKDAY, thu: WORKDAY, fri: WORKDAY, sat: [{ from: "09:00", to: "14:00" }], sun: [] },
         exceptions: [{ date: "2026-12-25", name: "Christmas", hours: [] }],
       },
+      archivedAt: null,
+    }),
+    record("Location", "01960000-0000-7000-8000-0000000f0000", {
+      name: "South",
+      address: { __typename: "Address", line1: "400 Pine Ave", line2: null, city: "Long Beach", region: "CA", postalCode: "90802", country: "US", latitude: null, longitude: null },
+      timeZone: "America/Los_Angeles",
+      businessHours: { weekly: { mon: WORKDAY, tue: WORKDAY, wed: WORKDAY, thu: WORKDAY, fri: WORKDAY, sat: [], sun: [] }, exceptions: [] },
       archivedAt: null,
     }),
   ];
