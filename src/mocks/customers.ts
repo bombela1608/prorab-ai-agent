@@ -28,8 +28,10 @@ export interface CustomerDeps {
 /** Longest name; longest access notes. See "Texts" in docs/milestones/README.md#values. */
 const NAME_MAX = 200;
 const TEXT_MAX = 2000;
-/** Orders in these statuses keep a customer in use. */
-const OPEN_ORDERS = ["REQUESTED", "CONFIRMED", "IN_PROGRESS", "ON_HOLD"];
+/** Orders in these statuses no longer keep a customer in use, as ENDED_ORDER_STATUSES on the server (#124). */
+const ENDED_ORDERS = ["CLOSED", "CANCELLED"];
+/** Invoices in these statuses keep a customer in use: a draft too, as PENDING_STATUSES on the server. */
+const PENDING_INVOICES = ["DRAFT", "OPEN", "PARTIALLY_PAID"];
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
 const nowIso = () => new Date().toISOString();
@@ -274,7 +276,10 @@ export function customerResolvers(deps: CustomerDeps) {
       if (typeof args.version === "number" && args.version !== current.version) {
         return { customer: current, errors: [error("CONFLICT", "version_old", "The customer was changed in the meantime.")] };
       }
-      if (store.all("SalesOrder").some((order) => idOf(order.customer) === current.id && OPEN_ORDERS.includes(String(order.status)))) {
+      const inUse =
+        store.all("SalesOrder").some((order) => idOf(order.customer) === current.id && !ENDED_ORDERS.includes(String(order.status))) ||
+        store.all("Invoice").some((invoice) => idOf(invoice.customer) === current.id && PENDING_INVOICES.includes(String(invoice.status)));
+      if (inUse) {
         return { customer: current, errors: [error("GUARD_FAILED", "customer_in_use", "The customer has open orders or unpaid invoices.")] };
       }
       if (!current.archivedAt) Object.assign(current, { archivedAt: nowIso(), updatedAt: nowIso(), version: Number(current.version) + 1 });

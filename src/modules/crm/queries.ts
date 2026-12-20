@@ -190,9 +190,12 @@ export async function readCustomer(context: RequestContext, id: string) {
   });
 }
 
-/** The number of leads on the board of each stage: disqualified leads keep their stage but are not on the board. */
-async function stageCounts(tx: Transaction, filter: ScopeFilter): Promise<Map<string, number>> {
-  const groups = await tx.lead.groupBy({ by: ["stageId"], where: { AND: [leadsInRange(filter), { status: { not: "disqualified" } }] }, _count: { _all: true } });
+/**
+ * The number of leads on the board of each of these stages: disqualified leads keep their stage but are not on the
+ * board. Only the stages of the leads shown are counted, so one lead costs one stage (#124).
+ */
+async function stageCounts(tx: Transaction, filter: ScopeFilter, stageIds: readonly string[]): Promise<Map<string, number>> {
+  const groups = await tx.lead.groupBy({ by: ["stageId"], where: { AND: [leadsInRange(filter), { stageId: { in: [...new Set(stageIds)] }, status: { not: "disqualified" } }] }, _count: { _all: true } });
   return new Map(groups.map((group) => [group.stageId, group._count._all]));
 }
 
@@ -219,7 +222,7 @@ export async function leadsOf(tx: Transaction, context: RequestContext, all: Lea
   const readable = await readableCustomers(tx, context, all.flatMap((row) => (row.customer ? [row.customer.id] : [])));
   const rows = all.map((row) => (row.customer && !readable.has(row.customer.id) ? { ...row, customer: null } : row));
   const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
-  const counts = await stageCounts(tx, filter);
+  const counts = await stageCounts(tx, filter, rows.map((row) => row.stageId));
   const owners = await membershipsByIds(tx, context, [...rows.map((row) => row.ownerMembershipId), ...rows.map((row) => row.customer?.ownerMembershipId ?? null)]);
   const canManage = context.can("lead.manage");
   const won = rows.filter((row) => row.status === "won").map((row) => row.id);
@@ -303,8 +306,8 @@ export async function readLeadSources(context: RequestContext) {
 export async function readPipelines(context: RequestContext) {
   const filter = scopeFilter(context, "lead.read");
   return withTenant(context.tenantId, async (tx) => {
-    const counts = await stageCounts(tx, filter);
     const rows = await tx.pipeline.findMany({ include: { stages: { orderBy: { position: "asc" } } }, orderBy: [{ isDefault: "desc" }, { name: "asc" }] });
+    const counts = await stageCounts(tx, filter, rows.flatMap((row) => row.stages.map((stage) => stage.id)));
     return rows.map((row) => ({ ...row, stages: row.stages.map((stage) => stageShape(stage, counts)) }));
   });
 }
@@ -426,6 +429,16 @@ interface TimelineEntry {
   occurredAt: Date;
 }
 
+/** Between the time and the id of a timeline cursor. */
+const PLACE_SEPARATOR = "_";
+
+/** The time and id of a timeline cursor, or null when it is not one. */
+function timelinePlace(cursor: string): { at: number; id: string } | null {
+  const [time, id, ...rest] = cursor.split(PLACE_SEPARATOR);
+  const at = Date.parse(time ?? "");
+  return rest.length === 0 && id && isUuid(id) && !Number.isNaN(at) ? { at, id } : null;
+}
+
 /**
  * `customerTimeline`, newest first: created leads and orders, changes of their status, the visits of those orders,
  * issued invoices and their changes, payments, and notes on the customer and its leads. Each person sees only entries in
@@ -519,12 +532,15 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
         occurredAt: note.createdAt,
       })),
     ].sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime() || (a.id < b.id ? 1 : -1));
-    const index = after ? entries.findIndex((entry) => entry.id === after) : -1;
-    // An unknown cursor would start again at the first page, and a client paging on would loop over the same entries.
-    if (after && index === -1) throw new AppError("VALIDATION", "The cursor is not valid.");
-    const start = index + 1;
-    const nodes = entries.slice(start, start + first);
-    return { nodes, pageInfo: { hasNextPage: start + first < entries.length, endCursor: nodes.at(-1)?.id ?? null }, totalCount: entries.length };
+    // The cursor is the place of the last entry shown, its time and id: an entry that left the list meanwhile (a lead
+    // linked elsewhere, a range changed) still marks where the next page starts (#124).
+    const place = after === null ? null : timelinePlace(after);
+    if (after !== null && !place) throw new AppError("VALIDATION", "The cursor is not valid.");
+    const start = place ? entries.findIndex((entry) => entry.occurredAt.getTime() < place.at || (entry.occurredAt.getTime() === place.at && entry.id < place.id)) : 0;
+    const from = start === -1 ? entries.length : start;
+    const nodes = entries.slice(from, from + first);
+    const last = nodes.at(-1);
+    return { nodes, pageInfo: { hasNextPage: from + first < entries.length, endCursor: last ? `${last.occurredAt.toISOString()}${PLACE_SEPARATOR}${last.id}` : null }, totalCount: entries.length };
   });
 }
 
