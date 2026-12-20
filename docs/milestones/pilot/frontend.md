@@ -331,6 +331,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - Active orders and Unpaid are states, not flows, so they have no sparkline and no change: their history is not stored, and reading it back from the history of each order and invoice is not cheap.
 - "Visits this week" counts the visits of each day from Monday to Sunday, as the calendar's week, in the time zone of the company, each with the count of that day's list in the range of the person. A bar opens the calendar on its day.
 - "Leads by stage" shows the stages of the first pipeline in their order, each counted as the leads page shows that stage as a list: the board's statuses, so disqualified leads are left out. A row opens that list; the share is of the leads on the board.
+- "Cash this week" sums the open balance of the invoices due each day from Monday to Sunday of this week, in the time zone of the chosen location (of the company without one), each day as the list `invoices(status: OPEN, PARTIALLY_PAID, due: that day)`; an invoice falls on its due day in the zone of its location. A bar opens that list. The overdue sum shows under the bars only when there is one, and opens the overdue invoices (#527; decided by team in owner's absence, owner may revisit).
 - The import accepts CSV files of up to 10,000 rows.
 - The preview is made in the browser. The server checks each row again.
 - The times of the reminders are fixed in the pilot.

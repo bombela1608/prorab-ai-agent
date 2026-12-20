@@ -89,6 +89,9 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(waiting.getByRole("listitem").first().or(waiting.getByText("No one is waiting."))).toBeVisible();
   // PILOT-F7.D8: the block Unpaid shows its invoices or its empty state.
   await expect(page.getByRole("region", { name: "Unpaid invoices" }).getByRole("listitem").first().or(page.getByText("Nothing unpaid."))).toBeVisible();
+  // PILOT-F7.D17: cash this week, its bars or its empty state.
+  const cash = page.getByRole("region", { name: "Cash this week" });
+  await expect(cash.getByRole("link", { name: /^[A-Z][a-z]+day\b.*: \$[\d,.]+$/ }).first().or(cash.getByText("Nothing is due this week"))).toBeVisible();
   // PILOT-F7.D9: the block Recent payments shows its payments or its empty state.
   const recentPayments = page.getByRole("region", { name: "Recent payments" });
   await expect(recentPayments.getByRole("listitem").first().or(recentPayments.getByText("No payments yet", { exact: true }))).toBeVisible();

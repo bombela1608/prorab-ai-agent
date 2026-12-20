@@ -645,6 +645,10 @@
     "share": "Share",
     "day": "Day",
     "visits": "Visits",
+    "cashWeek": "Cash this week",
+    "nothingDue": "Nothing is due this week",
+    "amountDue": "Due",
+    "overdueSum": "Overdue: {amount}",
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
@@ -1456,6 +1460,8 @@
   "invoices": {
     "title": "Invoices",
     "newInvoice": "New invoice",
+    "dueOnDay": "Open invoices due on {date}",
+    "allOpen": "All open invoices",
     "views": "Views of the invoices",
     "view": {
       "overdue": "Overdue",

@@ -245,7 +245,9 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
           (invoice) =>
             (!statuses || statuses.includes(String(invoice.status))) &&
             (args.overdue == null || invoice.isOverdue === args.overdue) &&
-            (!args.customerId || idOf(invoice.customer) === args.customerId),
+            (!args.customerId || idOf(invoice.customer) === args.customerId) &&
+            // PILOT-F7.D17: due on these days; the mock reads every due date in UTC.
+            (!args.due || (typeof invoice.dueAt === "string" && invoice.dueAt.slice(0, 10) >= String((args.due as Args).from) && invoice.dueAt.slice(0, 10) <= String((args.due as Args).to))),
         )
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
       return deps.connection("InvoiceConnection", rows, args);

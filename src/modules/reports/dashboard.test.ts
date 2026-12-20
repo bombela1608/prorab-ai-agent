@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { dateInZone } from "@/platform/time/zones";
+import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { CREATED_EVENT, INVOICE, LEAD, PAYMENT, SALES_ORDER } from "@/platform/transitions";
 import { countQueries } from "../../../test/count-queries";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
@@ -266,6 +266,81 @@ describe("the numbers of the dashboard", () => {
       const answer = await run(founder, DASHBOARD, { period: wrong });
       expect(answer.errors?.[0].extensions?.code).toBe("VALIDATION");
     }
+  });
+});
+
+// PILOT-F7.D17: cash expected this week, a bar per day, each the open balance due that day as the invoices list shows it.
+describe("the cash expected this week", () => {
+  const CASH = "query($period: DateRange!, $locationId: ID) { ownerDashboard(period: $period, locationId: $locationId) { cashWeek { date amount { amount currency } } } }";
+  const DUE = "query($due: DateRange, $locationId: ID) { invoices(status: [OPEN, PARTIALLY_PAID], due: $due, locationId: $locationId, first: 100) { nodes { id balance { amount } } totalCount } }";
+  let week: { from: string; to: string };
+  let lateMonday: string;
+
+  beforeAll(async () => {
+    const tenantId = company.id;
+    // The week of the location North, in its zone, Monday to Sunday.
+    const today = dateInZone(new Date(), ZONE);
+    const monday = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
+    week = { from: monday, to: addDays(monday, 6) };
+    const orderId = newId();
+    await owner.salesOrder.create({
+      data: { id: orderId, tenantId, number: "SO-CASH", customerId: (await owner.customer.findFirstOrThrow({ where: { tenantId } })).id, locationId: otherLocation, status: "completed", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" },
+    });
+    const invoice = async (number: string, balance: number, dueAt: Date, status = "open") => {
+      const id = newId();
+      const order = await owner.salesOrder.findUniqueOrThrow({ where: { id: orderId } });
+      await owner.invoice.create({
+        data: { id, tenantId, number, customerId: order.customerId, orderId, kind: "standalone", status, issuedAt: new Date(Date.now() - 20 * DAY_MS), dueAt, subtotal: BigInt(balance), taxTotal: BigInt(0), total: BigInt(balance), balance: BigInt(balance), currency: "USD" },
+      });
+      return id;
+    };
+    // Due at 23:30 on Monday in Chicago, which is Tuesday in UTC: it belongs to Monday.
+    lateMonday = await invoice("INV-CASH-1", 7_000, zonedToUtcOrThrow(monday, "23:30", ZONE));
+    await invoice("INV-CASH-2", 1_500, zonedToUtcOrThrow(addDays(monday, 4), "12:00", ZONE), "partially_paid");
+    await invoice("INV-CASH-3", 900, zonedToUtcOrThrow(addDays(monday, 7), "00:30", ZONE));
+    await invoice("INV-CASH-4", 400, zonedToUtcOrThrow(addDays(monday, 2), "09:00", ZONE), "paid");
+    await giveCreated(tenantId);
+  });
+
+  const cash = async (locationId: string | null) => {
+    const answer = await run(founder, CASH, { period, locationId });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.ownerDashboard.cashWeek as { date: string; amount: { amount: string } }[];
+  };
+  const listSum = async (due: { from: string; to: string }, locationId: string | null) => {
+    const answer = await run(founder, DUE, { due, locationId });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.invoices as { nodes: { id: string; balance: { amount: string } }[] };
+  };
+
+  it("gives seven days from Monday that add up to the list of invoices due this week", async () => {
+    const days = await cash(otherLocation);
+    expect(days.map((day) => day.date)).toEqual(Array.from({ length: 7 }, (_, index) => addDays(week.from, index)));
+    const total = days.reduce((sum, day) => sum + BigInt(day.amount.amount), BigInt(0));
+    expect(total).toBe(BigInt(sum((await listSum(week, otherLocation)).nodes)));
+    expect(total).toBe(BigInt(8_500));
+    for (const day of days) expect(BigInt(day.amount.amount)).toBe(BigInt(sum((await listSum({ from: day.date, to: day.date }, otherLocation)).nodes)));
+  });
+
+  it("puts an invoice due at 23:30 local time on its local day", async () => {
+    const days = await cash(otherLocation);
+    expect(days[0].amount.amount).toBe("7000");
+    expect((await listSum({ from: week.from, to: week.from }, otherLocation)).nodes.map((node) => node.id)).toContain(lateMonday);
+    expect((await listSum({ from: addDays(week.from, 1), to: addDays(week.from, 1) }, otherLocation)).nodes.map((node) => node.id)).not.toContain(lateMonday);
+  });
+
+  it("refuses a range of due days that ends before it starts", async () => {
+    const answer = await run(founder, DUE, { due: { from: week.to, to: week.from }, locationId: null });
+    expect(answer.errors?.[0].extensions?.code).toBe("VALIDATION");
+  });
+
+  it("is null without invoice.read", async () => {
+    const hr = await createLogin(owner, "Hana HR");
+    await addMember(owner, company.id, hr, "hr");
+    // HR has report.read and not invoice.read (docs/api/permissions.md).
+    const answer = await run(hr, CASH, { period, locationId: null });
+    expect(answer.errors).toBeUndefined();
+    expect(answer.data?.ownerDashboard.cashWeek).toBeNull();
   });
 });
 

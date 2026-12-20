@@ -115,6 +115,16 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
           const count = (await rows(deps.lists.leads, { filter: { pipelineId: first!.id, status: BOARD_LEAD_STATUSES, stageId: stage.id } })).length;
           pipeline!.push({ __typename: "DashboardStage", stage, count });
         }
+        // PILOT-F7.D17: Monday to Sunday of this week (UTC in the mock), each day the open invoices due that day.
+        const cashWeek = async () => {
+          if (!session.can("invoice.read")) return null;
+          const today = new Date().toISOString().slice(0, 10);
+          const monday = Date.parse(today) - ((new Date(today).getUTCDay() + 6) % 7) * DAY_MS;
+          const days = Array.from({ length: 7 }, (_, index) => new Date(monday + index * DAY_MS).toISOString().slice(0, 10));
+          const result = [];
+          for (const date of days) result.push({ __typename: "DashboardDay", date, amount: sum(await rows(deps.lists.invoices, { status: UNPAID, due: { from: date, to: date } })) });
+          return result;
+        };
         const sum = (records: MockRecord[]) => money(records.reduce((total, invoice) => total + cents(invoice.balance), BigInt(0)));
         return {
           __typename: "OwnerDashboard",
@@ -137,6 +147,7 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
           // PILOT-F7.D2: the last 8 weeks, each from the same records as its list.
           weeks: weeksUpTo(period.to).map((week) => ({ __typename: "DashboardWeek", start: week.from, revenue: payments ? money(received(week)) : null, newLeads: leads ? leadsIn(week) : null })),
           pipeline,
+          cashWeek: await cashWeek(),
         };
       },
     },

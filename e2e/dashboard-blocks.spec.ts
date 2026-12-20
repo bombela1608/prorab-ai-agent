@@ -44,6 +44,16 @@ for (const width of [1280, 390]) {
     await expect(stages.getByRole("table", { name: "Leads by stage" }).getByRole("row")).toHaveCount((await rowsOfStages.count()) + 1);
     expect(await scrollsSideways(page)).toBe(false);
 
+    // PILOT-F7.D17: cash this week, a bar per day that opens the open invoices due that day, or the empty state.
+    const cash = page.getByRole("region", { name: "Cash this week" });
+    await expect(cash.getByRole("link", { name: /^[A-Z][a-z]+day\b.*: \$[\d,.]+$/ }).first().or(cash.getByText("Nothing is due this week"))).toBeVisible();
+    const dueDays = cash.getByRole("link", { name: /^[A-Z][a-z]+day\b.*: \$[\d,.]+$/ });
+    if ((await dueDays.count()) > 0) {
+      await expect(dueDays).toHaveCount(7);
+      for (const href of await dueDays.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) expect(href).toMatch(/^\/t\/alpha\/invoices\?due=\d{4}-\d{2}-\d{2}$/);
+    }
+    expect(await scrollsSideways(page)).toBe(false);
+
     // PILOT-F7.D5: the visits of each day of this week, today named; a bar opens the calendar on its day.
     const week = page.getByRole("region", { name: "Visits this week" });
     await expect(week.getByRole("link", { name: /visits?$/ })).toHaveCount(7);
@@ -63,4 +73,13 @@ test("a stage of leads by stage opens the list of its leads, as many as it says"
   await row.click();
   await expect(page).toHaveURL(/\/t\/alpha\/leads\?view=list&stage=/);
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(count + 1);
+});
+
+// PILOT-F7.D17: a bar of Cash this week opens the open invoices due on its day, with the way back to all open ones.
+test("the invoices due on one day are the open invoices of that day", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/invoices?due=2026-12-16");
+  await expect(page.getByText("Open invoices due on December 16, 2026", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Open/ })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "All open invoices" }).click();
+  await expect(page).toHaveURL(/\/t\/alpha\/invoices\?view=open$/);
 });

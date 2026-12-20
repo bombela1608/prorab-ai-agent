@@ -1096,6 +1096,12 @@ type DashboardStage {
   count: Int!
 }
 
+"One day of the dashboard's cash this week: the open balance of the invoices due that day."
+type DashboardDay {
+  date: Date!
+  amount: Money!
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1117,6 +1123,8 @@ type OwnerDashboard {
   weeks: [DashboardWeek!]!
   "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read."
   pipeline: [DashboardStage!]
+  "Monday to Sunday of this week in the time zone of the location (of the company without one), each day the list invoices(status: OPEN, PARTIALLY_PAID, due: that day). Null without invoice.read."
+  cashWeek: [DashboardDay!]
 }
 
 type SearchResult {
