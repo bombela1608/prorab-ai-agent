@@ -21,7 +21,7 @@ export function useKeptPages(slug: string) {
  */
 export function SyncStatus({ steps, loadedAt, zone, labelOf }: { steps: Steps; loadedAt: string; zone: string; labelOf: (visitId: string) => string | null }) {
   const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(loadedAt));
-  const count = steps.waiting.length - steps.waiting.filter((step) => steps.stopped.some((stop) => stop.group === step.visitId)).length;
+  const count = steps.sending.length;
   const waitingText = count === 1 ? t("work.waitingOne") : t("work.waitingMany", { count });
   return (
     <div className="flex flex-col gap-2">
