@@ -1,12 +1,12 @@
 import type { OrderFieldsFragment } from "@/generated/graphql/staff";
+import { t } from "@/ui/messages";
+import type { Step } from "@/ui/steps";
 
 export type Order = OrderFieldsFragment;
 export type Visit = Order["appointments"][number];
 
 /** Visits that still need their employee. A held one keeps its time for 10 minutes. */
-const OPEN_VISITS = new Set(["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS"]);
-/** Events with which someone cancels an order: the customer, or the company for a request or a confirmed order. */
-const CANCEL_EVENTS = ["customer_cancelled", "declined", "business_cancelled"];
+export const OPEN_VISITS = new Set(["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS"]);
 
 export type OrderAction =
   | { kind: "confirm" }
@@ -36,7 +36,9 @@ export function orderActions(order: Order, can: (permission: string) => boolean,
     const returned = last?.status === "INCOMPLETE" && !order.appointments.some((visit) => visit.followUpOf?.id === last.id);
     main = returned ? { kind: "planReturn", followUpOfId: last.id } : { kind: "planVisit" };
   }
-  const menu: OrderAction[] = CANCEL_EVENTS.some((event) => events.has(event))
+  // Cancel only with a way to cancel that the dialog offers: an allowed event alone may need order.cancel (#154).
+  const choices = cancelChoices(order, can);
+  const menu: OrderAction[] = choices.customer || choices.company
     ? [{ kind: "cancel", disabledReason: order.appointments.some((visit) => visit.status === "IN_PROGRESS") ? "visit_running" : null }]
     : [];
   return { main, menu };
@@ -58,4 +60,29 @@ export function cancelChoices(order: Order, can: (permission: string) => boolean
 export function invoicedTotal(invoices: readonly { status: string; total: { amount: string } }[]): bigint | null {
   const counted = invoices.filter((invoice) => invoice.status !== "VOID");
   return counted.length > 0 ? counted.reduce((sum, invoice) => sum + BigInt(invoice.total.amount), BigInt(0)) : null;
+}
+
+/** The way of an order through its workflow. A cancelled order shows where it stopped. */
+const FLOW = ["REQUESTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CLOSED"];
+
+/**
+ * The step bar of an order. A cancelled order marks as failed the furthest step it reached, read from the statuses of
+ * its history (#154); without them, the first.
+ */
+export function flowSteps(status: string, reached: readonly string[]): Step[] {
+  const furthest = Math.max(0, ...reached.map((entry) => FLOW.indexOf(entry.toUpperCase())));
+  const at = FLOW.indexOf(status);
+  return FLOW.map((key, index) => ({
+    key,
+    label: t(`status.salesOrder.${key}` as never),
+    state: status === "CANCELLED" ? (index < furthest ? "done" : index === furthest ? "failed" : "next") : index < at ? "done" : index === at ? "current" : "next",
+  }));
+}
+
+/**
+ * The suggested length of a visit for its services, in minutes: each line counts once, whatever its quantity, as the
+ * server counts them (MVP-B7). Lines without a length add nothing.
+ */
+export function suggestedMinutes(durations: readonly (number | null | undefined)[]): number {
+  return durations.reduce<number>((sum, minutes) => sum + (minutes ?? 0), 0);
 }

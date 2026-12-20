@@ -969,6 +969,7 @@
     }
   },
   "newOrder": {
+    "noLocation": "Every location is archived. Restore one in Settings → Locations to create an order.",
     "title": "New order",
     "customer": "Customer",
     "name": "Job name",

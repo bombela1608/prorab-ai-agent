@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SALES_ORDER } from "@/platform/transitions/definitions";
-import { invoicedTotal, orderActions, type Order, type Visit } from "./order-actions";
+import { flowSteps, invoicedTotal, orderActions, suggestedMinutes, type Order, type Visit } from "./order-actions";
 
 // MVP-F6, done when 1: no status shows a button that the workflow forbids. One test per status.
 
@@ -52,5 +52,30 @@ describe("invoiced total", () => {
     expect(invoicedTotal([])).toBeNull();
     expect(invoicedTotal([{ status: "DRAFT", total: { amount: "52500" } }, { status: "VOID", total: { amount: "27500" } }])).toBe(BigInt(52500));
     expect(invoicedTotal([{ status: "VOID", total: { amount: "27500" } }])).toBeNull();
+  });
+});
+
+// #154 item 6: Cancel opened an empty dialog for a person whose only cancel event needs order.cancel.
+describe("cancel in the menu", () => {
+  it("is offered only when the person has a way to cancel", () => {
+    const confirmed = { ...order("CONFIRMED", [visit("SCHEDULED")]), allowedEvents: ["business_cancelled"] } as Order;
+    expect(orderActions(confirmed, ALL, NOW).menu).toEqual([{ kind: "cancel", disabledReason: null }]);
+    expect(orderActions(confirmed, OFFICE, NOW).menu).toEqual([]);
+  });
+});
+
+// #154 item 7: a cancelled order marked its first step as failed, not the one where it stopped.
+describe("the step bar", () => {
+  it("marks where a cancelled order stopped, from the statuses it reached", () => {
+    expect(flowSteps("CANCELLED", ["requested", "confirmed", "cancelled"]).map((step) => step.state)).toEqual(["done", "failed", "next", "next", "next"]);
+    expect(flowSteps("CANCELLED", []).map((step) => step.state)).toEqual(["failed", "next", "next", "next", "next"]);
+    expect(flowSteps("IN_PROGRESS", []).map((step) => step.state)).toEqual(["done", "done", "current", "next", "next"]);
+  });
+});
+
+// #154 item 8: the new-order page and the plan-visit drawer counted the length of services differently.
+describe("suggested minutes", () => {
+  it("counts each line once, whatever its quantity, as the server does (MVP-B7)", () => {
+    expect(suggestedMinutes([60, 30, 60, null])).toBe(150);
   });
 });
