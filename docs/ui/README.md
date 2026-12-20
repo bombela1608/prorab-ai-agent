@@ -78,12 +78,13 @@ Read the guides in `node_modules/next/dist/docs/` before writing routes. The ins
 | `VALIDATION` | Message at the field. Focus goes to the first one |
 | `INVALID_TRANSITION`, `GUARD_FAILED` | Reason in words, and the record is loaded again |
 | `CONFLICT`, `version_old` | "This was changed a minute ago", with both values and a choice |
+| `CONFLICT`, `key_reused` | An earlier attempt was saved and its answer lost: the record loads again, and the next save gets a new key |
 | `CONFLICT`, other reasons | The text of the [reason](../api/README.md#reasons). The story tells what is offered instead |
 | `APPROVAL_REQUIRED`, or the state shows an approval | Who must approve |
 | `LIMIT_REACHED` | `UpgradePrompt` |
 | `READ_ONLY` | Reason from the tenant's status |
 | `FORBIDDEN` | Short explanation. The action should not have been offered |
-| `UNAUTHENTICATED` | Sign-in opens and leads back to the same page. What was typed stays |
+| `UNAUTHENTICATED` | Sign-in opens and leads back to the same page. What was typed stays, except passwords |
 | `NOT_FOUND` | "This no longer exists, or you have no access", with a link to the list |
 | `RATE_LIMITED` | Waits and tries again once, then says so |
 | No connection | Keeps the input and offers to try again with the same idempotency key |
