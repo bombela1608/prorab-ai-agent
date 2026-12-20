@@ -3,7 +3,7 @@ import { QUOTE_LIMITS, withinLimit } from "./rules";
 
 // PILOT-B4, the limits of the decided rules, without a database: amounts in cents.
 
-const line = (listGross: number | null, charged: number) => ({ listGross: listGross === null ? null : BigInt(listGross), charged: BigInt(charged) });
+const line = (listGross: number, charged: number) => ({ listGross: BigInt(listGross), charged: BigInt(charged) });
 
 describe("the limits of a quote", () => {
   it("lets operations give up to 10% below the price list on a line, and counts a lower unit price as a discount", () => {
@@ -13,8 +13,8 @@ describe("the limits of a quote", () => {
     expect(withinLimit(QUOTE_LIMITS.operations, [line(10_000, 10_000), line(5_000, 4_400)], BigInt(14_400))).toBe(false);
   });
 
-  it("counts a line without a list price, and a price above the list, without discount", () => {
-    expect(withinLimit(QUOTE_LIMITS.operations, [line(null, 100), line(10_000, 12_000)], BigInt(12_100))).toBe(true);
+  it("counts a price above the list without discount", () => {
+    expect(withinLimit(QUOTE_LIMITS.operations, [line(10_000, 12_000)], BigInt(12_000))).toBe(true);
   });
 
   it("lets operations quote up to 10,000 in the currency of the company", () => {

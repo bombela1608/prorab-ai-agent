@@ -46,8 +46,8 @@ export const QUOTE_LIMITS: Readonly<Record<string, QuoteLimit>> = {
 
 /** A priced line as the limits see it: what the price list asks for the line, and what the line charges. */
 export interface LimitLine {
-  /** The price of the line at the price list, or null for a line without a list price, which counts without discount. */
-  listGross: bigint | null;
+  /** The price of the line at the price list; for a line without a list price, its quantity times its unit price. */
+  listGross: bigint;
   /** What the line charges before tax: quantity times unit price, less its discount. */
   charged: bigint;
 }
@@ -60,7 +60,7 @@ export function withinLimit(limit: QuoteLimit | undefined, lines: readonly Limit
   if (!limit) return false;
   if (limit.total !== null && total > limit.total) return false;
   if (limit.discountBasisPoints === null) return true;
-  return lines.every((line) => line.listGross === null || line.listGross <= BigInt(0) || (line.listGross - line.charged) * BASIS <= line.listGross * limit.discountBasisPoints!);
+  return lines.every((line) => line.listGross <= BigInt(0) || (line.listGross - line.charged) * BASIS <= line.listGross * limit.discountBasisPoints!);
 }
 
 /** The event of the timer that ends a sent quote at the end of its last day. */

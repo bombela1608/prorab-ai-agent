@@ -3,37 +3,48 @@ import { grossOf } from "@/modules/catalog/pricing";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone, endOfDayInZone } from "@/platform/time/zones";
 import { created, QUOTE, startTimer, type Effect, type Guard, type RecordRow } from "@/platform/transitions";
-import { QUOTE_LIMITS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS, VALIDITY_ELAPSED, withinLimit } from "./rules";
+import { QUOTE_LIMITS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS, VALIDITY_ELAPSED, withinLimit, type LimitLine } from "./rules";
 
 // Guards and effects of the quote workflow (docs/state-machines.md#quote), PILOT-B4. The rows are in
 // src/platform/transitions/definitions.ts. Sending the email with the PDF and the link, and the events to the lead,
 // follow in the next parts of the story (#380).
 
-/** The lines of a quote as the limits see them: the list price of the service, and what the line charges. */
-async function limitLinesOf(scope: CommandScope, quoteId: string) {
+/**
+ * The lines of a quote as the limits see them: the list price of the service, and what the line charges. A line without
+ * a list price is measured against its own quantity times unit price, so its discount still counts.
+ */
+async function limitLinesOf(scope: CommandScope, quoteId: string): Promise<LimitLine[]> {
   const lines = await scope.tx.quoteLine.findMany({
     where: { quoteId },
     include: { catalogItem: { include: { prices: { where: { priceList: { isDefault: true } }, orderBy: { minQuantity: "asc" }, take: 1 } } } },
   });
   return lines.map((line) => {
     const quantity = line.quantity.toString();
-    const listPrice = line.catalogItem?.prices[0]?.amount ?? null;
-    return { listGross: listPrice === null ? null : grossOf(quantity, listPrice), charged: grossOf(quantity, line.unitPrice) - line.discount };
+    const listPrice = line.catalogItem?.prices[0]?.amount ?? line.unitPrice;
+    return { listGross: grossOf(quantity, listPrice), charged: grossOf(quantity, line.unitPrice) - line.discount };
   });
 }
 
-/** The key of the role of the member who wrote the quote, or null for AI and other authors, who always need an approval. */
-async function authorRole(scope: CommandScope, record: RecordRow): Promise<string | null> {
-  if (record.created_by_type !== "member" || typeof record.created_by_id !== "string") return null;
-  const member = await scope.tx.membership.findUnique({ where: { id: record.created_by_id }, select: { role: { select: { key: true } } } });
+/** The key of the role of a member, or null for AI and other actors, who always need an approval. */
+async function roleOf(scope: CommandScope, type: unknown, id: unknown): Promise<string | null> {
+  if (type !== "member" || typeof id !== "string") return null;
+  const member = await scope.tx.membership.findUnique({ where: { id }, select: { role: { select: { key: true } } } });
   return member?.role.key ?? null;
 }
 
-/** The quote stays within the limits of its author: then it is sent without an approval. */
+/**
+ * The quote stays within the limits of its author and of the member who sends it: then it is sent without an approval.
+ * Both count, so nobody sends a draft under the higher limit of someone else (review of #468).
+ */
 export const withinAuthorLimits: Guard = async ({ scope, record }) => {
-  const role = await authorRole(scope, record);
-  const fits = withinLimit(role ? QUOTE_LIMITS[role] : undefined, await limitLinesOf(scope, record.id), BigInt(record.total as bigint));
-  return fits ? null : { code: "GUARD_FAILED", reason: "approval_required", message: "The quote is above the limits of its author." };
+  const lines = await limitLinesOf(scope, record.id);
+  const total = BigInt(record.total as bigint);
+  for (const role of [await roleOf(scope, record.created_by_type, record.created_by_id), await roleOf(scope, scope.actor.type, scope.actor.type === "member" ? scope.actor.id : null)]) {
+    if (!withinLimit(role ? QUOTE_LIMITS[role] : undefined, lines, total)) {
+      return { code: "GUARD_FAILED", reason: "approval_required", message: "The quote is above the limits of its author or of its sender." };
+    }
+  }
+  return null;
 };
 
 /** The time zone of the location of a quote. */

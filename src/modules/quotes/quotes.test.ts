@@ -175,6 +175,23 @@ describe("quoteSubmit", () => {
     expect((await act(SUBMIT, { id: generous.id }, logins.admin)).quote!.status).toBe("SENT");
   });
 
+  // Review of #468: a draft of an admin, sent by operations, keeps the limits of operations.
+  it("applies the limits of the member who sends a quote as well as those of its author", async () => {
+    const generous = await draft({ lines: [{ catalogItemId: drain, quantity: "1", unitPrice: usd(5_000) }] }, logins.admin);
+    expect((await act(SUBMIT, { id: generous.id }, logins.ops)).quote!.status).toBe("PENDING_APPROVAL");
+  });
+
+  // Review of #468: a line without a list price is measured against its own quantity times unit price.
+  it("counts the discount of a line without a list price", async () => {
+    const haul = (await run(SERVICE, { input: { kind: "SERVICE", name: "Haul away", unit: "visit", durationMinutes: 30, price: usd(10_000) } })).data!.catalogItemSave.catalogItem.id;
+    await owner.price.deleteMany({ where: { catalogItemId: haul } });
+    const line = { catalogItemId: haul, quantity: "1", unitPrice: usd(10_000) };
+    const within = await draft({ lines: [{ ...line, discount: usd(1_000) }] }, logins.ops);
+    expect((await act(SUBMIT, { id: within.id }, logins.ops)).quote!.status).toBe("SENT");
+    const above = await draft({ lines: [{ ...line, discount: usd(2_000) }] }, logins.ops);
+    expect((await act(SUBMIT, { id: above.id }, logins.ops)).quote!.status).toBe("PENDING_APPROVAL");
+  });
+
   it("refuses a draft whose last day has passed while it waited", async () => {
     const quote = await draft({ validUntil: today() });
     await owner.quote.update({ where: { id: quote.id }, data: { validUntil: new Date(`${addDays(today(), -1)}T00:00:00Z`) } });
