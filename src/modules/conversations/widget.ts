@@ -366,7 +366,10 @@ export async function streamWidget(request: Request, now: Date = new Date()): Pr
   const encoder = new TextEncoder();
   let stop: (() => Promise<void>) | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  // Ended by the visitor leaving, the reader cancelling or a failed send; also before listen() has resolved (#337).
+  let ended = false;
   const end = () => {
+    ended = true;
     if (heartbeat) clearInterval(heartbeat);
     void stop?.();
   };
@@ -395,9 +398,7 @@ export async function streamWidget(request: Request, now: Date = new Date()): Pr
         }
       };
       // The end is registered before the await of listen(): a visitor who leaves during it stops the listener too.
-      let ended = false;
       request.signal.addEventListener("abort", () => {
-        ended = true;
         end();
         try {
           controller.close();
