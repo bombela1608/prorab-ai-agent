@@ -63,3 +63,44 @@ test("at 390 the blocks are one column: the cards, Today's visits, Needs attenti
   expect(await scrollsSideways(page)).toBe(false);
   await expectNoAxeErrors(page);
 });
+
+// PILOT-F7 D11 (#495): "To approve" shows the example quote that waits, by the owner, to the dispatcher (quote.approve);
+// under Needs attention in the right column at 1280, and right after Needs attention on the phone. A row opens its quote.
+const APPROVALS_LINK = /^\/t\/alpha\/quotes\/[0-9a-f-]+$/;
+
+async function approvalsBlock(page: Page) {
+  const block = page.getByRole("region", { name: "To approve" });
+  const row = block.getByRole("listitem").first();
+  await expect(row).toContainText("Q-");
+  await expect(row).toContainText("No discount");
+  await expect(row.getByRole("link")).toHaveAttribute("href", APPROVALS_LINK);
+  await expect(block.getByRole("link", { name: "All quotes to approve" })).toHaveAttribute("href", "/t/alpha/quotes?view=toApprove");
+  return block;
+}
+
+test("at 1280 To approve stands under Needs attention, in the same column", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await openDashboard(page);
+  await approvalsBlock(page);
+  const attention = await boxOf(page, "Needs attention");
+  const approvals = await boxOf(page, "To approve");
+  expect(approvals.y).toBeGreaterThan(attention.y + attention.height - 1);
+  expect(Math.abs(approvals.x - attention.x)).toBeLessThan(2);
+  expect(Math.abs(approvals.width - attention.width)).toBeLessThan(2);
+  expect(await scrollsSideways(page)).toBe(false);
+  await expectNoAxeErrors(page);
+});
+
+test("at 390 To approve comes right after Needs attention, full width", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openDashboard(page);
+  await approvalsBlock(page);
+  const attention = await boxOf(page, "Needs attention");
+  const approvals = await boxOf(page, "To approve");
+  const tasks = await boxOf(page, "My tasks");
+  expect(approvals.y).toBeGreaterThan(attention.y);
+  expect(tasks.y).toBeGreaterThan(approvals.y);
+  expect(approvals.width).toBeGreaterThan(PHONE.width / 2);
+  expect(await scrollsSideways(page)).toBe(false);
+  await expectNoAxeErrors(page);
+});
