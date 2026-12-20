@@ -8,6 +8,7 @@ import { searchResolvers } from "@/modules/search/graphql";
 import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
 import { get, notBuilt } from "../resolvers";
 import { notificationResolvers } from "@/modules/notifications/graphql";
+import { reportResolvers } from "@/modules/reports";
 import { subscribeNotificationReceived } from "@/modules/notifications/live";
 import { taskResolvers } from "@/modules/tasks/graphql";
 
@@ -1063,7 +1064,7 @@ SearchResultRef.implement({ fields: (t) => ({
 
 builder.queryFields((t) => ({
     search: t.field({ type: [SearchResultRef], nullable: { list: false, items: false }, description: "At most 5 records of each kind, only from the range of the person.", args: { text: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: searchResolvers.search as never }),
-    ownerDashboard: t.field({ type: OwnerDashboardRef, nullable: false, args: { period: t.arg({ type: DateRangeRef, required: true, }), locationId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "report.read" } } }, resolve: notBuilt("ownerDashboard") }),
+    ownerDashboard: t.field({ type: OwnerDashboardRef, nullable: false, args: { period: t.arg({ type: DateRangeRef, required: true, }), locationId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "report.read" } } }, resolve: reportResolvers.ownerDashboard as never }),
 }));
 
 builder.objectFields(TenantRef, (t) => ({

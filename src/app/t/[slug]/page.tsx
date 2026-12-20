@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { StartDocument, TodayDocument } from "@/generated/graphql/staff";
+import { DashboardDocument, StartDocument, TodayDocument, type DashboardQuery } from "@/generated/graphql/staff";
 import { runOperation } from "@/platform/pages";
 import { dayInZone } from "@/platform/time/zones";
-import { formatDay } from "@/ui/format";
+import { formatDay, formatMoney } from "@/ui/format";
+import { KpiCard } from "@/ui/kpi-card";
 import { firstPagePath, hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -21,8 +22,9 @@ const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control bord
 
 /**
  * The start page. Owner and admin see the steps of the setup until they close the list; then, and for everyone else,
- * it shows today's visits. A role with its own first page, such as Finance, goes there once that page is built.
- * Cost: one operation, two with today's visits; `Shell` comes from the layout through ./shell-data.
+ * it shows the numbers of this month to those with report.read (PILOT-F7), and today's visits. A role with its own first
+ * page, such as Finance, goes there once that page is built.
+ * Cost: one operation, then today's visits and the numbers together; `Shell` comes from the layout through ./shell-data.
  */
 export default async function CompanyStart({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -49,7 +51,12 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
   const day = dayInZone(new Date(), zone);
   const title = t("start.todayTitle", { date: formatDay(day.from.toISOString(), zone) });
   const period = { from: day.from.toISOString(), to: day.to.toISOString() };
-  const today = can("schedule.read") ? await runOperation(context, TodayDocument, { period, first: TODAY_VISITS_MAX }) : null;
+  // This month so far, in the time zone of the company (PILOT-F7). A choice of period and location comes with the lists.
+  const month = { from: `${day.date.slice(0, 8)}01`, to: day.date };
+  const [today, numbers] = await Promise.all([
+    can("schedule.read") ? runOperation(context, TodayDocument, { period, first: TODAY_VISITS_MAX }) : null,
+    can("report.read") ? runOperation(context, DashboardDocument, { period: month }).then((answer) => answer.ownerDashboard) : null,
+  ]);
   const base = `/t/${encodeURIComponent(slug)}`;
   const actions = (
     <>
@@ -69,6 +76,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
   return (
     <>
       <PageHeader title={title} actions={actions} />
+      {numbers && <DashboardNumbers numbers={numbers} base={base} />}
       {today && <TodayVisits visits={today.appointments.nodes} total={today.appointments.totalCount ?? today.appointments.nodes.length} date={day.date} zone={zone} caption={title} />}
       {hasPage(slug, "/calendar", can) && (
         <p className="mt-4">
@@ -78,5 +86,41 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
         </p>
       )}
     </>
+  );
+}
+
+/** A change as a percent with its sign, such as "+12.5%". */
+function percent(change: string): string {
+  const value = Number(change) * 100;
+  return `${value > 0 ? "+" : ""}${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value)}%`;
+}
+
+/** The numbers of this month, each opening its list. A number the person may not see is null and has no card. */
+function DashboardNumbers({ numbers, base }: { numbers: DashboardQuery["ownerDashboard"]; base: string }) {
+  const money = (value: { amount: string; currency: string }) => formatMoney(value.amount, value.currency);
+  return (
+    <section aria-label={t("start.numbers")} className="mb-6">
+      <h2 className="mb-2 text-sm font-medium text-text-muted">{t("start.numbers")}</h2>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {numbers.revenue && (
+          <KpiCard
+            label={t("start.revenue")}
+            value={money(numbers.revenue)}
+            change={numbers.revenueChange ? t("start.revenueChange", { change: percent(numbers.revenueChange) }) : undefined}
+            href={`${base}/payments`}
+          />
+        )}
+        {numbers.activeOrders !== null && numbers.activeOrders !== undefined && <KpiCard label={t("start.activeOrders")} value={numbers.activeOrders} href={`${base}/orders`} />}
+        {numbers.newLeads !== null && numbers.newLeads !== undefined && <KpiCard label={t("start.newLeads")} value={numbers.newLeads} href={`${base}/leads`} />}
+        {numbers.unpaid && (
+          <KpiCard
+            label={t("start.unpaid")}
+            value={money(numbers.unpaid)}
+            detail={numbers.overdue && BigInt(numbers.overdue.amount) > BigInt(0) ? t("start.overdue", { amount: money(numbers.overdue) }) : undefined}
+            href={`${base}/invoices`}
+          />
+        )}
+      </div>
+    </section>
   );
 }

@@ -124,7 +124,7 @@ Workflow state in the language of the company.
 
 One number with change and link.
 
-- Props: `label`, `value`, `change`, `href`
+- Props: `label`, `value`, `change`, `detail`, `href`
 - States: loading, no data
 
 ### Chart
