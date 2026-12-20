@@ -134,6 +134,7 @@ One block of the dashboard: a title, the link to its list ("See all", or a label
 - Props: `title`, `href`, `linkLabel`, `badge`, `state`, `empty`, `allowed`, `onRetry`, `reference`, `size`
 - States: loading (a skeleton of the same height as the content, so the page does not jump), empty (what it means and the next step), error (with Try again), hidden (`allowed` is false when the person may not open its list)
 - The content has a least height by `size` (`short` or `tall`) in every state. Colours, space and type only from the tokens.
+- On a phone its link is at least 44 px high. On the start page each block streams on its own: the page shows the block in its loading state until its list arrives, so the slowest list does not hold the others.
 
 ### Chart
 

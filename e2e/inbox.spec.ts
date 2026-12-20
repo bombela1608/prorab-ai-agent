@@ -191,3 +191,15 @@ test("the reply text is kept on this device until it is sent", async ({ page }) 
   await open(page, `${INBOX}/${id}`);
   await expect(reply(page)).toHaveValue("Draft for Maria");
 });
+
+// PILOT-F7 D7 (#491): "Waiting for you" on the first screen follows the count that the bell shares. Here, because the
+// tests of this file count the waiting conversations, and one that adds one elsewhere would change their numbers.
+test("the dashboard's Waiting for you shows a new waiting conversation without loading the page again", async ({ page }) => {
+  await signIn(page, "Operations", "/t/alpha");
+  const badge = page.getByRole("region", { name: "Waiting for you" }).getByText(/^\d+ waiting$/);
+  const before = Number((await badge.innerText()).replace(/\D/g, ""));
+  await fresh(page, "waiting");
+  // The bell looks again when the window gets the focus.
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(badge).toHaveText(`${before + 1} waiting`);
+});
