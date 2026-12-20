@@ -5,10 +5,11 @@ import { useCallback, useRef } from "react";
 import { z } from "zod";
 import { FULL_NAME_MAX_LENGTH, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, AUTH_PATHS } from "@/modules/identity/rules";
 import { postAuth } from "@/ui/data/auth";
-import { CheckboxField, TextField } from "@/ui/fields";
+import { TextField } from "@/ui/fields";
 import { Form } from "@/ui/form";
 import { t } from "@/ui/messages";
-import { ACCOUNT_PATHS } from "../paths";
+import { ACCOUNT_PATHS, AFTER_SIGN_IN } from "../paths";
+import { TermsField } from "../terms-field";
 import { EMAIL_PARAM } from "../check-email/param";
 
 const schema = z.object({
@@ -25,24 +26,19 @@ const EMPTY: Values = { fullName: "", email: "", password: "", terms: false };
 /** API fields of /auth/sign-up and the fields of this form. */
 const FIELDS = { full_name: "fullName", email: "email", password: "password", terms_version: "terms" };
 
-const link = (href: string, text: string) => (
-  <a href={href} target="_blank" rel="noopener" className="font-medium text-brand underline">
-    {text}
-  </a>
-);
-
 /** Name, email, password and the terms. Then the page says which mailbox to check. */
-export function SignUpForm({ termsVersion }: { termsVersion: string }) {
+export function SignUpForm({ termsVersion, next = AFTER_SIGN_IN }: { termsVersion: string; next?: string }) {
   const router = useRouter();
   const email = useRef("");
   const submit = useCallback(
     (values: Values) => {
       email.current = values.email.trim();
-      return postAuth(AUTH_PATHS.signUp, { full_name: values.fullName.trim(), email: email.current, password: values.password, terms_version: termsVersion }, FIELDS);
+      // The confirm link leads back to the page the person came from (#169).
+      const back = next === AFTER_SIGN_IN ? {} : { next };
+      return postAuth(AUTH_PATHS.signUp, { full_name: values.fullName.trim(), email: email.current, password: values.password, terms_version: termsVersion, ...back }, FIELDS);
     },
-    [termsVersion],
+    [termsVersion, next],
   );
-  const [before, middle, after] = t("account.signUp.acceptTerms").split(/\{terms\}|\{privacy\}/);
 
   return (
     <Form
@@ -65,19 +61,7 @@ export function SignUpForm({ termsVersion }: { termsVersion: string }) {
         maxLength={PASSWORD_MAX_LENGTH}
         required
       />
-      <CheckboxField
-        name="terms"
-        plainLabel={t("account.signUp.acceptTermsPlain")}
-        label={
-          <>
-            {before}
-            {link("/terms", t("account.signUp.terms"))}
-            {middle}
-            {link("/privacy", t("account.signUp.privacy"))}
-            {after}
-          </>
-        }
-      />
+      <TermsField />
     </Form>
   );
 }

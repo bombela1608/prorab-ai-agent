@@ -2,6 +2,7 @@ import { TERMS_VERSION } from "@/app/terms/version";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { countAttempt, forgetAttempt, ipSubject, resetAttempts, secondsLeft } from "@/platform/rate-limit";
+import { safeReturnTo } from "@/platform/pages/return-to";
 import { asSystem } from "@/platform/tenancy";
 import { accepted, invalid, type AuthAnswer, type AuthRequest, type FieldError } from "./answers";
 import { invitedEmail } from "@/modules/team/invitations";
@@ -110,6 +111,8 @@ export async function signUp(body: Record<string, unknown>, request: AuthRequest
   const secretHash = await hashPassword(body.password as string);
   // The link of an invitation proves the email it was sent to: such a sign-up is verified and signed in at once.
   const invited = (await invitedEmail(body.invitation_token, now)) === email;
+  // The page the person came from, so the confirm link leads back there; only a page of the app (#169).
+  const next = safeReturnTo(typeof body.next === "string" ? body.next : null);
   const register = () =>
     asSystem(async (tx): Promise<string | null> => {
       const known = await tx.appUser.findUnique({ where: { email } });
@@ -131,7 +134,7 @@ export async function signUp(body: Record<string, unknown>, request: AuthRequest
         await setPassword(tx, userId, secretHash, now);
       }
       await acceptTerms(tx, userId, request.ip, null, now);
-      await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName, secretHash } }, now);
+      await queueMessage(tx, { template: "verify-email", email, userId, payload: { fullName, secretHash, ...(next ? { next } : {}) } }, now);
       return null;
     });
   let token: string | null;

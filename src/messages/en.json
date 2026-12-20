@@ -211,8 +211,7 @@
     "role_beyond_rights": "You can give only a role with rights that you have yourself.",
     "employee_linked": "This employee already has a login.",
     "other_email": "This invitation is for another email.",
-    "email_unverified": "Confirm your email first.",
-    "have_login": "This email already has a login. Choose \"I have a login\" and sign in."
+    "email_unverified": "Confirm your email first."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -378,6 +377,7 @@
       "intro": "It was already used, or it is too old.",
       "email": "Email",
       "sendNew": "Send a new link",
+      "changeHint": "Were you changing the email of your login? A new link for that is not sent here: sign in with your current email and change it again on My account.",
       "sent": "If this email still waits for confirmation, a new link is on its way.",
       "backToSignIn": "Back to sign-in"
     },

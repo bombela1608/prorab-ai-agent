@@ -1,8 +1,9 @@
 "use client";
 
-import { countryOptions, timeZoneOptions } from "@/ui/places";
+import { countryOptions, timeZoneOptions, useInBrowser } from "@/ui/places";
+import { companyHref } from "../../paths";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { useClient } from "urql";
 import { z } from "zod";
@@ -49,7 +50,6 @@ const schema = z.object({
 
 type Values = z.infer<typeof schema>;
 
-const noChanges = () => () => {};
 const NO_ADDRESS = { line1: "", line2: "", city: "", region: "", postalCode: "" };
 
 /** Country and time zone from the browser, when it tells them. */
@@ -72,7 +72,7 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
   const run = useRunChange();
   const router = useRouter();
   // The browser's country and time zone are known only in the browser, so the form starts there and not on the server.
-  const inBrowser = useSyncExternalStore(noChanges, () => true, () => false);
+  const inBrowser = useInBrowser();
   const defaults = useMemo<Values | null>(
     () => (inBrowser ? { legalName: "", slug: "", industry: "", currency: SUGGESTED_CURRENCY, invitationCode: "", address: NO_ADDRESS, phone: "", email: "", ...browserDefaults() } : null),
     [inBrowser],
@@ -112,7 +112,7 @@ export function CompanyForm({ codeNeeded, termsVersion }: { codeNeeded: boolean;
       schema={schema}
       defaultValues={defaults}
       submit={submit}
-      onSaved={(workspace) => router.push(`/t/${encodeURIComponent((workspace as { slug: string }).slug)}`)}
+      onSaved={(workspace) => router.push(companyHref((workspace as { slug: string }).slug))}
       submitLabel={t("account.newCompany.submit")}
     >
       <TextField name="legalName" label={t("account.newCompany.name")} autoComplete="organization" required />
