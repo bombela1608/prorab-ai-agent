@@ -324,6 +324,26 @@ describe("the conversion of the last 30 days", () => {
     expect(result.won).toBeGreaterThanOrEqual(1);
   });
 
+  // Review of #542: a sent quote counts only in the range of quote.read of the person.
+  it("counts only the quotes the person may read", async () => {
+    const tenantId = company.id;
+    const specialist = await createLogin(owner, "Rita Range");
+    const { membershipId } = await addMember(owner, tenantId, specialist, "specialist");
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId } });
+    const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId } });
+    const customerId = (await owner.customer.findFirstOrThrow({ where: { tenantId } })).id;
+    const leadId = newId();
+    await owner.lead.create({ data: { id: leadId, tenantId, sourceId: source.id, stageId: stage.id, status: "quoted", ownerMembershipId: membershipId, contactName: "Rita Range Lead", currency: "USD" } });
+    // The quote of another member: outside the range "own" of the specialist.
+    await owner.quote.create({
+      data: { id: newId(), tenantId, number: "Q-RANGE", leadId, customerId, locationId: mainLocation, status: "sent", validUntil: new Date(Date.now() + 30 * DAY_MS), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD", sentAt: new Date(), createdByType: "system" },
+    });
+    await giveCreated(tenantId);
+    const quotedFor = async (login: TestLogin) => (await run(login, COUNT, { filter: { quoted: true, search: "Rita Range Lead" } })).data!.leads.totalCount;
+    expect(await quotedFor(founder)).toBe(1);
+    expect(await quotedFor(specialist)).toBe(0);
+  });
+
   it("counts a lead as quoted only once a quote was sent", async () => {
     const quoted = await owner.lead.findMany({ where: { tenantId: company.id, contactName: "Quinn Quoted", quotes: { some: { sentAt: { not: null } } } }, select: { id: true } });
     expect(quoted).toHaveLength(3);

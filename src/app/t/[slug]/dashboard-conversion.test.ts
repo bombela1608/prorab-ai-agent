@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { conversionRows, NO_SHARE } from "./dashboard-conversion";
-import { funnelFilter } from "./leads/lead-shared";
+import { funnelFilter, funnelOf } from "./leads/lead-shared";
 
 // PILOT-F7.D16: the funnel of the last 30 days, each bar opening its leads list.
 
@@ -30,5 +30,26 @@ describe("the bars of the conversion", () => {
     expect(funnelFilter("created", period)).toEqual({ pipelineId: null, status: null, period, quoted: null });
     expect(funnelFilter("quoted", period)).toMatchObject({ quoted: true, status: null });
     expect(funnelFilter("won", period)).toMatchObject({ quoted: null, status: ["WON"] });
+  });
+});
+
+describe("the address of a step of the funnel", () => {
+  const query = (step: string) => ({ view: "list", from: "2026-11-21", to: "2026-12-20", step });
+
+  it("gives the days in the company's zone", () => {
+    expect(funnelOf(query("won"), "America/Chicago", true)).toEqual({
+      step: "won",
+      from: "2026-11-21",
+      to: "2026-12-20",
+      period: { from: "2026-11-21T06:00:00.000Z", to: "2026-12-21T06:00:00.000Z" },
+    });
+  });
+
+  // Review of #542: the list of Quote sent would be refused without quote.read; the plain list shows instead.
+  it("leaves out Quote sent for a person who may not read quotes, and wrong addresses", () => {
+    expect(funnelOf(query("quoted"), "UTC", false)).toBeNull();
+    expect(funnelOf(query("quoted"), "UTC", true)?.step).toBe("quoted");
+    expect(funnelOf({ ...query("won"), from: "2026-12-21" }, "UTC", true)).toBeNull();
+    expect(funnelOf(query("lost"), "UTC", true)).toBeNull();
   });
 });

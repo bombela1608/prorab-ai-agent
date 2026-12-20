@@ -3,6 +3,7 @@ import { membershipsByIds, memberNames } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
+import { quotesInRange } from "@/modules/quotes/range";
 import { checkFilterIds, isUuid } from "@/platform/ids";
 import { inRange, scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
@@ -267,8 +268,9 @@ export async function readLeads(context: RequestContext, args: Record<string, un
     period?: { from: Date | string; to: Date | string } | null;
     quoted?: boolean | null;
   };
-  // Whether a lead has a sent quote is read from its quotes, so it needs quote.read (PILOT-F7.D16).
+  // Whether a lead has a sent quote is read from its quotes in the range of quote.read (PILOT-F7.D16, review of #542).
   if (input.quoted != null && !context.can("quote.read")) throw new AppError("FORBIDDEN", "Filtering by quotes needs quote.read.");
+  const sent: Prisma.QuoteWhereInput | null = input.quoted != null ? { AND: [quotesInRange(scopeFilter(context, "quote.read")), { sentAt: { not: null } }] } : null;
   checkFilterIds(input.pipelineId, input.stageId, input.ownerId, input.sourceId);
   const search = input.search?.trim() ?? "";
   const where: Prisma.LeadWhereInput = {
@@ -281,8 +283,8 @@ export async function readLeads(context: RequestContext, args: Record<string, un
       input.sourceId ? { sourceId: input.sourceId } : {},
       search ? leadSearch(search) : {},
       input.period ? { createdAt: { gte: new Date(input.period.from), lt: new Date(input.period.to) } } : {},
-      input.quoted === true ? { quotes: { some: { sentAt: { not: null } } } } : {},
-      input.quoted === false ? { quotes: { none: { sentAt: { not: null } } } } : {},
+      sent && input.quoted === true ? { quotes: { some: sent } } : {},
+      sent && input.quoted === false ? { quotes: { none: sent } } : {},
     ],
   };
   if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await withTenant(context.tenantId, (tx) => tx.lead.count({ where })) };

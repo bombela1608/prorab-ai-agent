@@ -4,9 +4,8 @@ import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import Link from "next/link";
-import { addDays, isCalendarDate, zonedToUtc } from "@/platform/time/zones";
 import { formatCalendarDate } from "@/ui/format";
-import { BOARD_STATUSES, CLOSED_STATUSES, FROM_PARAM, funnelFilter, isFunnelStep, leadsHref, LIST_VIEW, SEARCH_PARAM, SOURCE_PARAM, STAGE_PARAM, STEP_PARAM, TO_PARAM, VIEW_PARAM, type StageChoice } from "./lead-shared";
+import { BOARD_STATUSES, CLOSED_STATUSES, funnelFilter, funnelOf, leadsHref, LIST_VIEW, SEARCH_PARAM, SOURCE_PARAM, STAGE_PARAM, VIEW_PARAM, type StageChoice } from "./lead-shared";
 import { LeadsView } from "./leads-view";
 import { NewLeadButton } from "./new-lead-button";
 
@@ -26,7 +25,8 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
   const pipeline = board.pipelines[0];
   const stages: StageChoice[] = [...(pipeline?.stages ?? [])].sort((a, b) => a.position - b.position);
   // A step of the dashboard's Conversion (PILOT-F7.D16): the leads created on these days in the company's zone.
-  const funnel = funnelOf(query, board.tenant.timeZone);
+  // Without quote.read the step Quote sent would be refused: the plain list shows instead (review of #542).
+  const funnel = funnelOf(query, board.tenant.timeZone, context.session.can("quote.read"));
   const view = funnel || query[VIEW_PARAM] === LIST_VIEW ? "list" : "board";
   const filter: LeadFilter = {
     pipelineId: pipeline?.id ?? null,
@@ -84,12 +84,3 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
   );
 }
 
-/** The step of the funnel the address names, with its days and their instants; null if it names none or wrong days. */
-function funnelOf(query: Record<string, string | string[] | undefined>, zone: string) {
-  const [from, to, step] = [query[FROM_PARAM], query[TO_PARAM], query[STEP_PARAM]];
-  if (typeof from !== "string" || typeof to !== "string" || !isCalendarDate(from) || !isCalendarDate(to) || from > to || !isFunnelStep(step)) return null;
-  const start = zonedToUtc(from, "00:00", zone);
-  const end = zonedToUtc(addDays(to, 1), "00:00", zone);
-  if (!start || !end) return null;
-  return { step, from, to, period: { from: start.toISOString(), to: end.toISOString() } };
-}
