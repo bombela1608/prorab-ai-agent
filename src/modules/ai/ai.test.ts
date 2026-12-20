@@ -54,6 +54,22 @@ describe("a new company", () => {
   });
 });
 
+describe("a company made by code before PILOT-B3", () => {
+  it("gets its agent on the first read, once, also when two reads come at once", async () => {
+    const other = await createLogin(owner, "Olga Older");
+    const older = await createStaffCompany(owner, other);
+    // As if the company was made during the release, by code that does not make an agent.
+    await owner.aiAgent.deleteMany({ where: { tenantId: older.id } });
+    const read = () => staff(older.slug, other.cookie, AGENTS);
+    const [first, second] = await Promise.all([read(), read()]);
+    expect(first.errors).toBeUndefined();
+    expect(second.errors).toBeUndefined();
+    expect(first.data!.aiAgents).toEqual(second.data!.aiAgents);
+    expect(first.data!.aiAgents).toMatchObject([{ name: "Assistant", audience: "CUSTOMER", enabled: false, tone: "friendly", operatingHours: { mode: "always" } }]);
+    expect(await owner.aiAgent.count({ where: { tenantId: older.id } })).toBe(1);
+  });
+});
+
 describe("aiAgentSave", () => {
   it("changes only the fields given and raises the version", async () => {
     const before = await agent();

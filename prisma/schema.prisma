@@ -501,7 +501,7 @@ model CatalogItem {
   trackStock      Boolean       @default(false) @map("track_stock")
   taxCategory     String        @default("standard") @map("tax_category")
   custom          Json          @default("{}")
-  place           String?
+  place           String?       @default("customer")
   archivedAt      DateTime?     @map("archived_at") @db.Timestamptz
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime      @default(now()) @map("updated_at") @db.Timestamptz

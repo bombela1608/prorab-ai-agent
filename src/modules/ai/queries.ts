@@ -2,6 +2,7 @@ import type { AiAgent } from "@/generated/prisma/client";
 import type { RequestContext } from "@/platform/context";
 import { isUuid } from "@/platform/ids";
 import { withTenant } from "@/platform/tenancy";
+import { ensureAgent } from "./commands";
 
 // Reads of the AI agent for docs/api/graphql/staff/02-pilot.graphql (PILOT-B3).
 
@@ -24,9 +25,12 @@ export function agentOf(row: AiAgent) {
   };
 }
 
-/** The agents of the company, oldest first. In the pilot a company has one, for its customers. */
+/** The agents of the company, oldest first. In the pilot a company has one, for its customers, made if it is missing. */
 export function readAgents(context: RequestContext) {
-  return withTenant(context.tenantId, async (tx) => (await tx.aiAgent.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] })).map(agentOf));
+  return withTenant(context.tenantId, async (tx) => {
+    await ensureAgent(tx, context.tenantId, new Date());
+    return (await tx.aiAgent.findMany({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] })).map(agentOf);
+  });
 }
 
 /** One agent by id, or null. */

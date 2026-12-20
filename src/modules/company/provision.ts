@@ -54,7 +54,7 @@ export async function provisionCompany(company: NewCompany, options: ScopeOption
       // the lead sources. From the pilot also the AI agent, switched off (PILOT-B3).
       await setUpCatalog(scope, company);
       await setUpCrm(scope);
-      await setUpAi(scope, company);
+      await setUpAi(scope);
       await steps.company?.(scope);
       await mustTransition(scope, { workflow: TENANT, id }, "provisioned");
     },

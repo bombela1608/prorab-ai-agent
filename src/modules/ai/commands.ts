@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
+import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { agentChanges, ALWAYS, CUSTOMER_AUDIENCE, DEFAULT_AGENT_NAME } from "./rules";
 
@@ -10,12 +11,23 @@ import { agentChanges, ALWAYS, CUSTOMER_AUDIENCE, DEFAULT_AGENT_NAME } from "./r
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
 const notFound: UserError = { code: "NOT_FOUND", message: "No assistant has this id.", field: ["id"] };
 
-/** What a new company gets: one agent for its customers, switched off, answering always once it is on. */
-export async function setUpAi(scope: CommandScope, company: { currency: string }): Promise<void> {
-  const { tx, tenantId, now } = scope;
-  await tx.aiAgent.create({
-    data: { id: newId(), tenantId, name: DEFAULT_AGENT_NAME, audience: CUSTOMER_AUDIENCE, operatingHours: ALWAYS, currency: company.currency, createdAt: now, updatedAt: now },
+/**
+ * Makes the agent of the company if it has none: one for its customers, switched off, answering always once it is on.
+ * A company made by code before PILOT-B3, during a release, gets it here on the first read. Two first reads at once make
+ * one agent: the second insert meets the unique name and is skipped.
+ */
+export async function ensureAgent(tx: Transaction, tenantId: string, now: Date): Promise<void> {
+  if ((await tx.aiAgent.count()) > 0) return;
+  const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
+  await tx.aiAgent.createMany({
+    data: [{ id: newId(), tenantId, name: DEFAULT_AGENT_NAME, audience: CUSTOMER_AUDIENCE, operatingHours: ALWAYS, currency, createdAt: now, updatedAt: now }],
+    skipDuplicates: true,
   });
+}
+
+/** What a new company gets: its agent, switched off. */
+export async function setUpAi(scope: CommandScope): Promise<void> {
+  await ensureAgent(scope.tx, scope.tenantId, scope.now);
 }
 
 /**
