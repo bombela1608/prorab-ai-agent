@@ -1,7 +1,7 @@
 import storedOperations from "@/generated/graphql/operations.json";
 import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockStaffSchema } from "@/mocks/api";
 import { withRequestId, currentRequestId } from "@/platform/request";
-import { findCompany } from "@/platform/tenancy";
+import type { RequestContext } from "@/platform/context";
 import { authenticateAccount } from "@/modules/identity/graphql";
 import { authenticateStaff } from "@/modules/team/access";
 import { accountSchema } from "./account/schema";
@@ -12,10 +12,13 @@ import { staffSchema } from "./staff/schema";
 export const STAFF_GRAPHQL_PATH = "/t/:slug/graphql";
 export const ACCOUNT_GRAPHQL_PATH = "/account/graphql";
 
-/** Finds the company of `/t/{slug}/...`. */
-export async function companyOfStaffAddress(request: Request): Promise<string | null> {
-  const slug = new URL(request.url).pathname.split("/")[2];
-  return slug ? ((await findCompany(decodeURIComponent(slug)))?.id ?? null) : null;
+/**
+ * The company of a request to `/t/{slug}/graphql`. authenticateStaff already found it: a member's context belongs to the
+ * company of the slug, and a login without access to it gets a context without company. So the slug is not looked up
+ * twice (#142).
+ */
+export async function companyOfStaffSession(_request: Request, session: RequestContext): Promise<string | null> {
+  return session.tenantId || null;
 }
 
 // With MOCK_API=1 both endpoints answer from src/mocks, without a database. See docs/milestones/mvp/integration.md#mvp-i1-one-contract.
@@ -27,7 +30,7 @@ const staff = createGraphQLServer({
   schema: mock ? mockStaffSchema : staffSchema,
   endpoint: STAFF_GRAPHQL_PATH,
   authenticate: mock ? mockAuthenticate : authenticateStaff,
-  companyOf: mock ? mockCompanyOf : companyOfStaffAddress,
+  companyOf: mock ? mockCompanyOf : companyOfStaffSession,
   storedOperations: storedOperations.staff,
   onlyStoredOperations,
 });
@@ -39,7 +42,7 @@ const account = createGraphQLServer({
   onlyStoredOperations,
 });
 
-/** Route handler of the staff GraphQL endpoint. The company of the slug is checked from MVP-B2 on. */
+/** Route handler of the staff GraphQL endpoint. Only members of the company of the slug get answers. */
 export const staffGraphQL = withRequestId((request: Request) =>
   staff.handleRequest(request, { requestId: currentRequestId() }),
 );
