@@ -60,12 +60,40 @@ test("the start page shows the owner today's visits and its actions, with no ref
   const fromBrowser = page.waitForResponse((response) => response.url().endsWith(`/t/${setup.slug}/graphql`) && response.ok());
   await page.goto(`/t/${setup.slug}`);
   await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+  // PILOT-F7.D2: the numbers of this month as cards with their trend and line.
+  await expect(page.getByRole("region", { name: "This month" }).getByRole("link", { name: /^Active orders/ })).toBeVisible();
+  // PILOT-F7.D3: revenue by week, as bars or as its first step.
+  const revenue = page.getByRole("region", { name: "Revenue by week" });
+  await expect(revenue.getByRole("group", { name: "Revenue by week" }).or(revenue.getByText("No payments yet. Record or collect the first payment."))).toBeVisible();
+  // PILOT-F7.D6: leads by stage, as rows or as its first step.
+  const stages = page.getByRole("region", { name: "Leads by stage" });
+  await expect(stages.getByRole("link", { name: /\d+%$/ }).first().or(stages.getByText("No leads yet"))).toBeVisible();
+  // PILOT-F7.D5: the visits of this week, today among them.
+  await expect(page.getByRole("region", { name: "Visits this week" }).getByRole("link", { name: /, Today: [1-9]\d* visits?$/ })).toBeVisible();
   const visits = page.getByRole("table");
   await expect(visits.getByRole("row").filter({ hasText: setup.people.phone.name }).first()).toContainText(setup.customer);
   await expect(visits.getByRole("row").filter({ hasText: setup.people.office.name }).first()).toContainText(setup.service);
   await expect(page.getByText("No visits today")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "New order" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open calendar" })).toBeVisible();
+  // PILOT-F7: the blocks of the dashboard. "Needs attention" shows its entries or its empty state, never its error.
+  await expect(page.getByRole("heading", { level: 2, name: "Today's visits" })).toBeVisible();
+  const attention = page.getByRole("region", { name: "Needs attention" });
+  await expect(attention).toBeVisible();
+  await expect(attention.getByRole("listitem").first().or(attention.getByText("Nothing waits for you."))).toBeVisible();
+  // PILOT-F7 D4: "My tasks" shows the person's open tasks or its empty state.
+  const tasks = page.getByRole("region", { name: "My tasks" });
+  await expect(tasks.getByRole("listitem").first().or(tasks.getByText("Nothing waits for you."))).toBeVisible();
+  // PILOT-F7 D7: "Waiting for you" shows the conversations that wait for a person or its empty state.
+  const waiting = page.getByRole("region", { name: "Waiting for you" });
+  await expect(waiting.getByRole("listitem").first().or(waiting.getByText("No one is waiting."))).toBeVisible();
+  // PILOT-F7.D8: the block Unpaid shows its invoices or its empty state.
+  await expect(page.getByRole("region", { name: "Unpaid invoices" }).getByRole("listitem").first().or(page.getByText("Nothing unpaid."))).toBeVisible();
+  // PILOT-F7.D9: the block Recent payments shows its payments or its empty state.
+  const recentPayments = page.getByRole("region", { name: "Recent payments" });
+  await expect(recentPayments.getByRole("listitem").first().or(recentPayments.getByText("No payments yet", { exact: true }))).toBeVisible();
+  // PILOT-F7.D10: the block Activity shows its changes or its empty state.
+  await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem").first().or(page.getByText("Nothing has happened yet. Create a lead or an order."))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();

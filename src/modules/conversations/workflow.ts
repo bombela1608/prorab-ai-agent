@@ -100,11 +100,17 @@ export const handoffIfAsked: Effect = async (input) => {
  * A conversation that stops waiting for a person without anyone accepting, as when it is resolved or marked as spam,
  * closes its open handoff. A later request for a person then makes a new one with its own reason and time (#105).
  */
-export const closeHandoff: Effect = async ({ scope, record }) => {
-  await scope.tx.handoff.updateMany({ where: { conversationId: record.id, ...OPEN_HANDOFF }, data: { closedAt: scope.now, updatedAt: scope.now, version: { increment: 1 } } });
-};
+export const closeHandoff: Effect = async ({ scope, record }) => closeOpenHandoffs(scope, String(record.id));
+
+async function closeOpenHandoffs(scope: CommandScope, conversationId: string): Promise<void> {
+  await scope.tx.handoff.updateMany({ where: { conversationId, ...OPEN_HANDOFF }, data: { closedAt: scope.now, updatedAt: scope.now, version: { increment: 1 } } });
+}
 
 async function openHandoff(scope: CommandScope, record: RecordRow, reason: string): Promise<void> {
+  // Only a conversation that waits for a person has an open handoff. One left open while it did not wait, as by the
+  // data step of 20261220010000_handoff_closed that saw no rows under forced row level security (#535), is closed here,
+  // so the new request gets its own reason and time.
+  if (record.status !== QUEUED) await closeOpenHandoffs(scope, String(record.id));
   if ((await scope.tx.handoff.count({ where: { conversationId: record.id, ...OPEN_HANDOFF } })) > 0) return;
   await scope.tx.handoff.create({
     data: { id: newId(), tenantId: scope.tenantId, conversationId: record.id, reason, summary: await shortText(scope, record), requestedAt: scope.now, createdAt: scope.now, updatedAt: scope.now },

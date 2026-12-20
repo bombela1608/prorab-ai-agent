@@ -5,7 +5,7 @@ const MOCK_PORT = 3000;
 const REAL_PORT = 3001;
 const REAL_URL = `http://localhost:${REAL_PORT}`;
 /** The specs of the integration stories (MVP-I2 onwards). They use only the real server. */
-const INTEGRATION = /(onboarding|roles|visit|request-to-payment|widget|inbox-live|security|session|locations|release-gate)\.spec\.ts$/;
+const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|widget|inbox-live|security|session|locations|release-gate)\.spec\.ts$/;
 /**
  * Tests that measure time. They run alone, after all other tests, so the other projects, the real server and its worker
  * take no processor time from their frames (#79).
@@ -13,6 +13,17 @@ const INTEGRATION = /(onboarding|roles|visit|request-to-payment|widget|inbox-liv
 const SPEED = /@speed/;
 /** What the real server and its worker need besides .env.local: no mock, and links that lead to the real server. */
 const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL };
+/**
+ * Set by `npm run e2e:gate`, which runs only the release gate in the integration project (#462): the mock server and
+ * the warm-up of its pages are then not needed, and are left out.
+ */
+const GATE_ONLY = Boolean(process.env.RELEASE_GATE);
+const MOCK_SERVER = {
+  command: process.env.CI ? `npx next dev --port ${MOCK_PORT}` : "npm run dev",
+  url: `http://localhost:${MOCK_PORT}/health`,
+  reuseExistingServer: !process.env.CI,
+  timeout: 180_000,
+};
 
 export default defineConfig({
   testDir: "e2e",
@@ -22,7 +33,7 @@ export default defineConfig({
   use: { trace: "retain-on-failure" },
   // Brings the database of .env.local to the migrations of this checkout (e2e/setup/migrate.ts), then compiles the
   // first pages of the mock server before the first test asks for them (#44).
-  globalSetup: ["./e2e/setup/migrate.ts", "./e2e/setup/warm-up.ts"],
+  globalSetup: GATE_ONLY ? ["./e2e/setup/migrate.ts"] : ["./e2e/setup/migrate.ts", "./e2e/setup/warm-up.ts"],
   // The first request to each page of a dev server compiles it.
   expect: { timeout: 10_000 },
   projects: [
@@ -42,12 +53,7 @@ export default defineConfig({
   ],
   // Locally a running `npm run dev` is used for the mock; the real server is built once, as in CI.
   webServer: [
-    {
-      command: process.env.CI ? `npx next dev --port ${MOCK_PORT}` : "npm run dev",
-      url: `http://localhost:${MOCK_PORT}/health`,
-      reuseExistingServer: !process.env.CI,
-      timeout: 180_000,
-    },
+    ...(GATE_ONLY ? [] : [MOCK_SERVER]),
     {
       // CI builds before the tests; locally the build runs here.
       command: process.env.CI ? `npx next start --port ${REAL_PORT}` : `npm run build && npx next start --port ${REAL_PORT}`,

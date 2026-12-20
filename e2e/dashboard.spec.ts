@@ -1,0 +1,119 @@
+import { execFileSync } from "node:child_process";
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expectNoAxeErrors } from "./helpers";
+
+// PILOT-F7 D12 (#496): the first screen with the real server, on the production build with its strict
+// Content-Security-Policy. The companies come from e2e/setup/dashboard-company.ts: "full" with an order, a visit today and
+// a late task; "fresh" with nothing. Nothing goes to production unless these pass (@release-gate).
+
+const REAL = "http://localhost:3001";
+/** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
+const SESSION_COOKIE = "__Host-session";
+/** Where the cookie belongs. Its prefix __Host- needs Secure and Path=/; Chromium refuses it with `url` on http. */
+const HOST_COOKIE = { domain: new URL(REAL).hostname, path: "/", secure: true };
+const WIDTHS = { wide: { width: 1280, height: 900 }, phone: { width: 390, height: 844 } } as const;
+/** The least size of a touch target on the phone, as docs/ui asks. */
+const TOUCH_PX = 44;
+const CARDS = ["Revenue", "Active orders", "New leads", "Unpaid"];
+
+type Setup = {
+  full: { slug: string; owner: string; operations: string; specialist: string; customer: string; order: string; task: string };
+  fresh: { slug: string; owner: string };
+};
+
+let setup: Setup;
+
+test.beforeAll(() => {
+  const output = execFileSync("npx", ["tsx", "e2e/setup/dashboard-company.ts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  setup = JSON.parse(output.trim().split("\n").at(-1)!) as Setup;
+});
+
+async function open(browser: Browser, cookie: string, viewport: { width: number; height: number }): Promise<Page> {
+  const context = await browser.newContext({ baseURL: REAL, viewport });
+  await context.addCookies([{ name: SESSION_COOKIE, value: cookie, ...HOST_COOKIE }]);
+  const page = await context.newPage();
+  const refused: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /Content Security Policy|Content-Security-Policy/i.test(message.text())) refused.push(message.text());
+  });
+  refusedOf.set(page, refused);
+  return page;
+}
+
+/** What the strict CSP refused on each page. */
+const refusedOf = new WeakMap<Page, string[]>();
+
+/** Checks that no script was refused, then closes the page. */
+async function close(page: Page) {
+  expect(refusedOf.get(page), "scripts refused by the CSP").toEqual([]);
+  await page.context().close();
+}
+
+const block = (page: Page, name: string) => page.getByRole("region", { name });
+
+/** The page scrolls sideways, which content must not do. */
+const scrollsSideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+
+/** Links, buttons and checkboxes of the blocks that are smaller than a finger, as "name: height". */
+async function smallTargets(page: Page): Promise<string[]> {
+  return page.locator("main").evaluate((main, least) => {
+    const targets = Array.from(main.querySelectorAll<HTMLElement>("section a, section button, section label:has(input[type=checkbox])"));
+    return targets
+      .filter((target) => target.offsetParent !== null && !target.closest("p, td") && target.getBoundingClientRect().height < least)
+      .map((target) => `${target.textContent?.trim() || target.getAttribute("aria-label")}: ${Math.round(target.getBoundingClientRect().height)}`);
+  }, TOUCH_PX);
+}
+
+for (const [width, viewport] of Object.entries(WIDTHS)) {
+  test(`@release-gate at ${width} the owner of a company with data sees the four cards and the blocks with their data`, async ({ browser }) => {
+    const page = await open(browser, setup.full.owner, viewport);
+    await page.goto(`/t/${setup.full.slug}`);
+    await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+    const numbers = block(page, "This month");
+    for (const card of CARDS) await expect(numbers.getByRole("link", { name: new RegExp(`^${card}`) })).toBeVisible();
+    await expect(numbers.getByRole("link", { name: /^Active orders/ })).toContainText("1");
+    // The table on a wide screen, the cards on a phone: the one that shows.
+    await expect(block(page, "Today's visits").getByText(setup.full.customer).filter({ visible: true }).first()).toBeVisible();
+    const tasks = block(page, "My tasks");
+    await expect(tasks.getByRole("listitem").first()).toContainText(setup.full.task);
+    await expect(tasks.getByRole("listitem").first()).toContainText("Late");
+    await expect(tasks.getByText("1 late")).toBeVisible();
+    await expect(block(page, "Needs attention")).toBeVisible();
+    await expect(block(page, "Waiting for you").getByText("No one is waiting.")).toBeVisible();
+    expect(await scrollsSideways(page)).toBe(false);
+    if (width === "phone") expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeErrors(page);
+    await close(page);
+  });
+
+  test(`@release-gate at ${width} a new company shows the empty state of each block`, async ({ browser }) => {
+    const page = await open(browser, setup.fresh.owner, viewport);
+    await page.goto(`/t/${setup.fresh.slug}`);
+    await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+    for (const card of CARDS) await expect(block(page, "This month").getByRole("link", { name: new RegExp(`^${card}`) })).toBeVisible();
+    await expect(block(page, "Needs attention").getByText("Nothing waits for you.")).toBeVisible();
+    await expect(block(page, "Today's visits").getByText("No visits today")).toBeVisible();
+    await expect(block(page, "My tasks").getByText("Nothing waits for you.")).toBeVisible();
+    await expect(block(page, "My tasks").getByRole("link", { name: "Add a task" })).toBeVisible();
+    await expect(block(page, "Waiting for you").getByText("No one is waiting.")).toBeVisible();
+    expect(await scrollsSideways(page)).toBe(false);
+    if (width === "phone") expect(await smallTargets(page)).toEqual([]);
+    await expectNoAxeErrors(page);
+    await close(page);
+  });
+}
+
+test("@release-gate each role sees the blocks it may open", async ({ browser }) => {
+  // Operations answers customers and reads the numbers: the same blocks as the owner.
+  const operations = await open(browser, setup.full.operations, WIDTHS.wide);
+  await operations.goto(`/t/${setup.full.slug}`);
+  for (const name of ["This month", "Needs attention", "Today's visits", "My tasks", "Waiting for you"]) await expect(block(operations, name)).toBeVisible();
+  await close(operations);
+
+  // A specialist starts on their own page of work, which shows their visits of today (owner's decision on the first pages).
+  const specialist = await open(browser, setup.full.specialist, WIDTHS.phone);
+  await specialist.goto(`/t/${setup.full.slug}`);
+  await expect(specialist).toHaveURL(new RegExp(`/t/${setup.full.slug}/work`));
+  await expect(specialist.getByText(setup.full.customer).first()).toBeVisible();
+  await close(specialist);
+});
