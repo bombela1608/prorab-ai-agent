@@ -231,7 +231,7 @@ describe("the phone and email of the company", () => {
 });
 
 describe("the totals of the PDF (#357)", () => {
-  const document = { currency: "USD", subtotal: BigInt(14_500), discount: BigInt(500), taxTotal: BigInt(950), total: BigInt(15_450), balance: BigInt(10_450) };
+  const document = { status: "partially_paid", currency: "USD", subtotal: BigInt(14_500), discount: BigInt(500), taxTotal: BigInt(950), total: BigInt(15_450), balance: BigInt(10_450) };
 
   it("show the discounts in the lines, the subtotal, the tax of each rate, the total and what was paid", () => {
     const taxes = [
@@ -246,6 +246,11 @@ describe("the totals of the PDF (#357)", () => {
       ["Total", "$154.50"],
       ["Paid", "$50.00"],
     ]);
+  });
+
+  it("show no money paid on a void invoice, as the page does (paidOf)", () => {
+    const rows = totalRows({ ...document, status: "void", taxes: [] });
+    expect(rows.at(-1)).toEqual(["Paid", "$0.00"]);
   });
 
   it("leave out the discounts when there are none, and show one tax row without a rate", () => {

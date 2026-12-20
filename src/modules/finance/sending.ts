@@ -62,6 +62,7 @@ async function documentOf(tx: Transaction, invoiceId: string) {
       discount: line.discount,
       total: line.total,
     })),
+    status: invoice.status,
     subtotal: invoice.subtotal,
     taxTotal: invoice.taxTotal,
     ...lineTotalsOf(invoice.lines),
