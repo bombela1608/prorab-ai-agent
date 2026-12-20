@@ -94,6 +94,7 @@
   "errors": {
     "pageFailed": "This page could not be loaded.",
     "pageFailedHint": "Check your connection and try again. If it keeps failing, send the reference to support.",
+    "reload": "Reload the page",
     "offline": "No connection. Your input is kept.",
     "offlineHint": "Try again when you are back online.",
     "notFound": "This no longer exists, or you have no access.",
