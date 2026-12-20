@@ -1,0 +1,29 @@
+# The website settings of the assistant (PILOT-F3.3): the widget of the company and its code.
+
+fragment WebsiteWidget on ChannelAccount {
+  id
+  kind
+  name
+  publicKey
+  allowedOrigins
+  greeting
+  color
+  lastSeenAt
+  version
+}
+
+query WebsiteChat {
+  tenant { timeZone }
+  channels {
+    ...WebsiteWidget
+  }
+}
+
+mutation WidgetSave($id: ID, $input: WidgetInput!, $version: Int) {
+  widgetSave(id: $id, input: $input, version: $version) {
+    channelAccount {
+      ...WebsiteWidget
+    }
+    errors { code reason message field details }
+  }
+}

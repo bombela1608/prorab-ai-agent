@@ -20,6 +20,7 @@ const STATE_TONES: Record<string, Record<string, BadgeTone>> = {
   customer: { PERSON: "neutral", COMPANY: "neutral" },
   // The states that the knowledge page shows, not the statuses of the API: uploaded and processing are both "reading".
   knowledgeVersion: { reading: "info", ready: "success", review: "warning", failed: "danger", withdrawn: "neutral", none: "neutral" },
+  widgetSeen: { SEEN: "success", NOT_SEEN: "warning" },
   payment: { PENDING: "warning", SUCCEEDED: "success", FAILED: "danger", REFUNDED: "neutral", PARTIALLY_REFUNDED: "warning", CANCELLED: "neutral", AUTHORIZED: "info", DISPUTED: "danger" },
   appointment: {
     HELD: "neutral",

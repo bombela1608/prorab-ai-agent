@@ -6,7 +6,7 @@ import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import type { LiveUpdates } from "@/platform/live";
 import { eventsFrom, pilotMachines } from "@/platform/transitions/table";
-import { STAFF_EVENTS } from "@/modules/conversations/rules";
+import { allowedOrigin, isColor, STAFF_EVENTS, WIDGET_GREETING_MAX, WIDGET_NAME_MAX } from "@/modules/conversations/rules";
 import type { MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
 import { MINUTE_MS } from "@/platform/time/units";
@@ -180,7 +180,11 @@ export function conversationRecords(customers: MockRecord[]): Record<string, Moc
     example("resolved", MOCK_CONVERSATIONS.resolved, cafe?.id ?? null),
   ];
   return {
-    ChannelAccount: [channel(WEB_CHANNEL, "WEB", "Website"), channel(EMAIL_CHANNEL, "EMAIL", "Email")],
+    ChannelAccount: [
+      // The key that /widget.js takes with the mock API (MOCK_WIDGET_KEY of modules/conversations/frame), seen an hour ago.
+      { ...channel(WEB_CHANNEL, "WEB", "Website chat"), publicKey: "wk_mock", allowedOrigins: ["https://www.example.com"], greeting: null, color: null, lastSeenAt: ago(60) },
+      channel(EMAIL_CHANNEL, "EMAIL", "Email"),
+    ],
     Conversation: examples.map((entry) => entry.conversation),
     Message: examples.flatMap((entry) => entry.messages),
   };
@@ -261,6 +265,38 @@ export function conversationResolvers(deps: ConversationDeps) {
       }) as Resolver,
     },
     Mutation: {
+      // As saveWidget of the server: the same checks, one widget per company, and the version.
+      widgetSave: ((_parent, args, context) => {
+        const store = deps.storeOf(allowed(context, "channel.manage").tenantId);
+        const input = args.input as { name: string; allowedOrigins: string[]; greeting?: string | null; color?: string | null };
+        const invalid = (field: string[], message: string, reason: string | null = null) => ({ __typename: "UserError", code: "VALIDATION", reason, message, field, details: null });
+        const errors = [];
+        const name = input.name.trim();
+        if (!name) errors.push(invalid(["input", "name"], "Enter the name.", "required"));
+        if (name.length > WIDGET_NAME_MAX) errors.push(invalid(["input", "name"], "The name is too long.", "too_long"));
+        const origins: string[] = [];
+        input.allowedOrigins.forEach((value, index) => {
+          const origin = allowedOrigin(value);
+          if (!origin) errors.push(invalid(["input", "allowedOrigins", String(index)], "Enter a website as https://www.example.com."));
+          else if (!origins.includes(origin)) origins.push(origin);
+        });
+        const greeting = input.greeting?.trim() || null;
+        if (greeting && greeting.length > WIDGET_GREETING_MAX) errors.push(invalid(["input", "greeting"], "The greeting is too long.", "too_long"));
+        const color = input.color?.trim() || null;
+        if (color && !isColor(color)) errors.push(invalid(["input", "color"], "Enter a color as #1a73e8."));
+        const widget = args.id ? store.get("ChannelAccount", String(args.id)) : store.all("ChannelAccount").find((record) => record.kind === "WEB");
+        if (errors.length > 0) return { channelAccount: null, errors };
+        if (args.id && !widget) return { channelAccount: null, errors: [userError("NOT_FOUND", null, "No widget has this id.")] };
+        if (!args.id && widget) return { channelAccount: widget, errors: [userError("GUARD_FAILED", "too_many", "The company already has its widget.")] };
+        if (widget && typeof args.version === "number" && args.version !== widget.version) {
+          return { channelAccount: widget, errors: [userError("CONFLICT", "version_old", "The widget was changed in the meantime.")] };
+        }
+        const now = new Date().toISOString();
+        const saved = widget ?? { ...channel(newId(), "WEB", name), publicKey: `wk_${newId().replaceAll("-", "")}`, lastSeenAt: null, version: 0 };
+        Object.assign(saved, { name, allowedOrigins: origins, greeting, color, version: Number(saved.version) + 1, updatedAt: now });
+        if (!widget) store.put(saved as MockRecord);
+        return { channelAccount: saved, errors: [] };
+      }) as Resolver,
       conversationAccept: change("conversation.reply", ({ store, tenantId, conversation, me }) => {
         if (!["AI_ACTIVE", "HUMAN_QUEUED", "WAITING_CUSTOMER", "HUMAN_ACTIVE"].includes(String(conversation.status))) {
           return refused(conversation, "INVALID_TRANSITION", null, "This conversation cannot be taken now.");

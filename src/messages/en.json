@@ -57,7 +57,8 @@
       "settings": "Settings",
       "locations": "Locations",
       "tax": "Tax",
-      "knowledge": "Knowledge"
+      "knowledge": "Knowledge",
+      "website": "Website chat"
     },
     "personMenuPrefix": "Menu of",
     "navCount": "{count} waiting",
@@ -1749,6 +1750,32 @@
     "emailInvalid": "Enter a valid email.",
     "sameEmail": "This is already the email of the login.",
     "tooManyEmailChanges": "Too many email changes."
+  },
+  "website": {
+    "title": "Website chat",
+    "description": "Where the chat of the assistant shows, how it greets, and the code for your website.",
+    "defaultName": "Website chat",
+    "name": "Name",
+    "nameHint": "For you only, in the inbox.",
+    "websites": "Allowed websites",
+    "websitesHint": "One per line, as https://www.example.com. The chat shows only on these websites.",
+    "wrongWebsite": "{line} is not a website. Enter it as https://www.example.com.",
+    "greeting": "Greeting",
+    "greetingHint": "The first message a visitor sees. Empty uses the standard greeting.",
+    "color": "Main color",
+    "colorHint": "As #1a73e8. Empty uses {color}.",
+    "wrongColor": "Enter a color as #1a73e8.",
+    "saved": "Website chat saved.",
+    "codeTitle": "Code for your website",
+    "codeHint": "Put this line before </body> on every page where the chat should show.",
+    "noCode": "Save the settings to get the code.",
+    "copy": "Copy code",
+    "copied": "Code copied.",
+    "copyFailed": "The code could not be copied. Select it and copy it by hand.",
+    "seen": "Seen on a website",
+    "seenAt": "Last seen {moment}.",
+    "notSeen": "Not seen yet",
+    "notSeenHint": "The chat was not loaded on an allowed website in the last 24 hours. Check that the code is on the page and the website is in the list."
   },
   "knowledge": {
     "title": "Knowledge",
