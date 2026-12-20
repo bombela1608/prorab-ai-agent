@@ -89,6 +89,17 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   const [step, setStep] = useState<{ pending: boolean; problem: string | null }>({ pending: false, problem: null });
   const [savedDraft, setSavedDraft] = useState<QuoteDraft>(() => draftOf(initial));
   const version = useRef(initial.version);
+  // The server sent a newer version than the one shown, after a step of this page or a change elsewhere: show it. The
+  // view stays mounted, so an open form or message stays (see page.tsx).
+  if (initial.version > quote.version) {
+    setQuote(initial);
+    setDraft(draftOf(initial));
+    setSavedDraft(draftOf(initial));
+  }
+  // Saves start from the newest version shown.
+  useEffect(() => {
+    if (quote.version > version.current) version.current = quote.version;
+  }, [quote.version]);
   const counter = useRef(0);
   const newLineKey = useCallback(() => `new-${++counter.current}`, []);
   const isNew = quote.id === "";

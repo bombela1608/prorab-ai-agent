@@ -13,5 +13,15 @@ export default async function QuotePage({ params }: { params: Promise<{ slug: st
   const context = await requireStaff(slug, "quote.read");
   const data = await runOperation(context, QuotePageDocument, { id });
   if (!data.quote) notFound();
-  return <QuoteView key={`${data.quote.id}:${data.quote.version}`} slug={slug} data={{ ...data, quote: data.quote }} canManage={context.session.can("quote.manage")} now={new Date().getTime()} />;
+  return (
+    <QuoteView
+      // By the quote only: the view takes in a newer version from the server and keeps what is open, such as the form to
+      // withdraw. A key with the version started the view again after each step, which closed that form.
+      key={data.quote.id}
+      slug={slug}
+      data={{ ...data, quote: data.quote }}
+      canManage={context.session.can("quote.manage")}
+      now={new Date().getTime()}
+    />
+  );
 }
