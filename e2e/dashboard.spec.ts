@@ -24,6 +24,16 @@ for (const width of [1280, 390]) {
     expect(rows).toBe(width >= 1024 ? 1 : Math.ceil(boxes.length / 2));
     expect(await scrollsSideways(page)).toBe(false);
     await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+
+    // PILOT-F7.D3: revenue by week, this week shown first; a tap on another bar shows its value, and a table the same.
+    const revenue = page.getByRole("region", { name: "Revenue by week" });
+    await expect(revenue.getByRole("status")).toContainText("(This week)");
+    const bars = revenue.getByRole("img", { name: /^Week of / });
+    await expect(bars).toHaveCount(8);
+    await bars.first().focus();
+    await expect(revenue.getByRole("status")).not.toContainText("(This week)");
+    await revenue.getByText("Show as table").click();
+    await expect(revenue.getByRole("table", { name: "Revenue by week" }).getByRole("row")).toHaveCount(9);
     if (width === 1280) await expectNoAxeErrors(page);
   });
 }

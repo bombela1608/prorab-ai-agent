@@ -144,6 +144,15 @@ One block of the dashboard: a title, the link to its list ("See all", or a label
 - States: loading (a skeleton of the same height as the content, so the page does not jump), empty (what it means and the next step), error (with Try again), hidden (`allowed` is false when the person may not open its list)
 - The content has a least height by `size` (`short` or `tall`) in every state. Colours, space and type only from the tokens.
 
+### BarChart
+
+Upright bars of a few values in plain SVG, such as revenue by week, in `src/ui/charts/`.
+
+- Props: `bars` (each with a short label, a full name, the value and its text, `current`, an optional `href`), `title`, `currentLabel`, `nameHeader`, `valueHeader`
+- The value of a bar shows on hover, focus and tap; before that, the value of the current bar. The current bar is darker and its label says the word of `currentLabel`.
+- "Show as table" opens a table with the same numbers.
+- On a phone, every other label under the bars is left out, counting from the last.
+
 ### Chart
 
 Line, bar and range charts with a table view for screen readers.

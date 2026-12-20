@@ -13,6 +13,7 @@ import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
+import { RevenueByWeek } from "./dashboard-revenue";
 import { shellOf, staffOf } from "./shell-data";
 import { isStepKey } from "./start-paths";
 import { StartSteps } from "./start-steps";
@@ -98,6 +99,9 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
       <div className={DASHBOARD_GRID}>
         {numbers && <DashboardNumbers numbers={numbers} base={base} className={SLOT.numbers} />}
         {numbersFailed && <DashboardBlock title={t("start.numbers")} state="error" className={SLOT.numbers} />}
+        {can("report.read") && can("payment.read") && (
+          <RevenueByWeek weeks={numbers?.weeks ?? null} base={base} allowed invoices={hasPage(slug, "/invoices", can)} className={SLOT.revenue} />
+        )}
         {can("report.read") && (
           <DashboardBlock
             title={t("start.attention")}

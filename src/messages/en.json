@@ -1,4 +1,7 @@
 {
+  "charts": {
+    "showTable": "Show as table"
+  },
   "common": {
     "appName": "ProRab",
     "tryAgain": "Try again",
@@ -612,6 +615,11 @@
     "weeksShow": "Show the last 8 weeks as a table",
     "weeksCaption": "The last 8 weeks",
     "weekOf": "Week of",
+    "revenueByWeek": "Revenue by week",
+    "thisWeek": "This week",
+    "weekOfDate": "Week of {date}",
+    "noPayments": "No payments yet. Record or collect the first payment.",
+    "openInvoices": "Open invoices",
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",

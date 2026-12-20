@@ -11,3 +11,18 @@ describe("the trend of a number", () => {
     expect(trendOf(null)).toBeUndefined();
   });
 });
+
+describe("the bars of revenue by week", () => {
+  it("name each week, mark the last one as this week, and give nothing without payments to read", async () => {
+    const { revenueBars } = await import("./dashboard-revenue");
+    const bars = revenueBars([
+      { start: "2026-12-07", revenue: { amount: "0", currency: "USD" }, newLeads: 0 },
+      { start: "2026-12-14", revenue: { amount: "16976", currency: "USD" }, newLeads: 7 },
+    ])!;
+    expect(bars.map(({ label, name, value, text, current }) => ({ label, name, value, text, current }))).toEqual([
+      { label: "Dec 7", name: "Week of December 7, 2026", value: 0, text: "$0.00", current: false },
+      { label: "Dec 14", name: "Week of December 14, 2026", value: 16976, text: "$169.76", current: true },
+    ]);
+    expect(revenueBars([{ start: "2026-12-14", revenue: null, newLeads: 7 }])).toBeNull();
+  });
+});
