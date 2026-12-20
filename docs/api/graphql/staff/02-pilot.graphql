@@ -1083,6 +1083,19 @@ type AttentionItem {
   since: DateTime!
 }
 
+"One week of the dashboard's sparklines, Monday to Sunday in the company's time zone. A value is null if the person may not open its list."
+type DashboardWeek {
+  start: Date!
+  revenue: Money
+  newLeads: Int
+}
+
+"One stage of the dashboard's pipeline with the count of its list of leads."
+type DashboardStage {
+  stage: PipelineStage!
+  count: Int!
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1090,10 +1103,20 @@ type OwnerDashboard {
   activeOrders: Int
   "Of all locations, because a lead has no location."
   newLeads: Int
+  "Against the same number of days right before, as revenueChange."
+  newLeadsChange: Decimal
   unpaid: Money
   overdue: Money
+  "Up to 5 open invoices: the overdue ones first, by due date, then the largest balance. Empty without invoice.read."
+  topUnpaid: [Invoice!]!
   today: [Appointment!]!
   attention: [AttentionItem!]!
+  "The newest changes of status of leads, orders, invoices and payments, newest first, worded as on the timeline of a customer. Only kinds and records the person may read; empty without history.read. At most 20."
+  recentActivity(first: Int = 10): [TimelineItem!]!
+  "The last 8 weeks, the oldest first; the last is the week of the end of the period, up to that day."
+  weeks: [DashboardWeek!]!
+  "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read."
+  pipeline: [DashboardStage!]
 }
 
 type SearchResult {

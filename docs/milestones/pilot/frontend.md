@@ -139,7 +139,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 
 As an owner, I tell the AI how to talk and what it may use.
 
-**Status:** In progress. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. Open: `/settings/assistant` (settings, hours, the list before the first switch-on, the code for the website with its check, the test chat, the numbers of 7 days, and done when 1), which needs PILOT-B3; done when 2 is by hand · **Needs:** MVP-I5
+**Status:** In progress. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. `/settings/assistant/website` is built on `channels` and `widgetSave`: allowed websites, greeting, main color, the code for the website with Copy, and whether the chat was seen on a website in the last 24 hours. Open: `/settings/assistant` (settings, hours, the list before the first switch-on, the test chat, the numbers of 7 days, and done when 1), which needs PILOT-B3; done when 2 is by hand · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B2](backend.md#pilot-b2-knowledge), [PILOT-B3](backend.md#pilot-b3-ai-assistant); wireframes [assistant](../../wireframes/agent-settings.svg), [knowledge](../../wireframes/knowledge.svg)
 
@@ -163,6 +163,8 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`, `con
 - One AI assistant per company.
 - Turning AI off does not ask. Running conversations go to people, and the page says how many there are.
 - Instructions have at most 2,000 characters.
+- The website chat has its own page, `/settings/assistant/website` ("Website chat" under Settings), because it needs only PILOT-B1. The assistant page links to it when it is built. Decided by team in owner's absence, owner may revisit.
+- The allowed websites are typed one per line; the page refuses a line that is not `https://…` before sending, and the server checks again.
 
 **Not here:** Several assistants, own tools of companies (later), cost and model.
 
@@ -327,6 +329,10 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - Numbers on the dashboard come from the same queries as the lists they open.
 - Revenue counts payments by the time they were recorded, as the Payments list filters them. A partially refunded payment counts in full until refunds exist; then the refunded part is subtracted.
 - The numbers of money are in the currency of the company. A company has one currency; payments and invoices in another are not converted.
+- Revenue and New leads show the change against the same number of days right before, as an arrow with a word, and a sparkline of the last 8 weeks, Monday to Sunday in the company's time zone; the last week ends on the last day of the period. Each week is read with the query of the list, and a table below the cards shows the same numbers.
+- Active orders and Unpaid are states, not flows, so they have no sparkline and no change: their history is not stored, and reading it back from the history of each order and invoice is not cheap.
+- "Visits this week" counts the visits of each day from Monday to Sunday, as the calendar's week, in the time zone of the company, each with the count of that day's list in the range of the person. A bar opens the calendar on its day.
+- "Leads by stage" shows the stages of the first pipeline in their order, each counted as the leads page shows that stage as a list: the board's statuses, so disqualified leads are left out. A row opens that list; the share is of the leads on the board.
 - The import accepts CSV files of up to 10,000 rows.
 - The preview is made in the browser. The server checks each row again.
 - The times of the reminders are fixed in the pilot.

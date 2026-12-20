@@ -37,6 +37,8 @@ export interface DataTableProps<Row extends { id: string }> {
   /** Shown when there are no rows because of the filters. */
   noResults?: ReactNode;
   filtersActive?: boolean;
+  /** False inside a frame of its own, such as a DashboardBlock: no border around the table, and lines between cards. */
+  framed?: boolean;
   /** Loading more rows failed. */
   error?: { reference?: string | null; onRetry: () => void } | null;
 }
@@ -58,6 +60,7 @@ export function DataTable<Row extends { id: string }>({
   noResults,
   filtersActive = false,
   error,
+  framed = true,
 }: DataTableProps<Row>) {
   const primary = columns.find((column) => column.primary) ?? columns[0];
   const others = columns.filter((column) => column !== primary);
@@ -80,7 +83,7 @@ export function DataTable<Row extends { id: string }>({
     <div className="relative space-y-4" aria-busy={loading || undefined}>
       {/* While new rows load, a bar runs above the table. The rows keep full contrast. */}
       {loading && <div aria-hidden className="skeleton-delayed skeleton-shape absolute inset-x-0 -top-2 h-1 rounded-full bg-brand" />}
-      <div className="hidden overflow-x-auto rounded-card border border-border bg-surface shadow-card sm:block">
+      <div className={cn("hidden overflow-x-auto bg-surface sm:block", framed && "rounded-card border border-border shadow-card")}>
         <table className="w-full border-collapse text-left text-base">
           <caption className="sr-only">{caption}</caption>
           <thead>
@@ -109,9 +112,9 @@ export function DataTable<Row extends { id: string }>({
         </table>
       </div>
 
-      <ul className="space-y-2 sm:hidden" aria-label={caption}>
+      <ul className={cn("sm:hidden", framed ? "space-y-2" : "divide-y divide-border")} aria-label={caption}>
         {rows.map((row) => (
-          <li key={row.id} className="rounded-card border border-border bg-surface p-4 shadow-card">
+          <li key={row.id} className={cn("bg-surface p-4", framed && "rounded-card border border-border shadow-card")}>
             <div className="flex items-center justify-between gap-2">
               {name(row)}
               {onOpen && <ChevronRight aria-hidden size={16} className="shrink-0 text-text-muted" />}

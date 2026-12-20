@@ -236,3 +236,20 @@ describe("pricing", () => {
     expect(zero.errors?.[0].extensions?.code).toBe("VALIDATION");
   });
 });
+
+describe("the place of a service (PILOT-B3.2, #438)", () => {
+  const PLACED = `mutation($id: ID, $input: CatalogItemInput!) { catalogItemSave(id: $id, input: $input) { catalogItem { id place } errors { code reason field } } }`;
+
+  it("is the customer when none is given, and a later save without one keeps it", async () => {
+    const atCustomer = await run(PLACED, { input: service("Leak check", 5000) });
+    expect(atCustomer.data!.catalogItemSave).toEqual({ catalogItem: { id: expect.any(String), place: "CUSTOMER" }, errors: [] });
+
+    const atShop = await run(PLACED, { input: service("Bench repair", 7000, { place: "LOCATION" }) });
+    const id = atShop.data!.catalogItemSave.catalogItem.id;
+    expect(atShop.data!.catalogItemSave.catalogItem.place).toBe("LOCATION");
+    const renamed = await run(PLACED, { id, input: service("Bench repair at the shop", 7000) });
+    expect(renamed.data!.catalogItemSave.catalogItem).toEqual({ id, place: "LOCATION" });
+    const moved = await run(PLACED, { id, input: service("Bench repair at home", 7000, { place: "CUSTOMER" }) });
+    expect(moved.data!.catalogItemSave.catalogItem).toEqual({ id, place: "CUSTOMER" });
+  });
+});

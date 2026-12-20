@@ -1,3 +1,4 @@
+import type { AppointmentStatus } from "@/generated/graphql/staff";
 import { isDate } from "@/ui/calendar-layout";
 
 // The address of the calendar holds the day, the view and the filter, so a link or a reload shows the same.
@@ -9,6 +10,9 @@ export const SEARCH_PARAM = "search";
 export const PAGE_PARAM = "page";
 export const LOCATION_PARAM = "location";
 export const VISIT_PARAM = "visit";
+
+/** Cancelled visits free their time, so the calendar leaves them out; the start page counts the same visits. */
+export const SHOWN_STATUSES: AppointmentStatus[] = ["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS", "COMPLETED", "INCOMPLETE", "NO_SHOW"];
 
 /** Employees shown at once. See "Decided" in MVP-F7. */
 export const EMPLOYEES_PER_PAGE = 20;
