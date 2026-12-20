@@ -17,33 +17,22 @@ import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { invoiceHref, newInvoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
-import { Steps, type Step } from "@/ui/steps";
+import { Steps } from "@/ui/steps";
 import { NotesPanel } from "../../notes/notes-panel";
 import { RecordTasks } from "../../tasks/record-tasks";
-import { invoicedTotal, orderActions, type Order, type OrderAction } from "../order-actions";
+import { flowSteps, invoicedTotal, orderActions, type Order, type OrderAction } from "../order-actions";
 import { ordersHref } from "../order-paths";
 import { CancelDialog } from "./cancel-dialog";
 import { PlanVisitDrawer } from "./plan-visit-drawer";
 
 type File = OrderFilesQuery["attachments"]["nodes"][number];
 
-/** The way of an order through its workflow. A cancelled order shows where it stopped. */
-const FLOW = ["REQUESTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CLOSED"];
 /** Statuses in which a draft invoice can be made from the order. */
 const INVOICEABLE = ["CONFIRMED", "IN_PROGRESS", "ON_HOLD", "COMPLETED"];
 /** A link that looks like a secondary button, as "Record payment" next to it. */
 const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
 /** Pictures that browsers show. Others, such as HEIC from phones, are offered as files to download. */
 const SHOWN_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-
-function flowSteps(order: Order): Step[] {
-  const reached = FLOW.indexOf(order.status);
-  return FLOW.map((status, index) => ({
-    key: status,
-    label: t(`status.salesOrder.${status}` as never),
-    state: order.status === "CANCELLED" ? (index === 0 ? "failed" : "next") : index < reached ? "done" : index === reached ? "current" : "next",
-  }));
-}
 
 function FileItem({ file }: { file: File }) {
   const shown = SHOWN_IMAGES.has(file.file.mimeType) && file.file.downloadUrl;
@@ -115,7 +104,7 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
       </p>
       <PageHeader title={order.name ? t("orders.headingNamed", { number: order.number, name: order.name }) : t("orders.heading", { number: order.number })} status={<StatusBadge machine="salesOrder" state={order.status} />} actions={mainButton} more={more} />
       <div className="mb-6">
-        <Steps label={t("orders.flow")} steps={flowSteps(order)} />
+        <Steps label={t("orders.flow")} steps={flowSteps(order.status, events.filter((entry) => entry.subjectType === "SALES_ORDER").map((entry) => entry.to))} />
       </div>
       {order.status === "REQUESTED" && order.expiresAt && <Callout tone="warning" className="mb-4">{t("orders.expires", { time: formatMoment(order.expiresAt, zone) })}</Callout>}
       {order.status === "CANCELLED" && order.cancelReason && <Callout tone="info" className="mb-4">{t("orders.cancelledBecause", { reason: order.cancelReason })}</Callout>}

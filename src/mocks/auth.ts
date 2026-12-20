@@ -14,6 +14,7 @@ import {
 import { INVITATION_DAYS } from "@/modules/team/rules";
 import { signUpCode } from "@/platform/config";
 import { newId } from "@/platform/ids";
+import { safeReturnTo } from "@/platform/pages/return-to";
 import { accepted, deviceOf, invalid, type AuthAnswer, type FieldError } from "@/modules/identity/answers";
 export type { AuthAnswer, FieldError };
 import { MOCK_ACCOUNT, MOCK_NOW, TENANTS, type MockTenant } from "./fixtures";
@@ -58,6 +59,8 @@ export interface MockAuthSession {
   lastSeenAt: string;
   /** The role in alpha chosen on /mock/sign-in, in place of the role of the membership. */
   alphaRole: RoleName | null;
+  /** The locations of alpha the member is limited to, chosen on /mock/sign-in; null for every location (#182). */
+  alphaLocationIds: string[] | null;
 }
 
 type LinkKind = "verify" | "reset" | "email";
@@ -151,8 +154,8 @@ export function sessionById(id: string | null | undefined): MockAuthSession | nu
 
 export { deviceOf };
 
-export function startSession(loginId: string, device: string, alphaRole: RoleName | null = null): MockAuthSession {
-  const session = { id: newId(), loginId, device, lastSeenAt: nowIso(), alphaRole };
+export function startSession(loginId: string, device: string, alphaRole: RoleName | null = null, alphaLocationIds: string[] | null = null): MockAuthSession {
+  const session = { id: newId(), loginId, device, lastSeenAt: nowIso(), alphaRole, alphaLocationIds };
   authState().sessions.set(session.id, session);
   return session;
 }
@@ -168,7 +171,7 @@ const LINK_HOURS: Record<LinkKind, number> = { verify: VERIFY_LINK_HOURS, email:
 const limited = (mail: { kind: MailKind; link: unknown }) => Boolean(mail.link) || mail.kind === "already-registered";
 
 /** "Sends" an email. Emails that anyone can cause stay within ADDRESS_EMAILS_PER_HOUR per address; a new link ends the older ones of its kind. */
-function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: string; password?: string; fullName?: string } | null = null): void {
+function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: string; password?: string; fullName?: string } | null = null, next: string | null = null): void {
   const state = authState();
   const now = Date.now();
   if (limited({ kind, link })) {
@@ -182,7 +185,8 @@ function send(to: string, kind: MailKind, link: { kind: LinkKind; loginId: strin
   if (link) {
     const token = `${newId()}${newId()}`.replaceAll("-", "");
     state.links.set(token, { ...link, expiresAt: now + LINK_HOURS[link.kind] * HOUR_MS, used: false });
-    href = `${LINK_PAGES[link.kind]}/${token}`;
+    // The link of a sign-up leads back to the page the person came from, as in the worker (#169).
+    href = `${LINK_PAGES[link.kind]}/${token}${next ? `?next=${encodeURIComponent(next)}` : ""}`;
   }
   state.mailbox.unshift({ id: newId(), to, kind, link: href, sentAt: new Date(now).toISOString() });
 }
@@ -266,6 +270,7 @@ export function mockSignUp(body: Record<string, unknown>, device = "Browser"): A
   if (errors.length > 0) return invalid("The sign-up has errors.", errors);
 
   const known = loginByEmail(email);
+  const next = safeReturnTo(typeof body.next === "string" ? body.next : null);
   // The link of an invitation proves its email: the login is confirmed and signed in at once, as in MVP-B4.
   const invited = typeof body.invitation_token === "string" && mockOpenInvitation(body.invitation_token)?.email === email;
   if (invited && !known?.verified) {
@@ -282,12 +287,12 @@ export function mockSignUp(body: Record<string, unknown>, device = "Browser"): A
   } else if (known) {
     // A login that was never confirmed keeps its password. The new link holds the new name and password, and its
     // button asks for that password, so nobody can set a password with the click of another person.
-    send(email, "verify-email", { kind: "verify", loginId: known.id, password: body.password as string, fullName });
+    send(email, "verify-email", { kind: "verify", loginId: known.id, password: body.password as string, fullName }, next);
   } else {
     const now = nowIso();
     const login: MockLogin = { id: newId(), email, fullName, password: body.password as string, verified: false, pendingEmail: null, memberships: [], version: 1, createdAt: now, updatedAt: now };
     authState().logins.set(login.id, login);
-    send(email, "verify-email", { kind: "verify", loginId: login.id, password: login.password, fullName });
+    send(email, "verify-email", { kind: "verify", loginId: login.id, password: login.password, fullName }, next);
   }
   return { status: 201, body: { status: "email_unverified" } };
 }

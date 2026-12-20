@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { currencySymbol, formatAddress, formatAge, formatCalendarDate, formatDate, formatDuration, formatMoney, formatPhone, contactText, moneyText, parseMoney } from "./format";
+import { describe, expect, it, vi } from "vitest";
+import { currencySymbol, formatAddress, formatAge, formatCalendarDate, formatDate, formatDay, formatDuration, formatMoney, formatPhone, contactText, moneyText, parseMoney } from "./format";
 
 describe("money", () => {
   it("reads what a person types as cents", () => {
@@ -79,5 +79,19 @@ describe("phones (#240)", () => {
   it("formats only the phones among contacts", () => {
     expect(contactText({ kind: "PHONE", value: "+12065550100" })).toBe("(206) 555-0100");
     expect(contactText({ kind: "EMAIL", value: "a@example.com" })).toBe("a@example.com");
+  });
+});
+
+describe("date formatters (#156)", () => {
+  it("are made once per language, zone and form, not once per cell", () => {
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    try {
+      const days = Array.from({ length: 20 }, (_, index) => formatDay(`2026-06-${String(index + 1).padStart(2, "0")}T18:00:00Z`, "Pacific/Auckland"));
+      for (let index = 0; index < 20; index += 1) formatDate("2026-06-19T18:00:00Z", "Pacific/Auckland");
+      expect(days[0]).toBe("June 2");
+      expect(made.mock.calls.length).toBeLessThanOrEqual(2);
+    } finally {
+      made.mockRestore();
+    }
   });
 });

@@ -14,7 +14,7 @@ import { CheckboxField, SelectField, TextField } from "@/ui/fields";
 import { Form } from "@/ui/form";
 import { t } from "@/ui/messages";
 import { NEW_INVITATION } from "./member-paths";
-import { roleSentence, type Choices, type Member } from "./members-shared";
+import { invitable, openLocations, roleSentence, type Choices, type Member } from "./members-shared";
 
 /** The role a new invitation suggests: most people who are invited do the work. */
 const SUGGESTED_ROLE_KEY = "specialist";
@@ -27,11 +27,6 @@ const schema = z.object({
 });
 
 type Values = z.infer<typeof schema>;
-
-/** The open locations of the company. The invitation asks for them only if there are several. */
-export function openLocations(choices: Choices) {
-  return choices.locations.nodes.filter((location) => !location.archivedAt);
-}
 
 /** The ids of the ticked locations. None means every location. */
 export const chosenLocations = (locations: Record<string, boolean>) => Object.keys(locations).filter((id) => locations[id]);
@@ -79,7 +74,7 @@ export function InviteDrawer({
   const run = useRunChange();
   const [dirty, setDirty] = useState(false);
   const [taken, setTaken] = useState<string | null>(null);
-  const free = choices.employees.nodes.filter((employee) => !employee.membership || employee.membership.status === "REMOVED");
+  const free = choices.employees.nodes.filter(invitable);
   const defaults = useMemo<Values>(
     () => ({
       email: "",

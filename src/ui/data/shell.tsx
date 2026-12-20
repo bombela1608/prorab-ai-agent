@@ -33,7 +33,13 @@ export function useOptionalShell(): ShellValue | null {
  * It only hides what cannot work: the server checks again on every call.
  */
 export function useCan(permission: string): boolean {
-  return useShell().permissions.includes(permission);
+  return usePermissions()(permission);
+}
+
+/** useCan for permissions known only while rendering, such as those of the pages a list links to. */
+export function usePermissions(): (permission: string) => boolean {
+  const { permissions } = useShell();
+  return (permission) => permissions.includes(permission);
 }
 
 /** True when the company is read-only. Changes are then shown disabled, with the reason. */

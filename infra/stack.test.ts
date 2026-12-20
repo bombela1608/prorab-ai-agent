@@ -284,6 +284,7 @@ describe("the release from GitHub", () => {
         "ecr:UploadLayerPart",
         "ecs:DescribeTaskDefinition",
         "ecs:DescribeTasks",
+        "ecs:ListTasks",
         "ecs:RegisterTaskDefinition",
         "ecs:RunTask",
         "iam:PassRole",

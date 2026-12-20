@@ -3,6 +3,7 @@ import { calculatePrice } from "@/modules/catalog/pricing";
 import { CONTACT_SETTING, contactOf } from "@/modules/company/contact";
 import { COUNTING_PAYMENT_STATUSES } from "@/modules/finance/rules";
 import { dateInZone } from "@/platform/time/zones";
+import { formatCalendarDate } from "@/ui/format";
 import { t } from "@/ui/messages";
 
 // What the invoice pages show and offer (MVP-F9). The rules are those of MVP-B8; the server decides, these only show.
@@ -31,7 +32,7 @@ export function firstView(overdue: number): InvoiceView {
 export const DUE_DAYS = 14;
 const DAY_MS = 86_400_000;
 
-const dayText = (date: string) => new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "long", day: "numeric", year: "numeric" }).format(new Date(`${date}T12:00:00Z`));
+const dayText = (date: string) => formatCalendarDate(date);
 
 /** The due date, and how many days it is late: "June 20, 2026 · 5 days late". */
 export function dueText(invoice: { dueAt?: string | null; isOverdue: boolean }, zone: string, now: number): string {
