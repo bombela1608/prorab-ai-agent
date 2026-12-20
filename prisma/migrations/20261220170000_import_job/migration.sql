@@ -62,7 +62,7 @@ ALTER TABLE "import_job_row" ADD CONSTRAINT "import_job_row_tenant_id_job_id_fke
 
 ALTER TABLE import_job ADD CHECK (kind IN ('customer', 'catalog_item', 'order_history'));
 ALTER TABLE import_job ADD CHECK (processed = imported + known + rejected AND processed <= total);
-ALTER TABLE import_job_row ADD CHECK (reason IN ('known', 'name_missing', 'contact_missing', 'phone_invalid', 'email_invalid', 'address_incomplete', 'too_long', 'file_refused', 'too_many'));
+ALTER TABLE import_job_row ADD CHECK (reason IN ('known', 'name_missing', 'contact_missing', 'phone_invalid', 'email_invalid', 'address_incomplete', 'too_long', 'file_refused', 'too_many', 'failed'));
 
 -- One import runs at a time in a company: a second one gets CONFLICT `import_running`.
 CREATE UNIQUE INDEX import_job_running_key ON import_job (tenant_id) WHERE finished_at IS NULL;

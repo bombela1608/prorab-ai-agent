@@ -5,7 +5,7 @@ import { fileStore } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../../test/staff";
 import { IMPORT_STARTED } from "./commands";
-import { processImport } from "./job";
+import { closeStuckImports, IMPORT_STUCK_MS, processImport } from "./job";
 import { IMPORT_MAX_ROWS } from "./parse";
 
 // PILOT-B9, the import of customers, through the staff GraphQL endpoint as the import page will use it. Files are the
@@ -194,5 +194,37 @@ describe("customerImport", () => {
     const job = await finished((await startImport("Full name,Email\nGus,gus@company.example\n")).id);
     expect(job).toMatchObject({ total: 1, imported: 0, rejected: 1 });
     expect(await reportOf(job.id)).toContain("The name is missing.");
+  });
+
+  it("refuses a row that cannot be saved as failed and imports the next rows", async () => {
+    const job = await startImport(`Name,Phone,Email,Street,City,State,ZIP,Notes\nFay Fail ${stamp},,fay.${stamp}@company.example,,,,,Gate code 12\nGil Good ${stamp},,gil.${stamp}@company.example,,,,,\n`);
+    // The note of the first row names an author that is not a member, so saving that row breaks a reference.
+    const event = await eventOf(job.id);
+    await processImport({ ...event, data: { membershipId: crypto.randomUUID() } });
+    const done = (await run(READ, { id: job.id })).data!.importJob as Job;
+    expect(done).toMatchObject({ total: 2, processed: 2, imported: 1, rejected: 1 });
+    expect(done.finishedAt).not.toBeNull();
+    expect(await reportOf(job.id)).toContain("2,This row could not be saved.");
+    expect(await owner.customer.count({ where: { tenantId: company.id, displayName: `Gil Good ${stamp}` } })).toBe(1);
+    expect(await owner.customer.count({ where: { tenantId: company.id, displayName: `Fay Fail ${stamp}` } })).toBe(0);
+  });
+
+  it("closes a job that stopped moving, so the company can import again", async () => {
+    const stuck = await startImport(bigFile("Stuck", 3));
+    await processImport(await eventOf(stuck.id), { stopAfterRows: 1 });
+    const now = new Date();
+    // A job that moved a minute ago stays open.
+    expect(await closeStuckImports(now, { tenantId: company.id })).toBe(0);
+    await owner.importJob.update({ where: { id: stuck.id }, data: { updatedAt: new Date(now.getTime() - IMPORT_STUCK_MS - 1) } });
+    expect(await closeStuckImports(now, { tenantId: company.id })).toBe(1);
+    const closed = (await run(READ, { id: stuck.id })).data!.importJob as Job;
+    expect(closed).toMatchObject({ processed: 1, imported: 1 });
+    expect(closed.finishedAt).not.toBeNull();
+    expect(closed.reportFile).not.toBeNull();
+    expect(await reportOf(stuck.id)).toContain(",This row could not be saved.");
+    // A late run of the event changes nothing, and a new import starts.
+    await processImport(await eventOf(stuck.id));
+    expect(((await run(READ, { id: stuck.id })).data!.importJob as Job).processed).toBe(1);
+    await finished((await startImport(bigFile("After", 1))).id);
   });
 });

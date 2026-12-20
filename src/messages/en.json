@@ -1813,7 +1813,8 @@
       "address_incomplete": "The address needs a street, a city, a state or region and a postal code.",
       "too_long": "A value is too long.",
       "file_refused": "The file cannot be read. Save it as CSV and upload it again.",
-      "too_many": "The file has more than {limit} rows. Split it and upload the parts."
+      "too_many": "The file has more than {limit} rows. Split it and upload the parts.",
+      "failed": "This row could not be saved. Try it again in a new import."
     }
   }
 }

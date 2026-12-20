@@ -1428,7 +1428,7 @@ create table import_job_row (
   tenant_id uuid not null references tenant (id),
   job_id uuid not null,
   line integer not null,
-  reason text not null check (reason in ('known', 'name_missing', 'contact_missing', 'phone_invalid', 'email_invalid', 'address_incomplete', 'too_long', 'file_refused', 'too_many')),
+  reason text not null check (reason in ('known', 'name_missing', 'contact_missing', 'phone_invalid', 'email_invalid', 'address_incomplete', 'too_long', 'file_refused', 'too_many', 'failed')),
   created_at timestamptz not null default now(),
   unique (tenant_id, id),
   unique (tenant_id, job_id, line)

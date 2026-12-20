@@ -167,7 +167,7 @@ A row of an import that was not imported, for its report. Tenant-owned, append-o
 |---|---|---|---|---|
 | `job_id` | uuid | no | — | → [`import_job`](15-shared-infrastructure.md#import_job) |
 | `line` | integer | no | — | Line of the row in the file, the header being line 1. `0` when the whole file was refused |
-| `reason` | text | no | — | `known`, a code of the refused row, such as `phone_invalid`, or for line 0 `file_refused` or `too_many` |
+| `reason` | text | no | — | `known`, a code of the refused row, such as `phone_invalid`, `failed` for a row that could not be saved, or for line 0 `file_refused`, `too_many` or `failed` (a job closed after it stopped moving) |
 
 Rules: unique (`tenant_id`, `job_id`, `line`). It is written in the transaction that counts its row in `import_job.processed`, so the report names each row once, also after a restart.
 

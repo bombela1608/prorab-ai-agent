@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { checkRow } from "./rows";
 
 // Reads an import file in its own process: docs/multi-tenancy.md#isolation and PILOT-B9. The worker passes the file and
@@ -11,8 +11,14 @@ export const IMPORT_READ_TIMEOUT_MS = 120_000;
 /** Memory of the reading process, in MB: 10,000 rows with their cells twice, as text and as JSON. */
 export const IMPORT_READ_MEMORY_MB = 512;
 
-// From the root of the project, as the worker starts there; no bundler sees this file.
-const READER = join(process.cwd(), "src/modules/crm/import/reader-process.ts");
+/**
+ * Most output of the reading process, in bytes. 10,000 rows of a 5 MB file come back as JSON with their cells and
+ * results in about 20 MB; a process that writes more is stopped and the file is refused.
+ */
+export const IMPORT_READ_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+// Next to this file, wherever the worker starts; no bundler sees the worker.
+const READER = fileURLToPath(new URL("./reader-process.ts", import.meta.url));
 
 /** The settings of the reading process: only what Node.js and tsx need. Database addresses and keys stay in the worker. */
 const READER_ENV_NAMES = ["PATH", "HOME", "TMPDIR", "NODE_ENV"] as const;
@@ -33,7 +39,12 @@ export async function readImport(content: Uint8Array, mapping: unknown, country:
     stdio: ["pipe", "pipe", "ignore"],
   });
   const parts: Buffer[] = [];
-  child.stdout.on("data", (part: Buffer) => parts.push(part));
+  let size = 0;
+  child.stdout.on("data", (part: Buffer) => {
+    size += part.length;
+    if (size > IMPORT_READ_OUTPUT_BYTES) child.kill("SIGKILL");
+    else parts.push(part);
+  });
   const timer = setTimeout(() => child.kill("SIGKILL"), IMPORT_READ_TIMEOUT_MS);
   const exit = new Promise<number | null>((resolve) => {
     child.on("error", () => resolve(null));

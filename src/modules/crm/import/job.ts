@@ -3,7 +3,8 @@ import type { Transaction } from "@/platform/db";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
-import { withTenant } from "@/platform/tenancy";
+import { errorFields, log } from "@/platform/log";
+import { asSystem, withTenant } from "@/platform/tenancy";
 import { IMPORT_STARTED } from "./commands";
 import { readImport, type CheckedRow } from "./reading";
 import { importReport, type ReportReason } from "./report";
@@ -14,6 +15,14 @@ import type { ImportedCustomer } from "./rows";
 // continues after the last saved row and imports no row twice.
 
 const REPORT_TYPE = "text/csv";
+
+/**
+ * A job whose counters have not moved for this long is closed by the cleaning. A run lasts at most the 15 minutes of
+ * the group `import` and saves a row every few milliseconds, so after an hour no run is coming: the event failed for
+ * good, for example because the file is gone. Without closing, the job would keep `import_job_running_key` and no new
+ * import of the company could start.
+ */
+export const IMPORT_STUCK_MS = 60 * 60_000;
 
 /**
  * Imports the rows of a job: reads the file in a process without database credentials, then saves each row in its own
@@ -36,23 +45,31 @@ export async function processImport(event: DomainEvent, options: ImportOptions =
   });
   if (!found || found.job.finishedAt) return;
   const { job, country } = found;
+  // The command took only a checked file; the check is repeated here, as the worker reads it.
+  if (job.file.scanState !== "clean") {
+    await closeWith(tenantId, jobId, "file_refused", job.file.name);
+    return;
+  }
   const read = await readImport(await fileStore().read(job.file.storageKey), job.mapping, country);
   const author = typeof event.data.membershipId === "string" ? event.data.membershipId : null;
 
   if ("problem" in read) {
-    await withTenant(tenantId, (tx) =>
-      tx.importJobRow.upsert({
-        where: { tenantId_jobId_line: { tenantId, jobId, line: 0 } },
-        create: { id: newId(), tenantId, jobId, line: 0, reason: read.problem },
-        update: {},
-      }),
-    );
-    await finish(tenantId, jobId, job.file.name, [], [], undefined);
+    await closeWith(tenantId, jobId, read.problem, job.file.name);
     return;
   }
   // The count of rows is set once; a repeated run finds it set.
   await withTenant(tenantId, (tx) => tx.importJob.updateMany({ where: { id: jobId, processed: 0, total: 0 }, data: { total: read.rows.length } }));
-  for (let done = 0; await importNextRow(tenantId, jobId, read.rows, author); done += 1) {
+  for (let done = 0; ; done += 1) {
+    let more: boolean;
+    try {
+      more = await importNextRow(tenantId, jobId, read.rows, author);
+    } catch (error) {
+      // A row that cannot be saved is refused as `failed`, and the import goes on with the next row; repeating the
+      // event would fail on the same row again and keep the company's imports locked.
+      log.error("Import row failed", { tenantId, jobId, ...errorFields(error) });
+      more = await refuseNextRow(tenantId, jobId, read.rows);
+    }
+    if (!more) break;
     if (options.stopAfterRows !== undefined && done + 1 >= options.stopAfterRows) return;
   }
   await finish(tenantId, jobId, job.file.name, read.header, read.rows, read.phoneColumn ?? undefined);
@@ -83,6 +100,49 @@ async function importNextRow(tenantId: string, jobId: string, rows: readonly Che
     await tx.importJob.update({ where: { id: jobId }, data: { processed: { increment: 1 }, [counted]: { increment: 1 }, updatedAt: now } });
     return true;
   });
+}
+
+/** Counts the next row as refused with `failed`, after its own transaction was rolled back. Returns false when every row is done. */
+async function refuseNextRow(tenantId: string, jobId: string, rows: readonly CheckedRow[]): Promise<boolean> {
+  return withTenant(tenantId, async (tx) => {
+    const [job] = await tx.$queryRaw<{ processed: number }[]>`select processed from import_job where id = ${jobId}::uuid and finished_at is null for update`;
+    if (!job || job.processed >= rows.length) return false;
+    const line = rows[job.processed].line;
+    await tx.importJobRow.upsert({ where: { tenantId_jobId_line: { tenantId, jobId, line } }, create: { id: newId(), tenantId, jobId, line, reason: "failed" }, update: {} });
+    await tx.importJob.update({ where: { id: jobId }, data: { processed: { increment: 1 }, rejected: { increment: 1 }, updatedAt: new Date() } });
+    return true;
+  });
+}
+
+/** Ends a job with one reason for the whole file, on line 0, and a report without cells. */
+async function closeWith(tenantId: string, jobId: string, reason: "file_refused" | "too_many" | "failed", fileName: string) {
+  await withTenant(tenantId, (tx) =>
+    tx.importJobRow.upsert({ where: { tenantId_jobId_line: { tenantId, jobId, line: 0 } }, create: { id: newId(), tenantId, jobId, line: 0, reason }, update: {} }),
+  );
+  await finish(tenantId, jobId, fileName, [], [], undefined);
+}
+
+/**
+ * Closes the jobs that have not moved for IMPORT_STUCK_MS, with `failed` on line 0, so the company can start a new
+ * import. The rows saved before stay, and the report lists the refused rows without their cells.
+ * Cost: one transaction per company, and per closed job one write to the file store and two transactions.
+ */
+export async function closeStuckImports(now: Date, only: { tenantId?: string } = {}): Promise<number> {
+  // Tests that move the clock forward limit the round to their own company, so imports of other tests stay.
+  const companies = await asSystem((tx) => tx.tenant.findMany({ where: only.tenantId ? { id: only.tenantId } : {}, select: { id: true }, orderBy: { id: "asc" } }));
+  const before = new Date(now.getTime() - IMPORT_STUCK_MS);
+  let closed = 0;
+  for (const company of companies) {
+    const stuck = await withTenant(company.id, (tx) =>
+      tx.importJob.findMany({ where: { finishedAt: null, updatedAt: { lt: before } }, select: { id: true, file: { select: { name: true } } } }),
+    );
+    for (const job of stuck) {
+      log.warn("Import closed as stuck", { tenantId: company.id, jobId: job.id });
+      await closeWith(company.id, job.id, "failed", job.file.name);
+      closed += 1;
+    }
+  }
+  return closed;
 }
 
 /** Does a customer that is neither archived nor merged have this phone or email? */
