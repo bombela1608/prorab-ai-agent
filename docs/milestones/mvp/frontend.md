@@ -126,7 +126,7 @@ Operations: REST `/auth/...`, `account`, `accountSave`, `slugAvailable`, `worksp
 
 As an owner, I enter what we need before the first order.
 
-**Status:** In progress. Built and tested automatically 2026-12-17; check 1 of "Done when", by hand with three people, is open · **Needs:** F1
+**Status:** In progress. Built and tested automatically 2026-12-17; check 1 of "Done when", by hand with three people, is open, as in [hand tests](hand-tests.md) · **Needs:** F1
 
 **Read first:** [opening hours](backend.md#mvp-b2-companies-are-separate); wireframes [setup](../../wireframes/onboarding.svg), [today](../../wireframes/start-today.svg), [services](../../wireframes/services.svg), [tax](../../wireframes/tax.svg), [locations](../../wireframes/locations.svg), [service](../../wireframes/catalog-item.svg), [employees](../../wireframes/employees.svg)
 
@@ -222,7 +222,7 @@ Operations: `leads`, `lead`, `pipelines`, `leadSources`, `leadSave`, `leadMove`,
 
 As an owner, I open an order and see who it is for, what was agreed and what is next.
 
-**Status:** In progress. Built and tested automatically 2026-12-17; check 3 of "Done when", an order for a new customer in less than 90 seconds by hand, is open · **Needs:** F1
+**Status:** In progress. Built and tested automatically 2026-12-17; check 3 of "Done when", an order for a new customer in less than 90 seconds by hand, is open, as in [hand tests](hand-tests.md) · **Needs:** F1
 
 **Read first:** [order workflow](../../state-machines.md#order); [path of a new visit](backend.md#mvp-b7-free-times-and-booking); wireframes [customers](../../wireframes/customers.svg), [customer](../../wireframes/customer.svg), [orders](../../wireframes/orders.svg), [new order](../../wireframes/order-new.svg), [cancel](../../wireframes/order-cancel.svg), [order](../../wireframes/order.svg), [plan visit](../../wireframes/plan-visit.svg)
 
