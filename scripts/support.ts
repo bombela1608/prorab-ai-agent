@@ -5,14 +5,7 @@ import type { RequestContext } from "@/platform/context";
 import { newId } from "@/platform/ids";
 import { findCompany, type Company } from "@/platform/tenancy";
 
-/** Reads .env.local if it exists. Online the release task gives the environment. */
-export function loadLocalEnvironment() {
-  try {
-    process.loadEnvFile(".env.local");
-  } catch {
-    // Without the file the environment alone is used.
-  }
-}
+export { loadLocalEnvironment } from "./local-environment";
 
 /** The company with this address, or the end of the script with a message. */
 export async function companyOrExit(slug: string | undefined, usage: string): Promise<Company> {
@@ -28,8 +21,8 @@ export async function companyOrExit(slug: string | undefined, usage: string): Pr
   return company;
 }
 
-/** Runs a command as support for the company, with a new idempotency key. */
-export function runAsSupport<Input, Value>(command: Command<Input, Value>, company: Company, input: unknown): Promise<CommandResult<Value>> {
+/** Runs a command as support for the company, with a new idempotency key. The input has the type of the command, so a renamed field fails to compile. */
+export function runAsSupport<Input, Value>(command: Command<Input, Value>, company: Company, input: Input): Promise<CommandResult<Value>> {
   const context: RequestContext = {
     tenantId: company.id,
     // Support works for no person of the company, so the actor has no id. The reason in the audit log names the request.

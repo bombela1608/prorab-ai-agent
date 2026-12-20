@@ -15,7 +15,7 @@ import {
   startReopenWindow,
   unassign,
 } from "@/modules/conversations/workflow";
-import { CLOSING_WINDOW_DAYS, rowsLeftToPurge } from "@/modules/company/purge";
+import { purgeFromOf, rowsLeftToPurge } from "@/modules/company/purge";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
 import { mustTransition } from "./index";
 
@@ -73,8 +73,6 @@ export interface Workflow {
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** A company with a platform hold stays held: in the MVP nothing sets it, v1.0 sends it to `suspended`. */
 const noPlatformHold: Guard = async ({ record }) =>
   record.platform_hold === true ? { code: "GUARD_FAILED", reason: "platform_hold", message: "The company is held by the platform." } : null;
@@ -83,7 +81,7 @@ const noPlatformHold: Guard = async ({ record }) =>
 const windowOver: Guard = async ({ scope, record }) => {
   if (record.legal_hold === true) return { code: "GUARD_FAILED", reason: "legal_hold", message: "A legal hold stops the deletion." };
   const closingAt = record.closing_at instanceof Date ? record.closing_at : null;
-  const purgeFrom = closingAt ? new Date(closingAt.getTime() + CLOSING_WINDOW_DAYS * DAY_MS) : null;
+  const purgeFrom = closingAt ? purgeFromOf(closingAt) : null;
   if (!purgeFrom || scope.now < purgeFrom) {
     return { code: "GUARD_FAILED", reason: "window_open", message: "The company can still cancel its deletion.", details: { purgeFrom: purgeFrom?.toISOString() ?? null } };
   }
