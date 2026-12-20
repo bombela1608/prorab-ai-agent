@@ -1,6 +1,6 @@
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import { AppError } from "@/platform/errors";
-import type { GraphQLContext } from "@/platform/graphql/context";
+import { onceForPage, type GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { withTenant } from "@/platform/tenancy";
 import { inviteMember, reinviteMember, removeMember, restoreMember, revokeInvitation, saveEmployee, setMemberRole, suspendMember } from "./commands";
@@ -25,7 +25,11 @@ function memberMutation(command: Command<never, { id: string }>) {
 
 /** Resolvers of the team operations in docs/api/graphql/staff/01-mvp.graphql. */
 export const teamResolvers = {
-  me: (_parent: unknown, _args: Args, context: GraphQLContext) => readMe(allowed(context, "self.read")),
+  // The shell of every page asks for `me`, and some pages again; one page load reads it once.
+  me: (_parent: unknown, _args: Args, context: GraphQLContext) => {
+    const session = allowed(context, "self.read");
+    return onceForPage(context, `me:${session.tenantId}:${session.access?.membershipId ?? ""}`, () => readMe(session));
+  },
   members: (_parent: unknown, args: Args, context: GraphQLContext) => readMembers(allowed(context, "member.read"), args),
   roles: (_parent: unknown, _args: Args, context: GraphQLContext) => readRoles(allowed(context, "member.read")),
   employees: (_parent: unknown, args: Args, context: GraphQLContext) => readEmployees(allowed(context, "employee.read"), args),
