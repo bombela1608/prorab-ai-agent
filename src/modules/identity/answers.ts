@@ -1,4 +1,5 @@
-import type { SignInStatus } from "./rules";
+import { t, type MessageKey } from "@/ui/messages";
+import { PASSWORD_MIN_LENGTH, type SignInStatus } from "./rules";
 
 // Answers of the REST sign-in API under /auth, as in docs/api/openapi.yaml. The server and the mock give the same ones.
 
@@ -25,6 +26,16 @@ export interface AuthRequest {
   /** The value of the session cookie, if any. */
   sessionId: string | null;
 }
+
+/** The error of one field with its text from the message files; an unknown reason gets the text of `invalid`. */
+export function fieldProblem(field: string, reason: string): FieldError {
+  const key = `authApi.fields.${reason}` as MessageKey;
+  const message = t(key, { min: PASSWORD_MIN_LENGTH });
+  return { field, reason, message: message === key ? t("authApi.fields.invalid") : message };
+}
+
+/** The answer 429 of a limit of attempts. */
+export const tooManyAttempts = (retryAfter: number): AuthAnswer => ({ status: 429, code: "RATE_LIMITED", title: t("authApi.tooManyAttempts"), retryAfter });
 
 export const accepted = (): AuthAnswer => ({ status: 202, body: { received: true } });
 
