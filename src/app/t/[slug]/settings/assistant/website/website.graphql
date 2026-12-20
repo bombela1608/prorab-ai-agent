@@ -1,0 +1,11 @@
+query WebsiteChat {
+  channels { id kind name publicKey allowedOrigins greeting color lastSeenAt active version }
+  tenant { legalName timeZone }
+}
+
+mutation WebsiteChatSave($id: ID, $input: WidgetInput!, $version: Int) {
+  widgetSave(id: $id, input: $input, version: $version) {
+    channelAccount { id kind name publicKey allowedOrigins greeting color lastSeenAt active version }
+    errors { code reason message field details }
+  }
+}
