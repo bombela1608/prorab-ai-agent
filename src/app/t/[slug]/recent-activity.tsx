@@ -8,7 +8,7 @@ import { recordHref } from "./record-links";
 
 type Entry = DashboardQuery["ownerDashboard"]["recentActivity"][number];
 
-const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
 
 /**
  * "Activity" of the dashboard (PILOT-F7.D10): the newest changes of status the person may read, with who and when.

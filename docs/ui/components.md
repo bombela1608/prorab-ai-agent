@@ -122,10 +122,19 @@ Workflow state in the language of the company.
 
 ### KpiCard
 
-One number with change and link.
+One number with its trend, an optional small chart, and a link.
 
-- Props: `label`, `value`, `change`, `detail`, `href`
+- Props: `label`, `value`, `trend` (direction `up`, `down` or `same`, with a text that says the word), `detail`, `chart`, `href`
 - States: loading, no data
+- The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
+
+### Sparkline
+
+A small line of a few values in plain SVG, such as the revenue of the last 8 weeks, in `src/ui/charts/`.
+
+- Props: `values` (the oldest first), `label`
+- The label is the text alternative, with the first and last value. The page shows the same numbers in a table.
+- Fewer than two values draw nothing.
 
 ### DashboardBlock
 
@@ -135,6 +144,24 @@ One block of the dashboard: a title, the link to its list ("See all", or a label
 - States: loading (a skeleton of the same height as the content, so the page does not jump), empty (what it means and the next step), error (with Try again), hidden (`allowed` is false when the person may not open its list)
 - The content has a least height by `size` (`short` or `tall`) in every state. Colours, space and type only from the tokens.
 - On a phone its link is at least 44 px high. On the start page each block streams on its own: the page shows the block in its loading state until its list arrives, so the slowest list does not hold the others.
+
+### BarChart
+
+Upright bars of a few values in plain SVG, such as revenue by week, in `src/ui/charts/`.
+
+- Props: `bars` (each with a short label, a full name, the value and its text, `current`, an optional `href`), `title`, `currentLabel`, `nameHeader`, `valueHeader`
+- The value of a bar shows on hover, focus and tap; before that, the value of the current bar. The current bar is darker and its label says the word of `currentLabel`.
+- "Show as table" opens a table with the same numbers.
+- On a phone, every other label under the bars is left out, counting from the last.
+
+### BarList
+
+Horizontal bars in plain SVG, one row per item in its order, such as leads by stage, in `src/ui/charts/`.
+
+- Props: `rows` (each with a name, the value, its text, its share as text, and the `href` of its list), `title`, `nameHeader`, `valueHeader`, `shareHeader`
+- Each row is a link with the name, the value and the share in words; the bar is drawn at the scale of the largest row.
+- "Show as table" opens a table with the same numbers.
+- `shareOf(value, total)` gives the share as a whole percent.
 
 ### Chart
 

@@ -4,7 +4,7 @@ import { newId } from "@/platform/ids";
 import { dateInZone } from "@/platform/time/zones";
 import { countQueries } from "../../../test/count-queries";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
-import { changeOf, periodOfDays } from "./dashboard";
+import { BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, periodOfDays, weeksUpTo } from "./dashboard";
 
 // PILOT-F7, "Done when" 2: each number of the dashboard equals the sum or count of the list that it opens, read with the
 // list's own query and the same filters.
@@ -165,6 +165,11 @@ describe("the numbers of the dashboard", () => {
     expect(dashboard.newLeads === null).toBe(!may.has("lead.read"));
     expect(dashboard.unpaid === null).toBe(!may.has("invoice.read"));
     if (!may.has("invoice.read")) expect((await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id } } }", { period })).data!.ownerDashboard.topUnpaid).toEqual([]);
+    const weeks = (await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { newLeadsChange weeks { revenue { amount } newLeads } } }", { period })).data!.ownerDashboard;
+    expect(weeks.weeks.every((week: { revenue: unknown }) => (week.revenue === null) === !may.has("payment.read"))).toBe(true);
+    expect(weeks.weeks.every((week: { newLeads: unknown }) => (week.newLeads === null) === !may.has("lead.read"))).toBe(true);
+    const stages = (await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { pipeline { count } } }", { period })).data!.ownerDashboard;
+    expect(stages.pipeline === null).toBe(!may.has("lead.read"));
   });
 
   // Review of #469: the start page reads today's visits with its own operation, so the numbers must not read them again.
@@ -175,6 +180,53 @@ describe("the numbers of the dashboard", () => {
     const asked = await countQueries(() => run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { today { id } } }", { period }));
     expect(asked.result.errors).toBeUndefined();
     expect(asked.count.statements.some((text) => VISIT_READ.test(text))).toBe(true);
+  });
+
+  // PILOT-F7.D2: the sparklines. Each week equals its list, read for the days of that week.
+  it("give 8 weeks whose revenue and new leads equal the lists of each week", async () => {
+    const WEEKS = "query($period: DateRange!) { ownerDashboard(period: $period) { newLeads newLeadsChange weeks { start revenue { amount currency } newLeads } } }";
+    const answer = await run(founder, WEEKS, { period });
+    expect(answer.errors).toBeUndefined();
+    const { weeks } = answer.data!.ownerDashboard;
+    expect(weeks.map((week: { start: string }) => week.start)).toEqual(weeksUpTo(period.to).map((week) => week.from));
+    for (const [index, days] of weeksUpTo(period.to).entries()) {
+      const range = periodOfDays(days, ZONE);
+      const within = { from: range.from.toISOString(), to: range.to.toISOString() };
+      const payments = (await run(founder, PAYMENTS, { status: ["SUCCEEDED", "PARTIALLY_REFUNDED", "DISPUTED"], period: within })).data!.payments;
+      expect(BigInt(weeks[index].revenue.amount)).toBe(sum(payments.nodes));
+      expect(weeks[index].newLeads).toBe((await run(founder, LEADS, { filter: { period: within } })).data!.leads.totalCount);
+    }
+    // The days of this month hold 12,500 and 2 leads; the weeks hold them too, as the month ends in the last week.
+    expect(weeks.reduce((total: bigint, week: { revenue: { amount: string } }) => total + BigInt(week.revenue.amount), BigInt(0)) >= BigInt(12_500)).toBe(true);
+  });
+
+  it("give the change of new leads against the days right before", async () => {
+    const range = periodOfDays(period, ZONE);
+    const days = Math.round((range.to.getTime() - range.from.getTime()) / DAY_MS);
+    const before = { from: new Date(range.from.getTime() - days * DAY_MS).toISOString(), to: range.from.toISOString() };
+    const earlier = (await run(founder, LEADS, { filter: { period: before } })).data!.leads.totalCount;
+    const answer = (await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { newLeads newLeadsChange } }", { period })).data!.ownerDashboard;
+    expect(answer.newLeadsChange).toBe(changeOf(BigInt(answer.newLeads), BigInt(earlier)));
+  });
+
+  // PILOT-F7.D6: leads by stage. Each count equals the leads page as a list of that stage, which leaves out disqualified.
+  it("give the stages of the first pipeline in order, each equal to the leads list of the stage", async () => {
+    const stages = await owner.pipelineStage.findMany({ where: { tenantId: company.id }, orderBy: { position: "asc" } });
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
+    const lead = (stageId: string, status: string) =>
+      owner.lead.create({ data: { id: newId(), tenantId: company.id, sourceId: source.id, stageId, status, contactName: "Pia Pipeline", currency: "USD", createdAt: new Date(Date.now() - 400 * DAY_MS) } });
+    await lead(stages[1].id, "contacted");
+    await lead(stages[1].id, "disqualified");
+    const answer = await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { pipeline { stage { id name } count } } }", { period });
+    expect(answer.errors).toBeUndefined();
+    const { pipeline } = answer.data!.ownerDashboard;
+    expect(pipeline.map((row: { stage: { id: string } }) => row.stage.id)).toEqual(stages.map((stage) => stage.id));
+    const pipelineId = stages[0].pipelineId;
+    for (const row of pipeline) {
+      const list = (await run(founder, LEADS, { filter: { pipelineId, status: BOARD_LEAD_STATUSES, stageId: row.stage.id } })).data!.leads;
+      expect(row.count).toBe(list.totalCount);
+    }
+    expect(pipeline[1].count).toBe(1);
   });
 
   it("are refused without report.read", async () => {
@@ -249,5 +301,16 @@ describe("the change of revenue", () => {
     expect(changeOf(BigInt(5_000), BigInt(10_000))).toBe("-0.5000");
     expect(changeOf(BigInt(10_000), BigInt(10_000))).toBe("0.0000");
     expect(changeOf(BigInt(10_000), BigInt(0))).toBeNull();
+  });
+});
+
+describe("the weeks of the sparklines", () => {
+  it("are the 8 weeks from Monday up to the last day, the last one cut at that day", () => {
+    const sunday = weeksUpTo("2026-12-20");
+    expect(sunday).toHaveLength(DASHBOARD_WEEKS);
+    expect(sunday[0]).toEqual({ from: "2026-10-26", to: "2026-11-01" });
+    expect(sunday.at(-1)).toEqual({ from: "2026-12-14", to: "2026-12-20" });
+    expect(weeksUpTo("2026-12-16").at(-1)).toEqual({ from: "2026-12-14", to: "2026-12-16" });
+    expect(weeksUpTo("2026-12-14").at(-1)).toEqual({ from: "2026-12-14", to: "2026-12-14" });
   });
 });

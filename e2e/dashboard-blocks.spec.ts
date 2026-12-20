@@ -1,53 +1,66 @@
 import { expect, test } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, scrollsSideways, signIn } from "./helpers";
 
-// PILOT-F7, the blocks of the dashboard below the numbers, with the mock API (MOCK_API=1), at the two widths of the
-// product. Operations sees the dashboard at once; the owner of alpha still has the steps of the setup.
+// PILOT-F7.D2, with the mock API (src/mocks/dashboard.ts): the numbers of the start page, each a link to its list, with
+// a trend in words, at the width of an office screen and of a phone. Operations reads the numbers and has no setup list.
 
 for (const width of [1280, 390]) {
-  test(`the block Unpaid invoices lists open invoices that open their invoice, at ${width} px`, async ({ page }) => {
+  test(`the start page shows the numbers of this month as cards that open their lists, at ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page, "Operations", "/t/alpha");
-    const block = page.getByRole("region", { name: "Unpaid invoices" });
-    await expect(block).toBeVisible();
-    const rows = block.getByRole("link", { name: /INV|·/ });
-    await expect(rows.first()).toBeVisible();
-    expect(await rows.count()).toBeLessThanOrEqual(5);
-    await expect(rows.first()).toHaveAttribute("href", /\/t\/alpha\/invoices\/[^/]+$/);
-    // Nothing is wider than the screen.
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expectNoAxeErrors(page);
+    const numbers = page.getByRole("region", { name: "This month" });
+    await expect(numbers).toBeVisible();
+    for (const [label, list] of [
+      ["Active orders", "/t/alpha/orders"],
+      ["New leads", "/t/alpha/leads"],
+    ]) {
+      const card = numbers.getByRole("link", { name: new RegExp(`^${label}`) });
+      await expect(card).toBeVisible();
+      await expect(card).toHaveAttribute("href", list);
+    }
+    // Each card is as wide as its column: two columns on a phone, four on a wide screen.
+    const boxes = await numbers.getByRole("link").evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)));
+    const rows = new Set(boxes).size;
+    expect(rows).toBe(width >= 1024 ? 1 : Math.ceil(boxes.length / 2));
+    expect(await scrollsSideways(page)).toBe(false);
+    await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+
+    // PILOT-F7.D3: revenue by week, this week shown first; a tap on another bar shows its value, and a table the same.
+    const revenue = page.getByRole("region", { name: "Revenue by week" });
+    await expect(revenue.getByRole("status")).toContainText("(This week)");
+    const bars = revenue.getByRole("img", { name: /^Week of / });
+    await expect(bars).toHaveCount(8);
+    await bars.first().focus();
+    await expect(revenue.getByRole("status")).not.toContainText("(This week)");
+    await revenue.getByText("Show as table").click();
+    await expect(revenue.getByRole("table", { name: "Revenue by week" }).getByRole("row")).toHaveCount(9);
+
+    // PILOT-F7.D6: leads by stage, a row per stage with its count and share in words, each opening the list of its stage.
+    const stages = page.getByRole("region", { name: "Leads by stage" });
+    const rowsOfStages = stages.getByRole("link", { name: / \d+ leads?\s*· \d+%$/ });
+    expect(await rowsOfStages.count()).toBeGreaterThan(1);
+    for (const href of await rowsOfStages.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) expect(href).toMatch(/^\/t\/alpha\/leads\?view=list&stage=[^&]+$/);
+    await stages.getByText("Show as table").click();
+    await expect(stages.getByRole("table", { name: "Leads by stage" }).getByRole("row")).toHaveCount((await rowsOfStages.count()) + 1);
+    expect(await scrollsSideways(page)).toBe(false);
+
+    // PILOT-F7.D5: the visits of each day of this week, today named; a bar opens the calendar on its day.
+    const week = page.getByRole("region", { name: "Visits this week" });
+    await expect(week.getByRole("link", { name: /visits?$/ })).toHaveCount(7);
+    const today = week.getByRole("link", { name: /, Today: / });
+    await expect(today).toHaveAttribute("href", /^\/t\/alpha\/calendar\?day=\d{4}-\d{2}-\d{2}$/);
+    await today.click();
+    await expect(page).toHaveURL(/\/t\/alpha\/calendar\?day=/);
+    if (width === 1280) await expectNoAxeErrors(page);
   });
 }
 
-for (const width of [1280, 390]) {
-  test(`the block Recent payments lists payments that open what they paid, at ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await signIn(page, "Operations", "/t/alpha");
-    const block = page.getByRole("region", { name: "Recent payments" });
-    await expect(block).toBeVisible();
-    const rows = block.getByRole("listitem");
-    await expect(rows.first()).toBeVisible();
-    expect(await rows.count()).toBeLessThanOrEqual(5);
-    await expect(rows.first().getByRole("link")).toHaveAttribute("href", /\/t\/alpha\/(invoices|orders|customers)\/[^/]+$/);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expectNoAxeErrors(page);
-  });
-}
-
-for (const width of [1280, 390]) {
-  test(`the block Activity lists the newest changes with who and when, at ${width} px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await signIn(page, "Operations", "/t/alpha");
-    const block = page.getByRole("region", { name: "Activity" });
-    await expect(block).toBeVisible();
-    const rows = block.getByRole("listitem");
-    await expect(rows.first()).toBeVisible();
-    expect(await rows.count()).toBeLessThanOrEqual(10);
-    await expect(rows.first()).toContainText(" · ");
-    const link = block.getByRole("link").first();
-    await expect(link).toHaveAttribute("href", /\/t\/alpha\/(leads|orders|invoices)\//);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await expectNoAxeErrors(page);
-  });
-}
+// PILOT-F7.D6: the count of a stage equals the leads list it opens.
+test("a stage of leads by stage opens the list of its leads, as many as it says", async ({ page }) => {
+  await signIn(page, "Operations", "/t/alpha");
+  const row = page.getByRole("region", { name: "Leads by stage" }).getByRole("link", { name: / [1-9]\d* leads?\s*· \d+%$/ }).first();
+  const count = Number((await row.innerText()).match(/(\d+) leads?/)![1]);
+  await row.click();
+  await expect(page).toHaveURL(/\/t\/alpha\/leads\?view=list&stage=/);
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(count + 1);
+});

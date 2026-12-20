@@ -1,4 +1,5 @@
 import type { GraphQLFieldResolver } from "graphql";
+import { BOARD_LEAD_STATUSES, changeOf, weeksUpTo } from "@/modules/reports/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { formatMoney } from "@/ui/format";
@@ -35,6 +36,7 @@ export interface DashboardLists {
   payments: Resolver;
   leads: Resolver;
   conversations: Resolver;
+  pipelines: Resolver;
 }
 
 /** Rows of one page of a list, as the largest page the lists give. */
@@ -69,6 +71,7 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
         const now = Date.now();
         const overdue = (open ?? []).filter((invoice) => invoice.isOverdue === true || (invoice.dueAt !== null && invoice.dueAt !== undefined && Date.parse(String(invoice.dueAt)) < now));
         const waiting = session.can("conversation.read") ? await rows(deps.lists.conversations, { filter: { status: ["HUMAN_QUEUED"] } }) : [];
+        const leadsIn = (range: { from: string; to: string }) => (leads ?? []).filter((lead) => within(lead.createdAt, range)).length;
         const revenue = received(period);
         const earlier = received(before);
         const attention = [
@@ -105,13 +108,21 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
             }),
           ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id.localeCompare(a.id));
         };
+        // PILOT-F7.D6: the stages of the first pipeline, each counted as the leads list of that stage.
+        const first = session.can("lead.read") ? ((await deps.lists.pipelines(undefined, {}, context, info)) as MockRecord[])[0] : undefined;
+        const pipeline: Record<string, unknown>[] | null = session.can("lead.read") ? [] : null;
+        for (const stage of (first?.stages ?? []) as MockRecord[]) {
+          const count = (await rows(deps.lists.leads, { filter: { pipelineId: first!.id, status: BOARD_LEAD_STATUSES, stageId: stage.id } })).length;
+          pipeline!.push({ __typename: "DashboardStage", stage, count });
+        }
         const sum = (records: MockRecord[]) => money(records.reduce((total, invoice) => total + cents(invoice.balance), BigInt(0)));
         return {
           __typename: "OwnerDashboard",
           revenue: payments ? money(revenue) : null,
           revenueChange: payments && earlier > BigInt(0) ? ((Number(revenue) - Number(earlier)) / Number(earlier)).toFixed(4) : null,
           activeOrders: orders ? orders.length : null,
-          newLeads: leads ? leads.filter((lead) => within(lead.createdAt, period)).length : null,
+          newLeads: leads ? leadsIn(period) : null,
+          newLeadsChange: leads ? changeOf(BigInt(leadsIn(period)), BigInt(leadsIn(before))) : null,
           unpaid: open ? sum(open) : null,
           overdue: open ? sum(overdue) : null,
           today: [],
@@ -123,6 +134,9 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
             ...[...overdue].sort((a, b) => String(a.dueAt).localeCompare(String(b.dueAt))),
             ...(open ?? []).filter((invoice) => !overdue.includes(invoice)).sort((a, b) => (cents(b.balance) > cents(a.balance) ? 1 : cents(b.balance) < cents(a.balance) ? -1 : 0)),
           ].slice(0, TOP_UNPAID_MAX),
+          // PILOT-F7.D2: the last 8 weeks, each from the same records as its list.
+          weeks: weeksUpTo(period.to).map((week) => ({ __typename: "DashboardWeek", start: week.from, revenue: payments ? money(received(week)) : null, newLeads: leads ? leadsIn(week) : null })),
+          pipeline,
         };
       },
     },

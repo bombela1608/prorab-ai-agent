@@ -3,7 +3,6 @@ import {
   CalendarSettingDocument,
   CalendarTimeOffDocument,
   CalendarVisitsDocument,
-  type AppointmentStatus,
   type CalendarVisitFragment,
   type CalendarVisitsQuery,
 } from "@/generated/graphql/staff";
@@ -11,14 +10,12 @@ import { requireStaff, runOperation, type StaffContext } from "@/platform/pages"
 import { dateInZone } from "@/platform/time/zones";
 import { periodOf, weekDates, type BusinessHours } from "@/ui/calendar-layout";
 import { t } from "@/ui/messages";
-import { calendarState, EMPLOYEES_PER_PAGE, locationChoice, matching, worksOn } from "./calendar-paths";
+import { calendarState, EMPLOYEES_PER_PAGE, locationChoice, matching, SHOWN_STATUSES, worksOn } from "./calendar-paths";
 import { allEmployees } from "./load";
 import { CalendarView } from "./calendar-view";
 
 export const metadata: Metadata = { title: t("calendar.title") };
 
-/** Cancelled visits free their time, so the calendar leaves them out. */
-const SHOWN_STATUSES: AppointmentStatus[] = ["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS", "COMPLETED", "INCOMPLETE", "NO_SHOW"];
 
 async function allVisits(context: StaffContext, variables: { period: { from: string; to: string }; employeeIds: string[]; locationId: string | null }) {
   const visits: CalendarVisitFragment[] = [];

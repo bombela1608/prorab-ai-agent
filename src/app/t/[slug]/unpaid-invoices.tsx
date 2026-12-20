@@ -9,7 +9,7 @@ import { invoiceHref, invoicesHref, newInvoiceHref } from "./invoices/invoice-pa
 
 type Invoice = DashboardQuery["ownerDashboard"]["topUnpaid"][number];
 
-const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
 
 /**
  * "Unpaid invoices" of the dashboard (PILOT-F7.D8): up to 5 open invoices, the overdue ones first, each opening its

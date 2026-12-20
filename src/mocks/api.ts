@@ -37,7 +37,6 @@ import {
 import { dateInZone } from "@/platform/time/zones";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
-import { dashboardResolvers } from "./dashboard";
 import { fileResolvers } from "./files";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
 import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
@@ -51,6 +50,7 @@ import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { notificationRecords, notificationResolvers } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
+import { dashboardResolvers } from "./dashboard";
 import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
 import { taskRecords, taskResolvers } from "./tasks";
@@ -517,7 +517,7 @@ const notifications = notificationResolvers({ storeOf, connection, isOwner: (con
 const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
 
 const dashboard = dashboardResolvers({
-  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations },
+  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations, pipelines: leads.Query.pipelines },
 });
 
 const files = fileResolvers({
@@ -540,9 +540,9 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...conversations.Query,
     ...notifications.Query,
     ...search.Query,
+    ...dashboard.Query,
     ...tasks.Query,
     ...knowledge.Query,
-    ...dashboard.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);

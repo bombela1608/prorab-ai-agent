@@ -38,9 +38,12 @@ query Dashboard($period: DateRange!) {
     revenueChange
     activeOrders
     newLeads
+    newLeadsChange
     unpaid { amount currency }
     overdue { amount currency }
     attention { reason since subject { type id label } }
+    weeks { start revenue { amount currency } newLeads }
+    pipeline { stage { id name } count }
     # The block Unpaid (PILOT-F7.D8).
     topUnpaid { id number dueAt isOverdue customer { displayName } balance { amount currency } order { id location { id timeZone } } }
     # The block Activity (PILOT-F7.D10).
@@ -62,4 +65,11 @@ query RecentPayments($status: [PaymentStatus!], $period: DateTimeRange!, $first:
       allocations { invoice { id } }
     }
   }
+}
+
+
+# The visits of one day of this week (PILOT-F7.D5): the count of the day's list, in the range of the person, with the
+# statuses that the calendar shows.
+query DayVisits($period: DateTimeRange!, $status: [AppointmentStatus!]) {
+  appointments(period: $period, status: $status, first: 1) { totalCount }
 }

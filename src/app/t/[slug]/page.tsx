@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
   DashboardDocument,
+  DayVisitsDocument,
   InboxListDocument,
   RecentPaymentsDocument,
   StartDocument,
@@ -17,16 +18,21 @@ import {
 } from "@/generated/graphql/staff";
 import { errorReporter } from "@/platform/error-reporter";
 import { runOperation } from "@/platform/pages";
-import { dayInZone } from "@/platform/time/zones";
-import { formatDay, formatMoney } from "@/ui/format";
-import { KpiCard } from "@/ui/kpi-card";
+import { dayInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { addDays, weekDates } from "@/ui/calendar-layout";
+import { formatDay } from "@/ui/format";
 import { firstPagePath, hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
+import { SHOWN_STATUSES } from "./calendar/calendar-paths";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
+import { DashboardNumbers } from "./dashboard-numbers";
+import { LeadsByStage } from "./dashboard-pipeline";
+import { RevenueByWeek } from "./dashboard-revenue";
+import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { MyTasks } from "./my-tasks";
 import { viewQuery } from "./inbox/inbox-shared";
 import { WaitingConversations } from "./waiting-conversations";
@@ -106,6 +112,17 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
           .then((answer) => answer.payments.nodes)
           .catch(failed)
       : null;
+  // PILOT-F7.D5: the visits of each day of this week, from Monday, each the count of that day's list with the statuses
+  // that the calendar shows, one after the other to hold one connection.
+  const weekVisits = async (): Promise<WeekDay[]> => {
+    const days: WeekDay[] = [];
+    for (const date of weekDates(day.date)) {
+      const range = { from: zonedToUtcOrThrow(date, "00:00", zone).toISOString(), to: zonedToUtcOrThrow(addDays(date, 1), "00:00", zone).toISOString() };
+      days.push({ date, count: (await runOperation(context, DayVisitsDocument, { period: range, status: SHOWN_STATUSES })).appointments.totalCount ?? 0 });
+    }
+    return days;
+  };
+  const week = can("schedule.read") ? weekVisits().catch(failed) : null;
   // "Waiting for you" (#491): the Waiting view of the inbox, for those who answer customers.
   const waiting =
     can("conversation.read") && can("conversation.reply")
@@ -149,9 +166,24 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             <AttentionBlock numbers={numbers} slug={slug} zone={zone} />
           </Suspense>
         )}
+        {numbers && can("payment.read") && (
+          <Suspense fallback={loading(t("start.revenueByWeek"), SLOT.revenue)}>
+            <RevenueBlock numbers={numbers} base={base} invoices={hasPage(slug, "/invoices", can)} />
+          </Suspense>
+        )}
         {today && (
           <Suspense fallback={loading(t("start.todayBlock"), SLOT.today)}>
             <TodayBlock today={today} href={hasPage(slug, "/calendar", can) ? `${base}/calendar` : undefined} date={day.date} zone={zone} caption={title} />
+          </Suspense>
+        )}
+        {week && (
+          <Suspense fallback={loading(t("start.weekVisits"), SLOT.week)}>
+            <WeekBlock week={week} today={day.date} base={base} canPlan={can("schedule.manage")} />
+          </Suspense>
+        )}
+        {numbers && can("lead.read") && (
+          <Suspense fallback={loading(t("start.leadsByStage"), SLOT.pipeline)}>
+            <PipelineBlock numbers={numbers} slug={slug} />
           </Suspense>
         )}
         {tasks && (
@@ -269,6 +301,20 @@ async function WaitingBlock({ waiting, slug }: { waiting: Promise<InboxListQuery
   return <WaitingConversations initial={initial} slug={slug} now={Date.now()} className={SLOT.waiting} />;
 }
 
+async function RevenueBlock({ numbers, base, invoices }: { numbers: Numbers; base: string; invoices: boolean }) {
+  const loaded = await numbers;
+  return <RevenueByWeek weeks={loaded?.weeks ?? null} base={base} allowed invoices={invoices} className={SLOT.revenue} />;
+}
+
+async function WeekBlock({ week, today, base, canPlan }: { week: Promise<WeekDay[] | null>; today: string; base: string; canPlan: boolean }) {
+  return <VisitsThisWeek days={await week} today={today} base={base} canPlan={canPlan} className={SLOT.week} />;
+}
+
+async function PipelineBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
+  const loaded = await numbers;
+  return <LeadsByStage pipeline={loaded ? loaded.pipeline : null} slug={slug} className={SLOT.pipeline} />;
+}
+
 async function UnpaidBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; zone: string; now: number; canCreate: boolean }) {
   const loaded = await numbers;
   return <UnpaidInvoices invoices={loaded?.topUnpaid ?? []} state={loaded ? "ready" : "error"} className={SLOT.unpaid} {...rest} />;
@@ -303,42 +349,4 @@ async function ActivityBlock({
 }) {
   const loaded = await numbers;
   return <RecentActivity entries={loaded?.recentActivity ?? []} state={loaded ? "ready" : "error"} className={SLOT.activity} {...rest} />;
-}
-
-/** A change as a percent with its sign, such as "+12.5%". */
-function percent(change: string): string {
-  const value = Number(change) * 100;
-  return `${value > 0 ? "+" : ""}${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value)}%`;
-}
-
-/** The numbers of this month, each opening its list. A number the person may not see is null and has no card. */
-function DashboardNumbers({ numbers, base, className }: { numbers: DashboardQuery["ownerDashboard"]; base: string; className: string }) {
-  const money = (value: { amount: string; currency: string }) => formatMoney(value.amount, value.currency);
-  return (
-    <section aria-labelledby="numbers-title" className={className}>
-      <h2 id="numbers-title" className="mb-2 text-sm font-medium text-text-muted">
-        {t("start.numbers")}
-      </h2>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {numbers.revenue && (
-          <KpiCard
-            label={t("start.revenue")}
-            value={money(numbers.revenue)}
-            change={numbers.revenueChange ? t("start.revenueChange", { change: percent(numbers.revenueChange) }) : undefined}
-            href={`${base}/payments`}
-          />
-        )}
-        {numbers.activeOrders !== null && numbers.activeOrders !== undefined && <KpiCard label={t("start.activeOrders")} value={numbers.activeOrders} href={`${base}/orders`} />}
-        {numbers.newLeads !== null && numbers.newLeads !== undefined && <KpiCard label={t("start.newLeads")} value={numbers.newLeads} href={`${base}/leads`} />}
-        {numbers.unpaid && (
-          <KpiCard
-            label={t("start.unpaid")}
-            value={money(numbers.unpaid)}
-            detail={numbers.overdue && BigInt(numbers.overdue.amount) > BigInt(0) ? t("start.overdue", { amount: money(numbers.overdue) }) : undefined}
-            href={`${base}/invoices`}
-          />
-        )}
-      </div>
-    </section>
-  );
 }
