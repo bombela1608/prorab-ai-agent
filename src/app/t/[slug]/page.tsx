@@ -18,6 +18,7 @@ import { isStepKey } from "./start-paths";
 import { StartSteps } from "./start-steps";
 import { TODAY_VISITS_MAX } from "./today-model";
 import { TodayVisits } from "./today-visits";
+import { UnpaidInvoices } from "./unpaid-invoices";
 
 // The tab carries the name of the menu entry: the heading changes from the steps to today's visits, the page does not.
 export const metadata: Metadata = { title: t("shell.nav.dashboard") };
@@ -108,6 +109,17 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
           >
             {numbers && <AttentionList entries={numbers.attention} slug={slug} zone={zone} />}
           </DashboardBlock>
+        )}
+        {can("report.read") && can("invoice.read") && (
+          <UnpaidInvoices
+            invoices={numbers?.topUnpaid ?? []}
+            state={numbers ? "ready" : "error"}
+            slug={slug}
+            zone={zone}
+            now={new Date().getTime()}
+            canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")}
+            className={SLOT.unpaid}
+          />
         )}
         {today && (
           <DashboardBlock

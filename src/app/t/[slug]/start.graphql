@@ -41,5 +41,7 @@ query Dashboard($period: DateRange!) {
     unpaid { amount currency }
     overdue { amount currency }
     attention { reason since subject { type id label } }
+    # The block Unpaid (PILOT-F7.D8).
+    topUnpaid { id number dueAt isOverdue customer { displayName } balance { amount currency } order { id location { id timeZone } } }
   }
 }

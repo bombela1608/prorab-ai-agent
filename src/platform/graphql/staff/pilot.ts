@@ -1053,6 +1053,7 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     newLeads: t.field({ type: "Int", nullable: true, description: "Of all locations, because a lead has no location.", resolve: get("newLeads") }),
     unpaid: t.field({ type: MoneyRef, nullable: true, resolve: get("unpaid") }),
     overdue: t.field({ type: MoneyRef, nullable: true, resolve: get("overdue") }),
+    topUnpaid: t.field({ type: [InvoiceRef], nullable: { list: false, items: false }, description: "Up to 5 open invoices: the overdue ones first, by due date, then the largest balance. Empty without invoice.read.", resolve: get("topUnpaid") }),
     today: t.field({ type: [AppointmentRef], nullable: { list: false, items: false }, resolve: get("today") }),
     attention: t.field({ type: [AttentionItemRef], nullable: { list: false, items: false }, resolve: get("attention") }),
   }) });

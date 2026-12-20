@@ -351,6 +351,36 @@ export async function sumOfInvoiceBalances(context: RequestContext, args: Record
   return withTenant(context.tenantId, async (tx) => (await tx.invoice.aggregate({ where: await invoicesWhere(tx, context, args, known), _sum: { balance: true } }))._sum.balance ?? ZERO);
 }
 
+/** How many invoices the block "Unpaid" of the dashboard shows (PILOT-F7.D8). */
+export const TOP_UNPAID_MAX = 5;
+
+/**
+ * The open invoices that most need money, from the list `invoices(status: OPEN, PARTIALLY_PAID)`: the overdue ones first,
+ * the oldest due date first, then the others with the largest balance first (PILOT-F7.D8).
+ * Cost: one transaction with up to two reads of ids, then the invoices of the page as `invoices` reads them.
+ */
+export async function readTopUnpaid(context: RequestContext, args: { locationId: string | null }, known?: { oldest: string | null }) {
+  scopeFilter(context, "invoice.read");
+  return withTenant(context.tenantId, async (tx) => {
+    const where = await invoicesWhere(tx, context, { status: UNPAID_STATUSES.map((status) => status.toUpperCase()), locationId: args.locationId }, known);
+    const late = { dueAt: { lt: context.now } };
+    const overdue = await tx.invoice.findMany({ where: { AND: [where, late] }, select: { id: true, orderId: true }, orderBy: [{ dueAt: "asc" }, { id: "asc" }], take: TOP_UNPAID_MAX });
+    const rest =
+      overdue.length < TOP_UNPAID_MAX
+        ? await tx.invoice.findMany({ where: { AND: [where, { NOT: late }] }, select: { id: true, orderId: true }, orderBy: [{ balance: "desc" }, { id: "asc" }], take: TOP_UNPAID_MAX - overdue.length })
+        : [];
+    const page = [...overdue, ...rest];
+    if (page.length === 0) return [];
+    const graph = await withOrders(
+      tx,
+      context,
+      page.map((row) => row.orderId),
+      (orders) => financeGraph(tx, context, { invoiceIds: page.map((row) => row.id), orders }),
+    );
+    return page.map((row) => graph.invoices.get(row.id)!);
+  });
+}
+
 /** `invoices`: newest first, in the range of invoice.read. */
 export async function readInvoices(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
   scopeFilter(context, "invoice.read");

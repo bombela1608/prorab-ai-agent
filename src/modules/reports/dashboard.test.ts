@@ -127,6 +127,16 @@ describe("the numbers of the dashboard", () => {
     expect(north).toMatchObject({ revenue: { amount: "0" }, activeOrders: 1, newLeads: 2, unpaid: { amount: "0" }, overdue: { amount: "0" } });
   });
 
+  // PILOT-F7.D8: the block "Unpaid" shows up to 5 open invoices, overdue ones first by due date, then the largest balance.
+  it("list the top unpaid invoices from the list of open invoices, overdue ones first", async () => {
+    const answer = await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id isOverdue balance { amount } } } }", { period });
+    expect(answer.errors).toBeUndefined();
+    const top = answer.data!.ownerDashboard.topUnpaid as { id: string; isOverdue: boolean; balance: { amount: string } }[];
+    expect(top.map((invoice) => [invoice.isOverdue, invoice.balance.amount])).toEqual([[true, "4000"], [false, "30000"]]);
+    const listed = (await run(founder, "query { invoices(status: [OPEN, PARTIALLY_PAID], first: 100) { nodes { id } } }")).data!.invoices.nodes.map((node: { id: string }) => node.id);
+    expect(top.every((invoice) => listed.includes(invoice.id))).toBe(true);
+  });
+
   it("leave out a number whose list the person may not open", async () => {
     const hr = await createLogin(owner, "Hana HR");
     await addMember(owner, company.id, hr, "hr");
@@ -139,6 +149,7 @@ describe("the numbers of the dashboard", () => {
     expect(dashboard.activeOrders === null).toBe(!may.has("order.read"));
     expect(dashboard.newLeads === null).toBe(!may.has("lead.read"));
     expect(dashboard.unpaid === null).toBe(!may.has("invoice.read"));
+    if (!may.has("invoice.read")) expect((await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id } } }", { period })).data!.ownerDashboard.topUnpaid).toEqual([]);
   });
 
   // Review of #469: the start page reads today's visits with its own operation, so the numbers must not read them again.

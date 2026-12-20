@@ -15,6 +15,8 @@ const ACTIVE_ORDERS = ["CONFIRMED", "IN_PROGRESS", "ON_HOLD"];
 const UNPAID = ["OPEN", "PARTIALLY_PAID"];
 /** Entries of "Needs attention", as ATTENTION_MAX of the server. */
 const ATTENTION_MAX = 10;
+/** Invoices of the block Unpaid invoices, as TOP_UNPAID_MAX of the server (PILOT-F7.D8). */
+const TOP_UNPAID_MAX = 5;
 const DAY_MS = 86_400_000;
 
 const cents = (value: unknown) => BigInt(String((value as { amount?: string } | null)?.amount ?? "0"));
@@ -82,6 +84,11 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
           overdue: open ? sum(overdue) : null,
           today: [],
           attention,
+          // Overdue ones first by due date, then the largest balance, as readTopUnpaid of the server.
+          topUnpaid: [
+            ...[...overdue].sort((a, b) => String(a.dueAt).localeCompare(String(b.dueAt))),
+            ...(open ?? []).filter((invoice) => !overdue.includes(invoice)).sort((a, b) => (cents(b.balance) > cents(a.balance) ? 1 : cents(b.balance) < cents(a.balance) ? -1 : 0)),
+          ].slice(0, TOP_UNPAID_MAX),
         };
       },
     },

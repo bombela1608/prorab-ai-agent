@@ -71,6 +71,8 @@ test("the start page shows the owner today's visits and its actions, with no ref
   const attention = page.getByRole("region", { name: "Needs attention" });
   await expect(attention).toBeVisible();
   await expect(attention.getByRole("listitem").first().or(attention.getByText("Nothing waits for you."))).toBeVisible();
+  // PILOT-F7.D8: the block Unpaid shows its invoices or its empty state.
+  await expect(page.getByRole("region", { name: "Unpaid invoices" }).getByRole("listitem").first().or(page.getByText("Nothing unpaid."))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();

@@ -42,3 +42,16 @@ describe("ownerDashboard mock", () => {
     expect(ownerDashboard).toMatchObject({ revenue: null, activeOrders: null, newLeads: null, unpaid: null, attention: [] });
   });
 });
+
+describe("the top unpaid invoices of the mock (PILOT-F7.D8)", () => {
+  it("are open invoices of the list, overdue ones first, at most 5", async () => {
+    const { ownerDashboard } = await run<{ ownerDashboard: { topUnpaid: { id: string; isOverdue: boolean }[] } }>("query ($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id isOverdue } } }", { period: YEAR });
+    const open = (await run<{ invoices: { nodes: { id: string }[] } }>("{ invoices(status: [OPEN, PARTIALLY_PAID], first: 200) { nodes { id } } }")).invoices.nodes.map((node) => node.id);
+    const top = ownerDashboard.topUnpaid;
+    expect(top.length).toBeGreaterThan(0);
+    expect(top.length).toBeLessThanOrEqual(5);
+    expect(top.every((invoice) => open.includes(invoice.id))).toBe(true);
+    const firstOnTime = top.findIndex((invoice) => !invoice.isOverdue);
+    expect(firstOnTime === -1 || top.slice(firstOnTime).every((invoice) => !invoice.isOverdue)).toBe(true);
+  });
+});

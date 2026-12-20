@@ -1092,6 +1092,8 @@ type OwnerDashboard {
   newLeads: Int
   unpaid: Money
   overdue: Money
+  "Up to 5 open invoices: the overdue ones first, by due date, then the largest balance. Empty without invoice.read."
+  topUnpaid: [Invoice!]!
   today: [Appointment!]!
   attention: [AttentionItem!]!
 }

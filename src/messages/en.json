@@ -596,6 +596,10 @@
     "overdue": "{amount} overdue",
     "attention": "Needs attention",
     "nothingWaits": "Nothing waits for you.",
+    "unpaidTitle": "Unpaid invoices",
+    "nothingUnpaid": "Nothing unpaid.",
+    "createInvoice": "Create invoice",
+    "overdueWord": "Overdue",
     "since": "since {moment}",
     "reason": {
       "CONVERSATION_WAITING": "Waits for an answer",
