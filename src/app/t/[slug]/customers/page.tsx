@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { CustomerSettingDocument, CustomersDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
-import { PageHeader } from "@/ui/page-header";
-import { CustomersView, NewCustomerButton } from "./customers-view";
+import { CustomersHeader, CustomersView } from "./customers-view";
 
 export const metadata: Metadata = { title: t("customers.title") };
 
@@ -16,7 +15,7 @@ export default async function CustomersPage({ params, searchParams }: { params: 
   const [first, setting] = await Promise.all([runOperation(context, CustomersDocument, { search: text }), runOperation(context, CustomerSettingDocument, {})]);
   return (
     <>
-      <PageHeader title={t("customers.title")} actions={<NewCustomerButton />} />
+      <CustomersHeader />
       <CustomersView initial={first.customers} search={text} country={setting.tenant.country} />
     </>
   );

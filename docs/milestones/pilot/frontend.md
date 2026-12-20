@@ -139,7 +139,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 
 As an owner, I tell the AI how to talk and what it may use.
 
-**Status:** In progress. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. Open: `/settings/assistant` (settings, hours, the list before the first switch-on, the code for the website with its check, the test chat, the numbers of 7 days, and done when 1), which needs PILOT-B3; done when 2 is by hand · **Needs:** MVP-I5
+**Status:** In progress. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. `/settings/assistant/website` is built on `channels` and `widgetSave`: allowed websites, greeting, main color, the code for the website with Copy, and whether the chat was seen on a website in the last 24 hours. Open: `/settings/assistant` (settings, hours, the list before the first switch-on, the test chat, the numbers of 7 days, and done when 1), which needs PILOT-B3; done when 2 is by hand · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B2](backend.md#pilot-b2-knowledge), [PILOT-B3](backend.md#pilot-b3-ai-assistant); wireframes [assistant](../../wireframes/agent-settings.svg), [knowledge](../../wireframes/knowledge.svg)
 
@@ -163,6 +163,8 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`, `con
 - One AI assistant per company.
 - Turning AI off does not ask. Running conversations go to people, and the page says how many there are.
 - Instructions have at most 2,000 characters.
+- The website chat has its own page, `/settings/assistant/website` ("Website chat" under Settings), because it needs only PILOT-B1. The assistant page links to it when it is built. Decided by team in owner's absence, owner may revisit.
+- The allowed websites are typed one per line; the page refuses a line that is not `https://…` before sending, and the server checks again.
 
 **Not here:** Several assistants, own tools of companies (later), cost and model.
 
