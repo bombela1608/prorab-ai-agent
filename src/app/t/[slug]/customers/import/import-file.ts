@@ -99,3 +99,21 @@ export function previewOf(file: ImportFile, targets: readonly (Target | null)[],
 export function exampleOf(file: ImportFile, column: number): string {
   return file.rows.find((row) => (row.cells[column] ?? "").trim() !== "")?.cells[column]?.trim() ?? "";
 }
+
+/** The field of each column name, as the person chose them for the last import. */
+export type SavedColumns = Record<string, Target>;
+
+export function savedColumnsOf(header: readonly string[], targets: readonly (Target | null)[]): SavedColumns {
+  return Object.fromEntries(header.flatMap((name, index) => (targets[index] ? [[name, targets[index]]] : [])));
+}
+
+/**
+ * The guessed targets, with the choices of the last import for columns of the same name. So a corrected report, which
+ * keeps the columns of the file, is read as the file was: as it is.
+ */
+export function withSaved(header: readonly string[], guessed: readonly (Target | null)[], saved: SavedColumns | null): (Target | null)[] {
+  if (!saved) return [...guessed];
+  const chosen = header.map((name) => (Object.hasOwn(saved, name) && (TARGETS as readonly string[]).includes(saved[name]) ? saved[name] : null));
+  const taken = new Set(chosen.filter((target) => target !== null));
+  return header.map((name, index) => chosen[index] ?? (guessed[index] && !taken.has(guessed[index]!) && !Object.hasOwn(saved, name) ? guessed[index] : null));
+}

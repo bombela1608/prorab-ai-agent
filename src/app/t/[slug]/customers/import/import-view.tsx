@@ -2,6 +2,7 @@
 
 import { Upload } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useId, useMemo, useRef, useState } from "react";
 import { CustomerImportDocument, ImportUploadCreateDocument } from "@/generated/graphql/staff";
 import { IMPORT_MAX_ROWS } from "@/modules/crm/import/parse";
@@ -15,8 +16,9 @@ import { DataTable, type Column } from "@/ui/data-table";
 import { contactText, formatAddress } from "@/ui/format";
 import { t, type MessageKey } from "@/ui/messages";
 import { Steps, type StepState } from "@/ui/steps";
-import { customersHref } from "../customer-paths";
-import { exampleOf, guessTargets, mappingOf, PREVIEW_ROWS, previewOf, readFile, TARGETS, type PreviewRow, type Target } from "./import-file";
+import { customerImportHref } from "../customer-paths";
+import { exampleOf, guessTargets, mappingOf, PREVIEW_ROWS, previewOf, readFile, savedColumnsOf, TARGETS, withSaved, type PreviewRow, type Target } from "./import-file";
+import { rememberImport, useLastImport } from "./import-memory";
 
 // The import of customers (PILOT-F7): choose a file, match its columns, see the preview, start. The file is read and
 // checked in the browser; the server reads it again and checks each row.
@@ -31,7 +33,13 @@ const SKIP = "";
 type Stage = "file" | "columns" | "preview" | "started";
 const STAGES: readonly Stage[] = ["file", "columns", "preview", "started"];
 
+/** The page of one import: its progress and result. */
+const importJobHref = (slug: string, id: string) => `${customerImportHref(slug)}/${encodeURIComponent(id)}`;
+
 type Loaded = { name: string; bytes: Uint8Array; header: string[]; rows: { line: number; cells: string[] }[] };
+
+/** A count as the page writes it, such as 1,000. */
+const formatCount = (value: number) => value.toLocaleString("en-US");
 
 const targetLabel = (target: Target) => t(`customers.import.target.${target.replace(".", "_")}` as MessageKey);
 
@@ -43,14 +51,15 @@ function failureText(outcome: Exclude<Outcome<unknown>, { kind: "ok" }>): string
 }
 
 export function ImportView({ country }: { country: string }) {
-  const { slug } = useShell();
+  const { slug, memberId } = useShell();
   const run = useRunChange();
+  const router = useRouter();
+  const last = useLastImport(memberId);
   const [stage, setStage] = useState<Stage>("file");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [targets, setTargets] = useState<(Target | null)[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [started, setStarted] = useState<{ total: number } | null>(null);
 
   const preview = useMemo(() => (loaded && stage === "preview" ? previewOf(loaded, targets, country) : null), [loaded, targets, country, stage]);
 
@@ -62,7 +71,7 @@ export function ImportView({ country }: { country: string }) {
     if (!read.ok) return setProblem(t(`import.reasons.${read.problem.reason}`, { limit: IMPORT_MAX_ROWS.toLocaleString("en-US") }));
     if (read.file.rows.length === 0) return setProblem(t("customers.import.noRows"));
     setLoaded({ name: file.name, bytes, ...read.file });
-    setTargets(guessTargets(read.file.header));
+    setTargets(withSaved(read.file.header, guessTargets(read.file.header), last?.columns ?? null));
     setStage("columns");
   };
 
@@ -94,8 +103,10 @@ export function ImportView({ country }: { country: string }) {
       }
       const job = await run(CustomerImportDocument, { fileId, mapping: mappingOf(loaded.header, targets) }, "customerImport", newKey());
       if (job.kind !== "ok") return setProblem(failureText(job));
-      setStarted({ total: loaded.rows.length });
+      const jobId = (job.value as { id: string }).id;
+      rememberImport(memberId, { jobId, columns: savedColumnsOf(loaded.header, targets) });
       setStage("started");
+      router.push(importJobHref(slug, jobId));
     } finally {
       setBusy(false);
     }
@@ -116,6 +127,13 @@ export function ImportView({ country }: { country: string }) {
         <Callout tone="danger" live>
           {problem}
         </Callout>
+      )}
+      {stage === "file" && last && (
+        <p className="text-base">
+          <Link href={importJobHref(slug, last.jobId)} className="font-medium text-brand underline">
+            {t("customers.import.openLast")}
+          </Link>
+        </p>
       )}
       {stage === "file" && <FileStep onFile={choose} />}
       {stage === "columns" && loaded && (
@@ -139,25 +157,20 @@ export function ImportView({ country }: { country: string }) {
             {t("customers.import.previewTitle")}
           </h2>
           <p className="text-base text-text">
-            {t("customers.import.previewSummary", { total: loaded.rows.length, shown: Math.min(PREVIEW_ROWS, loaded.rows.length) })}{" "}
-            {preview.refused > 0 && <span className="font-semibold text-danger">{t("customers.import.previewRefused", { count: preview.refused })}</span>}
+            {t("customers.import.previewSummary", { total: formatCount(loaded.rows.length), shown: Math.min(PREVIEW_ROWS, loaded.rows.length) })}{" "}
+            {preview.refused > 0 && <span className="font-semibold text-danger">{t("customers.import.previewRefused", { count: formatCount(preview.refused) })}</span>}
           </p>
           <PreviewTable rows={preview.rows} />
           <p className="text-sm text-text-muted">{t("customers.import.knownHint")}</p>
           <div className="flex flex-wrap gap-2">
             <Button tone="primary" onClick={() => void start()} disabled={busy} aria-busy={busy || undefined}>
-              {busy ? t("customers.import.starting") : t("customers.import.start", { total: loaded.rows.length })}
+              {busy ? t("customers.import.starting") : t("customers.import.start", { total: formatCount(loaded.rows.length) })}
             </Button>
             <Button onClick={() => (setStage("columns"), setProblem(null))} disabled={busy}>
               {t("customers.import.back")}
             </Button>
           </div>
         </section>
-      )}
-      {stage === "started" && started && (
-        <Callout tone="success" live title={t("customers.import.startedTitle")} action={<Link href={customersHref(slug)} className="font-medium text-brand underline">{t("customers.import.toCustomers")}</Link>}>
-          {t("customers.import.startedText", { total: started.total })}
-        </Callout>
       )}
     </div>
   );

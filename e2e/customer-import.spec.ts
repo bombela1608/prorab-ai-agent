@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { expectNoAxeErrors, signIn } from "./helpers";
 
@@ -44,19 +45,62 @@ test("an owner imports a file of Excel: columns, preview with errors, start", as
   await expectNoAxeErrors(page);
 
   await page.getByRole("button", { name: "Import 3 rows" }).click();
-  await expect(page.getByText("The import has started")).toBeVisible();
+  await page.waitForURL(/\/customers\/import\/[0-9a-f-]{36}$/);
+  const result = page.getByRole("region", { name: "Result" });
+  await expect(result.getByRole("definition").nth(0)).toHaveText("1");
+  await expect(result.getByRole("definition").nth(2)).toHaveText("2");
+  await expectNoAxeErrors(page);
   await page.getByRole("link", { name: "Open the customers" }).click();
   await page.getByLabel("Search customers").fill(suffix);
   await expect(page.getByRole("row", { name: new RegExp(`José Núñez ${suffix}`) })).toBeVisible();
 });
 
-test("a file without the column of the name asks for it", async ({ page }) => {
+test("a file without a known name column: the name is chosen, and the corrected report is read the same way", async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const number = () => String(1000 + Math.floor(Math.random() * 8999));
   await signIn(page, "Owner", "/t/alpha/customers/import");
-  await page.getByLabel("Choose a CSV file").setInputFiles({ name: "phones.csv", mimeType: "text/csv", buffer: Buffer.from("Who,Mobile\nAna,415 555 0101\n") });
+  const csv = `Who,Mobile\nAna ${suffix},415 555 ${number()}\n,415 555 ${number()}\n`;
+  await page.getByLabel("Choose a CSV file").setInputFiles({ name: "phones.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
   await expect(page.getByLabel("Field of the column Who")).toHaveValue("");
   await page.getByRole("button", { name: "Show preview" }).click();
   await expect(page.getByText("Choose the column of the name.")).toBeVisible();
   await page.getByLabel("Field of the column Who").selectOption("name");
   await page.getByRole("button", { name: "Show preview" }).click();
-  await expect(page.getByRole("row", { name: /^Row 2 Ana/ })).toContainText("Ready");
+  await expect(page.getByRole("row", { name: new RegExp(`^Row 2 Ana ${suffix}`) })).toContainText("Ready");
+  await page.getByRole("button", { name: "Import 2 rows" }).click();
+
+  const result = page.getByRole("region", { name: "Result" });
+  await expect(result.getByRole("definition").nth(2)).toHaveText("1");
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download report" }).click();
+  const report = await readFile((await (await downloading).path())!, "utf8");
+  expect(report).toContain("3,The name is missing.,,");
+
+  // The person writes the missing name into the report and imports it as it is.
+  const corrected = report.replace("3,The name is missing.,,", `3,The name is missing.,Bo ${suffix},`);
+  await page.getByRole("link", { name: "Import the corrected report" }).click();
+  await page.getByLabel("Choose a CSV file").setInputFiles({ name: "import-report.csv", mimeType: "text/csv", buffer: Buffer.from(corrected) });
+  await expect(page.getByLabel("Field of the column Who")).toHaveValue("name");
+  await expect(page.getByLabel("Field of the column Mobile")).toHaveValue("phone");
+  await expect(page.getByLabel("Field of the column Line")).toHaveValue("");
+  await page.getByRole("button", { name: "Show preview" }).click();
+  await page.getByRole("button", { name: "Import 1 rows" }).click();
+  await expect(page.getByRole("region", { name: "Result" }).getByRole("definition").nth(0)).toHaveText("1");
+  await expect(page.getByText("Every row was imported.")).toBeVisible();
+});
+
+test("a long import shows its progress, and can be left and opened again", async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const rows = Array.from({ length: 1000 }, (_, index) => `Bulk ${suffix} ${index},bulk${index}.${suffix}@example.com`);
+  await signIn(page, "Owner", "/t/alpha/customers/import");
+  await page.getByLabel("Choose a CSV file").setInputFiles({ name: "bulk.csv", mimeType: "text/csv", buffer: Buffer.from(["Name,Email", ...rows].join("\n")) });
+  await page.getByRole("button", { name: "Show preview" }).click();
+  await page.getByRole("button", { name: "Import 1,000 rows" }).click();
+  await expect(page.getByRole("progressbar", { name: "Rows imported" })).toBeVisible();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await expectNoAxeErrors(page);
+
+  await page.goto("/t/alpha/customers/import");
+  await page.getByRole("link", { name: "Open the last import" }).click();
+  await expect(page.getByRole("region", { name: "Result" }).getByRole("definition").nth(0)).toHaveText("1,000", { timeout: 20_000 });
 });

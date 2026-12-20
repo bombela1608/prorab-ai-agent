@@ -938,10 +938,22 @@
       "knownHint": "A row whose phone or email a customer already has changes nothing. The result names it.",
       "start": "Import {total} rows",
       "starting": "Starting the import…",
-      "startedTitle": "The import has started",
-      "startedText": "The {total} rows are imported now. This goes on if you leave the page.",
       "toCustomers": "Open the customers",
-      "rowNumber": "Row {line}"
+      "rowNumber": "Row {line}",
+      "openLast": "Open the last import",
+      "running": "The import is running",
+      "progressLabel": "Rows imported",
+      "progress": "{processed} of {total} rows",
+      "canLeave": "You can leave this page. The import goes on, and this page shows the result.",
+      "resultTitle": "Result",
+      "imported": "Imported",
+      "known": "Already known",
+      "refused": "Refused",
+      "reportTitle": "Report of the rows that were not imported",
+      "reportText": "The report lists each refused and each known row with its number and the reason, then the columns of your file. Correct the refused rows in it and import it again as it is: known rows change nothing.",
+      "download": "Download report",
+      "again": "Import the corrected report",
+      "allImported": "Every row was imported."
     }
   },
   "orders": {

@@ -16,3 +16,8 @@ mutation CustomerImport($fileId: ID!, $mapping: JSON!) {
     errors { code reason message field details }
   }
 }
+
+# One import, as its page shows it while it runs and at the end.
+query ImportJob($id: ID!) {
+  importJob(id: $id) { id total processed imported known rejected finishedAt reportFile { name downloadUrl } }
+}
