@@ -14,7 +14,7 @@ import { moneyText, parseMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { useToast } from "@/ui/toast";
-import { BackToStart } from "../../back-to-start";
+import { BackToStart, useFromStart, useNextStep } from "../../back-to-start";
 import { keptQuery } from "../service-paths";
 
 const WHOLE = /^\d+$/;
@@ -89,7 +89,11 @@ export function ServiceForm({ service, currency }: { service: ServiceFieldsFragm
     [run, service, currency],
   );
 
+  const fromStart = useFromStart();
+  const nextStep = useNextStep();
+  // From the setup, the next step opens at once (#366); otherwise the list.
   const back = () => {
+    if (fromStart) return void nextStep();
     router.push(listHref);
     router.refresh();
   };

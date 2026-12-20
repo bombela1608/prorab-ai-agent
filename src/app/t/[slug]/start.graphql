@@ -25,3 +25,8 @@ mutation OnboardingClose {
     errors { code reason message field details }
   }
 }
+
+# The steps again after a step was saved, to open the next open one.
+query OnboardingNext {
+  onboarding { key done url }
+}

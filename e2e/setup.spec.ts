@@ -64,12 +64,9 @@ test("an owner goes through the four steps of the setup and then sees today's vi
   await page.getByLabel("Price").fill("120");
   await expectNoAxeErrors(page);
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("row", { name: /Window cleaning/ })).toContainText("1 h 30 min");
-  await expect(page.getByRole("row", { name: /Window cleaning/ })).toContainText("$120.00");
-  await page.getByRole("link", { name: "Back to Get started" }).click();
 
-  // 3. Tax in percent, with an example.
-  await page.getByRole("link", { name: "Continue with tax" }).click();
+  // 3. Tax in percent, with an example. Saving the service opened this step at once (#366).
+  await page.waitForURL(new RegExp(`/t/${slug}/settings/tax\\?from=start$`));
   await expect(page.getByLabel("Tax rate in percent")).toHaveValue("0");
   await page.getByLabel("Tax rate in percent").fill("8.87501");
   await page.getByLabel("Tax rate in percent").blur();
@@ -86,7 +83,8 @@ test("an owner goes through the four steps of the setup and then sees today's vi
   await page.getByLabel("Full name").fill("Ivy Long");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Ivy Long is added.")).toBeVisible();
-  await page.getByRole("link", { name: "Back to Get started" }).click();
+  // The last step is done, so the start page opens at once (#366).
+  await expect(page).toHaveURL(new RegExp(`/t/${slug}$`));
 
   // All done: the list can be closed, and the page shows today's visits.
   await expect(steps(page).getByRole("listitem")).toHaveText([/, done$/, /, done$/, /, done$/, /, done$/]);
@@ -95,6 +93,11 @@ test("an owner goes through the four steps of the setup and then sees today's vi
   await expect(page.getByRole("heading", { name: /^Today, / })).toBeVisible();
   await expect(page.getByText("No visits today")).toBeVisible();
   await expectNoAxeErrors(page);
+
+  // The service of step 2 reads in hours and minutes, with its price.
+  await page.goto(`/t/${slug}/services`);
+  await expect(page.getByRole("row", { name: /Window cleaning/ })).toContainText("1 h 30 min");
+  await expect(page.getByRole("row", { name: /Window cleaning/ })).toContainText("$120.00");
 });
 
 // #243: the phone and email of the company are optional at creation and change with the locations.

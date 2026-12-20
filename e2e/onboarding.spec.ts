@@ -30,6 +30,9 @@ test("from sign-up to a working team, with the real server", async ({ page, brow
   await page.getByLabel("Minutes").fill("30");
   await page.getByLabel("Price").fill("95");
   await page.getByRole("button", { name: "Save" }).click();
+  // From the setup, the next step opens at once (#366).
+  await page.waitForURL(new RegExp(`/t/${slug}/settings/tax\\?from=start$`));
+  await page.goto(`/t/${slug}/services`);
   await expect(page.getByRole("row", { name: /Gutter cleaning/ })).toContainText("$95.00");
 
   // The invitation of a colleague.
