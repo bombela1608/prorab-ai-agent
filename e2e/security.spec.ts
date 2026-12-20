@@ -82,6 +82,8 @@ test("with the policy a photo is added on the phone and shown to the office, and
   await phone.goto(`/t/${setup.slug}/work/${setup.orders.cancelAfter.visitId}`);
   await phone.getByRole("region", { name: "Notes and photos" }).getByLabel("Add photo").setInputFiles({ name: "pixel.png", mimeType: "image/png", buffer: PIXEL });
   await expect(phone.getByText("pixel.png was added.")).toBeVisible();
+  // The service worker that keeps the work pages for use without a connection (MVP-F8) is registered under the policy.
+  await expect.poll(() => phone.evaluate(async () => Boolean(await navigator.serviceWorker.getRegistration()))).toBe(true);
   expect(await violations(phone)).toEqual([]);
 
   const office = await open(browser, setup.office);
@@ -89,6 +91,9 @@ test("with the policy a photo is added on the phone and shown to the office, and
     await office.goto(`/t/${setup.slug}${path}`);
     await expect(office.getByRole("heading", { level: 1 }).first()).toBeVisible();
   }
+  // The inbox listens to live updates: React runs and the connection for them is allowed.
+  await office.goto(`/t/${setup.slug}/inbox`);
+  await expect(office.locator("html[data-live]")).toBeAttached();
   await office.goto(`/t/${setup.slug}/orders/${setup.orders.cancelAfter.id}`);
   await expect(office.getByRole("img", { name: "pixel.png" }).or(office.getByText("pixel.png")).first()).toBeVisible();
   expect(await violations(office)).toEqual([]);
