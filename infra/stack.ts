@@ -14,6 +14,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as rds from "aws-cdk-lib/aws-rds";
 import * as route53 from "aws-cdk-lib/aws-route53";
+import * as route53targets from "aws-cdk-lib/aws-route53-targets";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secrets from "aws-cdk-lib/aws-secretsmanager";
 import * as sns from "aws-cdk-lib/aws-sns";
@@ -97,6 +98,8 @@ export class ProrabStack extends cdk.Stack {
     super(scope, id, props);
     const { domain, alarmEmail, imageTag } = props;
     const appHost = `app.${domain}`;
+    // The chat widget answers only on its own host (#179), served by the same load balancer and certificate (#177).
+    const widgetHost = `widget.${domain}`;
     const appUrl = `https://${appHost}`;
 
     const { zone } = props;
@@ -208,12 +211,21 @@ export class ProrabStack extends cdk.Stack {
       taskSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       domainName: appHost,
       domainZone: zone,
-      certificate: new acm.Certificate(this, "Certificate", { domainName: appHost, validation: acm.CertificateValidation.fromDns(zone) }),
+      certificate: new acm.Certificate(this, "Certificate", {
+        domainName: appHost,
+        subjectAlternativeNames: [widgetHost],
+        validation: acm.CertificateValidation.fromDns(zone),
+      }),
       redirectHTTP: true,
       healthCheckGracePeriod: START_GRACE,
       minHealthyPercent: 100,
       maxHealthyPercent: 200,
       circuitBreaker: { rollback: true },
+    });
+    new route53.ARecord(this, "WidgetRecord", {
+      zone,
+      recordName: widgetHost,
+      target: route53.RecordTarget.fromAlias(new route53targets.LoadBalancerTarget(app.loadBalancer)),
     });
     app.targetGroup.configureHealthCheck({ path: "/health", healthyHttpCodes: "200" });
     // The pattern refuses 0 tasks, which only the first release needs.
