@@ -3,7 +3,7 @@ import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/pl
 import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { dateInZone, isCalendarDate } from "@/platform/time/zones";
-import { SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "./rules";
+import { durationProblem, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY, TAX_PERCENT_LIMIT } from "./rules";
 import { quantityProblem } from "./pricing";
 
 // Commands of services, prices and tax: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
@@ -87,8 +87,10 @@ export const saveCatalogItem = defineCommand({
     if (!unit) errors.push(invalid(["input", "unit"], "Enter the unit.", "required"));
     else if (unit.length > SERVICE_TEXT_MAX) errors.push(invalid(["input", "unit"], "The unit is too long.", "too_long"));
     if (input.kind !== "SERVICE") errors.push(invalid(["input", "kind"], "Only services exist in the MVP."));
-    if (input.durationMinutes == null) errors.push(invalid(["input", "durationMinutes"], "Enter the duration.", "required"));
-    else if (input.durationMinutes < 1) errors.push(invalid(["input", "durationMinutes"], "The duration must be at least one minute."));
+    const duration = durationProblem(input.durationMinutes);
+    if (duration === "required") errors.push(invalid(["input", "durationMinutes"], "Enter the duration.", "required"));
+    else if (duration === "too_short") errors.push(invalid(["input", "durationMinutes"], "The duration must be at least one minute."));
+    else if (duration === "too_long") errors.push(invalid(["input", "durationMinutes"], `The duration can be at most ${SERVICE_DURATION_MAX_MINUTES} minutes.`, "too_long"));
     if (!input.price) errors.push(invalid(["input", "price"], "Enter the price.", "required"));
     else if (input.price.amount < BigInt(0)) errors.push(invalid(["input", "price"], "The price cannot be negative."));
     else if (input.price.currency !== company.currency) errors.push(invalid(["input", "price"], "The price must be in the currency of the company.", "wrong_currency"));
@@ -104,7 +106,8 @@ export const saveCatalogItem = defineCommand({
       await tx.catalogItem.create({ data: { id: savedId, tenantId, ...data, createdAt: now } });
     } else {
       const current = await tx.catalogItem.findUnique({ where: { id: itemId } });
-      if (!current) return refused(notFound("service"));
+      // Only services are changed here: saving another kind of item would turn it into a service (#167).
+      if (!current || current.kind !== "service") return refused(notFound("service"));
       if (seen != null && seen !== current.version) return versionOld(current, "service");
       await tx.catalogItem.update({ where: { id: itemId }, data: { ...data, version: { increment: 1 } } });
       savedId = itemId;
