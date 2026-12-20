@@ -77,3 +77,15 @@ describe("free times in the mock", () => {
     expect([...names]).toEqual(["Dina Roy"]);
   });
 });
+
+// Code review of #320: a price check of an archived service is refused, as on the server.
+describe("a price check in the mock", () => {
+  beforeEach(() => resetMock());
+
+  it("refuses an archived service", async () => {
+    const parts = await run<Parts>(PARTS);
+    const itemId = parts.catalogItems.nodes[0].id;
+    await run("mutation($id: ID!) { catalogItemArchive(id: $id) { errors { code } } }", { id: itemId });
+    await expect(run("query($input: PricingInput!) { pricing(input: $input) { total { amount } } }", { input: { lines: [{ catalogItemId: itemId, quantity: "1" }] } })).rejects.toThrow(/archived/);
+  });
+});

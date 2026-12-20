@@ -257,7 +257,9 @@ export async function readPricing(context: RequestContext, input: { locationId?:
     const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true, country: true, timeZone: true } });
     const location = input.locationId && isUuid(input.locationId) ? await tx.location.findUnique({ where: { id: input.locationId }, select: { timeZone: true } }) : null;
     if (input.locationId && !location) throw new AppError("VALIDATION", "The location does not exist.");
-    const result = await priceLines(tx, context.tenantId, input.lines, { at: input.at ?? context.now, timeZone: location?.timeZone ?? tenant.timeZone, prefix: ["input", "lines"], company: tenant });
+    // A price check belongs to no order: every line is new, also one that names an id (code review of #320).
+    const lines = input.lines.map((line) => ({ ...line, id: null }));
+    const result = await priceLines(tx, context.tenantId, lines, { at: input.at ?? context.now, timeZone: location?.timeZone ?? tenant.timeZone, prefix: ["input", "lines"], company: tenant });
     if (Array.isArray(result)) throw new AppError("VALIDATION", result.map((error) => error.message).join(" "));
     const money = (amount: bigint) => moneyOf(amount, tenant.currency);
     return {

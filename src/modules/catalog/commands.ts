@@ -14,7 +14,6 @@ import { quantityProblem } from "./pricing";
 export const STANDARD_PRICE_LIST = "Standard";
 /** The rate of a new company: no tax until the owner sets one. */
 const NEW_COMPANY_RATE = "0";
-/** Decimals of a stored rate, as numeric(7,6) of tax_rate.rate. */
 /** The quantity from which the base price applies. */
 const BASE_MIN_QUANTITY = "1";
 
