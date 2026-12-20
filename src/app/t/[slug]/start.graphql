@@ -73,3 +73,18 @@ query RecentPayments($status: [PaymentStatus!], $period: DateTimeRange!, $first:
 query DayVisits($period: DateTimeRange!, $status: [AppointmentStatus!]) {
   appointments(period: $period, status: $status, first: 1) { totalCount }
 }
+
+# "To approve" (PILOT-F7 D11): the quotes of the list's view To approve, the first of them with what the block shows.
+query WaitingQuotes($first: Int!) {
+  quotes(status: [PENDING_APPROVAL], first: $first) {
+    totalCount
+    nodes {
+      id
+      number
+      customer { displayName }
+      total { amount currency }
+      discount { amount currency }
+      createdBy { id name }
+    }
+  }
+}

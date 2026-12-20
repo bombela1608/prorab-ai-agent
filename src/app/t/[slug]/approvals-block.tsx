@@ -2,9 +2,8 @@ import Link from "next/link";
 import { DashboardBlock, type DashboardBlockState } from "@/ui/dashboard-block";
 import { formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
+import { APPROVALS_SHOWN } from "./approvals-model";
 
-/** How many quotes the block shows; the link opens the whole list. */
-export const APPROVALS_SHOWN = 5;
 
 type Money = { amount: string; currency: string };
 

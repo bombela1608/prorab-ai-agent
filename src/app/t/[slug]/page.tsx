@@ -10,6 +10,7 @@ import {
   StartDocument,
   TasksPageDocument,
   TodayDocument,
+  WaitingQuotesDocument,
   type DashboardQuery,
   type InboxListQuery,
   type RecentPaymentsQuery,
@@ -26,6 +27,8 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardBlock } from "@/ui/dashboard-block";
+import { ApprovalsBlock } from "./approvals-block";
+import { APPROVALS_SHOWN, waitingQuotesOf } from "./approvals-model";
 import { AttentionList } from "./attention-list";
 import { SHOWN_STATUSES } from "./calendar/calendar-paths";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
@@ -56,7 +59,7 @@ const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-cent
  * it shows the numbers of this month to those with report.read (PILOT-F7), and today's visits. A role with its own first
  * page, such as Finance, goes there once that page is built.
  * Cost: one operation, then today's visits, the numbers, the person's open tasks, the waiting conversations and the
- * recent payments together, each block streamed as its list arrives; `Shell` comes from the layout through ./shell-data.
+ * recent payments and the quotes to approve together, each block streamed as its list arrives; `Shell` comes from the layout through ./shell-data.
  */
 export default async function CompanyStart({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -123,6 +126,12 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
     return days;
   };
   const week = can("schedule.read") ? weekVisits().catch(failed) : null;
+  // "To approve" (#495): the list's view To approve, one more than shown, so the person's own quote can be left out.
+  const approvals = can("quote.approve")
+    ? runOperation(context, WaitingQuotesDocument, { first: APPROVALS_SHOWN + 1 })
+        .then((answer) => waitingQuotesOf(answer.quotes, me.id))
+        .catch(failed)
+    : null;
   // "Waiting for you" (#491): the Waiting view of the inbox, for those who answer customers.
   const waiting =
     can("conversation.read") && can("conversation.reply")
@@ -169,6 +178,11 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
         {numbers && can("payment.read") && (
           <Suspense fallback={loading(t("start.revenueByWeek"), SLOT.revenue)}>
             <RevenueBlock numbers={numbers} base={base} invoices={hasPage(slug, "/invoices", can)} />
+          </Suspense>
+        )}
+        {approvals && (
+          <Suspense fallback={null}>
+            <ApprovalsLoaded approvals={approvals} slug={slug} />
           </Suspense>
         )}
         {today && (
@@ -287,6 +301,12 @@ async function TodayBlock({ today, href, date, zone, caption }: { today: Promise
       <TodayVisits visits={visits} total={appointments.totalCount ?? visits.length} date={date} zone={zone} caption={caption} />
     </DashboardBlock>
   );
+}
+
+/** "To approve" once its quotes are in. While they load it shows nothing, since it may stay hidden. */
+async function ApprovalsLoaded({ approvals, slug }: { approvals: Promise<ReturnType<typeof waitingQuotesOf> | null>; slug: string }) {
+  const loaded = await approvals;
+  return <ApprovalsBlock quotes={loaded?.quotes ?? []} total={loaded?.total ?? 0} slug={slug} allowed state={loaded ? "ready" : "error"} className={SLOT.approvals} />;
 }
 
 async function TasksBlock({ tasks, slug, zone }: { tasks: Promise<TasksPageQuery["tasks"]["nodes"] | null>; slug: string; zone: string }) {
