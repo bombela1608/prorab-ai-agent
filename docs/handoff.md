@@ -150,6 +150,29 @@ Left for the owner from the night:
 | `/t/none/` links: which page shows them; QA to say | #240 |
 | Purge of very large companies (policy per statement, batch deletes; RLS and `app_purge` grant change), and a file uploaded through a link issued before `closing` | #325 |
 
+## Night of 2026-12-20
+
+- Online, in order: `b5bdde150965` (03:07 UTC), `faaa51f2a23a` (04:13), `1ec946028a6d` (05:17). Batch 6 is going out now: #348 (strict CSP with a nonce), #354 and #355.
+- Merged: batch 4 (20 PRs), #341, #342 and #356.
+- Queued: batch 7 (#362, #365, #358, #360, #352, #361), then #370, #363, #367 and #371.
+- Triage against `main`: #240, #179, #134 and #177 have no code left for the team. What is left is for the owner, below.
+
+Left for the owner:
+
+| Item | Issue |
+|---|---|
+| Rolling deploys of the chat: sticky sessions on the target group, or keep the old chat files | #179 item 4 |
+| `terms_acceptance` rows after a purge: keep, keep without names, or delete | #134 item 1 |
+| `WIDGET_TOKEN_KEYS` as a secret of the app and worker; until then the widget answers 404 online | #177 |
+| Purge of a large company: policy per statement and batch deletes (RLS and grant change) | #325 |
+| Minor notes of the code reviewer on the PRs of the night (closed; read when convenient) | #337 |
+| A `closing` company: the chat keeps answering, but rule 7 and multi-tenancy say only `active` | #346 |
+| Error texts without a limit or a next step | #353 |
+| MVP-I5 item 1: invite a colleague on production | MVP-I5 |
+| MVP-I5 item 4: waits for SES production access | MVP-I5 |
+| Hand tests of MVP-F3 and MVP-F6: see `docs/milestones/mvp/hand-tests.md` once #367 merges | #367 |
+| `/t/none/` links: which page shows them? | #240 |
+
 ## Waiting for the owner
 
 Decisions that the reviews of 2026-12-19 left, each with its issue. The faults that needed none are fixed in PRs.
