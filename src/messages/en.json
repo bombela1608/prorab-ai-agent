@@ -942,7 +942,24 @@
       "accepted": "Quotes the customer accepted show here, each with its order.",
       "ended": "Declined, expired, replaced and withdrawn quotes show here.",
       "all": "Every quote of the company shows here."
-    }
+    },
+    "heading": "Quote {number}",
+    "headingRevision": "Quote {number}, revision {revision}",
+    "lines": "Lines",
+    "message": "Message to the customer",
+    "subtotal": "Subtotal",
+    "discount": "Discount",
+    "tax": "Tax",
+    "total": "Total",
+    "saving": "Saving…",
+    "savedAt": "Saved {time}",
+    "unsaved": "Finish the lines to save.",
+    "saveFailed": "The draft could not be saved: {reason}",
+    "retry": "Try again",
+    "conflict": "This draft was changed in another window. Which version do you keep?",
+    "keepMine": "Keep mine",
+    "takeTheirs": "Use the other version",
+    "readOnly": "Only a draft can be changed."
   },
   "orders": {
     "title": "Orders",

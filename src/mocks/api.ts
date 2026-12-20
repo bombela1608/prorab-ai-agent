@@ -52,7 +52,7 @@ import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
-import { quoteRecords } from "./quotes";
+import { quoteRecords, quoteResolvers } from "./quotes";
 import { taskRecords, taskResolvers } from "./tasks";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 import { slugOfAddress } from "@/platform/company-address";
@@ -119,7 +119,7 @@ function alphaRecords(): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)), ...knowledgeRecords(), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, alphaOwner()) };
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)), ...knowledgeRecords(), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, alphaOwner(), alphaServices()) };
 }
 
 /** The owner of alpha as the example login signs in: the member of the session, for the example tasks. */
@@ -498,6 +498,11 @@ const knowledge = knowledgeResolvers({ storeOf, connection });
 
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
+const quotes = quoteResolvers({ storeOf, priceLines: orders.priceLines, actorOf: (context) => {
+  const session = context.session as MockSession;
+  return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
+} });
+
 const tasks = taskResolvers({
   storeOf,
   connection,
@@ -584,6 +589,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...notifications.Mutation,
     ...tasks.Mutation,
     ...knowledge.Mutation,
+    ...quotes.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
       const store = storeOf(session.tenantId);

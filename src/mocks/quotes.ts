@@ -1,7 +1,10 @@
+import type { GraphQLFieldResolver } from "graphql";
+import type { GraphQLContext } from "@/platform/graphql/context";
+import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import { DAY_MS } from "@/platform/time/units";
 import { dateInZone } from "@/platform/time/zones";
-import type { MockRecord } from "./store";
+import type { MockRecord, Store } from "./store";
 
 // The example quotes of alpha for the list of PILOT-F4: one or more in each view, a sent one with days left and one on its
 // last day, and a quote replaced by its second revision. The list itself is the generic list of the mock, filtered by status.
@@ -43,6 +46,7 @@ export function quoteRecords(
   customers: MockRecord[],
   location: { id: string; timeZone: string },
   author: { id: string; name: string },
+  services: { id: string }[] = [],
   now: number = Date.now(),
 ): Record<string, MockRecord[]> {
   if (customers.length === 0) return { Quote: [] };
@@ -68,7 +72,7 @@ export function quoteRecords(
       lead: null,
       address: null,
       message: null,
-      lines: [{ __typename: "DocumentLine", id: newId(), orderLineId: null, catalogItem: null, description: seed.description, quantity: "1", unitPrice: total, discount: null, taxRate: "0", total }],
+      lines: [{ __typename: "DocumentLine", id: newId(), orderLineId: null, catalogItem: services.length > 0 ? ref("CatalogItem", services[index % services.length].id) : null, description: seed.description, quantity: "1", unitPrice: total, discount: null, taxRate: "0", total }],
       subtotal: total,
       discount: money(0),
       tax: money(0),
@@ -89,4 +93,70 @@ export function quoteRecords(
     };
   });
   return { Quote: quotes };
+}
+
+type Args = Record<string, unknown>;
+type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
+type LineInput = { catalogItemId?: string | null; description?: string | null; quantity: string; unitPrice?: { amount: bigint | string } | null; discount?: { amount: bigint | string } | null };
+type Priced = { errors: unknown[]; priced?: { subtotal: bigint; discount: bigint; tax: bigint; total: bigint }; lines?: MockRecord[] };
+
+export interface QuoteDeps {
+  storeOf: (tenantId: string) => Store;
+  /** Prices lines as the server does, as for orders. */
+  priceLines: (store: Store, lenient: boolean, lines: LineInput[]) => Priced;
+  actorOf: (context: GraphQLContext) => { type: string; id: string; name: string };
+}
+
+const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
+
+/**
+ * quoteSave of PILOT-B4 for the editor of PILOT-F4.2: a new draft is numbered, only a draft changes, an old version is
+ * refused with the quote as it is now, and the lines are priced as for orders. The rest of the quote mock is generic.
+ */
+export function quoteResolvers(deps: QuoteDeps) {
+  const quoteSave: Resolver = (_parent, args, context) => {
+    const session = allowed(context, "quote.manage");
+    const store = deps.storeOf(session.tenantId);
+    const input = args.input as { customerId: string; locationId: string; addressId?: string | null; lines: LineInput[]; validUntil?: string | null; message?: string | null };
+    let quote = typeof args.id === "string" ? store.get("Quote", args.id) : null;
+    if (typeof args.id === "string" && !quote) return { quote: null, errors: [error("NOT_FOUND", null, "No quote has this id.", ["id"])] };
+    if (quote && typeof args.version === "number" && args.version !== quote.version) {
+      return { quote, errors: [error("CONFLICT", "version_old", "The quote was changed in the meantime.")] };
+    }
+    if (quote && quote.status !== "DRAFT") return { quote, errors: [error("INVALID_TRANSITION", null, "Only a draft can be changed.")] };
+    const result = input.lines.length === 0 ? { errors: [], priced: { subtotal: BigInt(0), discount: BigInt(0), tax: BigInt(0), total: BigInt(0) }, lines: [] } : deps.priceLines(store, false, input.lines);
+    if (!result.priced) return { quote, errors: result.errors };
+    const now = new Date().toISOString();
+    const fields = {
+      customer: ref("Customer", input.customerId),
+      location: ref("Location", input.locationId),
+      address: null,
+      lines: (result.lines ?? []).map((line) => ({ ...line, __typename: "DocumentLine", orderLineId: null })),
+      subtotal: money(Number(result.priced.subtotal)),
+      discount: money(Number(result.priced.discount)),
+      tax: money(Number(result.priced.tax)),
+      total: money(Number(result.priced.total)),
+      validUntil: input.validUntil ?? (quote?.validUntil as string | undefined) ?? new Date(Date.now() + VALID_DAYS * DAY_MS).toISOString().slice(0, 10),
+      message: input.message ?? null,
+      updatedAt: now,
+    };
+    if (quote) {
+      Object.assign(quote, fields, { version: Number(quote.version) + 1 });
+    } else {
+      const actor = deps.actorOf(context);
+      quote = store.put({
+        __typename: "Quote",
+        id: newId(),
+        createdAt: now,
+        version: 1,
+        number: `Q-${FIRST_NUMBER + store.all("Quote").length}`,
+        revision: 1,
+        status: "DRAFT",
+        createdBy: { __typename: "Actor", ...actor },
+        ...fields,
+      });
+    }
+    return { quote, errors: [] };
+  };
+  return { Mutation: { quoteSave } };
 }
