@@ -28,7 +28,7 @@ import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { orderHref } from "../orders/order-paths";
-import { awayDuring, canMove, customerOf, occurredAt, otherPlannedDay, REASON_STEPS, servicesOf, stepsOf, type Step, type TimeOffEntry, type Visit } from "./visit-model";
+import { awayDuring, canMove, customerOf, endText, occurredAt, otherPlannedDay, REASON_STEPS, servicesOf, stepsOf, stepTime, type Step, type TimeOffEntry, type Visit } from "./visit-model";
 import { MINUTE_MS } from "@/platform/time/units";
 
 /** Longest reason or note. See "Texts" in docs/milestones/README.md#values. */
@@ -201,10 +201,10 @@ function StepForm({ visit, step, zone, onSaved, onBack }: { visit: Visit; step: 
   });
   const submit = useCallback(
     (values: z.infer<typeof schema>, attempt: Attempt) => {
-      const moment = occurredAt(values, zone, Date.now());
-      const at = "value" in moment ? moment.value : new Date().toISOString();
+      const moment = stepTime(values, zone, Date.now());
+      if (!("value" in moment)) return Promise.resolve(moment);
       const text = values.text.trim();
-      const common = { id: visit.id, occurredAt: at, version: attempt.version };
+      const common = { id: visit.id, occurredAt: moment.value, version: attempt.version };
       switch (step) {
         case "finished":
           return run(STEP_RUNS.finished.document, { ...common, note: text || null }, STEP_RUNS.finished.field, attempt.key);
@@ -270,7 +270,7 @@ export function VisitPanel({ slug, visit, zone, timeOff, employees, can, onClose
   const away = awayDuring(visit, timeOff);
   const steps = can.report ? stepsOf(visit) : [];
   const names = visit.assignees.map((employee) => employee.fullName).join(", ");
-  const end = formatMoment(visit.endsAt, zone).split(", ").at(-1);
+  const end = endText(visit, zone);
   const back = () => setMode("details");
 
   return (
