@@ -14,6 +14,11 @@ export const STANDARD_TAX_CATEGORY = "standard";
 export const DEFAULT_SERVICE_UNIT = "visit";
 /** Longest name and unit of a service. See "Texts" in docs/milestones/README.md#values. */
 export const SERVICE_TEXT_MAX = 200;
+/**
+ * Where a service saved without a place is done: at the customer, who then needs an address, as all services were
+ * before PILOT-B3. The other place is `location`, a location of the company.
+ */
+export const DEFAULT_SERVICE_PLACE = "customer";
 export const MINUTES_PER_HOUR = 60;
 /** Longest duration of a service: a week, 168 hours. Longer work is booked as several visits (#167). */
 export const SERVICE_DURATION_MAX_MINUTES = 7 * 24 * MINUTES_PER_HOUR;

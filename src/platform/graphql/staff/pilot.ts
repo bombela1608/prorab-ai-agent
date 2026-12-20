@@ -5,6 +5,7 @@ import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
 import { importResolvers } from "@/modules/crm/import";
 import { knowledgeResolvers } from "@/modules/knowledge";
+import { aiResolvers } from "@/modules/ai";
 import { searchResolvers } from "@/modules/search/graphql";
 import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
 import { get, notBuilt } from "../resolvers";
@@ -447,13 +448,13 @@ HandoffRef.implement({ fields: (t) => ({
   }) });
 
 builder.queryFields((t) => ({
-    aiAgents: t.field({ type: [AiAgentRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: notBuilt("aiAgents") }),
+    aiAgents: t.field({ type: [AiAgentRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: aiResolvers.aiAgents as never }),
     aiRuns: t.field({ type: AiRunConnectionRef, nullable: false, args: { conversationId: t.arg({ type: "ID", required: false, }), agentId: t.arg({ type: "ID", required: false, }), period: t.arg({ type: DateTimeRangeRef, required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: notBuilt("aiRuns") }),
     aiResults: t.field({ type: AiResultsRef, nullable: false, args: { period: t.arg({ type: DateTimeRangeRef, required: true, }) }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: notBuilt("aiResults") }),
 }));
 
 builder.mutationFields((t) => ({
-    aiAgentSave: t.field({ type: AiAgentPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), input: t.arg({ type: AiAgentInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "ai.manage" } } }, resolve: notBuilt("aiAgentSave") }),
+    aiAgentSave: t.field({ type: AiAgentPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), input: t.arg({ type: AiAgentInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "ai.manage" } } }, resolve: aiResolvers.aiAgentSave as never }),
     aiAgentTry: t.field({ type: AiTryPayloadRef, nullable: false, description: "Answers with unsaved settings. Books nothing.", args: { id: t.arg({ type: "ID", required: true, }), input: t.arg({ type: AiAgentInputRef, required: true, }), messages: t.arg({ type: [AiTryMessageRef], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "ai.manage" } } }, resolve: notBuilt("aiAgentTry") }),
 }));
 
@@ -658,7 +659,7 @@ builder.objectFields(EmployeeRef, (t) => ({
 }));
 
 builder.objectFields(CatalogItemRef, (t) => ({
-    place: t.field({ type: ServicePlaceRef, nullable: true, description: "Null for items that are not services.", resolve: notBuilt("CatalogItem.place") }),
+    place: t.field({ type: ServicePlaceRef, nullable: true, description: "Null for items that are not services.", resolve: get("place") }),
     category: t.field({ type: CatalogCategoryRef, nullable: true, resolve: notBuilt("CatalogItem.category") }),
     components: t.field({ type: [BundleComponentRef], nullable: { list: false, items: false }, resolve: notBuilt("CatalogItem.components") }),
     requirements: t.field({ type: [ServiceRequirementRef], nullable: { list: false, items: false }, resolve: notBuilt("CatalogItem.requirements") }),
