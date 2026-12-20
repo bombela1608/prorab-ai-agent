@@ -92,6 +92,12 @@ export function formatShortCalendarDate(date: string, locale = "en-US"): string 
   return dateFormatter(locale, "UTC", SHORT_DATE).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
 }
 
+/** The day of the week of a calendar day: "Mon", or with `long` "Monday, December 14". Read at noon UTC. */
+export function formatWeekday(date: string, form: "short" | "long" = "short", locale = "en-US"): string {
+  const options: Intl.DateTimeFormatOptions = form === "long" ? { weekday: "long", month: "long", day: "numeric" } : { weekday: "short" };
+  return dateFormatter(locale, "UTC", options).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
+}
+
 /** A moment such as "Jun 12, 10:00", in the time zone of the company. One of another year keeps it: "Jan 8, 2027, 10:00". */
 export function formatMoment(value: string, timeZone: string, locale = "en-US", now: number = Date.now()): string {
   return dateFormatter(locale, timeZone, thisYear(value, timeZone, locale, now) ? MOMENT : MOMENT_WITH_YEAR).format(new Date(value));

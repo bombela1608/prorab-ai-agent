@@ -329,6 +329,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - The numbers of money are in the currency of the company. A company has one currency; payments and invoices in another are not converted.
 - Revenue and New leads show the change against the same number of days right before, as an arrow with a word, and a sparkline of the last 8 weeks, Monday to Sunday in the company's time zone; the last week ends on the last day of the period. Each week is read with the query of the list, and a table below the cards shows the same numbers.
 - Active orders and Unpaid are states, not flows, so they have no sparkline and no change: their history is not stored, and reading it back from the history of each order and invoice is not cheap.
+- "Visits this week" counts the visits of each day from Monday to Sunday, as the calendar's week, in the time zone of the company, each with the count of that day's list in the range of the person. A bar opens the calendar on its day.
 - The import accepts CSV files of up to 10,000 rows.
 - The preview is made in the browser. The server checks each row again.
 - The times of the reminders are fixed in the pilot.

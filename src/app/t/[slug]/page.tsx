@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { DashboardDocument, StartDocument, TodayDocument } from "@/generated/graphql/staff";
+import { DashboardDocument, DayVisitsDocument, StartDocument, TodayDocument } from "@/generated/graphql/staff";
 import { errorReporter } from "@/platform/error-reporter";
 import { runOperation } from "@/platform/pages";
-import { dayInZone } from "@/platform/time/zones";
+import { dayInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { addDays, weekDates } from "@/ui/calendar-layout";
 import { formatDay } from "@/ui/format";
 import { firstPagePath, hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
@@ -14,6 +15,7 @@ import { AttentionList } from "./attention-list";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
 import { RevenueByWeek } from "./dashboard-revenue";
+import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { shellOf, staffOf } from "./shell-data";
 import { isStepKey } from "./start-paths";
 import { StartSteps } from "./start-steps";
@@ -29,7 +31,7 @@ const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control bord
  * The start page. Owner and admin see the steps of the setup until they close the list; then, and for everyone else,
  * it shows the numbers of this month to those with report.read (PILOT-F7), and today's visits. A role with its own first
  * page, such as Finance, goes there once that page is built.
- * Cost: one operation, then today's visits and the numbers together; `Shell` comes from the layout through ./shell-data.
+ * Cost: one operation, then today's visits, the numbers and the 7 counts of this week's visits together; `Shell` comes from the layout through ./shell-data.
  */
 export default async function CompanyStart({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -58,7 +60,17 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
   const period = { from: day.from.toISOString(), to: day.to.toISOString() };
   // This month so far, in the time zone of the company (PILOT-F7). A choice of period and location comes with the lists.
   const month = { from: `${day.date.slice(0, 8)}01`, to: day.date };
-  const [today, numbers] = await Promise.all([
+  // PILOT-F7.D5: the visits of each day of this week, from Monday, each the count of that day's list, one after the
+  // other to hold one connection. Extra as the numbers: a failure shows in the block, and is reported.
+  const weekVisits = async (): Promise<WeekDay[]> => {
+    const days: WeekDay[] = [];
+    for (const date of weekDates(day.date)) {
+      const range = { from: zonedToUtcOrThrow(date, "00:00", zone).toISOString(), to: zonedToUtcOrThrow(addDays(date, 1), "00:00", zone).toISOString() };
+      days.push({ date, count: (await runOperation(context, DayVisitsDocument, { period: range })).appointments.totalCount ?? 0 });
+    }
+    return days;
+  };
+  const [today, numbers, week] = await Promise.all([
     can("schedule.read") ? runOperation(context, TodayDocument, { period, first: TODAY_VISITS_MAX }) : null,
     // The numbers are extra: if they fail, the page still shows today's visits, and the error is reported.
     can("report.read")
@@ -68,6 +80,12 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
             return null;
           })
+      : null,
+    can("schedule.read")
+      ? weekVisits().catch((error: unknown) => {
+          errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
+          return null;
+        })
       : null,
   ]);
   const base = `/t/${encodeURIComponent(slug)}`;
@@ -124,6 +142,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             <TodayVisits visits={visits} total={today.appointments.totalCount ?? visits.length} date={day.date} zone={zone} caption={title} />
           </DashboardBlock>
         )}
+        {can("schedule.read") && <VisitsThisWeek days={week} today={day.date} base={base} className={SLOT.week} />}
       </div>
     </>
   );

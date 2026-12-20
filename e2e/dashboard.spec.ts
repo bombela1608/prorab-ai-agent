@@ -34,6 +34,14 @@ for (const width of [1280, 390]) {
     await expect(revenue.getByRole("status")).not.toContainText("(This week)");
     await revenue.getByText("Show as table").click();
     await expect(revenue.getByRole("table", { name: "Revenue by week" }).getByRole("row")).toHaveCount(9);
+
+    // PILOT-F7.D5: the visits of each day of this week, today named; a bar opens the calendar on its day.
+    const week = page.getByRole("region", { name: "Visits this week" });
+    await expect(week.getByRole("link", { name: /visits?$/ })).toHaveCount(7);
+    const today = week.getByRole("link", { name: /, Today: / });
+    await expect(today).toHaveAttribute("href", /^\/t\/alpha\/calendar\?day=\d{4}-\d{2}-\d{2}$/);
+    await today.click();
+    await expect(page).toHaveURL(/\/t\/alpha\/calendar\?day=/);
     if (width === 1280) await expectNoAxeErrors(page);
   });
 }

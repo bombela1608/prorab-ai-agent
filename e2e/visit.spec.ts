@@ -60,10 +60,12 @@ test("the start page shows the owner today's visits and its actions, with no ref
   const fromBrowser = page.waitForResponse((response) => response.url().endsWith(`/t/${setup.slug}/graphql`) && response.ok());
   await page.goto(`/t/${setup.slug}`);
   await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
-  // PILOT-F7.D2: the numbers of this month stream in after the page, with an inline script that needs the nonce.
+  // PILOT-F7.D2: the numbers of this month as cards with their trend and line.
   await expect(page.getByRole("region", { name: "This month" }).getByRole("link", { name: /^Active orders/ })).toBeVisible();
   // PILOT-F7.D3: revenue by week, as bars or as its first step.
   await expect(page.getByRole("region", { name: "Revenue by week" }).getByRole("group", { name: "Revenue by week" }).or(page.getByText("No payments yet"))).toBeVisible();
+  // PILOT-F7.D5: the visits of this week, today among them.
+  await expect(page.getByRole("region", { name: "Visits this week" }).getByRole("link", { name: /, Today: [1-9]\d* visits?$/ })).toBeVisible();
   const visits = page.getByRole("table");
   await expect(visits.getByRole("row").filter({ hasText: setup.people.phone.name }).first()).toContainText(setup.customer);
   await expect(visits.getByRole("row").filter({ hasText: setup.people.office.name }).first()).toContainText(setup.service);

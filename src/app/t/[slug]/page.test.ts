@@ -15,7 +15,7 @@ vi.mock("@/platform/pages", () => ({
   runOperation: async (_context: unknown, document: { definitions: { name?: { value: string } }[] }) => {
     const name = document.definitions[0].name?.value;
     if (name === "Start") return { tenant: { timeZone: "UTC" }, onboarding: [], settings: [{ key: "onboarding.closed", value: true }] };
-    if (name === "Today") return { appointments: { totalCount: 0, nodes: [] } };
+    if (name === "Today" || name === "DayVisits") return { appointments: { totalCount: 0, nodes: [] } };
     throw new Error("The numbers failed");
   },
 }));
@@ -28,6 +28,8 @@ describe("the start page", () => {
     expect(html).not.toContain("Revenue");
     // PILOT-F7 D1: the blocks that need the numbers show their error with Try again; the header keeps its links.
     expect(html).toContain("This month could not be loaded.");
+    // PILOT-F7.D5: the visits of this week have their own operation and still show.
+    expect(html).toContain("No visits this week.");
     expect(html).toContain("Needs attention could not be loaded.");
     expect(html).toContain("Try again");
     expect(html).toContain("Open calendar");

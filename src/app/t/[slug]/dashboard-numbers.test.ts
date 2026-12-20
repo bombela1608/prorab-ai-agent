@@ -26,3 +26,21 @@ describe("the bars of revenue by week", () => {
     expect(revenueBars([{ start: "2026-12-14", revenue: null, newLeads: 7 }])).toBeNull();
   });
 });
+
+describe("the bars of the visits of this week", () => {
+  it("name each day, mark today, count in words, and open the calendar on the day", async () => {
+    const { weekBars } = await import("./dashboard-week");
+    const bars = weekBars(
+      [
+        { date: "2026-12-14", count: 1 },
+        { date: "2026-12-15", count: 4 },
+      ],
+      "2026-12-15",
+      "/t/alpha",
+    );
+    expect(bars.map(({ label, name, text, current, href }) => ({ label, name, text, current, href }))).toEqual([
+      { label: "Mon", name: "Monday, December 14", text: "1 visit", current: false, href: "/t/alpha/calendar?day=2026-12-14" },
+      { label: "Tue", name: "Tuesday, December 15", text: "4 visits", current: true, href: "/t/alpha/calendar?day=2026-12-15" },
+    ]);
+  });
+});
