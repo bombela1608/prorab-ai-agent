@@ -589,7 +589,6 @@
     "nobody": "—",
     "numbers": "This month",
     "revenue": "Revenue",
-    "revenueChange": "{change} against the days before",
     "activeOrders": "Active orders",
     "newLeads": "New leads",
     "unpaid": "Unpaid",
@@ -605,6 +604,14 @@
       "INVOICE_OVERDUE": "Overdue",
       "PAYMENT_DISPUTED": "Payment disputed"
     },
+    "trendUp": "Up {change} against the days before",
+    "trendDown": "Down {change} against the days before",
+    "trendSame": "No change against the days before",
+    "revenueLine": "Revenue of the last 8 weeks, from {first} to {last}",
+    "leadsLine": "New leads of the last 8 weeks, from {first} to {last}",
+    "weeksShow": "Show the last 8 weeks as a table",
+    "weeksCaption": "The last 8 weeks",
+    "weekOf": "Week of",
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",

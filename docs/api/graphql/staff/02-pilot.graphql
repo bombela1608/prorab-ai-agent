@@ -1083,6 +1083,13 @@ type AttentionItem {
   since: DateTime!
 }
 
+"One week of the dashboard's sparklines, Monday to Sunday in the company's time zone. A value is null if the person may not open its list."
+type DashboardWeek {
+  start: Date!
+  revenue: Money
+  newLeads: Int
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1090,10 +1097,14 @@ type OwnerDashboard {
   activeOrders: Int
   "Of all locations, because a lead has no location."
   newLeads: Int
+  "Against the same number of days right before, as revenueChange."
+  newLeadsChange: Decimal
   unpaid: Money
   overdue: Money
   today: [Appointment!]!
   attention: [AttentionItem!]!
+  "The last 8 weeks, the oldest first; the last is the week of the end of the period, up to that day."
+  weeks: [DashboardWeek!]!
 }
 
 type SearchResult {

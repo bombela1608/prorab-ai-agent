@@ -122,10 +122,19 @@ Workflow state in the language of the company.
 
 ### KpiCard
 
-One number with change and link.
+One number with its trend, an optional small chart, and a link.
 
-- Props: `label`, `value`, `change`, `detail`, `href`
+- Props: `label`, `value`, `trend` (direction `up`, `down` or `same`, with a text that says the word), `detail`, `chart`, `href`
 - States: loading, no data
+- The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
+
+### Sparkline
+
+A small line of a few values in plain SVG, such as the revenue of the last 8 weeks, in `src/ui/charts/`.
+
+- Props: `values` (the oldest first), `label`
+- The label is the text alternative, with the first and last value. The page shows the same numbers in a table.
+- Fewer than two values draw nothing.
 
 ### DashboardBlock
 

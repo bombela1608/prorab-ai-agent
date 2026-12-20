@@ -1,0 +1,29 @@
+import { expect, test } from "@playwright/test";
+import { expectNoAxeErrors, scrollsSideways, signIn } from "./helpers";
+
+// PILOT-F7.D2, with the mock API (src/mocks/dashboard.ts): the numbers of the start page, each a link to its list, with
+// a trend in words, at the width of an office screen and of a phone. Operations reads the numbers and has no setup list.
+
+for (const width of [1280, 390]) {
+  test(`the start page shows the numbers of this month as cards that open their lists, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "Operations", "/t/alpha");
+    const numbers = page.getByRole("region", { name: "This month" });
+    await expect(numbers).toBeVisible();
+    for (const [label, list] of [
+      ["Active orders", "/t/alpha/orders"],
+      ["New leads", "/t/alpha/leads"],
+    ]) {
+      const card = numbers.getByRole("link", { name: new RegExp(`^${label}`) });
+      await expect(card).toBeVisible();
+      await expect(card).toHaveAttribute("href", list);
+    }
+    // Each card is as wide as its column: two columns on a phone, four on a wide screen.
+    const boxes = await numbers.getByRole("link").evaluateAll((links) => links.map((link) => Math.round(link.getBoundingClientRect().top)));
+    const rows = new Set(boxes).size;
+    expect(rows).toBe(width >= 1024 ? 1 : Math.ceil(boxes.length / 2));
+    expect(await scrollsSideways(page)).toBe(false);
+    await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+    if (width === 1280) await expectNoAxeErrors(page);
+  });
+}

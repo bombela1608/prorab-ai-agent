@@ -1,18 +1,18 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { DashboardDocument, StartDocument, TodayDocument, type DashboardQuery } from "@/generated/graphql/staff";
+import { DashboardDocument, StartDocument, TodayDocument } from "@/generated/graphql/staff";
 import { errorReporter } from "@/platform/error-reporter";
 import { runOperation } from "@/platform/pages";
 import { dayInZone } from "@/platform/time/zones";
-import { formatDay, formatMoney } from "@/ui/format";
-import { KpiCard } from "@/ui/kpi-card";
+import { formatDay } from "@/ui/format";
 import { firstPagePath, hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
+import { DashboardNumbers } from "./dashboard-numbers";
 import { shellOf, staffOf } from "./shell-data";
 import { isStepKey } from "./start-paths";
 import { StartSteps } from "./start-steps";
@@ -122,43 +122,5 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
         )}
       </div>
     </>
-  );
-}
-
-/** A change as a percent with its sign, such as "+12.5%". */
-function percent(change: string): string {
-  const value = Number(change) * 100;
-  return `${value > 0 ? "+" : ""}${new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(value)}%`;
-}
-
-/** The numbers of this month, each opening its list. A number the person may not see is null and has no card. */
-function DashboardNumbers({ numbers, base, className }: { numbers: DashboardQuery["ownerDashboard"]; base: string; className: string }) {
-  const money = (value: { amount: string; currency: string }) => formatMoney(value.amount, value.currency);
-  return (
-    <section aria-labelledby="numbers-title" className={className}>
-      <h2 id="numbers-title" className="mb-2 text-sm font-medium text-text-muted">
-        {t("start.numbers")}
-      </h2>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {numbers.revenue && (
-          <KpiCard
-            label={t("start.revenue")}
-            value={money(numbers.revenue)}
-            change={numbers.revenueChange ? t("start.revenueChange", { change: percent(numbers.revenueChange) }) : undefined}
-            href={`${base}/payments`}
-          />
-        )}
-        {numbers.activeOrders !== null && numbers.activeOrders !== undefined && <KpiCard label={t("start.activeOrders")} value={numbers.activeOrders} href={`${base}/orders`} />}
-        {numbers.newLeads !== null && numbers.newLeads !== undefined && <KpiCard label={t("start.newLeads")} value={numbers.newLeads} href={`${base}/leads`} />}
-        {numbers.unpaid && (
-          <KpiCard
-            label={t("start.unpaid")}
-            value={money(numbers.unpaid)}
-            detail={numbers.overdue && BigInt(numbers.overdue.amount) > BigInt(0) ? t("start.overdue", { amount: money(numbers.overdue) }) : undefined}
-            href={`${base}/invoices`}
-          />
-        )}
-      </div>
-    </section>
   );
 }

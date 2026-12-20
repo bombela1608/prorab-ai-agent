@@ -60,6 +60,8 @@ test("the start page shows the owner today's visits and its actions, with no ref
   const fromBrowser = page.waitForResponse((response) => response.url().endsWith(`/t/${setup.slug}/graphql`) && response.ok());
   await page.goto(`/t/${setup.slug}`);
   await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+  // PILOT-F7.D2: the numbers of this month stream in after the page, with an inline script that needs the nonce.
+  await expect(page.getByRole("region", { name: "This month" }).getByRole("link", { name: /^Active orders/ })).toBeVisible();
   const visits = page.getByRole("table");
   await expect(visits.getByRole("row").filter({ hasText: setup.people.phone.name }).first()).toContainText(setup.customer);
   await expect(visits.getByRole("row").filter({ hasText: setup.people.office.name }).first()).toContainText(setup.service);

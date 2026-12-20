@@ -1,4 +1,5 @@
 import type { GraphQLFieldResolver } from "graphql";
+import { changeOf, weeksUpTo } from "@/modules/reports/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import type { MockRecord } from "./store";
@@ -62,6 +63,7 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
         const now = Date.now();
         const overdue = (open ?? []).filter((invoice) => invoice.isOverdue === true || (invoice.dueAt !== null && invoice.dueAt !== undefined && Date.parse(String(invoice.dueAt)) < now));
         const waiting = session.can("conversation.read") ? await rows(deps.lists.conversations, { filter: { status: ["HUMAN_QUEUED"] } }) : [];
+        const leadsIn = (range: { from: string; to: string }) => (leads ?? []).filter((lead) => within(lead.createdAt, range)).length;
         const revenue = received(period);
         const earlier = received(before);
         const attention = [
@@ -77,11 +79,14 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
           revenue: payments ? money(revenue) : null,
           revenueChange: payments && earlier > BigInt(0) ? ((Number(revenue) - Number(earlier)) / Number(earlier)).toFixed(4) : null,
           activeOrders: orders ? orders.length : null,
-          newLeads: leads ? leads.filter((lead) => within(lead.createdAt, period)).length : null,
+          newLeads: leads ? leadsIn(period) : null,
+          newLeadsChange: leads ? changeOf(BigInt(leadsIn(period)), BigInt(leadsIn(before))) : null,
           unpaid: open ? sum(open) : null,
           overdue: open ? sum(overdue) : null,
           today: [],
           attention,
+          // PILOT-F7.D2: the last 8 weeks, each from the same records as its list.
+          weeks: weeksUpTo(period.to).map((week) => ({ __typename: "DashboardWeek", start: week.from, revenue: payments ? money(received(week)) : null, newLeads: leads ? leadsIn(week) : null })),
         };
       },
     },

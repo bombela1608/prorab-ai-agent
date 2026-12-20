@@ -1,5 +1,5 @@
 import { readLeads } from "@/modules/crm";
-import { COUNTING_PAYMENT_STATUSES, oldestLocationId, sumOfInvoiceBalances, sumOfPayments, UNPAID_STATUSES } from "@/modules/finance";
+import { oldestLocationId, sumOfInvoiceBalances, sumOfPayments } from "@/modules/finance";
 import { readOrders } from "@/modules/orders";
 import { readAppointments } from "@/modules/schedule/queries";
 import type { RequestContext } from "@/platform/context";
@@ -9,16 +9,13 @@ import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { readAttention } from "./attention";
 import { dayInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { ACTIVE_ORDER_STATUSES, changeOf, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
+
+export { ACTIVE_ORDER_STATUSES, changeOf, DASHBOARD_WEEKS, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
 
 // `ownerDashboard` of PILOT-F7. Each number is read by the query of the list that it opens, with the same filters, so
 // the number and the list cannot differ ("Decided" in docs/milestones/pilot/frontend.md#pilot-f7).
 
-/** The statuses of an active order: confirmed, in progress or on hold. */
-export const ACTIVE_ORDER_STATUSES = ["CONFIRMED", "IN_PROGRESS", "ON_HOLD"];
-/** Payments that count as received, as `payments` takes its status filter. */
-export const RECEIVED_PAYMENT_STATUSES = COUNTING_PAYMENT_STATUSES.map((status) => status.toUpperCase());
-/** Invoices with a balance left, as `invoices` takes its status filter. */
-export const UNPAID_INVOICE_STATUSES = UNPAID_STATUSES.map((status) => status.toUpperCase());
 /** The longest period of the dashboard: a year, in a leap year. Longer periods are reports of v1.0. */
 const MAX_DAYS = 366;
 const DAY_MS = 86_400_000;
@@ -42,21 +39,13 @@ function periodBefore(period: { from: string; to: string }, days: number): { fro
   return { from, to };
 }
 
-/** The change from `before` to `now` as a fraction with 4 decimals, such as "0.1250" for 12.5% more. Null without a base. */
-export function changeOf(now: bigint, before: bigint): string | null {
-  if (before <= BigInt(0)) return null;
-  const scaled = ((now - before) * BigInt(10_000)) / before;
-  const negative = scaled < BigInt(0);
-  const digits = (negative ? -scaled : scaled).toString().padStart(5, "0");
-  return `${negative ? "-" : ""}${digits.slice(0, -4)}.${digits.slice(-4)}`;
-}
-
 /**
  * The numbers of the dashboard for a period of calendar days and, if given, one location. A number is null if the person
  * may not open its list. New leads are of all locations, because a lead has no location.
  * Cost: one transaction for the company and its oldest location, then the counts and sums at the same time, one per
- * number the person may see (revenue twice, for the change). "Needs attention" (./attention.ts) and today's visits are
- * read only if the operation asks for them.
+ * number the person may see (revenue and new leads twice, for the change). "Needs attention" (./attention.ts), today's
+ * visits and the weeks are read only if the operation asks for them; the weeks cost one sum of payments and one count of
+ * leads per week, 16 in all, read a week at a time so they hold at most two connections.
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
@@ -80,7 +69,12 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   };
   const activeOrders = async () =>
     context.can("order.read") ? ((await readOrders(context, { filter: { status: ACTIVE_ORDER_STATUSES, locationId } }, { countOnly: true })).totalCount ?? 0) : null;
-  const newLeads = async () => (context.can("lead.read") ? ((await readLeads(context, { filter: { period: instants(period) } }, { countOnly: true })).totalCount ?? 0) : null);
+  const leadsIn = async (range: { from: Date; to: Date }) => (await readLeads(context, { filter: { period: instants(range) } }, { countOnly: true })).totalCount ?? 0;
+  const newLeads = async () => {
+    if (!context.can("lead.read")) return { newLeads: null, newLeadsChange: null };
+    const [now, before] = await Promise.all([leadsIn(period), leadsIn(periodOfDays(periodBefore(asked, period.days), company.timeZone))]);
+    return { newLeads: now, newLeadsChange: changeOf(BigInt(now), BigInt(before)) };
+  };
   const unpaid = async () => {
     if (!context.can("invoice.read")) return { unpaid: null, overdue: null };
     const [open, late] = await Promise.all([
@@ -95,10 +89,24 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
     return (await readAppointments(context, { period: { from: day.from, to: day.to }, locationId })).nodes;
   };
 
+  const weeks = async () => {
+    const rows = [];
+    for (const week of weeksUpTo(asked.to)) {
+      const range = periodOfDays(week, company.timeZone);
+      const [sum, leads] = await Promise.all([
+        context.can("payment.read") ? sumOfPayments(context, { status: RECEIVED_PAYMENT_STATUSES, locationId, period: instants(range) }, known) : null,
+        context.can("lead.read") ? leadsIn(range) : null,
+      ]);
+      rows.push({ start: week.from, revenue: sum === null ? null : money(sum), newLeads: leads });
+    }
+    return rows;
+  };
+
   const [received, active, leads, owed] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid()]);
-  const dashboard: Record<string, unknown> = { ...received, activeOrders: active, newLeads: leads, ...owed };
+  const dashboard: Record<string, unknown> = { ...received, activeOrders: active, ...leads, ...owed };
   Object.defineProperty(dashboard, "attention", { enumerable: true, get: () => readAttention(context, { locationId, known }) });
   // Read only when asked: the start page reads today's visits with their own operation.
   Object.defineProperty(dashboard, "today", { enumerable: true, get: today });
+  Object.defineProperty(dashboard, "weeks", { enumerable: true, get: weeks });
   return dashboard;
 }

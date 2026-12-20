@@ -177,6 +177,7 @@ export const AttentionReasonRef = builder.enumType("AttentionReason", { values: 
     PAYMENT_DISPUTED: { value: "PAYMENT_DISPUTED", },
   } as const });
 export const AttentionItemRef = builder.objectRef<Record<string, unknown>>("AttentionItem");
+export const DashboardWeekRef = builder.objectRef<Record<string, unknown>>("DashboardWeek");
 export const OwnerDashboardRef = builder.objectRef<Record<string, unknown>>("OwnerDashboard");
 export const SearchResultRef = builder.objectRef<Record<string, unknown>>("SearchResult");
 
@@ -1046,15 +1047,23 @@ AttentionItemRef.implement({ fields: (t) => ({
     since: t.field({ type: "DateTime", nullable: false, resolve: get("since") }),
   }) });
 
+DashboardWeekRef.implement({ description: "One week of the dashboard's sparklines, Monday to Sunday in the company's time zone. A value is null if the person may not open its list.", fields: (t) => ({
+    start: t.field({ type: "Date", nullable: false, resolve: get("start") }),
+    revenue: t.field({ type: MoneyRef, nullable: true, resolve: get("revenue") }),
+    newLeads: t.field({ type: "Int", nullable: true, resolve: get("newLeads") }),
+  }) });
+
 OwnerDashboardRef.implement({ description: "A number is null if the person may not open its list.", fields: (t) => ({
     revenue: t.field({ type: MoneyRef, nullable: true, resolve: get("revenue") }),
     revenueChange: t.field({ type: "Decimal", nullable: true, resolve: get("revenueChange") }),
     activeOrders: t.field({ type: "Int", nullable: true, resolve: get("activeOrders") }),
     newLeads: t.field({ type: "Int", nullable: true, description: "Of all locations, because a lead has no location.", resolve: get("newLeads") }),
+    newLeadsChange: t.field({ type: "Decimal", nullable: true, description: "Against the same number of days right before, as revenueChange.", resolve: get("newLeadsChange") }),
     unpaid: t.field({ type: MoneyRef, nullable: true, resolve: get("unpaid") }),
     overdue: t.field({ type: MoneyRef, nullable: true, resolve: get("overdue") }),
     today: t.field({ type: [AppointmentRef], nullable: { list: false, items: false }, resolve: get("today") }),
     attention: t.field({ type: [AttentionItemRef], nullable: { list: false, items: false }, resolve: get("attention") }),
+    weeks: t.field({ type: [DashboardWeekRef], nullable: { list: false, items: false }, description: "The last 8 weeks, the oldest first; the last is the week of the end of the period, up to that day.", resolve: get("weeks") }),
   }) });
 
 SearchResultRef.implement({ fields: (t) => ({

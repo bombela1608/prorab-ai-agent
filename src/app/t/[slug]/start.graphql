@@ -38,8 +38,10 @@ query Dashboard($period: DateRange!) {
     revenueChange
     activeOrders
     newLeads
+    newLeadsChange
     unpaid { amount currency }
     overdue { amount currency }
     attention { reason since subject { type id label } }
+    weeks { start revenue { amount currency } newLeads }
   }
 }
