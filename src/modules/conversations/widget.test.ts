@@ -124,6 +124,18 @@ async function insideOneMinute() {
   if (left < MINUTE_LEFT_MS) await new Promise((resolve) => setTimeout(resolve, left + 100));
 }
 
+describe("the chat of a company that is closing (#325)", () => {
+  it("is not available: no session, and the page of its button finds no widget", async () => {
+    const closing = await companyWithWidget("Cora Closing");
+    expect((await session(closing)).status).toBe(201);
+    for (const status of ["closing", "purging", "deleted"]) {
+      await owner.tenant.update({ where: { id: closing.id }, data: { status } });
+      expect((await session(closing)).status, status).toBe(404);
+      expect(await publicWidget(closing.key), status).toBeNull();
+    }
+  });
+});
+
 describe("a widget session", () => {
   it("is answered only on widget.<platform>, and only for a known key of a switched-on widget", async () => {
     expect((await startWidgetSession(request("/widget/sessions", { body: { public_key: alpha.key }, host: "http://localhost:3000" }))).status).toBe(404);

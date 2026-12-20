@@ -4,7 +4,7 @@ import type { UserError } from "@/platform/errors";
 import { audit } from "@/platform/audit";
 import { newId } from "@/platform/ids";
 import { MEMBERSHIP, transition } from "@/platform/transitions";
-import { asSystem, withTenant } from "@/platform/tenancy";
+import { asSystem, SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { hashToken } from "@/modules/identity/secrets";
 
 // Invitations of MVP-B4. The link belongs to one membership and one email. The email waits in outbox_event as the
@@ -38,8 +38,9 @@ export async function openInvitation(token: string, now: Date = new Date()): Pro
   if (!row || row.purpose !== "invitation" || row.subjectType !== "membership" || !row.tenantId || row.usedAt || row.expiresAt <= now) return null;
   const tenantId = row.tenantId;
   return withTenant(tenantId, async (tx) => {
-    const membership = await tx.membership.findUnique({ where: { id: row.subjectId }, include: { role: { select: { name: true } }, tenant: { select: { legalName: true, slug: true } } } });
-    if (!membership || membership.status !== "invited") return null;
+    const membership = await tx.membership.findUnique({ where: { id: row.subjectId }, include: { role: { select: { name: true } }, tenant: { select: { legalName: true, slug: true, status: true } } } });
+    // An invitation into a company that is closing or deleted no longer works (#325).
+    if (!membership || membership.status !== "invited" || membership.tenant.status !== SERVING_STATUS) return null;
     const invited = await tx.stateTransition.findFirst({
       where: { entityType: MEMBERSHIP.machine, entityId: membership.id, toState: "invited" },
       orderBy: { occurredAt: "desc" },
@@ -116,8 +117,9 @@ export async function acceptInvitation(userId: string, token: string, requestId:
 export async function queueInvitationEmail(event: DomainEvent): Promise<void> {
   const eventId = typeof event.data.eventId === "string" ? event.data.eventId : null;
   const email = await withTenant(event.tenantId, async (tx) => {
-    const membership = await tx.membership.findUnique({ where: { id: event.entity.id }, include: { tenant: { select: { legalName: true } } } });
-    if (!membership || membership.status !== "invited") return null;
+    const membership = await tx.membership.findUnique({ where: { id: event.entity.id }, include: { tenant: { select: { legalName: true, status: true } } } });
+    // No invitation email leaves for a company that is closing or deleted (#325).
+    if (!membership || membership.status !== "invited" || membership.tenant.status !== SERVING_STATUS) return null;
     const step = eventId
       ? await tx.stateTransition.findFirst({ where: { eventId, entityType: MEMBERSHIP.machine, entityId: membership.id }, select: { actorId: true } })
       : null;

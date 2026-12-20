@@ -230,6 +230,23 @@ describe("an invitation", () => {
   });
 });
 
+describe("an invitation of a company that is closing (#325)", () => {
+  it("sends no email, and its link no longer works", async () => {
+    const { slug, founder, roles, id: tenantId } = await company();
+    const email = uniqueEmail("cleo");
+    const invited = await invite(slug, founder, { email, roleId: roles.finance });
+    const membershipId = invited.membership!.id;
+    // An invitation sent, then one waiting for the worker when the company starts closing.
+    await deliverInvitations(membershipId);
+    const [sent] = await invitationsTo(email);
+    await owner.tenant.update({ where: { id: tenantId }, data: { status: "closing" } });
+    const before = await owner.accountMessage.count({ where: { email } });
+    await deliverInvitations(membershipId);
+    expect(await owner.accountMessage.count({ where: { email } })).toBe(before);
+    expect((await account(null, INVITATION, { token: sent.token })).data?.invitation).toBeNull();
+  });
+});
+
 describe("members", () => {
   it("lose access with the next request when suspended or removed; the employee stays", async () => {
     const { slug, founder, founderMembershipId } = await company();

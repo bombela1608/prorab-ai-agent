@@ -153,6 +153,21 @@ describe("an issued invoice", () => {
   });
 });
 
+describe("a company that is closing (#325)", () => {
+  it("sends no invoice to its customers, and the invoice stays unsent", async () => {
+    const address = `closing-${Date.now()}@customer.example`;
+    const invoice = await issued(await customer(address));
+    await owner.tenant.update({ where: { id: company.id }, data: { status: "closing" } });
+    try {
+      expect(await deliver(invoice.id, "invoice.issued")).toBe(1);
+    } finally {
+      await owner.tenant.update({ where: { id: company.id }, data: { status: "active" } });
+    }
+    expect(sentTo(address)).toEqual([]);
+    expect(await read(invoice.id)).toMatchObject({ sentTo: null, sentAt: null, pdf: null });
+  });
+});
+
 describe("invoiceSend", () => {
   it("sends the same PDF again, also to another address", async () => {
     const address = `first-${Date.now()}@customer.example`;
