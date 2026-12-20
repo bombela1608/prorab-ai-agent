@@ -77,9 +77,7 @@ function useField(name: string, label: string) {
   const form = useFormContext();
   const state = useFormState();
   if (!form) throw new Error(`The field ${name} must be inside a Form.`);
-  useEffect(() => {
-    state?.registerLabel(name, label);
-  }, [state, name, label]);
+  useEffect(() => state?.registerLabel(name, label), [state, name, label]);
   // A nested name, such as address.city, finds its error inside the object.
   const error = (get(form.formState.errors, name) as { message?: unknown } | undefined)?.message;
   const registered = form.register(name);

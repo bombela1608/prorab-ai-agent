@@ -4,7 +4,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { z } from "zod";
 import { ServiceArchiveDocument, ServiceSaveDocument, type ServiceFieldsFragment } from "@/generated/graphql/staff";
-import { MINUTES_PER_HOUR, SERVICE_TEXT_MAX } from "@/modules/catalog/rules";
+import { durationProblem, MINUTES_PER_HOUR, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX } from "@/modules/catalog/rules";
 import { ActionButton } from "@/ui/action-button";
 import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
@@ -15,7 +15,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { useToast } from "@/ui/toast";
 import { BackToStart } from "../../back-to-start";
-import { FROM_PARAM } from "../../start-paths";
+import { keptQuery } from "../service-paths";
 
 const WHOLE = /^\d+$/;
 /** The duration a new service suggests: one hour. */
@@ -36,8 +36,12 @@ const schema = z
     price: z.string().refine((value) => parseMoney(value) !== null, t("fields.money.invalid")),
   })
   .superRefine((values, issues) => {
-    if (WHOLE.test(values.hours) && WHOLE.test(values.minutes) && Number(values.hours) * MINUTES_PER_HOUR + Number(values.minutes) === 0) {
-      issues.addIssue({ code: "custom", path: ["hours"], message: t("services.durationNeeded") });
+    if (!WHOLE.test(values.hours) || !WHOLE.test(values.minutes)) return;
+    const problem = durationProblem(Number(values.hours) * MINUTES_PER_HOUR + Number(values.minutes));
+    if (problem === "too_short") issues.addIssue({ code: "custom", path: ["hours"], message: t("services.durationNeeded") });
+    // Checked here as on the server, so the field says so instead of the request failing (#167).
+    else if (problem === "too_long") {
+      issues.addIssue({ code: "custom", path: ["hours"], message: t("services.durationTooLong", { hours: SERVICE_DURATION_MAX_MINUTES / MINUTES_PER_HOUR }) });
     }
   });
 
@@ -61,8 +65,7 @@ export function ServiceForm({ service, currency }: { service: ServiceFieldsFragm
   const toast = useToast();
   const params = useSearchParams();
   const { slug } = useParams<{ slug: string }>();
-  const from = params.get(FROM_PARAM);
-  const listHref = `/t/${encodeURIComponent(slug)}/services${from ? `?${FROM_PARAM}=${from}` : ""}`;
+  const listHref = `/t/${encodeURIComponent(slug)}/services${keptQuery(params)}`;
   const defaults = useMemo(() => toValues(service), [service]);
 
   const submit = useCallback(

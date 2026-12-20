@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ServiceDocument, ShellDocument } from "@/generated/graphql/staff";
+import { ServiceDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { NEW_SERVICE } from "../service-paths";
@@ -8,13 +8,14 @@ import { ServiceForm } from "./service-form";
 
 export const metadata: Metadata = { title: t("services.title") };
 
-/** One service: name, duration, unit and price. Cost: one operation, two for an existing service. */
+/** One service: name, duration, unit and price. Cost: one operation. */
 export default async function ServicePage({ params }: { params: Promise<{ slug: string; id: string }> }) {
   const { slug, id } = await params;
   const context = await requireStaff(slug, "catalog.manage");
-  const { tenant } = await runOperation(context, ShellDocument, {});
-  if (id === NEW_SERVICE) return <ServiceForm service={null} currency={tenant.currency} />;
-  const { catalogItem } = await runOperation(context, ServiceDocument, { id });
-  if (!catalogItem) notFound();
+  const existing = id !== NEW_SERVICE;
+  const { catalogItem, tenant } = await runOperation(context, ServiceDocument, { id, existing });
+  if (!existing) return <ServiceForm service={null} currency={tenant.currency} />;
+  // Only services are edited here: saving another kind of item would turn it into a service (#167).
+  if (!catalogItem || catalogItem.kind !== "SERVICE") notFound();
   return <ServiceForm service={catalogItem} currency={tenant.currency} />;
 }

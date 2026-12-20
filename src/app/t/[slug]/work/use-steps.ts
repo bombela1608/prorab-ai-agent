@@ -168,13 +168,17 @@ export function useSteps(memberId: string) {
     [store, reload],
   );
 
+  // Steps of a stopped visit are never sent until the person removes them, so they do not move the visit on (#154).
+  const sending = useMemo(() => waiting.filter((step) => !stopped.some((stop) => stop.group === step.visitId)), [waiting, stopped]);
+  const isStopped = useCallback((visitId: string) => stopped.some((stop) => stop.group === visitId), [stopped]);
+
   /** The newer of a loaded visit and the answer to its last sent step. */
   const latest = useCallback((visit: WorkVisit): WorkVisit => {
     const answer = sent.get(visit.id);
     return answer && Date.parse(answer.updatedAt) > Date.parse(visit.updatedAt) ? answer : visit;
   }, [sent]);
 
-  return { waiting, stopped, online, signIn, add, discard, latest };
+  return { waiting, sending, stopped, isStopped, online, signIn, add, discard, latest };
 }
 
 export type Steps = ReturnType<typeof useSteps>;

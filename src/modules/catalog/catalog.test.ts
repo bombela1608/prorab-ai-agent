@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
+import { newId } from "@/platform/ids";
 import { dateInZone } from "@/platform/time/zones";
+import { SERVICE_DURATION_MAX_MINUTES } from "./rules";
 import { PRICING_EXAMPLES } from "../../../test/pricing-examples";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 
@@ -89,6 +91,23 @@ describe("services", () => {
     expect(archived.data!.catalogItemArchive.catalogItem.archivedAt).not.toBeNull();
     const again = await run(ARCHIVE, { id: saved.id });
     expect(again.data!.catalogItemArchive.catalogItem.version).toBe(archived.data!.catalogItemArchive.catalogItem.version);
+  });
+
+  // #167: the form checks the limit too, so the field says so instead of GraphQL refusing the request.
+  it("take at most a week", async () => {
+    const long = await run(SAVE, { input: service("Long job", 100, { durationMinutes: SERVICE_DURATION_MAX_MINUTES + 1 }) });
+    expect(long.data!.catalogItemSave.errors).toEqual([{ code: "VALIDATION", reason: "too_long", field: ["input", "durationMinutes"] }]);
+    const week = await run(SAVE, { input: service("Week job", 100, { durationMinutes: SERVICE_DURATION_MAX_MINUTES }) });
+    expect(week.data!.catalogItemSave.errors).toEqual([]);
+  });
+
+  // #167: an item of another kind, such as a product, is not turned into a service by saving it as one.
+  it("refuse to save over an item that is not a service", async () => {
+    const id = newId();
+    await owner.catalogItem.create({ data: { id, tenantId: company.id, kind: "product", name: "Filter", unit: "each" } });
+    const saved = await run(SAVE, { id, input: service("Filter", 500) });
+    expect(saved.data!.catalogItemSave).toEqual({ catalogItem: null, errors: [{ code: "NOT_FOUND", reason: null, field: ["id"] }] });
+    expect((await owner.catalogItem.findUniqueOrThrow({ where: { id } })).kind).toBe("product");
   });
 
   // Issue #10: archived items are left out by the server, so a page of items in use is full.

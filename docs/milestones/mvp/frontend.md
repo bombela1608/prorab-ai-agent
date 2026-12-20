@@ -139,8 +139,8 @@ Operations: `onboarding`, `settings`, `tenantSettingSet`, `appointments`, `locat
 - Opening hours are set per weekday, with several intervals on one day, "closed", and special days. An interval after midnight is refused with the advice to enter it on the next day.
 - Changing the time zone of a location shows how two of its next visits will read. The visits do not move.
 - A second location can be added. With one location, no other page asks for a location.
-- Tax is entered in percent with up to 4 decimals and a first day. The page shows an example and the earlier rates.
-- A service has a name, duration, unit and price. Duration is entered in hours and minutes.
+- Tax is entered in percent with up to 4 decimals and a first day. The page shows an example, the rates that start later and the earlier rates. Before the first rate starts, there is no current rate.
+- A service has a name, duration, unit and price. Duration is entered in hours and minutes, at most 168 hours (a week).
 - An employee has a name and position, with or without a login. A last working day can be set. After it the person cannot get new visits.
 - "Invite" at an employee without a login opens the invitation of MVP-F4.
 
@@ -148,6 +148,8 @@ Operations: `onboarding`, `settings`, `tenantSettingSet`, `appointments`, `locat
 - A step is done when the owner has saved it once, also without a change. For services and team it needs one entry besides the owner.
 - Closing the list is stored with `tenantSettingSet` under `onboarding.closed`.
 - Archived services stay on old orders and cannot be chosen for new ones.
+- When all services are archived, the list says so and offers "Show archived services". "Show archived" stays on when a service is opened and closed again (#167).
+- `/services/[id]` opens only services; another kind of catalog item is "not found", and the server refuses to save over it (#167).
 
 **Not here:** skills (pilot), categories, bundles, several price lists (v1.0).
 

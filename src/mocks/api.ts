@@ -110,10 +110,10 @@ export function storeOf(tenantId: string): Store {
 /** The records of alpha: the setup, leads and customers, and orders with visits today and tomorrow. */
 function alphaRecords(): Record<string, unknown[]> {
   const leads = leadRecords(true);
-  const [location] = alphaLocations();
+  const [location, south] = alphaLocations();
   const employees = alphaEmployees();
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
-  const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) } });
+  const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
   return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)) };
 }
@@ -134,7 +134,8 @@ export function resetMock(): void {
 }
 
 /** A signed-in person in the mock: in a company (tenantId set) or on the account pages (tenantId empty). */
-export type MockSession = RequestContext & { role: RoleName; loginId: string; sessionId: string | null };
+/** `locationIds`: the locations the member is limited to, as `StaffAccess.locationIds` on the server; null for all. */
+export type MockSession = RequestContext & { role: RoleName; loginId: string; sessionId: string | null; locationIds: readonly string[] | null };
 
 function tenantOf(context: RequestContext): MockTenant {
   return mockTenants().find((tenant) => tenant.id === context.tenantId)!;
@@ -142,18 +143,51 @@ function tenantOf(context: RequestContext): MockTenant {
 
 const memberIdOf = (tenant: MockTenant, role: RoleName) => `${tenant.id.slice(0, -4)}${(ROLE_NAMES.indexOf(role) + 1).toString().padStart(4, "f")}`;
 
-function companySession(tenant: MockTenant, role: RoleName, loginId: string, sessionId: string | null, requestId: string): MockSession {
+/**
+ * The member id of a session: the example login has one per role, so each role of /mock/sign-in is its own person; any
+ * other login, such as one that joined in a test, is its own membership, so leads and visits tie to it (#159).
+ */
+function actorIdOf(tenant: MockTenant, role: RoleName, loginId: string): string {
+  if (loginId === MOCK_ACCOUNT.id) return memberIdOf(tenant, role);
+  const email = authState().logins.get(loginId)?.email;
+  const member = membersOf(teamDeps, tenant.id).find((candidate) => candidate.email === email);
+  return member ? String(member.id) : memberIdOf(tenant, role);
+}
+
+function companySession(tenant: MockTenant, role: RoleName, loginId: string, sessionId: string | null, requestId: string, locationIds: readonly string[] | null = null): MockSession {
   const permissions = new Set(roleByName(role).permissions.map((entry) => entry.permission));
   return {
     tenantId: tenant.id,
-    actor: { type: "member", id: memberIdOf(tenant, role) },
+    actor: { type: "member", id: actorIdOf(tenant, role, loginId) },
     requestId,
     now: new Date(),
     can: (permission) => permissions.has(permission),
     role,
     loginId,
     sessionId,
+    locationIds,
   };
+}
+
+/**
+ * The ids of alpha's locations with these names, ignoring case, for a session limited to them. Null if a name is
+ * unknown.
+ */
+export function alphaLocationIdsOf(names: readonly string[]): string[] | null {
+  const locations = storeOf(TENANTS[0].id).all("Location");
+  const ids = names.map((name) => locations.find((location) => String(location.name).toLowerCase() === name.trim().toLowerCase())?.id);
+  return ids.every((id) => id !== undefined) ? [...new Set(ids as string[])] : null;
+}
+
+/**
+ * The employees a member limited to locations sees, as `employeesInRange` on the server: those without a login, those
+ * whose member works at every location, and those limited to one of these locations.
+ */
+function employeeAt(locationIds: readonly string[] | null, employee: MockRecord): boolean {
+  if (locationIds === null) return true;
+  const membership = employee.membership as { locations?: { id: string }[] } | null;
+  const own = membership?.locations ?? [];
+  return !membership || own.length === 0 || own.some((location) => locationIds.includes(location.id));
 }
 
 /**
@@ -183,11 +217,12 @@ export function mockSessionOf(sessionId: string | null | undefined, slug: string
   if (!session || !login) return null;
   session.lastSeenAt = new Date().toISOString();
   if (slug === null) {
-    return { tenantId: "", actor: { type: "member", id: login.id }, requestId, now: new Date(), can: () => false, role: "Owner", loginId: login.id, sessionId: session.id };
+    return { tenantId: "", actor: { type: "member", id: login.id }, requestId, now: new Date(), can: () => false, role: "Owner", loginId: login.id, sessionId: session.id, locationIds: null };
   }
   const tenant = mockTenants().find((candidate) => candidate.slug === slug);
   const role = tenant ? roleOfLogin(login, tenant, session.alphaRole) : null;
-  return tenant && role ? companySession(tenant, role, login.id, session.id, requestId) : null;
+  const locationIds = tenant?.slug === "alpha" ? (session.alphaLocationIds ?? null) : null;
+  return tenant && role ? companySession(tenant, role, login.id, session.id, requestId, locationIds) : null;
 }
 
 /** Finds the mock session of a request to /t/{slug}/graphql or /account/graphql. Without the cookie nobody is signed in. */
@@ -375,6 +410,17 @@ const teamDeps: TeamDeps = {
   roleNode,
   roleOf: (context) => (context.session as MockSession).role,
   loginOf: (context) => loginOf(sessionOf(context, "account")),
+  filterOf: (context, permission) => {
+    const session = context.session as MockSession;
+    const employee = ownEmployee(session, storeOf(session.tenantId).all("Employee"));
+    const self = (employee?.membership as MockRecord | null)?.id ?? membersOf(teamDeps, session.tenantId).find((member) => member.email === loginOf(session).email)?.id;
+    return {
+      scope: roleByName(session.role).permissions.find((entry) => entry.permission === permission)?.scope ?? "ALL",
+      membershipId: self === undefined ? null : String(self),
+      employeeId: employee ? String(employee.id) : null,
+      locationIds: session.locationIds,
+    };
+  },
 };
 const team = teamResolvers(teamDeps);
 const setup = setupResolvers({ storeOf, tenantOf: teamDeps.tenantOf, connection, membersOf: (tenantId) => membersOf(teamDeps, tenantId) });
@@ -397,6 +443,7 @@ const orders = orderResolvers({
     return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
   },
   ownOnly: (context, permission) => roleByName((context.session as MockSession).role).permissions.find((entry) => entry.permission === permission)?.scope === "OWN",
+  locationIdsOf: (context) => (context.session as MockSession).locationIds ?? null,
 });
 
 const customers = customerResolvers({
@@ -423,6 +470,7 @@ const schedule = scheduleResolvers({
     if (roleByName(session.role).permissions.find((entry) => entry.permission === permission)?.scope !== "OWN") return undefined;
     return ownEmployee(session, storeOf(session.tenantId).all("Employee"))?.id ?? null;
   },
+  locationIdsOf: (context) => (context.session as MockSession).locationIds ?? null,
 });
 
 const conversations = conversationResolvers({
@@ -489,7 +537,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
         email: login.email,
         status: "ACTIVE",
         role: roleNode(session.role),
-        locations: [],
+        locations: (session.locationIds ?? []).map((id) => storeOf(session.tenantId).get("Location", id)).filter((location) => location != null),
         allowedEvents: [],
         // The employee of the example login is the active one with the same role, as for employees of "own" range.
         employee: ownEmployee(session, storeOf(session.tenantId).all("Employee")) ?? null,
@@ -503,6 +551,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
       const scope = roleByName(session.role).permissions.find((entry) => entry.permission === "employee.read")?.scope;
       const search = typeof args.search === "string" ? args.search.trim().toLowerCase() : "";
       const visible = (scope === "OWN" ? [ownEmployee(session, all)].filter((e) => e !== undefined) : all)
+        .filter((e) => employeeAt(session.locationIds, e))
         .filter((e) => !search || String(e.fullName).toLowerCase().includes(search) || String(e.position ?? "").toLowerCase().includes(search))
         .sort((a, b) => String(a.fullName).localeCompare(String(b.fullName)) || a.id.localeCompare(b.id));
       return connection("EmployeeConnection", visible, args);
@@ -672,8 +721,8 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     const record = parent as Record<string, unknown>;
     const store = context.session ? storeOf(context.session.tenantId) : null;
     // The team mock gives the events of a membership itself, as MVP-B4 lists them.
-    if (field.name === "allowedEvents" && record.__typename === "Membership" && Array.isArray(record.allowedEvents) && record.allowedEvents.length > 0) {
-      return record.allowedEvents;
+    if (field.name === "allowedEvents" && record.__typename === "Membership" && typeof record.status === "string" && context.session) {
+      return team.eventsOf(record as MockRecord, context);
     }
     if (field.name === "allowedEvents" && record.__typename === "Conversation" && typeof record.status === "string") return conversationEvents(record.status, context.session);
     if (field.name === "allowedEvents" && typeof record.__typename === "string" && typeof record.status === "string") {

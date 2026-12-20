@@ -11,7 +11,7 @@ import { useRunChange } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
-import { formatMoney } from "@/ui/format";
+import { formatCalendarDate, formatMoney } from "@/ui/format";
 import { t, type MessageKey } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { useToast } from "@/ui/toast";
@@ -40,7 +40,6 @@ const schema = z.object({
 
 type Values = z.infer<typeof schema>;
 
-const date = (value: string) => new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
 const percent = (rate: string) => t("tax.percent", { rate: rateToPercent(rate) });
 
 /** "Example: $100.00 + $8.88 tax = $108.88" for the rate in the field, once it is valid. */
@@ -57,11 +56,28 @@ function Example({ currency }: { currency: string }) {
 
 const columns: Column<Rate>[] = [
   { key: "rate", header: t("tax.columnRate"), cell: (rate) => percent(rate.rate), primary: true },
-  { key: "validFrom", header: t("tax.columnValidFrom"), cell: (rate) => date(rate.validFrom) },
+  { key: "validFrom", header: t("tax.columnValidFrom"), cell: (rate) => formatCalendarDate(rate.validFrom) },
 ];
 
-/** The form of the rate, with an example, and the earlier rates. A saved rate is a new rate from its first day. */
-export function TaxView({ current, others, today, country, currency }: { current: Rate | null; others: Rate[]; today: string; country: string; currency: string }) {
+/**
+ * The form of the rate, with an example, the rates that start later and the earlier rates. A saved rate is a new rate
+ * from its first day.
+ */
+export function TaxView({
+  current,
+  upcoming,
+  earlier,
+  today,
+  country,
+  currency,
+}: {
+  current: Rate | null;
+  upcoming: Rate[];
+  earlier: Rate[];
+  today: string;
+  country: string;
+  currency: string;
+}) {
   const run = useRunChange();
   const router = useRouter();
   const toast = useToast();
@@ -85,7 +101,9 @@ export function TaxView({ current, others, today, country, currency }: { current
       <PageHeader title={t("tax.title")} />
       <div className="flex max-w-xl flex-col gap-8">
         <section className="rounded-card border border-border bg-surface p-4 sm:p-6">
-          {current && <p className="mb-4 text-sm text-text-muted">{t("tax.current", { rate: percent(current.rate), date: date(current.validFrom) })}</p>}
+          <p className="mb-4 text-sm text-text-muted">
+            {current ? t("tax.current", { rate: percent(current.rate), date: formatCalendarDate(current.validFrom) }) : t("tax.noCurrent")}
+          </p>
           <Form
             id="tax-rate"
             schema={schema}
@@ -103,9 +121,15 @@ export function TaxView({ current, others, today, country, currency }: { current
             <p className="text-sm text-text-muted">{t("tax.note")}</p>
           </Form>
         </section>
+        {upcoming.length > 0 && (
+          <section>
+            <h2 className="mb-2 text-lg font-semibold text-text">{t("tax.upcoming")}</h2>
+            <DataTable caption={t("tax.upcoming")} columns={columns} rows={upcoming} empty={null} />
+          </section>
+        )}
         <section>
           <h2 className="mb-2 text-lg font-semibold text-text">{t("tax.earlier")}</h2>
-          <DataTable caption={t("tax.earlier")} columns={columns} rows={others} empty={<EmptyState title={t("tax.noEarlier")} />} />
+          <DataTable caption={t("tax.earlier")} columns={columns} rows={earlier} empty={<EmptyState title={t("tax.noEarlier")} />} />
         </section>
       </div>
     </>

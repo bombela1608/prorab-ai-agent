@@ -22,5 +22,5 @@ export default async function ServicesPage({
   // Without the parameter only services in use are loaded; with it, archived ones too.
   const showArchived = archived === "1";
   const first = await runOperation(context, ServicesDocument, { search: text, archived: showArchived ? null : false });
-  return <ServicesView initial={first.catalogItems} search={text} showArchived={showArchived} />;
+  return <ServicesView initial={first.catalogItems} archivedCount={first.archivedServices.totalCount ?? 0} search={text} showArchived={showArchived} />;
 }

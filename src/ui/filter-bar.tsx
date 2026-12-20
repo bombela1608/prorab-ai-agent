@@ -41,15 +41,15 @@ export function useUrlFilters(filters: FilterDefinition[]) {
     (values: Record<string, string>) => {
       // The URL of now, not of the last render: other parts of the page may have changed it meanwhile.
       const next = new URLSearchParams(window.location.search);
-      for (const name of names) {
-        const value = values[name]?.trim() ?? "";
+      for (const [name, raw] of Object.entries(values)) {
+        const value = raw?.trim() ?? "";
         if (value) next.set(name, value);
         else next.delete(name);
       }
       const query = next.toString();
       startTransition(() => router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false }));
     },
-    [names, pathname, router],
+    [pathname, router],
   );
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -73,8 +73,20 @@ export function useUrlFilters(filters: FilterDefinition[]) {
     apply(empty);
   }, [names, apply]);
 
+  /**
+   * Sets a URL parameter that is not one of the filters, such as "Show archived", at once. A search still waiting for
+   * its pause goes along, so it is not lost, and `pending` shows the load (#167). An empty value removes the parameter.
+   */
+  const setParam = useCallback(
+    (name: string, value: string) => {
+      window.clearTimeout(timer.current);
+      apply({ ...draft, [name]: value });
+    },
+    [draft, apply],
+  );
+
   const activeCount = names.filter((name) => fromUrl[name]).length;
-  return { filters, values: fromUrl, draft, set, clear, pending, activeCount };
+  return { filters, values: fromUrl, draft, set, setParam, clear, pending, activeCount };
 }
 
 export type UrlFilters = ReturnType<typeof useUrlFilters>;

@@ -2,7 +2,7 @@
 
 import { Plus, Wrench } from "lucide-react";
 import Link from "next/link";
-import { useParams, usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { ServicesDocument, type ServicesQuery } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
@@ -16,8 +16,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { BackToStart } from "../back-to-start";
-import { FROM_PARAM } from "../start-paths";
-import { ARCHIVED_PARAM, NEW_SERVICE } from "./service-paths";
+import { ARCHIVED_PARAM, keptQuery, NEW_SERVICE } from "./service-paths";
 
 type Service = ServicesQuery["catalogItems"]["nodes"][number];
 
@@ -40,10 +39,19 @@ const columns: Column<Service>[] = [
   { key: "price", header: t("services.columnPrice"), numeric: true, cell: (service) => (service.basePrice ? formatMoney(service.basePrice.amount, service.basePrice.currency) : "—") },
 ];
 
-/** List and search of services. A service opens on its own page. */
-export function ServicesView({ initial, search, showArchived }: { initial: ServicesQuery["catalogItems"]; search: string | null; showArchived: boolean }) {
+/** List and search of services. A service opens on its own page. `archivedCount` is the number of archived services. */
+export function ServicesView({
+  initial,
+  archivedCount,
+  search,
+  showArchived,
+}: {
+  initial: ServicesQuery["catalogItems"];
+  archivedCount: number;
+  search: string | null;
+  showArchived: boolean;
+}) {
   const { slug } = useParams<{ slug: string }>();
-  const pathname = usePathname();
   const params = useSearchParams();
   const router = useRouter();
   const canManage = useCan("catalog.manage");
@@ -52,16 +60,10 @@ export function ServicesView({ initial, search, showArchived }: { initial: Servi
   const pick = useCallback((result: ServicesQuery) => result.catalogItems, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(ServicesDocument, initial, variables, pick);
 
-  // The way back to the start page goes along to the service and back.
-  const from = params.get(FROM_PARAM);
-  const hrefOf = (id: string) => `/t/${encodeURIComponent(slug)}/services/${id}${from ? `?${FROM_PARAM}=${from}` : ""}`;
-  const toggleArchived = () => {
-    const next = new URLSearchParams(params.toString());
-    if (showArchived) next.delete(ARCHIVED_PARAM);
-    else next.set(ARCHIVED_PARAM, "1");
-    const query = next.toString();
-    router.replace(query ? `${pathname}?${query}` : pathname);
-  };
+  // The way back to the start page and "Show archived" go along to the service and back.
+  const hrefOf = (id: string) => `/t/${encodeURIComponent(slug)}/services/${id}${keptQuery(params)}`;
+  // Through the filters, so a search typed just before is kept and the list shows that it loads (#167).
+  const toggleArchived = () => filters.setParam(ARCHIVED_PARAM, showArchived ? "" : "1");
   const addButton = canManage ? (
     <Link href={hrefOf(NEW_SERVICE)} className="inline-flex min-h-control items-center gap-2 rounded-control bg-brand px-4 font-medium text-on-brand hover:bg-brand-hover">
       <Plus aria-hidden size={16} />
@@ -91,7 +93,18 @@ export function ServicesView({ initial, search, showArchived }: { initial: Servi
         onOpen={canManage ? (row) => router.push(hrefOf(row.id)) : undefined}
         filtersActive={filters.activeCount > 0}
         error={error ? { reference: error.kind === "failed" ? error.requestId : null, onRetry: loadMore } : null}
-        empty={<EmptyState icon={<Wrench size={32} />} title={t("services.empty")} description={t("services.emptyHint")} action={addButton} />}
+        empty={
+          archivedCount > 0 && !showArchived ? (
+            <EmptyState
+              icon={<Wrench size={32} />}
+              title={t("services.allArchived")}
+              description={t("services.allArchivedHint")}
+              action={<Button onClick={toggleArchived}>{t("services.showArchived")}</Button>}
+            />
+          ) : (
+            <EmptyState icon={<Wrench size={32} />} title={t("services.empty")} description={t("services.emptyHint")} action={addButton} />
+          )
+        }
         noResults={
           <EmptyState
             title={t("services.noResults")}

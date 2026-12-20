@@ -109,7 +109,7 @@ As an owner, I read conversations and take over when needed.
 Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `messageSend`, `messageAddInternal`, `conversationReturnToAi`, `conversationResolve`, `conversationSpam`, `conversationLinkCustomer`, `conversationUpdated`, `messageAdded`, `customers`, `aiRuns`
 
 **Behaviour**
-- The views are Waiting, Mine, With AI and All. "Waiting" opens first, with the longest waiting on top, loaded with `sort: OLDEST_FIRST`. The menu shows the number of waiting conversations.
+- The views are Waiting, Mine, With AI and All. "Waiting" opens first, with the longest waiting on top, loaded with `sort: OLDEST_FIRST`. The menu shows the number of waiting conversations. It changes without a page load: the inbox counts again on a live change, and the bell every 30 seconds; the menu, the tab of the inbox and the title of the browser tab show the same newest number (#164).
 - Opening one shows messages, the customer and the AI's summary. The customer part shows the next visit, the balance, leads, orders, and other conversations of the same customer.
 - Messages of AI have a badge. It opens the sources and the steps of the answer.
 - Writing into a conversation that AI handles first asks to take over. The text stays in the field.
