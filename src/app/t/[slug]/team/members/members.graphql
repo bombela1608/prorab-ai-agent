@@ -23,10 +23,18 @@ query Members($search: String, $after: String) {
 query MemberChoices {
   tenant { timeZone }
   # Every active member, whatever the search shows: who is the last owner, and who can take over.
-  active: members(status: ACTIVE, first: 100) { nodes { ...MemberFields } }
+  active: members(status: ACTIVE, first: 100) { nodes { ...MemberFields } pageInfo { hasNextPage endCursor } }
   roles { id key name }
   locations(first: 100) { nodes { id name archivedAt } }
-  employees(first: 100) { nodes { id fullName membership { id status } } }
+  employees(first: 100) { nodes { ...InvitableEmployee } pageInfo { hasNextPage endCursor } }
+}
+
+fragment InvitableEmployee on Employee { id fullName membership { id status } }
+
+# The next pages of MemberChoices, when a company has more than 100 active members or employees (#159).
+query MemberChoicesMore($activeAfter: String, $employeesAfter: String, $active: Boolean!, $employees: Boolean!) {
+  active: members(status: ACTIVE, first: 100, after: $activeAfter) @include(if: $active) { nodes { ...MemberFields } pageInfo { hasNextPage endCursor } }
+  employees(first: 100, after: $employeesAfter) @include(if: $employees) { nodes { ...InvitableEmployee } pageInfo { hasNextPage endCursor } }
 }
 
 mutation MemberInvite($email: String!, $roleId: ID!, $locationIds: [ID!], $employeeId: ID) {
