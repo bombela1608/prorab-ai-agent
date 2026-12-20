@@ -1,0 +1,23 @@
+# The import of customers (PILOT-F7): the country of phones and addresses, the upload of the file and the start.
+query ImportSetting {
+  tenant { country }
+}
+
+mutation ImportUploadCreate($name: String!, $mimeType: String!, $size: BigInt!) {
+  uploadCreate(name: $name, mimeType: $mimeType, size: $size) {
+    uploadTicket { fileId uploadUrl headers }
+    errors { code reason message field details }
+  }
+}
+
+mutation CustomerImport($fileId: ID!, $mapping: JSON!) {
+  customerImport(fileId: $fileId, mapping: $mapping) {
+    importJob { id total processed imported known rejected finishedAt }
+    errors { code reason message field details }
+  }
+}
+
+# One import, as its page shows it while it runs and at the end.
+query ImportJob($id: ID!) {
+  importJob(id: $id) { id total processed imported known rejected finishedAt reportFile { name downloadUrl } }
+}

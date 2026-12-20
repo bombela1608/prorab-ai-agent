@@ -108,11 +108,22 @@ async function pdfText(email: string): Promise<string> {
   return text;
 }
 
+/** Collects the scripts and styles that the Content-Security-Policy refuses on a page. A release gate expects none. */
+function refusedByPolicy(page: Page): string[] {
+  const refused: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error" && /Content Security Policy|Content-Security-Policy/i.test(message.text())) refused.push(message.text());
+  });
+  return refused;
+}
+
 // MVP-I4, done when 1, 2 and 3: lead, order, visit, draft invoice, issue, email with PDF, part payment, rest, closed
 // order, and a check taken back. Nothing is entered twice: the customer comes from the lead, the invoice from the order.
-test("a request goes from lead to a paid invoice and a closed order, with the same balance everywhere", async ({ browser }) => {
+// A release gate for the new order and the invoice (PILOT-B4.4, #415), on the production build with its strict policy.
+test("@release-gate a request goes from lead to a paid invoice and a closed order, with the same balance everywhere", async ({ browser }) => {
   test.setTimeout(300_000);
   const office = await open(browser, setup.office);
+  const refused = refusedByPolicy(office);
   const name = `Lena Lead ${Date.now().toString(36)}`;
   const email = uniqueEmail("lena");
 
@@ -212,6 +223,7 @@ test("a request goes from lead to a paid invoice and a closed order, with the sa
   // A closed order stays closed.
   await office.goto(`${base()}/orders/${orderId}`);
   await expect(office.locator("main").getByText("Closed", { exact: true }).first()).toBeVisible();
+  expect(refused).toEqual([]);
 });
 
 test("cash that covers the whole order pays the invoice when it is issued and closes the order", async ({ browser }) => {
@@ -230,8 +242,10 @@ test("cash that covers the whole order pays the invoice when it is issued and cl
   await expect(office.locator("main").getByText("Closed", { exact: true }).first()).toBeVisible();
 });
 
-test("a voided invoice is replaced by a new draft for the same order, which is issued", async ({ browser }) => {
+// A release gate for saving an invoice by hand (invoiceSave, PILOT-B4.4, #415).
+test("@release-gate a voided invoice is replaced by a new draft for the same order, which is issued", async ({ browser }) => {
   const office = await open(browser, setup.office);
+  const refused = refusedByPolicy(office);
   await office.goto(`${base()}/orders/${setup.orders.voided.id}`);
   await office.getByRole("link", { name: "Draft" }).first().click();
   await office.getByRole("button", { name: "Issue and send" }).click();
@@ -254,6 +268,7 @@ test("a voided invoice is replaced by a new draft for the same order, which is i
     .getByRole("button", { name: "Issue and send" })
     .click();
   await expect(office.getByRole("heading", { name: /^Invoice INV-\d+$/, level: 1 })).toBeVisible();
+  expect(refused).toEqual([]);
 });
 
 test("an invoice without an email is issued without sending, and its PDF can be downloaded", async ({ browser }) => {

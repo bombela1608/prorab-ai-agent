@@ -51,10 +51,48 @@ jobs:
           done
           echo "CI of $GITHUB_SHA did not finish in time. The release stops."; exit 1
 
-  release:
+  # The release gate (#462, owner's rule after the release of 2026-12-20): the main flows of an owner on a production
+  # build of this same commit, with the strict Content-Security-Policy, the real database and the worker. A commit on
+  # which they fail is not released. Going back starts an image that was released before, so it skips the gate.
+  # It runs before the approval, so the owner approves only a commit that passed. It reads the code and nothing else:
+  # no secret and no role of AWS.
+  gate:
     needs: wait-ci
-    # Runs after a green wait-ci, or without it when going back (wait-ci skipped).
-    if: ${{ !cancelled() && (needs.wait-ci.result == 'success' || needs.wait-ci.result == 'skipped') }}
+    if: ${{ !inputs.back }}
+    runs-on: ubuntu-24.04
+    # The build takes about 5 minutes, the gate tests about 5.
+    timeout-minutes: 40
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: cp .env.example .env.local
+      # Every image from a registry without login, pulled once with retries before anything starts a container (#339).
+      - run: npx tsx scripts/pull-images.ts
+      - run: docker compose up --detach --wait
+      - run: npx prisma migrate deploy
+      - run: npx tsx scripts/create-bucket.ts
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e:gate
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-gate-traces
+          path: test-results/
+          retention-days: 7
+
+  release:
+    needs: [wait-ci, gate]
+    # Runs after a green wait-ci and a passed gate, or without both when going back (both skipped).
+    if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.gate.result == 'success')) }}
     # The tasks of ECS run on ARM; this runner builds linux/arm64 natively, without emulation.
     runs-on: ubuntu-24.04-arm
     # Branch main only, and the approval of the owner. The role in AWS trusts only jobs of this environment.

@@ -176,7 +176,7 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         const session = allowed(context, "catalog.manage");
         const store = storeOf(session.tenantId);
         const tenant = tenantOf(session.tenantId);
-        const input = args.input as { kind: string; name: string; unit: string; durationMinutes?: number | null; price?: { amount: bigint | string; currency: string } | null; sku?: string | null; taxCategory?: string | null };
+        const input = args.input as { kind: string; place?: string | null; name: string; unit: string; durationMinutes?: number | null; price?: { amount: bigint | string; currency: string } | null; sku?: string | null; taxCategory?: string | null };
         const errors = [];
         const name = input.name.trim();
         const unit = input.unit.trim();
@@ -211,14 +211,16 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         };
         const now = store.now();
         if (!id) {
-          return { catalogItem: store.put({ __typename: "CatalogItem", id: newId(), createdAt: now, updatedAt: now, version: 1, archivedAt: null, ...fields }), errors: [] };
+          // PILOT-B3: a service without a place is done at the customer.
+          const place = input.place ?? "CUSTOMER";
+          return { catalogItem: store.put({ __typename: "CatalogItem", id: newId(), createdAt: now, updatedAt: now, version: 1, archivedAt: null, ...fields, place }), errors: [] };
         }
         const current = store.get("CatalogItem", id);
         if (!current || !isService(current)) return { catalogItem: null, errors: [error("NOT_FOUND", null, "No service has this id.", ["id"])] };
         if (typeof args.version === "number" && args.version !== current.version) {
           return { catalogItem: current, errors: [error("CONFLICT", "version_old", "The service was changed in the meantime.", null)] };
         }
-        Object.assign(current, fields, { updatedAt: now, version: Number(current.version) + 1 });
+        Object.assign(current, fields, { place: input.place ?? current.place ?? "CUSTOMER", updatedAt: now, version: Number(current.version) + 1 });
         return { catalogItem: current, errors: [] };
       },
       catalogItemArchive: (_parent, args, context) => {

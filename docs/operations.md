@@ -102,7 +102,7 @@ The first release creates the services without tasks, runs step 4, then starts t
 
 If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
 
-A release of a merge first waits until CI passed on the same commit (job `wait-ci`), and asks for approval only then. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
+A release of a merge first waits until CI passed on the same commit (job `wait-ci`), then runs the release gate on it (job `gate`, below), and asks for approval only then. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
 
@@ -111,10 +111,12 @@ The release waits up to 35 minutes for the migrations. If they still run after t
 Before a commit is released, the main flows of an owner must pass on a production build with the strict Content-Security-Policy, the real database and the worker:
 
 ```bash
-npx playwright test --project=integration --grep @release-gate
+npm run e2e:gate
 ```
 
-The tests are in `e2e/release-gate.spec.ts`: the setup from Get started (the address, a service, the tax rate, an employee, then Today), a new order through to Confirmed, and an invoice that is issued and paid. CI runs them in its e2e job with the other integration tests. A commit on which they fail is not released (owner's rule after the release of 2026-12-20).
+It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts` and the sessions in `e2e/session.spec.ts`. Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
+
+The release workflow runs the gate in its job `gate`, on the commit of the release, after its CI and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
 
 ### Checking the Content-Security-Policy after a release
 
