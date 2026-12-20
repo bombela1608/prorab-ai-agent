@@ -137,6 +137,21 @@ describe("the numbers of the dashboard", () => {
     expect(top.every((invoice) => listed.includes(invoice.id))).toBe(true);
   });
 
+  // Review of #506: issuing always sets a due date, but an open invoice without one must not drop out of the block.
+  it("keep an open invoice without a due date among the ones not overdue", async () => {
+    const TOP = "query($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id isOverdue balance { amount } } } }";
+    const before = (await run(founder, TOP, { period })).data!.ownerDashboard.topUnpaid as { id: string; isOverdue: boolean }[];
+    const notLate = before.find((invoice) => !invoice.isOverdue)!;
+    const { dueAt } = await owner.invoice.findUniqueOrThrow({ where: { id: notLate.id }, select: { dueAt: true } });
+    await owner.invoice.update({ where: { id: notLate.id }, data: { dueAt: null } });
+    try {
+      const after = (await run(founder, TOP, { period })).data!.ownerDashboard.topUnpaid as { id: string }[];
+      expect(after.map((invoice) => invoice.id)).toEqual(before.map((invoice) => invoice.id));
+    } finally {
+      await owner.invoice.update({ where: { id: notLate.id }, data: { dueAt } });
+    }
+  });
+
   it("leave out a number whose list the person may not open", async () => {
     const hr = await createLogin(owner, "Hana HR");
     await addMember(owner, company.id, hr, "hr");
