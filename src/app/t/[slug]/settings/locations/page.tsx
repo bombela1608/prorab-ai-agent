@@ -5,12 +5,12 @@ import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { LOCATION_PARAM, NEW } from "./location-paths";
 import { LocationsView } from "./locations-view";
+import { DAY_MS } from "@/platform/time/units";
 
 export const metadata: Metadata = { title: t("locations.title") };
 
 /** How far ahead the preview of a new time zone looks for visits. */
 const NEXT_VISITS_DAYS = 90;
-const MS_PER_DAY = 86_400_000;
 
 /**
  * Locations with address, time zone and opening hours, and the phone and email of the company for those who manage it
@@ -41,7 +41,7 @@ export default async function LocationsPage({
     selected && canSchedule
       ? await runOperation(context, NextVisitsDocument, {
           locationId: selected.id,
-          period: { from: now.toISOString(), to: new Date(now.getTime() + NEXT_VISITS_DAYS * MS_PER_DAY).toISOString() },
+          period: { from: now.toISOString(), to: new Date(now.getTime() + NEXT_VISITS_DAYS * DAY_MS).toISOString() },
         })
       : null;
 

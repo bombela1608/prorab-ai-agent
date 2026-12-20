@@ -8,6 +8,7 @@ import { hasLink, LINKS, type MessagePayload, type Template } from "./messages";
 import { INVITATION_DAYS } from "@/modules/team/rules";
 import { RESET_LINK_HOURS, VERIFY_LINK_HOURS } from "./rules";
 import { hashToken, newToken } from "./secrets";
+import { HOUR_MS } from "@/platform/time/units";
 
 /**
  * How long a worker holds the account emails it claimed. One claim takes a batch of MESSAGE_BATCH, sent one after
@@ -23,7 +24,6 @@ export const ACCOUNT_MESSAGE_LEASE_MS = 5 * 60_000;
 /** Emails sent in one round. */
 export const MESSAGE_BATCH = 20;
 
-const HOUR_MS = 3_600_000;
 const HOURS_PER_DAY = 24;
 const LINK_HOURS: Record<keyof typeof LINKS, number> = {
   "verify-email": VERIFY_LINK_HOURS,

@@ -5,6 +5,7 @@ import { EMAIL_CHANGES_PER_LOGIN_HOUR, PASSWORD_CHECKS_PER_LOGIN, SIGN_IN_WINDOW
 import { emailProblem, fullNameProblem, normalEmail, passwordProblem, setPassword } from "./sign-in";
 import { hashPassword, passwordMatches } from "./secrets";
 import { endSessions, sessionsOf } from "./sessions";
+import { HOUR_MS } from "@/platform/time/units";
 
 // The operations of the account schema on the own login: docs/api/graphql/account.graphql and MVP-B3.
 
@@ -20,7 +21,6 @@ const fieldError = (field: string, reason: string, message: string): AccountErro
 
 const SECONDS_PER_MINUTE = 60;
 const PASSWORD_CHECK_WINDOW_MS = SIGN_IN_WINDOW_MINUTES * SECONDS_PER_MINUTE * 1000;
-const HOUR_MS = 3_600_000;
 
 /** The error of a limit, with the minutes until its window ends. */
 function tooMany(message: string, now: Date, windowMs: number): AccountError[] {

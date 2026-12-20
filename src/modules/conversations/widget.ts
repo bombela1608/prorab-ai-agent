@@ -13,13 +13,12 @@ import { CONVERSATION_TOPIC } from "./live";
 import { WEB } from "./rules";
 import { proofChallenge, proofExpiresAt, proofSolved, readVisitorToken, visitorHash, visitorToken, widgetKeys } from "./tokens";
 import { receiveVisitorMessage, requestPerson, saveVisitorContact, visitorContext, VISITOR_ACCESS } from "./visitor";
+import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 // The REST paths of the chat widget (PILOT-B1, docs/api/openapi.yaml "Chat widget"). They answer only on the hostname
 // widget.<platform>. The widget key is public and no access control; the visitor token names one visitor of one widget.
 
 // Limits of the chat: the values of the pilot in docs/milestones/README.md.
-const MINUTE_MS = 60 * 1000;
-const HOUR_MS = 60 * MINUTE_MS;
 /** New chat sessions per IP in an hour. */
 export const SESSIONS_PER_IP_HOUR = 30;
 /** Above this many sessions of one IP in an hour, a new session needs a proof of work. */

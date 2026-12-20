@@ -1,6 +1,7 @@
 import { openIntervalsOn, type BusinessHours } from "@/modules/company/business-hours";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { SLOT_STEP_MINUTES } from "./rules";
+import { DAY_MS } from "@/platform/time/units";
 
 // Free time of employees = opening hours of the location − time off − visits and valid holds. The whole duration must
 // fit into one interval of opening hours. Starts are on quarter hours of the wall clock of the location, so on the two
@@ -8,7 +9,6 @@ import { SLOT_STEP_MINUTES } from "./rules";
 
 const MINUTES_PER_HOUR = 60;
 const MINUTES_PER_DAY = 1440;
-const DAY_MS = 86_400_000;
 
 /** A time when an employee is not free: a visit, a valid hold or time off, as instants in ms, the end not included. */
 export interface Busy {

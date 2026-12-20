@@ -29,10 +29,10 @@ import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { orderHref } from "../orders/order-paths";
 import { awayDuring, canMove, customerOf, occurredAt, otherPlannedDay, REASON_STEPS, servicesOf, stepsOf, type Step, type TimeOffEntry, type Visit } from "./visit-model";
+import { MINUTE_MS } from "@/platform/time/units";
 
 /** Longest reason or note. See "Texts" in docs/milestones/README.md#values. */
 const TEXT_MAX = 2000;
-const MINUTE_MS = 60_000;
 const SECONDS_PER_MINUTE = 60;
 /** "Earlier" first suggests this many minutes ago, which is often when an employee forgot to report. */
 const EARLIER_SUGGESTION_MINUTES = 30;

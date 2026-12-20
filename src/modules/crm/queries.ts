@@ -8,6 +8,7 @@ import { inRange, scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { CREATED_EVENT, HOLD_EXPIRED, LEAD } from "@/platform/transitions";
 import { formatMoney } from "@/ui/format";
+import { actorName } from "@/platform/transitions/history";
 import { t, type MessageKey } from "@/ui/messages";
 import { searchDigits } from "./rules";
 
@@ -485,7 +486,7 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
       ? await tx.note.findMany({ where: { OR: [{ subjectType: "customer", subjectId: args.customerId }, { subjectType: "lead", subjectId: { in: leads.map((lead) => lead.id) } }] } })
       : [];
     const names = await memberNames(tx, [...transitions.map((row) => row.actorId), ...notes.map((note) => note.authorMembershipId)]);
-    const actor = (type: string, id: string | null) => ({ type: type.toUpperCase(), id, name: (id && names.get(id)) ?? t(`timeline.actor.${type}` as never) });
+    const actor = (type: string, id: string | null) => ({ type: type.toUpperCase(), id, name: (id && names.get(id)) || actorName(type) });
     const isMoney = (row: { entityType: string }) => row.entityType === "invoice" || row.entityType === "payment";
     const isVisit = (row: { entityType: string }) => row.entityType === "appointment";
     const entries: TimelineEntry[] = [

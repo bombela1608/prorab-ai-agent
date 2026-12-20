@@ -11,12 +11,11 @@ import { dateInZone } from "@/platform/time/zones";
 import { withinOpeningHours } from "./free-time";
 import { ordersInRange, visitsInRange } from "./queries";
 import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX, visitStepRefusal } from "./rules";
+import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 // Commands of visits and time off: MVP-B7 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
 // resolver reads it after the change.
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
 /** Orders that can get a visit. */
 const ORDERS_WITH_VISITS = new Set(["requested", "confirmed", "in_progress"]);
 /** Kinds of visits in the MVP. Reservations come later. */

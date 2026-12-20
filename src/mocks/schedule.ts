@@ -10,6 +10,7 @@ import { nextWeekday, OPEN_VISITS } from "./orders";
 import type { MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
 import { rememberVisitChange } from "./visit-history";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 // The mock of the calendar (MVP-F7): visits of a period, time off, and moving, giving and reporting the steps of a
 // visit, with the rules of MVP-B7 that a person meets there. See docs/milestones/mvp/backend.md#mvp-b7-booking.
@@ -31,9 +32,6 @@ export interface ScheduleDeps {
   actorOf: (context: GraphQLContext) => MockActor;
 }
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
-const DAY_MS = 24 * HOUR_MS;
 /** A start this long ago still counts as now. See MVP-B7. */
 const PAST_START_MINUTES = 15;
 /** A step may be reported this far ahead, and counts as now. See MVP-B7. */

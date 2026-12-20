@@ -8,12 +8,12 @@ import { ConversationView } from "../conversation-view";
 import { CustomerPanel } from "../customer-panel";
 import { AI_ANSWERS, VIEW_PARAM, viewOf, viewQuery } from "../inbox-shared";
 import { InboxView } from "../inbox-view";
+import { DAY_MS } from "@/platform/time/units";
 
 export const metadata: Metadata = { title: t("inbox.title") };
 
 /** How far ahead the panel looks for the customer's next visit. */
 const NEXT_VISIT_DAYS = 365;
-const DAY_MS = 86_400_000;
 
 /**
  * One conversation of the inbox beside the list of its view, with the customer.

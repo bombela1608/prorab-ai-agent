@@ -121,6 +121,31 @@ describe("transition", () => {
     expect((await historyOf(alpha.id, id)).length).toBe(2);
   });
 
+  // #137: the earlier row was looked for before the lock, so the second of two sends at once found none.
+  it("returns the earlier result for the same event id sent twice at the same time", async () => {
+    const id = await newWidget(alpha.id);
+    const eventId = newId();
+    const send = () =>
+      withTenant(alpha.id, async (tx) => {
+        const result = await transition(scopeOf(tx, alpha.id), { workflow: WIDGETS, id }, "go", { eventId });
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return result;
+      }, { database });
+    const results = await Promise.all([send(), send()]);
+    expect(results.map((result) => result.ok && result.repeated).sort()).toEqual([false, true]);
+    expect((await historyOf(alpha.id, id)).length).toBe(2);
+  });
+
+  // #137: one event id with another event answered ok and did nothing.
+  it("refuses an event id that was used for another event", async () => {
+    const id = await newWidget(alpha.id, "a");
+    const eventId = newId();
+    await withTenant(alpha.id, (tx) => transition(scopeOf(tx, alpha.id), { workflow: WIDGETS, id }, "go", { eventId }));
+    const other = await withTenant(alpha.id, (tx) => transition(scopeOf(tx, alpha.id), { workflow: WIDGETS, id }, "stop", { eventId }));
+    expect(other).toEqual({ ok: false, errors: [expect.objectContaining({ code: "CONFLICT", reason: "event_id_reused" })] });
+    expect(await statusOf(alpha.id, id)).toBe("b");
+  });
+
   it("refuses an old version with CONFLICT", async () => {
     const id = await newWidget(alpha.id);
     const result = await withTenant(alpha.id, (tx) => transition(scopeOf(tx, alpha.id), { workflow: WIDGETS, id }, "go", { version: 7 }));

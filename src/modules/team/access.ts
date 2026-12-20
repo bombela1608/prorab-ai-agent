@@ -6,8 +6,7 @@ import { cookieValue } from "@/platform/auth/request";
 import { accountContext } from "@/modules/identity/graphql";
 import { LAST_SEEN_STEP_MINUTES, SESSION_COOKIE } from "@/modules/identity/rules";
 import { sessionOfToken } from "@/modules/identity/sessions";
-
-const MS_PER_MINUTE = 60_000;
+import { MINUTE_MS } from "@/platform/time/units";
 
 // Who a signed-in login is inside one company. Role and membership are read on every request, without a cache, so
 // removing or suspending a member ends their access with the next request. See MVP-B4.
@@ -45,7 +44,7 @@ export async function staffAccess(tenantId: string, userId: string, now: Date = 
   return withTenant(tenantId, async (tx) => {
     const membership = await tx.membership.findFirst({ where: { userId, status: "active" }, select: { ...MEMBER_ACCESS, lastSeenAt: true } });
     if (!membership) return null;
-    if (!membership.lastSeenAt || now.getTime() - membership.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MS_PER_MINUTE) {
+    if (!membership.lastSeenAt || now.getTime() - membership.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MINUTE_MS) {
       // A note of use, like the session's: no command, no version, no history.
       await tx.membership.update({ where: { id: membership.id }, data: { lastSeenAt: now } });
     }

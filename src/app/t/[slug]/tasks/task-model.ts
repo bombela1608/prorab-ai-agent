@@ -2,6 +2,7 @@ import type { TaskEmployeesQuery, TaskInput, TaskMembersQuery, TaskMeQuery, Task
 import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { formatDay } from "@/ui/format";
 import { t } from "@/ui/messages";
+import { DAY_MS } from "@/platform/time/units";
 
 // What the task list and the task form show and send (PILOT-F9).
 
@@ -9,7 +10,6 @@ export type TaskRow = TaskRowFragment;
 
 /** The time of a due date and time, as the value of an input of type datetime-local: "2026-12-19T15:00". */
 const LOCAL_MOMENT = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/;
-const MS_PER_DAY = 86_400_000;
 
 /** True if the task is open and its due time has passed. */
 export function isLate(task: Pick<TaskRow, "dueAt" | "doneAt">, now: number): boolean {
@@ -36,8 +36,8 @@ export function dueText(dueAt: string, now: number, zone: string): string {
   const day = dateInZone(due, zone);
   const time = timeOfDay(due, zone);
   if (day === dateInZone(new Date(now), zone)) return t("tasks.dueToday", { time });
-  if (day === dateInZone(new Date(now + MS_PER_DAY), zone)) return t("tasks.dueTomorrow", { time });
-  if (day === dateInZone(new Date(now - MS_PER_DAY), zone)) return t("tasks.dueYesterday", { time });
+  if (day === dateInZone(new Date(now + DAY_MS), zone)) return t("tasks.dueTomorrow", { time });
+  if (day === dateInZone(new Date(now - DAY_MS), zone)) return t("tasks.dueYesterday", { time });
   return t("tasks.dueOn", { day: formatDay(dueAt, zone), time });
 }
 

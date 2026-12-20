@@ -10,6 +10,7 @@ import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import type { MockTenant } from "./fixtures";
 import type { MockRecord, Store } from "./store";
+import { DAY_MS } from "@/platform/time/units";
 
 // The mock of the company setup of MVP-F3: the start steps, settings, locations, services, tax and today's visits.
 // It keeps the rules of MVP-B2 and MVP-B6 that the pages show: checked opening hours, the last location, one tax rate
@@ -40,8 +41,6 @@ const settingsOf = (store: Store) => store.singleton("setup:settings", () => new
 export function markSetupDone(store: Store): void {
   savedOf(store).add("location").add("tax");
 }
-
-const MS_PER_DAY = 86_400_000;
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null) => ({ code, reason, message, field, details: null });
 
@@ -270,7 +269,7 @@ export function visitsAroundToday(store: Store, locationId: string, zone: string
   const times = ["09:00", "10:00", "11:30", "13:30", "15:00", "16:00"];
   const visits = store.all("Appointment");
   visits.forEach((visit, index) => {
-    const date = index % 2 === 0 ? today : new Date(Date.parse(`${today}T12:00:00Z`) + MS_PER_DAY).toISOString().slice(0, 10);
+    const date = index % 2 === 0 ? today : new Date(Date.parse(`${today}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
     const starts = toUtc(date, times[index % times.length], zone);
     const minutes = index % 3 === 0 ? 90 : 60;
     Object.assign(visit, {

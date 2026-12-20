@@ -6,7 +6,7 @@ import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
 import { isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
-import { ACTOR_NAMES } from "@/platform/transitions/history";
+import { actorName } from "@/platform/transitions/history";
 import { withTenant } from "@/platform/tenancy";
 
 // Reading tasks (PILOT-B10). Who sees a task:
@@ -81,7 +81,7 @@ async function shape(tx: Transaction, context: RequestContext, rows: { row: Task
     createdBy: {
       type: row.createdByType.toUpperCase(),
       id: row.createdById,
-      name: (row.createdById && names.get(row.createdById)) || (ACTOR_NAMES[row.createdByType] ?? row.createdByType),
+      name: (row.createdById && names.get(row.createdById)) || actorName(row.createdByType),
     },
   }));
 }

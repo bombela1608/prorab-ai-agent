@@ -8,13 +8,13 @@ import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
 import { created, SALES_ORDER, startTimer, transition } from "@/platform/transitions";
 import { ordersInRange } from "./queries";
+import { HOUR_MS } from "@/platform/time/units";
 
 // Commands of orders: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its order; the resolver reads it
 // after the change.
 
 /** An order that stays `requested` this long is cancelled by a timer. See "Values" in docs/milestones/README.md. */
 export const UNCONFIRMED_ORDER_HOURS = 48;
-const HOUR_MS = 3_600_000;
 /** The event of the timer of an unconfirmed order. */
 export const REQUEST_EXPIRED = "request_expired";
 /** Order numbers are SO-1, SO-2 and so on, per company. */

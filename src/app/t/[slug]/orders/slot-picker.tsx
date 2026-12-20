@@ -9,14 +9,12 @@ import { goToSignIn, newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure, type Outcome } from "@/ui/data/outcome";
 import { formatDuration, formatMoment } from "@/ui/format";
 import { t } from "@/ui/messages";
+import { DAY_MS, MINUTE_MS, SECOND_MS } from "@/platform/time/units";
 
 /** How many free times show at first; "More times" shows the rest of the answer. */
 const FIRST_SLOTS = 8;
 /** How far ahead free times are looked for, in days. */
 const SEARCH_DAYS = 7;
-const DAY_MS = 86_400_000;
-const MINUTE_MS = 60_000;
-const SECOND_MS = 1000;
 /** Durations a person can choose, in minutes, besides the one the services suggest. */
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
 /** The duration when the services name none. */

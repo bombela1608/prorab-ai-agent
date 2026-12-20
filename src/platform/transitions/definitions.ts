@@ -1,5 +1,6 @@
 import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
+import { DAY_MS } from "@/platform/time/units";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
 import { applyOrderMoney, billCompletedOrder, locationOfInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
 import {
@@ -73,8 +74,6 @@ export interface Workflow {
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** A company with a platform hold stays held: in the MVP nothing sets it, v1.0 sends it to `suspended`. */
 const noPlatformHold: Guard = async ({ record }) =>
   record.platform_hold === true ? { code: "GUARD_FAILED", reason: "platform_hold", message: "The company is held by the platform." } : null;
@@ -141,8 +140,9 @@ export const notLastOwner: Guard = async ({ scope, record }) => {
 export const INVITATION_EXPIRED = "invitation_expired";
 
 /**
- * An invitation expires only by its newest timer: one sent again starts a newer timer. The event id of a timer is the id
- * of the timer (see timers.ts), which tells which one fires.
+ * An invitation expires only by its newest timer: one sent again starts a newer timer and ends the older ones. This
+ * guard still stops an older timer that was started before they were ended (#137). The event id of a timer is the id of
+ * the timer (see timers.ts), which tells which one fires.
  */
 const newestInvitation: Guard = async ({ scope, record, data }) => {
   const firing = data.eventId ? await scope.tx.timer.findUnique({ where: { id: data.eventId }, select: { createdAt: true } }) : null;
@@ -367,7 +367,9 @@ const voidable: Guard = async (input) => {
 };
 
 // The guards of balance_changed choose the new status from the balance that refreshBalance has just saved.
-const balanceZero: Guard = async ({ record }) => (money(record.balance) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
+// A balance below zero, money on the invoice beyond its total, counts as paid. Payments are checked against the balance,
+// so it should not happen; if it does, the payment is kept rather than rolled back for want of a row (#137).
+const balanceZero: Guard = async ({ record }) => (money(record.balance) <= BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
 const partlyPaid: Guard = async ({ record }) =>
   money(record.balance) > BigInt(0) && money(record.balance) < money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
 const nothingPaid: Guard = async ({ record }) => (money(record.balance) >= money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." });

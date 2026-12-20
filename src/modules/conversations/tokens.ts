@@ -1,14 +1,13 @@
 import { createHash, createHmac, hash, randomBytes, timingSafeEqual } from "node:crypto";
 import { config } from "@/platform/config";
 import { isUuid, newId } from "@/platform/ids";
+import { DAY_MS } from "@/platform/time/units";
 
 // Visitor tokens and proofs of work of the chat widget (PILOT-B1). A token is signed with WIDGET_TOKEN_KEYS and names the
 // id of its key, so a key change ends no session (PILOT-I4). The database keeps only the hash of the visitor id.
 
 /** A visitor session lasts 30 days (values of the pilot in docs/milestones/README.md). */
 export const VISITOR_SESSION_DAYS = 30;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** A challenge of the proof of work can be solved for this long. Long enough for a slow phone, short for reuse. */
 export const PROOF_VALID_MS = 5 * 60 * 1000;
