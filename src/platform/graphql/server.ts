@@ -38,12 +38,20 @@ function onlyPublicFields(schema: GraphQLSchema, document: DocumentNode): boolea
   });
 }
 
+/** Counts a public operation of a request, and says whether it is still within its limit. */
+export type PublicLimit = (request: Request) => Promise<boolean>;
+
 // Refuses every operation without a session, except public ones, of another company than the session, and every mutation without an Idempotency-Key.
-function accessRules(): Plugin<GraphQLContext> {
+function accessRules(publicLimit?: PublicLimit): Plugin<GraphQLContext> {
   return {
-    onExecute({ args, setResultAndStopExecution }) {
+    async onExecute({ args, setResultAndStopExecution }) {
       const context = args.contextValue;
-      if (!context.session && onlyPublicFields(args.schema, args.document as DocumentNode)) return;
+      if (!context.session && onlyPublicFields(args.schema, args.document as DocumentNode)) {
+        if (publicLimit && !(await publicLimit(context.request))) {
+          setResultAndStopExecution({ errors: [topLevelError("RATE_LIMITED", "Too many requests. Try again in a minute.", context.requestId)] });
+        }
+        return;
+      }
       if (!context.session) {
         setResultAndStopExecution({
           errors: [topLevelError("UNAUTHENTICATED", "Sign in first.", context.requestId)],
@@ -150,6 +158,8 @@ export function createGraphQLServer(options: {
   storedOperations?: Record<string, string>;
   /** True in production: only stored operations run. See "Our own apps" in docs/api/README.md#graphql-conventions. */
   onlyStoredOperations?: boolean;
+  /** Counts each public operation of a request without a session, such as per address; false refuses it. */
+  publicLimit?: PublicLimit;
 }) {
   const stored = options.storedOperations ?? {};
   return createYoga<{ requestId?: string }, GraphQLContext>({
@@ -182,7 +192,7 @@ export function createGraphQLServer(options: {
           keyNotFound: { message: "The request names no stored operation.", extensions: { code: "VALIDATION" } },
         },
       }),
-      accessRules(),
+      accessRules(options.publicLimit),
       queryMistakes(),
     ],
     maskedErrors: {

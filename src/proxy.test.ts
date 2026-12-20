@@ -63,4 +63,16 @@ describe("proxy", () => {
     expect(on("localhost:3000", "/widget.js")).toBe(404);
     expect(on("10.0.1.23:3000", "/health")).toBe(200);
   });
+
+  // PILOT-B4: the portal endpoint answers only on the host of a company, so its company comes from the hostname.
+  it("sends /graphql of a company host to the portal route, and answers the route itself with 404 on every host", async () => {
+    const proxy = await proxyWith({});
+    const portal = proxy(new NextRequest("http://alpha.localhost:3000/graphql"));
+    expect(new URL(portal.headers.get("x-middleware-rewrite")!).pathname).toBe("/portal/graphql");
+    for (const url of ["http://localhost:3000/portal/graphql", "http://alpha.localhost:3000/portal/graphql", "http://app.localhost:3000/portal/graphql"]) {
+      expect(proxy(new NextRequest(url)).status, url).toBe(404);
+    }
+    // The application host has no /graphql of its own: it is not sent to the portal.
+    expect(proxy(new NextRequest("http://localhost:3000/graphql")).headers.get("x-middleware-rewrite")).toBeNull();
+  });
 });

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { fileStoreOrigin } from "@/platform/config";
-import { hostServes, requestHost } from "@/platform/hosts";
+import { companySlugOfHost, hostServes, requestHost } from "@/platform/hosts";
 import { RETURN_TO_HEADER } from "@/platform/pages/return-to";
 import { contentSecurityPolicy, CSP_HEADER } from "@/platform/pages/security-headers";
 
@@ -12,6 +12,10 @@ const RETURN_PATH = /^\/(t|account)(\/|$)/;
  */
 const WITHOUT_PAGE_POLICY = /^\/(frame$|_next\/)/;
 const NOT_FOUND = 404;
+/** The GraphQL endpoint of the portal on a company host, and the route that answers it (PILOT-B4). */
+const PORTAL_GRAPHQL = "/graphql";
+const PORTAL_ROUTE = "/portal/";
+const PORTAL_GRAPHQL_ROUTE = "/portal/graphql";
 
 let storeOrigin: { value: string | undefined } | undefined;
 
@@ -28,14 +32,19 @@ function newNonce(): string {
 
 /**
  * Runs before every request. The widget host answers only the paths of the widget, and every other host none of them:
- * anything else is 404 (#179). Every page gets a Content-Security-Policy with a new nonce, on the request, where Next.js
+ * anything else is 404 (#179). On the host of a company, /graphql is the portal endpoint (PILOT-B4); its route answers
+ * no other address. Every page gets a Content-Security-Policy with a new nonce, on the request, where Next.js
  * reads it to mark its scripts, and on the answer (#50). The pages of a company and of the account learn their own
  * address, so that an ended session can lead back to it after sign-in. It checks no session: every page checks it itself.
  * Cost: no query and no call; a few string comparisons and one random UUID per page.
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  if (!hostServes(requestHost(request), pathname)) return new NextResponse(null, { status: NOT_FOUND });
+  const host = requestHost(request);
+  if (!hostServes(host, pathname)) return new NextResponse(null, { status: NOT_FOUND });
+  // The portal routes are reached only through the host of a company, so the company always comes from the hostname.
+  if (pathname.startsWith(PORTAL_ROUTE)) return new NextResponse(null, { status: NOT_FOUND });
+  if (pathname === PORTAL_GRAPHQL && companySlugOfHost(host)) return NextResponse.rewrite(new URL(PORTAL_GRAPHQL_ROUTE, request.url));
   const returns = RETURN_PATH.test(pathname);
   const policy = WITHOUT_PAGE_POLICY.test(pathname)
     ? null
