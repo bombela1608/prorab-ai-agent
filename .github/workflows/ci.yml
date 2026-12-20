@@ -25,6 +25,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Every image from a registry without login, pulled once with retries before anything starts a container (#339).
+      - run: npx tsx scripts/pull-images.ts
       # Types, lint, GraphQL schema against docs, and migrations against an empty PostgreSQL in Docker.
       - run: npm run check
 
@@ -37,6 +39,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Every image from a registry without login, pulled once with retries before anything starts a container (#339).
+      - run: npx tsx scripts/pull-images.ts
       # Unit, database and contract tests. Testcontainers starts PostgreSQL, RustFS and Mailpit.
       - run: npm test
 
@@ -52,6 +56,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: cp .env.example .env.local
+      # Every image from a registry without login, pulled once with retries before anything starts a container (#339).
+      - run: npx tsx scripts/pull-images.ts
       - run: docker compose up --detach --wait
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/create-bucket.ts
