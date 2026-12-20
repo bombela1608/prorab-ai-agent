@@ -64,6 +64,8 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(page.getByRole("region", { name: "This month" }).getByRole("link", { name: /^Active orders/ })).toBeVisible();
   // PILOT-F7.D3: revenue by week, as bars or as its first step.
   await expect(page.getByRole("region", { name: "Revenue by week" }).getByRole("group", { name: "Revenue by week" }).or(page.getByText("No payments yet"))).toBeVisible();
+  // PILOT-F7.D6: leads by stage, as rows or as its first step.
+  await expect(page.getByRole("region", { name: "Leads by stage" }).getByRole("link", { name: /\d+%$/ }).first().or(page.getByText("No leads yet"))).toBeVisible();
   // PILOT-F7.D5: the visits of this week, today among them.
   await expect(page.getByRole("region", { name: "Visits this week" }).getByRole("link", { name: /, Today: [1-9]\d* visits?$/ })).toBeVisible();
   const visits = page.getByRole("table");

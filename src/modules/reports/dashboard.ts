@@ -1,4 +1,4 @@
-import { readLeads } from "@/modules/crm";
+import { readLeads, readPipelines } from "@/modules/crm";
 import { oldestLocationId, sumOfInvoiceBalances, sumOfPayments } from "@/modules/finance";
 import { readOrders } from "@/modules/orders";
 import { readAppointments } from "@/modules/schedule/queries";
@@ -9,9 +9,9 @@ import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { readAttention } from "./attention";
 import { dayInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { ACTIVE_ORDER_STATUSES, changeOf, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
+import { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
 
-export { ACTIVE_ORDER_STATUSES, changeOf, DASHBOARD_WEEKS, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
+export { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
 
 // `ownerDashboard` of PILOT-F7. Each number is read by the query of the list that it opens, with the same filters, so
 // the number and the list cannot differ ("Decided" in docs/milestones/pilot/frontend.md#pilot-f7).
@@ -45,7 +45,8 @@ function periodBefore(period: { from: string; to: string }, days: number): { fro
  * Cost: one transaction for the company and its oldest location, then the counts and sums at the same time, one per
  * number the person may see (revenue and new leads twice, for the change). "Needs attention" (./attention.ts), today's
  * visits and the weeks are read only if the operation asks for them; the weeks cost one sum of payments and one count of
- * leads per week, 16 in all, read a week at a time so they hold at most two connections.
+ * leads per week, 16 in all, read a week at a time so they hold at most two connections. The pipeline, also read only
+ * when asked, costs the read of the pipelines and one count per stage of the first, one at a time.
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
@@ -102,11 +103,25 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
     return rows;
   };
 
+  // The list each bar opens: the leads page as a list of one stage, with the board's pipeline and statuses.
+  const pipeline = async () => {
+    if (!context.can("lead.read")) return null;
+    const [first] = await readPipelines(context);
+    if (!first) return [];
+    const rows = [];
+    for (const stage of first.stages) {
+      const filter = { pipelineId: first.id, status: BOARD_LEAD_STATUSES, stageId: stage.id };
+      rows.push({ stage, count: (await readLeads(context, { filter }, { countOnly: true })).totalCount ?? 0 });
+    }
+    return rows;
+  };
+
   const [received, active, leads, owed] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid()]);
   const dashboard: Record<string, unknown> = { ...received, activeOrders: active, ...leads, ...owed };
   Object.defineProperty(dashboard, "attention", { enumerable: true, get: () => readAttention(context, { locationId, known }) });
   // Read only when asked: the start page reads today's visits with their own operation.
   Object.defineProperty(dashboard, "today", { enumerable: true, get: today });
   Object.defineProperty(dashboard, "weeks", { enumerable: true, get: weeks });
+  Object.defineProperty(dashboard, "pipeline", { enumerable: true, get: pipeline });
   return dashboard;
 }

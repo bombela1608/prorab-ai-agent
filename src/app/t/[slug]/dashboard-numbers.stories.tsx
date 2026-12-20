@@ -20,6 +20,7 @@ const DATA: DashboardNumbersData = {
   unpaid: usd(630_000),
   overdue: usd(124_000),
   attention: [],
+  pipeline: [],
   weeks: days.map((week, index) => ({ start: week.from, revenue: usd(REVENUE[index]), newLeads: LEADS[index] })),
 };
 
@@ -32,6 +33,7 @@ const EMPTY: DashboardNumbersData = {
   unpaid: usd(0),
   overdue: usd(0),
   attention: [],
+  pipeline: [],
   weeks: days.map((week) => ({ start: week.from, revenue: usd(0), newLeads: 0 })),
 };
 

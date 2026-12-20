@@ -626,6 +626,13 @@
     "today": "Today",
     "noVisitsWeek": "No visits this week.",
     "planVisit": "Plan a visit",
+    "leadsByStage": "Leads by stage",
+    "leadsOne": "1 lead",
+    "leadsMany": "{count} leads",
+    "noLeads": "No leads yet",
+    "stage": "Stage",
+    "leads": "Leads",
+    "share": "Share",
     "day": "Day",
     "visits": "Visits",
     "continue": {

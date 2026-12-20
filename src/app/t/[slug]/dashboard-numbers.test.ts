@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { BOARD_LEAD_STATUSES } from "@/modules/reports/rules";
 import { trendOf } from "./dashboard-numbers";
+import { pipelineRows } from "./dashboard-pipeline";
+import { BOARD_STATUSES } from "./leads/lead-shared";
 
 // PILOT-F7.D2: the trend of a card always says its direction in words.
 
@@ -42,5 +45,19 @@ describe("the bars of the visits of this week", () => {
       { label: "Mon", name: "Monday, December 14", text: "1 visit", current: false, href: "/t/alpha/calendar?day=2026-12-14" },
       { label: "Tue", name: "Tuesday, December 15", text: "4 visits", current: true, href: "/t/alpha/calendar?day=2026-12-15" },
     ]);
+  });
+});
+
+// PILOT-F7.D6: leads by stage. Each row opens the leads page as a list of its stage, which shows the board's statuses.
+describe("the rows of leads by stage", () => {
+  it("keep the order of the stages, say the count and the share in words, and open the list of the stage", () => {
+    const stage = (id: string, name: string) => ({ id, name });
+    const rows = pipelineRows([{ stage: stage("s1", "New"), count: 3 }, { stage: stage("s2", "Contacted"), count: 1 }, { stage: stage("s3", "Won"), count: 0 }], "alpha");
+    expect(rows.map((row) => [row.name, row.text, row.share])).toEqual([["New", "3 leads", "75%"], ["Contacted", "1 lead", "25%"], ["Won", "0 leads", "0%"]]);
+    expect(rows[1].href).toBe("/t/alpha/leads?view=list&stage=s2");
+  });
+
+  it("count the statuses that the leads page shows", () => {
+    expect(BOARD_LEAD_STATUSES).toEqual(BOARD_STATUSES);
   });
 });

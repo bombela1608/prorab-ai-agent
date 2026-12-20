@@ -35,6 +35,15 @@ for (const width of [1280, 390]) {
     await revenue.getByText("Show as table").click();
     await expect(revenue.getByRole("table", { name: "Revenue by week" }).getByRole("row")).toHaveCount(9);
 
+    // PILOT-F7.D6: leads by stage, a row per stage with its count and share in words, each opening the list of its stage.
+    const stages = page.getByRole("region", { name: "Leads by stage" });
+    const rowsOfStages = stages.getByRole("link", { name: / \d+ leads?\s*· \d+%$/ });
+    expect(await rowsOfStages.count()).toBeGreaterThan(1);
+    for (const href of await rowsOfStages.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) expect(href).toMatch(/^\/t\/alpha\/leads\?view=list&stage=[^&]+$/);
+    await stages.getByText("Show as table").click();
+    await expect(stages.getByRole("table", { name: "Leads by stage" }).getByRole("row")).toHaveCount((await rowsOfStages.count()) + 1);
+    expect(await scrollsSideways(page)).toBe(false);
+
     // PILOT-F7.D5: the visits of each day of this week, today named; a bar opens the calendar on its day.
     const week = page.getByRole("region", { name: "Visits this week" });
     await expect(week.getByRole("link", { name: /visits?$/ })).toHaveCount(7);
@@ -45,3 +54,13 @@ for (const width of [1280, 390]) {
     if (width === 1280) await expectNoAxeErrors(page);
   });
 }
+
+// PILOT-F7.D6: the count of a stage equals the leads list it opens.
+test("a stage of leads by stage opens the list of its leads, as many as it says", async ({ page }) => {
+  await signIn(page, "Operations", "/t/alpha");
+  const row = page.getByRole("region", { name: "Leads by stage" }).getByRole("link", { name: / [1-9]\d* leads?\s*· \d+%$/ }).first();
+  const count = Number((await row.innerText()).match(/(\d+) leads?/)![1]);
+  await row.click();
+  await expect(page).toHaveURL(/\/t\/alpha\/leads\?view=list&stage=/);
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(count + 1);
+});

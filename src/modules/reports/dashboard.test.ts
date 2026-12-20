@@ -4,7 +4,7 @@ import { newId } from "@/platform/ids";
 import { dateInZone } from "@/platform/time/zones";
 import { countQueries } from "../../../test/count-queries";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
-import { changeOf, DASHBOARD_WEEKS, periodOfDays, weeksUpTo } from "./dashboard";
+import { BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, periodOfDays, weeksUpTo } from "./dashboard";
 
 // PILOT-F7, "Done when" 2: each number of the dashboard equals the sum or count of the list that it opens, read with the
 // list's own query and the same filters.
@@ -142,6 +142,8 @@ describe("the numbers of the dashboard", () => {
     const weeks = (await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { newLeadsChange weeks { revenue { amount } newLeads } } }", { period })).data!.ownerDashboard;
     expect(weeks.weeks.every((week: { revenue: unknown }) => (week.revenue === null) === !may.has("payment.read"))).toBe(true);
     expect(weeks.weeks.every((week: { newLeads: unknown }) => (week.newLeads === null) === !may.has("lead.read"))).toBe(true);
+    const stages = (await run(hr, "query($period: DateRange!) { ownerDashboard(period: $period) { pipeline { count } } }", { period })).data!.ownerDashboard;
+    expect(stages.pipeline === null).toBe(!may.has("lead.read"));
   });
 
   // Review of #469: the start page reads today's visits with its own operation, so the numbers must not read them again.
@@ -179,6 +181,26 @@ describe("the numbers of the dashboard", () => {
     const earlier = (await run(founder, LEADS, { filter: { period: before } })).data!.leads.totalCount;
     const answer = (await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { newLeads newLeadsChange } }", { period })).data!.ownerDashboard;
     expect(answer.newLeadsChange).toBe(changeOf(BigInt(answer.newLeads), BigInt(earlier)));
+  });
+
+  // PILOT-F7.D6: leads by stage. Each count equals the leads page as a list of that stage, which leaves out disqualified.
+  it("give the stages of the first pipeline in order, each equal to the leads list of the stage", async () => {
+    const stages = await owner.pipelineStage.findMany({ where: { tenantId: company.id }, orderBy: { position: "asc" } });
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
+    const lead = (stageId: string, status: string) =>
+      owner.lead.create({ data: { id: newId(), tenantId: company.id, sourceId: source.id, stageId, status, contactName: "Pia Pipeline", currency: "USD", createdAt: new Date(Date.now() - 400 * DAY_MS) } });
+    await lead(stages[1].id, "contacted");
+    await lead(stages[1].id, "disqualified");
+    const answer = await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { pipeline { stage { id name } count } } }", { period });
+    expect(answer.errors).toBeUndefined();
+    const { pipeline } = answer.data!.ownerDashboard;
+    expect(pipeline.map((row: { stage: { id: string } }) => row.stage.id)).toEqual(stages.map((stage) => stage.id));
+    const pipelineId = stages[0].pipelineId;
+    for (const row of pipeline) {
+      const list = (await run(founder, LEADS, { filter: { pipelineId, status: BOARD_LEAD_STATUSES, stageId: row.stage.id } })).data!.leads;
+      expect(row.count).toBe(list.totalCount);
+    }
+    expect(pipeline[1].count).toBe(1);
   });
 
   it("are refused without report.read", async () => {

@@ -517,7 +517,7 @@ const notifications = notificationResolvers({ storeOf, connection, isOwner: (con
 const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
 
 const dashboard = dashboardResolvers({
-  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations },
+  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations, pipelines: leads.Query.pipelines },
 });
 
 const files = fileResolvers({

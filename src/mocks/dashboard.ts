@@ -1,5 +1,5 @@
 import type { GraphQLFieldResolver } from "graphql";
-import { changeOf, weeksUpTo } from "@/modules/reports/rules";
+import { BOARD_LEAD_STATUSES, changeOf, weeksUpTo } from "@/modules/reports/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import type { MockRecord } from "./store";
@@ -29,6 +29,7 @@ export interface DashboardLists {
   payments: Resolver;
   leads: Resolver;
   conversations: Resolver;
+  pipelines: Resolver;
 }
 
 /** Rows of one page of a list, as the largest page the lists give. */
@@ -73,6 +74,13 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
         ]
           .sort((a, b) => a.since.localeCompare(b.since))
           .slice(0, ATTENTION_MAX);
+        // PILOT-F7.D6: the stages of the first pipeline, each counted as the leads list of that stage.
+        const first = session.can("lead.read") ? ((await deps.lists.pipelines(undefined, {}, context, info)) as MockRecord[])[0] : undefined;
+        const pipeline: Record<string, unknown>[] | null = session.can("lead.read") ? [] : null;
+        for (const stage of (first?.stages ?? []) as MockRecord[]) {
+          const count = (await rows(deps.lists.leads, { filter: { pipelineId: first!.id, status: BOARD_LEAD_STATUSES, stageId: stage.id } })).length;
+          pipeline!.push({ __typename: "DashboardStage", stage, count });
+        }
         const sum = (records: MockRecord[]) => money(records.reduce((total, invoice) => total + cents(invoice.balance), BigInt(0)));
         return {
           __typename: "OwnerDashboard",
@@ -87,6 +95,7 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
           attention,
           // PILOT-F7.D2: the last 8 weeks, each from the same records as its list.
           weeks: weeksUpTo(period.to).map((week) => ({ __typename: "DashboardWeek", start: week.from, revenue: payments ? money(received(week)) : null, newLeads: leads ? leadsIn(week) : null })),
+          pipeline,
         };
       },
     },

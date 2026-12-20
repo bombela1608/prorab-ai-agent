@@ -11,6 +11,9 @@ export const RECEIVED_PAYMENT_STATUSES = COUNTING_PAYMENT_STATUSES.map((status) 
 /** Invoices with a balance left, as `invoices` takes its status filter. */
 export const UNPAID_INVOICE_STATUSES = UNPAID_STATUSES.map((status) => status.toUpperCase());
 
+/** The leads of the board: every status but disqualified, as `leads` takes its status filter (lead-shared BOARD_STATUSES). */
+export const BOARD_LEAD_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "QUOTED", "WON", "LOST"];
+
 /** The weeks of the sparklines: two months, enough to see a trend, few enough for 16 small queries. */
 export const DASHBOARD_WEEKS = 8;
 const WEEK_DAYS = 7;

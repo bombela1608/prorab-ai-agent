@@ -1090,6 +1090,12 @@ type DashboardWeek {
   newLeads: Int
 }
 
+"One stage of the dashboard's pipeline with the count of its list of leads."
+type DashboardStage {
+  stage: PipelineStage!
+  count: Int!
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1105,6 +1111,8 @@ type OwnerDashboard {
   attention: [AttentionItem!]!
   "The last 8 weeks, the oldest first; the last is the week of the end of the period, up to that day."
   weeks: [DashboardWeek!]!
+  "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read."
+  pipeline: [DashboardStage!]
 }
 
 type SearchResult {

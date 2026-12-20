@@ -5,7 +5,7 @@ import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
 import { knowledgeResolvers } from "@/modules/knowledge";
 import { searchResolvers } from "@/modules/search/graphql";
-import { ActorRef, AppointmentRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
+import { ActorRef, AppointmentRef, PipelineStageRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, UserErrorRef } from "./types";
 import { get, notBuilt } from "../resolvers";
 import { notificationResolvers } from "@/modules/notifications/graphql";
 import { reportResolvers } from "@/modules/reports";
@@ -178,6 +178,7 @@ export const AttentionReasonRef = builder.enumType("AttentionReason", { values: 
   } as const });
 export const AttentionItemRef = builder.objectRef<Record<string, unknown>>("AttentionItem");
 export const DashboardWeekRef = builder.objectRef<Record<string, unknown>>("DashboardWeek");
+export const DashboardStageRef = builder.objectRef<Record<string, unknown>>("DashboardStage");
 export const OwnerDashboardRef = builder.objectRef<Record<string, unknown>>("OwnerDashboard");
 export const SearchResultRef = builder.objectRef<Record<string, unknown>>("SearchResult");
 
@@ -1053,6 +1054,11 @@ DashboardWeekRef.implement({ description: "One week of the dashboard's sparkline
     newLeads: t.field({ type: "Int", nullable: true, resolve: get("newLeads") }),
   }) });
 
+DashboardStageRef.implement({ description: "One stage of the dashboard's pipeline with the count of its list of leads.", fields: (t) => ({
+    stage: t.field({ type: PipelineStageRef, nullable: false, resolve: get("stage") }),
+    count: t.field({ type: "Int", nullable: false, resolve: get("count") }),
+  }) });
+
 OwnerDashboardRef.implement({ description: "A number is null if the person may not open its list.", fields: (t) => ({
     revenue: t.field({ type: MoneyRef, nullable: true, resolve: get("revenue") }),
     revenueChange: t.field({ type: "Decimal", nullable: true, resolve: get("revenueChange") }),
@@ -1064,6 +1070,7 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     today: t.field({ type: [AppointmentRef], nullable: { list: false, items: false }, resolve: get("today") }),
     attention: t.field({ type: [AttentionItemRef], nullable: { list: false, items: false }, resolve: get("attention") }),
     weeks: t.field({ type: [DashboardWeekRef], nullable: { list: false, items: false }, description: "The last 8 weeks, the oldest first; the last is the week of the end of the period, up to that day.", resolve: get("weeks") }),
+    pipeline: t.field({ type: [DashboardStageRef], nullable: { list: true, items: false }, description: "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read.", resolve: get("pipeline") }),
   }) });
 
 SearchResultRef.implement({ fields: (t) => ({

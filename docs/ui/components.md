@@ -153,6 +153,15 @@ Upright bars of a few values in plain SVG, such as revenue by week, in `src/ui/c
 - "Show as table" opens a table with the same numbers.
 - On a phone, every other label under the bars is left out, counting from the last.
 
+### BarList
+
+Horizontal bars in plain SVG, one row per item in its order, such as leads by stage, in `src/ui/charts/`.
+
+- Props: `rows` (each with a name, the value, its text, its share as text, and the `href` of its list), `title`, `nameHeader`, `valueHeader`, `shareHeader`
+- Each row is a link with the name, the value and the share in words; the bar is drawn at the scale of the largest row.
+- "Show as table" opens a table with the same numbers.
+- `shareOf(value, total)` gives the share as a whole percent.
+
 ### Chart
 
 Line, bar and range charts with a table view for screen readers.

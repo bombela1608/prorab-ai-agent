@@ -43,6 +43,7 @@ query Dashboard($period: DateRange!) {
     overdue { amount currency }
     attention { reason since subject { type id label } }
     weeks { start revenue { amount currency } newLeads }
+    pipeline { stage { id name } count }
   }
 }
 

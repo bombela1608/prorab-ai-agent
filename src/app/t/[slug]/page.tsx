@@ -15,6 +15,7 @@ import { AttentionList } from "./attention-list";
 import { SHOWN_STATUSES } from "./calendar/calendar-paths";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
+import { LeadsByStage } from "./dashboard-pipeline";
 import { RevenueByWeek } from "./dashboard-revenue";
 import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { shellOf, staffOf } from "./shell-data";
@@ -144,6 +145,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
           </DashboardBlock>
         )}
         {can("schedule.read") && <VisitsThisWeek days={week} today={day.date} base={base} canPlan={can("schedule.manage")} className={SLOT.week} />}
+        {can("report.read") && can("lead.read") && <LeadsByStage pipeline={numbers ? numbers.pipeline : null} slug={slug} className={SLOT.pipeline} />}
       </div>
     </>
   );
