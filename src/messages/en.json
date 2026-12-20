@@ -45,6 +45,7 @@
       "myVisits": "My visits",
       "tasks": "Tasks",
       "leads": "Leads",
+      "quotes": "Quotes",
       "orders": "Orders",
       "customers": "Customers",
       "services": "Services",
@@ -285,6 +286,16 @@
       "WON": "Won",
       "LOST": "Lost",
       "DISQUALIFIED": "Not a request"
+    },
+    "quote": {
+      "DRAFT": "Draft",
+      "SENT": "Sent",
+      "PENDING_APPROVAL": "To approve",
+      "ACCEPTED": "Accepted",
+      "DECLINED": "Declined",
+      "EXPIRED": "Expired",
+      "SUPERSEDED": "Replaced",
+      "WITHDRAWN": "Withdrawn"
     },
     "salesOrder": {
       "REQUESTED": "Requested",
@@ -904,6 +915,34 @@
     "due": "Due",
     "total": "Total",
     "draft": "Draft"
+  },
+  "quotes": {
+    "title": "Quotes",
+    "views": "Views of the quotes",
+    "view": {
+      "open": "Open",
+      "toApprove": "To approve",
+      "accepted": "Accepted",
+      "ended": "Ended",
+      "all": "All"
+    },
+    "number": "Number",
+    "customer": "Customer",
+    "status": "Status",
+    "total": "Total",
+    "validUntil": "Valid until",
+    "daysLeft": "{date} · {days} days left",
+    "lastDay": "{date} · last day today",
+    "oneDayLeft": "{date} · 1 day left",
+    "revision": "{number} (revision {revision})",
+    "empty": "No quotes here",
+    "emptyHint": {
+      "open": "Drafts and sent quotes show here until the customer answers.",
+      "toApprove": "Quotes whose discount needs an approval show here.",
+      "accepted": "Quotes the customer accepted show here, each with its order.",
+      "ended": "Declined, expired, replaced and withdrawn quotes show here.",
+      "all": "Every quote of the company shows here."
+    }
   },
   "orders": {
     "title": "Orders",

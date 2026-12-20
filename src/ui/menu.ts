@@ -34,6 +34,8 @@ const DEFINITIONS: Definition[] = [
   { key: "myVisits", path: "/work", permission: "work.perform", built: true },
   { key: "tasks", path: "/tasks", permission: "task.read", built: true },
   { key: "leads", path: "/leads", permission: "lead.read", built: true },
+  // Off until the editor of PILOT-F4.2: before it, the list has no way to make a quote (#419).
+  { key: "quotes", path: "/quotes", permission: "quote.read", built: false },
   { key: "orders", path: "/orders", permission: "order.read", built: true },
   { key: "customers", path: "/customers", permission: "customer.read", built: true },
   { key: "services", path: "/services", permission: "catalog.read", built: true },
