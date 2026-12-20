@@ -12,9 +12,10 @@ import { EmptyState } from "@/ui/empty-state";
 import { FilterBar, searchFilter, useUrlFilters } from "@/ui/filter-bar";
 import { contactText, formatAddress, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
+import { PageHeader } from "@/ui/page-header";
 import { useToast } from "@/ui/toast";
 import { CustomerDrawer, type Customer } from "./customer-form";
-import { customerHref, NEW_CUSTOMER_PARAM } from "./customer-paths";
+import { customerHref, customerImportHref, NEW_CUSTOMER_PARAM } from "./customer-paths";
 
 const FILTERS = [searchFilter("search", t("customers.searchLabel"), t("customers.searchPlaceholder"))];
 
@@ -30,6 +31,20 @@ const COLUMNS: Column<Customer>[] = [
   { key: "address", header: t("customers.addressColumn"), cell: (customer) => (customer.addresses[0] ? formatAddress(customer.addresses[0].address) : "—") },
   { key: "balance", header: t("customers.balance"), cell: (customer) => formatMoney(customer.balance.amount, customer.balance.currency), numeric: true },
 ];
+
+/** The title of the list with "New customer" and, in the menu, "Import customers". Both need customer.manage. */
+export function CustomersHeader() {
+  const can = useCan("customer.manage");
+  const { slug } = useShell();
+  const router = useRouter();
+  return (
+    <PageHeader
+      title={t("customers.title")}
+      actions={<NewCustomerButton />}
+      more={can ? [{ label: t("customers.import.open"), onSelect: () => router.push(customerImportHref(slug)) }] : undefined}
+    />
+  );
+}
 
 /** Opens the form of a new customer. Hidden without customer.manage. */
 export function NewCustomerButton() {
