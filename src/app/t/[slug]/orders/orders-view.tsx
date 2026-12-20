@@ -19,6 +19,9 @@ import { OPEN_VISITS } from "./order-actions";
 const FILTERS = [searchFilter(SEARCH_PARAM, t("orders.searchLabel"), t("orders.searchPlaceholder"))];
 const VIEWS: OrderView[] = ["open", "toConfirm", "needsVisit", "done", "all"];
 
+/** The job name. It is optional (#236), so a card on phones leaves it out when there is none (#357). */
+export const JOB_COLUMN: Column<OrderRowFragment> = { key: "name", header: t("orders.job"), cell: (order) => order.name ?? "—", isEmpty: (order) => !order.name };
+
 /** The next open visit of an order, such as "Dec 18, 10:00 · Dina Roy". */
 function nextVisit(order: OrderRowFragment, zone: string): string {
   const next = order.appointments.filter((visit) => OPEN_VISITS.has(visit.status)).sort((a, b) => a.startsAt.localeCompare(b.startsAt))[0];
@@ -35,7 +38,7 @@ export function OrdersView({ slug, view, filter, initial, counts, zone }: { slug
 
   const columns: Column<OrderRowFragment>[] = [
     { key: "number", header: t("orders.number"), primary: true, cell: (order) => order.number },
-    { key: "name", header: t("orders.job"), cell: (order) => order.name ?? "—" },
+    JOB_COLUMN,
     { key: "customer", header: t("orders.customer"), cell: (order) => order.customer.displayName },
     view === "toConfirm"
       ? { key: "expires", header: t("orders.cancelledOn"), cell: (order) => (order.expiresAt ? formatMoment(order.expiresAt, zone) : "—") }

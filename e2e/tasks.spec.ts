@@ -32,12 +32,12 @@ test("Mine shows late tasks on top, and finishing can be undone for 5 seconds", 
   await addTask(page, title);
   await expect(row(page, title)).toContainText("Dana");
 
-  await page.getByRole("button", { name: `Finish: ${title}` }).click();
+  await page.getByRole("button", { name: `Mark done: ${title}` }).click();
   await expect(row(page, title)).toHaveCount(0);
   await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
   await expect(row(page, title)).toBeVisible();
 
-  await page.getByRole("button", { name: `Finish: ${title}` }).click();
+  await page.getByRole("button", { name: `Mark done: ${title}` }).click();
   await expect(page.getByRole("status")).toContainText(`Finished: ${title}`);
   // The finish is sent when the undo time is over.
   await expect(page.getByRole("status")).not.toContainText(`Finished: ${title}`, { timeout: 10_000 });

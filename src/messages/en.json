@@ -1543,10 +1543,10 @@
       "CLOSED": "Closed"
     },
     "channel": {
-      "WEB": "chat",
-      "PHONE": "phone",
+      "WEB": "Chat",
+      "PHONE": "Phone",
       "SMS": "SMS",
-      "EMAIL": "email",
+      "EMAIL": "Email",
       "WHATSAPP": "WhatsApp",
       "FACEBOOK": "Facebook"
     },
@@ -1690,7 +1690,8 @@
     "noOne": "No one",
     "noOneHint": "A task for no one is seen by everyone who may open its record.",
     "action": "Done",
-    "finishLabel": "Finish: {title}",
+    "finish": "Mark done",
+    "finishLabel": "Mark done: {title}",
     "finished": "Finished: {title}",
     "reopen": "Open again",
     "reopenLabel": "Open again: {title}",
