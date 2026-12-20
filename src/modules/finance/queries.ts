@@ -325,7 +325,7 @@ async function withOrders(tx: Transaction, context: RequestContext, orderIds: (s
 }
 
 /** The invoices that `invoices` lists with these arguments, in the range of invoice.read. */
-async function invoicesWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<Prisma.InvoiceWhereInput> {
+export async function invoicesWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<Prisma.InvoiceWhereInput> {
   const filter = scopeFilter(context, "invoice.read");
   const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   checkFilterIds(args.customerId, args.locationId);
@@ -391,7 +391,7 @@ export async function readInvoice(context: RequestContext, id: string) {
 }
 
 /** The payments that `payments` lists with these arguments, in the range of payment.read. */
-async function paymentsWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<Prisma.PaymentWhereInput> {
+export async function paymentsWhere(tx: Transaction, context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<Prisma.PaymentWhereInput> {
   const filter = scopeFilter(context, "payment.read");
   const statuses = (args.status as string[] | null | undefined)?.map((status) => status.toLowerCase());
   const period = args.period as { from: Date | string; to: Date | string } | null | undefined;

@@ -4,8 +4,10 @@ import { readOrders } from "@/modules/orders";
 import { readAppointments } from "@/modules/schedule/queries";
 import type { RequestContext } from "@/platform/context";
 import { AppError } from "@/platform/errors";
+import { isUuid } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
+import { readAttention } from "./attention";
 import { dayInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
 
 // `ownerDashboard` of PILOT-F7. Each number is read by the query of the list that it opens, with the same filters, so
@@ -53,7 +55,8 @@ export function changeOf(now: bigint, before: bigint): string | null {
  * The numbers of the dashboard for a period of calendar days and, if given, one location. A number is null if the person
  * may not open its list. New leads are of all locations, because a lead has no location.
  * Cost: one transaction for the company and its oldest location, then the counts and sums at the same time, one per
- * number the person may see (revenue twice, for the change). Today's visits are read only if the operation asks for them.
+ * number the person may see (revenue twice, for the change), and "Needs attention" (./attention.ts). Today's visits are
+ * read only if the operation asks for them.
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
@@ -65,6 +68,7 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   const asked = args.period as { from: string; to: string };
   const period = periodOfDays(asked, company.timeZone);
   const locationId = args.locationId == null ? null : String(args.locationId);
+  if (locationId !== null && !isUuid(locationId)) throw new AppError("VALIDATION", "The location id is not valid.");
   const money = (amount: bigint) => ({ amount, currency: company.currency });
   const instants = (range: { from: Date; to: Date }) => ({ from: range.from.toISOString(), to: range.to.toISOString() });
 
@@ -91,8 +95,8 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
     return (await readAppointments(context, { period: { from: day.from, to: day.to }, locationId })).nodes;
   };
 
-  const [received, active, leads, owed] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid()]);
-  const dashboard: Record<string, unknown> = { ...received, activeOrders: active, newLeads: leads, ...owed, attention: [] };
+  const [received, active, leads, owed, attention] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid(), readAttention(context, { locationId })]);
+  const dashboard: Record<string, unknown> = { ...received, activeOrders: active, newLeads: leads, ...owed, attention };
   // Read only when asked: the start page reads today's visits with their own operation.
   Object.defineProperty(dashboard, "today", { enumerable: true, get: today });
   return dashboard;

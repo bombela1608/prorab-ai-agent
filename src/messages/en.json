@@ -594,6 +594,17 @@
     "newLeads": "New leads",
     "unpaid": "Unpaid",
     "overdue": "{amount} overdue",
+    "attention": "Needs attention",
+    "nothingWaits": "Nothing waits for you.",
+    "since": "since {moment}",
+    "reason": {
+      "CONVERSATION_WAITING": "Waits for an answer",
+      "QUOTE_ACCEPTED": "Quote accepted, no visit yet",
+      "ORDER_ON_HOLD": "On hold for more than 3 days",
+      "VISIT_CONFLICT": "Visit no longer fits",
+      "INVOICE_OVERDUE": "Overdue",
+      "PAYMENT_DISPUTED": "Payment disputed"
+    },
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
