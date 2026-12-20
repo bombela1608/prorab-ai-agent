@@ -1,5 +1,6 @@
 import { GraphQLError, Kind, type DefinitionNode, type DocumentNode, type GraphQLSchema, type OperationDefinitionNode } from "graphql";
 // A Yoga plugin, not a React hook; renamed so the hook rules of the linter do not apply.
+import { Logger, type LogLevel } from "@graphql-hive/logger";
 import { usePersistedOperations as persistedOperations } from "@graphql-yoga/plugin-persisted-operations";
 import { createYoga, type Plugin } from "graphql-yoga";
 import { IDEMPOTENCY_KEY_HEADER } from "@/platform/commands";
@@ -7,6 +8,7 @@ import type { RequestContext } from "@/platform/context";
 import { errorReporter } from "@/platform/error-reporter";
 import { AppError, isAppError, type TopLevelCode } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
+import { errorFields, log } from "@/platform/log";
 import { currentRequestId } from "@/platform/request";
 import type { GraphQLContext } from "./context";
 
@@ -102,6 +104,34 @@ function queryMistakes(): Plugin<GraphQLContext> {
   };
 }
 
+function withoutMessage(value: unknown): unknown {
+  if (value instanceof Error) return errorFields(value);
+  if (typeof value !== "object" || value === null || typeof (value as { message?: unknown }).message !== "string") return value;
+  const error = value as { name?: unknown; class?: unknown; code?: unknown; path?: unknown; extensions?: { code?: unknown } };
+  const name = error.name ?? error.class;
+  const code = error.extensions?.code ?? error.code;
+  return { errorName: typeof name === "string" ? name : "Error", errorCode: typeof code === "string" ? code : undefined, path: error.path };
+}
+
+/**
+ * Yoga's own lines, such as "Request processed", written by log(): one JSON line each. Yoga's default logger printed a
+ * request over several coloured lines, and CloudWatch kept each line as its own event. An error in the fields is
+ * written by name, code and path only, as errorFields() does, because its message can hold personal data, such as a
+ * value of the variables in a VALIDATION error. Yoga gives an error already turned into a plain object.
+ */
+export const yogaLogger = new Logger({
+  level: "info",
+  writers: [
+    {
+      write(level: LogLevel, attrs, message) {
+        const fields: Record<string, unknown> = {};
+        for (const [key, value] of Object.entries(attrs ?? {})) fields[key] = withoutMessage(value);
+        log[level === "trace" ? "debug" : level](message ?? "GraphQL server", fields);
+      },
+    },
+  ],
+});
+
 /**
  * Makes one GraphQL endpoint. Errors follow docs/api/README.md#graphql-conventions:
  * each top-level error has `extensions.code` and `extensions.requestId`, and INTERNAL never shows details.
@@ -127,6 +157,7 @@ export function createGraphQLServer(options: {
     graphqlEndpoint: options.endpoint,
     graphiql: false,
     landingPage: false,
+    logging: yogaLogger,
     async context({ request, requestId }) {
       const id = requestId ?? currentRequestId() ?? newId();
       // The session carries the id of this request, so commands write it into the audit log and errors name it.
