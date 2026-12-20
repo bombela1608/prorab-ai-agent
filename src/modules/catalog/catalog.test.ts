@@ -105,8 +105,7 @@ describe("services", () => {
   // #167: an item of another kind, such as a product, is not turned into a service by saving it as one.
   it("refuse to save over an item that is not a service", async () => {
     const id = newId();
-    // Only a service has a place; `place` defaults to the customer for code that predates it, so a product states none.
-    await owner.catalogItem.create({ data: { id, tenantId: company.id, kind: "product", name: "Filter", unit: "each", place: null } });
+    await owner.catalogItem.create({ data: { id, tenantId: company.id, kind: "product", name: "Filter", unit: "each" } });
     const saved = await run(SAVE, { id, input: service("Filter", 500) });
     expect(saved.data!.catalogItemSave).toEqual({ catalogItem: null, errors: [{ code: "NOT_FOUND", reason: null, field: ["id"] }] });
     expect((await owner.catalogItem.findUniqueOrThrow({ where: { id } })).kind).toBe("product");

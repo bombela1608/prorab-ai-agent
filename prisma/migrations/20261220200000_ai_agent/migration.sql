@@ -5,8 +5,9 @@ ALTER TABLE "appointment" ADD COLUMN     "conversation_id" UUID,
 ADD COLUMN     "held_address" JSONB;
 
 -- AlterTable
--- The default fills existing rows and serves code released before PILOT-B3, which saves services without a place, while a
--- release replaces it: such a save still passes the check below.
+-- The default fills existing rows and serves code that saves an item without a place: code released before PILOT-B3
+-- during a release, and later code for other kinds. Only a service must have a place; others may hold one and readers
+-- ignore it.
 ALTER TABLE "catalog_item" ADD COLUMN     "place" TEXT DEFAULT 'customer';
 
 -- CreateTable
@@ -150,13 +151,10 @@ ALTER TABLE "appointment" ADD CHECK (held_address IS NULL OR status = 'held');
 ALTER TABLE "catalog_item" ADD CHECK (place IN ('customer', 'location'));
 
 -- Existing data. Row level security is forced on company tables, so even their owner sees no row through it. The owner
--- runs the migrations; for these two statements it reads its own tables without forcing, and forces again before the
--- end of the migration, which runs as one transaction. No policy and no right changes.
+-- runs the migrations; for the next statement it reads its own table of companies without forcing, and forces again
+-- before the end of the migration, which runs as one transaction. No policy and no right changes. Existing services
+-- got the place of the customer from the default of the column, as all services were before.
 ALTER TABLE "tenant" NO FORCE ROW LEVEL SECURITY;
-ALTER TABLE "catalog_item" NO FORCE ROW LEVEL SECURITY;
-
--- Existing services got the place of the customer from the default, as all services were before; other items have none.
-UPDATE "catalog_item" SET place = NULL WHERE kind <> 'service';
 
 -- Each company has one agent for its customers, off until the owner turns it on. Ids are UUIDv7 (src/platform/ids.ts).
 INSERT INTO "ai_agent" (id, tenant_id, name, audience, operating_hours, currency)
@@ -166,17 +164,16 @@ SELECT encode(set_bit(set_bit(overlay(uuid_send(gen_random_uuid())
        id, 'Assistant', 'customer', '{"mode": "always"}', currency
 FROM "tenant" WHERE status NOT IN ('purging', 'deleted');
 
-ALTER TABLE "catalog_item" FORCE ROW LEVEL SECURITY;
 ALTER TABLE "tenant" FORCE ROW LEVEL SECURITY;
 
-ALTER TABLE "catalog_item" ADD CHECK ((kind = 'service') = (place IS NOT NULL));
+ALTER TABLE "catalog_item" ADD CHECK (kind <> 'service' OR place IS NOT NULL);
 
 SELECT apply_tenant_policy('ai_agent');
 SELECT apply_tenant_policy('ai_run', false);
 SELECT apply_tenant_policy('ai_tool_call', false);
 SELECT apply_tenant_policy('ai_citation', false);
 
--- The data step above must leave row level security forced on both tables, also when this file is run by hand.
+-- The data step above must leave row level security forced, also when this file is run by hand.
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM pg_class WHERE relname IN ('tenant', 'catalog_item') AND relnamespace = 'public'::regnamespace AND NOT relforcerowsecurity) THEN
     RAISE EXCEPTION 'Row level security is not forced on tenant or catalog_item.';

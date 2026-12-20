@@ -36,7 +36,7 @@ async function currencyOf(tx: Transaction, tenantId: string): Promise<string> {
 /** A service in the shape of the schema, with its price of the list "Standard" as `basePrice`. */
 export function itemOf(row: ItemRow, currency: string) {
   const base = row.prices[0];
-  return { ...row, kind: row.kind.toUpperCase(), place: row.place?.toUpperCase() ?? null, basePrice: base ? moneyOf(base.amount, currency) : null };
+  return { ...row, kind: row.kind.toUpperCase(), place: row.kind === "service" ? (row.place?.toUpperCase() ?? null) : null, basePrice: base ? moneyOf(base.amount, currency) : null };
 }
 
 /** `catalogItems`: by name. Without `archived` archived ones too; `false` only items in use, `true` only archived ones (#10). */

@@ -17,7 +17,7 @@ export const SERVICE_TEXT_MAX = 200;
 /**
  * Where a service saved without a place is done: at the customer, who then needs an address, as all services were
  * before PILOT-B3. The other place is `location`, a location of the company. The column has this default too, so code
- * released before PILOT-B3 still saves services; an item that is not a service must be saved with `place: null`.
+ * that saves an item without a place keeps working; only a service needs one, and readers ignore it on other kinds.
  */
 export const DEFAULT_SERVICE_PLACE = "customer";
 export const MINUTES_PER_HOUR = 60;
