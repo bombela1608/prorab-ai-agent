@@ -151,7 +151,9 @@ export const endOpenApproval: Effect = async ({ scope, record }) => {
 
 /**
  * Revising a sent quote makes the next revision as a draft: the same number, customer, location and lines, valid for
- * the usual time from today (decided by team in owner's absence, #380), and naming the quote it replaces.
+ * the usual time from today (decided by team in owner's absence, #380), and naming the quote it replaces. Its
+ * `link_version` is one above that of the sent quote, and it has no PDF until it is sent; the sent quote keeps its own,
+ * so the checksum the customer may have accepted stays with it (PILOT-B4.3).
  */
 export const makeNextRevision: Effect = async ({ scope, record }) => {
   const { tx, tenantId, now } = scope;
@@ -177,6 +179,7 @@ export const makeNextRevision: Effect = async ({ scope, record }) => {
       currency: sent.currency,
       message: sent.message,
       supersedesId: sent.id,
+      linkVersion: sent.linkVersion + 1,
       createdByType: scope.actor.type,
       createdById: scope.actor.type === "member" ? scope.actor.id : null,
       createdAt: now,
