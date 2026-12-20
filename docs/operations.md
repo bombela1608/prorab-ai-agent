@@ -106,6 +106,24 @@ A release of a merge first waits until CI passed on the same commit (job `wait-c
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
 
+### Checking the Content-Security-Policy after a release
+
+After a release, check from your computer that the pages run only scripts with the nonce of their answer (#50):
+
+```bash
+npx tsx scripts/csp-check.ts https://app.prorabagent.com
+```
+
+It only reads: it signs in to nothing and sends no form. It prints one line per check and ends with code 1 if one fails:
+
+- `/account/sign-in` has exactly one Content-Security-Policy, whose `script-src` has a nonce and `'strict-dynamic'` and neither `'unsafe-inline'` nor `'unsafe-eval'`.
+- Two requests get different nonces.
+- In Chromium, sign-in and an unknown address load with nothing refused, Next.js starts, and the email field takes input.
+- `/health` answers `ok`.
+- `/frame` on `widget.<platform>` has only its own policy. It is skipped while no widget keys are set. Name another widget address with `--widget <URL>`.
+
+If a check fails, go back to the previous version (see [Going back](#going-back)).
+
 ### A stack without outputs
 
 If the first create of a stack fails, CloudFormation removes what it made and leaves the stack in the state `ROLLBACK_COMPLETE`, without outputs. A release then stops and names the state. Such a stack cannot be updated: find the cause in the events of the stack, delete the stack in the CloudFormation console, and release again. Deleting a stack is the owner's step.
