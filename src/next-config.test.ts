@@ -5,8 +5,8 @@ import nextConfig from "../next.config";
 
 const pathToRegexp = untypedPathToRegexp as (source: string) => RegExp;
 
-// #59: next.config.ts gives the fixed Content-Security-Policy to every page but the chat page and the pages of a company,
-// which get theirs from src/frame and src/proxy.ts. One page must never get two.
+// #50: every page gets its Content-Security-Policy from src/proxy.ts, with a new nonce for each request, and the chat
+// page from src/modules/conversations/frame.ts. One page must never get two, so next.config.ts sends none.
 
 async function pathsWithPolicy() {
   const rules = await nextConfig.headers!();
@@ -14,11 +14,10 @@ async function pathsWithPolicy() {
 }
 
 describe("next.config.ts headers", () => {
-  it("send the fixed policy everywhere but on the chat page and the pages of a company", async () => {
+  it("send no fixed policy, which would come on top of the one with the nonce", async () => {
     const rules = await pathsWithPolicy();
     const covered = (path: string) => rules.some((rule) => rule.test(path));
-    for (const path of ["/", "/account/sign-in", "/privacy", "/terms", "/widget.js"]) expect(covered(path), path).toBe(true);
-    for (const path of ["/frame", "/t/alpha", "/t/alpha/orders/new"]) expect(covered(path), path).toBe(false);
+    for (const path of ["/", "/account/sign-in", "/privacy", "/terms", "/frame", "/t/alpha", "/t/alpha/orders/new"]) expect(covered(path), path).toBe(false);
   });
 });
 

@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// #59: the pages of a company name the file store of the settings that the server runs with, not of the build.
+// #59: the pages name the file store of the settings that the server runs with, not of the build.
+// #50: every page gets a policy with a new nonce, on the request (for Next.js) and on the answer.
 
 const S3_SETTINGS = { FILES_ADAPTER: "s3", FILES_BUCKET: "files-of-this-place", FILES_REGION: "us-east-1", FILES_ENDPOINT: "", FILES_FORCE_PATH_STYLE: "" };
 const ORIGIN = "https://files-of-this-place.s3.us-east-1.amazonaws.com";
@@ -27,9 +28,28 @@ describe("proxy", () => {
     expect(policy).toContain(`img-src 'self' data: ${ORIGIN}`);
   });
 
-  it("leaves the policy of the account pages to next.config.ts", async () => {
+  it("gives every page a policy with a new nonce, and tells Next.js the same policy", async () => {
     const proxy = await proxyWith(S3_SETTINGS);
-    expect(policyOf(proxy(new NextRequest("http://localhost/account/sign-in")))).toBeNull();
+    const nonces = new Set<string>();
+    for (const path of ["/account/sign-in", "/privacy", "/t/alpha", "/t/alpha/work/visit-1"]) {
+      const response = proxy(new NextRequest(`http://localhost${path}`));
+      const policy = policyOf(response)!;
+      const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
+      expect(nonce, path).toBeTruthy();
+      expect(policy, path).not.toContain("'unsafe-inline' 'unsafe-eval'");
+      expect(policy, path).toContain(`script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`);
+      // NextResponse.next passes the changed request headers on as x-middleware-request-* headers.
+      expect(response.headers.get("x-middleware-request-content-security-policy"), path).toBe(policy);
+      nonces.add(nonce!);
+    }
+    expect(nonces.size).toBe(4);
+  });
+
+  it("leaves the chat page and the built files without the policy of the pages", async () => {
+    const proxy = await proxyWith(S3_SETTINGS);
+    const widgetHost = "widget.localhost:3000";
+    expect(policyOf(proxy(new NextRequest(`http://${widgetHost}/frame`, { headers: { host: widgetHost } })))).toBeNull();
+    expect(policyOf(proxy(new NextRequest("http://localhost/_next/static/chunks/main.js")))).toBeNull();
   });
 
   // #179: one host check before every request.

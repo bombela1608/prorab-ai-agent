@@ -4,37 +4,47 @@ import { hostServes, requestHost } from "@/platform/hosts";
 import { RETURN_TO_HEADER } from "@/platform/pages/return-to";
 import { contentSecurityPolicy, CSP_HEADER } from "@/platform/pages/security-headers";
 
-/** The pages of a company: they upload to the file store and show its pictures. */
-const COMPANY_PATH = /^\/t\//;
 /** The pages that get their own address in RETURN_TO_HEADER: those of a company and of the account. */
 const RETURN_PATH = /^\/(t|account)(\/|$)/;
+/**
+ * The paths without the policy of the pages: the chat page, which sends its own (src/modules/conversations/frame.ts),
+ * and the built files of Next.js, which are no pages.
+ */
+const WITHOUT_PAGE_POLICY = /^\/(frame$|_next\/)/;
 const NOT_FOUND = 404;
 
-let companyPolicy: string | undefined;
+let storeOrigin: { value: string | undefined } | undefined;
 
-/**
- * The Content-Security-Policy of the pages of a company. It names the file store of the settings that the server runs
- * with, not of the build, so one image works with the bucket of each place (#59). Made once per process.
- */
-function companyPagePolicy(): string {
-  companyPolicy ??= contentSecurityPolicy({ fileStoreOrigin: fileStoreOrigin(), development: process.env.NODE_ENV === "development" });
-  return companyPolicy;
+/** The file store of the settings that the server runs with, not of the build, so one image works in each place (#59). */
+function storeOfThisServer(): string | undefined {
+  storeOrigin ??= { value: fileStoreOrigin() };
+  return storeOrigin.value;
+}
+
+/** A new nonce: 128 random bits, as the Next.js guide to the Content-Security-Policy makes it. */
+function newNonce(): string {
+  return Buffer.from(crypto.randomUUID()).toString("base64");
 }
 
 /**
  * Runs before every request. The widget host answers only the paths of the widget, and every other host none of them:
- * anything else is 404 (#179). The pages of a company and of the account learn their own address, so that an ended
- * session can lead back to it after sign-in; the pages of a company also get their Content-Security-Policy here. It
- * checks no session: every page checks it itself.
- * Cost: no query and no call; a few string comparisons, and the policy is made once.
+ * anything else is 404 (#179). Every page gets a Content-Security-Policy with a new nonce, on the request, where Next.js
+ * reads it to mark its scripts, and on the answer (#50). The pages of a company and of the account learn their own
+ * address, so that an ended session can lead back to it after sign-in. It checks no session: every page checks it itself.
+ * Cost: no query and no call; a few string comparisons and one random UUID per page.
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   if (!hostServes(requestHost(request), pathname)) return new NextResponse(null, { status: NOT_FOUND });
-  if (!RETURN_PATH.test(pathname)) return NextResponse.next();
+  const returns = RETURN_PATH.test(pathname);
+  const policy = WITHOUT_PAGE_POLICY.test(pathname)
+    ? null
+    : contentSecurityPolicy({ fileStoreOrigin: storeOfThisServer(), development: process.env.NODE_ENV === "development", nonce: newNonce() });
+  if (!returns && !policy) return NextResponse.next();
   const headers = new Headers(request.headers);
-  headers.set(RETURN_TO_HEADER, `${pathname}${search}`);
+  if (returns) headers.set(RETURN_TO_HEADER, `${pathname}${search}`);
+  if (policy) headers.set(CSP_HEADER, policy);
   const response = NextResponse.next({ request: { headers } });
-  if (COMPANY_PATH.test(pathname)) response.headers.set(CSP_HEADER, companyPagePolicy());
+  if (policy) response.headers.set(CSP_HEADER, policy);
   return response;
 }
