@@ -1,4 +1,5 @@
 import { calculatePrice } from "@/modules/catalog/pricing";
+import { taxOn } from "@/modules/catalog/rules";
 import type { CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { Transaction } from "@/platform/db";
@@ -122,10 +123,13 @@ export async function locationOfInvoice(tx: Transaction, orderId: string | null)
   return tx.location.findFirstOrThrow({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
 }
 
-/** The money of a payment that is not on an invoice yet. */
-export async function unallocated(tx: Transaction, payment: { id: string; amount: bigint }): Promise<bigint> {
-  const sum = await tx.paymentAllocation.aggregate({ where: { paymentId: payment.id, reversedAt: null }, _sum: { amount: true } });
-  return payment.amount - (sum._sum.amount ?? ZERO);
+/** The money of each payment that is not on an invoice yet, by the id of the payment. One query for all of them. */
+export async function unallocated(tx: Transaction, payments: { id: string; amount: bigint }[]): Promise<Map<string, bigint>> {
+  const sums = payments.length
+    ? await tx.paymentAllocation.groupBy({ by: ["paymentId"], where: { paymentId: { in: payments.map((payment) => payment.id) }, reversedAt: null }, _sum: { amount: true } })
+    : [];
+  const allocated = new Map(sums.map((row) => [row.paymentId, row._sum.amount ?? ZERO]));
+  return new Map(payments.map((payment) => [payment.id, payment.amount - (allocated.get(payment.id) ?? ZERO)]));
 }
 
 /** Puts money of a payment on an invoice. The caller has checked the amount against the balance. */
@@ -153,7 +157,7 @@ const addDays = (date: string, days: number) =>
 
 /**
  * Before an invoice is issued: the next number, the issue time, and the due time, 14 days later at the end of the day
- * in the time zone of the location. A due time set on the draft stays. If issuing is refused, the transaction rolls
+ * in the time zone of the location. A due time set on the draft stays while it lies ahead. If issuing is refused, the transaction rolls
  * back and the number is free again.
  */
 export async function numberInvoice(scope: CommandScope, invoiceId: string): Promise<void> {
@@ -161,7 +165,8 @@ export async function numberInvoice(scope: CommandScope, invoiceId: string): Pro
   const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { orderId: true, dueAt: true } });
   const location = await locationOfInvoice(tx, invoice.orderId);
   const lastDay = addDays(dateInZone(now, location.timeZone), INVOICE_DUE_DAYS);
-  const dueAt = invoice.dueAt ?? new Date(zonedToUtcOrThrow(addDays(lastDay, 1), "00:00", location.timeZone).getTime() - 1);
+  // A due date of the draft that has passed by now gives way to the default, so no invoice is overdue at once (#118).
+  const dueAt = invoice.dueAt && invoice.dueAt > now ? invoice.dueAt : new Date(zonedToUtcOrThrow(addDays(lastDay, 1), "00:00", location.timeZone).getTime() - 1);
   await tx.invoice.update({ where: { id: invoiceId }, data: { number: await nextNumber(scope, INVOICE_NUMBERS), issuedAt: now, dueAt } });
 }
 
@@ -175,9 +180,10 @@ export async function applyOrderMoney(scope: CommandScope, invoiceId: string): P
     where: { orderId: invoice.orderId, status: { in: COUNTING_PAYMENT_STATUSES } },
     orderBy: [{ receivedOn: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
+  const unallocatedOf = await unallocated(tx, payments);
   for (const payment of payments) {
     if (left <= ZERO) break;
-    const free = await unallocated(tx, payment);
+    const free = unallocatedOf.get(payment.id)!;
     const amount = free < left ? free : left;
     if (amount <= ZERO) continue;
     await allocate(scope, payment.id, invoiceId, amount);
@@ -189,21 +195,48 @@ export async function applyOrderMoney(scope: CommandScope, invoiceId: string): P
 /** Taking a payment back: its money leaves every invoice, and their balances are calculated again. */
 export async function reverseAllocations(scope: CommandScope, paymentId: string): Promise<void> {
   const allocations = await scope.tx.paymentAllocation.findMany({ where: { paymentId, reversedAt: null }, select: { id: true, invoiceId: true } });
+  const invoiceIds = [...new Set(allocations.map((allocation) => allocation.invoiceId))];
+  // The invoices are locked in the order of their ids, as recordOfflinePayment does: two payments taken back at once
+  // that share invoices would otherwise each hold one and wait for the other, and one would fail as a deadlock (#118).
+  if (invoiceIds.length > 0) await scope.tx.$executeRaw`select 1 from invoice where id = any(${invoiceIds}::uuid[]) order by id for update`;
   await scope.tx.paymentAllocation.updateMany({ where: { paymentId, reversedAt: null }, data: { reversedAt: scope.now, updatedAt: scope.now } });
-  for (const invoiceId of new Set(allocations.map((allocation) => allocation.invoiceId))) await refreshBalance(scope, invoiceId);
+  for (const invoiceId of invoiceIds) await refreshBalance(scope, invoiceId);
 }
 
-/** Balance of an order: of its issued invoices; before the first one, total − money taken for the order. Zero when cancelled. */
+/** An order line with the statuses of the invoices that bill it, to tell what is still to bill. */
+export interface OrderLineBilling {
+  total: bigint;
+  taxRate: { toString(): string };
+  invoiceLines: { invoice: { status: string } }[];
+}
+
+/** What the order lines that no issued invoice bills cost, tax included, priced as the order prices them. */
+export function unbilledAmount(lines: OrderLineBilling[]): bigint {
+  return lines
+    .filter((line) => !line.invoiceLines.some((entry) => ISSUED_STATUSES.includes(entry.invoice.status)))
+    .reduce((sum, line) => sum + line.total + taxOn(line.total, line.taxRate.toString()), ZERO);
+}
+
+/** The lines of orders that count for their balance, with the invoices that bill them. */
+export const ORDER_LINE_BILLING = { total: true, taxRate: true, orderId: true, invoiceLines: { select: { invoice: { select: { status: true } } } } } as const;
+
+/**
+ * Balance of an order: the balances of its issued invoices, plus what its lines that no issued invoice bills cost,
+ * minus the money taken for the order that is on no invoice yet. Zero when cancelled (#118: an order of 500 with a paid
+ * invoice of 300 still has 200 to pay). The unbilled part comes from the order lines, tax included, so extra lines or
+ * changed prices on an invoice do not move it.
+ */
 export function orderBalance(
-  order: { status: string; total: bigint },
+  order: { status: string },
   invoices: { status: string; balance: bigint }[],
+  unbilled: bigint,
   paymentsForOrder: { status: string; unallocated: bigint }[],
 ): bigint {
   if (order.status === "cancelled") return ZERO;
   const issued = invoices.filter((invoice) => ISSUED_STATUSES.includes(invoice.status));
-  if (issued.length > 0) return issued.reduce((sum, invoice) => sum + invoice.balance, ZERO);
+  const owed = issued.reduce((sum, invoice) => sum + invoice.balance, ZERO);
   const taken = paymentsForOrder.filter((payment) => COUNTING_PAYMENT_STATUSES.includes(payment.status)).reduce((sum, payment) => sum + payment.unallocated, ZERO);
-  return order.total - taken;
+  return owed + unbilled - taken;
 }
 
 /** Does the order have an issued invoice that still waits for money? Then a payment goes on it, not on the order. */

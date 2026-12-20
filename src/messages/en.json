@@ -211,7 +211,8 @@
     "role_beyond_rights": "You can give only a role with rights that you have yourself.",
     "employee_linked": "This employee already has a login.",
     "other_email": "This invitation is for another email.",
-    "email_unverified": "Confirm your email first."
+    "email_unverified": "Confirm your email first.",
+    "order_cancelled": "The order is cancelled. Discard the draft instead."
   },
   "mock": {
     "title": "Sign in to the mock",

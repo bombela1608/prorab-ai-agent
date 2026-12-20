@@ -345,10 +345,17 @@ export const APPOINTMENT: Workflow = {
 
 const money = (value: unknown) => BigInt(value as bigint | number | string);
 
-/** Issuing needs lines with a total above zero, and an address of the location for the invoice (MVP-B8). */
+/**
+ * Issuing needs lines with a total above zero, an order that is not cancelled (#118: its drafts can only be thrown
+ * away), and an address of the location for the invoice (MVP-B8).
+ */
 const issuable: Guard = async ({ scope, record }) => {
   const lines = await scope.tx.invoiceLine.count({ where: { invoiceId: record.id } });
   if (lines === 0 || money(record.total) <= BigInt(0)) return { code: "GUARD_FAILED", reason: "total_not_positive", message: "The invoice has no lines or its total is zero." };
+  if (record.order_id) {
+    const order = await scope.tx.salesOrder.findUniqueOrThrow({ where: { id: record.order_id as string }, select: { status: true } });
+    if (order.status === "cancelled") return { code: "GUARD_FAILED", reason: "order_cancelled", message: "The order is cancelled. Throw the draft away instead." };
+  }
   const location = await locationOfInvoice(scope.tx, record.order_id as string | null);
   return location.address ? null : { code: "GUARD_FAILED", reason: "address_missing", message: "The location has no address, so no invoice can be issued." };
 };

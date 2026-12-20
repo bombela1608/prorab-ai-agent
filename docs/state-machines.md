@@ -580,7 +580,7 @@ Initial state: `draft`. Accepting states: `paid`, `void`, `uncollectible`.
 
 | From | Event | Guard | To | Effects |
 |---|---|---|---|---|
-| `draft` | `issued` | Has lines; total is positive | `open` | Assign number; freeze lines; send to customer |
+| `draft` | `issued` | Has lines; total is positive; its order is not cancelled | `open` | Assign number; a due date that has passed gives way to the default; freeze lines; send to customer |
 | `draft` | `discarded` | — | `void` | — |
 | `open` | `due_date_passed` | — | `open` | Start reminders |
 | `open` | `balance_changed` | Balance is zero | `paid` | Stop reminders; re-check order for `settled` |
