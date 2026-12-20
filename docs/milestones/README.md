@@ -9,7 +9,7 @@ Phases and the reasons for them are in the [roadmap](../roadmap.md). Questions w
 | Phase | State | Specs |
 |---|---|---|
 | **MVP** | Specified in detail. In progress | [frontend](mvp/frontend.md), [backend](mvp/backend.md), [integration](mvp/integration.md) |
-| **Pilot** | Specified in detail. In progress since 2026-12-18, while the checks of MVP-I5 that need AWS access or the owner are open | [frontend](pilot/frontend.md), [backend](pilot/backend.md), [integration](pilot/integration.md) |
+| **Pilot** | Specified in detail. In progress by the owner's decision of 2026-12-20: the team starts now. MVP-I5 items 1 and 4 stay with the owner | [frontend](pilot/frontend.md), [backend](pilot/backend.md), [integration](pilot/integration.md) |
 | **v1.0** | Specified in detail. Starts after PILOT-I5. What the pilot teaches can change it | [frontend](v1.0/frontend.md), [backend](v1.0/backend.md), [integration](v1.0/integration.md) |
 
 The early prototype is kept under the Git tag `prototype`. MVP-B1 removed it from `src/` and `prisma/`.
