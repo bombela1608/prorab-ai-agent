@@ -8,6 +8,9 @@ import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
 import { withRequestId } from "@/platform/request";
 import { createCompany } from "../../../test/companies";
+import { createLogin } from "../../../test/staff";
+import { TERMS_VERSION } from "@/app/terms/version";
+import { createWorkspace } from "./workspace";
 import { CLOSED_EVERY_DAY } from "./business-hours";
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
@@ -81,6 +84,24 @@ let beta: Company;
 beforeAll(async () => {
   alpha = await createCompany(owner);
   beta = await createCompany(owner);
+});
+
+// #14: a company with one address, asked for by many logins at once, without a database error for the others.
+describe("creating a company with an address that others ask for at the same moment", () => {
+  const ROUNDS = 10;
+  const REQUESTS = 8;
+  const ADDRESS = { line1: "12 Main St", line2: "", city: "Chicago", region: "IL", postalCode: "60601", country: "US" };
+
+  it(`gives one company and "taken" to every other request, in ${ROUNDS} rounds of ${REQUESTS}`, { timeout: 120_000 }, async () => {
+    for (let round = 0; round < ROUNDS; round++) {
+      const logins = await Promise.all(Array.from({ length: REQUESTS }, (_, index) => createLogin(owner, `Racer ${index}`)));
+      const slug = `race-${newId().slice(-12)}`;
+      const input = { legalName: "Race Repairs", slug, industry: "other", country: "US", timeZone: "America/Chicago", currency: "USD", acceptedTermsVersion: TERMS_VERSION, address: ADDRESS };
+      const answers = await Promise.all(logins.map((login) => createWorkspace({ userId: login.userId, email: login.email, fullName: login.fullName, ip: null }, input)));
+      expect(answers.filter((answer) => answer.workspace).length).toBe(1);
+      expect(answers.flatMap((answer) => answer.errors.map((error) => error.reason)).sort()).toEqual(Array(REQUESTS - 1).fill("taken"));
+    }
+  });
 });
 
 describe("tenant and settings", () => {
