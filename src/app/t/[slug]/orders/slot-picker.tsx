@@ -183,7 +183,8 @@ export function SlotPicker({
           {problem}
         </Callout>
       )}
-      <fieldset>
+      {/* A fieldset is as wide as its content unless told otherwise. */}
+      <fieldset className="min-w-0">
         <legend className="mb-2 font-semibold">{t("orders.plan.times")}</legend>
         {itemIds.length === 0 ? (
           <p className="text-text-muted">{t("orders.plan.servicesFirst")}</p>
@@ -201,10 +202,11 @@ export function SlotPicker({
               return (
                 <li key={key}>
                   <Button className="w-full justify-between" tone={chosen ? "primary" : "secondary"} aria-pressed={chosen} pending={pending === key} onClick={() => void choose(slot)}>
-                    <span>
+                    <span className="shrink-0">
                       {formatMoment(slot.startsAt, zone)}–{formatMoment(slot.endsAt, zone).split(", ").at(-1)}
                     </span>
-                    <span className="text-sm font-normal">{slot.employees.map((person) => person.fullName).join(", ")}</span>
+                    {/* The names wrap on a phone rather than widen the page. */}
+                    <span className="min-w-0 text-right text-sm font-normal whitespace-normal">{slot.employees.map((person) => person.fullName).join(", ")}</span>
                   </Button>
                 </li>
               );
