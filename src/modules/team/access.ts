@@ -54,21 +54,39 @@ export async function staffAccess(tenantId: string, userId: string, now: Date = 
   });
 }
 
+/** The status of a company in which its members work as usual. */
+const ACTIVE = "active";
+/** A company asked to be deleted: its members may still read, so nothing new is made while it waits (#114). */
+const CLOSING = "closing";
+/** The end of a permission that only reads. */
+const READ_SUFFIX = ".read";
+
+/**
+ * The access of a member in a company in `closing`: the same ranges, but only of permissions that read. Writes, upload
+ * links and invitations are refused, so the purge finds nothing new (#114, decided by team in owner's absence).
+ */
+export function readOnly(access: StaffAccess): StaffAccess {
+  return { ...access, scopes: new Map([...access.scopes].filter(([permission]) => permission.endsWith(READ_SUFFIX))) };
+}
+
 /** The request context of a member. */
 export function staffContext(tenantId: string, access: StaffAccess, requestId: string, sessionId: string | null): RequestContext {
   return { tenantId, actor: { type: "member", id: access.membershipId }, requestId, now: new Date(), can: canOf(access.scopes), sessionId, access };
 }
 
 /**
- * The context of a login in the company of `slug`, or null if the company is unknown or the login is not an active
- * member. An unknown company and one without access look the same. Cost: one query by slug and staffAccess.
+ * The context of a login in the company of `slug`, or null if the company is unknown, not open to its staff, or the
+ * login is not an active member. An unknown company and one without access look the same. A company in `closing` is
+ * read only; `purging` and `deleted` answer "Not found", as docs/multi-tenancy.md#life-of-a-company says (#114).
+ * Cost: one query by slug and staffAccess.
  */
 export async function staffContextOf(slug: string, session: { id: string; userId: string } | null, requestId: string): Promise<RequestContext | null> {
   if (!session) return null;
   const company = await findCompany(slug);
-  if (!company) return null;
+  if (!company || (company.status !== ACTIVE && company.status !== CLOSING)) return null;
   const access = await staffAccess(company.id, session.userId);
-  return access ? staffContext(company.id, access, requestId, session.id) : null;
+  if (!access) return null;
+  return staffContext(company.id, company.status === CLOSING ? readOnly(access) : access, requestId, session.id);
 }
 
 /**

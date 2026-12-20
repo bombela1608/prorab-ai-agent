@@ -16,6 +16,7 @@ import {
   unassign,
 } from "@/modules/conversations/workflow";
 import { purgeFromOf, rowsLeftToPurge } from "@/modules/company/purge";
+import { fileStore } from "@/platform/files";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
 import { mustTransition } from "./index";
 
@@ -88,10 +89,16 @@ const windowOver: Guard = async ({ scope, record }) => {
   return null;
 };
 
-/** Every store of the company is empty: no row is left in its tables but the history of the company itself. */
+/**
+ * Every store of the company is empty: no row is left in its tables but the history of the company itself, and no file
+ * in its folder, such as one uploaded with a link made before the purge or left by a failed delete (#114). Invitation
+ * links and sessions are global rows that this transaction cannot read: the purge deletes them, and a company in
+ * `purging` makes no new ones, since its members have no access.
+ */
 const everyStoreEmpty: Guard = async ({ scope }) => {
-  const left = await rowsLeftToPurge(scope.tx, scope.tenantId);
-  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows of the company are left.", details: left };
+  const left: Record<string, number | boolean> = await rowsLeftToPurge(scope.tx, scope.tenantId);
+  if (!(await fileStore().folderEmpty(scope.tenantId))) left.files = true;
+  return Object.keys(left).length === 0 ? null : { code: "GUARD_FAILED", reason: "purge_incomplete", message: "Rows or files of the company are left.", details: left };
 };
 
 const setClosingAt =

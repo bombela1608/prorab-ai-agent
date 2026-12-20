@@ -156,7 +156,7 @@ At a limit: adding a user or integration is refused; customers are always served
 | `closing` | Owner can export or undo | "Not available" | v1.0 |
 | `purging`, `deleted` | "Not found" | "Not found" | v1.0 |
 
-Transitions are in the [tenant workflow](state-machines.md#tenant). Until v1.0 a company is deleted by us on request: `closing` for 30 days, then `purging` and `deleted`, as in [operations](operations.md#deleting-a-company).
+Transitions are in the [tenant workflow](state-machines.md#tenant). Until v1.0 a company is deleted by us on request: `closing` for 30 days, then `purging` and `deleted`, as in [operations](operations.md#deleting-a-company). Until then, staff of a `closing` company can only read: writes, upload links and invitations are refused. In `purging` and `deleted` staff get "Not found" (#114).
 
 ## Tests
 
