@@ -108,7 +108,12 @@ export function Composer({ locale, onSend, failed, onRetry, onEdit, offline, lim
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (limitText) return;
-    if (failed && value.trim() === failed.body) return onRetry();
+    // The same text is sent again; a new failure puts it back into the field (#151).
+    if (failed && value.trim() === failed.body) {
+      onRetry();
+      setValue("");
+      return;
+    }
     const body = value.trim();
     if (!body) return;
     onSend(body);
@@ -122,7 +127,14 @@ export function Composer({ locale, onSend, failed, onRetry, onEdit, offline, lim
       {failed ? (
         <p className="note failed">
           {text(locale, "notSent")}{" "}
-          <button type="button" className="link" onClick={onRetry}>
+          <button
+            type="button"
+            className="link"
+            onClick={() => {
+              onRetry();
+              setValue("");
+            }}
+          >
             {text(locale, "tryAgain")}
           </button>
         </p>
@@ -261,10 +273,22 @@ export interface PersonStepProps {
 export function PersonStep({ person, companyName, locale, onSave, onSkip }: PersonStepProps) {
   const [name, setName] = useState("");
   const [contact, setContact] = useState("");
+  // One save at a time, and a failure says so, as the booking card does (#151).
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const save = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const value = contact.trim();
-    await onSave({ name: name.trim() || undefined, ...(value.includes("@") ? { email: value } : { phone: value }) });
+    setBusy(true);
+    setFailed(false);
+    try {
+      await onSave({ name: name.trim() || undefined, ...(value.includes("@") ? { email: value } : { phone: value }) });
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
   };
   return (
     <form className="card" onSubmit={save}>
@@ -283,8 +307,9 @@ export function PersonStep({ person, companyName, locale, onSave, onSkip }: Pers
         {text(locale, "phoneOrEmail")}
         <input required value={contact} onInput={(event) => setContact((event.target as HTMLInputElement).value)} />
       </label>
+      {failed ? <p className="note failed">{text(locale, "contactFailed")}</p> : null}
       <div className="row">
-        <button type="submit" className="primary">
+        <button type="submit" className="primary" disabled={busy}>
           {text(locale, "sendContact")}
         </button>
         <button type="button" className="secondary" onClick={onSkip}>
