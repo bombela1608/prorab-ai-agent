@@ -26,6 +26,11 @@ describe("the start page", () => {
     const html = renderToStaticMarkup(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }) }));
     expect(html).toContain("No visits today");
     expect(html).not.toContain("Revenue");
+    // PILOT-F7 D1: the blocks that need the numbers show their error with Try again; the header keeps its links.
+    expect(html).toContain("This month could not be loaded.");
+    expect(html).toContain("Needs attention could not be loaded.");
+    expect(html).toContain("Try again");
+    expect(html).toContain("Open calendar");
     expect(reported).toHaveLength(1);
   });
 });

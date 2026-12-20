@@ -10,7 +10,9 @@ import { KpiCard } from "@/ui/kpi-card";
 import { firstPagePath, hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
+import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
+import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { shellOf, staffOf } from "./shell-data";
 import { isStepKey } from "./start-paths";
 import { StartSteps } from "./start-steps";
@@ -80,22 +82,45 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
           {t("start.newOrder")}
         </Link>
       )}
+      {hasPage(slug, "/calendar", can) && (
+        <Link href={`${base}/calendar`} className={LINK_BUTTON}>
+          {t("start.openCalendar")}
+        </Link>
+      )}
     </>
   );
 
+  const numbersFailed = can("report.read") && numbers === null;
+  const visits = today?.appointments.nodes ?? [];
   return (
     <>
       <PageHeader title={title} actions={actions} />
-      {numbers && <DashboardNumbers numbers={numbers} base={base} />}
-      {numbers && <AttentionList entries={numbers.attention} slug={slug} zone={zone} />}
-      {today && <TodayVisits visits={today.appointments.nodes} total={today.appointments.totalCount ?? today.appointments.nodes.length} date={day.date} zone={zone} caption={title} />}
-      {hasPage(slug, "/calendar", can) && (
-        <p className="mt-4">
-          <Link href={`${base}/calendar`} className="font-medium text-brand underline">
-            {t("start.openCalendar")}
-          </Link>
-        </p>
-      )}
+      <div className={DASHBOARD_GRID}>
+        {numbers && <DashboardNumbers numbers={numbers} base={base} className={SLOT.numbers} />}
+        {numbersFailed && <DashboardBlock title={t("start.numbers")} state="error" className={SLOT.numbers} />}
+        {can("report.read") && (
+          <DashboardBlock
+            title={t("start.attention")}
+            state={numbers ? "ready" : "error"}
+            empty={numbers && numbers.attention.length === 0 ? { text: t("start.nothingWaits") } : null}
+            size="tall"
+            className={SLOT.attention}
+          >
+            {numbers && <AttentionList entries={numbers.attention} slug={slug} zone={zone} />}
+          </DashboardBlock>
+        )}
+        {today && (
+          <DashboardBlock
+            title={t("start.todayBlock")}
+            href={hasPage(slug, "/calendar", can) ? `${base}/calendar` : undefined}
+            empty={visits.length === 0 ? { text: t("start.noVisits"), action: <p className="text-sm text-text-muted">{t("start.noVisitsHint")}</p> } : null}
+            size="tall"
+            className={SLOT.today}
+          >
+            <TodayVisits visits={visits} total={today.appointments.totalCount ?? visits.length} date={day.date} zone={zone} caption={title} />
+          </DashboardBlock>
+        )}
+      </div>
     </>
   );
 }
@@ -107,11 +132,13 @@ function percent(change: string): string {
 }
 
 /** The numbers of this month, each opening its list. A number the person may not see is null and has no card. */
-function DashboardNumbers({ numbers, base }: { numbers: DashboardQuery["ownerDashboard"]; base: string }) {
+function DashboardNumbers({ numbers, base, className }: { numbers: DashboardQuery["ownerDashboard"]; base: string; className: string }) {
   const money = (value: { amount: string; currency: string }) => formatMoney(value.amount, value.currency);
   return (
-    <section aria-label={t("start.numbers")} className="mb-6">
-      <h2 className="mb-2 text-sm font-medium text-text-muted">{t("start.numbers")}</h2>
+    <section aria-labelledby="numbers-title" className={className}>
+      <h2 id="numbers-title" className="mb-2 text-sm font-medium text-text-muted">
+        {t("start.numbers")}
+      </h2>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {numbers.revenue && (
           <KpiCard

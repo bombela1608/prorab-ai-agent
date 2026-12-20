@@ -611,7 +611,8 @@
       "tax": "Continue with tax",
       "team": "Continue with the team"
     },
-    "backToStart": "Back to Get started"
+    "backToStart": "Back to Get started",
+    "todayBlock": "Today's visits"
   },
   "locations": {
     "title": "Locations",
@@ -1816,5 +1817,9 @@
       "service_unavailable": "The file could not be read now. Choose Read again in a few minutes.",
       "unknown": "The file could not be read. Upload it again, or send it to support."
     }
+  },
+  "dashboard": {
+    "seeAll": "See all",
+    "blockFailed": "{title} could not be loaded."
   }
 }

@@ -37,6 +37,7 @@ import {
 import { dateInZone } from "@/platform/time/zones";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
+import { dashboardResolvers } from "./dashboard";
 import { fileResolvers } from "./files";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
 import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
@@ -515,6 +516,10 @@ const tasks = taskResolvers({
 const notifications = notificationResolvers({ storeOf, connection, isOwner: (context) => (context.session as MockSession).role === "Owner" });
 const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
 
+const dashboard = dashboardResolvers({
+  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations },
+});
+
 const files = fileResolvers({
   storeOf,
   actorOf: (context) => {
@@ -537,6 +542,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...search.Query,
     ...tasks.Query,
     ...knowledge.Query,
+    ...dashboard.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
       const login = loginOf(session);

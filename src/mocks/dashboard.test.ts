@@ -1,0 +1,44 @@
+import { execute, parse } from "graphql";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { GraphQLContext } from "@/platform/graphql/context";
+import { mockSession, mockStaffSchema, resetMock } from "./api";
+import type { RoleName } from "./roles";
+
+// PILOT-F7: the mock of ownerDashboard, for the first screen with the mock API. Each number is that of its list.
+
+async function run<Data>(query: string, variables: Record<string, unknown> = {}, role: RoleName = "Owner") {
+  const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session: mockSession("alpha", role), idempotencyKey: null };
+  const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue });
+  if (result.errors) throw result.errors[0];
+  return JSON.parse(JSON.stringify(result.data)) as Data;
+}
+
+const DASHBOARD = `query($period: DateRange!) { ownerDashboard(period: $period) {
+  revenue { amount } activeOrders newLeads unpaid { amount } overdue { amount } attention { reason since subject { type id label } }
+} }`;
+const LISTS = `{
+  orders(filter: { status: [CONFIRMED, IN_PROGRESS, ON_HOLD] }, first: 200) { nodes { id } }
+  invoices(status: [OPEN, PARTIALLY_PAID], first: 200) { nodes { balance { amount } } }
+}`;
+const YEAR = { from: "2000-01-01", to: "2100-12-31" };
+
+type Dashboard = { revenue: { amount: string } | null; activeOrders: number | null; newLeads: number | null; unpaid: { amount: string } | null; attention: { reason: string }[] };
+
+beforeEach(() => resetMock());
+
+describe("ownerDashboard mock", () => {
+  it("gives the numbers of the lists that the cards open", async () => {
+    const { ownerDashboard } = await run<{ ownerDashboard: Dashboard }>(DASHBOARD, { period: YEAR });
+    const lists = await run<{ orders: { nodes: unknown[] }; invoices: { nodes: { balance: { amount: string } }[] } }>(LISTS);
+    expect(ownerDashboard.activeOrders).toBe(lists.orders.nodes.length);
+    expect(ownerDashboard.unpaid?.amount).toBe(String(lists.invoices.nodes.reduce((sum, invoice) => sum + BigInt(invoice.balance.amount), BigInt(0))));
+    expect(Number(ownerDashboard.revenue?.amount)).toBeGreaterThan(0);
+    expect(ownerDashboard.newLeads).toBeGreaterThan(0);
+    expect(ownerDashboard.attention.map((entry) => entry.reason)).toContain("CONVERSATION_WAITING");
+  });
+
+  it("leaves out the numbers whose list the person may not open", async () => {
+    const { ownerDashboard } = await run<{ ownerDashboard: Dashboard }>(DASHBOARD, { period: YEAR }, "HR");
+    expect(ownerDashboard).toMatchObject({ revenue: null, activeOrders: null, newLeads: null, unpaid: null, attention: [] });
+  });
+});

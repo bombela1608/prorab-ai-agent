@@ -66,6 +66,11 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(page.getByText("No visits today")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "New order" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open calendar" })).toBeVisible();
+  // PILOT-F7: the blocks of the dashboard. "Needs attention" shows its entries or its empty state, never its error.
+  await expect(page.getByRole("heading", { level: 2, name: "Today's visits" })).toBeVisible();
+  const attention = page.getByRole("region", { name: "Needs attention" });
+  await expect(attention).toBeVisible();
+  await expect(attention.getByRole("listitem").first().or(attention.getByText("Nothing waits for you."))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();
