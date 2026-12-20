@@ -20,8 +20,9 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: { trace: "retain-on-failure" },
-  // Compiles the first pages of the mock server before the first test asks for them (#44).
-  globalSetup: "./e2e/setup/warm-up.ts",
+  // Brings the database of .env.local to the migrations of this checkout (e2e/setup/migrate.ts), then compiles the
+  // first pages of the mock server before the first test asks for them (#44).
+  globalSetup: ["./e2e/setup/migrate.ts", "./e2e/setup/warm-up.ts"],
   // The first request to each page of a dev server compiles it.
   expect: { timeout: 10_000 },
   projects: [
