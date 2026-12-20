@@ -688,7 +688,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 
 As a developer, I tell the right member that something waits for them.
 
-**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), without the trigram index of "Decided", which row security keeps from use (#205); quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Open: calls of `notify` and of tasks of the system from the stories of the other topics, the answer to #205 · **Needs:** MVP-I5
+**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Open: calls of `notify` and of tasks of the system from the stories of the other topics · **Needs:** MVP-I5
 
 **Read first:** [`task`](../../data-model/04-crm.md#task), [`notification`](../../data-model/12-automation-and-integrations.md#notification), [permissions](../../api/permissions.md)
 
@@ -728,7 +728,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 **Decided**
 - Notifications are deleted after 90 days, in the cleaning of [MVP-B5](../mvp/backend.md#mvp-b5-status-changes).
 - SMS and push for staff are not offered. These values return `VALIDATION`.
-- Search starts with 2 characters and uses the trigram index of PostgreSQL. A number with prefix, such as `INV-104`, is found exactly and comes first.
+- Search starts with 2 characters. A number with prefix, such as `INV-104`, is found exactly and comes first. A name is looked for only in names and a number only in numbers, and orders are found through their customers. There is no trigram index: every search runs under row security, and PostgreSQL does not use an index for `ILIKE`, whose function is not leakproof, before the policy of the tenant. This search meets done when 4 without changing row security. Decided by the team in the owner's absence, owner may revisit (#205).
 
 **Not here:** Reminders for tasks, tasks that repeat (later), push (with the mobile app).
 
