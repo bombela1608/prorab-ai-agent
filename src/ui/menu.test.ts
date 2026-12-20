@@ -13,6 +13,7 @@ describe("staffMenu", () => {
       { key: "myVisits", label: "My visits", href: "/t/alpha/work" },
       { key: "tasks", label: "Tasks", href: "/t/alpha/tasks" },
       { key: "leads", label: "Leads", href: "/t/alpha/leads" },
+      { key: "quotes", label: "Quotes", href: "/t/alpha/quotes" },
       { key: "orders", label: "Orders", href: "/t/alpha/orders" },
       { key: "customers", label: "Customers", href: "/t/alpha/customers" },
       { key: "services", label: "Services", href: "/t/alpha/services" },
@@ -46,12 +47,12 @@ describe("staffMenu", () => {
   // MVP-F9 adds Invoices and Payments for those who read them; PILOT-F2 adds the Inbox for those who read conversations;
   // PILOT-F9 adds Tasks for those who read tasks; PILOT-F3 adds Knowledge for those who read it.
   it.each([
-    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge"]],
-    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge"]],
-    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax,knowledge"]],
-    ["Finance", ["dashboard", "tasks", "leads", "orders", "customers", "services", "invoices", "payments"]],
+    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge"]],
+    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge"]],
+    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax,knowledge"]],
+    ["Finance", ["dashboard", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments"]],
     ["HR", ["dashboard", "calendar", "tasks", "services", "team:employees,timeOff"]],
-    ["Specialist", ["dashboard", "calendar", "myVisits", "tasks", "leads", "orders", "customers", "services", "invoices", "payments", "team:employees"]],
+    ["Specialist", ["dashboard", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees"]],
   ] as const)("for %s has %j", (role, expected) => {
     const permissions = systemRoles()[role].map((entry) => entry.permission);
     const menu = staffMenu("alpha", (permission) => permissions.includes(permission));
@@ -101,8 +102,9 @@ describe("hasPage", () => {
   it("is true only for a built page that the role may open", () => {
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.manage"))).toBe(true);
     expect(hasPage("alpha", "/settings/tax", allowing("catalog.read"))).toBe(false);
-    // Quotes come with the pilot: no page exists yet.
-    expect(hasPage("alpha", "/quotes", () => true)).toBe(false);
+    // Quotes are built since PILOT-F4; a page that is not in the menu is not.
+    expect(hasPage("alpha", "/quotes", allowing("quote.read"))).toBe(true);
+    expect(hasPage("alpha", "/marketing", () => true)).toBe(false);
   });
 });
 
