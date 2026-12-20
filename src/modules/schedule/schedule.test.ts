@@ -19,6 +19,11 @@ const ZONE = "America/Chicago";
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
 const ALL_DAY = [{ from: "00:00", to: "24:00" }];
+/**
+ * 100 holds of one time at once wait in turn for the lock of the employee. Over 30 seconds while the whole suite and the
+ * e2e server ran beside it, and its requests then went on into the next tests (#340).
+ */
+const CONCURRENT_TEST_MS = 120_000;
 
 const VISIT = "id version status kind startsAt endsAt holdExpiresAt order { id status } assignees { id fullName } allowedEvents";
 const HOLD = `mutation($id: ID, $input: AppointmentInput!, $version: Int) { appointmentHold(id: $id, input: $input, version: $version) { appointment { ${VISIT} } errors { code reason field } } }`;
@@ -169,7 +174,7 @@ describe("holding a time", () => {
   });
 
   // MVP-B7, done when 1.
-  it("gives one hold and 99 CONFLICT for 100 requests at the same time", async () => {
+  it("gives one hold and 99 CONFLICT for 100 requests at the same time", { timeout: CONCURRENT_TEST_MS }, async () => {
     const rush = await employee("Rita Rush");
     const answers = await Promise.all(Array.from({ length: 100 }, () => run(HOLD, { input: input([rush], at(4, "11:00")) })));
     const payloads = answers.map((answer) => answer.data!.appointmentHold as { errors: { code: string; reason: string }[] });
