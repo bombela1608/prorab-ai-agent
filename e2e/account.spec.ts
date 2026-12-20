@@ -100,7 +100,7 @@ test("the company form shows a taken address and refuses it", async ({ page }) =
   await page.getByLabel("Industry").selectOption("retail");
   await fillCompanyAddress(page);
   await page.getByRole("button", { name: "Create company" }).click();
-  await expect(page.getByText("This is already in use.")).toBeVisible();
+  await expect(page.getByText("This is already in use. Choose another one.")).toBeVisible();
   await expect(page).toHaveURL(/\/account\/companies\/new$/);
 });
 

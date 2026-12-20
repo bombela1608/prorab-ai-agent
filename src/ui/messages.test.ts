@@ -25,6 +25,6 @@ describe("messages", () => {
 
   it("says what is wrong for the catch-all reason `invalid`, as the API names it (#258)", () => {
     expect(reasonText("invalid", "The current password is wrong.")).toBe("The current password is wrong.");
-    expect(reasonText("invalid", "")).toBe("This value is not valid.");
+    expect(reasonText("invalid", "")).toBe("This value cannot be used. Check it and try again.");
   });
 });

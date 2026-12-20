@@ -104,7 +104,7 @@ describe("the chat page", () => {
   });
 
   it("is the only path without the framing rule of the application", () => {
-    expect(contentSecurityPolicy({ development: false })).toContain("frame-ancestors 'none'");
+    expect(contentSecurityPolicy({ development: false, nonce: "n" })).toContain("frame-ancestors 'none'");
   });
 });
 

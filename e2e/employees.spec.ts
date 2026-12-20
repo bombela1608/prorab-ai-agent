@@ -96,7 +96,7 @@ test("a refused field is shown at the field", async ({ page }) => {
   await page.getByRole("button", { name: "Add employee" }).click();
   await page.getByLabel("Full name").fill(unique("Taken"));
   await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText("This is already in use.")).toBeVisible();
+  await expect(page.getByText("This is already in use. Choose another one.")).toBeVisible();
   await expect(page.getByText("Check the marked fields.")).toBeVisible();
 });
 

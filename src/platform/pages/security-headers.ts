@@ -1,7 +1,7 @@
 /**
- * Security headers of every answer. next.config.ts writes the fixed ones at build time. The pages of a company get their
- * Content-Security-Policy from src/proxy.ts at run time, because it names the file store, whose address is a setting of
- * the place where the image runs, not of the build (#59).
+ * Security headers of every answer. next.config.ts writes the fixed ones at build time. Every page gets its
+ * Content-Security-Policy from src/proxy.ts at run time: it carries a new nonce for each request, and it names the file
+ * store, whose address is a setting of the place where the image runs, not of the build (#59, #50).
  */
 
 /** HSTS lifetime: 2 years, the value that browsers ask for before they add a site to their preload lists. */
@@ -12,16 +12,21 @@ export interface SecurityHeaderOptions {
   fileStoreOrigin?: string;
   /** `next dev` needs eval for its error overlay and fast refresh. A production build does not. */
   development: boolean;
+  /** The nonce of this answer. Next.js puts it on the scripts of the page; no other script runs. */
+  nonce: string;
 }
 
 /** Returns the Content-Security-Policy of the pages. */
-export function contentSecurityPolicy({ fileStoreOrigin, development }: SecurityHeaderOptions): string {
+export function contentSecurityPolicy({ fileStoreOrigin, development, nonce }: SecurityHeaderOptions): string {
   const fileStore = fileStoreOrigin ? [fileStoreOrigin] : [];
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
-    // TODO: replace 'unsafe-inline' with a nonce from the proxy, because inline scripts are the way of an injected script.
-    // Next.js writes inline scripts into every page; without a nonce, it documents 'unsafe-inline' as needed.
-    "script-src": ["'self'", "'unsafe-inline'", ...(development ? ["'unsafe-eval'"] : [])],
+    // Only the scripts with the nonce of this answer, and those that they load ('strict-dynamic'). An injected inline
+    // script or handler has no nonce, so it does not run. 'self' counts only for browsers without 'strict-dynamic'.
+    "script-src": ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'", ...(development ? ["'unsafe-eval'"] : [])],
+    // Workers fall back to script-src, where 'strict-dynamic' makes browsers ignore 'self'. Without this line the
+    // service worker of the work pages (public/work-sw.js, MVP-F8) could not be registered.
+    "worker-src": ["'self'"],
     // React and Next.js write style attributes and inline style tags.
     "style-src": ["'self'", "'unsafe-inline'"],
     // The mock API sends its pictures as data: links.

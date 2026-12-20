@@ -27,7 +27,7 @@ describe("describeFailure", () => {
   it("puts VALIDATION at a known field, with the text of the reason", () => {
     expect(describeFailure(refused("VALIDATION", "taken", ["input", "fullName"]), new Set(["fullName"]))).toEqual({
       kind: "fields",
-      errors: [{ name: "fullName", text: "This is already in use." }],
+      errors: [{ name: "fullName", text: "This is already in use. Choose another one." }],
     });
   });
 
@@ -53,7 +53,7 @@ describe("describeFailure", () => {
       ],
       current: null,
     };
-    expect(describeFailure(outcome, new Set(["fullName"]))).toEqual({ kind: "fields", errors: [{ name: "fullName", text: "Fill this in." }], others: ["This is already in use."] });
+    expect(describeFailure(outcome, new Set(["fullName"]))).toEqual({ kind: "fields", errors: [{ name: "fullName", text: "Fill this in." }], others: ["This is already in use. Choose another one."] });
   });
 
   // #172: the key saved other values before; the record is loaded again, and the form takes a new key.
@@ -62,7 +62,7 @@ describe("describeFailure", () => {
   });
 
   it("shows VALIDATION of an unknown field as a message", () => {
-    expect(describeFailure(refused("VALIDATION", "taken", ["input", "other"]), new Set(["fullName"]))).toEqual({ kind: "message", text: "This is already in use." });
+    expect(describeFailure(refused("VALIDATION", "taken", ["input", "other"]), new Set(["fullName"]))).toEqual({ kind: "message", text: "This is already in use. Choose another one." });
   });
 
   it("offers both versions for version_old", () => {
@@ -70,7 +70,7 @@ describe("describeFailure", () => {
   });
 
   it("loads the record again after INVALID_TRANSITION and GUARD_FAILED", () => {
-    expect(describeFailure(refused("GUARD_FAILED", "last_location"))).toEqual({ kind: "message", text: "The last location must stay.", reload: true });
+    expect(describeFailure(refused("GUARD_FAILED", "last_location"))).toEqual({ kind: "message", text: "The last location must stay. Add another location first.", reload: true });
     expect(describeFailure(refused("INVALID_TRANSITION"))).toEqual({ kind: "message", text: "API text", reload: true });
   });
 
