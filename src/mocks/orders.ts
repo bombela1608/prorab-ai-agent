@@ -561,6 +561,8 @@ export function orderResolvers(deps: OrderDeps) {
       // a service is answered with that one too; an order needs one.
       const item = line.catalogItemId || lenient ? (store.get("CatalogItem", line.catalogItemId ?? "") ?? store.all("CatalogItem")[0] ?? null) : null;
       if (!item) errors.push(error("VALIDATION", "required", "Choose a service.", ["input", "lines", String(index), "catalogItemId"]));
+      // As the server: a new order cannot have an archived service (#132).
+      else if (!lenient && item.archivedAt) errors.push(error("VALIDATION", "archived", "The service is archived. Choose another one.", ["input", "lines", String(index), "catalogItemId"]));
       if (!/^\d+(\.\d{1,4})?$/.test(line.quantity) || Number(line.quantity) <= 0) errors.push(error("VALIDATION", "not_positive", "The quantity must be above zero.", ["input", "lines", String(index), "quantity"]));
       const unit = BigInt(line.unitPrice?.amount ?? (item?.basePrice as { amount: string } | undefined)?.amount ?? 0);
       const discount = BigInt(line.discount?.amount ?? 0);

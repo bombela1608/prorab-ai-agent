@@ -7,12 +7,10 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { INVITATION_EXPIRED } from "@/platform/transitions";
 import { withTenant } from "@/platform/tenancy";
 import { MEMBER_EVENTS, reachesMember } from "./rules";
+import { pageCursor, pageSize } from "@/platform/paging";
 
 // Reads of members, roles and employees for docs/api/graphql/staff/01-mvp.graphql. Each returns plain objects in the
 // shape of the schema, so the fields resolve by name.
-
-/** Largest page of a list. See docs/api/README.md#graphql-conventions. */
-export const MAX_PAGE = 100;
 
 const MEMBERSHIP_INCLUDE = {
   role: { include: { permissions: { orderBy: { permission: "asc" } } } },
@@ -89,16 +87,6 @@ async function invitationEnds(tx: Transaction, rows: readonly { id: string; stat
   return new Map(timers.map((timer) => [timer.entityId, timer.fireAt]));
 }
 
-function pageSize(first: unknown): number {
-  return Math.min(Math.max(Number(first ?? 50), 0), MAX_PAGE);
-}
-
-function cursor(after: unknown): string | null {
-  if (after == null) return null;
-  if (typeof after !== "string" || !isUuid(after)) throw new AppError("VALIDATION", "The cursor is not valid.");
-  return after;
-}
-
 /** One page by a Prisma cursor: the id of the last record of the page before. */
 async function page<Row extends { id: string }>(
   first: number,
@@ -136,7 +124,7 @@ async function membershipById(context: RequestContext, id: string, range: Prisma
 export async function readMembers(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "member.read");
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   const search = typeof args.search === "string" ? args.search.trim() : "";
   const where: Prisma.MembershipWhereInput = {
     ...membersInRange(context),
@@ -196,7 +184,7 @@ function employeeWithMembership(row: Prisma.EmployeeGetPayload<{ include: typeof
 export async function readEmployees(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "employee.read");
   const first = pageSize(args.first);
-  const after = cursor(args.after);
+  const after = pageCursor(args.after);
   const locationId = args.locationId == null ? null : String(args.locationId);
   if (locationId !== null && !isUuid(locationId)) throw new AppError("VALIDATION", "The location id is not valid.");
   const search = typeof args.search === "string" ? args.search.trim() : "";
