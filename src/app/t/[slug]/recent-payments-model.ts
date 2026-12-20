@@ -24,13 +24,21 @@ interface LinkedPayment {
   allocations: { invoice: { id: string } }[];
 }
 
+/** The pages a row may open, as `hasPage` gives them for the person. */
+export interface PaymentPages {
+  invoices: boolean;
+  orders: boolean;
+  customers: boolean;
+}
+
 /**
  * The page a row opens. A payment has no page of its own, so it opens the invoice it paid, else the order it was taken
- * for, else its customer, where all its payments are listed.
+ * for, else its customer, where all its payments are listed; each only if the person may open that page. Null: none.
  */
-export function paymentHref(slug: string, payment: LinkedPayment): string {
+export function paymentHref(slug: string, payment: LinkedPayment, pages: PaymentPages): string | null {
   const invoice = payment.allocations[0]?.invoice;
-  if (invoice) return invoiceHref(slug, invoice.id);
-  if (payment.order) return orderHref(slug, payment.order.id);
-  return customerHref(slug, payment.customer.id);
+  if (invoice && pages.invoices) return invoiceHref(slug, invoice.id);
+  if (payment.order && pages.orders) return orderHref(slug, payment.order.id);
+  if (pages.customers) return customerHref(slug, payment.customer.id);
+  return null;
 }

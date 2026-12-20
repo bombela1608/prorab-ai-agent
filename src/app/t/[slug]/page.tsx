@@ -139,6 +139,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             zone={zone}
             now={now}
             canRecord={hasPage(slug, "/invoices", can) && can("payment.collect")}
+            pages={{ invoices: hasPage(slug, "/invoices", can), orders: hasPage(slug, "/orders", can), customers: hasPage(slug, "/customers", can) }}
             className={SLOT.payments}
           />
         )}

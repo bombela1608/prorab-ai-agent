@@ -24,6 +24,7 @@ const meta = {
     zone: "America/Chicago",
     now: NOW,
     canRecord: true,
+    pages: { invoices: true, orders: true, customers: true },
     payments: [
       payment("p1", "Jane Stone", "42000", "CARD", "SUCCEEDED", "2026-12-20T16:30:00Z", "i1", "o1"),
       payment("p2", "Kim Park", "18500", "CHECK", "DISPUTED", "2026-12-19T15:00:00Z", "i2", null),
@@ -46,6 +47,15 @@ export const WithPayments: Story = {
     await expect(rows[1]).toHaveTextContent("Disputed");
     await expect(canvas.getByRole("link", { name: /Jane Stone/ })).toHaveAttribute("href", "/t/alpha/invoices/i1");
     await expect(canvas.getByRole("link", { name: /Rachel Moss/ })).toHaveAttribute("href", "/t/alpha/orders/o3");
+  },
+};
+
+export const WithoutPages: Story = {
+  args: { pages: { invoices: false, orders: false, customers: false } },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole("listitem")[0]).toHaveTextContent("Jane Stone");
+    await expect(canvas.queryByRole("link", { name: /Jane Stone/ })).toBeNull();
   },
 };
 
