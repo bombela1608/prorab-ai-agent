@@ -44,3 +44,17 @@ export function changeOf(now: bigint, before: bigint): string | null {
   const digits = (negative ? -scaled : scaled).toString().padStart(5, "0");
   return `${negative ? "-" : ""}${digits.slice(0, -4)}.${digits.slice(-4)}`;
 }
+
+// The card Getting started of the dashboard (PILOT-F7.D19, #529), read by ./dashboard-start.ts and the mock.
+
+/** The steps in their order, each with the page where it is done. */
+export const GETTING_STARTED_STEPS = [
+  { key: "COMPANY", path: "/settings/locations" },
+  { key: "SERVICE", path: "/services" },
+  { key: "TEAM", path: "/team/members" },
+  { key: "CUSTOMER", path: "/leads" },
+  { key: "CHAT", path: "/settings/knowledge" },
+  { key: "INVOICE", path: "/invoices" },
+] as const;
+
+export type GettingStartedKey = (typeof GETTING_STARTED_STEPS)[number]["key"];

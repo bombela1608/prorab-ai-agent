@@ -46,6 +46,31 @@ describe("start steps", () => {
   });
 });
 
+describe("the card Getting started", () => {
+  const card = async (slug = "beta", role: RoleName = "Owner") =>
+    (await run("{ gettingStarted { hidden steps { key done } } }", {}, slug, role)).gettingStarted as { hidden: boolean; steps: { key: string; done: boolean }[] };
+  const done = async (slug = "beta") => (await card(slug)).steps.filter((step) => step.done).map((step) => step.key);
+
+  it("counts the steps from the records, as the server", async () => {
+    expect(await done()).toEqual([]);
+    await run("mutation($input: CatalogItemInput!) { catalogItemSave(input: $input) { errors { code } } }", { input: service });
+    expect(await done()).toEqual(["SERVICE"]);
+    expect(await done("alpha")).toEqual(["COMPANY", "SERVICE", "TEAM", "CUSTOMER", "CHAT", "INVOICE"]);
+  });
+
+  it("stays hidden after Hide for the person who hid it only", async () => {
+    // Roles other than the owner exist in alpha.
+    const hide = await run("mutation { gettingStartedHide { gettingStarted { hidden } errors { code } } }", {}, "alpha");
+    expect(hide.gettingStartedHide).toEqual({ gettingStarted: { hidden: true }, errors: [] });
+    expect((await card("alpha")).hidden).toBe(true);
+    expect((await card("alpha", "Admin")).hidden).toBe(false);
+  });
+
+  it("is refused without tenant.manage", async () => {
+    await expect(card("alpha", "Operations")).rejects.toThrow();
+  });
+});
+
 describe("a new company", () => {
   it("has the location Main without address, open Monday to Friday 09:00 to 17:00, and a tax rate of 0", async () => {
     const { nodes } = (await run(LOCATIONS)).locations as { nodes: { address: unknown; businessHours: { weekly: unknown } }[] };

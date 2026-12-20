@@ -73,3 +73,15 @@ query RecentPayments($status: [PaymentStatus!], $period: DateTimeRange!, $first:
 query DayVisits($period: DateTimeRange!, $status: [AppointmentStatus!]) {
   appointments(period: $period, status: $status, first: 1) { totalCount }
 }
+
+# The card Getting started of the dashboard (PILOT-F7.D19): six steps, and whether the person hid it.
+query GettingStarted {
+  gettingStarted { hidden steps { key done url } }
+}
+
+mutation GettingStartedHide {
+  gettingStartedHide {
+    gettingStarted { hidden }
+    errors { code reason message field details }
+  }
+}

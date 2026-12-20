@@ -4,6 +4,7 @@ import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_T
 import { CONTACT_SETTING } from "@/modules/company/contact";
 import { isSettingKey, SETTINGS } from "@/modules/company/settings";
 import { locationInput } from "@/modules/company/location-input";
+import { GETTING_STARTED_STEPS, type GettingStartedKey } from "@/modules/reports/rules";
 import { toUserError } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
@@ -62,6 +63,27 @@ function hasTeam(store: Store, members: MockRecord[]): boolean {
   return store.all("Employee").some((employee) => !isOwnerRole(employee.membership as MockRecord | null));
 }
 
+/** The members who hid the card Getting started (PILOT-F7.D19), as HIDDEN_FOR of the server. */
+const hiddenOf = (store: Store) => store.singleton("setup:gettingStartedHidden", () => new Set<string>()) as Set<string>;
+
+/** The card Getting started, counted as the server counts it from the records of each step. */
+function gettingStartedOf(store: Store, members: MockRecord[], slug: string, memberId: string | null) {
+  const done: Record<GettingStartedKey, boolean> = {
+    COMPANY: store.all("Location").some((location) => isActive(location) && location.address != null),
+    // A service of the mock always has its price.
+    SERVICE: store.all("CatalogItem").some((item) => isService(item) && isActive(item)),
+    TEAM: members.some((member) => !isOwnerRole(member) && member.status !== "REMOVED"),
+    CUSTOMER: store.all("Lead").length > 0 || store.all("Customer").length > 0,
+    CHAT: store.all("ChannelAccount").some((channel) => channel.kind === "WEB" && channel.active === true) || store.all("KnowledgeDocument").some(isActive),
+    INVOICE: store.all("Invoice").length > 0,
+  };
+  return {
+    __typename: "GettingStarted",
+    steps: GETTING_STARTED_STEPS.map((step) => ({ __typename: "GettingStartedStep", key: step.key, done: done[step.key], url: `/t/${slug}${step.path}` })),
+    hidden: memberId !== null && hiddenOf(store).has(memberId),
+  };
+}
+
 /** The resolvers of the setup. */
 export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: SetupDeps): { Query: Record<string, Resolver>; Mutation: Record<string, Resolver> } {
   return {
@@ -110,6 +132,10 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         const session = allowed(context, "catalog.read");
         return storeOf(session.tenantId).get("CatalogItem", String(args.id));
       },
+      gettingStarted: (_parent, _args, context) => {
+        const session = allowed(context, "tenant.manage");
+        return gettingStartedOf(storeOf(session.tenantId), membersOf(session.tenantId), tenantOf(session.tenantId).slug, session.actor.id);
+      },
       taxRates: (_parent, _args, context) => {
         const session = allowed(context, "catalog.read");
         return storeOf(session.tenantId)
@@ -118,6 +144,12 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
       },
     },
     Mutation: {
+      gettingStartedHide: (_parent, _args, context) => {
+        const session = allowed(context, "tenant.manage");
+        const store = storeOf(session.tenantId);
+        if (session.actor.id) hiddenOf(store).add(session.actor.id);
+        return { gettingStarted: gettingStartedOf(store, membersOf(session.tenantId), tenantOf(session.tenantId).slug, session.actor.id), errors: [] };
+      },
       tenantSettingSet: (_parent, args, context) => {
         const session = allowed(context, "tenant.manage");
         const key = String(args.key);
