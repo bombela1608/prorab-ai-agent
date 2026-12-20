@@ -11,6 +11,7 @@ import { SALES_ORDER } from "@/platform/transitions";
 import { searchDigits } from "@/modules/crm/rules";
 import { billingOfOrders } from "@/modules/finance";
 import { OPEN_STATUSES, visitsOfOrders } from "@/modules/schedule";
+import { ORDER_EVENT_PERMISSIONS, REQUEST_EXPIRED } from "./rules";
 
 // Reads of orders for docs/api/graphql/staff/01-mvp.graphql, in the shape of the schema. "Own" for a specialist: orders
 // they created, and orders with a visit of their employee (MVP-B7). A member limited to locations sees the orders of
@@ -20,16 +21,6 @@ import { OPEN_STATUSES, visitsOfOrders } from "@/modules/schedule";
 const MAX_PAGE = 100;
 const DEFAULT_PAGE = 50;
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
-/** The event of the timer of an unconfirmed order; commands.ts starts it. */
-const REQUEST_EXPIRED = "request_expired";
-
-/** Events of an order that people send through an operation, with the permission of each. */
-const ORDER_EVENT_PERMISSIONS: Record<string, string> = {
-  confirmed: "order.manage",
-  declined: "order.manage",
-  customer_cancelled: "order.manage",
-  business_cancelled: "order.cancel",
-};
 
 const ORDER_INCLUDE = {
   location: true,
@@ -190,15 +181,16 @@ export async function readOrder(context: RequestContext, id: string) {
   });
 }
 
-/** The order that won each lead, the first one made with it, in the range of the person. */
+/**
+ * The order that won each lead: the first one made with it. It shows only if it is in the person's range; a later order
+ * of the lead never takes its place (#126). Cost: one query of ids, and the winners in range read in full.
+ */
 export async function ordersWinning(tx: Transaction, context: RequestContext, leadIds: string[]): Promise<Map<string, unknown>> {
-  const rows = await tx.salesOrder.findMany({
-    where: { AND: [{ leadId: { in: leadIds } }, ordersInRange(scopeFilter(context, "order.read"))] },
-    include: ORDER_INCLUDE,
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-  });
-  const first = new Map<string, OrderRow>();
-  for (const row of rows) if (row.leadId && !first.has(row.leadId)) first.set(row.leadId, row);
-  const shaped = await ordersOf(tx, context, [...first.values()]);
+  const candidates = await tx.salesOrder.findMany({ where: { leadId: { in: leadIds } }, select: { id: true, leadId: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+  const first = new Map<string, string>();
+  for (const row of candidates) if (row.leadId && !first.has(row.leadId)) first.set(row.leadId, row.id);
+  if (first.size === 0) return new Map();
+  const rows = await tx.salesOrder.findMany({ where: { AND: [{ id: { in: [...first.values()] } }, ordersInRange(scopeFilter(context, "order.read"))] }, include: ORDER_INCLUDE });
+  const shaped = await ordersOf(tx, context, rows);
   return new Map(shaped.map((order) => [order.leadId as string, order]));
 }

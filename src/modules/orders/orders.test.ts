@@ -383,3 +383,61 @@ describe("the name of the job", () => {
     expect(answer.data!.orderCreate.errors).toEqual([{ code: "VALIDATION", reason: "too_long", field: ["input", "name"] }]);
   });
 });
+
+describe("orders and their leads, invoices and currency (#126)", () => {
+  const line = (catalogItemId: string, extra: Record<string, unknown> = {}) => ({ catalogItemId, quantity: "1", fulfilment: "APPOINTMENT", ...extra });
+  const INVOICE = "mutation($input: InvoiceInput!) { invoiceSave(input: $input) { invoice { id } errors { code reason } } }";
+
+  it("refuses a lead of another customer, and a lead that is won already", async () => {
+    const itemId = await service("Lead check", 1000);
+    const first = await customer("Lena First");
+    const second = await customer("Lena Second");
+    const lead = (await run(LEAD_SAVE, { input: { sourceId: phoneSource, customerId: first, contactName: "Lena", need: "Leak" } })).data!.leadSave.lead;
+    const other = await order({ customerId: second, leadId: lead.id, lines: [line(itemId)] });
+    expect(other.errors).toEqual([{ code: "VALIDATION", reason: "other_customer", field: ["input", "leadId"] }]);
+    expect((await owner.lead.findUniqueOrThrow({ where: { id: lead.id } })).customerId).toBe(first);
+    expect((await order({ customerId: first, leadId: lead.id, lines: [line(itemId)] })).errors).toEqual([]);
+    const again = await order({ customerId: first, leadId: lead.id, lines: [line(itemId)] });
+    expect(again.errors).toEqual([{ code: "VALIDATION", reason: "lead_closed", field: ["input", "leadId"] }]);
+  });
+
+  it("changes an order of a customer archived since", async () => {
+    const itemId = await service("Archived since", 1000);
+    const customerId = await customer("Archie Since");
+    const { salesOrder } = await order({ customerId, lines: [line(itemId)] });
+    await owner.customer.update({ where: { id: customerId }, data: { archivedAt: new Date() } });
+    const answer = await run(UPDATE, { id: salesOrder.id, input: { customerId, locationId, name: "Roof", lines: [line(itemId, { id: salesOrder.lines[0].id })] } });
+    expect(answer.data!.orderUpdate.errors).toEqual([]);
+  });
+
+  it("keeps the lines that an invoice bills", async () => {
+    const itemId = await service("Billed", 25000);
+    const customerId = await customer("Bill Lines");
+    const { salesOrder } = await order({ customerId, lines: [line(itemId), line(itemId)] });
+    await owner.salesOrder.update({ where: { id: salesOrder.id }, data: { status: "confirmed" } });
+    const [billed, free] = salesOrder.lines.map((entry: { id: string }) => entry.id);
+    const invoice = await run(INVOICE, { input: { customerId, orderId: salesOrder.id, kind: "FINAL", lines: [{ orderLineId: billed, quantity: "1" }] } });
+    expect(invoice.data!.invoiceSave.errors).toEqual([]);
+    const update = (lines: unknown[]) => run(UPDATE, { id: salesOrder.id, input: { customerId, locationId, lines } }).then((answer) => answer.data!.orderUpdate.errors);
+    expect(await update([line(itemId, { id: billed, quantity: "2" }), line(itemId, { id: free })])).toEqual([{ code: "VALIDATION", reason: "billed", field: ["input", "lines", "0"] }]);
+    expect(await update([line(itemId, { id: free })])).toEqual([{ code: "VALIDATION", reason: "billed", field: ["input", "lines"] }]);
+    expect(await update([line(itemId, { id: billed }), line(itemId, { id: free, quantity: "3" })])).toEqual([]);
+  });
+
+  it("keeps its prices after the company's currency changed, and takes no new ones", async () => {
+    const itemId = await service("Old currency", 4000);
+    const customerId = await customer("Cora Currency");
+    const { salesOrder } = await order({ customerId, lines: [line(itemId)] });
+    await owner.tenant.update({ where: { id: company.id }, data: { currency: "EUR" } });
+    try {
+      const kept = line(itemId, { id: salesOrder.lines[0].id, quantity: "2" });
+      const update = (lines: unknown[]) => run(UPDATE, { id: salesOrder.id, input: { customerId, locationId, lines } }).then((answer) => answer.data!.orderUpdate);
+      const changed = await update([kept]);
+      expect(changed.errors).toEqual([]);
+      expect(changed.salesOrder.lines[0].unitPrice.amount).toBe("4000");
+      expect((await update([kept, line(itemId)])).errors).toEqual([{ code: "VALIDATION", reason: "currency_changed", field: ["input", "lines", "1"] }]);
+    } finally {
+      await owner.tenant.update({ where: { id: company.id }, data: { currency: "USD" } });
+    }
+  });
+});
