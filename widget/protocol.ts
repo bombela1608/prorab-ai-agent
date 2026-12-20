@@ -5,7 +5,6 @@ export const SOURCE = "prorab-chat";
 
 /** From the frame to the page. */
 export type FrameMessage =
-  | { source: typeof SOURCE; type: "ready" }
   | { source: typeof SOURCE; type: "unavailable" }
   | { source: typeof SOURCE; type: "unread"; count: number }
   | { source: typeof SOURCE; type: "close" };
