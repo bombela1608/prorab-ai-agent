@@ -3,14 +3,16 @@ import { readFileSync } from "node:fs";
 import { buildASTSchema, Kind, lexicographicSortSchema, parse, type GraphQLSchema } from "graphql";
 import { printSchemaWithDirectives } from "@graphql-tools/utils";
 import { accountSchema } from "@/platform/graphql/account/schema";
+import { portalSchema } from "@/platform/graphql/portal/schema";
 import { staffSchema } from "@/platform/graphql/staff/schema";
-import { NOT_BUILT } from "@/platform/graphql/resolvers";
+import { notBuiltFields } from "@/platform/graphql/resolvers";
 import { SURFACES } from "./check-operations";
-import { ACCOUNT_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./schema-files";
+import { ACCOUNT_SCHEMA_FILES, PORTAL_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./schema-files";
 
 const surfaces: { name: string; files: string[]; code: GraphQLSchema }[] = [
   { name: "staff", files: STAFF_SCHEMA_FILES, code: staffSchema },
   { name: "account", files: ACCOUNT_SCHEMA_FILES, code: accountSchema },
+  { name: "portal", files: PORTAL_SCHEMA_FILES, code: portalSchema },
 ];
 
 const print = (schema: GraphQLSchema) => printSchemaWithDirectives(lexicographicSortSchema(schema)).trim().split("\n");
@@ -34,12 +36,16 @@ for (const surface of surfaces) {
 }
 
 // MVP-I4, done when 4: no page needs MOCK_API, so no operation of a page may use a root field that is not built.
+let notBuiltCount = 0;
 for (const surface of SURFACES) {
+  const code = surfaces.find((candidate) => candidate.name === surface.name)!.code;
+  const notBuilt = notBuiltFields(code);
+  notBuiltCount += notBuilt.size;
   for (const file of surface.operations) {
     for (const definition of parse(readFileSync(file, "utf8")).definitions) {
       if (definition.kind !== Kind.OPERATION_DEFINITION) continue;
       for (const selection of definition.selectionSet.selections) {
-        if (selection.kind === Kind.FIELD && NOT_BUILT.has(selection.name.value)) {
+        if (selection.kind === Kind.FIELD && notBuilt.has(selection.name.value)) {
           failed = true;
           console.error(`${file}: ${selection.name.value} is not built, so this page works only with MOCK_API=1.`);
         }
@@ -47,5 +53,5 @@ for (const surface of SURFACES) {
     }
   }
 }
-if (!failed) console.log(`Pages: none uses an operation that is not built (${NOT_BUILT.size} are not built).`);
+if (!failed) console.log(`Pages: none uses an operation that is not built (${notBuiltCount} are not built).`);
 if (failed) process.exit(1);

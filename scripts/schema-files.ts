@@ -4,3 +4,4 @@ const DOCS = "docs/api/graphql";
 
 export const STAFF_SCHEMA_FILES = [`${DOCS}/staff/00-common.graphql`, `${DOCS}/staff/01-mvp.graphql`, `${DOCS}/staff/02-pilot.graphql`];
 export const ACCOUNT_SCHEMA_FILES = [`${DOCS}/account.graphql`];
+export const PORTAL_SCHEMA_FILES = [`${DOCS}/portal.graphql`];
