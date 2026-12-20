@@ -10,7 +10,7 @@ import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { asPurge } from "@/platform/tenancy";
 import { contextOf, createLogin, createStaffCompany } from "../../../test/staff";
-import { CLOSING_ACTIONS, companyTablesInDeletionOrder, LegalHoldError, NotPurgingError, purgeCompany, purgeFromOf, rowsLeftToPurge } from "./purge";
+import { CLOSING_ACTIONS, companyTablesInDeletionOrder, KEPT, LegalHoldError, NotPurgingError, purgeCompany, purgeFromOf, rowsLeftToPurge } from "./purge";
 import { cancelCompanyClosure, closeCompany, completeCompanyPurge, OPERATOR_PERMISSION, startCompanyPurge } from "./support";
 
 process.env.FILES_ADAPTER = "fake";
@@ -200,6 +200,30 @@ describe("the purge login", () => {
     } finally {
       await app.$disconnect();
     }
+  });
+});
+
+describe("the rules the purge relies on", () => {
+  it("may read exactly the columns that tell the kept history from the rest", async () => {
+    // KEPT in purge.ts and the grants of app_purge in the migrations name the same columns; this keeps them together.
+    const granted = await owner.$queryRaw<{ table: string; column: string }[]>`
+      select c.relname as table, a.attname as column
+      from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+      cross join lateral aclexplode(a.attacl) acl
+      where n.nspname = 'public' and acl.grantee = 'app_purge'::regrole and acl.privilege_type = 'SELECT'
+        and a.attname <> 'tenant_id' and c.relname <> 'tenant'
+      order by 1, 2`;
+    const kept = Object.entries(KEPT).map(([table, { column }]) => ({ table, column }));
+    expect(granted).toEqual(kept.sort((a, b) => a.table.localeCompare(b.table)));
+  });
+
+  it("deletes a table that references itself in one statement, so no such key may refuse it before the statement ends", async () => {
+    // A key of NO ACTION, CASCADE or SET NULL is checked at the end of the statement; RESTRICT is checked per row and
+    // would refuse to delete a parent row before its child. Such a key needs a delete in two steps in purge.ts.
+    const restricting = await owner.$queryRaw<{ name: string }[]>`
+      select con.conname as name from pg_constraint con join pg_namespace n on n.oid = con.connamespace
+      where con.contype = 'f' and n.nspname = 'public' and con.conrelid = con.confrelid and con.confdeltype = 'r'`;
+    expect(restricting).toEqual([]);
   });
 });
 

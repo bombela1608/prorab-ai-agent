@@ -112,6 +112,21 @@ describe("changing a company on request", () => {
     expect(await tenantOf(company.id)).toMatchObject({ country: "PR", currency: "USD" });
   });
 
+  it("refuses a new country once an invoice is issued, so its tax stays under the country it was charged in", async () => {
+    const customerId = newId();
+    await owner.customer.create({ data: { id: customerId, tenantId: company.id, displayName: "Lee" } });
+    const invoice = { tenantId: company.id, customerId, kind: "standalone", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), balance: BigInt(0), currency: "USD" };
+    await owner.invoice.create({ data: { ...invoice, id: newId() } });
+    // A draft has no tax charged yet: it gets the rate of the new country when it is issued.
+    expect((await executeCommand(changeCompanyDetails, supportContext(company.id), { country: "CA", reason: "Request 48" }, { idempotencyKey: newId() })).ok).toBe(true);
+
+    await owner.invoice.create({ data: { ...invoice, id: newId(), status: "open", number: "INV-1", issuedAt: new Date() } });
+    const refused = await executeCommand(changeCompanyDetails, supportContext(company.id), { country: "US", legalName: "Other", reason: "Request 49" }, { idempotencyKey: newId() });
+    expect(refused).toMatchObject({ ok: false, errors: [{ code: "GUARD_FAILED", reason: "country_in_use", details: { issuedInvoices: 1 } }] });
+    expect(await tenantOf(company.id)).toMatchObject({ country: "CA", legalName: `Company ${company.slug}` });
+    expect((await owner.taxRate.findMany({ where: { tenantId: company.id } })).map((rate) => rate.jurisdiction)).toEqual(["CA"]);
+  });
+
   it("refuses a request without a reason, an unknown code or an unknown company", async () => {
     expect(companyChange(company.slug, "--name", "New Name")).toMatchObject({ status: 1, err: expect.stringContaining("Give the reason of the change.") });
     expect(companyChange(company.slug, "--country", "XX", "--reason", "Request 47")).toMatchObject({ status: 1, err: expect.stringContaining("XX is not a country code") });
