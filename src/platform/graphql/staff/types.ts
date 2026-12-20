@@ -813,6 +813,7 @@ LeadFilterRef.implement({ fields: (t) => ({
     sourceId: t.field({ type: "ID", required: false, }),
     search: t.field({ type: "String", required: false, }),
     period: t.field({ type: DateTimeRangeRef, required: false, description: "Leads created in this period.", }),
+    staleSince: t.field({ type: "DateTime", required: false, description: "Leads with no change since this moment, ordered by their last change: the oldest first with OLDEST_FIRST.", }),
   }) });
 
 LeadSourceRef.implement({ interfaces: [NodeRef], fields: (t) => ({

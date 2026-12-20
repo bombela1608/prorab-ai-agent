@@ -20,6 +20,7 @@ vi.mock("@/platform/pages", () => ({
     if (name === "Start") return { tenant: { timeZone: "UTC" }, onboarding: [], settings: [{ key: "onboarding.closed", value: true }] };
     if (name === "Today" || name === "DayVisits") return { appointments: { totalCount: 0, nodes: [] } };
     if (name === "GettingStarted") return { gettingStarted: { hidden: true, steps: [] } };
+    if (name === "FollowUps") return { leads: { totalCount: 0, nodes: [] } };
     throw new Error("The numbers failed");
   },
 }));

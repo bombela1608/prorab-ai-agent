@@ -250,6 +250,7 @@ export function leadSearch(search: string): Prisma.LeadWhereInput {
 
 /**
  * `leads`: newest first, or oldest first with `sort`, in the range of lead.read. `period` finds the leads created in it.
+ * `staleSince` finds the leads with no change since then, ordered by their last change (PILOT-F7.D18).
  * `countOnly` reads the count alone, for the numbers of the dashboard (PILOT-F7).
  */
 export async function readLeads(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
@@ -264,6 +265,7 @@ export async function readLeads(context: RequestContext, args: Record<string, un
     sourceId?: string | null;
     search?: string | null;
     period?: { from: Date | string; to: Date | string } | null;
+    staleSince?: Date | string | null;
   };
   checkFilterIds(input.pipelineId, input.stageId, input.ownerId, input.sourceId);
   const search = input.search?.trim() ?? "";
@@ -277,12 +279,14 @@ export async function readLeads(context: RequestContext, args: Record<string, un
       input.sourceId ? { sourceId: input.sourceId } : {},
       search ? leadSearch(search) : {},
       input.period ? { createdAt: { gte: new Date(input.period.from), lt: new Date(input.period.to) } } : {},
+      input.staleSince ? { updatedAt: { lt: new Date(input.staleSince) } } : {},
     ],
   };
   if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await withTenant(context.tenantId, (tx) => tx.lead.count({ where })) };
   const direction = args.sort === "OLDEST_FIRST" ? "asc" : "desc";
   return withTenant(context.tenantId, async (tx) => {
-    const rows = await tx.lead.findMany({ where, include: LEAD_INCLUDE, orderBy: [{ createdAt: direction }, { id: direction }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+    const order: Prisma.LeadOrderByWithRelationInput[] = input.staleSince ? [{ updatedAt: direction }, { id: direction }] : [{ createdAt: direction }, { id: direction }];
+    const rows = await tx.lead.findMany({ where, include: LEAD_INCLUDE, orderBy: order, take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
     const nodes = await leadsOf(tx, context, rows.slice(0, first));
     return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.lead.count({ where }) };
   });

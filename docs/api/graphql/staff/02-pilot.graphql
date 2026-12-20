@@ -507,6 +507,8 @@ extend input LeadInput {
 extend input LeadFilter {
   "Leads created in this period."
   period: DateTimeRange
+  "Leads with no change since this moment, ordered by their last change: the oldest first with OLDEST_FIRST."
+  staleSince: DateTime
 }
 
 extend input CustomerInput {

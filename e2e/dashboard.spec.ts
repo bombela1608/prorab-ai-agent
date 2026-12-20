@@ -86,6 +86,9 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(tasks.getByText("1 late")).toBeVisible();
     await expect(block(page, "Needs attention")).toBeVisible();
     await expect(block(page, "Waiting for you").getByText("No one is waiting.")).toBeVisible();
+    // PILOT-F7.D18: the late task of the owner waits in Follow up too.
+    await expect(block(page, "Follow up").getByText(setup.full.task)).toBeVisible();
+    await expect(block(page, "Follow up").getByText("1 to follow up")).toBeVisible();
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
@@ -102,6 +105,7 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(block(page, "My tasks").getByText("Nothing waits for you.")).toBeVisible();
     await expect(block(page, "My tasks").getByRole("link", { name: "Add a task" })).toBeVisible();
     await expect(block(page, "Waiting for you").getByText("No one is waiting.")).toBeVisible();
+    await expect(block(page, "Follow up").getByText("No one is waiting for a follow-up")).toBeVisible();
     // PILOT-F7.D19: the card Getting started, with the address of the company given at sign-up done.
     const start = block(page, "Getting started");
     await expect(start.getByText("1 of 6 done")).toBeVisible();

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import {
   DashboardDocument,
   DayVisitsDocument,
+  FollowUpsDocument,
   GettingStartedDocument,
   InboxListDocument,
   RecentPaymentsDocument,
@@ -12,6 +13,7 @@ import {
   TasksPageDocument,
   TodayDocument,
   type DashboardQuery,
+  type FollowUpsQuery,
   type InboxListQuery,
   type RecentPaymentsQuery,
   type TasksPageQuery,
@@ -30,6 +32,8 @@ import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
 import { SHOWN_STATUSES } from "./calendar/calendar-paths";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
+import { FollowUps } from "./dashboard-followups";
+import { FOLLOW_UP_ROWS, OPEN_LEAD_STATUSES, staleSince } from "./dashboard-followups-model";
 import { DashboardNumbers } from "./dashboard-numbers";
 import { GettingStarted, GettingStartedView } from "./dashboard-start";
 import { showsGettingStarted, type GettingStartedCard } from "./dashboard-start-model";
@@ -59,7 +63,7 @@ const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-cent
  * it shows the numbers of this month to those with report.read (PILOT-F7), and today's visits. A role with its own first
  * page, such as Finance, goes there once that page is built.
  * Cost: one operation, with the card Getting started for owner and admin, then today's visits, the numbers, the person's open tasks, the waiting conversations and the
- * recent payments together, each block streamed as its list arrives; `Shell` comes from the layout through ./shell-data.
+ * recent payments and the leads to follow up together, each block streamed as its list arrives; `Shell` comes from the layout through ./shell-data.
  */
 export default async function CompanyStart({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -120,6 +124,12 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
     : null;
   // Recent payments come from the payments list (PILOT-F7.D9).
   const now = new Date().getTime();
+  // "Follow up" (PILOT-F7.D18): the leads list with no change for some days; the late tasks come from "My tasks".
+  const followUps = can("lead.read")
+    ? runOperation(context, FollowUpsDocument, { staleSince: staleSince(now), status: OPEN_LEAD_STATUSES, first: FOLLOW_UP_ROWS })
+        .then((answer) => answer.leads)
+        .catch(failed)
+    : null;
   const payments =
     can("report.read") && can("payment.read")
       ? runOperation(context, RecentPaymentsDocument, { status: [...RECENT_PAYMENT_STATUSES], period: recentPaymentsPeriod(now), first: RECENT_PAYMENTS_MAX })
@@ -205,6 +215,11 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
         {tasks && (
           <Suspense fallback={loading(t("dashboard.myTasks"), SLOT.tasks)}>
             <TasksBlock tasks={tasks} slug={slug} zone={zone} />
+          </Suspense>
+        )}
+        {followUps && (
+          <Suspense fallback={loading(t("dashboard.followUps.title"), SLOT.followUps)}>
+            <FollowUpsBlock leads={followUps} tasks={tasks} slug={slug} now={now} canAddTask={can("task.manage")} />
           </Suspense>
         )}
         {waiting && (
@@ -339,6 +354,21 @@ async function TasksBlock({ tasks, slug, zone }: { tasks: Promise<TasksPageQuery
   const initial = await tasks;
   // eslint-disable-next-line react-hooks/purity -- the time of this page, so late tasks read the same on server and browser
   return <MyTasks initial={initial} slug={slug} zone={zone} now={Date.now()} className={SLOT.tasks} />;
+}
+
+async function FollowUpsBlock({
+  leads,
+  tasks,
+  ...rest
+}: {
+  leads: Promise<FollowUpsQuery["leads"] | null>;
+  tasks: Promise<TasksPageQuery["tasks"]["nodes"] | null> | null;
+  slug: string;
+  now: number;
+  canAddTask: boolean;
+}) {
+  const [loaded, open] = await Promise.all([leads, tasks]);
+  return <FollowUps leads={loaded} tasks={open ?? null} className={SLOT.followUps} {...rest} />;
 }
 
 async function WaitingBlock({ waiting, slug }: { waiting: Promise<InboxListQuery["conversations"] | null>; slug: string }) {
