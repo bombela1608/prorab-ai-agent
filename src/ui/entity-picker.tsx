@@ -29,6 +29,7 @@ export function EntityPicker({
   onCreate,
   placeholder,
   error,
+  labelHidden = false,
 }: {
   label: string;
   value: EntityOption | null;
@@ -40,6 +41,8 @@ export function EntityPicker({
   onCreate?: (text: string) => void;
   placeholder?: string;
   error?: string | null;
+  /** Keeps the label for screen readers only, under a heading that already says it, so no "Customer" sits over "Customer". */
+  labelHidden?: boolean;
 }) {
   const id = useId();
   const listId = `${id}-list`;
@@ -94,7 +97,7 @@ export function EntityPicker({
   if (value) {
     return (
       <div className="flex flex-col gap-1">
-        <span className="font-medium text-text">{label}</span>
+        <span className={labelHidden ? "sr-only" : "font-medium text-text"}>{label}</span>
         <div className="flex min-h-control items-center justify-between gap-2 rounded-control border border-border-input bg-surface-muted px-3">
           <span>
             <span className="font-medium">{value.label}</span>
@@ -107,7 +110,7 @@ export function EntityPicker({
   }
   return (
     <div className="relative flex flex-col gap-1">
-      <label htmlFor={id} className="font-medium text-text">
+      <label htmlFor={id} className={labelHidden ? "sr-only" : "font-medium text-text"}>
         {label}
       </label>
       <div className="relative">

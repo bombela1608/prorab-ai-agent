@@ -37,7 +37,7 @@ describe("task list", () => {
     expect(dueText("2026-12-19T23:00:00Z", NOW, ZONE)).toBe("Today, 15:00");
     expect(dueText("2026-12-20T17:00:00Z", NOW, ZONE)).toBe("Tomorrow, 09:00");
     expect(dueText("2026-12-18T17:00:00Z", NOW, ZONE)).toBe("Yesterday, 09:00");
-    expect(dueText("2027-01-04T01:30:00Z", NOW, ZONE)).toBe("January 3, 17:30");
+    expect(dueText("2027-01-04T01:30:00Z", NOW, ZONE)).toBe("January 3, 2027, 17:30");
   });
 
   it("links tasks to the page of their record and the views to /tasks", () => {

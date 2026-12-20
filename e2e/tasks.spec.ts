@@ -56,7 +56,7 @@ test("an order shows its open tasks and gets a new one for a colleague with a du
   const title = `Bring the ladder ${Date.now()}`;
   await addTask(page, title, { for: "Rita Gomez", due: "2030-01-15T09:30" });
   await expect(row(page, title)).toContainText("Rita Gomez");
-  await expect(row(page, title)).toContainText("January 15, 09:30");
+  await expect(row(page, title)).toContainText("January 15, 2030, 09:30");
   await expectNoAxeErrors(page);
 
   await page.goto("/t/alpha/tasks?view=all");

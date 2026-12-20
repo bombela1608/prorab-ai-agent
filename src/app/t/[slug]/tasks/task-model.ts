@@ -30,7 +30,7 @@ function timeOfDay(instant: Date, zone: string): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant);
 }
 
-/** The due time as people read it in the zone of the company: "Today, 15:00", "Tomorrow, 09:00" or "June 14, 17:00". */
+/** The due time as people read it in the zone of the company: "Today, 15:00", "Tomorrow, 09:00" or "June 14, 17:00"; a day of another year keeps it. */
 export function dueText(dueAt: string, now: number, zone: string): string {
   const due = new Date(dueAt);
   const day = dateInZone(due, zone);
@@ -38,7 +38,7 @@ export function dueText(dueAt: string, now: number, zone: string): string {
   if (day === dateInZone(new Date(now), zone)) return t("tasks.dueToday", { time });
   if (day === dateInZone(new Date(now + DAY_MS), zone)) return t("tasks.dueTomorrow", { time });
   if (day === dateInZone(new Date(now - DAY_MS), zone)) return t("tasks.dueYesterday", { time });
-  return t("tasks.dueOn", { day: formatDay(dueAt, zone), time });
+  return t("tasks.dueOn", { day: formatDay(dueAt, zone, undefined, now), time });
 }
 
 /** The due time as the value of the form field, in the zone of the company; empty without one. */
