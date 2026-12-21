@@ -41,6 +41,8 @@ import { fileResolvers } from "./files";
 import { importResolvers } from "./imports";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
 import { brandingResolvers } from "./branding";
+import { portalResolvers } from "./portal";
+import { portalSchema } from "@/platform/graphql/portal/schema";
 import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
@@ -836,6 +838,8 @@ function mockSchema(
 
 export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, { ...liveResolvers({ storeOf }).Subscription, ...conversations.Subscription });
 export const mockAccountSchema = mockSchema(accountSchema, accountResolvers, false);
+/** The portal of a company host (PILOT-F4): its public operations; every other one answers NOT_IMPLEMENTED. */
+export const mockPortalSchema = mockSchema(portalSchema, portalResolvers({ storeOf, tenants: mockTenants, alphaId: TENANTS[0].id }), false);
 
 /** A new example conversation in alpha, for e2e specs of the inbox (POST /mock/conversations). Returns its id. */
 export function newMockConversation(kind: MockConversationKind): string {

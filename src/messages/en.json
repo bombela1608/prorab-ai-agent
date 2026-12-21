@@ -1941,5 +1941,58 @@
       "too_many": "The file has more than {limit} rows. Split it and upload the parts.",
       "failed": "This row could not be saved. Try it again in a new import."
     }
+  },
+  "portal": {
+    "logoAlt": "{name} logo",
+    "questions": "Questions?",
+    "call": "Call {phone}",
+    "quote": {
+      "pageTitle": "Quote {number} from {company}",
+      "title": "Your quote",
+      "number": "Quote {number}",
+      "validUntil": "Valid until {date}.",
+      "line": "Line",
+      "quantity": "Quantity",
+      "unitPrice": "Price",
+      "lineTotal": "Total",
+      "linesCaption": "Lines of quote {number}",
+      "subtotal": "Subtotal",
+      "tax": "Tax",
+      "total": "Total",
+      "message": "Message from {company}",
+      "acceptTitle": "Accept the quote",
+      "signedName": "Type your name to sign",
+      "signMeaning": "By typing your name and selecting Accept quote, you sign this quote. You agree to the work and the total of {total}.",
+      "accept": "Accept quote",
+      "declineTitle": "Decline the quote",
+      "declineReason": "Reason (optional)",
+      "declineHint": "{company} reads it. It helps them make a better offer.",
+      "decline": "Decline quote",
+      "download": "Download PDF",
+      "accepted": "You accepted this quote on {date}, signed by {name}.",
+      "nextSteps": "What happens next: {company} plans the visit with you and gets in touch about a time.",
+      "declined": "You declined this quote. If you change your mind, call {company}.",
+      "expired": "This quote ended on {date}. For a new quote, call {company}.",
+      "withdrawn": "{company} withdrew this quote. For questions, call them.",
+      "replaced": "{company} sent a newer version of this quote.",
+      "openNewest": "Open the newest version",
+      "replacedPending": "{company} is preparing a newer version of this quote. You get a new link when it is ready.",
+      "notOpen": "This link does not open a quote",
+      "notOpenText": "The quote may have ended, or the link is not complete. Ask {company} for a new link."
+    },
+    "refused": {
+      "required": "Type your name to accept the quote.",
+      "too_long": "The text is too long. Make it shorter and try again.",
+      "control_characters": "Type the name on one line.",
+      "quote_expired": "This quote has ended, so it cannot be answered anymore.",
+      "quote_replaced": "A newer version replaced this quote. Answer the newest version.",
+      "answered": "This quote has an answer already.",
+      "RATE_LIMITED": "Too many tries. Wait a minute and try again.",
+      "other": "The answer was not saved. Try again."
+    },
+    "error": {
+      "title": "The quote did not load",
+      "text": "Wait a minute and load the page again."
+    }
   }
 }

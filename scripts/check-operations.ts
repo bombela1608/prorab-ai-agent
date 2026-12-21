@@ -2,7 +2,7 @@
 // in the schema, but is still used by a page, fails with both places: the line of the operation and the type in the schema.
 import { globSync, readFileSync } from "node:fs";
 import { buildASTSchema, parse, Source, validate, type GraphQLError } from "graphql";
-import { ACCOUNT_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./schema-files";
+import { ACCOUNT_SCHEMA_FILES, PORTAL_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./schema-files";
 
 /** The schema files (scripts/schema-files.ts) and the operation files of each surface, as in codegen.ts. */
 export const SURFACES = [
@@ -15,6 +15,11 @@ export const SURFACES = [
     name: "account",
     schema: ACCOUNT_SCHEMA_FILES,
     operations: [...globSync("src/app/account/**/*.graphql"), ...globSync("src/app/t/**/*.account.graphql")],
+  },
+  {
+    name: "portal",
+    schema: PORTAL_SCHEMA_FILES,
+    operations: globSync("src/app/portal/**/*.graphql"),
   },
 ];
 

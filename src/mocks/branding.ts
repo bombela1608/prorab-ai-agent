@@ -24,6 +24,8 @@ interface SavedBranding {
 }
 
 /** The saved look of a company, kept with its other mock data so resetMock forgets it. */
+export const savedBrandingOf = (store: Store): SavedBranding | null => savedOf(store).value;
+
 const savedOf = (store: Store) => store.singleton("branding:saved", () => ({ value: null as SavedBranding | null })) as { value: SavedBranding | null };
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });

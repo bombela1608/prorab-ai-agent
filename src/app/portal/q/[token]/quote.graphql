@@ -1,0 +1,82 @@
+# The page of a quote link on the host of its company (PILOT-F4): the company and the quote of the token.
+query PortalQuote($token: String!) {
+  company {
+    displayName
+    logoUrl
+    primaryColor
+    phone
+    locale
+    timeZone
+  }
+  quoteByToken(token: $token) {
+    id
+    number
+    status
+    validUntil
+    message
+    lines {
+      description
+      quantity
+      unitPrice {
+        amount
+        currency
+      }
+      total {
+        amount
+        currency
+      }
+    }
+    subtotal {
+      amount
+      currency
+    }
+    tax {
+      amount
+      currency
+    }
+    total {
+      amount
+      currency
+    }
+    pdfUrl
+    acceptedName
+    acceptedAt
+    replacedByToken
+  }
+}
+
+# The company alone, for the page of a link that opens no quote.
+query PortalCompany {
+  company {
+    displayName
+    logoUrl
+    primaryColor
+    phone
+    locale
+    timeZone
+  }
+}
+
+mutation PortalQuoteAccept($token: String!, $signedName: String!) {
+  quoteAcceptByToken(token: $token, signedName: $signedName) {
+    quote {
+      status
+    }
+    errors {
+      code
+      reason
+    }
+  }
+}
+
+mutation PortalQuoteDecline($token: String!, $reason: String) {
+  quoteDeclineByToken(token: $token, reason: $reason) {
+    quote {
+      status
+    }
+    errors {
+      code
+      reason
+    }
+  }
+}

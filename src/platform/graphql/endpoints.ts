@@ -1,5 +1,5 @@
 import storedOperations from "@/generated/graphql/operations.json";
-import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockStaffSchema } from "@/mocks/api";
+import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockPortalSchema, mockStaffSchema } from "@/mocks/api";
 import { withRequestId, currentRequestId } from "@/platform/request";
 import type { RequestContext } from "@/platform/context";
 import { authenticateAccount } from "@/modules/identity/graphql";
@@ -47,12 +47,12 @@ const account = createGraphQLServer({
 });
 
 // Customers have no sessions before PILOT-B7, so the portal answers only its public operations; the others answer
-// UNAUTHENTICATED. Its pages add their stored operations with PILOT-F6.
+// UNAUTHENTICATED. Its stored operations are those of src/app/portal (PILOT-F4).
 const portal = createGraphQLServer({
-  schema: portalSchema,
+  schema: mock ? mockPortalSchema : portalSchema,
   endpoint: PORTAL_GRAPHQL_PATH,
   authenticate: async () => null,
-  storedOperations: (storedOperations as Record<string, Record<string, string>>).portal ?? {},
+  storedOperations: storedOperations.portal,
   onlyStoredOperations,
   publicLimit: portalLimit,
   selectionLimit: { depth: PORTAL_MAX_DEPTH, fields: PORTAL_MAX_FIELDS },

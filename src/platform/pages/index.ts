@@ -109,7 +109,7 @@ function schemaOf(surface: "staff" | "account"): GraphQLSchema {
   return surface === "staff" ? staffSchema : accountSchema;
 }
 
-function codeOf(error: GraphQLError): TopLevelCode {
+export function codeOf(error: GraphQLError): TopLevelCode {
   const original = error.originalError;
   if (isAppError(original)) return original.code;
   if (!original || original instanceof GraphQLError) return "VALIDATION";
@@ -171,7 +171,8 @@ export async function runPublicOperation<Result, Variables extends Record<string
   return failed(error, requestId, undefined);
 }
 
-async function failed(error: GraphQLError, requestId: string, tenantId: string | undefined): Promise<never> {
+/** Handles a top-level error of a page operation as runOperation does. For the pages of the portal (./portal.ts). */
+export async function failed(error: GraphQLError, requestId: string, tenantId: string | undefined): Promise<never> {
   const code = codeOf(error);
   const failure = pageFailure(code);
   if (failure === "sign-in") return redirectToSignIn();
