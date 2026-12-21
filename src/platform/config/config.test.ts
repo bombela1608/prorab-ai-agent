@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ConfigError, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig, LOOPBACK_HOSTS } from "./index";
+import { ConfigError, EXAMPLE_LINK_SECRET, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig, LOOPBACK_HOSTS } from "./index";
 
 const example = Object.fromEntries(
   readFileSync(".env.example", "utf8")
@@ -80,7 +80,7 @@ describe("loadConfig", () => {
     // only belong on this computer or in the release task. The production build of the end-to-end tests keeps them.
     describe("in the built image (#177)", () => {
       const KEY = `prod-1:${"k".repeat(43)}`;
-      const image = { ...production, APP_VERSION: "abc123", WIDGET_TOKEN_KEYS: KEY, PURGE_DATABASE_URL: undefined };
+      const image = { ...production, APP_VERSION: "abc123", WIDGET_TOKEN_KEYS: KEY, LINK_SIGNING_KEYS: KEY, PURGE_DATABASE_URL: undefined };
 
       it("accepts its own widget key, no purge login and a public APP_URL", () => {
         expect(loadConfig(image, "app")).toMatchObject({ APP_VERSION: "abc123" });
@@ -92,6 +92,13 @@ describe("loadConfig", () => {
         const error = errorOf({ ...image, WIDGET_TOKEN_KEYS: `${KEY},${example.WIDGET_TOKEN_KEYS}` });
         expect(error.settings).toEqual(["WIDGET_TOKEN_KEYS"]);
         expect(error.message).toContain("WIDGET_TOKEN_KEYS must not hold the key of .env.example");
+      });
+
+      it("refuses the link key of .env.example (PILOT-B4)", () => {
+        expect(example.LINK_SIGNING_KEYS).toContain(EXAMPLE_LINK_SECRET);
+        const error = errorOf({ ...image, LINK_SIGNING_KEYS: `${KEY},${example.LINK_SIGNING_KEYS}` });
+        expect(error.settings).toEqual(["LINK_SIGNING_KEYS"]);
+        expect(error.message).toContain("LINK_SIGNING_KEYS must not hold the key of .env.example");
       });
 
       it("refuses the purge login in the application and the worker; the release task may hold it", () => {
@@ -132,6 +139,15 @@ describe("WIDGET_TOKEN_KEYS (#177)", () => {
 
   it("refuses a secret shorter than 32 bytes", () => {
     expect(errorOf({ ...example, WIDGET_TOKEN_KEYS: `a-1:${"x".repeat(42)}` }).settings).toEqual(["WIDGET_TOKEN_KEYS"]);
+  });
+});
+
+describe("LINK_SIGNING_KEYS (PILOT-B4)", () => {
+  it("refuses one key id twice and a short secret, as WIDGET_TOKEN_KEYS does", () => {
+    const error = errorOf({ ...example, LINK_SIGNING_KEYS: `a-1:${"x".repeat(43)},a-1:${"y".repeat(43)}` });
+    expect(error.settings).toEqual(["LINK_SIGNING_KEYS"]);
+    expect(error.message).toContain("LINK_SIGNING_KEYS has the key id a-1 twice");
+    expect(errorOf({ ...example, LINK_SIGNING_KEYS: `a-1:${"x".repeat(42)}` }).settings).toEqual(["LINK_SIGNING_KEYS"]);
   });
 });
 

@@ -1,3 +1,4 @@
+import { withoutLinkToken } from "@/platform/links/paths";
 import { currentRequestId } from "@/platform/request";
 
 type Level = "debug" | "info" | "warn" | "error";
@@ -10,16 +11,19 @@ function lowestLevel(): Level {
   return value === "debug" || value === "warn" || value === "error" ? value : "info";
 }
 
-/** Writes one log line as JSON. Every line carries the request id, if there is one. */
+/**
+ * Writes one log line as JSON. Every line carries the request id, if there is one. A path of a customer link is written
+ * without its token (PILOT-B4). Cost: one regular expression over the line.
+ */
 function write(level: Level, message: string, fields?: Record<string, unknown>): void {
   if (LEVEL_ORDER[level] < LEVEL_ORDER[lowestLevel()]) return;
-  const line = JSON.stringify({
+  const line = withoutLinkToken(JSON.stringify({
     time: new Date().toISOString(),
     level,
     message,
     requestId: currentRequestId(),
     ...fields,
-  });
+  }));
   if (level === "error" || level === "warn") console.error(line);
   else console.log(line);
 }
