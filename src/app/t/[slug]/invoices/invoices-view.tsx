@@ -1,17 +1,18 @@
 "use client";
 
 import { FileText } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { InvoicesDocument, type InvoiceRowFragment, type InvoicesQuery } from "@/generated/graphql/staff";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
-import { formatDay, formatMoney } from "@/ui/format";
+import { formatCalendarDate, formatDay, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
-import { dueText, INVOICE_VIEWS, invoiceZone, VIEW_PARAM, type InvoiceView } from "./invoice-model";
+import { dueText, invoiceZone, VIEW_PARAM, viewVariables, type InvoiceView } from "./invoice-model";
 import { invoiceHref, invoicesHref } from "./invoice-paths";
 
 const VIEWS: InvoiceView[] = ["overdue", "open", "drafts", "paid", "all"];
@@ -20,6 +21,7 @@ const VIEWS: InvoiceView[] = ["overdue", "open", "drafts", "paid", "all"];
 export function InvoicesView({
   slug,
   view,
+  due = null,
   initial,
   counts,
   zone,
@@ -28,6 +30,8 @@ export function InvoicesView({
 }: {
   slug: string;
   view: InvoiceView;
+  /** The day the open invoices are due, when the dashboard's Cash this week opened them (PILOT-F7.D17). */
+  due?: string | null;
   initial: InvoicesQuery["invoices"];
   counts: { overdue: number; open: number; drafts: number };
   zone: string;
@@ -37,7 +41,7 @@ export function InvoicesView({
   now: number;
 }) {
   const router = useRouter();
-  const variables = useMemo(() => INVOICE_VIEWS[view], [view]);
+  const variables = useMemo(() => viewVariables(view, due), [view, due]);
   const pick = useCallback((result: InvoicesQuery) => result.invoices, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(InvoicesDocument, initial, variables, pick);
   const day = (value: string | null | undefined) => (value ? formatDay(value, zone) : "");
@@ -60,8 +64,16 @@ export function InvoicesView({
         value={view}
         items={VIEWS.map((target) => ({ key: target, label: t(`invoices.view.${target}`), href: `${invoicesHref(slug)}?${VIEW_PARAM}=${target}`, count: count(target) }))}
       />
+      {due && (
+        <p className="my-3 flex flex-wrap items-center gap-x-3">
+          <span className="font-medium">{t("invoices.dueOnDay", { date: formatCalendarDate(due) })}</span>
+          <Link href={`${invoicesHref(slug)}?${VIEW_PARAM}=open`} className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline lg:min-h-control">
+            {t("invoices.allOpen")}
+          </Link>
+        </p>
+      )}
       <DataTable
-        caption={t(`invoices.view.${view}`)}
+        caption={due ? t("invoices.dueOnDay", { date: formatCalendarDate(due) }) : t(`invoices.view.${view}`)}
         columns={columns}
         rows={nodes}
         hasNextPage={hasNextPage}

@@ -102,6 +102,10 @@ model Tenant {
   quotes              Quote[]
   quoteLines          QuoteLine[]
   approvalRequests    ApprovalRequest[]
+  aiAgents            AiAgent[]
+  aiRuns              AiRun[]
+  aiToolCalls         AiToolCall[]
+  aiCitations         AiCitation[]
   branding            TenantBranding?
 
   @@map("tenant")
@@ -498,6 +502,7 @@ model CatalogItem {
   trackStock      Boolean       @default(false) @map("track_stock")
   taxCategory     String        @default("standard") @map("tax_category")
   custom          Json          @default("{}")
+  place           String?       @default("customer")
   archivedAt      DateTime?     @map("archived_at") @db.Timestamptz
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime      @default(now()) @map("updated_at") @db.Timestamptz
@@ -873,37 +878,41 @@ model DocumentSequence {
 
 /// A visit at a set time. See docs/data-model/06-orders-and-scheduling.md#appointment.
 model Appointment {
-  id            String                  @id @db.Uuid
-  tenantId      String                  @map("tenant_id") @db.Uuid
-  orderId       String?                 @map("order_id") @db.Uuid
-  kind          String
-  status        String                  @default("held")
-  startsAt      DateTime                @map("starts_at") @db.Timestamptz
-  endsAt        DateTime                @map("ends_at") @db.Timestamptz
-  holdExpiresAt DateTime?               @map("hold_expires_at") @db.Timestamptz
-  addressId     String?                 @map("address_id") @db.Uuid
-  locationId    String                  @map("location_id") @db.Uuid
-  followUpOfId  String?                 @map("follow_up_of_id") @db.Uuid
-  cancelReason  String?                 @map("cancel_reason")
-  departedAt    DateTime?               @map("departed_at") @db.Timestamptz
-  arrivedAt     DateTime?               @map("arrived_at") @db.Timestamptz
-  startedAt     DateTime?               @map("started_at") @db.Timestamptz
-  finishedAt    DateTime?               @map("finished_at") @db.Timestamptz
-  linkVersion   Int                     @default(1) @map("link_version")
-  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime                @default(now()) @map("updated_at") @db.Timestamptz
-  version       Int                     @default(1)
-  tenant        Tenant                  @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  order         SalesOrder?             @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  address       CustomerAddress?        @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  location      Location                @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  followUpOf    Appointment?            @relation("FollowUp", fields: [tenantId, followUpOfId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  followUps     Appointment[]           @relation("FollowUp")
-  assignments   AppointmentAssignment[]
+  id             String                  @id @db.Uuid
+  tenantId       String                  @map("tenant_id") @db.Uuid
+  orderId        String?                 @map("order_id") @db.Uuid
+  kind           String
+  status         String                  @default("held")
+  startsAt       DateTime                @map("starts_at") @db.Timestamptz
+  endsAt         DateTime                @map("ends_at") @db.Timestamptz
+  holdExpiresAt  DateTime?               @map("hold_expires_at") @db.Timestamptz
+  addressId      String?                 @map("address_id") @db.Uuid
+  locationId     String                  @map("location_id") @db.Uuid
+  followUpOfId   String?                 @map("follow_up_of_id") @db.Uuid
+  cancelReason   String?                 @map("cancel_reason")
+  departedAt     DateTime?               @map("departed_at") @db.Timestamptz
+  arrivedAt      DateTime?               @map("arrived_at") @db.Timestamptz
+  startedAt      DateTime?               @map("started_at") @db.Timestamptz
+  finishedAt     DateTime?               @map("finished_at") @db.Timestamptz
+  heldAddress    Json?                   @map("held_address")
+  conversationId String?                 @map("conversation_id") @db.Uuid
+  linkVersion    Int                     @default(1) @map("link_version")
+  createdAt      DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime                @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int                     @default(1)
+  tenant         Tenant                  @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order          SalesOrder?             @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  address        CustomerAddress?        @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location       Location                @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  followUpOf     Appointment?            @relation("FollowUp", fields: [tenantId, followUpOfId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  followUps      Appointment[]           @relation("FollowUp")
+  assignments    AppointmentAssignment[]
+  conversation   Conversation?           @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([tenantId, id])
   @@index([tenantId, startsAt])
   @@index([tenantId, orderId])
+  @@index([tenantId, conversationId])
   @@map("appointment")
 }
 
@@ -1293,6 +1302,8 @@ model Conversation {
   messages             Message[]
   handoffs             Handoff[]
   leads                Lead[]
+  aiRuns               AiRun[]
+  appointments         Appointment[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, lastMessageAt])
@@ -1535,6 +1546,97 @@ model ImportJobRow {
   @@unique([tenantId, id])
   @@unique([tenantId, jobId, line])
   @@map("import_job_row")
+}
+
+/// The assistant of a company (PILOT-B3). One per company in the pilot, off until the owner turns it on.
+model AiAgent {
+  id               String   @id @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  name             String
+  audience         String
+  enabled          Boolean  @default(false)
+  tone             String   @default("friendly")
+  operatingHours   Json     @map("operating_hours")
+  instructions     String?
+  allowedTools     String[] @default([]) @map("allowed_tools")
+  handoffThreshold Decimal  @default(0.7) @map("handoff_threshold") @db.Decimal(7, 4)
+  locales          String[] @default(["en", "es"])
+  dailyCostLimit   BigInt?  @map("daily_cost_limit")
+  currency         String   @db.Char(3)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version          Int      @default(1)
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  runs             AiRun[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, name])
+  @@map("ai_agent")
+}
+
+/// One execution of the model. Append-only.
+model AiRun {
+  id             String        @id @db.Uuid
+  tenantId       String        @map("tenant_id") @db.Uuid
+  aiAgentId      String        @map("ai_agent_id") @db.Uuid
+  conversationId String?       @map("conversation_id") @db.Uuid
+  model          String
+  promptVersion  String        @map("prompt_version")
+  confidence     Decimal?      @db.Decimal(7, 4)
+  outcome        String
+  inputTokens    Int           @map("input_tokens")
+  outputTokens   Int           @map("output_tokens")
+  costMicros     BigInt        @map("cost_micros")
+  latencyMs      Int           @map("latency_ms")
+  error          String?
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  agent          AiAgent       @relation(fields: [tenantId, aiAgentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  conversation   Conversation? @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  toolCalls      AiToolCall[]
+  citations      AiCitation[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, conversationId])
+  @@index([tenantId, createdAt])
+  @@map("ai_run")
+}
+
+/// A tool that the model called in a run. Append-only; deleted after 90 days.
+model AiToolCall {
+  id        String   @id @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  aiRunId   String   @map("ai_run_id") @db.Uuid
+  position  Int
+  tool      String
+  arguments Json
+  result    Json?
+  error     String?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  run       AiRun    @relation(fields: [tenantId, aiRunId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, aiRunId, position])
+  @@map("ai_tool_call")
+}
+
+/// A passage behind an answer. Append-only. chunk_id has no foreign key: see the migration ai_agent.
+model AiCitation {
+  id               String   @id @db.Uuid
+  tenantId         String   @map("tenant_id") @db.Uuid
+  aiRunId          String   @map("ai_run_id") @db.Uuid
+  chunkId          String?  @map("chunk_id") @db.Uuid
+  toolCallPosition Int?     @map("tool_call_position")
+  excerpt          String
+  score            Decimal? @db.Decimal(7, 4)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  run              AiRun    @relation(fields: [tenantId, aiRunId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, aiRunId])
+  @@map("ai_citation")
 }
 
 /// The look of the company for its customers: name, logo and colors (PILOT-B4). One per company. See

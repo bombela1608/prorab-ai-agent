@@ -173,6 +173,8 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
       id: newId(),
       createdAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
       updatedAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
+      // Not a field of the API: the list filters on it, as the server does (PILOT-F7.D24).
+      completedAt: ["COMPLETED", "CLOSED"].includes(fields.status) ? new Date(now - fields.hoursAgo * HOUR_MS).toISOString() : null,
       version: 1,
       number: `SO-${++number}`,
       name: fields.name ?? null,
@@ -491,8 +493,9 @@ export function orderResolvers(deps: OrderDeps) {
       const session = allowed(context, "order.read");
       const store = deps.storeOf(session.tenantId);
       expireHolds(store);
-      const filter = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; period?: { from: Date | string; to: Date | string } | null; needsVisit?: boolean | null; unbilled?: boolean | null; search?: string | null };
+      const filter = (args.filter ?? {}) as { status?: string[] | null; customerId?: string | null; locationId?: string | null; period?: { from: Date | string; to: Date | string } | null; needsVisit?: boolean | null; unbilled?: boolean | null; completedIn?: { from: Date | string; to: Date | string } | null; search?: string | null };
       const period = filter.period ? { from: new Date(filter.period.from).getTime(), to: new Date(filter.period.to).getTime() } : null;
+      const completedIn = filter.completedIn ? { from: new Date(filter.completedIn.from).getTime(), to: new Date(filter.completedIn.to).getTime() } : null;
       const search = (filter.search ?? "").trim().toLowerCase();
       const own = deps.ownOnly(context, "order.read") ? deps.actorOf(context).id : null;
       const rows = store
@@ -505,6 +508,8 @@ export function orderResolvers(deps: OrderDeps) {
         .filter((order) => !filter.locationId || idOf(order.location) === filter.locationId)
         // Orders with a visit in the period, as the server finds them (#164).
         .filter((order) => !period || visitsOf(store, order).some((visit) => Date.parse(String(visit.startsAt)) < period.to && Date.parse(String(visit.endsAt)) > period.from))
+        // Orders completed in the period (PILOT-F7.D24).
+        .filter((order) => !completedIn || (order.completedAt != null && Date.parse(String(order.completedAt)) >= completedIn.from && Date.parse(String(order.completedAt)) < completedIn.to))
         // Completed orders with a line on no invoice (MVP-B8).
         .filter((order) => !filter.unbilled || (order.status === "COMPLETED" && ((order.lines ?? []) as { isBilled?: boolean }[]).some((line) => !line.isBilled)))
         .filter((order) => !filter.needsVisit || (["CONFIRMED", "IN_PROGRESS"].includes(String(order.status)) && !visitsOf(store, order).some((visit) => OPEN_VISITS.includes(String(visit.status)))))
@@ -743,5 +748,5 @@ export function orderResolvers(deps: OrderDeps) {
     },
   };
 
-  return { Query, Mutation };
+  return { Query, Mutation, priceLines: priceInput };
 }

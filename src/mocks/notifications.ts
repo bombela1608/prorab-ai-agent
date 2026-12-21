@@ -1,4 +1,5 @@
 import type { GraphQLFieldResolver } from "graphql";
+import { Repeater } from "graphql-yoga";
 import { TOPIC_NAMES, TOPICS, type Topic, type TopicName } from "@/modules/notifications/topics";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
@@ -161,3 +162,19 @@ export function notificationResolvers(deps: NotificationDeps) {
 
   return { Query, Mutation };
 }
+
+/**
+ * `notificationReceived` of the mock: the subscription is open, so a page that listens stays live (PILOT-F7.D26), but
+ * it pushes nothing. The bell of the mock reads the notices by asking, as the bell does.
+ */
+export const notificationSubscription = {
+  notificationReceived: {
+    subscribe: ((_parent, _args, context) => {
+      allowed(context, "self.read");
+      return new Repeater<never>(async (_push, stop) => {
+        await stop;
+      });
+    }) as GraphQLFieldResolver<unknown, GraphQLContext, never>,
+    resolve: (record: unknown) => record,
+  },
+};

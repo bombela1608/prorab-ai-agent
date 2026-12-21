@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
-import { createCompany, signUpAndConfirm, uniqueEmail } from "./real";
+import { createCompany, signUpAndConfirm, uniqueCompanyName, uniqueEmail } from "./real";
 
 // Saving a location on the production build, with its strict Content-Security-Policy (#378). On production the Save of
 // a location and "Continue with the address" of Get started stopped without a word: the client check refused a stored
@@ -30,7 +30,7 @@ test("@release-gate an owner saves a location from Get started and in the settin
   test.setTimeout(180_000);
   const problems = watch(page);
   await signUpAndConfirm(page, uniqueEmail("locations"), "Lou Locations");
-  const slug = await createCompany(page, `Locations ${Date.now()}`);
+  const slug = await createCompany(page, uniqueCompanyName("Locations"));
   // Sunday stored as null, not as an empty list: the form has no input for it.
   await storeHours(slug, { weekly: { mon: [{ from: "09:00", to: "17:00" }], tue: [], wed: [], thu: [], fri: [], sat: [], sun: null }, exceptions: [] });
 

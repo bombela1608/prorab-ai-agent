@@ -3,6 +3,7 @@ import { membershipsByIds, memberNames } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
+import { quotesInRange } from "@/modules/quotes/range";
 import { checkFilterIds, isUuid } from "@/platform/ids";
 import { inRange, scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
@@ -249,7 +250,9 @@ export function leadSearch(search: string): Prisma.LeadWhereInput {
 }
 
 /**
- * `leads`: newest first, or oldest first with `sort`, in the range of lead.read. `period` finds the leads created in it.
+ * `leads`: newest first, or oldest first with `sort`, in the range of lead.read. `period` finds the leads created in it,
+ * `quoted` those with a sent quote (needs quote.read).
+ * `staleSince` finds the leads with no change since then, ordered by their last change (PILOT-F7.D18).
  * `countOnly` reads the count alone, for the numbers of the dashboard (PILOT-F7).
  */
 export async function readLeads(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
@@ -264,7 +267,12 @@ export async function readLeads(context: RequestContext, args: Record<string, un
     sourceId?: string | null;
     search?: string | null;
     period?: { from: Date | string; to: Date | string } | null;
+    quoted?: boolean | null;
+    staleSince?: Date | string | null;
   };
+  // Whether a lead has a sent quote is read from its quotes in the range of quote.read (PILOT-F7.D16, review of #542).
+  if (input.quoted != null && !context.can("quote.read")) throw new AppError("FORBIDDEN", "Filtering by quotes needs quote.read.");
+  const sent: Prisma.QuoteWhereInput | null = input.quoted != null ? { AND: [quotesInRange(scopeFilter(context, "quote.read")), { sentAt: { not: null } }] } : null;
   checkFilterIds(input.pipelineId, input.stageId, input.ownerId, input.sourceId);
   const search = input.search?.trim() ?? "";
   const where: Prisma.LeadWhereInput = {
@@ -277,12 +285,16 @@ export async function readLeads(context: RequestContext, args: Record<string, un
       input.sourceId ? { sourceId: input.sourceId } : {},
       search ? leadSearch(search) : {},
       input.period ? { createdAt: { gte: new Date(input.period.from), lt: new Date(input.period.to) } } : {},
+      sent && input.quoted === true ? { quotes: { some: sent } } : {},
+      sent && input.quoted === false ? { quotes: { none: sent } } : {},
+      input.staleSince ? { updatedAt: { lt: new Date(input.staleSince) } } : {},
     ],
   };
   if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await withTenant(context.tenantId, (tx) => tx.lead.count({ where })) };
   const direction = args.sort === "OLDEST_FIRST" ? "asc" : "desc";
   return withTenant(context.tenantId, async (tx) => {
-    const rows = await tx.lead.findMany({ where, include: LEAD_INCLUDE, orderBy: [{ createdAt: direction }, { id: direction }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+    const order: Prisma.LeadOrderByWithRelationInput[] = input.staleSince ? [{ updatedAt: direction }, { id: direction }] : [{ createdAt: direction }, { id: direction }];
+    const rows = await tx.lead.findMany({ where, include: LEAD_INCLUDE, orderBy: order, take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
     const nodes = await leadsOf(tx, context, rows.slice(0, first));
     return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: nodes.at(-1)?.id ?? null }, totalCount: await tx.lead.count({ where }) };
   });
@@ -376,6 +388,17 @@ export async function readNotes(context: RequestContext, args: { subject: { type
 
 /** Events of an invoice that are not on the timeline: its draft, a draft thrown away, and the due date passing. */
 const INVOICE_HIDDEN_EVENTS = [CREATED_EVENT, "discarded", "due_date_passed"] as const;
+
+/**
+ * The changes of each kind that the timeline shows, by entity type of state_transition: a draft invoice joins when it is
+ * issued, and a payment when it is received. The dashboard's recent activity shows the same (PILOT-F7.D10).
+ */
+export const TIMELINE_SHOWN = {
+  lead: {},
+  sales_order: {},
+  invoice: { event: { notIn: [...INVOICE_HIDDEN_EVENTS] } },
+  payment: { event: { not: CREATED_EVENT } },
+} as const satisfies Record<string, Prisma.StateTransitionWhereInput>;
 const INVOICE_ISSUED = "issued";
 const PAYMENT_RECEIVED = "recorded_offline";
 const PAYMENT_RETURNED = "payment_returned";
@@ -422,7 +445,28 @@ function visitEntry(row: { id: string; entityId: string; event: string; toState:
   };
 }
 
-interface TimelineEntry {
+/** A change of status of a lead, an order, an invoice or a payment, worded for the timeline. `label` names the record. */
+export function transitionEntry(row: { id: string; entityType: string; entityId: string; event: string; toState: string; occurredAt: Date }, label: string, actor: TimelineEntry["actor"]): TimelineEntry {
+  if (row.entityType === "invoice" || row.entityType === "payment") return moneyEntry(row, label, actor);
+  const order = row.entityType === "sales_order";
+  const status = t(`status.${order ? "salesOrder" : "lead"}.${row.toState.toUpperCase()}` as never);
+  return {
+    id: row.id,
+    kind: `${order ? "order" : "lead"}.${row.event === "created" ? "created" : "status"}`,
+    title: order
+      ? row.event === "created"
+        ? t("timeline.orderCreated", { number: label })
+        : t("timeline.orderStatus", { number: label, status })
+      : row.event === "created"
+        ? t("timeline.leadCreated")
+        : t("timeline.leadStatus", { status }),
+    subject: { type: order ? "SALES_ORDER" : "LEAD", id: row.entityId, label },
+    actor,
+    occurredAt: row.occurredAt,
+  };
+}
+
+export interface TimelineEntry {
   id: string;
   kind: string;
   title: string;
@@ -490,8 +534,8 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
           { entityType: "lead", entityId: { in: leads.map((lead) => lead.id) } },
           { entityType: "sales_order", entityId: { in: orders.map((order) => order.id) } },
           // A draft is not on the timeline: an invoice joins it when it is issued.
-          { entityType: "invoice", entityId: { in: invoices.map((invoice) => invoice.id) }, event: { notIn: [...INVOICE_HIDDEN_EVENTS] } },
-          { entityType: "payment", entityId: { in: payments.map((payment) => payment.id) }, event: { not: CREATED_EVENT } },
+          { entityType: "invoice", entityId: { in: invoices.map((invoice) => invoice.id) }, ...TIMELINE_SHOWN.invoice },
+          { entityType: "payment", entityId: { in: payments.map((payment) => payment.id) }, ...TIMELINE_SHOWN.payment },
           { entityType: "appointment", entityId: { in: visits.map((visit) => visit.id) }, event: { notIn: [...VISIT_HIDDEN_EVENTS] }, NOT: { fromState: VISIT_HELD, toState: VISIT_CANCELLED } },
         ],
       },
@@ -501,30 +545,10 @@ export async function readTimeline(context: RequestContext, args: { customerId: 
       : [];
     const names = await memberNames(tx, [...transitions.map((row) => row.actorId), ...notes.map((note) => note.authorMembershipId)]);
     const actor = (type: string, id: string | null) => ({ type: type.toUpperCase(), id, name: (id && names.get(id)) || actorName(type) });
-    const isMoney = (row: { entityType: string }) => row.entityType === "invoice" || row.entityType === "payment";
     const isVisit = (row: { entityType: string }) => row.entityType === "appointment";
     const entries: TimelineEntry[] = [
-      ...transitions.filter(isMoney).map((row) => moneyEntry(row, labels.get(row.entityId) ?? "", actor(row.actorType, row.actorId))),
+      ...transitions.filter((row) => !isVisit(row)).map((row) => transitionEntry(row, labels.get(row.entityId) ?? "", actor(row.actorType, row.actorId))),
       ...transitions.filter(isVisit).map((row) => visitEntry(row, orderOfVisit.get(row.entityId) ?? "", actor(row.actorType, row.actorId))),
-      ...transitions.filter((row) => !isMoney(row) && !isVisit(row)).map((row) => {
-        const order = row.entityType === "sales_order";
-        const label = labels.get(row.entityId) ?? "";
-        const status = t(`status.${order ? "salesOrder" : "lead"}.${row.toState.toUpperCase()}` as never);
-        return {
-          id: row.id,
-          kind: `${order ? "order" : "lead"}.${row.event === "created" ? "created" : "status"}`,
-          title: order
-            ? row.event === "created"
-              ? t("timeline.orderCreated", { number: label })
-              : t("timeline.orderStatus", { number: label, status })
-            : row.event === "created"
-              ? t("timeline.leadCreated")
-              : t("timeline.leadStatus", { status }),
-          subject: { type: order ? "SALES_ORDER" : "LEAD", id: row.entityId, label },
-          actor: actor(row.actorType, row.actorId),
-          occurredAt: row.occurredAt,
-        };
-      }),
       ...notes.map((note) => ({
         id: note.id,
         kind: "note",

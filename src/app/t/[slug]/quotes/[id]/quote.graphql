@@ -1,0 +1,223 @@
+# One quote: the draft editor with live totals and saving by itself (PILOT-F4.2).
+
+fragment QuoteFields on Quote {
+  id
+  version
+  number
+  revision
+  status
+  allowedEvents
+  validUntil
+  message
+  updatedAt
+  sentAt
+  viewedAt
+  acceptedAt
+  declineReason
+  customer {
+    id
+    displayName
+  }
+  location {
+    id
+    name
+    timeZone
+  }
+  address {
+    id
+    address {
+      line1
+      line2
+      city
+      region
+      postalCode
+    }
+  }
+  lines {
+    id
+    description
+    quantity
+    catalogItem {
+      id
+      name
+    }
+    unitPrice {
+      amount
+      currency
+    }
+    discount {
+      amount
+      currency
+    }
+    total {
+      amount
+      currency
+    }
+  }
+  subtotal {
+    amount
+    currency
+  }
+  discount {
+    amount
+    currency
+  }
+  tax {
+    amount
+    currency
+  }
+  total {
+    amount
+    currency
+  }
+}
+
+query QuotePage($id: ID!) {
+  tenant {
+    timeZone
+    currency
+  }
+  catalogItems(kind: SERVICE, first: 100) {
+    nodes {
+      id
+      name
+      archivedAt
+      basePrice {
+        amount
+        currency
+      }
+    }
+  }
+  quote(id: $id) {
+    ...QuoteFields
+  }
+}
+
+# The totals of the typed lines, before they are saved.
+query QuotePricing($input: PricingInput!) {
+  pricing(input: $input) {
+    lines {
+      total {
+        amount
+      }
+    }
+    subtotal {
+      amount
+    }
+    discount {
+      amount
+    }
+    tax {
+      amount
+    }
+    total {
+      amount
+      currency
+    }
+  }
+}
+
+mutation QuoteSave($id: ID, $input: QuoteInput!, $version: Int) {
+  quoteSave(id: $id, input: $input, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+# The revisions of a quote: every quote of the customer with the same number.
+query QuoteRevisions($customerId: ID!) {
+  quotes(customerId: $customerId, first: 50) {
+    nodes {
+      id
+      number
+      revision
+      status
+      sentAt
+    }
+  }
+}
+
+# A new quote for a customer: the first save creates the draft.
+query NewQuote($customerId: ID!) {
+  tenant {
+    timeZone
+    currency
+  }
+  customer(id: $customerId) {
+    id
+    displayName
+  }
+  locations(first: 100) {
+    nodes {
+      id
+      name
+      timeZone
+      archivedAt
+      createdAt
+    }
+  }
+  catalogItems(kind: SERVICE, first: 100) {
+    nodes {
+      id
+      name
+      archivedAt
+      basePrice {
+        amount
+        currency
+      }
+    }
+  }
+}
+
+mutation QuoteSubmit($id: ID!, $version: Int) {
+  quoteSubmit(id: $id, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation QuoteRevise($id: ID!, $version: Int) {
+  quoteRevise(id: $id, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation QuoteWithdraw($id: ID!, $reason: String, $version: Int) {
+  quoteWithdraw(id: $id, reason: $reason, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}

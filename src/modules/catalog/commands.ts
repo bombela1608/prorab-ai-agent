@@ -4,7 +4,7 @@ import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { lockCurrency } from "@/platform/tenancy";
 import { dateInZone, isCalendarDate } from "@/platform/time/zones";
-import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "./rules";
+import { DEFAULT_SERVICE_PLACE, durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "./rules";
 import { quantityProblem } from "./pricing";
 
 // Commands of services, prices and tax: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its record;
@@ -65,6 +65,7 @@ const itemInput = z.object({
   trackStock: z.boolean().nullish(),
   taxCategory: z.string().nullish(),
   price: money.nullish(),
+  place: z.enum(["CUSTOMER", "LOCATION"]).nullish(),
 });
 
 /**
@@ -100,16 +101,18 @@ export const saveCatalogItem = defineCommand({
     if (errors.length > 0) return refused(...errors);
 
     const data = { kind: "service", name, unit, sku, durationMinutes: input.durationMinutes!, trackStock: false, taxCategory: input.taxCategory?.trim() || STANDARD_TAX_CATEGORY, updatedAt: now };
+    const place = input.place?.toLowerCase();
     let savedId: string;
     if (!itemId) {
       savedId = newId();
-      await tx.catalogItem.create({ data: { id: savedId, tenantId, ...data, createdAt: now } });
+      await tx.catalogItem.create({ data: { id: savedId, tenantId, ...data, place: place ?? DEFAULT_SERVICE_PLACE, createdAt: now } });
     } else {
       const current = await tx.catalogItem.findUnique({ where: { id: itemId } });
       // Only services are changed here: saving another kind of item would turn it into a service (#167).
       if (!current || current.kind !== "service") return refused(notFound("service"));
       if (seen != null && seen !== current.version) return versionOld(current, "service");
-      await tx.catalogItem.update({ where: { id: itemId }, data: { ...data, version: { increment: 1 } } });
+      // A save without a place keeps the one the service has.
+      await tx.catalogItem.update({ where: { id: itemId }, data: { ...data, place: place ?? current.place ?? DEFAULT_SERVICE_PLACE, version: { increment: 1 } } });
       savedId = itemId;
     }
     const list = await standardPriceList(scope);

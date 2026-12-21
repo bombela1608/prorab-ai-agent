@@ -1,0 +1,55 @@
+import { expect, test } from "@playwright/test";
+import { expectNoAxeErrors, scrollsSideways, signIn } from "./helpers";
+
+// PILOT-F7.D25, with the mock API: the choice of period and location at the top of the start page. A period changes the
+// numbers and the list New leads opens, a reload keeps the choice, and a member with one location has nothing to choose.
+
+/** The least size of a touch target on the phone, as docs/ui asks. */
+const TOUCH_PX = 44;
+
+for (const width of [1280, 390]) {
+  test(`a period changes the numbers and stays after a reload, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "Operations", "/t/alpha");
+    const choice = page.getByRole("navigation", { name: "Period and location" });
+    await expect(choice.getByRole("link", { name: "This month" })).toHaveAttribute("aria-current", "true");
+    await expect(choice.getByRole("combobox", { name: "Location" })).toHaveValue("");
+
+    const leadsOf = async (period: string) => {
+      await choice.getByRole("link", { name: period }).click();
+      await expect(page.getByRole("region", { name: period, exact: true }).first()).toBeVisible();
+      const card = page.getByRole("region", { name: period, exact: true }).first().getByRole("link", { name: /^New leads/ });
+      return { href: await card.getAttribute("href") };
+    };
+    const week = await leadsOf("This week");
+    await expect(page).toHaveURL(/\?period=week$/);
+    const quarter = await leadsOf("This quarter");
+    await expect(page).toHaveURL(/\?period=quarter$/);
+    // New leads open the leads created in the chosen period, so the number and the list agree.
+    expect(week.href).toMatch(/^\/t\/alpha\/leads\?view=list&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&step=created$/);
+    expect(quarter.href).not.toBe(week.href);
+
+    // Without the address the member's saved choice comes back.
+    await page.goto("/t/alpha");
+    await expect(choice.getByRole("link", { name: "This quarter" })).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("region", { name: "This quarter", exact: true }).first()).toBeVisible();
+
+    // A location: the address keeps it, and New leads say they are of all locations.
+    await choice.getByRole("combobox", { name: "Location" }).selectOption({ label: "South" });
+    await expect(page).toHaveURL(/\?period=quarter&location=/);
+    await expect(page.getByText("New leads: all locations")).toBeVisible();
+
+    expect(await scrollsSideways(page)).toBe(false);
+    if (width < 1024) {
+      for (const link of await choice.getByRole("link").all()) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(TOUCH_PX);
+    }
+    await expectNoAxeErrors(page);
+  });
+}
+
+test("a member with one location sees the periods but no location to choose", async ({ page }) => {
+  await signIn(page, "Operations", "/t/alpha", "South");
+  const choice = page.getByRole("navigation", { name: "Period and location" });
+  await expect(choice.getByRole("link", { name: "This month" })).toBeVisible();
+  await expect(choice.getByRole("combobox")).toHaveCount(0);
+});

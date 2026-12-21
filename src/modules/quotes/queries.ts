@@ -10,8 +10,11 @@ import type { Transaction } from "@/platform/db";
 import { checkFilterIds, isUuid } from "@/platform/ids";
 import { quoteLinkEnds, recordLink } from "@/platform/links";
 import { pageCursor, pageSize } from "@/platform/paging";
-import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
+import { quotesInRange } from "./range";
+
+export { quotesInRange } from "./range";
 import { QUOTE } from "@/platform/transitions";
 import { actorName } from "@/platform/transitions/history";
 import { QUOTE_EVENT_PERMISSIONS, QUOTE_LIMITS, QUOTE_SEND_ACTION, withinLimit } from "./rules";
@@ -22,16 +25,6 @@ import { limitLinesOf } from "./workflow";
 
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
 const ZERO = BigInt(0);
-
-/** Quotes in the range of a filter. */
-export function quotesInRange(filter: ScopeFilter): Prisma.QuoteWhereInput {
-  return {
-    AND: [
-      filter.scope === "OWN" ? { createdByType: "member", createdById: filter.membershipId ?? NO_ONE } : {},
-      filter.locationIds !== null ? { locationId: { in: [...filter.locationIds] } } : {},
-    ],
-  };
-}
 
 const QUOTE_INCLUDE = {
   location: true,

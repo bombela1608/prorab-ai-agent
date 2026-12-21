@@ -5,6 +5,7 @@ import { t, type MessageKey } from "@/ui/messages";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
+import { settleCustomers } from "./invoices";
 import { historyOf } from "./leads";
 import type { MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
@@ -32,6 +33,8 @@ const TEXT_MAX = 2000;
 const ENDED_ORDERS = ["CLOSED", "CANCELLED"];
 /** Invoices in these statuses keep a customer in use: a draft too, as PENDING_STATUSES on the server. */
 const PENDING_INVOICES = ["DRAFT", "OPEN", "PARTIALLY_PAID"];
+/** The records that move to the customer that stays in a merge (PILOT-B9). */
+const MERGED_RECORDS = ["Lead", "Quote", "SalesOrder", "Invoice", "Payment", "Conversation"];
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
 const nowIso = () => new Date().toISOString();
@@ -284,6 +287,43 @@ export function customerResolvers(deps: CustomerDeps) {
       }
       if (!current.archivedAt) Object.assign(current, { archivedAt: nowIso(), updatedAt: nowIso(), version: Number(current.version) + 1 });
       return { customer: current, errors: [] };
+    },
+    customerMerge: (_parent, args, context) => {
+      const session = allowed(context, "customer.manage");
+      const store = deps.storeOf(session.tenantId);
+      if (deps.ownOnly(context, "customer.manage")) return { customer: null, errors: [error("FORBIDDEN", null, "Merging needs customer.manage for all customers.")] };
+      const sourceId = String(args.sourceId);
+      const targetId = String(args.targetId);
+      if (sourceId === targetId) return { customer: null, errors: [error("VALIDATION", "same_customer", "Choose two different customers.", ["targetId"])] };
+      const source = store.get("Customer", sourceId);
+      const target = store.get("Customer", targetId);
+      if (!source) return { customer: null, errors: [error("NOT_FOUND", null, "No customer has this id.", ["sourceId"])] };
+      if (!target) return { customer: null, errors: [error("NOT_FOUND", null, "No customer has this id.", ["targetId"])] };
+      if (source.mergedIntoId || target.mergedIntoId) return { customer: target, errors: [error("GUARD_FAILED", "customer_merged", "One of the customers was merged already.")] };
+      if (target.archivedAt) return { customer: target, errors: [error("GUARD_FAILED", "target_archived", "Restore the customer to merge into it.")] };
+      // The records of the source move; a reference keeps its form.
+      for (const typename of MERGED_RECORDS) {
+        for (const record of store.all(typename).filter((entry) => idOf(entry.customer) === sourceId)) {
+          record.customer = (record.customer as { __ref?: string }).__ref ? { __ref: "Customer", id: targetId } : target;
+        }
+      }
+      for (const note of store.all("Note").filter((entry) => (entry.subject as { type: string; id: string }).type === "CUSTOMER" && (entry.subject as { id: string }).id === sourceId)) {
+        store.put({ ...note, id: newId(), subject: { ...(note.subject as object), id: targetId, label: target.displayName } });
+      }
+      const country = deps.countryOf(session.tenantId);
+      const kept = (target.contacts as Contact[]).map((contact) => `${contact.kind}:${normal(contact, country)}`);
+      const added = (source.contacts as Contact[]).filter((contact) => !kept.includes(`${contact.kind}:${normal(contact, country)}`)).map((contact) => ({ ...contact, isPrimary: false }));
+      const now = nowIso();
+      Object.assign(target, {
+        contacts: [...(target.contacts as Contact[]), ...added],
+        addresses: [...(target.addresses as unknown[]), ...(source.addresses as unknown[])],
+        updatedAt: now,
+        version: Number(target.version) + 1,
+      });
+      Object.assign(source, { mergedIntoId: targetId, archivedAt: source.archivedAt ?? now, updatedAt: now, version: Number(source.version) + 1 });
+      // The balance and the money paid are counted again from the invoices and payments, as on the server.
+      settleCustomers(store);
+      return { customer: target, errors: [] };
     },
   };
 

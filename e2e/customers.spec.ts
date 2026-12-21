@@ -163,6 +163,40 @@ test("a customer without open orders is archived and leaves the list", async ({ 
   await expect(page.getByText("No customers match the search.")).toBeVisible();
 });
 
+test("two customers are merged after seeing what moves, and the one that stays keeps both phones (PILOT-F7)", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/customers");
+  const kept = unique("Maria");
+  const other = unique("Mia");
+  const otherPhone = phone();
+  await addCustomer(page, other, otherPhone);
+  await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+  await page.goto("/t/alpha/customers");
+  await addCustomer(page, kept, phone());
+  await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+  const keptUrl = page.url();
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Merge with another customer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Merge two customers" });
+  await dialog.getByLabel("Customer to merge with").fill(other);
+  await dialog.getByRole("option", { name: new RegExp(other) }).click();
+  const table = dialog.getByRole("table", { name: "What stays and what moves" });
+  await expect(table.getByRole("row", { name: /Name/ })).toContainText(kept);
+  await expect(table.getByRole("row", { name: /Phone/ })).toContainText("is added");
+  await expect(dialog.getByText(`This cannot be undone. The name ${other} is kept as a note.`)).toBeVisible();
+  await expectNoAxeErrors(page);
+  // Swapping makes the other one stay; swapping back keeps this one.
+  await dialog.getByRole("button", { name: "Swap" }).click();
+  await expect(table.getByRole("row", { name: /Name/ })).toContainText(`${other}${kept}`);
+  await dialog.getByRole("button", { name: "Swap" }).click();
+  await dialog.getByRole("button", { name: "Merge customers" }).click();
+  await expect(page.getByRole("status").getByText(`${other} is merged into ${kept}.`)).toBeVisible();
+  expect(page.url()).toBe(keptUrl);
+  await expect(page.getByRole("heading", { name: "Contacts" }).locator("..").getByText(/\(415\) 55/)).toHaveCount(2);
+  await page.goto("/t/alpha/customers");
+  await page.getByLabel("Search customers").fill(other);
+  await expect(page.getByText("No customers match the search.")).toBeVisible();
+});
+
 for (const [role, sees, manages] of [
   ["Owner", true, true],
   ["Finance", true, false],

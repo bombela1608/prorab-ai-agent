@@ -112,3 +112,24 @@ describe("customers mock, from the start", () => {
     expect(paying).toBeGreaterThan(0);
   });
 });
+
+describe("customers mock, merge (PILOT-B9)", () => {
+  it("moves the invoices and payments, adds the balances, and hides the source", async () => {
+    type Customers = { customers: { nodes: { id: string; displayName: string; balance: { amount: string } }[] } };
+    const before = await run<Customers>("{ customers(first: 200) { nodes { id displayName balance { amount } } } }");
+    const [target, source] = before.customers.nodes.filter((customer) => customer.balance.amount !== "0");
+    const { customerMerge } = await run<{ customerMerge: { customer: { id: string; balance: { amount: string } }; errors: unknown[] } }>(
+      "mutation($sourceId: ID!, $targetId: ID!) { customerMerge(sourceId: $sourceId, targetId: $targetId) { customer { id balance { amount } } errors { code } } }",
+      { sourceId: source.id, targetId: target.id },
+    );
+    expect(customerMerge.errors).toEqual([]);
+    expect(BigInt(customerMerge.customer.balance.amount)).toBe(BigInt(target.balance.amount) + BigInt(source.balance.amount));
+    const after = await run<Customers>("{ customers(first: 200) { nodes { id displayName balance { amount } } } }");
+    expect(after.customers.nodes.map((customer) => customer.id)).not.toContain(source.id);
+    const again = await run<{ customerMerge: { errors: { code: string; reason: string }[] } }>(
+      "mutation($sourceId: ID!, $targetId: ID!) { customerMerge(sourceId: $sourceId, targetId: $targetId) { errors { code reason } } }",
+      { sourceId: source.id, targetId: target.id },
+    );
+    expect(again.customerMerge.errors).toEqual([{ code: "GUARD_FAILED", reason: "customer_merged" }]);
+  });
+});

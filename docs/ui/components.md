@@ -89,7 +89,7 @@ Progress of a longer flow or a workflow.
 
 Table with sorting, filters, paging, row actions. Cards on phones.
 
-- Props: `columns`, `connection`, `onLoadMore`
+- Props: `columns`, `connection`, `onLoadMore`, `framed` (false inside a DashboardBlock)
 - States: loading, empty, no results, error, selected rows
 
 ### Board
@@ -122,10 +122,47 @@ Workflow state in the language of the company.
 
 ### KpiCard
 
-One number with change and link.
+One number with its trend, an optional small chart, and a link.
 
-- Props: `label`, `value`, `change`, `detail`, `href`
+- Props: `label`, `value`, `trend` (direction `up`, `down` or `same`, with a text that says the word), `detail`, `chart`, `href`
 - States: loading, no data
+- The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
+
+### Sparkline
+
+A small line of a few values in plain SVG, such as the revenue of the last 8 weeks, in `src/ui/charts/`.
+
+- Props: `values` (the oldest first), `label`
+- The label is the text alternative, with the first and last value. The page shows the same numbers in a table.
+- Fewer than two values draw nothing.
+
+### DashboardBlock
+
+One block of the dashboard: a title, the link to its list ("See all", or a label of its own), and its content. All blocks of the first screen use it, so they look and behave the same.
+
+- Props: `title`, `href`, `linkLabel`, `badge`, `state`, `empty`, `allowed`, `onRetry`, `reference`, `size`
+- States: loading (a skeleton of the same height as the content, so the page does not jump), empty (what it means and the next step), error (with Try again), hidden (`allowed` is false when the person may not open its list)
+- The content has a least height by `size` (`short` or `tall`) in every state. Colours, space and type only from the tokens.
+- On a phone its link is at least 44 px high. On the start page each block streams on its own: the page shows the block in its loading state until its list arrives, so the slowest list does not hold the others.
+- Its place on the start page is a slot of `SLOT` in `src/app/t/[slug]/dashboard-layout.ts` (#485, #523, #549). At 1280 px: the checklist Getting started (full row, until it is finished); the four numbers; revenue by week (8) and Needs attention (4); today and this week (8) and My tasks (4); lead pipeline, waiting conversations and top unpaid invoices (4 each); recent payments and activity (6 each); quotes with the customer, conversion and cash this week (4 each); overdue follow-ups and AI activity (6 each); orders by status (6). On a phone, one column: checklist, numbers, today, Needs attention, My tasks, overdue follow-ups, waiting conversations, leads, revenue, the week, unpaid invoices, payments, activity, quotes with the customer, cash this week, conversion, AI activity, orders by status. The crew view is part of Today. A block not built, or that the person may not open, leaves no hole.
+
+### BarChart
+
+Upright bars of a few values in plain SVG, such as revenue by week, in `src/ui/charts/`.
+
+- Props: `bars` (each with a short label, a full name, the value and its text, `current`, an optional `href`), `title`, `currentLabel`, `nameHeader`, `valueHeader`
+- The value of a bar shows on hover, focus and tap; before that, the value of the current bar. The current bar is darker and its label says the word of `currentLabel`.
+- "Show as table" opens a table with the same numbers.
+- On a phone, every other label under the bars is left out, counting from the last.
+
+### BarList
+
+Horizontal bars in plain SVG, one row per item in its order, such as leads by stage, in `src/ui/charts/`.
+
+- Props: `rows` (each with a name, the value, its text, its share as text, and the `href` of its list), `title`, `nameHeader`, `valueHeader`, `shareHeader`
+- Each row is a link with the name, the value and the share in words; the bar is drawn at the scale of the largest row.
+- "Show as table" opens a table with the same numbers.
+- `shareOf(value, total)` gives the share as a whole percent.
 
 ### Chart
 
@@ -367,7 +404,7 @@ Explains a plan limit and who can change the plan.
 
 Shape of the page while it loads.
 
-- Props: `variant`
+- Props: `variant` (`text`, `table`, `page`, `block`, `list`), `rows`
 - States: —
 
 ## Conversation

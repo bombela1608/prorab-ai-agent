@@ -13,6 +13,7 @@ import { registerConversationHandlers } from "@/modules/conversations";
 import { deleteOldConversations } from "@/modules/conversations/retention";
 import { deleteUnkeptFiles, registerFileHandlers } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
+import { registerQuoteHandlers } from "@/modules/quotes/sending";
 import { closeStuckImports, registerImportHandlers } from "@/modules/crm/import/job";
 import { registerKnowledgeHandlers } from "@/modules/knowledge/processing";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
@@ -83,6 +84,7 @@ async function main() {
   registerTeamHandlers(eventBus());
   registerScheduleHandlers(eventBus());
   registerFinanceHandlers(eventBus());
+  registerQuoteHandlers(eventBus());
   registerFileHandlers(eventBus());
   registerConversationHandlers(eventBus());
   registerKnowledgeHandlers(eventBus());

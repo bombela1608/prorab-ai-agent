@@ -46,6 +46,7 @@ const DATE: Intl.DateTimeFormatOptions = { year: "numeric", month: "long", day: 
 const MOMENT: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
 const MOMENT_WITH_YEAR: Intl.DateTimeFormatOptions = { ...MOMENT, year: "numeric" };
 const YEAR: Intl.DateTimeFormatOptions = { year: "numeric" };
+const SHORT_DATE: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const formatters = new Map<string, Intl.DateTimeFormat>();
 
 /** One formatter per language, zone and form: making one is slow, and a list formats a date per cell (#156). */
@@ -86,9 +87,27 @@ export function formatCalendarDate(date: string, locale = "en-US"): string {
   return dateFormatter(locale, "UTC", DATE).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
 }
 
+/** A calendar day in a few letters, such as "Dec 14", for the labels of a chart. Read at noon UTC, as formatCalendarDate. */
+export function formatShortCalendarDate(date: string, locale = "en-US"): string {
+  return dateFormatter(locale, "UTC", SHORT_DATE).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
+}
+
+/** The day of the week of a calendar day: "Mon", or with `long` "Monday, December 14". Read at noon UTC. */
+export function formatWeekday(date: string, form: "short" | "long" = "short", locale = "en-US"): string {
+  const options: Intl.DateTimeFormatOptions = form === "long" ? { weekday: "long", month: "long", day: "numeric" } : { weekday: "short" };
+  return dateFormatter(locale, "UTC", options).format(new Date(`${date.slice(0, 10)}T12:00:00Z`));
+}
+
 /** A moment such as "Jun 12, 10:00", in the time zone of the company. One of another year keeps it: "Jan 8, 2027, 10:00". */
 export function formatMoment(value: string, timeZone: string, locale = "en-US", now: number = Date.now()): string {
   return dateFormatter(locale, timeZone, thisYear(value, timeZone, locale, now) ? MOMENT : MOMENT_WITH_YEAR).format(new Date(value));
+}
+
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+
+/** The time of a moment such as "12:04", in the time zone of the company. */
+export function formatClock(value: string, timeZone: string, locale = "en-US"): string {
+  return dateFormatter(locale, timeZone, CLOCK).format(new Date(value));
 }
 
 const MINUTES_PER_DAY = 1440;

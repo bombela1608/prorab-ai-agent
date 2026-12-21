@@ -245,7 +245,9 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
           (invoice) =>
             (!statuses || statuses.includes(String(invoice.status))) &&
             (args.overdue == null || invoice.isOverdue === args.overdue) &&
-            (!args.customerId || idOf(invoice.customer) === args.customerId),
+            (!args.customerId || idOf(invoice.customer) === args.customerId) &&
+            // PILOT-F7.D17: due on these days; the mock reads every due date in UTC.
+            (!args.due || (typeof invoice.dueAt === "string" && invoice.dueAt.slice(0, 10) >= String((args.due as Args).from) && invoice.dueAt.slice(0, 10) <= String((args.due as Args).to))),
         )
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
       return deps.connection("InvoiceConnection", rows, args);
@@ -258,10 +260,13 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
     payments: (_parent, args, context) => {
       const session = allowed(context, "payment.read");
       const statuses = (args.status as string[] | null | undefined) ?? null;
+      // Like the server: a period is on the time the payment was made, `to` excluded. ISO strings sort by time.
+      const period = args.period ? { from: new Date(String((args.period as Args).from)).toISOString(), to: new Date(String((args.period as Args).to)).toISOString() } : null;
       const rows = deps
         .storeOf(session.tenantId)
         .all("Payment")
         .filter((payment) => (!statuses || statuses.includes(String(payment.status))) && (!args.customerId || idOf(payment.customer) === args.customerId))
+        .filter((payment) => !period || (String(payment.createdAt) >= period.from && String(payment.createdAt) < period.to))
         .map((payment) => paymentView(context, payment))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
       return deps.connection("PaymentConnection", rows, args);

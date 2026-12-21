@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-import { EmailNotSentError, type EmailSender } from "./index";
+import { EmailNotSentError, oneLine, type EmailSender } from "./index";
 
 export interface SmtpSettings {
   host: string;
@@ -19,6 +19,9 @@ export interface SmtpSettings {
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export const isLoopbackHost = (host: string) => LOOPBACK_HOSTS.has(host.toLowerCase());
+
+/** The address of EMAIL_FROM, which may be written as `Name <address>`. */
+const addressOf = (from: string) => /<([^<>]+)>\s*$/.exec(from)?.[1] ?? from.trim();
 
 /** Sends email over SMTP: Amazon SES online, Mailpit locally. */
 export function createSmtpEmailSender(settings: SmtpSettings): EmailSender {
@@ -41,10 +44,11 @@ export function createSmtpEmailSender(settings: SmtpSettings): EmailSender {
     async send(email) {
       try {
         const info = await transport.sendMail({
-          from: settings.from,
+          // A sender name replaces the name of EMAIL_FROM and keeps its address.
+          from: email.fromName ? { name: oneLine(email.fromName), address: addressOf(settings.from) } : settings.from,
           to: email.to,
           replyTo: email.replyTo,
-          subject: email.subject,
+          subject: oneLine(email.subject),
           text: email.text,
           html: email.html,
           attachments: email.attachments?.map((file) => ({ filename: file.fileName, contentType: file.contentType, content: Buffer.from(file.content) })),

@@ -43,7 +43,22 @@ function historyTitle(event: string): string {
   return hasMessage(key) ? t(key) : event;
 }
 
-export function LeadView({ slug, title, data, tasks, now }: { slug: string; title: string; data: LeadPageQuery; tasks: RecordTasksQuery["tasks"] | null; now: number }) {
+export function LeadView({
+  slug,
+  title,
+  data,
+  tasks,
+  now,
+  startTask = false,
+}: {
+  slug: string;
+  title: string;
+  data: LeadPageQuery;
+  tasks: RecordTasksQuery["tasks"] | null;
+  now: number;
+  /** Open the form of a new task at once (PILOT-F7.D18). */
+  startTask?: boolean;
+}) {
   const lead = data.lead!;
   const router = useRouter();
   const run = useRunChange();
@@ -220,7 +235,7 @@ export function LeadView({ slug, title, data, tasks, now }: { slug: string; titl
               <h2 id="lead-tasks" className="text-lg font-semibold">
                 {t("tasks.title")}
               </h2>
-              <RecordTasks slug={slug} subject={{ type: "LEAD", id: lead.id }} initial={tasks} zone={data.tenant.timeZone} now={now} />
+              <RecordTasks slug={slug} subject={{ type: "LEAD", id: lead.id }} initial={tasks} zone={data.tenant.timeZone} now={now} startNew={startTask} />
             </section>
           )}
         </div>

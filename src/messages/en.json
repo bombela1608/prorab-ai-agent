@@ -1,4 +1,7 @@
 {
+  "charts": {
+    "showTable": "Show as table"
+  },
   "common": {
     "appName": "ProRab",
     "tryAgain": "Try again",
@@ -45,6 +48,7 @@
       "myVisits": "My visits",
       "tasks": "Tasks",
       "leads": "Leads",
+      "quotes": "Quotes",
       "orders": "Orders",
       "customers": "Customers",
       "services": "Services",
@@ -58,7 +62,9 @@
       "locations": "Locations",
       "tax": "Tax",
       "knowledge": "Knowledge",
-      "websiteChat": "Website chat"
+      "websiteChat": "Website chat",
+      "brand": "Brand",
+      "channels": "Channels"
     },
     "personMenuPrefix": "Menu of",
     "navCount": "{count} waiting",
@@ -145,6 +151,10 @@
     "contact_missing": "Add a phone or an email first.",
     "reason_missing": "Give the reason first.",
     "customer_in_use": "The customer has open orders or unpaid invoices. Finish or cancel the orders and settle the invoices first.",
+    "same_customer": "Choose two different customers.",
+    "customer_merged": "One of the customers was merged already. Open the customer it was merged into.",
+    "customer_anonymised": "An anonymised customer cannot be merged.",
+    "target_archived": "The customer that stays is archived. Restore it first, or swap the two.",
     "visit_missing": "Plan a visit first.",
     "visit_running": "A visit of this order has started and is not finished.",
     "hold_expired": "The held time is no longer kept. Choose a time again.",
@@ -235,7 +245,11 @@
     "employee_linked": "This employee already has a login.",
     "other_email": "This invitation is for another email.",
     "email_unverified": "Confirm your email first.",
-    "order_cancelled": "The order is cancelled. Discard the draft instead."
+    "order_cancelled": "The order is cancelled. Discard the draft instead.",
+    "control_characters": "Remove line breaks and tabs.",
+    "wrong_type": "Use a PNG or JPEG file.",
+    "too_large": "The file is larger than 1 MB.",
+    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -286,6 +300,16 @@
       "WON": "Won",
       "LOST": "Lost",
       "DISQUALIFIED": "Not a request"
+    },
+    "quote": {
+      "DRAFT": "Draft",
+      "SENT": "Sent",
+      "PENDING_APPROVAL": "To approve",
+      "ACCEPTED": "Accepted",
+      "DECLINED": "Declined",
+      "EXPIRED": "Expired",
+      "SUPERSEDED": "Replaced",
+      "WITHDRAWN": "Withdrawn"
     },
     "salesOrder": {
       "REQUESTED": "Requested",
@@ -591,13 +615,34 @@
     "nobody": "—",
     "numbers": "This month",
     "revenue": "Revenue",
-    "revenueChange": "{change} against the days before",
     "activeOrders": "Active orders",
     "newLeads": "New leads",
     "unpaid": "Unpaid",
     "overdue": "{amount} overdue",
     "attention": "Needs attention",
     "nothingWaits": "Nothing waits for you.",
+    "unpaidTitle": "Unpaid invoices",
+    "nothingUnpaid": "Nothing unpaid.",
+    "createInvoice": "Create invoice",
+    "overdueWord": "Overdue",
+    "paymentsTitle": "Recent payments",
+    "noPayments": "No payments yet",
+    "recordPayment": "Record a payment",
+    "quotesTitle": "Quotes with customers",
+    "quotesCount": "{count} waiting",
+    "noQuotesWaiting": "No quotes are waiting",
+    "newQuote": "New quote",
+    "quoteOpened": "Opened",
+    "quoteNotOpened": "Not opened",
+    "quoteEndsSoon": "Ends soon",
+    "quoteSentToday": "Sent today",
+    "quoteSentOneDay": "Sent 1 day ago",
+    "quoteSentDays": "Sent {days} days ago",
+    "quoteLastDay": "Last day",
+    "quoteOneDayLeft": "1 day left",
+    "quoteDaysLeft": "{days} days left",
+    "activityTitle": "Activity",
+    "nothingHappened": "Nothing has happened yet. Create a lead or an order.",
     "since": "since {moment}",
     "reason": {
       "CONVERSATION_WAITING": "Waits for an answer",
@@ -607,13 +652,74 @@
       "INVOICE_OVERDUE": "Overdue",
       "PAYMENT_DISPUTED": "Payment disputed"
     },
+    "trendUp": "Up {change} against the days before",
+    "trendDown": "Down {change} against the days before",
+    "trendSame": "No change against the days before",
+    "revenueLine": "Revenue of the last 8 weeks, from {first} to {last}",
+    "leadsLine": "New leads of the last 8 weeks, from {first} to {last}",
+    "weeksShow": "Show the last 8 weeks as a table",
+    "weeksCaption": "The last 8 weeks",
+    "weekOf": "Week of",
+    "revenueByWeek": "Revenue by week",
+    "thisWeek": "This week",
+    "weekOfDate": "Week of {date}",
+    "noRevenue": "No payments yet. Record or collect the first payment.",
+    "openInvoices": "Open invoices",
+    "weekVisits": "Visits this week",
+    "visitsOne": "1 visit",
+    "visitsMany": "{count} visits",
+    "today": "Today",
+    "noVisitsWeek": "No visits this week.",
+    "planVisit": "Plan a visit",
+    "leadsByStage": "Leads by stage",
+    "leadsOne": "1 lead",
+    "leadsMany": "{count} leads",
+    "noLeads": "No leads yet",
+    "stage": "Stage",
+    "leads": "Leads",
+    "share": "Share",
+    "ordersByStatus": "Orders",
+    "ordersOne": "1 order",
+    "ordersMany": "{count} orders",
+    "ordersWaiting": "{orders} · Waiting {count}",
+    "noOrders": "No orders yet",
+    "completedThisWeek": "Completed this week",
+    "status": "Status",
+    "orders": "Orders",
+    "day": "Day",
+    "visits": "Visits",
+    "cashWeek": "Cash this week",
+    "nothingDue": "Nothing is due this week",
+    "amountDue": "Due",
+    "overdueSum": "Overdue: {amount}",
+    "last30Days": "Last 30 days",
+    "noLeads30": "No leads in the last 30 days",
+    "funnelStep": "Step",
+    "funnelCreated": "Leads created",
+    "funnelQuoted": "Quote sent",
+    "funnelWon": "Won",
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
       "tax": "Continue with tax",
       "team": "Continue with the team"
     },
-    "backToStart": "Back to Get started"
+    "backToStart": "Back to Get started",
+    "todayBlock": "Today's visits",
+    "newLeadsAllLocations": "New leads: all locations",
+    "approvals": "To approve",
+    "approvalsAll": "All quotes to approve",
+    "approvalRow": "{customer} · {total}",
+    "approvalBy": "By {author}",
+    "approvalDiscount": "{discount} off",
+    "approvalNoDiscount": "No discount",
+    "crew": {
+      "view": "Show today's visits",
+      "list": "List",
+      "crew": "By crew",
+      "lanes": "Visits by crew",
+      "noOne": "No one yet"
+    }
   },
   "locations": {
     "title": "Locations",
@@ -739,9 +845,24 @@
       "questionsNone": "If you have a question about it, please contact {company}:",
       "subjectJob": "Invoice {number} for {job} from {company}",
       "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "quote": {
+      "subject": "Quote {number} from {company}",
+      "body": "Hello {name},\n\nattached is quote {number} from {company} for {total}. It is valid until {validUntil}.\n\nTo accept or decline it, open {link}\n\n{questions}\n\n{company}\n{address}",
+      "bodyNoLink": "Hello {name},\n\nattached is quote {number} from {company} for {total}. It is valid until {validUntil}.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "quoteAccepted": {
+      "subject": "You accepted quote {number}",
+      "body": "Hello {name},\n\nthank you for accepting quote {number} from {company} for {total}. The quote you accepted is attached. {company} will contact you to plan the work.\n\n{questions}\n\n{company}\n{address}"
     }
   },
   "leads": {
+    "funnel": {
+      "created": "Leads created from {from} to {to}",
+      "quoted": "Leads created from {from} to {to} with a sent quote",
+      "won": "Leads created from {from} to {to} and won",
+      "all": "All leads"
+    },
     "title": "Leads",
     "leadTitle": "Lead",
     "newLead": "New lead",
@@ -905,6 +1026,32 @@
     "due": "Due",
     "total": "Total",
     "draft": "Draft",
+    "merge": {
+      "open": "Merge with another customer",
+      "title": "Merge two customers",
+      "other": "Customer to merge with",
+      "otherHint": "Search by name, phone or email.",
+      "stays": "Stays",
+      "mergedIn": "Is merged into it",
+      "comparison": "What stays and what moves",
+      "field": "Field",
+      "name": "Name",
+      "phone": "Phone",
+      "email": "Email",
+      "addresses": "Addresses",
+      "orders": "Orders",
+      "balance": "Balance",
+      "none": "—",
+      "isAdded": "{value} · is added",
+      "alreadyThere": "{value} · already there",
+      "moves": "{value} · move",
+      "swap": "Swap",
+      "cannotUndo": "This cannot be undone.",
+      "nameKept": "The name {name} is kept as a note.",
+      "confirm": "Merge customers",
+      "cancel": "Cancel",
+      "merged": "{source} is merged into {target}."
+    },
     "import": {
       "open": "Import customers",
       "title": "Import customers",
@@ -976,6 +1123,79 @@
       "allImported": "Every row was imported."
     }
   },
+  "quotes": {
+    "title": "Quotes",
+    "views": "Views of the quotes",
+    "view": {
+      "open": "Open",
+      "toApprove": "To approve",
+      "accepted": "Accepted",
+      "ended": "Ended",
+      "all": "All"
+    },
+    "number": "Number",
+    "customer": "Customer",
+    "status": "Status",
+    "total": "Total",
+    "validUntil": "Valid until",
+    "daysLeft": "{date} · {days} days left",
+    "lastDay": "{date} · last day today",
+    "oneDayLeft": "{date} · 1 day left",
+    "revision": "{number} (revision {revision})",
+    "empty": "No quotes here",
+    "emptyHint": {
+      "open": "Drafts and sent quotes show here until the customer answers.",
+      "toApprove": "Quotes whose discount needs an approval show here.",
+      "accepted": "Quotes the customer accepted show here, each with its order.",
+      "ended": "Declined, expired, replaced and withdrawn quotes show here.",
+      "all": "Every quote of the company shows here."
+    },
+    "heading": "Quote {number}",
+    "headingRevision": "Quote {number}, revision {revision}",
+    "lines": "Lines",
+    "message": "Message to the customer",
+    "subtotal": "Subtotal",
+    "discount": "Discount",
+    "tax": "Tax",
+    "total": "Total",
+    "saving": "Saving…",
+    "savedAt": "Saved {time}",
+    "unsaved": "Finish the lines to save.",
+    "saveFailed": "The draft could not be saved: {reason}",
+    "retry": "Try again",
+    "conflict": "This draft was changed in another window. Which version do you keep?",
+    "keepMine": "Keep mine",
+    "takeTheirs": "Use the other version",
+    "readOnly": "Only a draft can be changed.",
+    "newQuote": "New quote",
+    "newTitle": "New quote for {customer}",
+    "location": "Location",
+    "review": "Review and send",
+    "preview": "What the customer gets",
+    "previewHint": "Check the document, the address and the last day. After sending, the quote cannot change: a change makes a new revision.",
+    "for": "For",
+    "address": "Address",
+    "noAddress": "No address. The customer gets the quote by its link.",
+    "send": "Send to {customer}",
+    "backToEdit": "Back to editing",
+    "sent": "Quote {number} is sent.",
+    "waitsForApproval": "Quote {number} waits for approval. An owner or admin, or a member whose limit covers it, approves it before it goes to the customer.",
+    "change": "Change",
+    "changeHint": "A sent quote does not change. Change makes revision {revision} as a draft; this one is then replaced.",
+    "withdraw": "Withdraw",
+    "withdrawReason": "Reason (optional)",
+    "withdrawConfirm": "Withdraw the quote",
+    "withdrawn": "Quote {number} is withdrawn.",
+    "cancel": "Cancel",
+    "times": "History",
+    "sentAt": "Sent",
+    "viewedAt": "First opened",
+    "answeredAt": "Accepted",
+    "notYet": "Not yet",
+    "declineReason": "Reason of the customer",
+    "revisions": "Revisions",
+    "revisionItem": "Revision {revision}"
+  },
   "orders": {
     "title": "Orders",
     "orderTitle": "Order",
@@ -994,6 +1214,10 @@
     },
     "toConfirmHint": "An order that is not confirmed is cancelled at the time shown. Plan a visit to confirm it.",
     "searchLabel": "Search orders",
+    "statusFilter": "Status",
+    "allStatuses": "All statuses",
+    "completedIn": "Completed {from} to {to}",
+    "anyCompletion": "Any time",
     "searchPlaceholder": "Number or customer",
     "number": "Number",
     "customer": "Customer",
@@ -1405,6 +1629,13 @@
     "paid": "Paid",
     "balance": "Balance due"
   },
+  "quotePdf": {
+    "title": "Quote {number}",
+    "titleRevision": "Quote {number}, revision {revision}",
+    "sent": "Sent",
+    "validUntil": "Valid until",
+    "preparedFor": "Prepared for"
+  },
   "work": {
     "title": "My visits",
     "today": "Today",
@@ -1487,6 +1718,8 @@
   "invoices": {
     "title": "Invoices",
     "newInvoice": "New invoice",
+    "dueOnDay": "Open invoices due on {date}",
+    "allOpen": "All open invoices",
     "views": "Views of the invoices",
     "view": {
       "overdue": "Overdue",
@@ -1842,6 +2075,64 @@
     "sameEmail": "This is already the email of the login.",
     "tooManyEmailChanges": "Too many email changes."
   },
+  "channels": {
+    "title": "Channels",
+    "description": "How your customers hear from you: the company's number and mailbox, and the reminders.",
+    "senders": "Phone number and mailbox",
+    "sms": "SMS",
+    "email": "Email",
+    "noNumber": "No company number yet.",
+    "noMailbox": "No company mailbox yet.",
+    "registration": {
+      "NONE": "Not registered with the carriers",
+      "PENDING": "Registration pending",
+      "APPROVED": "Registered",
+      "REJECTED": "Registration refused"
+    },
+    "missing": "The carriers still ask for: {items}.",
+    "missingItem": {
+      "legal_name": "the legal name",
+      "tax_number": "the tax number",
+      "address": "the address",
+      "website": "the website",
+      "other": "more details"
+    },
+    "byEmail": "Until the number is registered with the carriers, messages go by email.",
+    "reminders": "Reminders",
+    "remindersIntro": "Reminders go to customers at fixed times. Switch them off for visits or invoices separately.",
+    "visits": "Visit reminders",
+    "visitsWhen": "24 and 2 hours before a visit.",
+    "invoices": "Invoice reminders",
+    "invoicesWhen": "3 days before the due date, on it, and 3, 7 and 14 days after.",
+    "readOnly": "Only an owner or admin can switch reminders.",
+    "example": "Example in {language}",
+    "english": "English",
+    "spanish": "Spanish",
+    "examples": {
+      "visit": {
+        "en": "Hi {name}, this is {company}. Reminder: your visit is on {day} at {time}. Reply to change it.",
+        "es": "Hola {name}, le escribe {company}. Recordatorio: su visita es el {day} a las {time}. Responda para cambiarla."
+      },
+      "invoice": {
+        "en": "Hi {name}, this is {company}. Invoice {number} for {amount} is due on {day}. Pay online: {link}",
+        "es": "Hola {name}, le escribe {company}. La factura {number} por {amount} vence el {day}. Pague en línea: {link}"
+      }
+    },
+    "exampleData": {
+      "name": "Maria",
+      "visitDay": "Tuesday, March 4",
+      "visitDayEs": "martes 4 de marzo",
+      "time": "9:00 AM",
+      "number": "INV-1042",
+      "amount": "$180.00",
+      "invoiceDay": "March 10",
+      "invoiceDayEs": "10 de marzo",
+      "link": "pay.example/inv-1042"
+    },
+    "on": "{name} on",
+    "off": "{name} off",
+    "saved": "Saved."
+  },
   "website": {
     "title": "Website chat",
     "description": "The chat button on your website: where it may show, what it says first, and the line of code to add.",
@@ -1924,6 +2215,69 @@
       "unknown": "The file could not be read. Upload it again, or send it to support."
     }
   },
+  "dashboard": {
+    "seeAll": "See all",
+    "blockFailed": "{title} could not be loaded.",
+    "myTasks": "My tasks",
+    "lateCount": "{count} late",
+    "late": "Late",
+    "addTask": "Add a task",
+    "waiting": "Waiting for you",
+    "openInbox": "Open inbox",
+    "waitingCount": "{count} waiting",
+    "noOneWaiting": "No one is waiting.",
+    "filters": {
+      "label": "Period and location",
+      "period": "Period",
+      "location": "Location",
+      "allLocations": "All locations",
+      "periods": {
+        "week": "This week",
+        "month": "This month",
+        "last30": "Last 30 days",
+        "quarter": "This quarter"
+      }
+    },
+    "start": {
+      "title": "Getting started",
+      "progress": "{done} of {total} done",
+      "done": "Done",
+      "open": "Open",
+      "hide": "Hide",
+      "steps": {
+        "COMPANY": "Company address and opening hours",
+        "SERVICE": "A service with its price",
+        "TEAM": "A team member invited",
+        "CUSTOMER": "A first lead or customer",
+        "CHAT": "Website chat or AI knowledge",
+        "INVOICE": "A first invoice"
+      },
+      "actions": {
+        "COMPANY": "Add the address",
+        "SERVICE": "Add a service",
+        "TEAM": "Invite a member",
+        "CUSTOMER": "Add a lead",
+        "CHAT": "Add AI knowledge",
+        "INVOICE": "Create an invoice"
+      }
+    },
+    "followUps": {
+      "title": "Follow up",
+      "count": "{count} to follow up",
+      "empty": "No one is waiting for a follow-up",
+      "days": "{days} days without contact",
+      "dayOne": "1 day without contact",
+      "late": "{days} days late",
+      "lateOne": "1 day late",
+      "addTask": "Add task"
+    },
+    "live": {
+      "label": "Updates of the start page",
+      "updated": "Updated {time}",
+      "notLive": "Not live",
+      "refresh": "Refresh"
+    }
+  },
   "import": {
     "report": {
       "line": "Line",
@@ -1994,5 +2348,28 @@
       "title": "The quote did not load",
       "text": "Wait a minute and load the page again."
     }
+  },
+  "brand": {
+    "title": "Brand",
+    "description": "The name, logo and color that customers see on quotes, invoices and your customer pages.",
+    "displayName": "Name for customers",
+    "displayNameHint": "Customers see this name. It can differ from the legal name.",
+    "logo": "Logo",
+    "noLogo": "No logo. Customers see the name only.",
+    "uploadLogo": "Choose a logo",
+    "replaceLogo": "Choose another logo",
+    "removeLogo": "Remove logo",
+    "logoHint": "PNG or JPEG, up to 1 MB. The logo is checked when you save.",
+    "logoAlt": "Logo of {name}",
+    "sendFailed": "The file could not be sent. Try again.",
+    "color": "Main color",
+    "colorHint": "# and six digits or letters A to F, such as #1F6FEB. Leave it empty for the default color.",
+    "colorPicker": "Pick the main color",
+    "colorInvalid": "Write the color as # and six digits or letters A to F, such as #1F6FEB.",
+    "previewTitle": "Preview",
+    "previewNoName": "Your company",
+    "previewText": "Your quote is ready. Check it and accept it online.",
+    "previewButton": "Accept quote",
+    "saved": "The brand is saved."
   }
 }

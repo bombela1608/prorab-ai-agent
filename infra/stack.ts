@@ -14,6 +14,7 @@ import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as rds from "aws-cdk-lib/aws-rds";
 import * as route53 from "aws-cdk-lib/aws-route53";
+import * as route53targets from "aws-cdk-lib/aws-route53-targets";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as secrets from "aws-cdk-lib/aws-secretsmanager";
 import * as sns from "aws-cdk-lib/aws-sns";
@@ -55,6 +56,9 @@ export const SITE_DOWN_MINUTES = 3;
 export const EVENT_WAIT_MS = 5 * 60_000;
 /** The worker writes the age of the oldest waiting event every minute (QUEUE_REPORT_MS in src/worker.ts). */
 const QUEUE_REPORT_PERIOD = cdk.Duration.minutes(1);
+/** Secrets that the owner creates by hand, so their values never pass through CDK or Git. The app and the worker read them. */
+const WIDGET_TOKEN_KEYS_SECRET = "prorab/widget-token-keys"; // chat visitor tokens (#177)
+const LINK_SIGNING_KEYS_SECRET = "prorab/link-signing-keys"; // public links of quotes, invoices and visits (#416)
 /** Log lines, and so the collected errors, are kept for a month. */
 const LOG_RETENTION = logs.RetentionDays.ONE_MONTH;
 /** The engine of the local database is PostgreSQL 17 with pgvector (compose.yaml). */
@@ -97,6 +101,8 @@ export class ProrabStack extends cdk.Stack {
     super(scope, id, props);
     const { domain, alarmEmail, imageTag } = props;
     const appHost = `app.${domain}`;
+    // The chat widget answers only on its own host (#179), served by the same load balancer and certificate (#177).
+    const widgetHost = `widget.${domain}`;
     const appUrl = `https://${appHost}`;
 
     const { zone } = props;
@@ -187,6 +193,8 @@ export class ProrabStack extends cdk.Stack {
       SMTP_USER: ecs.Secret.fromSecretsManager(smtp, "username"),
       SMTP_PASSWORD: ecs.Secret.fromSecretsManager(smtp, "password"),
       ...(SIGN_UP_OPEN ? {} : { SIGN_UP_CODE: ecs.Secret.fromSecretsManager(signUpCode) }),
+      WIDGET_TOKEN_KEYS: ecs.Secret.fromSecretsManager(secrets.Secret.fromSecretNameV2(this, "WidgetTokenKeys", WIDGET_TOKEN_KEYS_SECRET)),
+      LINK_SIGNING_KEYS: ecs.Secret.fromSecretsManager(secrets.Secret.fromSecretNameV2(this, "LinkSigningKeys", LINK_SIGNING_KEYS_SECRET)),
     };
     const runtime = { cpuArchitecture: ecs.CpuArchitecture.ARM64, operatingSystemFamily: ecs.OperatingSystemFamily.LINUX };
     const logGroup = (name: string) => new logs.LogGroup(this, `${name}Logs`, { retention: LOG_RETENTION, removalPolicy: cdk.RemovalPolicy.DESTROY });
@@ -208,12 +216,21 @@ export class ProrabStack extends cdk.Stack {
       taskSubnets: { subnetType: ec2.SubnetType.PUBLIC },
       domainName: appHost,
       domainZone: zone,
-      certificate: new acm.Certificate(this, "Certificate", { domainName: appHost, validation: acm.CertificateValidation.fromDns(zone) }),
+      certificate: new acm.Certificate(this, "Certificate", {
+        domainName: appHost,
+        subjectAlternativeNames: [widgetHost],
+        validation: acm.CertificateValidation.fromDns(zone),
+      }),
       redirectHTTP: true,
       healthCheckGracePeriod: START_GRACE,
       minHealthyPercent: 100,
       maxHealthyPercent: 200,
       circuitBreaker: { rollback: true },
+    });
+    new route53.ARecord(this, "WidgetRecord", {
+      zone,
+      recordName: widgetHost,
+      target: route53.RecordTarget.fromAlias(new route53targets.LoadBalancerTarget(app.loadBalancer)),
     });
     app.targetGroup.configureHealthCheck({ path: "/health", healthyHttpCodes: "200" });
     // The pattern refuses 0 tasks, which only the first release needs.
