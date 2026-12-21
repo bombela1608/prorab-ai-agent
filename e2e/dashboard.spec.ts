@@ -83,6 +83,12 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
+    // PILOT-F7.D25: a period changes the numbers, and the start page keeps it without the address.
+    await page.getByRole("navigation", { name: "Period and location" }).getByRole("link", { name: "This quarter" }).click();
+    await expect(page.getByRole("region", { name: "This quarter", exact: true }).getByRole("link", { name: /^Active orders/ })).toBeVisible();
+    await page.goto(`/t/${setup.full.slug}`);
+    await expect(page.getByRole("region", { name: "This quarter", exact: true })).toBeVisible();
+    expect(await scrollsSideways(page)).toBe(false);
     await close(page);
   });
 

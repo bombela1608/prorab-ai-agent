@@ -6,6 +6,7 @@
 // Below that one column, in the order a person on the phone looks first: the checklist, numbers, today, what needs
 // attention, own tasks, overdue follow-ups, waiting conversations, leads, revenue, the week, unpaid invoices, payments,
 // activity, then quotes with the customer, cash this week, conversion and AI activity last.
+// The choice of period and location (D25) sits between the checklist and the numbers, on the phone too.
 // Blocks not built yet are left out. The blocks of the left and the right column start at their own column, and the
 // grid fills a gap with the next block that fits ("dense"), so a missing block leaves no hole.
 
@@ -13,6 +14,8 @@ export const DASHBOARD_GRID = "grid grid-cols-1 gap-4 lg:grid-flow-row-dense lg:
 
 /** The classes of each slot: its order on the phone, then its order, column and width at 1280 px. */
 export const SLOT = {
+  // The choice of period and location (D25), right above the numbers it changes, on both widths.
+  filters: "order-0 lg:order-0 lg:col-span-12",
   gettingStarted: "order-first lg:order-first lg:col-span-12",
   numbers: "order-1 lg:order-1 lg:col-span-12",
   revenue: "order-8 lg:order-2 lg:col-span-8 lg:col-start-1",

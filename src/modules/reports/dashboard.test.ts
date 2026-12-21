@@ -261,6 +261,16 @@ describe("the numbers of the dashboard", () => {
     expect(answer.errors?.[0].extensions?.code).toBe("FORBIDDEN");
   });
 
+  // PILOT-F7.D25: the choice of a location offers only the locations of the person; the server refuses another one.
+  it("are refused for a location outside the locations of the person", async () => {
+    const manager = await createLogin(owner, "Mia Main");
+    await addMember(owner, company.id, manager, "operations", { locationIds: [mainLocation] });
+    const own = await run(manager, DASHBOARD, { period, locationId: mainLocation });
+    expect(own.errors).toBeUndefined();
+    const other = await run(manager, DASHBOARD, { period, locationId: otherLocation });
+    expect(other.errors?.[0].extensions?.code).toBe("FORBIDDEN");
+  });
+
   it("refuse a period that ends before it starts or is longer than a year", async () => {
     for (const wrong of [{ from: "2026-12-10", to: "2026-12-09" }, { from: "2025-01-01", to: "2026-12-31" }]) {
       const answer = await run(founder, DASHBOARD, { period: wrong });

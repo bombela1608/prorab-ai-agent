@@ -27,8 +27,26 @@ function lineOf(values: (number | null)[]): number[] | null {
 const HEADING = "mb-2 text-sm font-medium text-text-muted";
 const GRID = "grid grid-cols-2 gap-3 lg:grid-cols-4";
 
-/** The numbers of this month, each opening its list. A number the person may not see is null and has no card. */
-export function DashboardNumbers({ numbers, base, className }: { numbers: DashboardNumbersData; base: string; className?: string }) {
+/**
+ * The numbers of the chosen period (D25; this month without a choice), each opening its list. A number the person may not
+ * see is null and has no card. New leads open the leads created in the period; with one location chosen they say that
+ * they are of all locations, because a lead has no location.
+ */
+export function DashboardNumbers({
+  numbers,
+  base,
+  title = t("start.numbers"),
+  leadsHref = `${base}/leads`,
+  oneLocation = false,
+  className,
+}: {
+  numbers: DashboardNumbersData;
+  base: string;
+  title?: string;
+  leadsHref?: string;
+  oneLocation?: boolean;
+  className?: string;
+}) {
   const money = (value: { amount: string; currency: string }) => formatMoney(value.amount, value.currency);
   const weeks = numbers.weeks;
   const revenueLine = lineOf(weeks.map((week) => (week.revenue ? Number(week.revenue.amount) : null)));
@@ -38,7 +56,7 @@ export function DashboardNumbers({ numbers, base, className }: { numbers: Dashbo
   return (
     <section aria-labelledby="numbers-title" className={className}>
       <h2 id="numbers-title" className={HEADING}>
-        {t("start.numbers")}
+        {title}
       </h2>
       <div className={GRID}>
         {numbers.revenue && (
@@ -57,7 +75,8 @@ export function DashboardNumbers({ numbers, base, className }: { numbers: Dashbo
             value={numbers.newLeads}
             trend={trendOf(numbers.newLeadsChange)}
             chart={leadsLine && <Sparkline values={leadsLine} label={t("start.leadsLine", { first: String(leadsLine[0]), last: String(leadsLine[leadsLine.length - 1]) })} />}
-            href={`${base}/leads`}
+            detail={oneLocation ? t("start.newLeadsAllLocations") : undefined}
+            href={leadsHref}
           />
         )}
         {numbers.unpaid && (
