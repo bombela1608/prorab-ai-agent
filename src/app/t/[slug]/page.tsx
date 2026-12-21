@@ -10,10 +10,12 @@ import {
   GettingStartedDocument,
   InboxListDocument,
   RecentPaymentsDocument,
+  WaitingQuotesDocument,
+  type WaitingQuotesQuery,
   StartDocument,
   TasksPageDocument,
   TodayDocument,
-  WaitingQuotesDocument,
+  ApprovalQuotesDocument,
   type DashboardQuery,
   type InboxListQuery,
   type RecentPaymentsQuery,
@@ -40,6 +42,8 @@ import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
 import { GettingStarted, GettingStartedView } from "./dashboard-start";
 import { showsGettingStarted, type GettingStartedCard } from "./dashboard-start-model";
+import { DashboardQuotes } from "./dashboard-quotes";
+import { WAITING_QUOTE_STATUSES, WAITING_QUOTES_READ } from "./dashboard-quotes-model";
 import { LeadsByStage } from "./dashboard-pipeline";
 import { CashThisWeek } from "./dashboard-cash";
 import { ConversionFunnel } from "./dashboard-conversion";
@@ -148,6 +152,12 @@ export default async function CompanyStart({ params, searchParams }: { params: P
           .then((answer) => answer.payments.nodes)
           .catch(failed)
       : null;
+  // "Quotes with customers" (PILOT-F7.D15): the sent quotes of the quotes list, in the range of the person.
+  const quotes = can("quote.read")
+    ? runOperation(context, WaitingQuotesDocument, { status: [...WAITING_QUOTE_STATUSES], first: WAITING_QUOTES_READ })
+        .then((answer) => answer.quotes)
+        .catch(failed)
+    : null;
   // PILOT-F7.D5: the visits of each day of this week, from Monday, each the count of that day's list with the statuses
   // that the calendar shows, one after the other to hold one connection.
   const weekVisits = async (): Promise<WeekDay[]> => {
@@ -161,7 +171,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
   const week = can("schedule.read") ? weekVisits().catch(failed) : null;
   // "To approve" (#495): the list's view To approve, one more than shown, so the person's own quote can be left out.
   const approvals = can("quote.approve")
-    ? runOperation(context, WaitingQuotesDocument, { first: APPROVALS_SHOWN + 1 })
+    ? runOperation(context, ApprovalQuotesDocument, { first: APPROVALS_SHOWN + 1 })
         .then((answer) => waitingQuotesOf(answer.quotes, me.id))
         .catch(failed)
     : null;
@@ -284,6 +294,18 @@ export default async function CompanyStart({ params, searchParams }: { params: P
               pages={{ LEAD: hasPage(slug, "/leads", can), SALES_ORDER: hasPage(slug, "/orders", can), INVOICE: hasPage(slug, "/invoices", can) }}
               newLead={hasPage(slug, "/leads", can) ? `${base}/leads?lead=new` : null}
               newOrder={hasPage(slug, "/orders", can) ? `${base}/orders/new` : null}
+            />
+          </Suspense>
+        )}
+        {quotes && (
+          <Suspense fallback={loading(t("start.quotesTitle"), SLOT.quotes)}>
+            <QuotesBlock
+              quotes={quotes}
+              slug={slug}
+              zone={zone}
+              now={now}
+              canOpen={hasPage(slug, "/quotes", can)}
+              newQuote={hasPage(slug, "/quotes", can) && hasPage(slug, "/customers", can) && can("quote.manage") ? `${base}/customers` : null}
             />
           </Suspense>
         )}
@@ -456,4 +478,19 @@ async function ActivityBlock({
 }) {
   const loaded = await numbers;
   return <RecentActivity entries={loaded?.recentActivity ?? []} state={loaded ? "ready" : "error"} className={SLOT.activity} {...rest} />;
+}
+
+async function QuotesBlock({
+  quotes,
+  ...rest
+}: {
+  quotes: Promise<WaitingQuotesQuery["quotes"] | null>;
+  slug: string;
+  zone: string;
+  now: number;
+  canOpen: boolean;
+  newQuote: string | null;
+}) {
+  const loaded = await quotes;
+  return <DashboardQuotes quotes={loaded?.nodes ?? []} total={loaded?.totalCount ?? 0} state={loaded ? "ready" : "error"} className={SLOT.quotes} {...rest} />;
 }

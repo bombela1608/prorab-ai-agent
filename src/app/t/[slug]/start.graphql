@@ -87,7 +87,7 @@ query DashboardLocations {
 }
 
 # "To approve" (PILOT-F7 D11): the quotes of the list's view To approve, the first of them with what the block shows.
-query WaitingQuotes($first: Int!) {
+query ApprovalQuotes($first: Int!) {
   quotes(status: [PENDING_APPROVAL], first: $first) {
     totalCount
     nodes {
@@ -110,5 +110,23 @@ mutation GettingStartedHide {
   gettingStartedHide {
     gettingStarted { hidden }
     errors { code reason message field details }
+  }
+}
+
+# "Quotes with customers" (PILOT-F7.D15): sent quotes from the quotes list, in the range of the person. The list is newest
+# first; the block shows the oldest of one page, and the count of all.
+query WaitingQuotes($status: [QuoteStatus!], $first: Int!) {
+  quotes(status: $status, first: $first) {
+    nodes {
+      id
+      number
+      status
+      sentAt
+      viewedAt
+      validUntil
+      customer { id displayName }
+      total { amount currency }
+    }
+    totalCount
   }
 }

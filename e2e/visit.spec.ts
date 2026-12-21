@@ -108,6 +108,9 @@ test("the start page shows the owner today's visits and its actions, with no ref
   const approvals = page.getByRole("region", { name: "To approve" });
   await expect(page.getByText("To approve could not be loaded.")).toHaveCount(0);
   expect((await approvals.count()) === 0 || (await approvals.getByRole("listitem").count()) > 0).toBe(true);
+  // PILOT-F7.D15: the block Quotes with customers shows its sent quotes or its empty state.
+  const waitingQuotes = page.getByRole("region", { name: "Quotes with customers" });
+  await expect(waitingQuotes.getByRole("listitem").first().or(waitingQuotes.getByText("No quotes are waiting"))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();
