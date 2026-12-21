@@ -100,3 +100,19 @@ describe("the cash of this week in the mock (PILOT-F7.D17)", () => {
     expect(ownerDashboard.cashWeek).toBeNull();
   });
 });
+
+describe("the conversion of the mock (PILOT-F7.D16)", () => {
+  it("gives the last 30 days, each count that of its leads list", async () => {
+    type Conversion = { from: string; to: string; leads: number; quoted: number | null; won: number };
+    const { ownerDashboard } = await run<{ ownerDashboard: { conversion: Conversion } }>("query($period: DateRange!) { ownerDashboard(period: $period) { conversion { from to leads quoted won } } }", { period: YEAR });
+    const { conversion } = ownerDashboard;
+    expect(Math.round((Date.parse(conversion.to) - Date.parse(conversion.from)) / 86_400_000)).toBe(29);
+    const period = { from: `${conversion.from}T00:00:00.000Z`, to: new Date(Date.parse(conversion.to) + 86_400_000).toISOString() };
+    const count = async (filter: Record<string, unknown>) =>
+      (await run<{ leads: { totalCount: number } }>("query($filter: LeadFilter) { leads(filter: $filter, first: 1) { totalCount } }", { filter: { period, ...filter } })).leads.totalCount;
+    expect(conversion.leads).toBe(await count({}));
+    expect(conversion.quoted).toBe(await count({ quoted: true }));
+    expect(conversion.won).toBe(await count({ status: ["WON"] }));
+    expect(conversion.leads).toBeGreaterThan(0);
+  });
+});

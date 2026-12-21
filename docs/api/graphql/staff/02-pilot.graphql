@@ -507,6 +507,8 @@ extend input LeadInput {
 extend input LeadFilter {
   "Leads created in this period."
   period: DateTimeRange
+  "Leads with at least one quote that was sent (PILOT-F7.D16). Needs quote.read."
+  quoted: Boolean
 }
 
 extend input CustomerInput {
@@ -1102,6 +1104,19 @@ type DashboardDay {
   amount: Money!
 }
 
+"The conversion of the dashboard: leads created in the last 30 days, of all locations, as the leads list counts them."
+type DashboardConversion {
+  "The first day, 29 days before today, in the company's time zone."
+  from: Date!
+  "Today in the company's time zone."
+  to: Date!
+  leads: Int!
+  "Of these, the leads with a sent quote. Null without quote.read."
+  quoted: Int
+  "Of these, the leads won."
+  won: Int!
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1125,6 +1140,8 @@ type OwnerDashboard {
   pipeline: [DashboardStage!]
   "Monday to Sunday of this week in the time zone of the location (of the company without one), each day the list invoices(status: OPEN, PARTIALLY_PAID, due: that day). Null without invoice.read."
   cashWeek: [DashboardDay!]
+  "The last 30 days, whatever the period and location. Null without lead.read."
+  conversion: DashboardConversion
 }
 
 type SearchResult {

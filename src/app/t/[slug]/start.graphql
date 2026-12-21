@@ -50,6 +50,8 @@ query Dashboard($period: DateRange!) {
     recentActivity(first: 10) { id title occurredAt actor { name } subject { type id label } }
     # The block Cash this week (PILOT-F7.D17).
     cashWeek { date amount { amount currency } }
+    # The block Last 30 days (PILOT-F7.D16).
+    conversion { from to leads quoted won }
   }
 }
 

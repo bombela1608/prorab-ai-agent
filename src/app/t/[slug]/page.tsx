@@ -32,6 +32,7 @@ import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
 import { LeadsByStage } from "./dashboard-pipeline";
 import { CashThisWeek } from "./dashboard-cash";
+import { ConversionFunnel } from "./dashboard-conversion";
 import { RevenueByWeek } from "./dashboard-revenue";
 import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { MyTasks } from "./my-tasks";
@@ -202,6 +203,11 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             <UnpaidBlock numbers={numbers} slug={slug} zone={zone} now={now} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
           </Suspense>
         )}
+        {numbers && can("lead.read") && (
+          <Suspense fallback={loading(t("start.last30Days"), SLOT.conversion)}>
+            <ConversionBlock numbers={numbers} slug={slug} />
+          </Suspense>
+        )}
         {numbers && can("invoice.read") && (
           <Suspense fallback={loading(t("start.cashWeek"), SLOT.cashWeek)}>
             <CashBlock numbers={numbers} slug={slug} today={day.date} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
@@ -319,6 +325,11 @@ async function WeekBlock({ week, today, base, canPlan }: { week: Promise<WeekDay
 async function PipelineBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
   const loaded = await numbers;
   return <LeadsByStage pipeline={loaded ? loaded.pipeline : null} slug={slug} className={SLOT.pipeline} />;
+}
+
+async function ConversionBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
+  const loaded = await numbers;
+  return <ConversionFunnel conversion={loaded ? loaded.conversion : null} slug={slug} className={SLOT.conversion} />;
 }
 
 async function CashBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; today: string; canCreate: boolean }) {

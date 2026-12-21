@@ -22,7 +22,7 @@ const DATA: DashboardNumbersData = {
   attention: [],
   pipeline: [],
   topUnpaid: [],
-  recentActivity: [], cashWeek: [],
+  recentActivity: [], cashWeek: [], conversion: null,
   weeks: days.map((week, index) => ({ start: week.from, revenue: usd(REVENUE[index]), newLeads: LEADS[index] })),
 };
 
@@ -37,7 +37,7 @@ const EMPTY: DashboardNumbersData = {
   attention: [],
   pipeline: [],
   topUnpaid: [],
-  recentActivity: [], cashWeek: [],
+  recentActivity: [], cashWeek: [], conversion: null,
   weeks: days.map((week) => ({ start: week.from, revenue: usd(0), newLeads: 0 })),
 };
 

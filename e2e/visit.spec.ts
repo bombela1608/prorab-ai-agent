@@ -89,6 +89,9 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(waiting.getByRole("listitem").first().or(waiting.getByText("No one is waiting."))).toBeVisible();
   // PILOT-F7.D8: the block Unpaid shows its invoices or its empty state.
   await expect(page.getByRole("region", { name: "Unpaid invoices" }).getByRole("listitem").first().or(page.getByText("Nothing unpaid."))).toBeVisible();
+  // PILOT-F7.D16: the last 30 days, its steps or its empty state.
+  const funnel = page.getByRole("region", { name: "Last 30 days" });
+  await expect(funnel.getByRole("link", { name: /^Leads created/ }).or(funnel.getByText("No leads in the last 30 days"))).toBeVisible();
   // PILOT-F7.D17: cash this week, its bars or its empty state.
   const cash = page.getByRole("region", { name: "Cash this week" });
   await expect(cash.getByRole("link", { name: /^[A-Z][a-z]+day\b.*: \$[\d,.]+$/ }).first().or(cash.getByText("Nothing is due this week"))).toBeVisible();

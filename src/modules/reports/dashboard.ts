@@ -21,6 +21,9 @@ export { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, 
 const MAX_DAYS = 366;
 const DAY_MS = 86_400_000;
 
+/** The days of the block Conversion, today included (PILOT-F7.D16). */
+export const CONVERSION_DAYS = 30;
+
 /** The day after a calendar date, as a calendar date. */
 const nextDay = (date: string) => new Date(Date.parse(`${date}T00:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
 
@@ -49,7 +52,7 @@ function periodBefore(period: { from: string; to: string }, days: number): { fro
  * read only if the operation asks for them; the weeks cost one sum of payments and one count of leads per week, 16 in
  * all, read a week at a time so they hold at most two connections; the pipeline costs the read of the pipelines and one
  * count per stage of the first, one at a time; cash this week costs the zone of the location, the locations and one sum of
- * balances per day, 7 in all (D17).
+ * balances per day, 7 in all (D17); the conversion three counts of leads (D16).
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
@@ -129,6 +132,17 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
     return days.map((day) => ({ date: day.date, amount: money(day.amount) }));
   };
 
+  // Conversion (D16): the last 30 days to today in the company's zone, each count that of its leads list.
+  const conversion = async () => {
+    if (!context.can("lead.read")) return null;
+    const to = dateInZone(context.now, company.timeZone);
+    const from = addDays(to, -(CONVERSION_DAYS - 1));
+    const created = instants(periodOfDays({ from, to }, company.timeZone));
+    const count = async (filter: Record<string, unknown>) => (await readLeads(context, { filter: { period: created, ...filter } }, { countOnly: true })).totalCount ?? 0;
+    const [all, quoted, won] = await Promise.all([count({}), context.can("quote.read") ? count({ quoted: true }) : null, count({ status: ["WON"] })]);
+    return { from, to, leads: all, quoted, won };
+  };
+
   const [received, active, leads, owed] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid()]);
   const dashboard: Record<string, unknown> = { ...received, activeOrders: active, ...leads, ...owed };
   Object.defineProperty(dashboard, "attention", { enumerable: true, get: () => readAttention(context, { locationId, known }) });
@@ -141,5 +155,6 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   Object.defineProperty(dashboard, "weeks", { enumerable: true, get: weeks });
   Object.defineProperty(dashboard, "pipeline", { enumerable: true, get: pipeline });
   Object.defineProperty(dashboard, "cashWeek", { enumerable: true, get: cashWeek });
+  Object.defineProperty(dashboard, "conversion", { enumerable: true, get: conversion });
   return dashboard;
 }

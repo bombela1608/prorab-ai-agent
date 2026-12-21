@@ -54,6 +54,13 @@ for (const width of [1280, 390]) {
     }
     expect(await scrollsSideways(page)).toBe(false);
 
+    // PILOT-F7.D16: the last 30 days, leads created, quote sent and won, each a link to its list with its share.
+    const funnel = page.getByRole("region", { name: "Last 30 days" });
+    const steps = funnel.getByRole("link", { name: /^(Leads created|Quote sent|Won)\s*\d+ leads?\s*· (\d+%|-)$/ });
+    await expect(steps).toHaveCount(3);
+    for (const href of await steps.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) expect(href).toMatch(/^\/t\/alpha\/leads\?view=list&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&step=(created|quoted|won)$/);
+    expect(await scrollsSideways(page)).toBe(false);
+
     // PILOT-F7.D5: the visits of each day of this week, today named; a bar opens the calendar on its day.
     const week = page.getByRole("region", { name: "Visits this week" });
     await expect(week.getByRole("link", { name: /visits?$/ })).toHaveCount(7);
@@ -82,4 +89,15 @@ test("the invoices due on one day are the open invoices of that day", async ({ p
   await expect(page.getByRole("link", { name: /^Open/ })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "All open invoices" }).click();
   await expect(page).toHaveURL(/\/t\/alpha\/invoices\?view=open$/);
+});
+
+// PILOT-F7.D16: a step of the funnel opens the leads list of that step, as many as it says.
+test("a step of the last 30 days opens the list of its leads, as many as it says", async ({ page }) => {
+  await signIn(page, "Operations", "/t/alpha");
+  const step = page.getByRole("region", { name: "Last 30 days" }).getByRole("link", { name: /^Leads created/ });
+  const count = Number((await step.innerText()).match(/(\d+) leads?/)![1]);
+  await step.click();
+  await expect(page).toHaveURL(/\/t\/alpha\/leads\?view=list&from=.*&step=created$/);
+  await expect(page.getByText(/^Leads created from .+ to .+$/)).toBeVisible();
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(count + 1);
 });
