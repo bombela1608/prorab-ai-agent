@@ -86,7 +86,8 @@ test("a stage of leads by stage opens the list of its leads, as many as it says"
 // PILOT-F7.D17: a bar of Cash this week opens the open invoices due on its day, with the way back to all open ones.
 test("the invoices due on one day are the open invoices of that day", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha/invoices?due=2026-12-16");
-  await expect(page.getByText("Open invoices due on December 16, 2026", { exact: true })).toBeVisible();
+  // The heading of the list says it; the caption of its table says the same for screen readers.
+  await expect(page.getByText("Open invoices due on December 16, 2026", { exact: true }).and(page.locator("span"))).toBeVisible();
   await expect(page.getByRole("link", { name: /^Open/ })).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "All open invoices" }).click();
   await expect(page).toHaveURL(/\/t\/alpha\/invoices\?view=open$/);
