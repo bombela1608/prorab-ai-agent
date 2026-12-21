@@ -62,7 +62,8 @@
       "locations": "Locations",
       "tax": "Tax",
       "knowledge": "Knowledge",
-      "websiteChat": "Website chat"
+      "websiteChat": "Website chat",
+      "brand": "Brand"
     },
     "personMenuPrefix": "Menu of",
     "navCount": "{count} waiting",
@@ -239,7 +240,11 @@
     "employee_linked": "This employee already has a login.",
     "other_email": "This invitation is for another email.",
     "email_unverified": "Confirm your email first.",
-    "order_cancelled": "The order is cancelled. Discard the draft instead."
+    "order_cancelled": "The order is cancelled. Discard the draft instead.",
+    "control_characters": "Remove line breaks and tabs.",
+    "wrong_type": "Use a PNG or JPEG file.",
+    "too_large": "The file is larger than 1 MB.",
+    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -2108,5 +2113,28 @@
       "too_many": "The file has more than {limit} rows. Split it and upload the parts.",
       "failed": "This row could not be saved. Try it again in a new import."
     }
+  },
+  "brand": {
+    "title": "Brand",
+    "description": "The name, logo and color that customers see on quotes, invoices and your customer pages.",
+    "displayName": "Name for customers",
+    "displayNameHint": "Customers see this name. It can differ from the legal name.",
+    "logo": "Logo",
+    "noLogo": "No logo. Customers see the name only.",
+    "uploadLogo": "Choose a logo",
+    "replaceLogo": "Choose another logo",
+    "removeLogo": "Remove logo",
+    "logoHint": "PNG or JPEG, up to 1 MB. The logo is checked when you save.",
+    "logoAlt": "Logo of {name}",
+    "sendFailed": "The file could not be sent. Try again.",
+    "color": "Main color",
+    "colorHint": "# and six digits or letters A to F, such as #1F6FEB. Leave it empty for the default color.",
+    "colorPicker": "Pick the main color",
+    "colorInvalid": "Write the color as # and six digits or letters A to F, such as #1F6FEB.",
+    "previewTitle": "Preview",
+    "previewNoName": "Your company",
+    "previewText": "Your quote is ready. Check it and accept it online.",
+    "previewButton": "Accept quote",
+    "saved": "The brand is saved."
   }
 }
