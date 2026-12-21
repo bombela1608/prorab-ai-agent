@@ -46,6 +46,8 @@ query Dashboard($period: DateRange!, $locationId: ID) {
     attention { reason since subject { type id label } }
     weeks { start revenue { amount currency } newLeads }
     pipeline { stage { id name } count }
+    # The block Orders (PILOT-F7.D24).
+    orderStatuses { status count waiting completedFrom completedTo }
     # The block Unpaid (PILOT-F7.D8).
     topUnpaid { id number dueAt isOverdue customer { displayName } balance { amount currency } order { id location { id timeZone } } }
     # The block Activity (PILOT-F7.D10).

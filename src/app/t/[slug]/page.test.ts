@@ -109,23 +109,24 @@ describe("the slots of the first screen", async () => {
   };
   const sorted = (prefix: "" | "lg:") => (Object.keys(SLOT) as (keyof typeof SLOT)[]).sort((a, b) => orderOf(SLOT[a], prefix) - orderOf(SLOT[b], prefix));
 
-  it("puts the checklist first on the phone, follow-ups after My tasks, and the second wave last", () => {
+  it("puts the checklist first on the phone, follow-ups after My tasks, the second wave, then orders by status (#549)", () => {
     expect(sorted("")).toEqual([
       "gettingStarted", "filters", "numbers", "today", "attention", "tasks", "followUps", "waiting", "pipeline", "revenue", "week", "unpaid", "payments", "activity",
-      "quotes", "cashWeek", "conversion", "aiActivity",
+      "quotes", "cashWeek", "conversion", "aiActivity", "orders",
     ]);
     expect(new Set(Object.values(SLOT).map((classes) => orderOf(classes, ""))).size).toBe(Object.keys(SLOT).length);
   });
 
-  it("at 1280 px keeps rows 1 to 5 and adds row 6 (4, 4, 4) and row 7 (6, 6) under the checklist", () => {
+  it("at 1280 px keeps rows 1 to 5 and adds row 6 (4, 4, 4), row 7 (6, 6) and row 8 (6) under the checklist", () => {
     expect(sorted("lg:")).toEqual([
       "gettingStarted", "filters", "numbers", "revenue", "attention", "today", "week", "tasks", "pipeline", "waiting", "unpaid", "payments", "activity",
-      "quotes", "conversion", "cashWeek", "followUps", "aiActivity",
+      "quotes", "conversion", "cashWeek", "followUps", "aiActivity", "orders",
     ]);
     const span = (slot: keyof typeof SLOT) => Number(SLOT[slot].match(/lg:col-span-(\d+)/)![1]);
     expect(span("gettingStarted")).toBe(12);
     expect([span("quotes"), span("conversion"), span("cashWeek")]).toEqual([4, 4, 4]);
     expect([span("followUps"), span("aiActivity")]).toEqual([6, 6]);
+    expect(span("orders")).toBe(6);
   });
 
   it("fills the gap of a missing block with the next one that fits", () => {

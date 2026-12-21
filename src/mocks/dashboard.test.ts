@@ -116,3 +116,29 @@ describe("the conversion of the mock (PILOT-F7.D16)", () => {
     expect(conversion.leads).toBeGreaterThan(0);
   });
 });
+
+describe("the orders by status of the mock (PILOT-F7.D24)", () => {
+  const STATUSES = "query ($period: DateRange!) { ownerDashboard(period: $period) { orderStatuses { status count waiting completedFrom completedTo } } }";
+  const LIST = "query ($filter: SalesOrderFilter) { orders(filter: $filter, first: 200) { totalCount nodes { id } } }";
+  type Bar = { status: string; count: number; waiting: number; completedFrom: string | null; completedTo: string | null };
+
+  it("equal the orders list of each status, completed ones of this week only", async () => {
+    const bars = (await run<{ ownerDashboard: { orderStatuses: Bar[] } }>(STATUSES, { period: YEAR })).ownerDashboard.orderStatuses;
+    expect(bars.map((bar) => bar.status)).toEqual(["REQUESTED", "CONFIRMED", "IN_PROGRESS", "ON_HOLD", "COMPLETED"]);
+    for (const bar of bars) {
+      const completedIn = bar.completedFrom ? { from: bar.completedFrom, to: bar.completedTo } : null;
+      const list = (await run<{ orders: { nodes: unknown[] } }>(LIST, { filter: { status: [bar.status], completedIn } })).orders;
+      expect(bar.count, bar.status).toBe(list.nodes.length);
+    }
+    const completed = bars.at(-1)!;
+    expect(completed.completedFrom).not.toBeNull();
+    // alpha has an order completed three weeks ago, which this week leaves out.
+    const all = (await run<{ orders: { nodes: unknown[] } }>(LIST, { filter: { status: ["COMPLETED"] } })).orders;
+    expect(completed.count).toBeLessThan(all.nodes.length);
+  });
+
+  it("are null without order.read", async () => {
+    const answer = await run<{ ownerDashboard: { orderStatuses: Bar[] | null } }>(STATUSES, { period: YEAR }, "HR");
+    expect(answer.ownerDashboard.orderStatuses).toBeNull();
+  });
+});

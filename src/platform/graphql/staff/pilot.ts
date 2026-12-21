@@ -9,7 +9,7 @@ import { knowledgeResolvers } from "@/modules/knowledge";
 import { aiResolvers } from "@/modules/ai";
 import { brandingResolvers } from "@/modules/branding";
 import { searchResolvers } from "@/modules/search/graphql";
-import { ActorRef, AppointmentRef, PipelineStageRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, TimelineItemRef, UserErrorRef } from "./types";
+import { ActorRef, AppointmentRef, PipelineStageRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, SalesOrderStatusRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, TimelineItemRef, UserErrorRef } from "./types";
 import { get, notBuilt } from "../resolvers";
 import { notificationResolvers } from "@/modules/notifications/graphql";
 import { reportResolvers } from "@/modules/reports";
@@ -186,6 +186,7 @@ export const DashboardWeekRef = builder.objectRef<Record<string, unknown>>("Dash
 export const DashboardStageRef = builder.objectRef<Record<string, unknown>>("DashboardStage");
 export const DashboardDayRef = builder.objectRef<Record<string, unknown>>("DashboardDay");
 export const DashboardConversionRef = builder.objectRef<Record<string, unknown>>("DashboardConversion");
+export const DashboardOrderStatusRef = builder.objectRef<Record<string, unknown>>("DashboardOrderStatus");
 export const OwnerDashboardRef = builder.objectRef<Record<string, unknown>>("OwnerDashboard");
 export const GettingStartedStepKeyRef = builder.enumType("GettingStartedStepKey", { description: "The steps of the card Getting started of the dashboard (PILOT-F7.D19), in their order.", values: {
     COMPANY: { value: "COMPANY", },
@@ -1090,6 +1091,14 @@ DashboardConversionRef.implement({ description: "The conversion of the dashboard
     won: t.field({ type: "Int", nullable: false, description: "Of these, the leads won.", resolve: get("won") }),
   }) });
 
+DashboardOrderStatusRef.implement({ description: "One bar of the dashboard's orders: a status with the count of its orders list.", fields: (t) => ({
+    status: t.field({ type: SalesOrderStatusRef, nullable: false, resolve: get("status") }),
+    count: t.field({ type: "Int", nullable: false, resolve: get("count") }),
+    waiting: t.field({ type: "Int", nullable: false, description: "Orders on hold for more than 3 days, as Needs attention lists them; 0 for other statuses.", resolve: get("waiting") }),
+    completedFrom: t.field({ type: "DateTime", nullable: true, description: "For COMPLETED, the orders list of this week in the company's time zone: completedIn from completedFrom to completedTo. Null for other statuses.", resolve: get("completedFrom") }),
+    completedTo: t.field({ type: "DateTime", nullable: true, resolve: get("completedTo") }),
+  }) });
+
 OwnerDashboardRef.implement({ description: "A number is null if the person may not open its list.", fields: (t) => ({
     revenue: t.field({ type: MoneyRef, nullable: true, resolve: get("revenue") }),
     revenueChange: t.field({ type: "Decimal", nullable: true, resolve: get("revenueChange") }),
@@ -1106,6 +1115,7 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     pipeline: t.field({ type: [DashboardStageRef], nullable: { list: true, items: false }, description: "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read.", resolve: get("pipeline") }),
     cashWeek: t.field({ type: [DashboardDayRef], nullable: { list: true, items: false }, description: "Monday to Sunday of this week in the time zone of the location (of the company without one), each day the list invoices(status: OPEN, PARTIALLY_PAID, due: that day). Null without invoice.read.", resolve: get("cashWeek") }),
     conversion: t.field({ type: DashboardConversionRef, nullable: true, description: "The last 30 days, whatever the period and location. Null without lead.read.", resolve: get("conversion") }),
+    orderStatuses: t.field({ type: [DashboardOrderStatusRef], nullable: { list: true, items: false }, description: "Requested, confirmed, in progress, on hold and completed this week, in that order, each counted as the orders list of that status. Null without order.read.", resolve: get("orderStatuses") }),
   }) });
 
 GettingStartedStepRef.implement({ description: "One step of the card Getting started: done once its record exists.", fields: (t) => ({

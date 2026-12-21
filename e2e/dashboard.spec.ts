@@ -89,6 +89,8 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     // PILOT-F7.D18: the late task of the owner waits in Follow up too.
     await expect(block(page, "Follow up").getByText(setup.full.task)).toBeVisible();
     await expect(block(page, "Follow up").getByText("1 to follow up")).toBeVisible();
+    // PILOT-F7.D24: the confirmed order in the block Orders.
+    await expect(block(page, "Orders").getByRole("link", { name: /^Confirmed 1 order\s*· 100%$/ })).toBeVisible();
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
@@ -117,6 +119,8 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(block(page, "Cash this week").getByText("Nothing is due this week")).toBeVisible();
     await expect(block(page, "Cash this week").getByRole("link", { name: "Create invoice" })).toBeVisible();
     await expect(block(page, "Follow up").getByText("No one is waiting for a follow-up")).toBeVisible();
+    await expect(block(page, "Orders").getByText("No orders yet")).toBeVisible();
+    await expect(block(page, "Orders").getByRole("link", { name: "New order" })).toBeVisible();
     // PILOT-F7.D19: the card Getting started, with the address of the company given at sign-up done.
     const start = block(page, "Getting started");
     await expect(start.getByText("1 of 6 done")).toBeVisible();
