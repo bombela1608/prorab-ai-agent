@@ -7,12 +7,18 @@ import {
   DashboardDocument,
   DashboardLocationsDocument,
   DayVisitsDocument,
+  FollowUpsDocument,
+  GettingStartedDocument,
   InboxListDocument,
   RecentPaymentsDocument,
+  WaitingQuotesDocument,
+  type WaitingQuotesQuery,
   StartDocument,
   TasksPageDocument,
   TodayDocument,
+  ApprovalQuotesDocument,
   type DashboardQuery,
+  type FollowUpsQuery,
   type InboxListQuery,
   type RecentPaymentsQuery,
   type TasksPageQuery,
@@ -28,15 +34,26 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardBlock } from "@/ui/dashboard-block";
+import { ApprovalsBlock } from "./approvals-block";
+import { APPROVALS_SHOWN, waitingQuotesOf } from "./approvals-model";
 import { AttentionList } from "./attention-list";
 import { locationChoice, SHOWN_STATUSES } from "./calendar/calendar-paths";
 import { DashboardFilters } from "./dashboard-filters";
+import { DashboardLive } from "./dashboard-live";
+import { liveFeeds } from "./dashboard-live-model";
 import { dashboardChoice, filtersCookie, periodDays, savedQuery } from "./dashboard-filters-model";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
+import { FollowUps } from "./dashboard-followups";
+import { FOLLOW_UP_ROWS, OPEN_LEAD_STATUSES, staleSince } from "./dashboard-followups-model";
 import { DashboardNumbers } from "./dashboard-numbers";
+import { GettingStarted, GettingStartedView } from "./dashboard-start";
+import { showsGettingStarted, type GettingStartedCard } from "./dashboard-start-model";
+import { DashboardQuotes } from "./dashboard-quotes";
+import { WAITING_QUOTE_STATUSES, WAITING_QUOTES_READ } from "./dashboard-quotes-model";
 import { LeadsByStage } from "./dashboard-pipeline";
 import { CashThisWeek } from "./dashboard-cash";
 import { ConversionFunnel } from "./dashboard-conversion";
+import { OrdersByStatus } from "./dashboard-orders";
 import { RevenueByWeek } from "./dashboard-revenue";
 import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { MyTasks } from "./my-tasks";
@@ -62,8 +79,8 @@ const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-cent
  * The start page. Owner and admin see the steps of the setup until they close the list; then, and for everyone else,
  * it shows the numbers of this month to those with report.read (PILOT-F7), and today's visits. A role with its own first
  * page, such as Finance, goes there once that page is built.
- * Cost: one operation, for those with report.read the locations of the choice of period and location (D25), then today's visits, the numbers, the person's open tasks, the waiting conversations and the
- * recent payments together, each block streamed as its list arrives; `Shell` comes from the layout through ./shell-data.
+ * Cost: one operation, with the card Getting started for owner and admin, for those with report.read the locations of the choice of period and location (D25), then today's visits, the numbers, the person's open tasks, the waiting conversations,
+ * recent payments, the quotes to approve and the leads to follow up together, each block streamed as its list arrives; `Shell` comes from the layout through ./shell-data.
  */
 export default async function CompanyStart({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { slug } = await params;
@@ -74,7 +91,18 @@ export default async function CompanyStart({ params, searchParams }: { params: P
   const own = firstPagePath(me.role.key);
   if (own && hasPage(slug, own, can)) redirect(`/t/${encodeURIComponent(slug)}${own}`);
 
-  const start = await runOperation(context, StartDocument, {});
+  // The card Getting started (PILOT-F7.D19) is read with the start, so the page does not jump when it is hidden.
+  const [start, gettingStarted] = await Promise.all([
+    runOperation(context, StartDocument, {}),
+    can("tenant.manage")
+      ? runOperation(context, GettingStartedDocument, {})
+          .then((answer): GettingStartedCard | null => answer.gettingStarted)
+          .catch((error: unknown) => {
+            errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
+            return null;
+          })
+      : undefined,
+  ]);
   const closed = start.settings.some((setting) => setting.key === "onboarding.closed" && setting.value === true);
   const steps = start.onboarding.flatMap((step) => (isStepKey(step.key) ? [{ key: step.key, done: step.done, url: step.url }] : []));
   if (can("tenant.manage") && !closed) {
@@ -125,12 +153,24 @@ export default async function CompanyStart({ params, searchParams }: { params: P
     : null;
   // Recent payments come from the payments list (PILOT-F7.D9).
   const now = new Date().getTime();
+  // "Follow up" (PILOT-F7.D18): the leads list with no change for some days; the late tasks come from "My tasks".
+  const followUps = can("lead.read")
+    ? runOperation(context, FollowUpsDocument, { staleSince: staleSince(now), status: OPEN_LEAD_STATUSES, first: FOLLOW_UP_ROWS })
+        .then((answer) => answer.leads)
+        .catch(failed)
+    : null;
   const payments =
     can("report.read") && can("payment.read")
       ? runOperation(context, RecentPaymentsDocument, { status: [...RECENT_PAYMENT_STATUSES], period: recentPaymentsPeriod(now), first: RECENT_PAYMENTS_MAX, locationId })
           .then((answer) => answer.payments.nodes)
           .catch(failed)
       : null;
+  // "Quotes with customers" (PILOT-F7.D15): the sent quotes of the quotes list, in the range of the person.
+  const quotes = can("quote.read")
+    ? runOperation(context, WaitingQuotesDocument, { status: [...WAITING_QUOTE_STATUSES], first: WAITING_QUOTES_READ })
+        .then((answer) => answer.quotes)
+        .catch(failed)
+    : null;
   // PILOT-F7.D5: the visits of each day of this week, from Monday, each the count of that day's list with the statuses
   // that the calendar shows, one after the other to hold one connection.
   const weekVisits = async (): Promise<WeekDay[]> => {
@@ -142,6 +182,12 @@ export default async function CompanyStart({ params, searchParams }: { params: P
     return days;
   };
   const week = can("schedule.read") ? weekVisits().catch(failed) : null;
+  // "To approve" (#495): the list's view To approve, one more than shown, so the person's own quote can be left out.
+  const approvals = can("quote.approve")
+    ? runOperation(context, ApprovalQuotesDocument, { first: APPROVALS_SHOWN + 1 })
+        .then((answer) => waitingQuotesOf(answer.quotes, me.id))
+        .catch(failed)
+    : null;
   // "Waiting for you" (#491): the Waiting view of the inbox, for those who answer customers.
   const waiting =
     can("conversation.read") && can("conversation.reply")
@@ -150,8 +196,10 @@ export default async function CompanyStart({ params, searchParams }: { params: P
           .catch(failed)
       : null;
   const base = `/t/${encodeURIComponent(slug)}`;
+  // PILOT-F7.D26: the time the blocks were loaded, and the live updates of Waiting, Today, My tasks and Needs attention.
   const actions = (
     <>
+      <DashboardLive updatedAt={new Date(now).toISOString()} zone={zone} feeds={liveFeeds(can)} locationId={choice.locationId} />
       {hasPage(slug, "/leads", can) && (
         <Link href={`${base}/leads?lead=new`} className={LINK_BUTTON}>
           {t("start.newLead")}
@@ -176,6 +224,8 @@ export default async function CompanyStart({ params, searchParams }: { params: P
     <>
       <PageHeader title={title} actions={actions} />
       <div className={DASHBOARD_GRID}>
+        {gettingStarted === null && <GettingStartedView card={null} className={SLOT.gettingStarted} />}
+        {gettingStarted && showsGettingStarted(gettingStarted) && <GettingStarted card={gettingStarted} className={SLOT.gettingStarted} />}
         {numbers && <DashboardFilters base={base} cookie={cookie} period={choice.period} locationId={choice.locationId} locations={locations} className={SLOT.filters} />}
         {numbers && (
           <Suspense fallback={<NumbersSkeleton title={periodTitle} className={SLOT.numbers} />}>
@@ -192,9 +242,14 @@ export default async function CompanyStart({ params, searchParams }: { params: P
             <RevenueBlock numbers={numbers} base={base} invoices={hasPage(slug, "/invoices", can)} />
           </Suspense>
         )}
+        {approvals && (
+          <Suspense fallback={null}>
+            <ApprovalsLoaded approvals={approvals} slug={slug} />
+          </Suspense>
+        )}
         {today && (
           <Suspense fallback={loading(t("start.todayBlock"), SLOT.today)}>
-            <TodayBlock today={today} href={hasPage(slug, "/calendar", can) ? `${base}/calendar` : undefined} date={day.date} zone={zone} caption={title} />
+            <TodayBlock today={today} href={hasPage(slug, "/calendar", can) ? `${base}/calendar` : undefined} date={day.date} zone={zone} caption={title} slug={slug} plan={hasPage(slug, "/calendar", can) && can("schedule.manage") ? `${base}/calendar` : null} />
           </Suspense>
         )}
         {week && (
@@ -212,9 +267,19 @@ export default async function CompanyStart({ params, searchParams }: { params: P
             <TasksBlock tasks={tasks} slug={slug} zone={zone} />
           </Suspense>
         )}
+        {followUps && (
+          <Suspense fallback={loading(t("dashboard.followUps.title"), SLOT.followUps)}>
+            <FollowUpsBlock leads={followUps} tasks={tasks} slug={slug} now={now} canAddTask={can("task.manage")} />
+          </Suspense>
+        )}
         {waiting && (
           <Suspense fallback={loading(t("dashboard.waiting"), SLOT.waiting)}>
             <WaitingBlock waiting={waiting} slug={slug} />
+          </Suspense>
+        )}
+        {numbers && can("order.read") && (
+          <Suspense fallback={loading(t("start.ordersByStatus"), SLOT.orders)}>
+            <OrdersBlock numbers={numbers} slug={slug} />
           </Suspense>
         )}
         {numbers && can("invoice.read") && (
@@ -254,6 +319,18 @@ export default async function CompanyStart({ params, searchParams }: { params: P
               pages={{ LEAD: hasPage(slug, "/leads", can), SALES_ORDER: hasPage(slug, "/orders", can), INVOICE: hasPage(slug, "/invoices", can) }}
               newLead={hasPage(slug, "/leads", can) ? `${base}/leads?lead=new` : null}
               newOrder={hasPage(slug, "/orders", can) ? `${base}/orders/new` : null}
+            />
+          </Suspense>
+        )}
+        {quotes && (
+          <Suspense fallback={loading(t("start.quotesTitle"), SLOT.quotes)}>
+            <QuotesBlock
+              quotes={quotes}
+              slug={slug}
+              zone={zone}
+              now={now}
+              canOpen={hasPage(slug, "/quotes", can)}
+              newQuote={hasPage(slug, "/quotes", can) && hasPage(slug, "/customers", can) && can("quote.manage") ? `${base}/customers` : null}
             />
           </Suspense>
         )}
@@ -304,26 +381,77 @@ async function AttentionBlock({ numbers, slug, zone }: { numbers: Numbers; slug:
   );
 }
 
-async function TodayBlock({ today, href, date, zone, caption }: { today: Promise<TodayQuery>; href: string | undefined; date: string; zone: string; caption: string }) {
+async function TodayBlock({
+  today,
+  href,
+  date,
+  zone,
+  caption,
+  slug,
+  plan,
+}: {
+  today: Promise<TodayQuery>;
+  href: string | undefined;
+  date: string;
+  zone: string;
+  caption: string;
+  slug: string;
+  /** The calendar, for a person who may plan visits (PILOT-F7.D14: "Plan a visit" in the empty state). */
+  plan: string | null;
+}) {
   const { appointments } = await today;
   const visits = appointments.nodes;
   return (
     <DashboardBlock
       title={t("start.todayBlock")}
       href={href}
-      empty={visits.length === 0 ? { text: t("start.noVisits"), action: <p className="text-sm text-text-muted">{t("start.noVisitsHint")}</p> } : null}
+      empty={
+        visits.length === 0
+          ? {
+              text: t("start.noVisits"),
+              action: plan ? (
+                <Link href={plan} className={LINK_BUTTON}>
+                  {t("start.planVisit")}
+                </Link>
+              ) : (
+                <p className="text-sm text-text-muted">{t("start.noVisitsHint")}</p>
+              ),
+            }
+          : null
+      }
       size="tall"
       className={SLOT.today}
     >
-      <TodayVisits visits={visits} total={appointments.totalCount ?? visits.length} date={date} zone={zone} caption={caption} />
+      <TodayVisits visits={visits} total={appointments.totalCount ?? visits.length} date={date} zone={zone} caption={caption} slug={slug} />
     </DashboardBlock>
   );
+}
+
+/** "To approve" once its quotes are in. While they load it shows nothing, since it may stay hidden. */
+async function ApprovalsLoaded({ approvals, slug }: { approvals: Promise<ReturnType<typeof waitingQuotesOf> | null>; slug: string }) {
+  const loaded = await approvals;
+  return <ApprovalsBlock quotes={loaded?.quotes ?? []} total={loaded?.total ?? 0} slug={slug} allowed state={loaded ? "ready" : "error"} className={SLOT.approvals} />;
 }
 
 async function TasksBlock({ tasks, slug, zone }: { tasks: Promise<TasksPageQuery["tasks"]["nodes"] | null>; slug: string; zone: string }) {
   const initial = await tasks;
   // eslint-disable-next-line react-hooks/purity -- the time of this page, so late tasks read the same on server and browser
   return <MyTasks initial={initial} slug={slug} zone={zone} now={Date.now()} className={SLOT.tasks} />;
+}
+
+async function FollowUpsBlock({
+  leads,
+  tasks,
+  ...rest
+}: {
+  leads: Promise<FollowUpsQuery["leads"] | null>;
+  tasks: Promise<TasksPageQuery["tasks"]["nodes"] | null> | null;
+  slug: string;
+  now: number;
+  canAddTask: boolean;
+}) {
+  const [loaded, open] = await Promise.all([leads, tasks]);
+  return <FollowUps leads={loaded} tasks={open ?? null} className={SLOT.followUps} {...rest} />;
 }
 
 async function WaitingBlock({ waiting, slug }: { waiting: Promise<InboxListQuery["conversations"] | null>; slug: string }) {
@@ -354,6 +482,11 @@ async function ConversionBlock({ numbers, slug }: { numbers: Numbers; slug: stri
 async function CashBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; today: string; canCreate: boolean }) {
   const loaded = await numbers;
   return <CashThisWeek days={loaded?.cashWeek ?? null} overdue={loaded?.overdue ?? null} className={SLOT.cashWeek} {...rest} />;
+}
+
+async function OrdersBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
+  const loaded = await numbers;
+  return <OrdersByStatus bars={loaded ? loaded.orderStatuses : null} slug={slug} className={SLOT.orders} />;
 }
 
 async function UnpaidBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; zone: string; now: number; canCreate: boolean }) {
@@ -390,4 +523,19 @@ async function ActivityBlock({
 }) {
   const loaded = await numbers;
   return <RecentActivity entries={loaded?.recentActivity ?? []} state={loaded ? "ready" : "error"} className={SLOT.activity} {...rest} />;
+}
+
+async function QuotesBlock({
+  quotes,
+  ...rest
+}: {
+  quotes: Promise<WaitingQuotesQuery["quotes"] | null>;
+  slug: string;
+  zone: string;
+  now: number;
+  canOpen: boolean;
+  newQuote: string | null;
+}) {
+  const loaded = await quotes;
+  return <DashboardQuotes quotes={loaded?.nodes ?? []} total={loaded?.totalCount ?? 0} state={loaded ? "ready" : "error"} className={SLOT.quotes} {...rest} />;
 }

@@ -89,7 +89,7 @@ describe("signed links", () => {
   it("answer not found for a changed character and for the link of alpha on the host of beta", async () => {
     const url = (await link("q", records.quote, SENT))!;
     expect(url).toMatch(new RegExp(`^https?://${alpha.slug}\\.[^/]+/q/[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$`));
-    expect(await open(url, SENT)).toEqual({ tenantId: alpha.id, kind: "q", recordId: records.quote });
+    expect(await open(url, SENT)).toEqual({ tenantId: alpha.id, kind: "q", recordId: records.quote, ended: false });
     const token = tokenOf(url);
     const last = token.at(-1) === "A" ? "B" : "A";
     expect(await openLink(alpha.slug, "q", `${token.slice(0, -1)}${last}`, SENT)).toBeNull();

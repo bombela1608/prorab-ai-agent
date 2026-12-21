@@ -1,0 +1,12 @@
+query ChannelsSettings {
+  channels { id kind address registration missing active }
+  settings { key value }
+  tenant { legalName }
+}
+
+mutation ReminderSet($key: String!, $value: JSON!) {
+  tenantSettingSet(key: $key, value: $value) {
+    tenantSetting { key value }
+    errors { code reason message field details }
+  }
+}

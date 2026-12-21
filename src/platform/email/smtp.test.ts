@@ -29,6 +29,7 @@ afterAll(async () => {
 
 interface MailpitMessage {
   Subject: string;
+  From: { Name: string; Address: string };
   Text: string;
   HTML: string;
   ReplyTo: { Address: string }[];
@@ -45,6 +46,7 @@ emailSenderContract("smtp with Mailpit", () => ({
     const message = (await (await fetch(`${api}/api/v1/message/${messages[0].ID}`)).json()) as MailpitMessage;
     return {
       subject: message.Subject,
+      fromName: message.From.Name || undefined,
       text: message.Text,
       html: message.HTML,
       replyTo: message.ReplyTo[0]?.Address,

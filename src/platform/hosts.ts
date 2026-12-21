@@ -44,3 +44,20 @@ const WIDGET_PATH = /^\/(widget(\/|\.js$|$)|frame$|chat\/)/;
 export function hostServes(host: string, pathname: string): boolean {
   return WIDGET_PATH.test(pathname) === (host === widgetHost());
 }
+
+/** Hosts of the platform itself under <platform>, which are no company: app.<platform> and widget.<platform>. */
+const OWN_HOSTS: ReadonlySet<string> = new Set(["app", "widget"]);
+/** One label of a hostname in the form of a company address (SLUG_PATTERN in src/modules/company/lists.ts). */
+const COMPANY_LABEL = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * The address of the company of a host `{slug}.<platform>`, or null for the application, the widget and every other
+ * host. The company of a portal request comes only from here (PILOT-B4, decided). Cost: no query.
+ */
+export function companySlugOfHost(host: string): string | null {
+  const suffix = `.${platformUrl().host}`;
+  const name = host.toLowerCase();
+  if (!name.endsWith(suffix)) return null;
+  const label = name.slice(0, -suffix.length);
+  return COMPANY_LABEL.test(label) && !OWN_HOSTS.has(label) ? label : null;
+}

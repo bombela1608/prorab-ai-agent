@@ -103,6 +103,13 @@ export function formatMoment(value: string, timeZone: string, locale = "en-US", 
   return dateFormatter(locale, timeZone, thisYear(value, timeZone, locale, now) ? MOMENT : MOMENT_WITH_YEAR).format(new Date(value));
 }
 
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+
+/** The time of a moment such as "12:04", in the time zone of the company. */
+export function formatClock(value: string, timeZone: string, locale = "en-US"): string {
+  return dateFormatter(locale, timeZone, CLOCK).format(new Date(value));
+}
+
 const MINUTES_PER_DAY = 1440;
 
 /** How long ago something happened, in its largest whole unit, such as "3 h" or "2 d". Under a minute is "now". */

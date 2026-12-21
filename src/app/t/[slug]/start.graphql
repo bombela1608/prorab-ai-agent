@@ -15,6 +15,8 @@ query Today($period: DateTimeRange!, $first: Int!, $locationId: ID) {
       status
       order { id customer { displayName } lines { description catalogItem { name } } }
       assignees { id fullName }
+      # The opening hours of its location set the time line of the view By crew (PILOT-F7.D14).
+      location { id businessHours }
     }
   }
 }
@@ -44,6 +46,8 @@ query Dashboard($period: DateRange!, $locationId: ID) {
     attention { reason since subject { type id label } }
     weeks { start revenue { amount currency } newLeads }
     pipeline { stage { id name } count }
+    # The block Orders (PILOT-F7.D24).
+    orderStatuses { status count waiting completedFrom completedTo }
     # The block Unpaid (PILOT-F7.D8).
     topUnpaid { id number dueAt isOverdue customer { displayName } balance { amount currency } order { id location { id timeZone } } }
     # The block Activity (PILOT-F7.D10).
@@ -82,4 +86,71 @@ query DayVisits($period: DateTimeRange!, $status: [AppointmentStatus!], $locatio
 query DashboardLocations {
   me { id locations { id } }
   locations(first: 100) { nodes { id name archivedAt } }
+}
+
+# "To approve" (PILOT-F7 D11): the quotes of the list's view To approve, the first of them with what the block shows.
+query ApprovalQuotes($first: Int!) {
+  quotes(status: [PENDING_APPROVAL], first: $first) {
+    totalCount
+    nodes {
+      id
+      number
+      customer { displayName }
+      total { amount currency }
+      discount { amount currency }
+      createdBy { id name }
+    }
+  }
+}
+
+# The card Getting started of the dashboard (PILOT-F7.D19): six steps, and whether the person hid it.
+query GettingStarted {
+  gettingStarted { hidden steps { key done url } }
+}
+
+mutation GettingStartedHide {
+  gettingStartedHide {
+    gettingStarted { hidden }
+    errors { code reason message field details }
+  }
+}
+
+# "Quotes with customers" (PILOT-F7.D15): sent quotes from the quotes list, in the range of the person. The list is newest
+# first; the block shows the oldest of one page, and the count of all.
+query WaitingQuotes($status: [QuoteStatus!], $first: Int!) {
+  quotes(status: $status, first: $first) {
+    nodes {
+      id
+      number
+      status
+      sentAt
+      viewedAt
+      validUntil
+      customer { id displayName }
+      total { amount currency }
+    }
+    totalCount
+  }
+}
+
+# The block Follow up (PILOT-F7.D18): open leads with no change since a moment, the oldest change first.
+query FollowUps($staleSince: DateTime!, $status: [LeadStatus!], $first: Int!) {
+  leads(filter: { staleSince: $staleSince, status: $status }, sort: OLDEST_FIRST, first: $first) {
+    totalCount
+    nodes { id contactName contactPhone contactEmail updatedAt customer { displayName } stage { name } }
+  }
+}
+
+# What the live blocks of the first screen listen to (PILOT-F7.D26). Each says only that something changed; the page then
+# loads its blocks again with their own queries, so a number still equals its list.
+subscription DashboardConversationChanged {
+  conversationUpdated { id }
+}
+
+subscription DashboardVisitChanged($locationId: ID) {
+  scheduleChanged(locationId: $locationId) { id }
+}
+
+subscription DashboardNoticeReceived {
+  notificationReceived { id }
 }

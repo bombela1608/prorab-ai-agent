@@ -285,8 +285,8 @@ export const approveQuote = defineCommand({
 /** The longest note of an acceptance by phone. */
 export const ACCEPT_NOTE_MAX = 2000;
 
-/** What an ended quote answers when someone accepts it (PILOT-B4): replaced, or simply ended. */
-const ENDED_REFUSALS: Readonly<Record<string, { reason: string; message: string }>> = {
+/** What an ended quote answers when someone accepts or declines it (PILOT-B4): replaced, or simply ended. */
+export const ENDED_REFUSALS: Readonly<Record<string, { reason: string; message: string }>> = {
   superseded: { reason: "quote_replaced", message: "A newer revision of the quote replaced it." },
   expired: { reason: "quote_expired", message: "The quote has ended." },
 };

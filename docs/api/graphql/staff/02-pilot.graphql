@@ -509,6 +509,13 @@ extend input LeadFilter {
   period: DateTimeRange
   "Leads with at least one quote that was sent (PILOT-F7.D16). Needs quote.read."
   quoted: Boolean
+  "Leads with no change since this moment, ordered by their last change: the oldest first with OLDEST_FIRST."
+  staleSince: DateTime
+}
+
+extend input SalesOrderFilter {
+  "Orders completed in this period."
+  completedIn: DateTimeRange
 }
 
 extend input CustomerInput {
@@ -1117,6 +1124,17 @@ type DashboardConversion {
   won: Int!
 }
 
+"One bar of the dashboard's orders: a status with the count of its orders list."
+type DashboardOrderStatus {
+  status: SalesOrderStatus!
+  count: Int!
+  "Orders on hold for more than 3 days, as Needs attention lists them; 0 for other statuses."
+  waiting: Int!
+  "For COMPLETED, the orders list of this week in the company's time zone: completedIn from completedFrom to completedTo. Null for other statuses."
+  completedFrom: DateTime
+  completedTo: DateTime
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1142,6 +1160,38 @@ type OwnerDashboard {
   cashWeek: [DashboardDay!]
   "The last 30 days, whatever the period and location. Null without lead.read."
   conversion: DashboardConversion
+  "Requested, confirmed, in progress, on hold and completed this week, in that order, each counted as the orders list of that status. Null without order.read."
+  orderStatuses: [DashboardOrderStatus!]
+}
+
+"The steps of the card Getting started of the dashboard (PILOT-F7.D19), in their order."
+enum GettingStartedStepKey {
+  COMPANY
+  SERVICE
+  TEAM
+  CUSTOMER
+  CHAT
+  INVOICE
+}
+
+"One step of the card Getting started: done once its record exists."
+type GettingStartedStep {
+  key: GettingStartedStepKey!
+  done: Boolean!
+  "The page where the step is done."
+  url: String!
+}
+
+"The card Getting started of the dashboard: six steps counted from the saved records, and whether the person hid it."
+type GettingStarted {
+  steps: [GettingStartedStep!]!
+  "The person closed the card with Hide. It stays closed for them alone."
+  hidden: Boolean!
+}
+
+type GettingStartedPayload {
+  gettingStarted: GettingStarted
+  errors: [UserError!]!
 }
 
 type SearchResult {
@@ -1154,6 +1204,12 @@ extend type Query {
   "At most 5 records of each kind, only from the range of the person."
   search(text: String!): [SearchResult!]! @auth(permission: "self.read")
   ownerDashboard(period: DateRange!, locationId: ID): OwnerDashboard! @auth(permission: "report.read")
+  gettingStarted: GettingStarted! @auth(permission: "tenant.manage")
+}
+
+extend type Mutation {
+  "Hides the card Getting started for the person who asks."
+  gettingStartedHide: GettingStartedPayload! @auth(permission: "tenant.manage")
 }
 
 extend type Tenant {

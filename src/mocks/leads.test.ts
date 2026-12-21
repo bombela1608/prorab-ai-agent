@@ -157,3 +157,20 @@ describe("leads mock", () => {
     expect(await disqualify(c, a)).toEqual([{ code: "VALIDATION", reason: "invalid" }]);
   });
 });
+
+// PILOT-F7.D18: as the server, staleSince keeps the leads with no change since then, ordered by their last change.
+describe("leads with no change since a moment", () => {
+  const STALE = "query($filter: LeadFilter) { leads(filter: $filter, sort: OLDEST_FIRST, first: 100) { totalCount nodes { id status updatedAt } } }";
+  type Answer = { leads: { totalCount: number; nodes: { id: string; status: string; updatedAt: string }[] } };
+
+  it("leave out a lead changed since then, and count what they list", async () => {
+    const all = (await run<Answer>(STALE, { filter: { status: ["NEW", "CONTACTED", "QUALIFIED", "QUOTED"] } })).leads.nodes;
+    const newest = all.map((lead) => lead.updatedAt).sort().at(-1)!;
+    const stale = (await run<Answer>(STALE, { filter: { staleSince: newest, status: ["NEW", "CONTACTED", "QUALIFIED", "QUOTED"] } })).leads;
+    expect(stale.nodes.every((lead) => lead.updatedAt < newest)).toBe(true);
+    expect(stale.nodes.length).toBe(all.filter((lead) => lead.updatedAt < newest).length);
+    expect(stale.totalCount).toBe(stale.nodes.length);
+    expect(stale.nodes.map((lead) => lead.updatedAt)).toEqual([...stale.nodes.map((lead) => lead.updatedAt)].sort());
+    expect(stale.nodes.some((lead) => lead.status === "WON" || lead.status === "LOST")).toBe(false);
+  });
+});

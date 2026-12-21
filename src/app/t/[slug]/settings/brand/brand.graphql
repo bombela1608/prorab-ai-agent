@@ -1,0 +1,25 @@
+# The look of the company for its customers (PILOT-F4, #423): name, logo and main color.
+
+fragment BrandLook on Branding {
+  displayName
+  primaryColor
+  logo { id name downloadUrl }
+}
+
+query Brand {
+  branding { ...BrandLook }
+}
+
+mutation BrandSave($input: BrandingInput!) {
+  brandingSave(input: $input) {
+    branding { ...BrandLook }
+    errors { code reason message field details }
+  }
+}
+
+mutation BrandUploadCreate($name: String!, $mimeType: String!, $size: BigInt!) {
+  uploadCreate(name: $name, mimeType: $mimeType, size: $size) {
+    uploadTicket { fileId uploadUrl headers }
+    errors { code reason message field details }
+  }
+}

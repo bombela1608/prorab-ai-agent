@@ -40,6 +40,7 @@ import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
 import { importResolvers } from "./imports";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
+import { brandingResolvers } from "./branding";
 import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
 import { aiRecords, aiResolvers } from "./ai";
 import { REAL_OPERATIONS } from "./real-operations";
@@ -47,9 +48,9 @@ import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
-import { addMockConversation, conversationEvents, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
+import { addMockConversation, CONVERSATION_TOPIC, conversationEvents, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
-import { notificationRecords, notificationResolvers } from "./notifications";
+import { notificationRecords, notificationResolvers, notificationSubscription } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { dashboardResolvers } from "./dashboard";
@@ -500,6 +501,8 @@ const conversations = conversationResolvers({
 const knowledge = knowledgeResolvers({ storeOf, connection });
 const ai = aiResolvers({ storeOf, currencyOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!.currency });
 
+const branding = brandingResolvers({ storeOf, legalNameOf: (tenantId) => teamDeps.tenantOf(tenantId).legalName });
+
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
 const quotes = quoteResolvers({ storeOf, priceLines: orders.priceLines, actorOf: (context) => {
@@ -527,6 +530,7 @@ const search = searchResolvers({ storeOf, lists: { customers: customers.Query.cu
 
 const dashboard = dashboardResolvers({
   lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations, pipelines: leads.Query.pipelines },
+  zoneOf: (context) => tenantOf(context.session as MockSession).timeZone,
 });
 
 const imports = importResolvers({
@@ -563,6 +567,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...tasks.Query,
     ...knowledge.Query,
     ...ai.Query,
+    ...branding.Query,
     ...imports.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
@@ -612,6 +617,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...knowledge.Mutation,
     ...quotes.Mutation,
     ...ai.Mutation,
+    ...branding.Mutation,
     ...imports.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
@@ -848,11 +854,14 @@ function mockSchema(
   return addResolversToSchema({ schema, resolvers, updateResolversInPlace: false });
 }
 
-export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, { ...liveResolvers({ storeOf }).Subscription, ...conversations.Subscription });
+export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, { ...liveResolvers({ storeOf }).Subscription, ...conversations.Subscription, ...notificationSubscription });
 export const mockAccountSchema = mockSchema(accountSchema, accountResolvers, false);
 
 /** A new example conversation in alpha, for e2e specs of the inbox (POST /mock/conversations). Returns its id. */
 export function newMockConversation(kind: MockConversationKind): string {
   const alpha = mockTenants().find((tenant) => tenant.slug === "alpha")!;
-  return addMockConversation(storeOf(alpha.id), kind);
+  const id = addMockConversation(storeOf(alpha.id), kind);
+  // As a new conversation of the widget does on the server: those who listen hear of it (PILOT-F7.D26).
+  void mockLive().notify(alpha.id, CONVERSATION_TOPIC, { type: "conversation", id });
+  return id;
 }

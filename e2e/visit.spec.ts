@@ -70,6 +70,10 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(stages.getByRole("link", { name: /\d+%$/ }).first().or(stages.getByText("No leads yet"))).toBeVisible();
   // PILOT-F7.D5: the visits of this week, today among them.
   await expect(page.getByRole("region", { name: "Visits this week" }).getByRole("link", { name: /, Today: [1-9]\d* visits?$/ })).toBeVisible();
+  // PILOT-F7.D14: at this width By crew shows first, with each employee's visits in their lane; List shows the table.
+  const today = page.getByRole("region", { name: "Today's visits" });
+  await expect(today.getByRole("list", { name: setup.people.phone.name }).filter({ visible: true }).getByRole("link", { name: new RegExp(setup.customer) }).first()).toBeVisible();
+  await today.getByRole("button", { name: "List" }).click();
   const visits = page.getByRole("table");
   await expect(visits.getByRole("row").filter({ hasText: setup.people.phone.name }).first()).toContainText(setup.customer);
   await expect(visits.getByRole("row").filter({ hasText: setup.people.office.name }).first()).toContainText(setup.service);
@@ -100,6 +104,13 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(recentPayments.getByRole("listitem").first().or(recentPayments.getByText("No payments yet", { exact: true }))).toBeVisible();
   // PILOT-F7.D10: the block Activity shows its changes or its empty state.
   await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem").first().or(page.getByText("Nothing has happened yet. Create a lead or an order."))).toBeVisible();
+  // PILOT-F7 D11: "To approve" shows the quotes that wait, or nothing at all when none waits; never its error.
+  const approvals = page.getByRole("region", { name: "To approve" });
+  await expect(page.getByText("To approve could not be loaded.")).toHaveCount(0);
+  expect((await approvals.count()) === 0 || (await approvals.getByRole("listitem").count()) > 0).toBe(true);
+  // PILOT-F7.D15: the block Quotes with customers shows its sent quotes or its empty state.
+  const waitingQuotes = page.getByRole("region", { name: "Quotes with customers" });
+  await expect(waitingQuotes.getByRole("listitem").first().or(waitingQuotes.getByText("No quotes are waiting"))).toBeVisible();
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();

@@ -26,6 +26,7 @@ import { RecordTasks } from "../../tasks/record-tasks";
 import { newOrderHref, orderHref } from "../../orders/order-paths";
 import { newQuoteHref } from "../../quotes/quote-paths";
 import { CustomerDrawer, type Customer } from "../customer-form";
+import { CustomerMerge } from "./customer-merge";
 import { customerHref, customersHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
 
 type Timeline = CustomerPageQuery["customerTimeline"];
@@ -66,6 +67,7 @@ export function CustomerView({
   const pageOf = (path: string) => hasPage(slug, path, can);
   const [editing, setEditing] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [merging, setMerging] = useState(false);
   const [timeline, setTimeline] = useState<Timeline>(data.customerTimeline);
   // The server sends a new first page after each change and each tab: show it, and drop older pages loaded before.
   const [timelineFrom, setTimelineFrom] = useState(data.customerTimeline);
@@ -171,6 +173,7 @@ export function CustomerView({
           canManage
             ? [
                 { label: t("customers.edit"), onSelect: () => setEditing(true) },
+                { label: t("customers.merge.open"), onSelect: () => setMerging(true) },
                 { label: t("customers.archive"), onSelect: () => setArchiving(true) },
               ]
             : []
@@ -262,6 +265,19 @@ export function CustomerView({
             setEditing(false);
             toast({ tone: "success", message: t("customers.saved", { name: saved.displayName }) });
             reload();
+          }}
+        />
+      )}
+      {merging && (
+        <CustomerMerge
+          current={customer}
+          currentOrders={orders ? (orders.totalCount ?? orders.nodes.length) : null}
+          canReadOrders={orders !== null}
+          onClose={() => setMerging(false)}
+          onMerged={(targetId) => {
+            setMerging(false);
+            if (targetId === customer.id) reload();
+            else router.push(customerHref(slug, targetId));
           }}
         />
       )}

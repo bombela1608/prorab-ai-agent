@@ -1,7 +1,9 @@
 import type { GraphQLFieldResolver } from "graphql";
-import { BOARD_LEAD_STATUSES, changeOf, weeksUpTo } from "@/modules/reports/rules";
+import { ON_HOLD_DAYS } from "@/modules/reports/parts";
+import { BOARD_LEAD_STATUSES, changeOf, ORDER_STATUS_BARS, weekOf, weeksUpTo } from "@/modules/reports/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
+import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { formatMoney } from "@/ui/format";
 import { hasMessage, t } from "@/ui/messages";
 import type { MockRecord } from "./store";
@@ -42,7 +44,7 @@ export interface DashboardLists {
 /** Rows of one page of a list, as the largest page the lists give. */
 const PAGE = 100;
 
-export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Record<string, Resolver> } {
+export function dashboardResolvers(deps: { lists: DashboardLists; zoneOf: (context: GraphQLContext) => string }): { Query: Record<string, Resolver> } {
   return {
     Query: {
       ownerDashboard: async (_parent, args, context, info) => {
@@ -134,6 +136,18 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
           const count = async (filter: Args) => (await rows(deps.lists.leads, { filter: { period: created, ...filter } })).length;
           return { __typename: "DashboardConversion", from, to, leads: await count({}), quoted: session.can("quote.read") ? await count({ quoted: true }) : null, won: await count({ status: ["WON"] }) };
         };
+        // PILOT-F7.D24: a bar per status, each counted as the orders list of that status; completed ones of this week in
+        // the zone of the company. Waiting: on hold for more than ON_HOLD_DAYS days, as "Needs attention" of the mock.
+        const zone = deps.zoneOf(context);
+        const week = weekOf(dateInZone(new Date(), zone));
+        const thisWeek = { from: zonedToUtcOrThrow(week.from, "00:00", zone).toISOString(), to: zonedToUtcOrThrow(addDays(week.to, 1), "00:00", zone).toISOString() };
+        const orderStatuses: Record<string, unknown>[] | null = session.can("order.read") ? [] : null;
+        for (const status of orderStatuses ? ORDER_STATUS_BARS : []) {
+          const completedIn = status === "COMPLETED" ? thisWeek : null;
+          const listed = await rows(deps.lists.orders, { filter: { status: [status], completedIn } });
+          const waiting = status === "ON_HOLD" ? listed.filter((order) => Date.parse(String(order.updatedAt)) < now - ON_HOLD_DAYS * DAY_MS).length : 0;
+          orderStatuses!.push({ __typename: "DashboardOrderStatus", status, count: listed.length, waiting, completedFrom: completedIn?.from ?? null, completedTo: completedIn?.to ?? null });
+        }
         const sum = (records: MockRecord[]) => money(records.reduce((total, invoice) => total + cents(invoice.balance), BigInt(0)));
         return {
           __typename: "OwnerDashboard",
@@ -158,6 +172,7 @@ export function dashboardResolvers(deps: { lists: DashboardLists }): { Query: Re
           pipeline,
           cashWeek: await cashWeek(),
           conversion: await conversion(),
+          orderStatuses,
         };
       },
     },

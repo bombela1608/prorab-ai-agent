@@ -814,6 +814,7 @@ LeadFilterRef.implement({ fields: (t) => ({
     search: t.field({ type: "String", required: false, }),
     period: t.field({ type: DateTimeRangeRef, required: false, description: "Leads created in this period.", }),
     quoted: t.field({ type: "Boolean", required: false, description: "Leads with at least one quote that was sent (PILOT-F7.D16). Needs quote.read.", }),
+    staleSince: t.field({ type: "DateTime", required: false, description: "Leads with no change since this moment, ordered by their last change: the oldest first with OLDEST_FIRST.", }),
   }) });
 
 LeadSourceRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -1121,6 +1122,7 @@ SalesOrderFilterRef.implement({ fields: (t) => ({
     needsVisit: t.field({ type: "Boolean", required: false, description: "Orders in confirmed or in_progress without an open visit.", }),
     unbilled: t.field({ type: "Boolean", required: false, description: "Completed orders with a line that is not billed.", }),
     search: t.field({ type: "String", required: false, }),
+    completedIn: t.field({ type: DateTimeRangeRef, required: false, description: "Orders completed in this period.", }),
   }) });
 
 SalesOrderConnectionRef.implement({ fields: (t) => ({

@@ -4,10 +4,12 @@
 import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
 import { importResolvers } from "@/modules/crm/import";
+import { mergeResolvers } from "@/modules/crm/merge";
 import { knowledgeResolvers } from "@/modules/knowledge";
 import { aiResolvers } from "@/modules/ai";
+import { brandingResolvers } from "@/modules/branding";
 import { searchResolvers } from "@/modules/search/graphql";
-import { ActorRef, AppointmentRef, PipelineStageRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, TimelineItemRef, UserErrorRef } from "./types";
+import { ActorRef, AppointmentRef, PipelineStageRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, SalesOrderStatusRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, TimelineItemRef, UserErrorRef } from "./types";
 import { get, notBuilt } from "../resolvers";
 import { notificationResolvers } from "@/modules/notifications/graphql";
 import { reportResolvers } from "@/modules/reports";
@@ -184,7 +186,19 @@ export const DashboardWeekRef = builder.objectRef<Record<string, unknown>>("Dash
 export const DashboardStageRef = builder.objectRef<Record<string, unknown>>("DashboardStage");
 export const DashboardDayRef = builder.objectRef<Record<string, unknown>>("DashboardDay");
 export const DashboardConversionRef = builder.objectRef<Record<string, unknown>>("DashboardConversion");
+export const DashboardOrderStatusRef = builder.objectRef<Record<string, unknown>>("DashboardOrderStatus");
 export const OwnerDashboardRef = builder.objectRef<Record<string, unknown>>("OwnerDashboard");
+export const GettingStartedStepKeyRef = builder.enumType("GettingStartedStepKey", { description: "The steps of the card Getting started of the dashboard (PILOT-F7.D19), in their order.", values: {
+    COMPANY: { value: "COMPANY", },
+    SERVICE: { value: "SERVICE", },
+    TEAM: { value: "TEAM", },
+    CUSTOMER: { value: "CUSTOMER", },
+    CHAT: { value: "CHAT", },
+    INVOICE: { value: "INVOICE", },
+  } as const });
+export const GettingStartedStepRef = builder.objectRef<Record<string, unknown>>("GettingStartedStep");
+export const GettingStartedRef = builder.objectRef<Record<string, unknown>>("GettingStarted");
+export const GettingStartedPayloadRef = builder.objectRef<Record<string, unknown>>("GettingStartedPayload");
 export const SearchResultRef = builder.objectRef<Record<string, unknown>>("SearchResult");
 
 ChannelAccountRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -578,7 +592,7 @@ CustomFieldPayloadRef.implement({ fields: (t) => ({
 builder.objectFields(CustomerRef, (t) => ({
     tags: t.field({ type: [TagRef], nullable: { list: false, items: false }, resolve: notBuilt("Customer.tags") }),
     credit: t.field({ type: MoneyRef, nullable: false, description: "Money received that is on no invoice and no order.", resolve: notBuilt("Customer.credit") }),
-    mergedInto: t.field({ type: CustomerRef, nullable: true, description: "Set when this customer was merged into another.", resolve: notBuilt("Customer.mergedInto") }),
+    mergedInto: t.field({ type: CustomerRef, nullable: true, description: "Set when this customer was merged into another.", resolve: mergeResolvers.mergedInto as never }),
 }));
 
 builder.objectFields(CustomerContactRef, (t) => ({
@@ -597,7 +611,7 @@ builder.queryFields((t) => ({
 }));
 
 builder.mutationFields((t) => ({
-    customerMerge: t.field({ type: CustomerPayloadRef, nullable: false, args: { sourceId: t.arg({ type: "ID", required: true, }), targetId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: notBuilt("customerMerge") }),
+    customerMerge: t.field({ type: CustomerPayloadRef, nullable: false, args: { sourceId: t.arg({ type: "ID", required: true, }), targetId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: mergeResolvers.customerMerge as never }),
     customerImport: t.field({ type: ImportJobPayloadRef, nullable: false, args: { fileId: t.arg({ type: "ID", required: true, }), mapping: t.arg({ type: "JSON", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: importResolvers.customerImport as never }),
     leadSourceSave: t.field({ type: LeadSourcePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), kind: t.arg({ type: "String", required: true, }), name: t.arg({ type: "String", required: true, }), active: t.arg({ type: "Boolean", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("leadSourceSave") }),
     pipelineSave: t.field({ type: PipelinePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), stages: t.arg({ type: [PipelineStageInputRef], required: { list: true, items: true }, }), moves: t.arg({ type: [StageMoveInputRef], required: { list: false, items: true }, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("pipelineSave") }),
@@ -872,14 +886,14 @@ builder.objectFields(InvoiceRef, (t) => ({
 }));
 
 builder.queryFields((t) => ({
-    branding: t.field({ type: BrandingRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: notBuilt("branding") }),
+    branding: t.field({ type: BrandingRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: brandingResolvers.branding as never }),
 }));
 
 builder.mutationFields((t) => ({
     invoiceWriteOff: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), reason: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, transition: { machine: "invoice", event: "written_off" } } }, resolve: notBuilt("invoiceWriteOff") }),
     creditNoteIssue: t.field({ type: CreditNotePayloadRef, nullable: false, args: { invoiceId: t.arg({ type: "ID", required: true, }), amount: t.arg({ type: MoneyInputRef, required: true, }), reason: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, confirm: {  }, transition: { machine: "invoice", event: "balance_changed" } } }, resolve: notBuilt("creditNoteIssue") }),
     invoiceRemind: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.manage" } } }, resolve: notBuilt("invoiceRemind") }),
-    brandingSave: t.field({ type: BrandingPayloadRef, nullable: false, args: { input: t.arg({ type: BrandingInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("brandingSave") }),
+    brandingSave: t.field({ type: BrandingPayloadRef, nullable: false, args: { input: t.arg({ type: BrandingInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: brandingResolvers.brandingSave as never }),
 }));
 
 RefundRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -1077,6 +1091,14 @@ DashboardConversionRef.implement({ description: "The conversion of the dashboard
     won: t.field({ type: "Int", nullable: false, description: "Of these, the leads won.", resolve: get("won") }),
   }) });
 
+DashboardOrderStatusRef.implement({ description: "One bar of the dashboard's orders: a status with the count of its orders list.", fields: (t) => ({
+    status: t.field({ type: SalesOrderStatusRef, nullable: false, resolve: get("status") }),
+    count: t.field({ type: "Int", nullable: false, resolve: get("count") }),
+    waiting: t.field({ type: "Int", nullable: false, description: "Orders on hold for more than 3 days, as Needs attention lists them; 0 for other statuses.", resolve: get("waiting") }),
+    completedFrom: t.field({ type: "DateTime", nullable: true, description: "For COMPLETED, the orders list of this week in the company's time zone: completedIn from completedFrom to completedTo. Null for other statuses.", resolve: get("completedFrom") }),
+    completedTo: t.field({ type: "DateTime", nullable: true, resolve: get("completedTo") }),
+  }) });
+
 OwnerDashboardRef.implement({ description: "A number is null if the person may not open its list.", fields: (t) => ({
     revenue: t.field({ type: MoneyRef, nullable: true, resolve: get("revenue") }),
     revenueChange: t.field({ type: "Decimal", nullable: true, resolve: get("revenueChange") }),
@@ -1093,6 +1115,23 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     pipeline: t.field({ type: [DashboardStageRef], nullable: { list: true, items: false }, description: "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read.", resolve: get("pipeline") }),
     cashWeek: t.field({ type: [DashboardDayRef], nullable: { list: true, items: false }, description: "Monday to Sunday of this week in the time zone of the location (of the company without one), each day the list invoices(status: OPEN, PARTIALLY_PAID, due: that day). Null without invoice.read.", resolve: get("cashWeek") }),
     conversion: t.field({ type: DashboardConversionRef, nullable: true, description: "The last 30 days, whatever the period and location. Null without lead.read.", resolve: get("conversion") }),
+    orderStatuses: t.field({ type: [DashboardOrderStatusRef], nullable: { list: true, items: false }, description: "Requested, confirmed, in progress, on hold and completed this week, in that order, each counted as the orders list of that status. Null without order.read.", resolve: get("orderStatuses") }),
+  }) });
+
+GettingStartedStepRef.implement({ description: "One step of the card Getting started: done once its record exists.", fields: (t) => ({
+    key: t.field({ type: GettingStartedStepKeyRef, nullable: false, resolve: get("key") }),
+    done: t.field({ type: "Boolean", nullable: false, resolve: get("done") }),
+    url: t.field({ type: "String", nullable: false, description: "The page where the step is done.", resolve: get("url") }),
+  }) });
+
+GettingStartedRef.implement({ description: "The card Getting started of the dashboard: six steps counted from the saved records, and whether the person hid it.", fields: (t) => ({
+    steps: t.field({ type: [GettingStartedStepRef], nullable: { list: false, items: false }, resolve: get("steps") }),
+    hidden: t.field({ type: "Boolean", nullable: false, description: "The person closed the card with Hide. It stays closed for them alone.", resolve: get("hidden") }),
+  }) });
+
+GettingStartedPayloadRef.implement({ fields: (t) => ({
+    gettingStarted: t.field({ type: GettingStartedRef, nullable: true, resolve: get("gettingStarted") }),
+    errors: t.field({ type: [UserErrorRef], nullable: { list: false, items: false }, resolve: get("errors") }),
   }) });
 
 SearchResultRef.implement({ fields: (t) => ({
@@ -1103,6 +1142,11 @@ SearchResultRef.implement({ fields: (t) => ({
 builder.queryFields((t) => ({
     search: t.field({ type: [SearchResultRef], nullable: { list: false, items: false }, description: "At most 5 records of each kind, only from the range of the person.", args: { text: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: searchResolvers.search as never }),
     ownerDashboard: t.field({ type: OwnerDashboardRef, nullable: false, args: { period: t.arg({ type: DateRangeRef, required: true, }), locationId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "report.read" } } }, resolve: reportResolvers.ownerDashboard as never }),
+    gettingStarted: t.field({ type: GettingStartedRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: reportResolvers.gettingStarted as never }),
+}));
+
+builder.mutationFields((t) => ({
+    gettingStartedHide: t.field({ type: GettingStartedPayloadRef, nullable: false, description: "Hides the card Getting started for the person who asks.", extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: reportResolvers.gettingStartedHide as never }),
 }));
 
 builder.objectFields(TenantRef, (t) => ({

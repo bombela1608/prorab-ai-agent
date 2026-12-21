@@ -487,11 +487,14 @@ export function leadResolvers(deps: LeadDeps) {
         search?: string;
         period?: { from: string; to: string } | null;
         quoted?: boolean | null;
+        staleSince?: string;
       };
       const search = text(filter.search).toLowerCase();
       // PILOT-F7.D16: the mock keeps no quotes, so a lead with a sent quote is one that reached Quoted or Won.
       const QUOTED_OR_WON = ["QUOTED", "WON"];
       const period = filter.period ? { from: new Date(filter.period.from).toISOString(), to: new Date(filter.period.to).toISOString() } : null;
+      // As the server: leads with no change since then, ordered by their last change.
+      const stale = filter.staleSince ? Date.parse(filter.staleSince) : null;
       const own = deps.ownOnly(context, "lead.read") ? deps.actorOf(context).id : null;
       const rows = store
         .all("Lead")
@@ -511,7 +514,8 @@ export function leadResolvers(deps: LeadDeps) {
                 .includes(search),
             ),
         )
-        .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id));
+        .filter((lead) => stale === null || Date.parse(String(lead.updatedAt)) < stale)
+        .sort((a, b) => (stale === null ? String(a.createdAt).localeCompare(String(b.createdAt)) : String(a.updatedAt).localeCompare(String(b.updatedAt))) || a.id.localeCompare(b.id));
       if (args.sort !== "OLDEST_FIRST") rows.reverse();
       return deps.connection("LeadConnection", rows, args);
     },

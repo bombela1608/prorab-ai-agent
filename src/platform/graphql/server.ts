@@ -1,4 +1,4 @@
-import { GraphQLError, Kind, type DefinitionNode, type DocumentNode, type GraphQLSchema, type OperationDefinitionNode } from "graphql";
+import { GraphQLError, Kind, type DefinitionNode, type DocumentNode, type GraphQLSchema, type OperationDefinitionNode, type SelectionSetNode } from "graphql";
 // A Yoga plugin, not a React hook; renamed so the hook rules of the linter do not apply.
 import { Logger, type LogLevel } from "@graphql-hive/logger";
 import { usePersistedOperations as persistedOperations } from "@graphql-yoga/plugin-persisted-operations";
@@ -22,11 +22,16 @@ function topLevelError(code: TopLevelCode, message: string, requestId: string, c
 /** The access value of an operation that needs no sign-in. See docs/api/permissions.md. */
 export const PUBLIC_ACCESS = "public";
 
+/** The one operation of a document, or null when it has none or several. */
+function onlyOperation(document: DocumentNode): OperationDefinitionNode | null {
+  const operations = document.definitions.filter((definition): definition is OperationDefinitionNode => definition.kind === Kind.OPERATION_DEFINITION);
+  return operations.length === 1 ? operations[0] : null;
+}
+
 // True if every field at the root of the operation is public, such as `invitation` of the account schema.
 function onlyPublicFields(schema: GraphQLSchema, document: DocumentNode): boolean {
-  const operations = document.definitions.filter((definition): definition is OperationDefinitionNode => definition.kind === Kind.OPERATION_DEFINITION);
-  if (operations.length !== 1) return false;
-  const [operation] = operations;
+  const operation = onlyOperation(document);
+  if (!operation) return false;
   const root = schema.getRootType(operation.operation);
   if (!root) return false;
   const fields = root.getFields();
@@ -38,12 +43,61 @@ function onlyPublicFields(schema: GraphQLSchema, document: DocumentNode): boolea
   });
 }
 
+/** The root fields of a public operation, each alias on its own, without __typename. At least one. */
+function rootFields(document: DocumentNode): number {
+  const selections = onlyOperation(document)?.selectionSet.selections ?? [];
+  return Math.max(1, selections.filter((selection) => selection.kind === Kind.FIELD && selection.name.value !== "__typename").length);
+}
+
+/**
+ * Counts the public operations of a request, one for each root field (aliases too), and says whether they are still
+ * within the limit.
+ */
+export type PublicLimit = (request: Request, operations: number) => Promise<boolean>;
+
+/** The largest request an endpoint takes: depth of the selections and number of fields, fragments counted where spread. */
+export interface SelectionLimit {
+  depth: number;
+  fields: number;
+}
+
+/**
+ * Whether a document is within the limit. Walks the operation with its fragments spread and stops at the first step
+ * past the limit, so a document of many spreads costs no more than the limit. Runs after validation, which refuses
+ * cycles of fragments.
+ */
+export function withinSelectionLimit(document: DocumentNode, limit: SelectionLimit): boolean {
+  const fragments = new Map<string, SelectionSetNode>();
+  for (const definition of document.definitions) {
+    if (definition.kind === Kind.FRAGMENT_DEFINITION) fragments.set(definition.name.value, definition.selectionSet);
+  }
+  let fields = 0;
+  const walk = (set: SelectionSetNode, depth: number): boolean => {
+    for (const selection of set.selections) {
+      if (selection.kind === Kind.FIELD) {
+        if (++fields > limit.fields || depth > limit.depth) return false;
+        if (selection.selectionSet && !walk(selection.selectionSet, depth + 1)) return false;
+      } else {
+        const inner = selection.kind === Kind.INLINE_FRAGMENT ? selection.selectionSet : fragments.get(selection.name.value);
+        if (inner && !walk(inner, depth)) return false;
+      }
+    }
+    return true;
+  };
+  return document.definitions.every((definition) => definition.kind !== Kind.OPERATION_DEFINITION || walk(definition.selectionSet, 1));
+}
+
 // Refuses every operation without a session, except public ones, of another company than the session, and every mutation without an Idempotency-Key.
-function accessRules(): Plugin<GraphQLContext> {
+function accessRules(publicLimit?: PublicLimit): Plugin<GraphQLContext> {
   return {
-    onExecute({ args, setResultAndStopExecution }) {
+    async onExecute({ args, setResultAndStopExecution }) {
       const context = args.contextValue;
-      if (!context.session && onlyPublicFields(args.schema, args.document as DocumentNode)) return;
+      if (!context.session && onlyPublicFields(args.schema, args.document as DocumentNode)) {
+        if (publicLimit && !(await publicLimit(context.request, rootFields(args.document as DocumentNode)))) {
+          setResultAndStopExecution({ errors: [topLevelError("RATE_LIMITED", "Too many requests. Try again in a minute.", context.requestId)] });
+        }
+        return;
+      }
       if (!context.session) {
         setResultAndStopExecution({
           errors: [topLevelError("UNAUTHENTICATED", "Sign in first.", context.requestId)],
@@ -87,7 +141,7 @@ function accessRules(): Plugin<GraphQLContext> {
 }
 
 // Gives errors of the query itself, such as an unknown field, the code VALIDATION and the request id.
-function queryMistakes(): Plugin<GraphQLContext> {
+function queryMistakes(selectionLimit?: SelectionLimit): Plugin<GraphQLContext> {
   const asValidation = (error: Error) =>
     topLevelError("VALIDATION", error.message, currentRequestId() ?? "");
   return {
@@ -96,9 +150,12 @@ function queryMistakes(): Plugin<GraphQLContext> {
         if (result instanceof GraphQLError) replaceParseResult(asValidation(result));
       };
     },
-    onValidate() {
+    onValidate({ params }) {
       return ({ result, setResult }) => {
         if (result.length > 0) setResult(result.map(asValidation));
+        else if (selectionLimit && !withinSelectionLimit(params.documentAST, selectionLimit)) {
+          setResult([asValidation(new Error(`The request is too large: at most ${selectionLimit.depth} levels and ${selectionLimit.fields} fields.`))]);
+        }
       };
     },
   };
@@ -150,6 +207,10 @@ export function createGraphQLServer(options: {
   storedOperations?: Record<string, string>;
   /** True in production: only stored operations run. See "Our own apps" in docs/api/README.md#graphql-conventions. */
   onlyStoredOperations?: boolean;
+  /** Counts each public operation of a request without a session, such as per address; false refuses it. */
+  publicLimit?: PublicLimit;
+  /** The largest request the endpoint takes, for public endpoints whose requests anybody can write. */
+  selectionLimit?: SelectionLimit;
 }) {
   const stored = options.storedOperations ?? {};
   return createYoga<{ requestId?: string }, GraphQLContext>({
@@ -182,8 +243,8 @@ export function createGraphQLServer(options: {
           keyNotFound: { message: "The request names no stored operation.", extensions: { code: "VALIDATION" } },
         },
       }),
-      accessRules(),
-      queryMistakes(),
+      accessRules(options.publicLimit),
+      queryMistakes(options.selectionLimit),
     ],
     maskedErrors: {
       maskError(error) {

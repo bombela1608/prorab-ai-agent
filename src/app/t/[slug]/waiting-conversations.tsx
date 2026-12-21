@@ -75,6 +75,12 @@ export function WaitingConversations({ initial, now, ...props }: Omit<WaitingCon
   const client = useClient();
   const count = useMenuCount(INBOX_MENU_KEY);
   const [loaded, setLoaded] = useState({ list: initial, at: now });
+  // A new load of the page (D26, router.refresh) brings a newer list: it replaces the one shown.
+  const [given, setGiven] = useState(initial);
+  if (given !== initial) {
+    setGiven(initial);
+    setLoaded({ list: initial, at: now });
+  }
   // The count the page was loaded with: only a change after that loads again.
   const known = useRef(initial?.totalCount ?? count);
   useEffect(() => {

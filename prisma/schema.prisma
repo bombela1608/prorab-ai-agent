@@ -106,6 +106,7 @@ model Tenant {
   aiRuns              AiRun[]
   aiToolCalls         AiToolCall[]
   aiCitations         AiCitation[]
+  branding            TenantBranding?
 
   @@map("tenant")
 }
@@ -1214,6 +1215,7 @@ model FileObject {
   knowledgeVersions KnowledgeDocumentVersion[]
   importSources     ImportJob[]                @relation("ImportSource")
   importReports     ImportJob[]                @relation("ImportReport")
+  brandingLogos     TenantBranding[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, storageKey])
@@ -1635,4 +1637,23 @@ model AiCitation {
   @@unique([tenantId, id])
   @@index([tenantId, aiRunId])
   @@map("ai_citation")
+}
+
+/// The look of the company for its customers: name, logo and colors (PILOT-B4). One per company. See
+/// docs/data-model/01-tenants-and-billing.md#tenant_branding.
+model TenantBranding {
+  id          String      @id @db.Uuid
+  tenantId    String      @unique @map("tenant_id") @db.Uuid
+  displayName String      @map("display_name")
+  logoFileId  String?     @map("logo_file_id") @db.Uuid
+  colors      Json        @default("{}")
+  emailSender String?     @map("email_sender")
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int         @default(1)
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  logo        FileObject? @relation(fields: [tenantId, logoFileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@map("tenant_branding")
 }

@@ -36,7 +36,7 @@ export function PageHeader({ title, status, actions, more, description }: PageHe
         {description && <p className="text-base text-text-muted">{description}</p>}
       </div>
       {(actions || (more && more.length > 0)) && (
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {actions}
           {more && more.length > 0 && (
             <Menu.Root>

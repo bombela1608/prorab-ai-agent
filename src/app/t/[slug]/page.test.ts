@@ -16,6 +16,8 @@ vi.mock("./shell-data", () => ({
 }));
 const saved = new Map<string, string>();
 // The choice of period and location is a client component; outside the app router it gets a router that does nothing.
+// The live header (D26) listens in effects only, which a render on the server does not run.
+vi.mock("urql", async (original) => ({ ...(await original<typeof import("urql")>()), useClient: () => ({}) }));
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ push: () => undefined }) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => (saved.has(name) ? { name, value: saved.get(name) } : undefined) }) }));
 vi.mock("@/platform/error-reporter", () => ({ errorReporter: () => ({ report: (error: unknown) => void reported.push(error) }) }));
@@ -26,6 +28,8 @@ vi.mock("@/platform/pages", () => ({
     if (name) asked.set(name, variables);
     if (name === "Start") return { tenant: { timeZone: "UTC" }, onboarding: [], settings: [{ key: "onboarding.closed", value: true }] };
     if (name === "Today" || name === "DayVisits") return { appointments: { totalCount: 0, nodes: [] } };
+    if (name === "GettingStarted") return { gettingStarted: { hidden: true, steps: [] } };
+    if (name === "FollowUps") return { leads: { totalCount: 0, nodes: [] } };
     throw new Error("The numbers failed");
   },
 }));
@@ -97,6 +101,23 @@ describe("the choice of period and location", () => {
   });
 });
 
+// PILOT-F7.D26: the header says when the blocks were loaded, with Refresh; each person listens to what their blocks show.
+describe("the live blocks", () => {
+  it("show the time of the load and Refresh in the header", async () => {
+    const { default: CompanyStart } = await import("./page");
+    const page = await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({}) }));
+    expect(page).toMatch(/Updated (<!-- -->)?\d{2}:\d{2}/);
+    expect(page).toContain(">Refresh<");
+    expect(page).not.toContain("Not live");
+  });
+
+  it("listen only to the changes of the blocks the person may see", async () => {
+    const { liveFeeds } = await import("./dashboard-live-model");
+    expect(liveFeeds(() => true)).toEqual({ conversations: true, visits: true, notices: true });
+    expect(liveFeeds((permission) => permission === "schedule.read")).toEqual({ conversations: false, visits: true, notices: false });
+  });
+});
+
 // PILOT-F7.D13: the slots of both waves and their order on the phone and at 1280 px.
 describe("the slots of the first screen", async () => {
   const { DASHBOARD_GRID, SLOT } = await import("./dashboard-layout");
@@ -107,23 +128,24 @@ describe("the slots of the first screen", async () => {
   };
   const sorted = (prefix: "" | "lg:") => (Object.keys(SLOT) as (keyof typeof SLOT)[]).sort((a, b) => orderOf(SLOT[a], prefix) - orderOf(SLOT[b], prefix));
 
-  it("puts the checklist first on the phone, follow-ups after My tasks, and the second wave last", () => {
+  it("puts the checklist first on the phone, follow-ups after My tasks, the second wave, then orders by status (#549)", () => {
     expect(sorted("")).toEqual([
-      "gettingStarted", "filters", "numbers", "today", "attention", "tasks", "followUps", "waiting", "pipeline", "revenue", "week", "unpaid", "payments", "activity",
-      "quotes", "cashWeek", "conversion", "aiActivity",
+      "gettingStarted", "filters", "numbers", "today", "attention", "approvals", "tasks", "followUps", "waiting", "pipeline", "revenue", "week", "unpaid", "payments", "activity",
+      "quotes", "cashWeek", "conversion", "aiActivity", "orders",
     ]);
     expect(new Set(Object.values(SLOT).map((classes) => orderOf(classes, ""))).size).toBe(Object.keys(SLOT).length);
   });
 
-  it("at 1280 px keeps rows 1 to 5 and adds row 6 (4, 4, 4) and row 7 (6, 6) under the checklist", () => {
+  it("at 1280 px keeps rows 1 to 5 and adds row 6 (4, 4, 4), row 7 (6, 6) and row 8 (6) under the checklist", () => {
     expect(sorted("lg:")).toEqual([
-      "gettingStarted", "filters", "numbers", "revenue", "attention", "today", "week", "tasks", "pipeline", "waiting", "unpaid", "payments", "activity",
-      "quotes", "conversion", "cashWeek", "followUps", "aiActivity",
+      "gettingStarted", "filters", "numbers", "revenue", "attention", "approvals", "today", "week", "tasks", "pipeline", "waiting", "unpaid", "payments", "activity",
+      "quotes", "conversion", "cashWeek", "followUps", "aiActivity", "orders",
     ]);
     const span = (slot: keyof typeof SLOT) => Number(SLOT[slot].match(/lg:col-span-(\d+)/)![1]);
     expect(span("gettingStarted")).toBe(12);
     expect([span("quotes"), span("conversion"), span("cashWeek")]).toEqual([4, 4, 4]);
     expect([span("followUps"), span("aiActivity")]).toEqual([6, 6]);
+    expect(span("orders")).toBe(6);
   });
 
   it("fills the gap of a missing block with the next one that fits", () => {

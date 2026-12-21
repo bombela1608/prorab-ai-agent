@@ -7,6 +7,7 @@ import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
 import { SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { lineTotals } from "@/modules/catalog/pricing";
+import { documentBranding } from "@/modules/branding/documents";
 import { readContact, type CompanyContact } from "@/modules/company/contact";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
@@ -43,11 +44,12 @@ async function documentOf(tx: Transaction, invoiceId: string) {
       order: { include: { address: true } },
     },
   });
-  const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: invoice.tenantId }, select: { legalName: true } });
+  // The look of the company now: an invoice issued from now on shows its logo and display name (#418).
+  const brand = await documentBranding(tx, invoice.tenantId);
   const location = await locationOfInvoice(tx, invoice.orderId);
   const contact = await readContact(tx);
   const document: InvoiceDocument = {
-    company: { name: tenant.legalName, address: location.address as Address, ...contact },
+    company: { brand, address: location.address as Address, ...contact },
     number: invoice.number!,
     job: invoice.order?.name ?? null,
     issuedAt: invoice.issuedAt!,

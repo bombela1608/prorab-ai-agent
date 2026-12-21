@@ -1,6 +1,7 @@
 import { readLeads, readPipelines } from "@/modules/crm";
 import { dueByDay, oldestLocationId, readTopUnpaid, sumOfInvoiceBalances, sumOfPayments } from "@/modules/finance";
 import { readOrders } from "@/modules/orders";
+import { ordersHeldLong } from "@/modules/orders/attention";
 import { readAppointments } from "@/modules/schedule/queries";
 import type { RequestContext } from "@/platform/context";
 import { AppError } from "@/platform/errors";
@@ -10,9 +11,9 @@ import { withTenant } from "@/platform/tenancy";
 import { readRecentActivity } from "./activity";
 import { readAttention } from "./attention";
 import { addDays, dateInZone, dayInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
+import { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, ORDER_STATUS_BARS, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weekOf, weeksUpTo } from "./rules";
 
-export { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
+export { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, ORDER_STATUS_BARS, weekOf, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
 
 // `ownerDashboard` of PILOT-F7. Each number is read by the query of the list that it opens, with the same filters, so
 // the number and the list cannot differ ("Decided" in docs/milestones/pilot/frontend.md#pilot-f7).
@@ -52,7 +53,8 @@ function periodBefore(period: { from: string; to: string }, days: number): { fro
  * read only if the operation asks for them; the weeks cost one sum of payments and one count of leads per week, 16 in
  * all, read a week at a time so they hold at most two connections; the pipeline costs the read of the pipelines and one
  * count per stage of the first, one at a time; cash this week costs the zone of the location, the locations and one sum of
- * balances per day, 7 in all (D17); the conversion three counts of leads (D16).
+ * balances per day, 7 in all (D17); the conversion three counts of leads (D16); the orders by status (D24) one count per status, one at a time, and the
+ * orders on hold with their history for those held long.
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
@@ -146,6 +148,21 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
     return { from, to, leads: all, quoted, won };
   };
 
+  // PILOT-F7.D24: a bar per status, each the count of the orders list of that status; completed ones of this week in the
+  // zone of the company. On hold also counts the orders held long, which "Needs attention" lists.
+  const orderStatuses = async () => {
+    if (!context.can("order.read")) return null;
+    const week = periodOfDays(weekOf(dayInZone(context.now, company.timeZone).date), company.timeZone);
+    const rows = [];
+    for (const status of ORDER_STATUS_BARS) {
+      const completedIn = status === "COMPLETED" ? instants(week) : null;
+      const count = (await readOrders(context, { filter: { status: [status], locationId, completedIn } }, { countOnly: true })).totalCount ?? 0;
+      const waiting = status === "ON_HOLD" && count > 0 ? (await withTenant(context.tenantId, (tx) => ordersHeldLong(tx, context, locationId))).length : 0;
+      rows.push({ status, count, waiting, completedFrom: completedIn?.from ?? null, completedTo: completedIn?.to ?? null });
+    }
+    return rows;
+  };
+
   const [received, active, leads, owed] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid()]);
   const dashboard: Record<string, unknown> = { ...received, activeOrders: active, ...leads, ...owed };
   Object.defineProperty(dashboard, "attention", { enumerable: true, get: () => readAttention(context, { locationId, known }) });
@@ -159,5 +176,6 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   Object.defineProperty(dashboard, "pipeline", { enumerable: true, get: pipeline });
   Object.defineProperty(dashboard, "cashWeek", { enumerable: true, get: cashWeek });
   Object.defineProperty(dashboard, "conversion", { enumerable: true, get: conversion });
+  Object.defineProperty(dashboard, "orderStatuses", { enumerable: true, get: orderStatuses });
   return dashboard;
 }

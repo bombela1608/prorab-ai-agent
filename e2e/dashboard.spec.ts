@@ -19,6 +19,7 @@ const CARDS = ["Revenue", "Active orders", "New leads", "Unpaid"];
 type Setup = {
   full: { slug: string; owner: string; operations: string; specialist: string; customer: string; order: string; task: string };
   fresh: { slug: string; owner: string };
+  starter: { slug: string; owner: string };
 };
 
 let setup: Setup;
@@ -74,12 +75,22 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(numbers.getByRole("link", { name: /^Active orders/ })).toContainText("1");
     // The table on a wide screen, the cards on a phone: the one that shows.
     await expect(block(page, "Today's visits").getByText(setup.full.customer).filter({ visible: true }).first()).toBeVisible();
+    // PILOT-F7.D14: By crew at 1280 px and the list on a phone; the visit is in the lane of its employee either way.
+    const today = block(page, "Today's visits");
+    await expect(today.getByRole("button", { name: width === "wide" ? "By crew" : "List" })).toHaveAttribute("aria-pressed", "true");
+    if (width === "phone") await today.getByRole("button", { name: "By crew" }).click();
+    await expect(today.getByRole("list", { name: "Visits by crew" }).getByRole("link", { name: new RegExp(setup.full.customer) }).filter({ visible: true })).toBeVisible();
     const tasks = block(page, "My tasks");
     await expect(tasks.getByRole("listitem").first()).toContainText(setup.full.task);
     await expect(tasks.getByRole("listitem").first()).toContainText("Late");
     await expect(tasks.getByText("1 late")).toBeVisible();
     await expect(block(page, "Needs attention")).toBeVisible();
     await expect(block(page, "Waiting for you").getByText("No one is waiting.")).toBeVisible();
+    // PILOT-F7.D18: the late task of the owner waits in Follow up too.
+    await expect(block(page, "Follow up").getByText(setup.full.task)).toBeVisible();
+    await expect(block(page, "Follow up").getByText("1 to follow up")).toBeVisible();
+    // PILOT-F7.D24: the confirmed order in the block Orders.
+    await expect(block(page, "Orders").getByRole("link", { name: /^Confirmed 1 order\s*· 100%$/ })).toBeVisible();
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
@@ -107,12 +118,32 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     // PILOT-F7.D17: nothing is due this week, with the next step.
     await expect(block(page, "Cash this week").getByText("Nothing is due this week")).toBeVisible();
     await expect(block(page, "Cash this week").getByRole("link", { name: "Create invoice" })).toBeVisible();
+    await expect(block(page, "Follow up").getByText("No one is waiting for a follow-up")).toBeVisible();
+    await expect(block(page, "Orders").getByText("No orders yet")).toBeVisible();
+    await expect(block(page, "Orders").getByRole("link", { name: "New order" })).toBeVisible();
+    // PILOT-F7.D19: the card Getting started, with the address of the company given at sign-up done.
+    const start = block(page, "Getting started");
+    await expect(start.getByText("1 of 6 done")).toBeVisible();
+    await expect(start.getByRole("listitem").first()).toContainText("Done");
+    await expect(start.getByRole("link", { name: "Add a service" })).toHaveAttribute("href", `/t/${setup.fresh.slug}/services`);
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
     await close(page);
   });
 }
+
+test("@release-gate the owner hides the card Getting started, and it stays hidden after a reload", async ({ browser }) => {
+  const page = await open(browser, setup.starter.owner, WIDTHS.phone);
+  await page.goto(`/t/${setup.starter.slug}`);
+  const start = block(page, "Getting started");
+  await start.getByRole("button", { name: "Hide" }).click();
+  await expect(start).toBeHidden();
+  await page.reload();
+  await expect(block(page, "This month")).toBeVisible();
+  await expect(block(page, "Getting started")).toBeHidden();
+  await close(page);
+});
 
 test("@release-gate each role sees the blocks it may open", async ({ browser }) => {
   // Operations answers customers and reads the numbers: the same blocks as the owner.

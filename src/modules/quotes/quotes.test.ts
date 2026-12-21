@@ -520,7 +520,7 @@ describe("customer link", () => {
     const url = new URL((await run(PUBLIC, { id: quote.id })).data!.quote.publicUrl);
     expect(url.hostname.startsWith(`${company.slug}.`)).toBe(true);
     const [, kind, token] = url.pathname.split("/");
-    expect(await openLink(company.slug, kind, token, new Date())).toEqual({ tenantId: company.id, kind: "q", recordId: quote.id });
+    expect(await openLink(company.slug, kind, token, new Date())).toEqual({ tenantId: company.id, kind: "q", recordId: quote.id, ended: false });
   });
 });
 
