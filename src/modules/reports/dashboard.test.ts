@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { dateInZone } from "@/platform/time/zones";
-import { CREATED_EVENT, INVOICE, LEAD, PAYMENT, SALES_ORDER } from "@/platform/transitions";
+import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { CREATED_EVENT, INVOICE, LEAD, PAYMENT, QUOTE, SALES_ORDER } from "@/platform/transitions";
 import { countQueries } from "../../../test/count-queries";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, periodOfDays, weeksUpTo } from "./dashboard";
@@ -40,11 +40,11 @@ afterAll(async () => {
 const LONG_AGO = new Date(Date.now() - 800 * DAY_MS);
 
 /**
- * Gives each lead, order, invoice and payment of the company that this file made directly its one `created` entry, as
+ * Gives each lead, order, invoice, payment and quote of the company that this file made directly its one `created` entry, as
  * the modules do: the history check of src/platform/transitions runs over the whole database, alongside this file.
  */
 async function giveCreated(tenantId: string) {
-  for (const flow of [LEAD, SALES_ORDER, INVOICE, PAYMENT]) {
+  for (const flow of [LEAD, SALES_ORDER, INVOICE, PAYMENT, QUOTE]) {
     const rows = await owner.$queryRawUnsafe<{ id: string }[]>(
       `select r.id from "${flow.machine}" r where r.tenant_id = $1::uuid
        and not exists (select 1 from state_transition s where s.entity_type = $2 and s.entity_id = r.id and s.event = $3)`,
@@ -261,11 +261,178 @@ describe("the numbers of the dashboard", () => {
     expect(answer.errors?.[0].extensions?.code).toBe("FORBIDDEN");
   });
 
+  // PILOT-F7.D25: the choice of a location offers only the locations of the person; the server refuses another one.
+  it("are refused for a location outside the locations of the person", async () => {
+    const manager = await createLogin(owner, "Mia Main");
+    await addMember(owner, company.id, manager, "operations", { locationIds: [mainLocation] });
+    const own = await run(manager, DASHBOARD, { period, locationId: mainLocation });
+    expect(own.errors).toBeUndefined();
+    const other = await run(manager, DASHBOARD, { period, locationId: otherLocation });
+    expect(other.errors?.[0].extensions?.code).toBe("FORBIDDEN");
+  });
+
   it("refuse a period that ends before it starts or is longer than a year", async () => {
     for (const wrong of [{ from: "2026-12-10", to: "2026-12-09" }, { from: "2025-01-01", to: "2026-12-31" }]) {
       const answer = await run(founder, DASHBOARD, { period: wrong });
       expect(answer.errors?.[0].extensions?.code).toBe("VALIDATION");
     }
+  });
+});
+
+// PILOT-F7.D16: the conversion of the last 30 days, leads created, quoted and won, each the count of its leads list.
+describe("the conversion of the last 30 days", () => {
+  const CONVERSION = "query($period: DateRange!) { ownerDashboard(period: $period) { conversion { from to leads quoted won } } }";
+  const COUNT = "query($filter: LeadFilter) { leads(filter: $filter, first: 1) { totalCount } }";
+  type Conversion = { from: string; to: string; leads: number; quoted: number | null; won: number };
+
+  beforeAll(async () => {
+    const tenantId = company.id;
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId } });
+    const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId } });
+    const customerId = (await owner.customer.findFirstOrThrow({ where: { tenantId } })).id;
+    const lead = async (status: string, daysAgo: number) => {
+      const id = newId();
+      // A lost lead has a reason, and a won one its customer (the checks of the table).
+      const ended = { lostReason: status === "lost" ? "price" : null, customerId: status === "won" ? customerId : null };
+      await owner.lead.create({ data: { id, tenantId, sourceId: source.id, stageId: stage.id, status, ...ended, contactName: "Quinn Quoted", currency: "USD", createdAt: new Date(Date.now() - daysAgo * DAY_MS) } });
+      return id;
+    };
+    const quote = (leadId: string, status: string, sentAt: Date | null) =>
+      owner.quote.create({
+        data: { id: newId(), tenantId, number: `Q-${newId().slice(-6)}`, leadId, customerId, locationId: mainLocation, status, validUntil: new Date(Date.now() + 30 * DAY_MS), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD", sentAt, createdByType: "member" },
+      });
+    // Sent and then declined still counts as quoted; a draft does not; a lead older than 30 days does not.
+    await quote(await lead("lost", 2), "declined", new Date());
+    await quote(await lead("qualified", 3), "draft", null);
+    await quote(await lead("won", 4), "accepted", new Date());
+    await quote(await lead("quoted", 40), "sent", new Date());
+    await giveCreated(tenantId);
+  });
+
+  const conversion = async () => {
+    const answer = await run(founder, CONVERSION, { period });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.ownerDashboard.conversion as Conversion;
+  };
+  const count = async (filter: Record<string, unknown>) => {
+    const answer = await run(founder, COUNT, { filter });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.leads.totalCount as number;
+  };
+
+  it("gives the last 30 days, each count equal to its leads list", async () => {
+    const result = await conversion();
+    const today = dateInZone(new Date(), (await owner.tenant.findUniqueOrThrow({ where: { id: company.id } })).timeZone);
+    expect(result.to).toBe(today);
+    expect(result.from).toBe(addDays(today, -29));
+    const range = periodOfDays({ from: result.from, to: result.to }, (await owner.tenant.findUniqueOrThrow({ where: { id: company.id } })).timeZone);
+    const created = { from: range.from.toISOString(), to: range.to.toISOString() };
+    expect(result.leads).toBe(await count({ period: created }));
+    expect(result.quoted).toBe(await count({ period: created, quoted: true }));
+    expect(result.won).toBe(await count({ period: created, status: ["WON"] }));
+    expect(result.quoted).toBeGreaterThanOrEqual(2);
+    expect(result.won).toBeGreaterThanOrEqual(1);
+  });
+
+  // Review of #542: a sent quote counts only in the range of quote.read of the person.
+  it("counts only the quotes the person may read", async () => {
+    const tenantId = company.id;
+    const specialist = await createLogin(owner, "Rita Range");
+    const { membershipId } = await addMember(owner, tenantId, specialist, "specialist");
+    const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId } });
+    const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId } });
+    const customerId = (await owner.customer.findFirstOrThrow({ where: { tenantId } })).id;
+    const leadId = newId();
+    await owner.lead.create({ data: { id: leadId, tenantId, sourceId: source.id, stageId: stage.id, status: "quoted", ownerMembershipId: membershipId, contactName: "Rita Range Lead", currency: "USD" } });
+    // The quote of another member: outside the range "own" of the specialist.
+    await owner.quote.create({
+      data: { id: newId(), tenantId, number: "Q-RANGE", leadId, customerId, locationId: mainLocation, status: "sent", validUntil: new Date(Date.now() + 30 * DAY_MS), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD", sentAt: new Date(), createdByType: "system" },
+    });
+    await giveCreated(tenantId);
+    const quotedFor = async (login: TestLogin) => (await run(login, COUNT, { filter: { quoted: true, search: "Rita Range Lead" } })).data!.leads.totalCount;
+    expect(await quotedFor(founder)).toBe(1);
+    expect(await quotedFor(specialist)).toBe(0);
+  });
+
+  it("counts a lead as quoted only once a quote was sent", async () => {
+    const quoted = await owner.lead.findMany({ where: { tenantId: company.id, contactName: "Quinn Quoted", quotes: { some: { sentAt: { not: null } } } }, select: { id: true } });
+    expect(quoted).toHaveLength(3);
+    expect(await count({ quoted: true, search: "Quinn Quoted" })).toBe(3);
+  });
+});
+
+// PILOT-F7.D17: cash expected this week, a bar per day, each the open balance due that day as the invoices list shows it.
+describe("the cash expected this week", () => {
+  const CASH = "query($period: DateRange!, $locationId: ID) { ownerDashboard(period: $period, locationId: $locationId) { cashWeek { date amount { amount currency } } } }";
+  const DUE = "query($due: DateRange, $locationId: ID) { invoices(status: [OPEN, PARTIALLY_PAID], due: $due, locationId: $locationId, first: 100) { nodes { id balance { amount } } totalCount } }";
+  let week: { from: string; to: string };
+  let lateMonday: string;
+
+  beforeAll(async () => {
+    const tenantId = company.id;
+    // The week of the location North, in its zone, Monday to Sunday.
+    const today = dateInZone(new Date(), ZONE);
+    const monday = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
+    week = { from: monday, to: addDays(monday, 6) };
+    const orderId = newId();
+    await owner.salesOrder.create({
+      data: { id: orderId, tenantId, number: "SO-CASH", customerId: (await owner.customer.findFirstOrThrow({ where: { tenantId } })).id, locationId: otherLocation, status: "completed", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" },
+    });
+    const invoice = async (number: string, balance: number, dueAt: Date, status = "open") => {
+      const id = newId();
+      const order = await owner.salesOrder.findUniqueOrThrow({ where: { id: orderId } });
+      await owner.invoice.create({
+        data: { id, tenantId, number, customerId: order.customerId, orderId, kind: "standalone", status, issuedAt: new Date(Date.now() - 20 * DAY_MS), dueAt, subtotal: BigInt(balance), taxTotal: BigInt(0), total: BigInt(balance), balance: BigInt(balance), currency: "USD" },
+      });
+      return id;
+    };
+    // Due at 23:30 on Monday in Chicago, which is Tuesday in UTC: it belongs to Monday.
+    lateMonday = await invoice("INV-CASH-1", 7_000, zonedToUtcOrThrow(monday, "23:30", ZONE));
+    await invoice("INV-CASH-2", 1_500, zonedToUtcOrThrow(addDays(monday, 4), "12:00", ZONE), "partially_paid");
+    await invoice("INV-CASH-3", 900, zonedToUtcOrThrow(addDays(monday, 7), "00:30", ZONE));
+    await invoice("INV-CASH-4", 400, zonedToUtcOrThrow(addDays(monday, 2), "09:00", ZONE), "paid");
+    await giveCreated(tenantId);
+  });
+
+  const cash = async (locationId: string | null) => {
+    const answer = await run(founder, CASH, { period, locationId });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.ownerDashboard.cashWeek as { date: string; amount: { amount: string } }[];
+  };
+  const listSum = async (due: { from: string; to: string }, locationId: string | null) => {
+    const answer = await run(founder, DUE, { due, locationId });
+    expect(answer.errors).toBeUndefined();
+    return answer.data!.invoices as { nodes: { id: string; balance: { amount: string } }[] };
+  };
+
+  it("gives seven days from Monday that add up to the list of invoices due this week", async () => {
+    const days = await cash(otherLocation);
+    expect(days.map((day) => day.date)).toEqual(Array.from({ length: 7 }, (_, index) => addDays(week.from, index)));
+    const total = days.reduce((sum, day) => sum + BigInt(day.amount.amount), BigInt(0));
+    expect(total).toBe(BigInt(sum((await listSum(week, otherLocation)).nodes)));
+    expect(total).toBe(BigInt(8_500));
+    for (const day of days) expect(BigInt(day.amount.amount)).toBe(BigInt(sum((await listSum({ from: day.date, to: day.date }, otherLocation)).nodes)));
+  });
+
+  it("puts an invoice due at 23:30 local time on its local day", async () => {
+    const days = await cash(otherLocation);
+    expect(days[0].amount.amount).toBe("7000");
+    expect((await listSum({ from: week.from, to: week.from }, otherLocation)).nodes.map((node) => node.id)).toContain(lateMonday);
+    expect((await listSum({ from: addDays(week.from, 1), to: addDays(week.from, 1) }, otherLocation)).nodes.map((node) => node.id)).not.toContain(lateMonday);
+  });
+
+  it("refuses a range of due days that ends before it starts", async () => {
+    const answer = await run(founder, DUE, { due: { from: week.to, to: week.from }, locationId: null });
+    expect(answer.errors?.[0].extensions?.code).toBe("VALIDATION");
+  });
+
+  it("is null without invoice.read", async () => {
+    const hr = await createLogin(owner, "Hana HR");
+    await addMember(owner, company.id, hr, "hr");
+    // HR has report.read and not invoice.read (docs/api/permissions.md).
+    const answer = await run(hr, CASH, { period, locationId: null });
+    expect(answer.errors).toBeUndefined();
+    expect(answer.data?.ownerDashboard.cashWeek).toBeNull();
   });
 });
 

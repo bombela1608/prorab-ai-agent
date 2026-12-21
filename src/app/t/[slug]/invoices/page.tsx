@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { InvoiceCountsDocument, InvoicesDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
+import { isCalendarDate } from "@/platform/time/zones";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
-import { firstView, INVOICE_VIEWS, isInvoiceView, VIEW_PARAM } from "./invoice-model";
+import { DUE_PARAM, firstView, INVOICE_VIEWS, isInvoiceView, VIEW_PARAM, viewVariables } from "./invoice-model";
 import { newInvoiceHref } from "./invoice-paths";
 import { InvoicesView } from "./invoices-view";
 
@@ -21,10 +22,12 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   const { slug } = await params;
   const query = await searchParams;
   const context = await requireStaff(slug, "invoice.read");
-  const named = isInvoiceView(query[VIEW_PARAM]) ? query[VIEW_PARAM] : null;
+  // The open invoices due on one day, from the dashboard (PILOT-F7.D17).
+  const due = typeof query[DUE_PARAM] === "string" && isCalendarDate(query[DUE_PARAM]) ? query[DUE_PARAM] : null;
+  const named = due ? "open" : isInvoiceView(query[VIEW_PARAM]) ? query[VIEW_PARAM] : null;
   const [counts, ofNamed] = await Promise.all([
     runOperation(context, InvoiceCountsDocument, {}),
-    named ? runOperation(context, InvoicesDocument, INVOICE_VIEWS[named]) : null,
+    named ? runOperation(context, InvoicesDocument, viewVariables(named, due)) : null,
   ]);
   const overdue = counts.overdue.totalCount ?? 0;
   const view = named ?? firstView(overdue);
@@ -42,9 +45,10 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
         }
       />
       <InvoicesView
-        key={view}
+        key={`${view}-${due ?? ""}`}
         slug={slug}
         view={view}
+        due={due}
         initial={first.invoices}
         counts={{ overdue, open: counts.open.totalCount ?? 0, drafts: counts.drafts.totalCount ?? 0 }}
         zone={counts.tenant.timeZone}

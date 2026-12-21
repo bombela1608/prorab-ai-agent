@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
-import { createCompany, signUpAndConfirm, uniqueEmail } from "./real";
+import { createCompany, signUpAndConfirm, uniqueCompanyName, uniqueEmail } from "./real";
 
 // The session of a member on the production build with its strict Content-Security-Policy: it stays through reloads and
 // moves between pages, and a saved session (a browser that was closed, or the stored login of the QA tests) still opens
@@ -25,7 +25,7 @@ test("@release-gate a member stays signed in through reloads and across the page
   test.setTimeout(120_000);
   const email = uniqueEmail("gate");
   await signUpAndConfirm(page, email, "Gail Gate");
-  const slug = await createCompany(page, `Gate ${Date.now()}`);
+  const slug = await createCompany(page, uniqueCompanyName("Session"));
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/t/${slug}(/|$)`));
   for (const name of PAGES) {
@@ -41,7 +41,7 @@ test("@release-gate a saved session still opens the pages after a release and a 
   test.setTimeout(120_000);
   const email = uniqueEmail("saved");
   await signUpAndConfirm(page, email, "Stas Saved");
-  const slug = await createCompany(page, `Saved ${Date.now()}`);
+  const slug = await createCompany(page, uniqueCompanyName("Saved"));
   // The login as the QA tests keep it: the cookies of the browser, used later by another one.
   const saved = await page.context().storageState();
   await page.context().close();

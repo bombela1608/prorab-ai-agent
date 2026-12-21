@@ -83,6 +83,12 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
+    // PILOT-F7.D25: a period changes the numbers, and the start page keeps it without the address.
+    await page.getByRole("navigation", { name: "Period and location" }).getByRole("link", { name: "This quarter" }).click();
+    await expect(page.getByRole("region", { name: "This quarter", exact: true }).getByRole("link", { name: /^Active orders/ })).toBeVisible();
+    await page.goto(`/t/${setup.full.slug}`);
+    await expect(page.getByRole("region", { name: "This quarter", exact: true })).toBeVisible();
+    expect(await scrollsSideways(page)).toBe(false);
     await close(page);
   });
 
@@ -96,6 +102,11 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(block(page, "My tasks").getByText("Nothing waits for you.")).toBeVisible();
     await expect(block(page, "My tasks").getByRole("link", { name: "Add a task" })).toBeVisible();
     await expect(block(page, "Waiting for you").getByText("No one is waiting.")).toBeVisible();
+    // PILOT-F7.D16: no leads in the last 30 days, with the next step.
+    await expect(block(page, "Last 30 days").getByText("No leads in the last 30 days")).toBeVisible();
+    // PILOT-F7.D17: nothing is due this week, with the next step.
+    await expect(block(page, "Cash this week").getByText("Nothing is due this week")).toBeVisible();
+    await expect(block(page, "Cash this week").getByRole("link", { name: "Create invoice" })).toBeVisible();
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);

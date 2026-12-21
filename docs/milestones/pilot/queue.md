@@ -1,115 +1,119 @@
 # Pilot: queue
 
-Slices that a helper can pick, in order. Each slice is one pull request and one issue with the label `pilot`. The stories are in [backend](backend.md), [frontend](frontend.md) and [integration](integration.md); what is on `main` is in [readiness](readiness.md).
+Slices that a helper can pick, in order. Each slice is one pull request and one issue with the label `pilot`. The stories are in [backend](backend.md), [frontend](frontend.md) and [integration](integration.md); what is on `main` is in [readiness](readiness.md). State on 2026-12-20: batch 12 is on `main`; batch 13 (#545: dashboard D1 to D12 through #521, the release gate job #516, AI agent tables #534, stale handoffs #540) is in CI.
 
 Rules for every slice:
 
-1. Take the next free slice of your list. Write your name on the issue.
+1. Take the first free slice of your list. Write your name on the issue, and mark it here in the pull request that changes the code.
 2. A slice that touches a flow of the release gate adds or keeps a test tagged `@release-gate`. The flows are sign-in and session, Get started, dashboard, Locations, new order and invoice. The tests pass on a production build before each release ([#462](https://github.com/bombela1608/prorab-ai-agent/issues/462)).
 3. Money, AWS access, deleting production data and emails to real people are for the owner. A slice names them under "Waits for the owner".
+4. Each helper keeps at least 2 free slices in the list. If fewer are left, tell the product manager.
 
-The dashboard numbers come first: the owner expects them, and the dashboard shows only today's visits. Next comes the release gate, then the other slices.
+## Priority 1: the first screen of the company
 
-## First screen of the company (owner's priority 1)
+Done or in batch 13: #433 numbers, #434 Needs attention, D1 to D12 (#485 to #496, except D11 #495, which waits in PR #513). The second and third waves follow the pattern of the first: a slot in `SLOT` and the component `DashboardBlock`.
 
-The first screen shows numbers, tasks and charts, in plain SVG with the tokens of the UI system. Design: at 1280 px four KPI cards, then Revenue and Needs attention, Today and My tasks, then pipeline, waiting conversations and unpaid invoices, then payments and activity. At 390 px one column. Each block follows the permission and range of the person. After #469 and #470 (slices 1 and 2) these come before every other slice. Each adds an assertion to the `@release-gate` start-page test.
+| Order | Issue | Slice | Who | State |
+|---|---|---|---|---|
+| 1 | #523 | F7.D13 Slots and order of the second wave | Серёжа | PR #536 |
+| 2 | #529 | F7.D19 Getting started checklist | Дима | PR #538 |
+| 3 | #524 | F7.D14 Today by crew | Дима | PR #543 |
+| 4 | #525 | F7.D15 Quotes waiting for the customer | Роман | PR #539 |
+| 5 | #527 | F7.D17 Cash expected this week | Серёжа | PR #537 |
+| 6 | #526 | F7.D16 Conversion: lead to quote to won | Серёжа | PR #542 |
+| 7 | #528 | F7.D18 Overdue follow-ups | Дима | Free |
+| 8 | #531 | F7.D21 Second wave: phone pass and gate test | Дима | After D14, D18, D19 |
+| 9 | #550 | F7.D25 Period and location choice | Серёжа | Free |
+| 10 | #547 | F7.D22 Team today | Роман | Free |
+| 11 | #548 | F7.D23 New and top customers | Роман | Free |
+| 12 | #549 | F7.D24 Orders by status | Дима | Free |
+| 13 | #551 | F7.D26 Live blocks and time of the last update | Серёжа | Free |
+| 14 | #552 | F7.D27 Third wave: phone pass and gate test | Дима | Last |
+| 15 | #530 | F7.D20 AI assistant activity | none | Waits for B3.3 (#439) |
 
-| Order | Issue | Slice | Who |
+## Дима
+
+In flight: D19 #529 (PR #538), D14 #524 (PR #543), I4a #462 (PR #516).
+
+| Order | Issue | Slice | State |
 |---|---|---|---|
-| 1 | #485 | F7.D1 Layout of the first screen and the shared block | Дима, after #462 |
-| 2 | #486 | F7.D2 KPI cards with trend arrow and sparkline | Серёжа, after #475 and #478 |
-| 3 | #488 | F7.D4 My tasks block | Дима, after D1 |
-| 4 | #487 | F7.D3 Revenue by week chart | Серёжа, after D2 |
-| 5 | #491 | F7.D7 Waiting conversations | Дима, after D4 |
-| 6 | #489 | F7.D5 This week by day | Серёжа, after D3 |
-| 7 | #492 | F7.D8 Top unpaid invoices | Роман, between F4 slices |
-| 8 | #493 | F7.D9 Recent payments | Роман, between F4 slices |
-| 9 | #490 | F7.D6 Lead pipeline by stage | Серёжа, after D5 |
-| 10 | #494 | F7.D10 Activity feed | Роман, after D9 |
-| 11 | #496 | F7.D12 Phone layout, skeletons and the gate test of the first screen | Дима, after D7 |
-| 12 | #495 | F7.D11 Quotes waiting for approval | Роман, after B4.4 (#415) |
+| 1 | #528 | F7.D18 Overdue follow-ups | Free |
+| 2 | #549 | F7.D24 Orders by status | Free |
+| 3 | #531 | F7.D21 Second wave: phone pass and gate test | Free, after D14, D18, D19 |
+| 4 | #552 | F7.D27 Third wave: phone pass and gate test | Free, last |
+| 5 | #406 | F3.2 Assistant form | Free |
+| 6 | #452 | F8.1 Shifts week | Free |
 
-## Дима: dashboard first
+Next 3: #528, #549, #531.
 
-| Order | Issue | Slice | Who | Next |
-|---|---|---|---|---|
-| 1 | #433 | F7.3 Dashboard numbers | Дима | Next 1 |
-| 2 | #434 | F7.4 Needs attention list | Дима | Next 2 |
-| 3 | #462 | I4a Release gate: main flows on a production build before each release | Дима | Next 3 |
+## Игорь
 
-## Игорь: PILOT-B4
+In flight: B4.5 signed links #416 (PR #520), B4.6 part 1 #417 (PR #541), D11 #495 (PR #513, draft).
 
-| Order | Issue | Slice | Who | Next |
-|---|---|---|---|---|
-| 1 | #412 | B4.1 Quote tables, numbers and save | Игорь | Next 1 |
-| 2 | #413 | B4.2 Send, freeze, withdraw and lead stages | Игорь | Next 2 |
-| 3 | #414 | B4.3 Revisions | Игорь | Next 3 |
-| 4 | #415 | B4.4 Limits and approval | Игорь |  |
-| 5 | #416 | B4.5 Signed links | Игорь |  |
-| 6 | #417 | B4.6 Portal endpoint and acceptance | Игорь |  |
-| 7 | #418 | B4.7 PDF, emails and branding | Игорь |  |
+| Order | Issue | Slice | State |
+|---|---|---|---|
+| 1 | #418 | B4.7 PDF, emails and branding (branding table is in PR #544) | Free, after #544 |
+| 2 | #444 | B6.1 Shifts and skills tables | Free |
+| 3 | #445 | B6.2 Free times with shifts and skills | Free, after B6.1 |
+| 4 | #437 | B3.1 LanguageModel, fake and settings | Free |
+| 5 | #439 | B3.3 Run loop and read tools | Free, after B3.2 (PR #534) |
 
-## Роман: PILOT-F4
+Next 3: #418, #444, #445.
 
-| Order | Issue | Slice | Who | Next |
-|---|---|---|---|---|
-| 1 | #419 | F4.1 Quote list with views | Роман | Next 1 |
-| 2 | #420 | F4.2 Editor with live totals and autosave | Роман | Next 2 |
-| 3 | #421 | F4.3 Send flow, statuses and revisions | Роман | Next 3 |
-| 4 | #423 | F4.4 Brand settings | Роман |  |
-| 5 | #424 | F4.5 Portal page /q/[token] | Роман |  |
-| 6 | #425 | F4.6 Ends of a quote and the way on | Роман |  |
+## Роман
 
-## Серёжа: PILOT-B9, then the rest of PILOT-F7, after the urgent bug
+In flight: D15 #525 (PR #539), branding #423 (PR #544), then B4.6 part 2 portal #417.
 
-| Order | Issue | Slice | Who | Next |
-|---|---|---|---|---|
-| 1 | #426 | B9.1 Parser, mapping and row checks | Серёжа | Next 1 |
-| 2 | #427 | B9.2 Import job and run | Серёжа | Next 2 |
-| 3 | #428 | B9.3 CSV report | Серёжа | Next 3 |
-| 4 | #429 | B9.4 Read the file outside the database process | Серёжа |  |
-| 5 | #430 | B9.5 Customer merge | Серёжа |  |
-| 6 | #431 | F7.1 Import: file, mapping, preview | Серёжа |  |
-| 7 | #432 | F7.2 Import: run, progress, result and report | Серёжа |  |
-| 8 | #435 | F7.5 Merge screen and consents on the customer page | Серёжа |  |
-| 9 | #436 | F7.6 Channels and reminders settings | Серёжа |  |
+| Order | Issue | Slice | State |
+|---|---|---|---|
+| 1 | #547 | F7.D22 Team today | Free |
+| 2 | #548 | F7.D23 New and top customers | Free |
+| 3 | #424 | F4.5 Portal page /q/[token] | Free, after B4.6 part 2 |
+| 4 | #425 | F4.6 Ends of a quote and the way on | Free, after F4.5 |
 
-## Ready, nobody has them yet (by priority of the story)
+Next 3: #547, #548, #424.
 
-| Order | Issue | Slice | Who | Next |
-|---|---|---|---|---|
-| 1 | #405 | F3.1 Knowledge page: upload, status, withdraw (PR #214) | none | |
-| 2 | #406 | F3.2 Assistant form: name, tone, hours, instructions, switch | none | |
-| 3 | #407 | F3.3 Website settings: allowed sites, greeting, color, code | none | |
-| 4 | #408 | F3.4 Readiness list before AI is switched on | none | |
-| 5 | #409 | F3.5 Try a question: passages as customer or staff | none | |
-| 6 | #410 | F3.6 Test chat with the unsaved form | none | |
-| 7 | #411 | F3.7 Results: conversations of 7 days and solved alone | none | |
-| 8 | #437 | B3.1 LanguageModel, fake and settings | none | |
-| 9 | #438 | B3.2 Tables and agent | none | |
-| 10 | #439 | B3.3 Run loop and read tools | none | |
-| 11 | #440 | B3.4 Checks of an answer | none | |
-| 12 | #441 | B3.5 Handover, fallback and cost limit | none | |
-| 13 | #442 | B3.6 Booking: propose_booking, bookOnline, confirm | none | |
-| 14 | #443 | B3.7 The 50 conversations and ai:check | none | |
-| 15 | #444 | B6.1 Shifts and skills tables and operations | none | |
-| 16 | #445 | B6.2 Free times with shifts and skills | none | |
-| 17 | #446 | B6.3 Geocoder and position lookup | none | |
-| 18 | #447 | B6.4 Travel time | none | |
-| 19 | #448 | B6.5 Service areas and postal codes of locations | none | |
-| 20 | #450 | B6.6 Hold and rework of orders | none | |
-| 21 | #451 | B6.7 Late cancelling rule | none | |
-| 22 | #452 | F8.1 Shifts week | none | |
-| 23 | #453 | F8.2 Skills and place of a service | none | |
-| 24 | #454 | F8.3 Postal codes of a location | none | |
-| 25 | #455 | F8.4 Calendar marks and keyboard moves | none | |
-| 26 | #456 | F8.5 Choosing a time and refused moves | none | |
-| 27 | #457 | F8.6 Hold, rework and cancelling in the office | none | |
-| 28 | #458 | I1 A visit through the chat (e2e against fakes now) | none | |
-| 29 | #459 | I2 From quote to card payment (e2e against fakes now) | none | |
-| 30 | #460 | I3 Customer side (e2e against fakes now) | none | |
-| 31 | #461 | I4 Safe changes (scripts, tests and docs now) | none | |
-| 32 | #463 | I5 First companies (script and docs now) | none | |
-| 33 | #464 | I6 Demo online (e2e against fakes now) | none | |
+## Серёжа
 
-The slices of B5, B7, B8, B10, B11, F5, F6, F9, F10 and F11 are not split yet. Their stories are issues #387 to #395 and #392.
+In flight: D13 #523 (PR #536), D17 #527 (PR #537), D16 #526 (PR #542), B9.4 #429 (PR #546).
+
+| Order | Issue | Slice | State |
+|---|---|---|---|
+| 1 | #430 | B9.5 Customer merge | Free |
+| 2 | #435 | F7.5 Merge screen and consents | Free, after B9.5 |
+| 3 | #436 | F7.6 Channels and reminders settings | Free |
+| 4 | #550 | F7.D25 Period and location choice | Free |
+| 5 | #551 | F7.D26 Live blocks and time of the last update | Free |
+
+Next 3: #430, #435, #436.
+
+## Free for anyone, by priority of the story
+
+| Issue | Slice | State |
+|---|---|---|
+| #408 | F3.4 Readiness list before AI is switched on | Free |
+| #409 | F3.5 Try a question | Free |
+| #410 | F3.6 Test chat | Free |
+| #411 | F3.7 Results | Free |
+| #440 | B3.4 Checks of an answer | Free, after B3.3 |
+| #441 | B3.5 Handover, fallback and cost limit | Free, after B3.3 |
+| #442 | B3.6 Booking | Free, after B3.5 and B6.2 |
+| #443 | B3.7 The 50 conversations and ai:check | Free |
+| #446 | B6.3 Geocoder | Free |
+| #447 | B6.4 Travel time | Free, after B6.3 |
+| #448 | B6.5 Service areas | Free, after B6.2 |
+| #450 | B6.6 Hold and rework of orders | Free |
+| #451 | B6.7 Late cancelling rule | Free |
+| #453 | F8.2 Skills and place of a service | Free |
+| #454 | F8.3 Postal codes of a location | Free |
+| #455 | F8.4 Calendar marks and keyboard moves | Free, after B6.4 |
+| #456 | F8.5 Choosing a time and refused moves | Free, after B6.4 |
+| #457 | F8.6 Hold, rework and cancelling in the office | Free, after B6.6 |
+| #458 | I1 Chat e2e against fakes | Free, after B3.6 |
+| #459 | I2 Quote to payment e2e against fakes | Free, after B5 and F5 |
+| #460 | I3 Customer side e2e against fakes | Free, after B7 and B8 |
+| #461 | I4 Safe changes: scripts, tests, docs | Free |
+| #463 | I5 First companies: scripts and docs | Free |
+| #464 | I6 Demo online e2e | Free, after B11, F10, F11 |
+
+Not split yet: B5 (#387), B7 (#389), B8 (#391), B10 leftovers (#392), B11 (#394), F5 (#388), F6 (#390), F10 (#393), F11 (#395). The product manager splits them when a story before them is done.

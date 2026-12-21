@@ -76,3 +76,43 @@ describe("the top unpaid invoices of the mock (PILOT-F7.D8)", () => {
     expect((await run<Answer>(ACTIVITY, { period: YEAR, first: 3 })).ownerDashboard.recentActivity).toHaveLength(3);
   });
 });
+
+describe("the cash of this week in the mock (PILOT-F7.D17)", () => {
+  it("gives seven days from Monday, each the open invoices due that day", async () => {
+    const { ownerDashboard } = await run<{ ownerDashboard: { cashWeek: { date: string; amount: { amount: string } }[] } }>(
+      "query($period: DateRange!) { ownerDashboard(period: $period) { cashWeek { date amount { amount } } } }",
+      { period: YEAR },
+    );
+    const days = ownerDashboard.cashWeek;
+    expect(days).toHaveLength(7);
+    expect(new Date(days[0].date).getUTCDay()).toBe(1);
+    for (const day of days) {
+      const list = await run<{ invoices: { nodes: { balance: { amount: string } }[] } }>(
+        "query($due: DateRange) { invoices(status: [OPEN, PARTIALLY_PAID], due: $due, first: 200) { nodes { balance { amount } } } }",
+        { due: { from: day.date, to: day.date } },
+      );
+      expect(day.amount.amount).toBe(String(list.invoices.nodes.reduce((sum, invoice) => sum + BigInt(invoice.balance.amount), BigInt(0))));
+    }
+  });
+
+  it("is null for a person who may not open the invoices", async () => {
+    const { ownerDashboard } = await run<{ ownerDashboard: { cashWeek: unknown } }>("query($period: DateRange!) { ownerDashboard(period: $period) { cashWeek { date } } }", { period: YEAR }, "HR");
+    expect(ownerDashboard.cashWeek).toBeNull();
+  });
+});
+
+describe("the conversion of the mock (PILOT-F7.D16)", () => {
+  it("gives the last 30 days, each count that of its leads list", async () => {
+    type Conversion = { from: string; to: string; leads: number; quoted: number | null; won: number };
+    const { ownerDashboard } = await run<{ ownerDashboard: { conversion: Conversion } }>("query($period: DateRange!) { ownerDashboard(period: $period) { conversion { from to leads quoted won } } }", { period: YEAR });
+    const { conversion } = ownerDashboard;
+    expect(Math.round((Date.parse(conversion.to) - Date.parse(conversion.from)) / 86_400_000)).toBe(29);
+    const period = { from: `${conversion.from}T00:00:00.000Z`, to: new Date(Date.parse(conversion.to) + 86_400_000).toISOString() };
+    const count = async (filter: Record<string, unknown>) =>
+      (await run<{ leads: { totalCount: number } }>("query($filter: LeadFilter) { leads(filter: $filter, first: 1) { totalCount } }", { filter: { period, ...filter } })).leads.totalCount;
+    expect(conversion.leads).toBe(await count({}));
+    expect(conversion.quoted).toBe(await count({ quoted: true }));
+    expect(conversion.won).toBe(await count({ status: ["WON"] }));
+    expect(conversion.leads).toBeGreaterThan(0);
+  });
+});

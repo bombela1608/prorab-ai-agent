@@ -181,8 +181,9 @@ fragment InvoiceFields on Invoice {
   }
 }
 
-query Invoices($status: [InvoiceStatus!], $overdue: Boolean, $after: String) {
-  invoices(status: $status, overdue: $overdue, first: 50, after: $after) {
+# `due`: the open invoices due on one day, from the dashboard's Cash this week (PILOT-F7.D17).
+query Invoices($status: [InvoiceStatus!], $overdue: Boolean, $due: DateRange, $after: String) {
+  invoices(status: $status, overdue: $overdue, due: $due, first: 50, after: $after) {
     nodes {
       ...InvoiceRow
     }
