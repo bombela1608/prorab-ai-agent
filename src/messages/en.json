@@ -2205,6 +2205,29 @@
         "last30": "Last 30 days",
         "quarter": "This quarter"
       }
+    },
+    "start": {
+      "title": "Getting started",
+      "progress": "{done} of {total} done",
+      "done": "Done",
+      "open": "Open",
+      "hide": "Hide",
+      "steps": {
+        "COMPANY": "Company address and opening hours",
+        "SERVICE": "A service with its price",
+        "TEAM": "A team member invited",
+        "CUSTOMER": "A first lead or customer",
+        "CHAT": "Website chat or AI knowledge",
+        "INVOICE": "A first invoice"
+      },
+      "actions": {
+        "COMPANY": "Add the address",
+        "SERVICE": "Add a service",
+        "TEAM": "Invite a member",
+        "CUSTOMER": "Add a lead",
+        "CHAT": "Add AI knowledge",
+        "INVOICE": "Create an invoice"
+      }
     }
   },
   "import": {

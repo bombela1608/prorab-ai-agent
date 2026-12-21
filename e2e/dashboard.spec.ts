@@ -19,6 +19,7 @@ const CARDS = ["Revenue", "Active orders", "New leads", "Unpaid"];
 type Setup = {
   full: { slug: string; owner: string; operations: string; specialist: string; customer: string; order: string; task: string };
   fresh: { slug: string; owner: string };
+  starter: { slug: string; owner: string };
 };
 
 let setup: Setup;
@@ -107,12 +108,29 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     // PILOT-F7.D17: nothing is due this week, with the next step.
     await expect(block(page, "Cash this week").getByText("Nothing is due this week")).toBeVisible();
     await expect(block(page, "Cash this week").getByRole("link", { name: "Create invoice" })).toBeVisible();
+    // PILOT-F7.D19: the card Getting started, with the address of the company given at sign-up done.
+    const start = block(page, "Getting started");
+    await expect(start.getByText("1 of 6 done")).toBeVisible();
+    await expect(start.getByRole("listitem").first()).toContainText("Done");
+    await expect(start.getByRole("link", { name: "Add a service" })).toHaveAttribute("href", `/t/${setup.fresh.slug}/services`);
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
     await close(page);
   });
 }
+
+test("@release-gate the owner hides the card Getting started, and it stays hidden after a reload", async ({ browser }) => {
+  const page = await open(browser, setup.starter.owner, WIDTHS.phone);
+  await page.goto(`/t/${setup.starter.slug}`);
+  const start = block(page, "Getting started");
+  await start.getByRole("button", { name: "Hide" }).click();
+  await expect(start).toBeHidden();
+  await page.reload();
+  await expect(block(page, "This month")).toBeVisible();
+  await expect(block(page, "Getting started")).toBeHidden();
+  await close(page);
+});
 
 test("@release-gate each role sees the blocks it may open", async ({ browser }) => {
   // Operations answers customers and reads the numbers: the same blocks as the owner.

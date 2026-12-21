@@ -187,6 +187,17 @@ export const DashboardStageRef = builder.objectRef<Record<string, unknown>>("Das
 export const DashboardDayRef = builder.objectRef<Record<string, unknown>>("DashboardDay");
 export const DashboardConversionRef = builder.objectRef<Record<string, unknown>>("DashboardConversion");
 export const OwnerDashboardRef = builder.objectRef<Record<string, unknown>>("OwnerDashboard");
+export const GettingStartedStepKeyRef = builder.enumType("GettingStartedStepKey", { description: "The steps of the card Getting started of the dashboard (PILOT-F7.D19), in their order.", values: {
+    COMPANY: { value: "COMPANY", },
+    SERVICE: { value: "SERVICE", },
+    TEAM: { value: "TEAM", },
+    CUSTOMER: { value: "CUSTOMER", },
+    CHAT: { value: "CHAT", },
+    INVOICE: { value: "INVOICE", },
+  } as const });
+export const GettingStartedStepRef = builder.objectRef<Record<string, unknown>>("GettingStartedStep");
+export const GettingStartedRef = builder.objectRef<Record<string, unknown>>("GettingStarted");
+export const GettingStartedPayloadRef = builder.objectRef<Record<string, unknown>>("GettingStartedPayload");
 export const SearchResultRef = builder.objectRef<Record<string, unknown>>("SearchResult");
 
 ChannelAccountRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -1097,6 +1108,22 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     conversion: t.field({ type: DashboardConversionRef, nullable: true, description: "The last 30 days, whatever the period and location. Null without lead.read.", resolve: get("conversion") }),
   }) });
 
+GettingStartedStepRef.implement({ description: "One step of the card Getting started: done once its record exists.", fields: (t) => ({
+    key: t.field({ type: GettingStartedStepKeyRef, nullable: false, resolve: get("key") }),
+    done: t.field({ type: "Boolean", nullable: false, resolve: get("done") }),
+    url: t.field({ type: "String", nullable: false, description: "The page where the step is done.", resolve: get("url") }),
+  }) });
+
+GettingStartedRef.implement({ description: "The card Getting started of the dashboard: six steps counted from the saved records, and whether the person hid it.", fields: (t) => ({
+    steps: t.field({ type: [GettingStartedStepRef], nullable: { list: false, items: false }, resolve: get("steps") }),
+    hidden: t.field({ type: "Boolean", nullable: false, description: "The person closed the card with Hide. It stays closed for them alone.", resolve: get("hidden") }),
+  }) });
+
+GettingStartedPayloadRef.implement({ fields: (t) => ({
+    gettingStarted: t.field({ type: GettingStartedRef, nullable: true, resolve: get("gettingStarted") }),
+    errors: t.field({ type: [UserErrorRef], nullable: { list: false, items: false }, resolve: get("errors") }),
+  }) });
+
 SearchResultRef.implement({ fields: (t) => ({
     subject: t.field({ type: SubjectRef, nullable: false, resolve: get("subject") }),
     detail: t.field({ type: "String", nullable: true, description: "Second line, such as a phone number or a status.", resolve: get("detail") }),
@@ -1105,6 +1132,11 @@ SearchResultRef.implement({ fields: (t) => ({
 builder.queryFields((t) => ({
     search: t.field({ type: [SearchResultRef], nullable: { list: false, items: false }, description: "At most 5 records of each kind, only from the range of the person.", args: { text: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: searchResolvers.search as never }),
     ownerDashboard: t.field({ type: OwnerDashboardRef, nullable: false, args: { period: t.arg({ type: DateRangeRef, required: true, }), locationId: t.arg({ type: "ID", required: false, }) }, extensions: { directives: { auth: { permission: "report.read" } } }, resolve: reportResolvers.ownerDashboard as never }),
+    gettingStarted: t.field({ type: GettingStartedRef, nullable: false, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: reportResolvers.gettingStarted as never }),
+}));
+
+builder.mutationFields((t) => ({
+    gettingStartedHide: t.field({ type: GettingStartedPayloadRef, nullable: false, description: "Hides the card Getting started for the person who asks.", extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: reportResolvers.gettingStartedHide as never }),
 }));
 
 builder.objectFields(TenantRef, (t) => ({

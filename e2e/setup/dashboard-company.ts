@@ -1,7 +1,7 @@
 // Prepares the companies of e2e/dashboard.spec.ts with the code of the app (see roles-company.ts for why it runs in
 // tsx). "full": an owner, an operations member and a specialist, a confirmed order with a visit today and a late task
-// of the owner, all made through the real commands. "fresh": a new company with nothing in it. Both have closed the
-// list of the setup, so their start page is the dashboard. Open all day, in a zone where it is midday (see
+// of the owner, all made through the real commands. "fresh" and "starter": new companies with nothing in them. All
+// have closed the list of the setup, so their start page is the dashboard. Open all day, in a zone where it is midday (see
 // test/midday-zone.ts), so the tests do not depend on the hour they run at. Prints JSON.
 import { middayZone } from "../../test/midday-zone";
 
@@ -89,11 +89,14 @@ async function main() {
   await full.run(TASK, { input: { title: task, subject: { type: "SALES_ORDER", id: order.id }, assigneeId: me, dueAt: new Date(Date.now() - DAY_MS).toISOString() } });
 
   const fresh = await company("Nia New");
+  // Its own company, because its owner hides the card Getting started (PILOT-F7.D19) while the others look at theirs.
+  const starter = await company("Hal Hide");
   await owner.$disconnect();
   process.stdout.write(
     `\n${JSON.stringify({
       full: { slug: full.slug, owner: full.login.cookie, operations: operations.cookie, specialist: specialistLogin.cookie, customer, order: order.number, task },
       fresh: { slug: fresh.slug, owner: fresh.login.cookie },
+      starter: { slug: starter.slug, owner: starter.login.cookie },
     })}\n`,
   );
   process.exit(0);

@@ -7,6 +7,7 @@ import {
   DashboardDocument,
   DashboardLocationsDocument,
   DayVisitsDocument,
+  GettingStartedDocument,
   InboxListDocument,
   RecentPaymentsDocument,
   StartDocument,
@@ -37,6 +38,8 @@ import { DashboardFilters } from "./dashboard-filters";
 import { dashboardChoice, filtersCookie, periodDays, savedQuery } from "./dashboard-filters-model";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
+import { GettingStarted, GettingStartedView } from "./dashboard-start";
+import { showsGettingStarted, type GettingStartedCard } from "./dashboard-start-model";
 import { LeadsByStage } from "./dashboard-pipeline";
 import { CashThisWeek } from "./dashboard-cash";
 import { ConversionFunnel } from "./dashboard-conversion";
@@ -65,7 +68,7 @@ const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-cent
  * The start page. Owner and admin see the steps of the setup until they close the list; then, and for everyone else,
  * it shows the numbers of this month to those with report.read (PILOT-F7), and today's visits. A role with its own first
  * page, such as Finance, goes there once that page is built.
- * Cost: one operation, for those with report.read the locations of the choice of period and location (D25), then today's visits, the numbers, the person's open tasks, the waiting conversations,
+ * Cost: one operation, with the card Getting started for owner and admin, for those with report.read the locations of the choice of period and location (D25), then today's visits, the numbers, the person's open tasks, the waiting conversations,
  * recent payments and the quotes to approve together, each block streamed as its list arrives; `Shell` comes from the layout through ./shell-data.
  */
 export default async function CompanyStart({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -77,7 +80,18 @@ export default async function CompanyStart({ params, searchParams }: { params: P
   const own = firstPagePath(me.role.key);
   if (own && hasPage(slug, own, can)) redirect(`/t/${encodeURIComponent(slug)}${own}`);
 
-  const start = await runOperation(context, StartDocument, {});
+  // The card Getting started (PILOT-F7.D19) is read with the start, so the page does not jump when it is hidden.
+  const [start, gettingStarted] = await Promise.all([
+    runOperation(context, StartDocument, {}),
+    can("tenant.manage")
+      ? runOperation(context, GettingStartedDocument, {})
+          .then((answer): GettingStartedCard | null => answer.gettingStarted)
+          .catch((error: unknown) => {
+            errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
+            return null;
+          })
+      : undefined,
+  ]);
   const closed = start.settings.some((setting) => setting.key === "onboarding.closed" && setting.value === true);
   const steps = start.onboarding.flatMap((step) => (isStepKey(step.key) ? [{ key: step.key, done: step.done, url: step.url }] : []));
   if (can("tenant.manage") && !closed) {
@@ -185,6 +199,8 @@ export default async function CompanyStart({ params, searchParams }: { params: P
     <>
       <PageHeader title={title} actions={actions} />
       <div className={DASHBOARD_GRID}>
+        {gettingStarted === null && <GettingStartedView card={null} className={SLOT.gettingStarted} />}
+        {gettingStarted && showsGettingStarted(gettingStarted) && <GettingStarted card={gettingStarted} className={SLOT.gettingStarted} />}
         {numbers && <DashboardFilters base={base} cookie={cookie} period={choice.period} locationId={choice.locationId} locations={locations} className={SLOT.filters} />}
         {numbers && (
           <Suspense fallback={<NumbersSkeleton title={periodTitle} className={SLOT.numbers} />}>
