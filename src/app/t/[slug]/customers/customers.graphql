@@ -67,3 +67,10 @@ mutation CustomerArchive($id: ID!, $version: Int) {
     errors { code reason message field details }
   }
 }
+
+mutation CustomerMerge($sourceId: ID!, $targetId: ID!) {
+  customerMerge(sourceId: $sourceId, targetId: $targetId) {
+    customer { ...CustomerFields }
+    errors { code reason message field details }
+  }
+}
