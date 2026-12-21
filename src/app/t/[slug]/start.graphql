@@ -83,3 +83,18 @@ query DashboardLocations {
   me { id locations { id } }
   locations(first: 100) { nodes { id name archivedAt } }
 }
+
+# "To approve" (PILOT-F7 D11): the quotes of the list's view To approve, the first of them with what the block shows.
+query WaitingQuotes($first: Int!) {
+  quotes(status: [PENDING_APPROVAL], first: $first) {
+    totalCount
+    nodes {
+      id
+      number
+      customer { displayName }
+      total { amount currency }
+      discount { amount currency }
+      createdBy { id name }
+    }
+  }
+}

@@ -20,6 +20,8 @@ export const SLOT = {
   numbers: "order-1 lg:order-1 lg:col-span-12",
   revenue: "order-8 lg:order-2 lg:col-span-8 lg:col-start-1",
   attention: "order-3 lg:order-3 lg:col-span-4 lg:col-start-9",
+  /** Quotes to approve (PILOT-F7 D11): under Needs attention, in the same column; on the phone right after it. */
+  approvals: "order-3 lg:order-3 lg:col-span-4 lg:col-start-9",
   today: "order-2 lg:order-4 lg:col-span-8 lg:col-start-1",
   week: "order-9 lg:order-4 lg:col-span-8",
   tasks: "order-4 lg:order-5 lg:col-span-4 lg:col-start-9",

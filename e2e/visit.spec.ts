@@ -100,6 +100,10 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(recentPayments.getByRole("listitem").first().or(recentPayments.getByText("No payments yet", { exact: true }))).toBeVisible();
   // PILOT-F7.D10: the block Activity shows its changes or its empty state.
   await expect(page.getByRole("region", { name: "Activity" }).getByRole("listitem").first().or(page.getByText("Nothing has happened yet. Create a lead or an order."))).toBeVisible();
+  // PILOT-F7 D11: "To approve" shows the quotes that wait, or nothing at all when none waits; never its error.
+  const approvals = page.getByRole("region", { name: "To approve" });
+  await expect(page.getByText("To approve could not be loaded.")).toHaveCount(0);
+  expect((await approvals.count()) === 0 || (await approvals.getByRole("listitem").count()) > 0).toBe(true);
   await fromBrowser;
   expect(refused).toEqual([]);
   await page.context().close();

@@ -685,7 +685,13 @@
     },
     "backToStart": "Back to Get started",
     "todayBlock": "Today's visits",
-    "newLeadsAllLocations": "New leads: all locations"
+    "newLeadsAllLocations": "New leads: all locations",
+    "approvals": "To approve",
+    "approvalsAll": "All quotes to approve",
+    "approvalRow": "{customer} · {total}",
+    "approvalBy": "By {author}",
+    "approvalDiscount": "{discount} off",
+    "approvalNoDiscount": "No discount"
   },
   "locations": {
     "title": "Locations",
