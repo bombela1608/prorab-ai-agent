@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 // The staff endpoint first: it loads the modules in the order of the app, which their links to each other need.
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { extractText, getDocumentProxy } from "unpdf";
@@ -8,7 +8,28 @@ import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
-import { sendQuote, sendQuoteAccepted } from "./sending";
+import { quotePdf, sendQuote, sendQuoteAccepted } from "./sending";
+
+/**
+ * Renders as the app does. A test can hold a render back, to let another worker pass it, and make each render differ as
+ * two renders a second apart do: react-pdf writes the time into the file.
+ */
+const renders = vi.hoisted(() => ({ count: 0, vary: false, gate: null as Promise<void> | null }));
+vi.mock("./pdf", async (original) => {
+  const actual = await original<typeof import("./pdf")>();
+  return {
+    ...actual,
+    renderQuotePdf: async (document: Parameters<typeof actual.renderQuotePdf>[0]) => {
+      const bytes = await actual.renderQuotePdf(document);
+      renders.count += 1;
+      if (!renders.vary) return bytes;
+      const gate = renders.gate;
+      renders.gate = null;
+      if (gate) await gate;
+      return new Uint8Array([...bytes, ...new TextEncoder().encode(`\n% render ${renders.count}\n`)]);
+    },
+  };
+});
 
 // PILOT-B4, PDF and emails (#418): the worker makes the PDF of a sent quote once, stores its checksum, and sends the
 // quote and the accepted quote to the customer. The handlers get the events of this company directly, as the worker
@@ -168,6 +189,31 @@ describe("a sent quote", () => {
     expect(sentTo(address).map((email) => email.subject)).toEqual([`Quote ${quote.number} from Company ${company.slug}`]);
   });
 
+  // Done when 2, with two workers at once: the checksum stays that of the file that is served.
+  it("keeps the file of the checksum when two workers make the PDF at the same time", async () => {
+    const quote = await sent(await customer(null));
+    renders.vary = true;
+    let release!: () => void;
+    renders.gate = new Promise((resolve) => (release = resolve));
+    try {
+      // The first worker renders and waits; the second renders, writes and names its file first.
+      const slow = quotePdf(company.id, quote.id, new Date());
+      await vi.waitFor(() => expect(renders.gate).toBeNull());
+      const fast = await quotePdf(company.id, quote.id, new Date());
+      release();
+      const late = await slow;
+
+      const pdf = await stored(quote.id);
+      expect(pdf.downloaded).toBe(pdf.checksum);
+      expect(sha256(fast.content)).toBe(pdf.checksum);
+      expect(sha256(late.content)).toBe(pdf.checksum);
+      expect(late.file.id).toBe(fast.file.id);
+    } finally {
+      renders.vary = false;
+      release();
+    }
+  });
+
   it("gets its PDF without an email of the customer, and sends nothing", async () => {
     const quote = await sent(await customer(null));
     const before = mail().sent.length;
@@ -212,6 +258,31 @@ describe("the look of the company", () => {
       const text = await textOf((await stored(quote.id)).content);
       expect(text).toContain("Quincy Plumbing");
       expect(text).toContain(`Company ${company.slug}`);
+    } finally {
+      await owner.tenantBranding.deleteMany({ where: { tenantId: company.id } });
+    }
+  });
+
+  // A logo is checked only by its first bytes and size. react-pdf leaves out a picture it cannot draw, so a damaged logo
+  // does not stop the PDFs and emails of the company.
+  it("makes the PDF without the logo when the logo is damaged", async () => {
+    // The first bytes of a PNG, as the check of an upload reads them, and then nothing a picture can be drawn from.
+    const damaged = new Uint8Array([...PNG.subarray(0, 16), ...new Uint8Array(64).fill(7)]);
+    const logoKey = `${company.id}/logos/${newId()}.png`;
+    await fileStore().write({ key: logoKey, content: damaged, contentType: "image/png" });
+    const logoId = newId();
+    await owner.fileObject.create({
+      data: { id: logoId, tenantId: company.id, storageKey: logoKey, name: "logo.png", mimeType: "image/png", sizeBytes: BigInt(damaged.length), scanState: "clean", uploadedByType: "member" },
+    });
+    await owner.tenantBranding.create({ data: { id: newId(), tenantId: company.id, displayName: "Broken Logo Plumbing", logoFileId: logoId } });
+    try {
+      const address = `broken-logo-${Date.now()}@customer.example`;
+      const quote = await sent(await customer(address));
+      await deliver(quote.id, "quote.submitted");
+      expect(sentTo(address)).toHaveLength(1);
+      const pdf = await stored(quote.id);
+      expect(pdf.downloaded).toBe(pdf.checksum);
+      expect(await textOf(pdf.content)).toContain("Broken Logo Plumbing");
     } finally {
       await owner.tenantBranding.deleteMany({ where: { tenantId: company.id } });
     }

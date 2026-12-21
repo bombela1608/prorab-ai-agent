@@ -59,22 +59,35 @@ async function documentOf(tx: Transaction, tenantId: string, quoteId: string): P
   return { number: quote.number, revision: quote.revision, document };
 }
 
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
 /**
- * The PDF of a sent quote, made once: later calls return the same file. The key is fixed per quote, so a second worker
- * that makes it at the same time writes the same file, and only one row names it. The quote keeps the file and its
- * SHA-256, which acceptance proves.
+ * The bytes of the stored PDF of a quote. They must have the checksum that the quote keeps: a file that differs is a
+ * defect, and nothing is sent or served from it.
+ */
+async function readChecked(file: { storageKey: string; checksum: string | null }) {
+  const content = await fileStore().read(file.storageKey);
+  if (sha256(content) !== file.checksum) throw new Error(`The stored PDF ${file.storageKey} does not have its checksum.`);
+  return content;
+}
+
+/**
+ * The PDF of a sent quote, made once: later calls return the same file. Two renders of one quote differ in their bytes,
+ * because the PDF holds the time it was made. So the key holds the checksum: a second worker that makes it at the same
+ * time writes another file, and only the row that commits first names one. The other file is never read. The quote
+ * keeps the file and its SHA-256, which acceptance proves.
  * Cost: one render and one write to the file store the first time; reads afterwards.
  */
 export async function quotePdf(tenantId: string, quoteId: string, now: Date) {
   const made = await withTenant(tenantId, async (tx) => {
     const quote = await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, include: { pdfFile: true } });
-    return quote.pdfFile ? { file: quote.pdfFile, content: await fileStore().read(quote.pdfFile.storageKey) } : null;
+    return quote.pdfFile ? { file: quote.pdfFile, content: await readChecked(quote.pdfFile) } : null;
   });
   if (made) return made;
   const { number, revision, document } = await withTenant(tenantId, (tx) => documentOf(tx, tenantId, quoteId));
   const content = await renderQuotePdf(document);
-  const checksum = createHash("sha256").update(content).digest("hex");
-  const storageKey = `${tenantId}/quotes/${quoteId}.pdf`;
+  const checksum = sha256(content);
+  const storageKey = `${tenantId}/quotes/${quoteId}/${checksum}.pdf`;
   await fileStore().write({ key: storageKey, content, contentType: PDF_TYPE });
   const file = await withTenant(tenantId, async (tx) => {
     await tx.$executeRaw`select 1 from quote where id = ${quoteId}::uuid for update`;
@@ -99,8 +112,8 @@ export async function quotePdf(tenantId: string, quoteId: string, now: Date) {
     await tx.quote.update({ where: { id: quoteId }, data: { pdfFileId: row.id, pdfChecksum: checksum } });
     return row;
   });
-  // The other worker's file has the same key, so the bytes read back are those of the stored checksum.
-  return { file, content: file.checksum === checksum ? content : await fileStore().read(file.storageKey) };
+  // Another worker was first: its file and checksum count, not these bytes.
+  return { file, content: file.storageKey === storageKey ? content : await readChecked(file) };
 }
 
 /** Reads what the email of a quote needs, or NOT_SERVING, or null when the quote is no longer in one of these statuses. */
