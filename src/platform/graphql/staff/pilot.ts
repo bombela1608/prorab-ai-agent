@@ -4,6 +4,7 @@
 import { builder } from "./builder";
 import { conversationResolvers, subscribeConversationUpdated, subscribeMessageAdded } from "@/modules/conversations";
 import { importResolvers } from "@/modules/crm/import";
+import { mergeResolvers } from "@/modules/crm/merge";
 import { knowledgeResolvers } from "@/modules/knowledge";
 import { aiResolvers } from "@/modules/ai";
 import { brandingResolvers } from "@/modules/branding";
@@ -579,7 +580,7 @@ CustomFieldPayloadRef.implement({ fields: (t) => ({
 builder.objectFields(CustomerRef, (t) => ({
     tags: t.field({ type: [TagRef], nullable: { list: false, items: false }, resolve: notBuilt("Customer.tags") }),
     credit: t.field({ type: MoneyRef, nullable: false, description: "Money received that is on no invoice and no order.", resolve: notBuilt("Customer.credit") }),
-    mergedInto: t.field({ type: CustomerRef, nullable: true, description: "Set when this customer was merged into another.", resolve: notBuilt("Customer.mergedInto") }),
+    mergedInto: t.field({ type: CustomerRef, nullable: true, description: "Set when this customer was merged into another.", resolve: mergeResolvers.mergedInto as never }),
 }));
 
 builder.objectFields(CustomerContactRef, (t) => ({
@@ -598,7 +599,7 @@ builder.queryFields((t) => ({
 }));
 
 builder.mutationFields((t) => ({
-    customerMerge: t.field({ type: CustomerPayloadRef, nullable: false, args: { sourceId: t.arg({ type: "ID", required: true, }), targetId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: notBuilt("customerMerge") }),
+    customerMerge: t.field({ type: CustomerPayloadRef, nullable: false, args: { sourceId: t.arg({ type: "ID", required: true, }), targetId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: mergeResolvers.customerMerge as never }),
     customerImport: t.field({ type: ImportJobPayloadRef, nullable: false, args: { fileId: t.arg({ type: "ID", required: true, }), mapping: t.arg({ type: "JSON", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: importResolvers.customerImport as never }),
     leadSourceSave: t.field({ type: LeadSourcePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), kind: t.arg({ type: "String", required: true, }), name: t.arg({ type: "String", required: true, }), active: t.arg({ type: "Boolean", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("leadSourceSave") }),
     pipelineSave: t.field({ type: PipelinePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), stages: t.arg({ type: [PipelineStageInputRef], required: { list: true, items: true }, }), moves: t.arg({ type: [StageMoveInputRef], required: { list: false, items: true }, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: notBuilt("pipelineSave") }),
