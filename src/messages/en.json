@@ -806,6 +806,15 @@
       "questionsNone": "If you have a question about it, please contact {company}:",
       "subjectJob": "Invoice {number} for {job} from {company}",
       "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "quote": {
+      "subject": "Quote {number} from {company}",
+      "body": "Hello {name},\n\nattached is quote {number} from {company} for {total}. It is valid until {validUntil}.\n\nTo accept or decline it, open {link}\n\n{questions}\n\n{company}\n{address}",
+      "bodyNoLink": "Hello {name},\n\nattached is quote {number} from {company} for {total}. It is valid until {validUntil}.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "quoteAccepted": {
+      "subject": "You accepted quote {number}",
+      "body": "Hello {name},\n\nthank you for accepting quote {number} from {company} for {total}. The quote you accepted is attached. {company} will contact you to plan the work.\n\n{questions}\n\n{company}\n{address}"
     }
   },
   "leads": {
@@ -1550,6 +1559,13 @@
     "total": "Total",
     "paid": "Paid",
     "balance": "Balance due"
+  },
+  "quotePdf": {
+    "title": "Quote {number}",
+    "titleRevision": "Quote {number}, revision {revision}",
+    "sent": "Sent",
+    "validUntil": "Valid until",
+    "preparedFor": "Prepared for"
   },
   "work": {
     "title": "My visits",

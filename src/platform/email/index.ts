@@ -8,7 +8,10 @@ import { createSmtpEmailSender } from "./smtp";
  */
 export interface Email {
   to: string;
+  /** Put on one line by the adapter (oneLine). */
   subject: string;
+  /** The name shown as the sender, such as the name of the company, before the address of EMAIL_FROM; on one line too. */
+  fromName?: string;
   text: string;
   html?: string;
   replyTo?: string;
@@ -39,6 +42,12 @@ export class EmailNotSentError extends Error {
     this.name = "EmailNotSentError";
   }
 }
+
+/**
+ * Text for an email header or a single line of a PDF: line breaks and other control characters become a space, so text
+ * of a company cannot add a header such as Bcc (#418). Runs of space become one.
+ */
+export const oneLine = (text: string) => text.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/ {2,}/g, " ").trim();
 
 let current: EmailSender | undefined;
 

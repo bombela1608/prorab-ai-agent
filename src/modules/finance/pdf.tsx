@@ -1,14 +1,15 @@
-import { Document, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
+import { Document, Image, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
+import type { DocumentBranding } from "@/modules/branding/documents";
 import { rateToPercent } from "@/modules/catalog/rules";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { paidOf } from "./rules";
 
-// The PDF of an invoice (MVP-B8): name, address, phone and email (#243) of the company, number, dates, customer, lines, tax, total and
-// balance. A logo comes in the pilot. The texts come from the message files.
+// The PDF of an invoice (MVP-B8): logo and display name (#418), address, phone and email (#243) of the company, number,
+// dates, customer, lines, tax, total and balance. The texts come from the message files. The quote PDF uses its parts.
 
 /** An address as the database keeps it. */
-interface Address {
+export interface PdfAddress {
   line1: string;
   line2?: string | null;
   city: string;
@@ -16,9 +17,19 @@ interface Address {
   postalCode?: string | null;
 }
 
+type Address = PdfAddress;
+
+/** The company at the top of a PDF. Phone and email are empty when the company has not given them. */
+export interface PdfCompany {
+  /** Name, legal name and logo, as the look of the company was when the PDF was made (#418). */
+  brand: DocumentBranding;
+  address: Address | null;
+  phone: string;
+  email: string;
+}
+
 export interface InvoiceDocument {
-  /** Phone and email are empty when the company has not given them. */
-  company: { name: string; address: Address | null; phone: string; email: string };
+  company: PdfCompany;
   number: string;
   /** Name of the job of the order, when it has one. */
   job: string | null;
@@ -47,11 +58,15 @@ const TITLE = 18;
 const GAP = 16;
 const PAGE_MARGIN = 48;
 const RULE = 0.5;
+/** Largest size of a logo, so a tall or wide one keeps its proportions inside this box. */
+const LOGO_HEIGHT = 48;
+const LOGO_WIDTH = 160;
 const GREY = "#555555";
 // Shares of the width of a line: description, quantity, unit price, discount, amount.
 const COLUMNS = [4, 1, 1.5, 1.5, 1.5];
 
-const styles = StyleSheet.create({
+/** The styles of the PDFs of invoices and quotes. */
+export const pdfStyles = StyleSheet.create({
   page: { padding: PAGE_MARGIN, fontSize: FONT, fontFamily: "Helvetica" },
   header: { flexDirection: "row", justifyContent: "space-between", marginBottom: GAP * 2 },
   title: { fontSize: TITLE, fontFamily: "Helvetica-Bold" },
@@ -63,14 +78,24 @@ const styles = StyleSheet.create({
   totals: { marginTop: GAP, marginLeft: "auto", width: "45%" },
   totalRow: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 2 },
   strong: { fontFamily: "Helvetica-Bold" },
+  logo: { maxHeight: LOGO_HEIGHT, maxWidth: LOGO_WIDTH, objectFit: "contain", marginBottom: GAP / 2 },
+  message: { marginTop: GAP * 2 },
 });
+const styles = pdfStyles;
+
+/** The logo of the company as the PDF library takes it. */
+export const logoSource = (logo: NonNullable<DocumentBranding["logo"]>) => ({ data: Buffer.from(logo.content), format: logo.mimeType === "image/png" ? ("png" as const) : ("jpg" as const) });
 
 /** The lines of an address: street, second line, and city with region and postal code. The email of an invoice uses them too. */
 export const addressLines = (address: Address | null) =>
   address ? [address.line1, address.line2, [address.city, address.region, address.postalCode].filter(Boolean).join(" ")].filter((line): line is string => Boolean(line)) : [];
 
-/** The lines under the name of the company: its address, then its phone and email when it gave them (#243). */
-export const companyLines = (company: InvoiceDocument["company"]) => [...addressLines(company.address), company.phone, company.email].filter(Boolean);
+/**
+ * The lines under the name of the company: its legal name when the display name differs (#418), its address, then its
+ * phone and email when it gave them (#243).
+ */
+export const companyLines = (company: PdfCompany) =>
+  [company.brand.legalName !== company.brand.name ? company.brand.legalName : "", ...addressLines(company.address), company.phone, company.email].filter(Boolean);
 
 /**
  * The rows above the balance due, as on the invoice page (#357): the discounts already in the line amounts, the subtotal,
@@ -97,11 +122,13 @@ function InvoicePdf({ invoice }: { invoice: InvoiceDocument }) {
   const money = (cents: bigint) => formatMoney(cents, invoice.currency);
   const day = (date: Date) => formatDate(date.toISOString(), invoice.timeZone);
   return (
-    <Document title={t("invoicePdf.title", { number: invoice.number })} author={invoice.company.name}>
+    <Document title={t("invoicePdf.title", { number: invoice.number })} author={invoice.company.brand.name}>
       <Page size="LETTER" style={styles.page}>
         <View style={styles.header}>
           <View>
-            <Text style={styles.strong}>{invoice.company.name}</Text>
+            {/* eslint-disable-next-line jsx-a11y/alt-text -- an image of a PDF has no alternative text */}
+            {invoice.company.brand.logo && <Image src={logoSource(invoice.company.brand.logo)} style={styles.logo} />}
+            <Text style={styles.strong}>{invoice.company.brand.name}</Text>
             {companyLines(invoice.company).map((line) => (
               <Text key={line}>{line}</Text>
             ))}

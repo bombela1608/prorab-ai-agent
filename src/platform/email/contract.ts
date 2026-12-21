@@ -5,7 +5,7 @@ import { EmailNotSentError, type Email, type EmailSender } from "./index";
 export interface EmailSenderHarness {
   sender: EmailSender;
   /** Returns the email that arrived for this address, or undefined. */
-  received(to: string): Promise<{ subject: string; text: string; html?: string; replyTo?: string; attachments?: { fileName: string; contentType: string; size: number }[] } | undefined>;
+  received(to: string): Promise<{ subject: string; fromName?: string; text: string; html?: string; replyTo?: string; attachments?: { fileName: string; contentType: string; size: number }[] } | undefined>;
   /** A sender that cannot reach its service. */
   broken(): EmailSender;
 }
@@ -41,6 +41,14 @@ export function emailSenderContract(name: string, harness: () => EmailSenderHarn
       const content = new TextEncoder().encode("%PDF-1.7 invoice");
       await sender.send({ ...email(to), attachments: [{ fileName: "INV-1001.pdf", contentType: "application/pdf", content }] });
       expect((await received(to))?.attachments).toEqual([{ fileName: "INV-1001.pdf", contentType: "application/pdf", size: content.length }]);
+    });
+
+    // #418: the name of a company goes into the subject and the sender name; a line break there would add a header.
+    it("puts the subject and the sender name on one line", async () => {
+      const to = `${newId()}@customer.example`;
+      const { sender, received } = harness();
+      await sender.send({ ...email(to), subject: "Quote Q-1 from Alpha\r\nBcc: other@evil.example", fromName: "Alpha\r\nBcc: other@evil.example" });
+      expect(await received(to)).toMatchObject({ subject: "Quote Q-1 from Alpha Bcc: other@evil.example", fromName: "Alpha Bcc: other@evil.example" });
     });
 
     it("reports a failure with EmailNotSentError, without the address", async () => {

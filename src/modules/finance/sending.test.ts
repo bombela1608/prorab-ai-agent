@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { extractText, getDocumentProxy } from "unpdf";
 import { createDatabase } from "@/platform/db";
 import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
 import { fileStore } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
+import { newId } from "@/platform/ids";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { companyLines, totalRows } from "./pdf";
 import { INVOICE_SEND_REQUESTED, sendInvoice } from "./sending";
@@ -225,8 +227,36 @@ describe("the phone and email of the company", () => {
 
   it("follow the address on the PDF, and are left out when not given", () => {
     const address = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode: "98101" };
-    expect(companyLines({ name: "Ivy", address, phone: "(206) 555-0142", email: "office@ivy.example" })).toEqual(["1 Main St", "Seattle WA 98101", "(206) 555-0142", "office@ivy.example"]);
-    expect(companyLines({ name: "Ivy", address, phone: "", email: "" })).toEqual(["1 Main St", "Seattle WA 98101"]);
+    const brand = { name: "Ivy", legalName: "Ivy", logo: null };
+    expect(companyLines({ brand, address, phone: "(206) 555-0142", email: "office@ivy.example" })).toEqual(["1 Main St", "Seattle WA 98101", "(206) 555-0142", "office@ivy.example"]);
+    expect(companyLines({ brand, address, phone: "", email: "" })).toEqual(["1 Main St", "Seattle WA 98101"]);
+    // #418: with a display name, the legal name comes first under it.
+    expect(companyLines({ brand: { ...brand, name: "Ivy Plumbing" }, address, phone: "", email: "" })).toEqual(["Ivy", "1 Main St", "Seattle WA 98101"]);
+  });
+});
+
+// #418: the logo and the display name are on the invoices issued from now on; an invoice made before keeps its PDF.
+describe("the look of the company", () => {
+  it("puts the display name and the logo on an invoice issued after it was saved, and the legal name under it", async () => {
+    const pdfText = async (bytes: Uint8Array) => (await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: true })).text;
+    const before = `before-${Date.now()}@customer.example`;
+    await deliver((await issued(await customer(before))).id, "invoice.issued");
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+    const logoKey = `${company.id}/logos/${newId()}.png`;
+    await fileStore().write({ key: logoKey, content: new Uint8Array(png), contentType: "image/png" });
+    const logoId = newId();
+    await owner.fileObject.create({ data: { id: logoId, tenantId: company.id, storageKey: logoKey, name: "logo.png", mimeType: "image/png", sizeBytes: BigInt(png.length), scanState: "clean", uploadedByType: "member" } });
+    await owner.tenantBranding.create({ data: { id: newId(), tenantId: company.id, displayName: "Ivy Plumbing", logoFileId: logoId } });
+    try {
+      const after = `after-${Date.now()}@customer.example`;
+      await deliver((await issued(await customer(after))).id, "invoice.issued");
+      const text = await pdfText(sentTo(after)[0].attachments![0].content);
+      expect(text).toContain("Ivy Plumbing");
+      expect(text).toContain(`Company ${company.slug}`);
+      expect(await pdfText(sentTo(before)[0].attachments![0].content)).not.toContain("Ivy Plumbing");
+    } finally {
+      await owner.tenantBranding.deleteMany({ where: { tenantId: company.id } });
+    }
   });
 });
 
