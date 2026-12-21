@@ -75,6 +75,11 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(numbers.getByRole("link", { name: /^Active orders/ })).toContainText("1");
     // The table on a wide screen, the cards on a phone: the one that shows.
     await expect(block(page, "Today's visits").getByText(setup.full.customer).filter({ visible: true }).first()).toBeVisible();
+    // PILOT-F7.D14: By crew at 1280 px and the list on a phone; the visit is in the lane of its employee either way.
+    const today = block(page, "Today's visits");
+    await expect(today.getByRole("button", { name: width === "wide" ? "By crew" : "List" })).toHaveAttribute("aria-pressed", "true");
+    if (width === "phone") await today.getByRole("button", { name: "By crew" }).click();
+    await expect(today.getByRole("list", { name: "Visits by crew" }).getByRole("link", { name: new RegExp(setup.full.customer) }).filter({ visible: true })).toBeVisible();
     const tasks = block(page, "My tasks");
     await expect(tasks.getByRole("listitem").first()).toContainText(setup.full.task);
     await expect(tasks.getByRole("listitem").first()).toContainText("Late");

@@ -70,6 +70,10 @@ test("the start page shows the owner today's visits and its actions, with no ref
   await expect(stages.getByRole("link", { name: /\d+%$/ }).first().or(stages.getByText("No leads yet"))).toBeVisible();
   // PILOT-F7.D5: the visits of this week, today among them.
   await expect(page.getByRole("region", { name: "Visits this week" }).getByRole("link", { name: /, Today: [1-9]\d* visits?$/ })).toBeVisible();
+  // PILOT-F7.D14: at this width By crew shows first, with each employee's visits in their lane; List shows the table.
+  const today = page.getByRole("region", { name: "Today's visits" });
+  await expect(today.getByRole("list", { name: setup.people.phone.name }).filter({ visible: true }).getByRole("link", { name: new RegExp(setup.customer) }).first()).toBeVisible();
+  await today.getByRole("button", { name: "List" }).click();
   const visits = page.getByRole("table");
   await expect(visits.getByRole("row").filter({ hasText: setup.people.phone.name }).first()).toContainText(setup.customer);
   await expect(visits.getByRole("row").filter({ hasText: setup.people.office.name }).first()).toContainText(setup.service);

@@ -691,7 +691,14 @@
     "approvalRow": "{customer} · {total}",
     "approvalBy": "By {author}",
     "approvalDiscount": "{discount} off",
-    "approvalNoDiscount": "No discount"
+    "approvalNoDiscount": "No discount",
+    "crew": {
+      "view": "Show today's visits",
+      "list": "List",
+      "crew": "By crew",
+      "lanes": "Visits by crew",
+      "noOne": "No one yet"
+    }
   },
   "locations": {
     "title": "Locations",

@@ -15,6 +15,8 @@ query Today($period: DateTimeRange!, $first: Int!, $locationId: ID) {
       status
       order { id customer { displayName } lines { description catalogItem { name } } }
       assignees { id fullName }
+      # The opening hours of its location set the time line of the view By crew (PILOT-F7.D14).
+      location { id businessHours }
     }
   }
 }
