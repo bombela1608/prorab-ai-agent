@@ -38,3 +38,19 @@ export function validityText(quote: { status: string; validUntil: string }, zone
   if (left === 1) return t("quotes.oneDayLeft", { date });
   return t("quotes.daysLeft", { date, days: left });
 }
+
+/** A quote is valid for 30 days unless changed. See PILOT-B4 and "Quote valid until" in docs/state-machines.md. */
+export const VALID_DAYS = 30;
+
+/** The last day of a new quote: 30 days from today in the zone of its location, as the server sets it when left out. */
+export function defaultValidUntil(zone: string, now: number): string {
+  return new Date(noonOf(dateInZone(new Date(now), zone)) + VALID_DAYS * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The statuses from which a quote can still be withdrawn. */
+export const WITHDRAWABLE = ["DRAFT", "PENDING_APPROVAL", "SENT"];
+
+/** The revisions of a quote among the quotes of its customer: the same number, the first revision first. */
+export function revisionsOf<Quote extends { number: string; revision: number }>(number: string, quotes: readonly Quote[]): Quote[] {
+  return quotes.filter((quote) => quote.number === number).sort((a, b) => a.revision - b.revision);
+}

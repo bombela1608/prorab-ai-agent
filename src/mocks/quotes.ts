@@ -105,12 +105,20 @@ export interface QuoteDeps {
   /** Prices lines as the server does, as for orders. */
   priceLines: (store: Store, lenient: boolean, lines: LineInput[]) => Priced;
   actorOf: (context: GraphQLContext) => { type: string; id: string; name: string };
+  /** The role of the person, for the limits of sending. */
+  roleOf: (context: GraphQLContext) => string;
 }
+
+/** Limits of sending without an approval, as decided in PILOT-B4: operations up to 10% below the list and 10,000 dollars. */
+const OPERATIONS_DISCOUNT_PERCENT = 10;
+const OPERATIONS_TOTAL_CENTS = 1_000_000;
+const UNLIMITED_ROLES = ["Owner", "Admin"];
+const PERCENT = 100;
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
 
 /**
- * quoteSave of PILOT-B4 for the editor of PILOT-F4.2: a new draft is numbered, only a draft changes, an old version is
+ * quoteSave, quoteSubmit, quoteRevise and quoteWithdraw of PILOT-B4 for the pages of PILOT-F4. quoteSave: a new draft is numbered, only a draft changes, an old version is
  * refused with the quote as it is now, and the lines are priced as for orders. The rest of the quote mock is generic.
  */
 export function quoteResolvers(deps: QuoteDeps) {
@@ -158,5 +166,78 @@ export function quoteResolvers(deps: QuoteDeps) {
     }
     return { quote, errors: [] };
   };
-  return { Mutation: { quoteSave } };
+  /** The quote for a step of the workflow, or the refusal: unknown id or old version. */
+  function load(context: GraphQLContext, args: Args) {
+    const session = allowed(context, "quote.manage");
+    const store = deps.storeOf(session.tenantId);
+    const quote = store.get("Quote", String(args.id));
+    if (!quote) return { refusal: { quote: null, errors: [error("NOT_FOUND", null, "No quote has this id.", ["id"])] } };
+    if (typeof args.version === "number" && args.version !== quote.version) return { refusal: { quote, errors: [error("CONFLICT", "version_old", "The quote was changed in the meantime.")] } };
+    return { store, quote };
+  }
+
+  /** Whether the author may send without an approval: no limit for owner and admin; operations within 10% and 10,000. */
+  function withinLimits(store: Store, role: string, quote: MockRecord): boolean {
+    if (UNLIMITED_ROLES.includes(role)) return true;
+    if (role !== "Operations") return false;
+    if (BigInt((quote.total as { amount: string }).amount) > BigInt(OPERATIONS_TOTAL_CENTS)) return false;
+    return (quote.lines as { catalogItem?: { id: string } | null; quantity: string; unitPrice: { amount: string }; discount?: { amount: string } | null }[]).every((line) => {
+      const item = line.catalogItem ? store.get("CatalogItem", line.catalogItem.id) : null;
+      const list = BigInt((item?.basePrice as { amount: string } | undefined)?.amount ?? line.unitPrice.amount);
+      const quantity = Number(line.quantity);
+      const charged = BigInt(Math.round(Number(line.unitPrice.amount) * quantity)) - BigInt(line.discount?.amount ?? 0);
+      const listed = BigInt(Math.round(Number(list) * quantity));
+      return charged * BigInt(PERCENT) >= listed * BigInt(PERCENT - OPERATIONS_DISCOUNT_PERCENT);
+    });
+  }
+
+  const quoteSubmit: Resolver = (_parent, args, context) => {
+    const loaded = load(context, args);
+    if (loaded.refusal) return loaded.refusal;
+    const { store, quote } = loaded;
+    if (quote.status !== "DRAFT") return { quote, errors: [error("INVALID_TRANSITION", null, "Only a draft can be sent.")] };
+    if ((quote.lines as unknown[]).length === 0) return { quote, errors: [error("VALIDATION", "required", "Add at least one service.", ["lines"])] };
+    const now = new Date().toISOString();
+    const sent = withinLimits(store, deps.roleOf(context), quote);
+    Object.assign(quote, { status: sent ? "SENT" : "PENDING_APPROVAL", sentAt: sent ? now : null, updatedAt: now, version: Number(quote.version) + 1 });
+    return { quote, errors: [] };
+  };
+
+  /** The sent quote is replaced by a new draft with the next revision, the same number and the same lines. */
+  const quoteRevise: Resolver = (_parent, args, context) => {
+    const loaded = load(context, args);
+    if (loaded.refusal) return loaded.refusal;
+    const { store, quote } = loaded;
+    if (quote.status !== "SENT") return { quote, errors: [error("INVALID_TRANSITION", null, "Only a sent quote can be revised.")] };
+    const now = new Date().toISOString();
+    const next = store.put({
+      ...quote,
+      id: newId(),
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+      revision: Number(quote.revision) + 1,
+      status: "DRAFT",
+      validUntil: new Date(Date.now() + VALID_DAYS * DAY_MS).toISOString().slice(0, 10),
+      sentAt: null,
+      viewedAt: null,
+      supersedes: ref("Quote", quote.id),
+      supersededBy: null,
+      createdBy: { __typename: "Actor", ...deps.actorOf(context) },
+    });
+    Object.assign(quote, { status: "SUPERSEDED", supersededBy: ref("Quote", next.id), updatedAt: now, version: Number(quote.version) + 1 });
+    return { quote: next, errors: [] };
+  };
+
+  /** A draft, a quote waiting for approval or a sent one is withdrawn; the reason is kept by the server, not shown here. */
+  const quoteWithdraw: Resolver = (_parent, args, context) => {
+    const loaded = load(context, args);
+    if (loaded.refusal) return loaded.refusal;
+    const { quote } = loaded;
+    if (!["DRAFT", "PENDING_APPROVAL", "SENT"].includes(String(quote.status))) return { quote, errors: [error("INVALID_TRANSITION", null, "This quote can no longer be withdrawn.")] };
+    Object.assign(quote, { status: "WITHDRAWN", updatedAt: new Date().toISOString(), version: Number(quote.version) + 1 });
+    return { quote, errors: [] };
+  };
+
+  return { Mutation: { quoteSave, quoteSubmit, quoteRevise, quoteWithdraw } };
 }

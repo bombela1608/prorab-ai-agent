@@ -10,6 +10,10 @@ fragment QuoteFields on Quote {
   validUntil
   message
   updatedAt
+  sentAt
+  viewedAt
+  acceptedAt
+  declineReason
   customer {
     id
     displayName
@@ -17,9 +21,17 @@ fragment QuoteFields on Quote {
   location {
     id
     name
+    timeZone
   }
   address {
     id
+    address {
+      line1
+      line2
+      city
+      region
+      postalCode
+    }
   }
   lines {
     id
@@ -107,6 +119,96 @@ query QuotePricing($input: PricingInput!) {
 
 mutation QuoteSave($id: ID, $input: QuoteInput!, $version: Int) {
   quoteSave(id: $id, input: $input, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+# The revisions of a quote: every quote of the customer with the same number.
+query QuoteRevisions($customerId: ID!) {
+  quotes(customerId: $customerId, first: 50) {
+    nodes {
+      id
+      number
+      revision
+      status
+      sentAt
+    }
+  }
+}
+
+# A new quote for a customer: the first save creates the draft.
+query NewQuote($customerId: ID!) {
+  tenant {
+    timeZone
+    currency
+  }
+  customer(id: $customerId) {
+    id
+    displayName
+  }
+  locations(first: 100) {
+    nodes {
+      id
+      name
+      timeZone
+      archivedAt
+      createdAt
+    }
+  }
+  catalogItems(kind: SERVICE, first: 100) {
+    nodes {
+      id
+      name
+      archivedAt
+      basePrice {
+        amount
+        currency
+      }
+    }
+  }
+}
+
+mutation QuoteSubmit($id: ID!, $version: Int) {
+  quoteSubmit(id: $id, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation QuoteRevise($id: ID!, $version: Int) {
+  quoteRevise(id: $id, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation QuoteWithdraw($id: ID!, $reason: String, $version: Int) {
+  quoteWithdraw(id: $id, reason: $reason, version: $version) {
     quote {
       ...QuoteFields
     }

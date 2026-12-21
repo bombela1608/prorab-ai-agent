@@ -505,7 +505,7 @@ const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) =>
 const quotes = quoteResolvers({ storeOf, priceLines: orders.priceLines, actorOf: (context) => {
   const session = context.session as MockSession;
   return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
-} });
+}, roleOf: (context) => (context.session as MockSession).role });
 
 const tasks = taskResolvers({
   storeOf,
