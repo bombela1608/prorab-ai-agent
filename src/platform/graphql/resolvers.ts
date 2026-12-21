@@ -1,4 +1,4 @@
-import type { GraphQLResolveInfo } from "graphql";
+import type { GraphQLResolveInfo, GraphQLSchema } from "graphql";
 import { notImplemented } from "@/platform/errors";
 
 /** Resolver of a field that reads the property of the same name. */
@@ -6,23 +6,40 @@ export function get(name: string) {
   return (parent: Record<string, unknown>) => parent[name] as never;
 }
 
-/** The root fields that answer NOT_IMPLEMENTED, filled when the schemas are built. scripts/check-graphql.ts reads it. */
-export const NOT_BUILT = new Set<string>();
+/** Marks the resolvers of notBuilt, so that each schema can tell its own operations that are not built. */
+const NOT_BUILT_MARK = Symbol("notBuilt");
+
+function marked<T extends object>(resolver: T): T {
+  return Object.assign(resolver, { [NOT_BUILT_MARK]: true });
+}
 
 /** Resolver of an operation that is not built yet. It answers with the top-level error NOT_IMPLEMENTED. */
 export function notBuilt(operation: string) {
-  NOT_BUILT.add(operation);
-  return (): never => {
+  return marked((): never => {
     throw notImplemented(operation);
-  };
+  });
 }
 
 /** Subscription that is not built yet. */
 export function notBuiltSubscription(operation: string) {
-  NOT_BUILT.add(operation);
-  return (): AsyncIterable<never> => {
+  return marked((): AsyncIterable<never> => {
     throw notImplemented(operation);
-  };
+  });
+}
+
+/**
+ * The root fields of a schema that answer NOT_IMPLEMENTED. Per schema, because two schemas can have an operation of the
+ * same name, such as `invoices` for staff and for customers. scripts/check-graphql.ts reads it.
+ */
+export function notBuiltFields(schema: GraphQLSchema): Set<string> {
+  const names = new Set<string>();
+  for (const root of [schema.getQueryType(), schema.getMutationType(), schema.getSubscriptionType()]) {
+    for (const field of Object.values(root?.getFields() ?? {})) {
+      const resolvers = [field.resolve, field.subscribe] as (object | undefined)[];
+      if (resolvers.some((resolver) => resolver && NOT_BUILT_MARK in resolver)) names.add(field.name);
+    }
+  }
+  return names;
 }
 
 /** Finds the GraphQL type of a value that names it in `__typename`. */

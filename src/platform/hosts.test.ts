@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hostServes, platformUrl, widgetHost, widgetOrigin } from "./hosts";
+import { companySlugOfHost, hostServes, platformUrl, widgetHost, widgetOrigin } from "./hosts";
 
 describe("the hosts of the platform", () => {
   it("come from APP_URL without app., in one place", () => {
@@ -42,4 +42,18 @@ describe("the paths that each host answers", () => {
       expect(hostServes(TASK, path)).toBe(app);
     });
   }
+});
+
+// PILOT-B4: the company of a portal request comes only from its host, `{slug}.<platform>`.
+describe("the company of a host", () => {
+  it("is the first label of a host under the platform", () => {
+    expect(companySlugOfHost("alpha.localhost:3000")).toBe("alpha");
+    expect(companySlugOfHost("Bright-Home.localhost:3000")).toBe("bright-home");
+  });
+
+  it("is none for the application, the widget, other ports, other domains and deeper names", () => {
+    for (const host of ["localhost:3000", "app.localhost:3000", "widget.localhost:3000", "alpha.localhost:3001", "alpha.example.com", "a.alpha.localhost:3000", "1alpha.localhost:3000", ".localhost:3000"]) {
+      expect(companySlugOfHost(host), host).toBeNull();
+    }
+  });
 });

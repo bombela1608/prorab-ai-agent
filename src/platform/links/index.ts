@@ -56,8 +56,11 @@ export function signLink(claims: LinkClaims, keys: Key[] = linkKeys()): string |
   return `${text}.${signature(key, text)}`;
 }
 
-/** The claims of a token that one of the keys signed and that has not ended, or null. */
-export function readLink(token: string, now: Date, keys: Key[] = linkKeys()): LinkClaims | null {
+/**
+ * The claims of a token that one of the keys signed and that has not ended, or null. With `endedToo` an ended token is
+ * read as well, for an answer to a page opened before the end (see openLink).
+ */
+export function readLink(token: string, now: Date, keys: Key[] = linkKeys(), endedToo = false): LinkClaims | null {
   const [text, given, extra] = token.split(".");
   if (!text || !given || extra !== undefined) return null;
   let body: unknown;
@@ -74,7 +77,7 @@ export function readLink(token: string, now: Date, keys: Key[] = linkKeys()): Li
   const actual = Buffer.from(given);
   if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) return null;
   if (typeof t !== "string" || !isUuid(t) || typeof r !== "string" || !isUuid(r) || !LINK_KINDS.includes(n as LinkKind)) return null;
-  if (typeof v !== "number" || !Number.isInteger(v) || typeof e !== "number" || e <= now.getTime()) return null;
+  if (typeof v !== "number" || !Number.isInteger(v) || typeof e !== "number" || (!endedToo && e <= now.getTime())) return null;
   return { tenantId: t, kind: n as LinkKind, recordId: r, linkVersion: v, expiresAt: new Date(e) };
 }
 
@@ -151,22 +154,27 @@ export async function linkFor(tx: Transaction, company: LinkCompany, kind: LinkK
 /**
  * The record that a link opens: its company and id. The company comes only from the hostname, as `slug`; the token must
  * name the same company, kind, record and the current link_version, and must not have ended. Null otherwise, which the
- * page answers with "not found".
+ * page answers with "not found". `endedToo` also returns an ended link, marked `ended`, so that an answer to it can name
+ * the reason; the caller then changes nothing and shows nothing of the record (review of #564).
  */
 export async function openLink(
   slug: string,
   kind: string,
   token: string,
   now: Date,
-  options: ScopeOptions & { keys?: Key[] } = {},
-): Promise<{ tenantId: string; kind: LinkKind; recordId: string } | null> {
-  const claims = readLink(token, now, options.keys);
+  options: ScopeOptions & { keys?: Key[]; endedToo?: boolean } = {},
+): Promise<{ tenantId: string; kind: LinkKind; recordId: string; ended: boolean } | null> {
+  const claims = readLink(token, now, options.keys, options.endedToo);
   if (!claims || claims.kind !== kind) return null;
   const company = await findCompany(slug, options);
   if (!company || company.status !== "active" || company.id !== claims.tenantId) return null;
   const target = await withTenant(company.id, (tx) => targetOf(tx, claims.kind, claims.recordId, now), options);
   // The token's own end is not enough: the record may end sooner since the link was made, such as a quote whose last
   // day was moved earlier or an invoice paid since (review of #520). Its end now counts as well.
-  if (!target || target.ended || target.linkVersion !== claims.linkVersion || target.expiresAt.getTime() <= now.getTime()) return null;
-  return { tenantId: company.id, kind: claims.kind, recordId: claims.recordId };
+  if (!target || target.linkVersion !== claims.linkVersion) return null;
+  // An answer to a quote from a page opened before its end gets quote_expired from the quote, not "not found" from the
+  // link (PILOT-B4, Done when 4): with endedToo the end of the link is left to the record.
+  const ended = target.ended || target.expiresAt.getTime() <= now.getTime() || claims.expiresAt.getTime() <= now.getTime();
+  if (!options.endedToo && ended) return null;
+  return { tenantId: company.id, kind: claims.kind, recordId: claims.recordId, ended };
 }

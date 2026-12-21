@@ -239,6 +239,18 @@ export const recordAcceptance: Effect = async ({ scope, record, data }) => {
   });
 };
 
+/** The first opening of a sent quote by its link stores when the customer saw it (PILOT-B4, Done when 1). */
+export const recordViewed: Effect = async ({ scope, record }) => {
+  if (record.viewed_at !== null && record.viewed_at !== undefined) return;
+  await scope.tx.quote.update({ where: { id: record.id }, data: { viewedAt: scope.now, updatedAt: scope.now } });
+};
+
+/** A declined quote keeps the reason that the customer gave, if any (PILOT-B4). */
+export const recordDecline: Effect = async ({ scope, record, data }) => {
+  const reason = data.values?.reason;
+  await scope.tx.quote.update({ where: { id: record.id }, data: { declineReason: typeof reason === "string" ? reason : null, updatedAt: scope.now } });
+};
+
 /** The accepted quote becomes an order in `requested` that the office plans (PILOT-B4, Done when 5). */
 export const acceptedOrder: Effect = async ({ scope, record }) => {
   await (await orders()).orderFromQuote(scope, record.id);

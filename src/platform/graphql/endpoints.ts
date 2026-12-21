@@ -5,12 +5,16 @@ import type { RequestContext } from "@/platform/context";
 import { authenticateAccount } from "@/modules/identity/graphql";
 import { authenticateStaff } from "@/modules/team/access";
 import { accountSchema } from "./account/schema";
+import { portalSchema } from "./portal/schema";
+import { PORTAL_MAX_DEPTH, PORTAL_MAX_FIELDS, portalLimit } from "./portal/limit";
 import { createGraphQLServer } from "./server";
 import { staffSchema } from "./staff/schema";
 
 /** Paths of the GraphQL endpoints. See "Structure" in docs/milestones/README.md. */
 export const STAFF_GRAPHQL_PATH = "/t/:slug/graphql";
 export const ACCOUNT_GRAPHQL_PATH = "/account/graphql";
+/** The route of the portal endpoint `{slug}.<platform>/graphql`, reached only through src/proxy.ts (PILOT-B4). */
+export const PORTAL_GRAPHQL_PATH = "/portal/graphql";
 
 /**
  * The company of a request to `/t/{slug}/graphql`. authenticateStaff already found it: a member's context belongs to the
@@ -42,6 +46,18 @@ const account = createGraphQLServer({
   onlyStoredOperations,
 });
 
+// Customers have no sessions before PILOT-B7, so the portal answers only its public operations; the others answer
+// UNAUTHENTICATED. Its pages add their stored operations with PILOT-F6.
+const portal = createGraphQLServer({
+  schema: portalSchema,
+  endpoint: PORTAL_GRAPHQL_PATH,
+  authenticate: async () => null,
+  storedOperations: (storedOperations as Record<string, Record<string, string>>).portal ?? {},
+  onlyStoredOperations,
+  publicLimit: portalLimit,
+  selectionLimit: { depth: PORTAL_MAX_DEPTH, fields: PORTAL_MAX_FIELDS },
+});
+
 /** Route handler of the staff GraphQL endpoint. Only members of the company of the slug get answers. */
 export const staffGraphQL = withRequestId((request: Request) =>
   staff.handleRequest(request, { requestId: currentRequestId() }),
@@ -50,4 +66,9 @@ export const staffGraphQL = withRequestId((request: Request) =>
 /** Route handler of the account GraphQL endpoint. */
 export const accountGraphQL = withRequestId((request: Request) =>
   account.handleRequest(request, { requestId: currentRequestId() }),
+);
+
+/** Route handler of the portal GraphQL endpoint of a company host. */
+export const portalGraphQL = withRequestId((request: Request) =>
+  portal.handleRequest(request, { requestId: currentRequestId() }),
 );

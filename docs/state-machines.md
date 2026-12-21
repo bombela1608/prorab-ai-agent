@@ -439,7 +439,7 @@ Initial state: `draft`. Accepting states: `accepted`, `declined`, `expired`, `su
 | `draft` | `withdrawn` | — | `withdrawn` | Emit `quote_closed` to the lead if it was sent |
 | `sent` | `viewed` | — | `sent` | Record first view |
 | `sent` | `accepted` | Up to the end of `valid_until` | `accepted` | Create the order; emit `quote_accepted` to the lead |
-| `sent` | `declined` | — | `declined` | Emit `quote_closed` to the lead |
+| `sent` | `declined` | — | `declined` | Store the reason; emit `quote_closed` to the lead; tell the author |
 | `sent` | `validity_elapsed` | — | `expired` | Emit `quote_closed` to the lead |
 | `sent` | `revised` | — | `superseded` | Create the next revision as draft |
 | `sent` | `withdrawn` | — | `withdrawn` | Emit `quote_closed` to the lead if it was sent |
