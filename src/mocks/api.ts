@@ -40,6 +40,7 @@ import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
 import { importResolvers } from "./imports";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
+import { brandingResolvers } from "./branding";
 import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
 import { aiRecords, aiResolvers } from "./ai";
 import { REAL_OPERATIONS } from "./real-operations";
@@ -500,6 +501,8 @@ const conversations = conversationResolvers({
 const knowledge = knowledgeResolvers({ storeOf, connection });
 const ai = aiResolvers({ storeOf, currencyOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)!.currency });
 
+const branding = brandingResolvers({ storeOf, legalNameOf: (tenantId) => teamDeps.tenantOf(tenantId).legalName });
+
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
 const quotes = quoteResolvers({ storeOf, priceLines: orders.priceLines, actorOf: (context) => {
@@ -563,6 +566,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...tasks.Query,
     ...knowledge.Query,
     ...ai.Query,
+    ...branding.Query,
     ...imports.Query,
     me: (_parent, _args, context) => {
       const session = allowed(context, "self.read") as MockSession;
@@ -612,6 +616,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...knowledge.Mutation,
     ...quotes.Mutation,
     ...ai.Mutation,
+    ...branding.Mutation,
     ...imports.Mutation,
     employeeSave: (_parent, args, context) => {
       const session = allowed(context, "employee.manage");
