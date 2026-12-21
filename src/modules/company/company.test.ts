@@ -122,10 +122,23 @@ describe("tenant and settings", () => {
     expect((await client("{ settings { key value } }")).data?.settings).toEqual([
       { key: "onboarding.closed", value: false },
       { key: "company.contact", value: { phone: "", email: "" } },
+      { key: "reminders.visits", value: true },
+      { key: "reminders.invoices", value: true },
     ]);
     const set = await client('mutation { tenantSettingSet(key: "onboarding.closed", value: true) { tenantSetting { key value } errors { code } } }');
     expect(set.data?.tenantSettingSet).toEqual({ tenantSetting: { key: "onboarding.closed", value: true }, errors: [] });
     expect((await client("{ settings { key value } }")).data?.settings).toContainEqual({ key: "onboarding.closed", value: true });
+  });
+
+  it("switches the reminders of visits and of invoices off one by one, and refuses a value that is not true or false (PILOT-F7)", async () => {
+    const client = staffClient(alpha);
+    const SET = "mutation($key: String!, $value: JSON!) { tenantSettingSet(key: $key, value: $value) { tenantSetting { key value } errors { code field } } }";
+    expect((await client(SET, { key: "reminders.invoices", value: false })).data?.tenantSettingSet).toEqual({ tenantSetting: { key: "reminders.invoices", value: false }, errors: [] });
+    const settings = (await client("{ settings { key value } }")).data?.settings;
+    expect(settings).toContainEqual({ key: "reminders.invoices", value: false });
+    expect(settings).toContainEqual({ key: "reminders.visits", value: true });
+    expect((await client(SET, { key: "reminders.visits", value: "off" })).data?.tenantSettingSet.errors).toEqual([{ code: "VALIDATION", field: ["value"] }]);
+    await client(SET, { key: "reminders.invoices", value: true });
   });
 
   // #243: the phone and email of the company, both optional, shown to its customers.

@@ -62,6 +62,7 @@ const DEFINITIONS: Definition[] = [
       { key: "knowledge", path: "/settings/knowledge", permission: "knowledge.read", built: true },
       { key: "websiteChat", path: "/settings/assistant/website", permission: "channel.read", built: true },
       { key: "brand", path: "/settings/brand", permission: "tenant.manage", built: true },
+      { key: "channels", path: "/settings/channels", permission: "channel.read", built: true },
     ],
   },
 ];

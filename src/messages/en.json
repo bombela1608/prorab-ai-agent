@@ -63,7 +63,8 @@
       "tax": "Tax",
       "knowledge": "Knowledge",
       "websiteChat": "Website chat",
-      "brand": "Brand"
+      "brand": "Brand",
+      "channels": "Channels"
     },
     "personMenuPrefix": "Menu of",
     "navCount": "{count} waiting",
@@ -2035,6 +2036,64 @@
     "emailInvalid": "Enter a valid email.",
     "sameEmail": "This is already the email of the login.",
     "tooManyEmailChanges": "Too many email changes."
+  },
+  "channels": {
+    "title": "Channels",
+    "description": "How your customers hear from you: the company's number and mailbox, and the reminders.",
+    "senders": "Phone number and mailbox",
+    "sms": "SMS",
+    "email": "Email",
+    "noNumber": "No company number yet.",
+    "noMailbox": "No company mailbox yet.",
+    "registration": {
+      "NONE": "Not registered with the carriers",
+      "PENDING": "Registration pending",
+      "APPROVED": "Registered",
+      "REJECTED": "Registration refused"
+    },
+    "missing": "The carriers still ask for: {items}.",
+    "missingItem": {
+      "legal_name": "the legal name",
+      "tax_number": "the tax number",
+      "address": "the address",
+      "website": "the website",
+      "other": "more details"
+    },
+    "byEmail": "Until the number is registered with the carriers, messages go by email.",
+    "reminders": "Reminders",
+    "remindersIntro": "Reminders go to customers at fixed times. Switch them off for visits or invoices separately.",
+    "visits": "Visit reminders",
+    "visitsWhen": "24 and 2 hours before a visit.",
+    "invoices": "Invoice reminders",
+    "invoicesWhen": "3 days before the due date, on it, and 3, 7 and 14 days after.",
+    "readOnly": "Only an owner or admin can switch reminders.",
+    "example": "Example in {language}",
+    "english": "English",
+    "spanish": "Spanish",
+    "examples": {
+      "visit": {
+        "en": "Hi {name}, this is {company}. Reminder: your visit is on {day} at {time}. Reply to change it.",
+        "es": "Hola {name}, le escribe {company}. Recordatorio: su visita es el {day} a las {time}. Responda para cambiarla."
+      },
+      "invoice": {
+        "en": "Hi {name}, this is {company}. Invoice {number} for {amount} is due on {day}. Pay online: {link}",
+        "es": "Hola {name}, le escribe {company}. La factura {number} por {amount} vence el {day}. Pague en línea: {link}"
+      }
+    },
+    "exampleData": {
+      "name": "Maria",
+      "visitDay": "Tuesday, March 4",
+      "visitDayEs": "martes 4 de marzo",
+      "time": "9:00 AM",
+      "number": "INV-1042",
+      "amount": "$180.00",
+      "invoiceDay": "March 10",
+      "invoiceDayEs": "10 de marzo",
+      "link": "pay.example/inv-1042"
+    },
+    "on": "{name} on",
+    "off": "{name} off",
+    "saved": "Saved."
   },
   "website": {
     "title": "Website chat",
