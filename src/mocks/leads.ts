@@ -485,8 +485,13 @@ export function leadResolvers(deps: LeadDeps) {
         ownerId?: string;
         sourceId?: string;
         search?: string;
+        period?: { from: string; to: string } | null;
+        quoted?: boolean | null;
       };
       const search = text(filter.search).toLowerCase();
+      // PILOT-F7.D16: the mock keeps no quotes, so a lead with a sent quote is one that reached Quoted or Won.
+      const QUOTED_OR_WON = ["QUOTED", "WON"];
+      const period = filter.period ? { from: new Date(filter.period.from).toISOString(), to: new Date(filter.period.to).toISOString() } : null;
       const own = deps.ownOnly(context, "lead.read") ? deps.actorOf(context).id : null;
       const rows = store
         .all("Lead")
@@ -495,6 +500,8 @@ export function leadResolvers(deps: LeadDeps) {
         .filter((lead) => !filter.stageId || (lead.stage as Stage).id === filter.stageId)
         .filter((lead) => !filter.ownerId || (lead.owner as { id?: string } | null)?.id === filter.ownerId)
         .filter((lead) => !filter.sourceId || (lead.source as { id: string }).id === filter.sourceId)
+        .filter((lead) => !period || (String(lead.createdAt) >= period.from && String(lead.createdAt) < period.to))
+        .filter((lead) => filter.quoted == null || QUOTED_OR_WON.includes(String(lead.status)) === filter.quoted)
         .filter(
           (lead) =>
             !search ||

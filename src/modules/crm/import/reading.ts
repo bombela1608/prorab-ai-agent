@@ -27,15 +27,19 @@ export type CheckedRow = { line: number; cells: string[]; result: ReturnType<typ
 
 export type ReadImport = { problem: "file_refused" | "too_many" } | { header: string[]; phoneColumn: number | null; rows: CheckedRow[] };
 
+/** The settings the reading process gets: only READER_ENV_NAMES of the worker's, so no address of a database and no key. */
+export function readerEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(READER_ENV_NAMES.flatMap((name) => (env[name] ? [[name, env[name]]] : []))) as NodeJS.ProcessEnv;
+}
+
 /**
  * Reads a CSV file of a customer import in a separate process without secrets, and checks each row with the mapping
  * and the company's country. A process that fails, runs out of memory or takes longer than IMPORT_READ_TIMEOUT_MS
  * refuses the file. Cost: one process of Node.js for the time of reading.
  */
 export async function readImport(content: Uint8Array, mapping: unknown, country: string): Promise<ReadImport> {
-  const env = Object.fromEntries(READER_ENV_NAMES.flatMap((name) => (process.env[name] ? [[name, process.env[name]]] : []))) as NodeJS.ProcessEnv;
   const child = spawn(process.execPath, [`--max-old-space-size=${IMPORT_READ_MEMORY_MB}`, "--import", "tsx", READER, JSON.stringify({ mapping, country })], {
-    env,
+    env: readerEnv(),
     stdio: ["pipe", "pipe", "ignore"],
   });
   const parts: Buffer[] = [];

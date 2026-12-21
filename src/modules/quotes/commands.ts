@@ -10,6 +10,7 @@ import { lockCurrency } from "@/platform/tenancy";
 import { addDays, dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, QUOTE, transition } from "@/platform/transitions";
 import { quotesInRange } from "./queries";
+import { lockLeadOfQuote } from "./workflow";
 import { QUOTABLE_LEAD_STATUSES, QUOTE_MESSAGE_MAX, QUOTE_NUMBERS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS } from "./rules";
 
 // Commands of quotes: PILOT-B4 in docs/milestones/pilot/backend.md. Each returns the id of its quote; the resolver reads
@@ -44,6 +45,8 @@ const notFound = (): UserError => ({ code: "NOT_FOUND", message: "No quote has t
 
 /** The quote of a change in the person's range, locked, with its version checked. */
 async function quoteFor(scope: CommandScope, quoteId: string, seen: number | null | undefined, permission: string) {
+  // The lead first, then the quote: the fixed order of locks (lockLeadOfQuote).
+  await lockLeadOfQuote(scope, quoteId);
   await scope.tx.$executeRaw`select 1 from quote where id = ${quoteId}::uuid for update`;
   const quote = await scope.tx.quote.findFirst({ where: { AND: [{ id: quoteId }, quotesInRange(scopeFilter(scope, permission))] }, include: { location: { select: { timeZone: true } } } });
   if (!quote) return { refusal: refused(notFound()) };
@@ -274,6 +277,37 @@ export const approveQuote = defineCommand({
     const found = await quoteFor(scope, quoteId, seen, "quote.approve");
     if (!found.quote) return found.refusal!;
     const result = await transition(scope, { workflow: QUOTE, id: quoteId }, "approved", { version: seen });
+    if (!result.ok) return refusedWith({ id: quoteId }, ...result.errors);
+    return ok({ id: quoteId });
+  },
+});
+
+/** The longest note of an acceptance by phone. */
+export const ACCEPT_NOTE_MAX = 2000;
+
+/** What an ended quote answers when someone accepts it (PILOT-B4): replaced, or simply ended. */
+const ENDED_REFUSALS: Readonly<Record<string, { reason: string; message: string }>> = {
+  superseded: { reason: "quote_replaced", message: "A newer revision of the quote replaced it." },
+  expired: { reason: "quote_expired", message: "The quote has ended." },
+};
+
+/**
+ * Records an agreement that the customer gave outside the platform, such as by phone (PILOT-B4). It needs a note, and
+ * the history keeps the member in place of the customer's name. The order is made as on the portal.
+ */
+export const acceptQuote = defineCommand({
+  name: "quote.accept",
+  permission: "quote.manage",
+  input: z.object({ id, note: z.string(), version }),
+  async run(scope, { id: quoteId, note, version: seen }) {
+    const text = note.trim();
+    if (!text) return refused(invalid(["note"], "Say how the customer agreed.", "required"));
+    if (text.length > ACCEPT_NOTE_MAX) return refused(invalid(["note"], `The note has more than ${ACCEPT_NOTE_MAX} characters.`, "too_long"));
+    const found = await quoteFor(scope, quoteId, seen, "quote.manage");
+    if (!found.quote) return found.refusal!;
+    const ended = ENDED_REFUSALS[found.quote.status];
+    if (ended) return refusedWith({ id: quoteId }, { code: "GUARD_FAILED", ...ended });
+    const result = await transition(scope, { workflow: QUOTE, id: quoteId }, "accepted", { version: seen, values: { note: text } });
     if (!result.ok) return refusedWith({ id: quoteId }, ...result.errors);
     return ok({ id: quoteId });
   },

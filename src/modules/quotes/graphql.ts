@@ -1,7 +1,7 @@
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
-import { approveQuote, decideApproval, rejectQuote, reviseQuote, saveQuote, submitQuote, withdrawQuote } from "./commands";
+import { acceptQuote, approveQuote, decideApproval, rejectQuote, reviseQuote, saveQuote, submitQuote, withdrawQuote } from "./commands";
 import { readApproval, readApprovals, readQuote, readQuotes } from "./queries";
 
 type Args = Record<string, unknown>;
@@ -30,6 +30,7 @@ export const quoteResolvers = {
   quoteRevise: quoteMutation(reviseQuote as AnyCommand),
   quoteWithdraw: quoteMutation(withdrawQuote as AnyCommand),
   quoteApprove: quoteMutation(approveQuote as AnyCommand),
+  quoteAccept: quoteMutation(acceptQuote as AnyCommand),
   quoteReject: quoteMutation(rejectQuote as AnyCommand),
   approvals: (_parent: unknown, args: Args, context: GraphQLContext) => readApprovals(allowed(context, "approval.read"), args),
   approvalDecide: async (_parent: unknown, args: Args, context: GraphQLContext) => {

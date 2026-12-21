@@ -11,9 +11,10 @@ for (const width of [1280, 390]) {
     const numbers = page.getByRole("region", { name: "This month" });
     await expect(numbers).toBeVisible();
     for (const [label, list] of [
-      ["Active orders", "/t/alpha/orders"],
-      ["New leads", "/t/alpha/leads"],
-    ]) {
+      ["Active orders", /^\/t\/alpha\/orders$/],
+      // PILOT-F7.D25: the leads created in the period of the numbers.
+      ["New leads", /^\/t\/alpha\/leads\?view=list&from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}&step=created$/],
+    ] as const) {
       const card = numbers.getByRole("link", { name: new RegExp(`^${label}`) });
       await expect(card).toBeVisible();
       await expect(card).toHaveAttribute("href", list);
@@ -44,6 +45,23 @@ for (const width of [1280, 390]) {
     await expect(stages.getByRole("table", { name: "Leads by stage" }).getByRole("row")).toHaveCount((await rowsOfStages.count()) + 1);
     expect(await scrollsSideways(page)).toBe(false);
 
+    // PILOT-F7.D17: cash this week, a bar per day that opens the open invoices due that day, or the empty state.
+    const cash = page.getByRole("region", { name: "Cash this week" });
+    await expect(cash.getByRole("link", { name: /^[A-Z][a-z]+day\b.*: \$[\d,.]+$/ }).first().or(cash.getByText("Nothing is due this week"))).toBeVisible();
+    const dueDays = cash.getByRole("link", { name: /^[A-Z][a-z]+day\b.*: \$[\d,.]+$/ });
+    if ((await dueDays.count()) > 0) {
+      await expect(dueDays).toHaveCount(7);
+      for (const href of await dueDays.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) expect(href).toMatch(/^\/t\/alpha\/invoices\?due=\d{4}-\d{2}-\d{2}$/);
+    }
+    expect(await scrollsSideways(page)).toBe(false);
+
+    // PILOT-F7.D16: the last 30 days, leads created, quote sent and won, each a link to its list with its share.
+    const funnel = page.getByRole("region", { name: "Last 30 days" });
+    const steps = funnel.getByRole("link", { name: /^(Leads created|Quote sent|Won)\s*\d+ leads?\s*· (\d+%|-)$/ });
+    await expect(steps).toHaveCount(3);
+    for (const href of await steps.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) expect(href).toMatch(/^\/t\/alpha\/leads\?view=list&from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&step=(created|quoted|won)$/);
+    expect(await scrollsSideways(page)).toBe(false);
+
     // PILOT-F7.D5: the visits of each day of this week, today named; a bar opens the calendar on its day.
     const week = page.getByRole("region", { name: "Visits this week" });
     await expect(week.getByRole("link", { name: /visits?$/ })).toHaveCount(7);
@@ -62,5 +80,26 @@ test("a stage of leads by stage opens the list of its leads, as many as it says"
   const count = Number((await row.innerText()).match(/(\d+) leads?/)![1]);
   await row.click();
   await expect(page).toHaveURL(/\/t\/alpha\/leads\?view=list&stage=/);
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(count + 1);
+});
+
+// PILOT-F7.D17: a bar of Cash this week opens the open invoices due on its day, with the way back to all open ones.
+test("the invoices due on one day are the open invoices of that day", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/invoices?due=2026-12-16");
+  // The heading of the list says it; the caption of its table says the same for screen readers.
+  await expect(page.getByText("Open invoices due on December 16, 2026", { exact: true }).and(page.locator("span"))).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Open/ })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("link", { name: "All open invoices" }).click();
+  await expect(page).toHaveURL(/\/t\/alpha\/invoices\?view=open$/);
+});
+
+// PILOT-F7.D16: a step of the funnel opens the leads list of that step, as many as it says.
+test("a step of the last 30 days opens the list of its leads, as many as it says", async ({ page }) => {
+  await signIn(page, "Operations", "/t/alpha");
+  const step = page.getByRole("region", { name: "Last 30 days" }).getByRole("link", { name: /^Leads created/ });
+  const count = Number((await step.innerText()).match(/(\d+) leads?/)![1]);
+  await step.click();
+  await expect(page).toHaveURL(/\/t\/alpha\/leads\?view=list&from=.*&step=created$/);
+  await expect(page.getByText(/^Leads created from .+ to .+$/)).toBeVisible();
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(count + 1);
 });

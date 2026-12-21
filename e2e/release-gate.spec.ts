@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { createCompany, signUpAndConfirm, uniqueEmail } from "./real";
+import { createCompany, signUpAndConfirm, uniqueCompanyName, uniqueEmail } from "./real";
 
 // The release gate: the main flows of an owner on the production build with the strict Content-Security-Policy, the
 // real database and the worker. Nothing goes to production unless `--project=integration --grep @release-gate` passes
@@ -23,7 +23,7 @@ const steps = (page: Page) => page.getByRole("list", { name: "Get started" }).ge
 test("@release-gate an owner sets up the company from Get started and arrives at Today", async ({ page }) => {
   test.setTimeout(180_000);
   await signUpAndConfirm(page, uniqueEmail("gate"), "Gale Gate");
-  const slug = await createCompany(page, `Gate ${Date.now()}`);
+  const slug = await createCompany(page, uniqueCompanyName("Gate"));
   // A company made before the company form asked for an address has a location without one: the address step is open.
   execFileSync("npx", ["prisma", "db", "execute", "--stdin"], {
     input: `UPDATE location SET address = NULL WHERE tenant_id = (SELECT id FROM tenant WHERE slug = '${slug}');`,

@@ -14,6 +14,7 @@ import { OPEN_QUOTE_STATUSES, QUOTE_LIMITS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS,
 const leads = () => import("@/modules/crm/commands");
 const notices = () => import("@/modules/notifications/notify");
 const tasks = () => import("@/modules/tasks/commands");
+const orders = () => import("@/modules/orders/commands");
 
 /**
  * The lines of a quote as the limits see them: the list price of the service, and what the line charges. A line without
@@ -29,6 +30,18 @@ export async function limitLinesOf(scope: Pick<CommandScope, "tx">, quoteId: str
     const listPrice = line.catalogItem?.prices[0]?.amount ?? line.unitPrice;
     return { listGross: grossOf(quantity, listPrice), charged: grossOf(quantity, line.unitPrice) - line.discount };
   });
+}
+
+/**
+ * The order of locks between leads and quotes (review of #541): first the lead, then its quotes, in the order of their
+ * ids. Every change of a quote locks its lead first, through QUOTE.lockFirst and quoteFor; a change of a lead that
+ * withdraws its quotes holds the lead already. So an acceptance and a lost lead never wait for each other.
+ * Cost: one read and one locked read.
+ */
+export async function lockLeadOfQuote(scope: Pick<CommandScope, "tx">, quoteId: string): Promise<void> {
+  const rows = await scope.tx.$queryRaw<{ lead_id: string | null }[]>`select lead_id from quote where id = ${quoteId}::uuid`;
+  const leadId = rows[0]?.lead_id;
+  if (leadId) await scope.tx.$executeRaw`select 1 from lead where id = ${leadId}::uuid for update`;
 }
 
 /** The member who sends the event, or null for AI, the system and other actors. */
@@ -189,8 +202,54 @@ export const makeNextRevision: Effect = async ({ scope, record }) => {
  */
 export const leadAccepted: Effect = async ({ scope, record }) => {
   if (typeof record.lead_id !== "string") return;
-  const lead = await scope.tx.lead.findUnique({ where: { id: record.lead_id }, select: { status: true } });
+  const lead = await scope.tx.lead.findUnique({ where: { id: record.lead_id }, select: { status: true, customerId: true } });
+  // A won lead always has a customer: one without takes the customer of the accepted quote (review of #541, decided by
+  // team in owner's absence on #417). Saving a quote of a lead sets it already, so this covers a lead changed since.
+  if (lead && lead.customerId === null) await scope.tx.lead.update({ where: { id: record.lead_id }, data: { customerId: String(record.customer_id), updatedAt: scope.now } });
   if (lead?.status === "quoted") await (await leads()).mustSendLeadEvent(scope, record.lead_id, "quote_accepted", { values: { quoteId: record.id } });
+};
+
+/** The moment a sent quote ends: the end of its last day in the time zone of its location. */
+async function validityEnd(scope: CommandScope, record: RecordRow): Promise<Date> {
+  return endOfDayInZone((record.valid_until as Date).toISOString().slice(0, 10), await zoneOf(scope, record));
+}
+
+/**
+ * A quote is accepted only before its end, even if its timer has not fired yet, such as from a page opened before
+ * midnight of its last day (PILOT-B4, Done when 4).
+ */
+export const stillValid: Guard = async ({ scope, record }) =>
+  scope.now.getTime() < (await validityEnd(scope, record)).getTime() ? null : { code: "GUARD_FAILED", reason: "quote_expired", message: "The quote has ended." };
+
+/**
+ * Accepting stores who agreed, when and how: the name and address of the customer on the portal, or the note of the
+ * member who took the agreement by phone, whose id the history keeps (PILOT-B4).
+ */
+export const recordAcceptance: Effect = async ({ scope, record, data }) => {
+  const values = data.values ?? {};
+  await scope.tx.quote.update({
+    where: { id: record.id },
+    data: {
+      acceptedAt: scope.now,
+      acceptedName: typeof values.signedName === "string" ? values.signedName : null,
+      acceptedNote: typeof values.note === "string" ? values.note : null,
+      acceptedIp: typeof values.ip === "string" ? values.ip : null,
+      updatedAt: scope.now,
+    },
+  });
+};
+
+/** The accepted quote becomes an order in `requested` that the office plans (PILOT-B4, Done when 5). */
+export const acceptedOrder: Effect = async ({ scope, record }) => {
+  await (await orders()).orderFromQuote(scope, record.id);
+};
+
+/** The author hears that the quote was answered, unless the author took the answer by phone themselves. */
+export const tellAuthor: Effect = async ({ scope, record, to }) => {
+  const author = record.created_by_type === "member" && typeof record.created_by_id === "string" ? record.created_by_id : null;
+  if (!author || author === memberOf(scope)) return;
+  const number = String(record.number);
+  await (await notices()).notify(scope.tx, scope, { topic: "quote_answered", subject: { type: QUOTE.machine, id: record.id, label: number }, cause: `${record.id}:${to}`, values: { number }, to: [author] });
 };
 
 /** Sending a quote of a lead moves the lead to "quoted". */
@@ -234,6 +293,7 @@ export const followUpTask: Effect = async ({ scope, record, data }) => {
  * nothing to the lead, which has left "quoted" already. Accepting a quote withdraws the others the same way.
  */
 export const withdrawOpenQuotes: Effect = async ({ scope, record }) => {
-  const open = await scope.tx.quote.findMany({ where: { leadId: record.id, status: { in: [...OPEN_QUOTE_STATUSES] } }, select: { id: true } });
+  // The lead is locked already; its quotes follow in the order of their ids, as every other change takes them.
+  const open = await scope.tx.quote.findMany({ where: { leadId: record.id, status: { in: [...OPEN_QUOTE_STATUSES] } }, select: { id: true }, orderBy: { id: "asc" } });
   for (const quote of open) await mustTransition(scope, { workflow: QUOTE, id: quote.id }, "withdrawn", { reason: "lead_closed" });
 };

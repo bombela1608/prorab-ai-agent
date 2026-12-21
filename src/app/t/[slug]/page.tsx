@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
   DashboardDocument,
+  DashboardLocationsDocument,
   DayVisitsDocument,
   InboxListDocument,
   RecentPaymentsDocument,
@@ -27,14 +29,19 @@ import { PageHeader } from "@/ui/page-header";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardBlock } from "@/ui/dashboard-block";
 import { AttentionList } from "./attention-list";
-import { SHOWN_STATUSES } from "./calendar/calendar-paths";
+import { locationChoice, SHOWN_STATUSES } from "./calendar/calendar-paths";
+import { DashboardFilters } from "./dashboard-filters";
+import { dashboardChoice, filtersCookie, periodDays, savedQuery } from "./dashboard-filters-model";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { DashboardNumbers } from "./dashboard-numbers";
 import { LeadsByStage } from "./dashboard-pipeline";
+import { CashThisWeek } from "./dashboard-cash";
+import { ConversionFunnel } from "./dashboard-conversion";
 import { RevenueByWeek } from "./dashboard-revenue";
 import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { MyTasks } from "./my-tasks";
 import { viewQuery } from "./inbox/inbox-shared";
+import { funnelHref } from "./leads/lead-shared";
 import { WaitingConversations } from "./waiting-conversations";
 import { shellOf, staffOf } from "./shell-data";
 import { RecentActivity } from "./recent-activity";
@@ -55,10 +62,10 @@ const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-cent
  * The start page. Owner and admin see the steps of the setup until they close the list; then, and for everyone else,
  * it shows the numbers of this month to those with report.read (PILOT-F7), and today's visits. A role with its own first
  * page, such as Finance, goes there once that page is built.
- * Cost: one operation, then today's visits, the numbers, the person's open tasks, the waiting conversations and the
+ * Cost: one operation, for those with report.read the locations of the choice of period and location (D25), then today's visits, the numbers, the person's open tasks, the waiting conversations and the
  * recent payments together, each block streamed as its list arrives; `Shell` comes from the layout through ./shell-data.
  */
-export default async function CompanyStart({ params }: { params: Promise<{ slug: string }> }) {
+export default async function CompanyStart({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { slug } = await params;
   const context = await staffOf(slug);
   const { me } = await shellOf(slug);
@@ -83,8 +90,20 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
   const day = dayInZone(new Date(), zone);
   const title = t("start.todayTitle", { date: formatDay(day.from.toISOString(), zone) });
   const period = { from: day.from.toISOString(), to: day.to.toISOString() };
-  // This month so far, in the time zone of the company (PILOT-F7). A choice of period and location comes with the lists.
-  const month = { from: `${day.date.slice(0, 8)}01`, to: day.date };
+  // The period and location (PILOT-F7.D25), for those with report.read: from the address, else the member's cookie,
+  // else this month so far and all locations. Only the locations of the person are offered; the server refuses others.
+  const cookie = filtersCookie(me.id);
+  const offered = can("report.read") && can("location.read") ? await runOperation(context, DashboardLocationsDocument, {}) : null;
+  const { shown: locations } = locationChoice(
+    (offered?.locations.nodes ?? []).filter((location) => !location.archivedAt),
+    null,
+    (offered?.me.locations ?? []).map((entry) => entry.id),
+  );
+  const choice = can("report.read")
+    ? dashboardChoice(await searchParams, savedQuery((await cookies()).get(cookie)?.value), locations)
+    : dashboardChoice({}, {}, []);
+  const days = periodDays(choice.period, day.date);
+  const locationId = choice.locationId ?? undefined;
   const report = (error: unknown) => errorReporter().report(error, { requestId: context.session.requestId, tenantId: context.session.tenantId });
   // Each block loads on its own and shows its skeleton until then, so the page does not wait for the slowest list and
   // does not jump. A block whose list fails says so; the error is reported.
@@ -92,9 +111,9 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
     report(error);
     return null;
   };
-  const today = can("schedule.read") ? runOperation(context, TodayDocument, { period, first: TODAY_VISITS_MAX }) : null;
+  const today = can("schedule.read") ? runOperation(context, TodayDocument, { period, first: TODAY_VISITS_MAX, locationId }) : null;
   const numbers = can("report.read")
-    ? runOperation(context, DashboardDocument, { period: month })
+    ? runOperation(context, DashboardDocument, { period: days, locationId })
         .then((answer) => answer.ownerDashboard)
         .catch(failed)
     : null;
@@ -108,7 +127,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
   const now = new Date().getTime();
   const payments =
     can("report.read") && can("payment.read")
-      ? runOperation(context, RecentPaymentsDocument, { status: [...RECENT_PAYMENT_STATUSES], period: recentPaymentsPeriod(now), first: RECENT_PAYMENTS_MAX })
+      ? runOperation(context, RecentPaymentsDocument, { status: [...RECENT_PAYMENT_STATUSES], period: recentPaymentsPeriod(now), first: RECENT_PAYMENTS_MAX, locationId })
           .then((answer) => answer.payments.nodes)
           .catch(failed)
       : null;
@@ -118,7 +137,7 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
     const days: WeekDay[] = [];
     for (const date of weekDates(day.date)) {
       const range = { from: zonedToUtcOrThrow(date, "00:00", zone).toISOString(), to: zonedToUtcOrThrow(addDays(date, 1), "00:00", zone).toISOString() };
-      days.push({ date, count: (await runOperation(context, DayVisitsDocument, { period: range, status: SHOWN_STATUSES })).appointments.totalCount ?? 0 });
+      days.push({ date, count: (await runOperation(context, DayVisitsDocument, { period: range, status: SHOWN_STATUSES, locationId })).appointments.totalCount ?? 0 });
     }
     return days;
   };
@@ -151,14 +170,16 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
     </>
   );
 
+  const periodTitle = t(`dashboard.filters.periods.${choice.period}`);
   const loading = (title: string, className: string) => <DashboardBlock title={title} state="loading" size="tall" className={className} />;
   return (
     <>
       <PageHeader title={title} actions={actions} />
       <div className={DASHBOARD_GRID}>
+        {numbers && <DashboardFilters base={base} cookie={cookie} period={choice.period} locationId={choice.locationId} locations={locations} className={SLOT.filters} />}
         {numbers && (
-          <Suspense fallback={<NumbersSkeleton className={SLOT.numbers} />}>
-            <NumbersBlock numbers={numbers} base={base} />
+          <Suspense fallback={<NumbersSkeleton title={periodTitle} className={SLOT.numbers} />}>
+            <NumbersBlock numbers={numbers} base={base} title={periodTitle} leadsHref={funnelHref(slug, days, "created")} oneLocation={choice.locationId !== null} />
           </Suspense>
         )}
         {numbers && (
@@ -201,6 +222,16 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
             <UnpaidBlock numbers={numbers} slug={slug} zone={zone} now={now} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
           </Suspense>
         )}
+        {numbers && can("lead.read") && (
+          <Suspense fallback={loading(t("start.last30Days"), SLOT.conversion)}>
+            <ConversionBlock numbers={numbers} slug={slug} />
+          </Suspense>
+        )}
+        {numbers && can("invoice.read") && (
+          <Suspense fallback={loading(t("start.cashWeek"), SLOT.cashWeek)}>
+            <CashBlock numbers={numbers} slug={slug} today={day.date} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
+          </Suspense>
+        )}
         {payments && (
           <Suspense fallback={loading(t("start.paymentsTitle"), SLOT.payments)}>
             <PaymentsBlock
@@ -234,17 +265,17 @@ export default async function CompanyStart({ params }: { params: Promise<{ slug:
 type Numbers = Promise<DashboardQuery["ownerDashboard"] | null>;
 
 /** The four numbers, or the error of the block in their place. */
-async function NumbersBlock({ numbers, base }: { numbers: Numbers; base: string }) {
+async function NumbersBlock({ numbers, title, ...rest }: { numbers: Numbers; base: string; title: string; leadsHref: string; oneLocation: boolean }) {
   const loaded = await numbers;
-  return loaded ? <DashboardNumbers numbers={loaded} base={base} className={SLOT.numbers} /> : <DashboardBlock title={t("start.numbers")} state="error" className={SLOT.numbers} />;
+  return loaded ? <DashboardNumbers numbers={loaded} title={title} className={SLOT.numbers} {...rest} /> : <DashboardBlock title={title} state="error" className={SLOT.numbers} />;
 }
 
 /** The place of the four numbers while they load: four cards of the same height. */
-function NumbersSkeleton({ className }: { className: string }) {
+function NumbersSkeleton({ title, className }: { title: string; className: string }) {
   return (
     <section aria-labelledby="numbers-title" aria-busy className={className}>
       <h2 id="numbers-title" className="mb-2 text-sm font-medium text-text-muted">
-        {t("start.numbers")}
+        {title}
       </h2>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {Array.from({ length: KPI_CARDS }, (_, index) => (
@@ -313,6 +344,16 @@ async function WeekBlock({ week, today, base, canPlan }: { week: Promise<WeekDay
 async function PipelineBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
   const loaded = await numbers;
   return <LeadsByStage pipeline={loaded ? loaded.pipeline : null} slug={slug} className={SLOT.pipeline} />;
+}
+
+async function ConversionBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
+  const loaded = await numbers;
+  return <ConversionFunnel conversion={loaded ? loaded.conversion : null} slug={slug} className={SLOT.conversion} />;
+}
+
+async function CashBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; today: string; canCreate: boolean }) {
+  const loaded = await numbers;
+  return <CashThisWeek days={loaded?.cashWeek ?? null} overdue={loaded?.overdue ?? null} className={SLOT.cashWeek} {...rest} />;
 }
 
 async function UnpaidBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; zone: string; now: number; canCreate: boolean }) {

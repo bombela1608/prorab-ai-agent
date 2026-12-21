@@ -514,6 +514,18 @@ describe("changing a visit", () => {
     expect((await run(REASSIGN, { id: busy.visits[0], employeeIds: [free] })).data!.appointmentReassign.appointment.assignees[0].fullName).toBe("Olga Free");
   });
 
+  // PILOT-B4, Done when 8: a visit link stops after the visit is moved.
+  it("raises the link_version of a moved visit, so its old link stops, and keeps it when only the people change", async () => {
+    const [quinn, rita] = [await employee("Quinn Link"), await employee("Rita Link")];
+    const { visits } = await scheduled([quinn], [at(14, "20:00")]);
+    const versionOf = async () => (await owner.appointment.findUniqueOrThrow({ where: { id: visits[0] } })).linkVersion;
+    const first = await versionOf();
+    expect((await run(REASSIGN, { id: visits[0], employeeIds: [rita] })).data!.appointmentReassign.errors).toEqual([]);
+    expect(await versionOf()).toBe(first);
+    expect((await run(RESCHEDULE, { id: visits[0], startsAt: at(14, "21:00"), endsAt: at(14, "22:00") })).data!.appointmentReschedule.errors).toEqual([]);
+    expect(await versionOf()).toBe(first + 1);
+  });
+
   it("cancels with a reason; the time is free and the order needs a new visit", async () => {
     const paul = await employee("Paul Cancel");
     const { orderId, visits } = await scheduled([paul], [at(14, "18:00")]);

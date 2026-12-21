@@ -183,6 +183,62 @@ export const createOrder = defineCommand({
   },
 });
 
+/**
+ * The order of an accepted quote (PILOT-B4): `requested`, with the lines, prices and tax of the quote, as they were
+ * accepted. It does not expire after 48 hours, because the customer has agreed; the office plans the visit. It is
+ * called by the acceptance of the quote, in its transaction, so a quote accepted twice still has one order: the second
+ * acceptance finds the quote accepted and is refused before it gets here.
+ */
+export async function orderFromQuote(scope: CommandScope, quoteId: string): Promise<string> {
+  const { tx, tenantId, now } = scope;
+  const quote = await tx.quote.findUniqueOrThrow({ where: { id: quoteId }, include: { lines: { orderBy: { position: "asc" } }, lead: { select: { sourceId: true } } } });
+  const orderId = newId();
+  await tx.salesOrder.create({
+    data: {
+      id: orderId,
+      tenantId,
+      number: await nextNumber(scope, ORDER_NUMBERS),
+      customerId: quote.customerId,
+      locationId: quote.locationId,
+      leadId: quote.leadId,
+      sourceId: quote.lead?.sourceId ?? null,
+      addressId: quote.addressId,
+      quoteId: quote.id,
+      status: SALES_ORDER.initial,
+      subtotal: quote.subtotal,
+      discountTotal: quote.discountTotal,
+      taxTotal: quote.taxTotal,
+      total: quote.total,
+      currency: quote.currency,
+      custom: {},
+      createdByType: scope.actor.type,
+      createdById: scope.actor.type === "member" ? scope.actor.id : null,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+  await tx.orderLine.createMany({
+    data: quote.lines.map((line) => ({
+      id: newId(),
+      tenantId,
+      orderId,
+      position: line.position,
+      catalogItemId: line.catalogItemId,
+      description: line.description,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
+      discount: line.discount,
+      taxRate: line.taxRate,
+      total: line.total,
+      fulfilment: "appointment",
+      createdAt: now,
+      updatedAt: now,
+    })),
+  });
+  await created(scope, { workflow: SALES_ORDER, id: orderId });
+  return orderId;
+}
+
 /** The order of a change in the person's range, locked, with its version checked. */
 async function orderFor(scope: CommandScope, orderId: string, seen: number | null | undefined, permission: string) {
   await scope.tx.$executeRaw`select 1 from sales_order where id = ${orderId}::uuid for update`;

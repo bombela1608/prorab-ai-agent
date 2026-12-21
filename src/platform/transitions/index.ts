@@ -62,6 +62,8 @@ export async function transition(scope: CommandScope, ref: RecordRef, event: str
   const { workflow } = ref;
   const eventId = data.eventId ?? newId();
   // The lock comes first: a send of the same event id at the same time waits for it, then finds the earlier row (#137).
+  // Rows that come before this one in the order of locks are locked before it.
+  if (workflow.lockFirst) await workflow.lockFirst(scope, ref.id);
   const current = await record(scope, ref, true);
   if (!current) return refused({ code: "NOT_FOUND", message: `No ${workflow.machine} has this id.`, field: ["id"] });
   if (data.eventId) {
