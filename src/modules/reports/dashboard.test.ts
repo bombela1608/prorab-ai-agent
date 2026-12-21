@@ -440,6 +440,8 @@ describe("the cash expected this week", () => {
 describe("the recent activity of the dashboard", () => {
   const ACTIVITY = "query($period: DateRange!, $locationId: ID, $first: Int) { ownerDashboard(period: $period, locationId: $locationId) { recentActivity(first: $first) { title subject { type label } } } }";
   type Entry = { title: string; subject: { type: string; label: string } };
+  /** The number of the invoice issued below. Other tests of the file make open invoices too, so it is not always INV-1. */
+  let issuedNumber = "";
   const activity = async (login: TestLogin, variables: Record<string, unknown> = {}) => {
     const answer = await run(login, ACTIVITY, { period, ...variables });
     expect(answer.errors).toBeUndefined();
@@ -450,6 +452,7 @@ describe("the recent activity of the dashboard", () => {
     const tenantId = company.id;
     const held = await owner.salesOrder.findFirstOrThrow({ where: { tenantId, status: "on_hold" } });
     const open = await owner.invoice.findFirstOrThrow({ where: { tenantId, status: "open" } });
+    issuedNumber = String(open.number);
     const paid = await owner.payment.findFirstOrThrow({ where: { tenantId, status: "succeeded", amount: BigInt(10_000) } });
     const lead = await owner.lead.findFirstOrThrow({ where: { tenantId } });
     const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000);
@@ -468,7 +471,7 @@ describe("the recent activity of the dashboard", () => {
     // The four newest; the `created` entries of the records made above are older.
     const entries = await activity(founder, { first: 4 });
     expect(entries.map((entry) => entry.subject.type)).toEqual(["SALES_ORDER", "PAYMENT", "INVOICE", "LEAD"]);
-    expect(entries[2].title).toMatch(/^Invoice INV-\d+ issued$/);
+    expect(entries[2].title).toBe(`Invoice ${issuedNumber} issued`);
     expect(entries[1].title).toBe("Payment of $100.00 received");
     expect(entries[0].title).toMatch(/^Order SO-\d+: /);
   });
