@@ -55,6 +55,7 @@ import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { dashboardResolvers } from "./dashboard";
 import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
+import { quoteRecords } from "./quotes";
 import { taskRecords, taskResolvers } from "./tasks";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 import { slugOfAddress } from "@/platform/company-address";
@@ -121,7 +122,7 @@ function alphaRecords(): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD") };
+  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, alphaOwner()) };
 }
 
 /** The owner of alpha as the example login signs in: the member of the session, for the example tasks. */

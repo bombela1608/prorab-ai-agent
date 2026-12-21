@@ -16,6 +16,7 @@ const STATE_TONES: Record<string, Record<string, BadgeTone>> = {
   membership: { NONE: "neutral", INVITED: "info", ACTIVE: "success", REMOVED: "neutral", SUSPENDED: "warning" },
   lead: { NEW: "info", CONTACTED: "info", QUALIFIED: "warning", QUOTED: "warning", WON: "success", LOST: "neutral", DISQUALIFIED: "neutral" },
   salesOrder: { REQUESTED: "warning", CONFIRMED: "info", CANCELLED: "neutral", IN_PROGRESS: "info", ON_HOLD: "warning", COMPLETED: "success", CLOSED: "success" },
+  quote: { DRAFT: "neutral", PENDING_APPROVAL: "warning", SENT: "info", ACCEPTED: "success", DECLINED: "danger", EXPIRED: "neutral", SUPERSEDED: "neutral", WITHDRAWN: "neutral" },
   /** Whether an open invoice is past its due date, as the dashboard shows it. */
   due: { OVERDUE: "danger" },
   invoice: { DRAFT: "neutral", OPEN: "info", PARTIALLY_PAID: "warning", PAID: "success", VOID: "neutral", UNCOLLECTIBLE: "danger" },

@@ -1,0 +1,41 @@
+# Quotes: the list by view (PILOT-F4).
+
+fragment QuoteRow on Quote {
+  id
+  number
+  revision
+  status
+  validUntil
+  createdAt
+  customer {
+    id
+    displayName
+  }
+  total {
+    amount
+    currency
+  }
+}
+
+query Quotes($status: [QuoteStatus!], $after: String) {
+  quotes(status: $status, first: 50, after: $after) {
+    nodes {
+      ...QuoteRow
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    totalCount
+  }
+}
+
+# The number on To approve, which also chooses the first view, and the zone that counts the days left.
+query QuoteCounts {
+  tenant {
+    timeZone
+  }
+  toApprove: quotes(status: [PENDING_APPROVAL], first: 1) {
+    totalCount
+  }
+}
