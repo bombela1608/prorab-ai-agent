@@ -130,3 +130,11 @@ query WaitingQuotes($status: [QuoteStatus!], $first: Int!) {
     totalCount
   }
 }
+
+# The block Follow up (PILOT-F7.D18): open leads with no change since a moment, the oldest change first.
+query FollowUps($staleSince: DateTime!, $status: [LeadStatus!], $first: Int!) {
+  leads(filter: { staleSince: $staleSince, status: $status }, sort: OLDEST_FIRST, first: $first) {
+    totalCount
+    nodes { id contactName contactPhone contactEmail updatedAt customer { displayName } stage { name } }
+  }
+}

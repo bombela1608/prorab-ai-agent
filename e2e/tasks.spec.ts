@@ -77,3 +77,25 @@ test("a specialist is not asked whom a task is for: it is their own", async ({ p
   await expect(row(page, title)).toBeVisible();
   await expect(row(page, "Decide about the late cancelling")).toHaveCount(0);
 });
+
+// PILOT-F7.D18: the block Follow up of the first screen lists open leads with no change for 3 days; "Add task" opens
+// the form of a new task on the lead.
+for (const [width, viewport] of Object.entries({ wide: { width: 1280, height: 900 }, phone: { width: 390, height: 844 } })) {
+  test(`at ${width} "Add task" of Follow up opens the form of a new task on the lead`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    // Operations starts on the dashboard; the owner of alpha still has the list of the setup.
+    await signIn(page, "Operations", "/t/alpha");
+    const block = page.getByRole("region", { name: "Follow up" });
+    await expect(block.getByText(/\d+ to follow up/)).toBeVisible();
+    await expect(block.getByText(/days without contact/).first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
+    await expectNoAxeErrors(page);
+    await block.getByRole("link", { name: /^Add task/ }).first().click();
+    await expect(page).toHaveURL(/\/t\/alpha\/leads\/[^/?]+\?task=new$/);
+    const form = page.getByRole("dialog", { name: "New task" });
+    await expect(form).toBeVisible();
+    await form.getByLabel(/^Task/).fill(`Call back ${Date.now()}`);
+    await form.getByRole("button", { name: "Add task" }).click();
+    await expect(form).toBeHidden();
+  });
+}

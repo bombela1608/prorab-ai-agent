@@ -212,6 +212,29 @@ describe("leads", () => {
   });
 });
 
+// PILOT-F7.D18 (#528), "Done when": a lead changed 2 days ago is not listed and one changed 4 days ago is; a lead with a
+// won or lost stage is never listed when the open statuses are asked for; the count equals the list.
+describe("leads with no change since a moment", () => {
+  it("are those changed before it, the oldest change first, with their count", async () => {
+    const DAY_MS = 86_400_000;
+    const ago = (days: number) => new Date(Date.now() - days * DAY_MS);
+    const four = await newLead({ contactName: "Flo Four" });
+    const two = await newLead({ contactName: "Tia Two" });
+    const six = await newLead({ contactName: "Sid Six" });
+    const lost = await newLead({ contactName: "Lou Lost" });
+    expect((await run(LEAD_LOSE, { id: lost.id, reason: "Price" })).data!.leadLose.errors).toEqual([]);
+    for (const [lead, days] of [[four, 4], [two, 2], [six, 6], [lost, 5]] as const) await owner.lead.update({ where: { id: lead.id }, data: { updatedAt: ago(days) } });
+    const filter = { staleSince: ago(3).toISOString(), status: ["NEW", "CONTACTED", "QUALIFIED", "QUOTED"] };
+    const answer = (await run(LEADS, { filter, sort: "OLDEST_FIRST" })).data!.leads as { nodes: { contactName: string }[]; totalCount: number };
+    const names = answer.nodes.map((lead) => lead.contactName);
+    expect(names.indexOf("Sid Six")).toBeLessThan(names.indexOf("Flo Four"));
+    expect(names).toContain("Flo Four");
+    expect(names).not.toContain("Tia Two");
+    expect(names).not.toContain("Lou Lost");
+    expect(answer.totalCount).toBe(answer.nodes.length);
+  });
+});
+
 describe("a specialist", () => {
   // MVP-B6, done when 5, for leads and customers. Orders follow in their part.
   it("owns the leads and customers they create, opens them, and sees no others", async () => {

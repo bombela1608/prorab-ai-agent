@@ -2248,6 +2248,16 @@
         "CHAT": "Add AI knowledge",
         "INVOICE": "Create an invoice"
       }
+    },
+    "followUps": {
+      "title": "Follow up",
+      "count": "{count} to follow up",
+      "empty": "No one is waiting for a follow-up",
+      "days": "{days} days without contact",
+      "dayOne": "1 day without contact",
+      "late": "{days} days late",
+      "lateOne": "1 day late",
+      "addTask": "Add task"
     }
   },
   "import": {

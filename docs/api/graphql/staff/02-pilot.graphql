@@ -509,6 +509,8 @@ extend input LeadFilter {
   period: DateTimeRange
   "Leads with at least one quote that was sent (PILOT-F7.D16). Needs quote.read."
   quoted: Boolean
+  "Leads with no change since this moment, ordered by their last change: the oldest first with OLDEST_FIRST."
+  staleSince: DateTime
 }
 
 extend input CustomerInput {
