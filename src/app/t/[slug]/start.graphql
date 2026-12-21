@@ -140,3 +140,17 @@ query FollowUps($staleSince: DateTime!, $status: [LeadStatus!], $first: Int!) {
     nodes { id contactName contactPhone contactEmail updatedAt customer { displayName } stage { name } }
   }
 }
+
+# What the live blocks of the first screen listen to (PILOT-F7.D26). Each says only that something changed; the page then
+# loads its blocks again with their own queries, so a number still equals its list.
+subscription DashboardConversationChanged {
+  conversationUpdated { id }
+}
+
+subscription DashboardVisitChanged($locationId: ID) {
+  scheduleChanged(locationId: $locationId) { id }
+}
+
+subscription DashboardNoticeReceived {
+  notificationReceived { id }
+}

@@ -17,18 +17,20 @@ export const RECONNECT_MAX_MS = 30_000;
 /**
  * Listens to a subscription while the page is open. `onMessage` hears each message; `onReconnect` hears that the
  * connection was lost and is back, or that the page was hidden or offline, so what was missed must be loaded again.
+ * `onLost`, if given, hears that the connection was lost, so a page can say it is not live until `onReconnect`.
  */
 export function useLive<Data, Variables extends Record<string, unknown>>(
   operation: TypedDocumentNode<Data, Variables>,
   variables: Variables,
   onMessage: (data: Data) => void,
   onReconnect: () => void,
+  onLost?: () => void,
 ) {
   const client = useClient();
-  const handlers = useRef({ onMessage, onReconnect });
+  const handlers = useRef({ onMessage, onReconnect, onLost });
   useEffect(() => {
-    handlers.current = { onMessage, onReconnect };
-  }, [onMessage, onReconnect]);
+    handlers.current = { onMessage, onReconnect, onLost };
+  }, [onMessage, onReconnect, onLost]);
   const key = JSON.stringify(variables);
 
   useEffect(() => {
@@ -53,6 +55,7 @@ export function useLive<Data, Variables extends Record<string, unknown>>(
       }
     };
     const reconnectLater = () => {
+      if (!lost) handlers.current.onLost?.();
       lost = true;
       stop?.();
       stop = null;
@@ -62,6 +65,7 @@ export function useLive<Data, Variables extends Record<string, unknown>>(
     };
     // Offline, the stream is closed: what changes meanwhile is loaded when the browser is online again.
     const offline = () => {
+      if (!lost) handlers.current.onLost?.();
       lost = true;
       window.clearTimeout(timer);
       stop?.();

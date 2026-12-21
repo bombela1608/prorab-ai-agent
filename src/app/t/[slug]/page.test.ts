@@ -16,6 +16,8 @@ vi.mock("./shell-data", () => ({
 }));
 const saved = new Map<string, string>();
 // The choice of period and location is a client component; outside the app router it gets a router that does nothing.
+// The live header (D26) listens in effects only, which a render on the server does not run.
+vi.mock("urql", async (original) => ({ ...(await original<typeof import("urql")>()), useClient: () => ({}) }));
 vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({ push: () => undefined }) }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => (saved.has(name) ? { name, value: saved.get(name) } : undefined) }) }));
 vi.mock("@/platform/error-reporter", () => ({ errorReporter: () => ({ report: (error: unknown) => void reported.push(error) }) }));
@@ -96,6 +98,23 @@ describe("the choice of period and location", () => {
     const page = await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({ location: "elsewhere" }) }));
     expect(page).not.toContain("<select");
     for (const name of ["Dashboard", "Today", "DayVisits"]) expect(asked.get(name)!.locationId).toBeUndefined();
+  });
+});
+
+// PILOT-F7.D26: the header says when the blocks were loaded, with Refresh; each person listens to what their blocks show.
+describe("the live blocks", () => {
+  it("show the time of the load and Refresh in the header", async () => {
+    const { default: CompanyStart } = await import("./page");
+    const page = await html(await CompanyStart({ params: Promise.resolve({ slug: "alpha" }), searchParams: Promise.resolve({}) }));
+    expect(page).toMatch(/Updated (<!-- -->)?\d{2}:\d{2}/);
+    expect(page).toContain(">Refresh<");
+    expect(page).not.toContain("Not live");
+  });
+
+  it("listen only to the changes of the blocks the person may see", async () => {
+    const { liveFeeds } = await import("./dashboard-live-model");
+    expect(liveFeeds(() => true)).toEqual({ conversations: true, visits: true, notices: true });
+    expect(liveFeeds((permission) => permission === "schedule.read")).toEqual({ conversations: false, visits: true, notices: false });
   });
 });
 

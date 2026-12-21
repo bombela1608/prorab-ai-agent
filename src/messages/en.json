@@ -2270,6 +2270,12 @@
       "late": "{days} days late",
       "lateOne": "1 day late",
       "addTask": "Add task"
+    },
+    "live": {
+      "label": "Updates of the start page",
+      "updated": "Updated {time}",
+      "notLive": "Not live",
+      "refresh": "Refresh"
     }
   },
   "import": {

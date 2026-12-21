@@ -39,6 +39,8 @@ import { APPROVALS_SHOWN, waitingQuotesOf } from "./approvals-model";
 import { AttentionList } from "./attention-list";
 import { locationChoice, SHOWN_STATUSES } from "./calendar/calendar-paths";
 import { DashboardFilters } from "./dashboard-filters";
+import { DashboardLive } from "./dashboard-live";
+import { liveFeeds } from "./dashboard-live-model";
 import { dashboardChoice, filtersCookie, periodDays, savedQuery } from "./dashboard-filters-model";
 import { DASHBOARD_GRID, SLOT } from "./dashboard-layout";
 import { FollowUps } from "./dashboard-followups";
@@ -194,8 +196,10 @@ export default async function CompanyStart({ params, searchParams }: { params: P
           .catch(failed)
       : null;
   const base = `/t/${encodeURIComponent(slug)}`;
+  // PILOT-F7.D26: the time the blocks were loaded, and the live updates of Waiting, Today, My tasks and Needs attention.
   const actions = (
     <>
+      <DashboardLive updatedAt={new Date(now).toISOString()} zone={zone} feeds={liveFeeds(can)} locationId={choice.locationId} />
       {hasPage(slug, "/leads", can) && (
         <Link href={`${base}/leads?lead=new`} className={LINK_BUTTON}>
           {t("start.newLead")}
