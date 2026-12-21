@@ -48,6 +48,7 @@
       "myVisits": "My visits",
       "tasks": "Tasks",
       "leads": "Leads",
+      "quotes": "Quotes",
       "orders": "Orders",
       "customers": "Customers",
       "services": "Services",
@@ -293,6 +294,16 @@
       "WON": "Won",
       "LOST": "Lost",
       "DISQUALIFIED": "Not a request"
+    },
+    "quote": {
+      "DRAFT": "Draft",
+      "SENT": "Sent",
+      "PENDING_APPROVAL": "To approve",
+      "ACCEPTED": "Accepted",
+      "DECLINED": "Declined",
+      "EXPIRED": "Expired",
+      "SUPERSEDED": "Replaced",
+      "WITHDRAWN": "Withdrawn"
     },
     "salesOrder": {
       "REQUESTED": "Requested",
@@ -650,6 +661,16 @@
     "share": "Share",
     "day": "Day",
     "visits": "Visits",
+    "cashWeek": "Cash this week",
+    "nothingDue": "Nothing is due this week",
+    "amountDue": "Due",
+    "overdueSum": "Overdue: {amount}",
+    "last30Days": "Last 30 days",
+    "noLeads30": "No leads in the last 30 days",
+    "funnelStep": "Step",
+    "funnelCreated": "Leads created",
+    "funnelQuoted": "Quote sent",
+    "funnelWon": "Won",
     "continue": {
       "location": "Continue with the address",
       "services": "Continue with services",
@@ -657,7 +678,8 @@
       "team": "Continue with the team"
     },
     "backToStart": "Back to Get started",
-    "todayBlock": "Today's visits"
+    "todayBlock": "Today's visits",
+    "newLeadsAllLocations": "New leads: all locations"
   },
   "locations": {
     "title": "Locations",
@@ -786,6 +808,12 @@
     }
   },
   "leads": {
+    "funnel": {
+      "created": "Leads created from {from} to {to}",
+      "quoted": "Leads created from {from} to {to} with a sent quote",
+      "won": "Leads created from {from} to {to} and won",
+      "all": "All leads"
+    },
     "title": "Leads",
     "leadTitle": "Lead",
     "newLead": "New lead",
@@ -1045,6 +1073,79 @@
       "again": "Import the corrected report",
       "allImported": "Every row was imported."
     }
+  },
+  "quotes": {
+    "title": "Quotes",
+    "views": "Views of the quotes",
+    "view": {
+      "open": "Open",
+      "toApprove": "To approve",
+      "accepted": "Accepted",
+      "ended": "Ended",
+      "all": "All"
+    },
+    "number": "Number",
+    "customer": "Customer",
+    "status": "Status",
+    "total": "Total",
+    "validUntil": "Valid until",
+    "daysLeft": "{date} · {days} days left",
+    "lastDay": "{date} · last day today",
+    "oneDayLeft": "{date} · 1 day left",
+    "revision": "{number} (revision {revision})",
+    "empty": "No quotes here",
+    "emptyHint": {
+      "open": "Drafts and sent quotes show here until the customer answers.",
+      "toApprove": "Quotes whose discount needs an approval show here.",
+      "accepted": "Quotes the customer accepted show here, each with its order.",
+      "ended": "Declined, expired, replaced and withdrawn quotes show here.",
+      "all": "Every quote of the company shows here."
+    },
+    "heading": "Quote {number}",
+    "headingRevision": "Quote {number}, revision {revision}",
+    "lines": "Lines",
+    "message": "Message to the customer",
+    "subtotal": "Subtotal",
+    "discount": "Discount",
+    "tax": "Tax",
+    "total": "Total",
+    "saving": "Saving…",
+    "savedAt": "Saved {time}",
+    "unsaved": "Finish the lines to save.",
+    "saveFailed": "The draft could not be saved: {reason}",
+    "retry": "Try again",
+    "conflict": "This draft was changed in another window. Which version do you keep?",
+    "keepMine": "Keep mine",
+    "takeTheirs": "Use the other version",
+    "readOnly": "Only a draft can be changed.",
+    "newQuote": "New quote",
+    "newTitle": "New quote for {customer}",
+    "location": "Location",
+    "review": "Review and send",
+    "preview": "What the customer gets",
+    "previewHint": "Check the document, the address and the last day. After sending, the quote cannot change: a change makes a new revision.",
+    "for": "For",
+    "address": "Address",
+    "noAddress": "No address. The customer gets the quote by its link.",
+    "send": "Send to {customer}",
+    "backToEdit": "Back to editing",
+    "sent": "Quote {number} is sent.",
+    "waitsForApproval": "Quote {number} waits for approval. An owner or admin, or a member whose limit covers it, approves it before it goes to the customer.",
+    "change": "Change",
+    "changeHint": "A sent quote does not change. Change makes revision {revision} as a draft; this one is then replaced.",
+    "withdraw": "Withdraw",
+    "withdrawReason": "Reason (optional)",
+    "withdrawConfirm": "Withdraw the quote",
+    "withdrawn": "Quote {number} is withdrawn.",
+    "cancel": "Cancel",
+    "times": "History",
+    "sentAt": "Sent",
+    "viewedAt": "First opened",
+    "answeredAt": "Accepted",
+    "notYet": "Not yet",
+    "declineReason": "Reason of the customer",
+    "revisions": "Revisions",
+    "revisionItem": "Revision {revision}"
   },
   "orders": {
     "title": "Orders",
@@ -1557,6 +1658,8 @@
   "invoices": {
     "title": "Invoices",
     "newInvoice": "New invoice",
+    "dueOnDay": "Open invoices due on {date}",
+    "allOpen": "All open invoices",
     "views": "Views of the invoices",
     "view": {
       "overdue": "Overdue",
@@ -2004,7 +2107,19 @@
     "waiting": "Waiting for you",
     "openInbox": "Open inbox",
     "waitingCount": "{count} waiting",
-    "noOneWaiting": "No one is waiting."
+    "noOneWaiting": "No one is waiting.",
+    "filters": {
+      "label": "Period and location",
+      "period": "Period",
+      "location": "Location",
+      "allLocations": "All locations",
+      "periods": {
+        "week": "This week",
+        "month": "This month",
+        "last30": "Last 30 days",
+        "quarter": "This quarter"
+      }
+    }
   },
   "import": {
     "report": {

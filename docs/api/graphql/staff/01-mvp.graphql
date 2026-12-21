@@ -1150,7 +1150,16 @@ type PaymentPayload {
 }
 
 extend type Query {
-  invoices(status: [InvoiceStatus!], overdue: Boolean, customerId: ID, locationId: ID, first: Int = 50, after: String): InvoiceConnection! @auth(permission: "invoice.read")
+  invoices(
+    status: [InvoiceStatus!]
+    overdue: Boolean
+    customerId: ID
+    locationId: ID
+    "Due on these calendar days, each invoice in the time zone of its location (PILOT-F7.D17). At most a year."
+    due: DateRange
+    first: Int = 50
+    after: String
+  ): InvoiceConnection! @auth(permission: "invoice.read")
   invoice(id: ID!): Invoice @auth(permission: "invoice.read")
   payments(status: [PaymentStatus!], customerId: ID, collectedById: ID, locationId: ID, period: DateTimeRange, first: Int = 50, after: String): PaymentConnection! @auth(permission: "payment.read")
   payment(id: ID!): Payment @auth(permission: "payment.read")

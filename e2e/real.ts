@@ -13,6 +13,12 @@ export const PASSWORD = "a long enough password";
 /** An email address that no other test or run uses. */
 export const uniqueEmail = (name: string) => `${name}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@company.example`;
 
+/**
+ * A company name whose suggested web address no other test or run uses. A time stamp alone is not enough: tests in
+ * parallel workers can read the same millisecond and then race for the same address (#558).
+ */
+export const uniqueCompanyName = (label: string) => `${label} ${Date.now().toString(36)} ${Math.floor(Math.random() * 36 ** 4).toString(36)}`;
+
 /** The newest link of an email to this address whose path matches, read from Mailpit. Waits until the email is there. */
 export async function linkFromMail(to: string, path: RegExp): Promise<string> {
   let link: string | null = null;

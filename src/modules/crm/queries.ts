@@ -3,6 +3,7 @@ import { membershipsByIds, memberNames } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { AppError } from "@/platform/errors";
+import { quotesInRange } from "@/modules/quotes/range";
 import { checkFilterIds, isUuid } from "@/platform/ids";
 import { inRange, scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
@@ -249,7 +250,8 @@ export function leadSearch(search: string): Prisma.LeadWhereInput {
 }
 
 /**
- * `leads`: newest first, or oldest first with `sort`, in the range of lead.read. `period` finds the leads created in it.
+ * `leads`: newest first, or oldest first with `sort`, in the range of lead.read. `period` finds the leads created in it,
+ * `quoted` those with a sent quote (needs quote.read).
  * `countOnly` reads the count alone, for the numbers of the dashboard (PILOT-F7).
  */
 export async function readLeads(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
@@ -264,7 +266,11 @@ export async function readLeads(context: RequestContext, args: Record<string, un
     sourceId?: string | null;
     search?: string | null;
     period?: { from: Date | string; to: Date | string } | null;
+    quoted?: boolean | null;
   };
+  // Whether a lead has a sent quote is read from its quotes in the range of quote.read (PILOT-F7.D16, review of #542).
+  if (input.quoted != null && !context.can("quote.read")) throw new AppError("FORBIDDEN", "Filtering by quotes needs quote.read.");
+  const sent: Prisma.QuoteWhereInput | null = input.quoted != null ? { AND: [quotesInRange(scopeFilter(context, "quote.read")), { sentAt: { not: null } }] } : null;
   checkFilterIds(input.pipelineId, input.stageId, input.ownerId, input.sourceId);
   const search = input.search?.trim() ?? "";
   const where: Prisma.LeadWhereInput = {
@@ -277,6 +283,8 @@ export async function readLeads(context: RequestContext, args: Record<string, un
       input.sourceId ? { sourceId: input.sourceId } : {},
       search ? leadSearch(search) : {},
       input.period ? { createdAt: { gte: new Date(input.period.from), lt: new Date(input.period.to) } } : {},
+      sent && input.quoted === true ? { quotes: { some: sent } } : {},
+      sent && input.quoted === false ? { quotes: { none: sent } } : {},
     ],
   };
   if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await withTenant(context.tenantId, (tx) => tx.lead.count({ where })) };

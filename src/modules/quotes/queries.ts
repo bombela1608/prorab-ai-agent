@@ -3,13 +3,18 @@ import { moneyOf } from "@/modules/catalog";
 import { itemOf } from "@/modules/catalog/queries";
 import { customersByIds, LEAD_INCLUDE, leadsInRange, leadsOf } from "@/modules/crm";
 import { fileOf } from "@/modules/files/queries";
+import { ordersByIds } from "@/modules/orders/queries";
 import { memberNames, membershipsByIds } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { checkFilterIds, isUuid } from "@/platform/ids";
+import { quoteLinkEnds, recordLink } from "@/platform/links";
 import { pageCursor, pageSize } from "@/platform/paging";
-import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
+import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
+import { quotesInRange } from "./range";
+
+export { quotesInRange } from "./range";
 import { QUOTE } from "@/platform/transitions";
 import { actorName } from "@/platform/transitions/history";
 import { QUOTE_EVENT_PERMISSIONS, QUOTE_LIMITS, QUOTE_SEND_ACTION, withinLimit } from "./rules";
@@ -20,16 +25,6 @@ import { limitLinesOf } from "./workflow";
 
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
 const ZERO = BigInt(0);
-
-/** Quotes in the range of a filter. */
-export function quotesInRange(filter: ScopeFilter): Prisma.QuoteWhereInput {
-  return {
-    AND: [
-      filter.scope === "OWN" ? { createdByType: "member", createdById: filter.membershipId ?? NO_ONE } : {},
-      filter.locationIds !== null ? { locationId: { in: [...filter.locationIds] } } : {},
-    ],
-  };
-}
 
 const QUOTE_INCLUDE = {
   location: true,
@@ -123,6 +118,19 @@ async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   for (const request of requests) latest.set(request.subjectId, request);
+  // The customer link of each sent quote: two queries for the page, none per quote (PILOT-B4).
+  const company = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { id: true, slug: true } });
+  const zones = new Map(
+    (await tx.location.findMany({ where: { id: { in: [...new Set(rows.map((row) => row.locationId))] } }, select: { id: true, timeZone: true } })).map((location) => [location.id, location.timeZone]),
+  );
+  // The order of each accepted quote, in the range of order.read: one query for the ids, one for the orders.
+  const made = context.can("order.read") ? await tx.salesOrder.findMany({ where: { quoteId: { in: rows.map((row) => row.id) } }, select: { id: true, quoteId: true } }) : [];
+  const orderRows = await ordersByIds(tx, context, made.map((order) => order.id));
+  const orderOf = new Map(made.flatMap((order) => (order.quoteId && orderRows.has(order.id) ? [[order.quoteId, orderRows.get(order.id)]] : [])));
+  const linkOf = (row: QuoteRow) => {
+    const zone = zones.get(row.locationId);
+    return row.sentAt && zone ? recordLink(company, "q", row.id, row.linkVersion, quoteLinkEnds(row.validUntil, zone), context.now) : null;
+  };
   const approvals = new Map((await requestsOf(tx, context, [...latest.values()])).map((request) => [request.subjectId, request]));
   return rows.map((row) => {
     const money = (amount: bigint) => moneyOf(amount, row.currency);
@@ -154,9 +162,8 @@ async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow
       approval: approvals.get(row.id) ?? null,
       supersedes: (row.supersedesId && revisions.before.get(row.supersedesId)) ?? null,
       supersededBy: revisions.after.get(row.id) ?? null,
-      // The signed link and the order of an accepted quote come with the next parts of the story (#380).
-      publicUrl: null,
-      order: null,
+      publicUrl: linkOf(row),
+      order: orderOf.get(row.id) ?? null,
     };
   });
 }

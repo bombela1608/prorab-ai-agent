@@ -15,7 +15,7 @@ fragment LeadCard on Lead {
 
 # The stages and sources of the board and the new lead form.
 query LeadBoard {
-  tenant { currency }
+  tenant { currency timeZone }
   pipelines { id name stages { id name position leadStatus } }
   leadSources { id name kind active }
 }

@@ -24,6 +24,14 @@ export const VIEW_PARAM = "view";
 // Own keys only: `in` is also true for names of every object, such as ?view=toString (#156).
 export const isInvoiceView = (value: unknown): value is InvoiceView => typeof value === "string" && Object.hasOwn(INVOICE_VIEWS, value);
 
+/** The address of the open invoices due on one calendar day (PILOT-F7.D17). */
+export const DUE_PARAM = "due";
+
+/** The filter of a view, with the day the invoices are due when the address names one. */
+export function viewVariables(view: InvoiceView, due: string | null): { status?: InvoiceStatus[]; overdue?: boolean; due?: { from: string; to: string } } {
+  return due ? { ...INVOICE_VIEWS[view], due: { from: due, to: due } } : INVOICE_VIEWS[view];
+}
+
 /** The list opens with Overdue if there are any, otherwise with Open. */
 export function firstView(overdue: number): InvoiceView {
   return overdue > 0 ? "overdue" : "open";
