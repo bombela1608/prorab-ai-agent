@@ -1,0 +1,121 @@
+# One quote: the draft editor with live totals and saving by itself (PILOT-F4.2).
+
+fragment QuoteFields on Quote {
+  id
+  version
+  number
+  revision
+  status
+  allowedEvents
+  validUntil
+  message
+  updatedAt
+  customer {
+    id
+    displayName
+  }
+  location {
+    id
+    name
+  }
+  address {
+    id
+  }
+  lines {
+    id
+    description
+    quantity
+    catalogItem {
+      id
+      name
+    }
+    unitPrice {
+      amount
+      currency
+    }
+    discount {
+      amount
+      currency
+    }
+    total {
+      amount
+      currency
+    }
+  }
+  subtotal {
+    amount
+    currency
+  }
+  discount {
+    amount
+    currency
+  }
+  tax {
+    amount
+    currency
+  }
+  total {
+    amount
+    currency
+  }
+}
+
+query QuotePage($id: ID!) {
+  tenant {
+    timeZone
+    currency
+  }
+  catalogItems(kind: SERVICE, first: 100) {
+    nodes {
+      id
+      name
+      archivedAt
+      basePrice {
+        amount
+        currency
+      }
+    }
+  }
+  quote(id: $id) {
+    ...QuoteFields
+  }
+}
+
+# The totals of the typed lines, before they are saved.
+query QuotePricing($input: PricingInput!) {
+  pricing(input: $input) {
+    lines {
+      total {
+        amount
+      }
+    }
+    subtotal {
+      amount
+    }
+    discount {
+      amount
+    }
+    tax {
+      amount
+    }
+    total {
+      amount
+      currency
+    }
+  }
+}
+
+mutation QuoteSave($id: ID, $input: QuoteInput!, $version: Int) {
+  quoteSave(id: $id, input: $input, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}

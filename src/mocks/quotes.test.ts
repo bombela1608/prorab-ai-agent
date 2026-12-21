@@ -36,3 +36,40 @@ describe("the example quotes of alpha", () => {
     expect(all.find((quote) => quote.number === replaced?.number && quote.revision === 2)?.status).toBe("SENT");
   });
 });
+
+const SAVE = `mutation ($id: ID, $input: QuoteInput!, $version: Int) {
+  quoteSave(id: $id, input: $input, version: $version) { quote { id version status lines { description total { amount } } total { amount } } errors { code reason } }
+}`;
+
+async function run(query: string, variables: Record<string, unknown>) {
+  const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue: context() });
+  expect(result.errors).toBeUndefined();
+  return result.data as Record<string, { quote: { id: string; version: number; lines: { description: string; total: { amount: string } }[]; total: { amount: string } } | null; errors: { code: string; reason: string | null }[] }>;
+}
+
+describe("quoteSave of the mock (PILOT-F4.2)", () => {
+  async function aDraft() {
+    const draft = (await run("{ quotes(status: [DRAFT]) { nodes { id version customer { id } location { id } lines { catalogItem { id } } } } }", {})) as unknown as {
+      quotes: { nodes: { id: string; version: number; customer: { id: string }; location: { id: string }; lines: { catalogItem: { id: string } }[] }[] };
+    };
+    return draft.quotes.nodes[0];
+  }
+
+  it("prices the lines of a draft like an order and counts the version up", async () => {
+    const draft = await aDraft();
+    const input = { customerId: draft.customer.id, locationId: draft.location.id, lines: [{ catalogItemId: draft.lines[0].catalogItem.id, quantity: "2", unitPrice: { amount: "10000", currency: "USD" } }] };
+    const saved = (await run(SAVE, { id: draft.id, input, version: draft.version })).quoteSave;
+    expect(saved.errors).toEqual([]);
+    expect(saved.quote?.version).toBe(draft.version + 1);
+    expect(saved.quote?.lines.map((line) => line.total.amount)).toEqual(["20000"]);
+  });
+
+  it("refuses an old version with the quote as it is now, so the editor can ask", async () => {
+    const draft = await aDraft();
+    const input = { customerId: draft.customer.id, locationId: draft.location.id, lines: [{ catalogItemId: draft.lines[0].catalogItem.id, quantity: "1" }] };
+    await run(SAVE, { id: draft.id, input, version: draft.version });
+    const late = (await run(SAVE, { id: draft.id, input: { ...input, lines: [{ ...input.lines[0], quantity: "3" }] }, version: draft.version })).quoteSave;
+    expect(late.errors).toEqual([{ code: "CONFLICT", reason: "version_old" }]);
+    expect(late.quote?.version).toBe(draft.version + 1);
+  });
+});

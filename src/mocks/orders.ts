@@ -743,5 +743,5 @@ export function orderResolvers(deps: OrderDeps) {
     },
   };
 
-  return { Query, Mutation };
+  return { Query, Mutation, priceLines: priceInput };
 }
