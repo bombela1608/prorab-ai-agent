@@ -182,6 +182,7 @@ export const AttentionReasonRef = builder.enumType("AttentionReason", { values: 
 export const AttentionItemRef = builder.objectRef<Record<string, unknown>>("AttentionItem");
 export const DashboardWeekRef = builder.objectRef<Record<string, unknown>>("DashboardWeek");
 export const DashboardStageRef = builder.objectRef<Record<string, unknown>>("DashboardStage");
+export const DashboardDayRef = builder.objectRef<Record<string, unknown>>("DashboardDay");
 export const OwnerDashboardRef = builder.objectRef<Record<string, unknown>>("OwnerDashboard");
 export const SearchResultRef = builder.objectRef<Record<string, unknown>>("SearchResult");
 
@@ -1062,6 +1063,11 @@ DashboardStageRef.implement({ description: "One stage of the dashboard's pipelin
     count: t.field({ type: "Int", nullable: false, resolve: get("count") }),
   }) });
 
+DashboardDayRef.implement({ description: "One day of the dashboard's cash this week: the open balance of the invoices due that day.", fields: (t) => ({
+    date: t.field({ type: "Date", nullable: false, resolve: get("date") }),
+    amount: t.field({ type: MoneyRef, nullable: false, resolve: get("amount") }),
+  }) });
+
 OwnerDashboardRef.implement({ description: "A number is null if the person may not open its list.", fields: (t) => ({
     revenue: t.field({ type: MoneyRef, nullable: true, resolve: get("revenue") }),
     revenueChange: t.field({ type: "Decimal", nullable: true, resolve: get("revenueChange") }),
@@ -1076,6 +1082,7 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     recentActivity: t.field({ type: [TimelineItemRef], nullable: { list: false, items: false }, description: "The newest changes of status of leads, orders, invoices and payments, newest first, worded as on the timeline of a customer. Only kinds and records the person may read; empty without history.read. At most 20.", args: { first: t.arg({ type: "Int", required: false, defaultValue: 10, }) }, resolve: (parent, args) => (parent.recentActivity as (first: number | null | undefined) => unknown)(args.first) as never }),
     weeks: t.field({ type: [DashboardWeekRef], nullable: { list: false, items: false }, description: "The last 8 weeks, the oldest first; the last is the week of the end of the period, up to that day.", resolve: get("weeks") }),
     pipeline: t.field({ type: [DashboardStageRef], nullable: { list: true, items: false }, description: "The stages of the first pipeline in their order, each counted as the leads list of that stage. Null without lead.read.", resolve: get("pipeline") }),
+    cashWeek: t.field({ type: [DashboardDayRef], nullable: { list: true, items: false }, description: "Monday to Sunday of this week in the time zone of the location (of the company without one), each day the list invoices(status: OPEN, PARTIALLY_PAID, due: that day). Null without invoice.read.", resolve: get("cashWeek") }),
   }) });
 
 SearchResultRef.implement({ fields: (t) => ({

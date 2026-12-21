@@ -96,6 +96,9 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(block(page, "My tasks").getByText("Nothing waits for you.")).toBeVisible();
     await expect(block(page, "My tasks").getByRole("link", { name: "Add a task" })).toBeVisible();
     await expect(block(page, "Waiting for you").getByText("No one is waiting.")).toBeVisible();
+    // PILOT-F7.D17: nothing is due this week, with the next step.
+    await expect(block(page, "Cash this week").getByText("Nothing is due this week")).toBeVisible();
+    await expect(block(page, "Cash this week").getByRole("link", { name: "Create invoice" })).toBeVisible();
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);

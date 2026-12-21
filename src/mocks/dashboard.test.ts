@@ -76,3 +76,27 @@ describe("the top unpaid invoices of the mock (PILOT-F7.D8)", () => {
     expect((await run<Answer>(ACTIVITY, { period: YEAR, first: 3 })).ownerDashboard.recentActivity).toHaveLength(3);
   });
 });
+
+describe("the cash of this week in the mock (PILOT-F7.D17)", () => {
+  it("gives seven days from Monday, each the open invoices due that day", async () => {
+    const { ownerDashboard } = await run<{ ownerDashboard: { cashWeek: { date: string; amount: { amount: string } }[] } }>(
+      "query($period: DateRange!) { ownerDashboard(period: $period) { cashWeek { date amount { amount } } } }",
+      { period: YEAR },
+    );
+    const days = ownerDashboard.cashWeek;
+    expect(days).toHaveLength(7);
+    expect(new Date(days[0].date).getUTCDay()).toBe(1);
+    for (const day of days) {
+      const list = await run<{ invoices: { nodes: { balance: { amount: string } }[] } }>(
+        "query($due: DateRange) { invoices(status: [OPEN, PARTIALLY_PAID], due: $due, first: 200) { nodes { balance { amount } } } }",
+        { due: { from: day.date, to: day.date } },
+      );
+      expect(day.amount.amount).toBe(String(list.invoices.nodes.reduce((sum, invoice) => sum + BigInt(invoice.balance.amount), BigInt(0))));
+    }
+  });
+
+  it("is null for a person who may not open the invoices", async () => {
+    const { ownerDashboard } = await run<{ ownerDashboard: { cashWeek: unknown } }>("query($period: DateRange!) { ownerDashboard(period: $period) { cashWeek { date } } }", { period: YEAR }, "HR");
+    expect(ownerDashboard.cashWeek).toBeNull();
+  });
+});

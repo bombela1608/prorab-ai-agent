@@ -1,5 +1,5 @@
 import { readLeads, readPipelines } from "@/modules/crm";
-import { oldestLocationId, readTopUnpaid, sumOfInvoiceBalances, sumOfPayments } from "@/modules/finance";
+import { dueByDay, oldestLocationId, readTopUnpaid, sumOfInvoiceBalances, sumOfPayments } from "@/modules/finance";
 import { readOrders } from "@/modules/orders";
 import { readAppointments } from "@/modules/schedule/queries";
 import type { RequestContext } from "@/platform/context";
@@ -9,7 +9,7 @@ import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { readRecentActivity } from "./activity";
 import { readAttention } from "./attention";
-import { dayInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { addDays, dateInZone, dayInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
 
 export { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weeksUpTo } from "./rules";
@@ -48,7 +48,8 @@ function periodBefore(period: { from: string; to: string }, days: number): { fro
  * visits, the weeks, the pipeline, the top unpaid invoices of the block "Unpaid" (D8) and the recent activity (D10) are
  * read only if the operation asks for them; the weeks cost one sum of payments and one count of leads per week, 16 in
  * all, read a week at a time so they hold at most two connections; the pipeline costs the read of the pipelines and one
- * count per stage of the first, one at a time.
+ * count per stage of the first, one at a time; cash this week costs the zone of the location, the locations and one sum of
+ * balances per day, 7 in all (D17).
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
@@ -118,6 +119,16 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
     return rows;
   };
 
+  // Cash this week (D17): Monday to Sunday in the zone of the location, or of the company without one.
+  const cashWeek = async () => {
+    if (!context.can("invoice.read")) return null;
+    const zone = locationId ? ((await withTenant(context.tenantId, (tx) => tx.location.findUnique({ where: { id: locationId }, select: { timeZone: true } })))?.timeZone ?? company.timeZone) : company.timeZone;
+    const today = dateInZone(context.now, zone);
+    const monday = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
+    const days = await dueByDay(context, { due: { from: monday, to: addDays(monday, 6) }, locationId }, known);
+    return days.map((day) => ({ date: day.date, amount: money(day.amount) }));
+  };
+
   const [received, active, leads, owed] = await Promise.all([revenue(), activeOrders(), newLeads(), unpaid()]);
   const dashboard: Record<string, unknown> = { ...received, activeOrders: active, ...leads, ...owed };
   Object.defineProperty(dashboard, "attention", { enumerable: true, get: () => readAttention(context, { locationId, known }) });
@@ -129,5 +140,6 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   Object.defineProperty(dashboard, "today", { enumerable: true, get: today });
   Object.defineProperty(dashboard, "weeks", { enumerable: true, get: weeks });
   Object.defineProperty(dashboard, "pipeline", { enumerable: true, get: pipeline });
+  Object.defineProperty(dashboard, "cashWeek", { enumerable: true, get: cashWeek });
   return dashboard;
 }
