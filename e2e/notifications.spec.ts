@@ -12,17 +12,31 @@ async function lookAgain(page: Page) {
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 }
 
+/**
+ * Opens the bell and shows more notices until the one named is listed. Other specs add waiting conversations to the same
+ * mock while the suite runs (inbox, shell, dashboard live), and each is a newer notice, so the example notice of the
+ * mock may no longer be on the first page.
+ */
+async function openBellUntil(page: Page, name: RegExp) {
+  await bell(page).click();
+  const notice = page.getByRole("menuitem", { name });
+  const more = page.getByRole("menuitem", { name: "Show more" });
+  await expect(async () => {
+    if (!(await notice.isVisible()) && (await more.isVisible())) await more.click();
+    await expect(notice).toBeVisible({ timeout: 1_000 });
+  }).toPass();
+  return notice;
+}
+
 test("opening a notice marks it as read and leads to its record", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha");
-  await bell(page).click();
-  const notice = page.getByRole("menuitem", { name: /New lead from the chat: J\. Stone/ });
+  const notice = await openBellUntil(page, /New lead from the chat: J\. Stone/);
   await expect(notice).toContainText("new");
   await expectNoAxeErrors(page);
   await notice.click();
   await expect(page).toHaveURL(/\/t\/alpha\/leads\/[^/]+$/);
 
-  await bell(page).click();
-  await expect(page.getByRole("menuitem", { name: /New lead from the chat: J\. Stone/ })).not.toContainText("new");
+  await expect(await openBellUntil(page, /New lead from the chat: J\. Stone/)).not.toContainText("new");
 });
 
 test("a notice of a record the person may no longer see opens not found, without naming it", async ({ page }) => {
