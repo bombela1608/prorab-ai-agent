@@ -83,3 +83,17 @@ query DashboardLocations {
   me { id locations { id } }
   locations(first: 100) { nodes { id name archivedAt } }
 }
+
+# What the live blocks of the first screen listen to (PILOT-F7.D26). Each says only that something changed; the page then
+# loads its blocks again with their own queries, so a number still equals its list.
+subscription DashboardConversationChanged {
+  conversationUpdated { id }
+}
+
+subscription DashboardVisitChanged($locationId: ID) {
+  scheduleChanged(locationId: $locationId) { id }
+}
+
+subscription DashboardNoticeReceived {
+  notificationReceived { id }
+}

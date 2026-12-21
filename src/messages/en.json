@@ -1904,6 +1904,12 @@
         "last30": "Last 30 days",
         "quarter": "This quarter"
       }
+    },
+    "live": {
+      "label": "Updates of the start page",
+      "updated": "Updated {time}",
+      "notLive": "Not live",
+      "refresh": "Refresh"
     }
   },
   "import": {

@@ -45,9 +45,9 @@ import { ROLE_NAMES, type RoleName } from "./roles";
 import { markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
-import { addMockConversation, conversationEvents, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
+import { addMockConversation, CONVERSATION_TOPIC, conversationEvents, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
-import { notificationRecords, notificationResolvers } from "./notifications";
+import { notificationRecords, notificationResolvers, notificationSubscription } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
 import { dashboardResolvers } from "./dashboard";
@@ -824,11 +824,14 @@ function mockSchema(
   return addResolversToSchema({ schema, resolvers, updateResolversInPlace: false });
 }
 
-export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, { ...liveResolvers({ storeOf }).Subscription, ...conversations.Subscription });
+export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, { ...liveResolvers({ storeOf }).Subscription, ...conversations.Subscription, ...notificationSubscription });
 export const mockAccountSchema = mockSchema(accountSchema, accountResolvers, false);
 
 /** A new example conversation in alpha, for e2e specs of the inbox (POST /mock/conversations). Returns its id. */
 export function newMockConversation(kind: MockConversationKind): string {
   const alpha = mockTenants().find((tenant) => tenant.slug === "alpha")!;
-  return addMockConversation(storeOf(alpha.id), kind);
+  const id = addMockConversation(storeOf(alpha.id), kind);
+  // As a new conversation of the widget does on the server: those who listen hear of it (PILOT-F7.D26).
+  void mockLive().notify(alpha.id, CONVERSATION_TOPIC, { type: "conversation", id });
+  return id;
 }
