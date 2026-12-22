@@ -17,6 +17,8 @@ import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
+import { cn } from "@/ui/cn";
+import { RECORD_SECTION, RECORD_SECTION_TITLE } from "@/ui/record-section";
 import { NotesPanel } from "../../notes/notes-panel";
 import { RecordTasks } from "../../tasks/record-tasks";
 import { newOrderHref } from "../../orders/order-paths";
@@ -112,7 +114,7 @@ export function LeadView({
     createOrderLink ? (
       <Link
         href={createOrderLink}
-        className="inline-flex min-h-control items-center rounded-control bg-brand px-4 font-medium text-on-brand"
+        className="inline-flex min-h-control items-center rounded-pill bg-brand px-4 font-semibold text-on-brand"
       >
         {t("leads.createOrder")}
       </Link>
@@ -153,8 +155,8 @@ export function LeadView({
       )}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-8">
-          <section aria-labelledby="lead-data" className="flex flex-col gap-4">
-            <h2 id="lead-data" className="text-lg font-semibold">
+          <section aria-labelledby="lead-data" className={cn(RECORD_SECTION, "flex flex-col gap-4")}>
+            <h2 id="lead-data" className="text-lg font-bold tracking-heading text-text">
               {t("leads.data")}
             </h2>
             {known && (
@@ -225,15 +227,15 @@ export function LeadView({
               </dl>
             )}
           </section>
-          <section aria-labelledby="lead-notes" className="flex flex-col gap-3">
-            <h2 id="lead-notes" className="text-lg font-semibold">
+          <section aria-labelledby="lead-notes" className={cn(RECORD_SECTION, "flex flex-col gap-3")}>
+            <h2 id="lead-notes" className="text-lg font-bold tracking-heading text-text">
               {t("notes.title")}
             </h2>
             <NotesPanel subject={{ type: "LEAD", id: lead.id }} notes={data.notes.nodes} timeZone={data.tenant.timeZone} onAdded={reload} />
           </section>
           {tasks && (
             <section aria-labelledby="lead-tasks" className="flex flex-col gap-3">
-              <h2 id="lead-tasks" className="text-lg font-semibold">
+              <h2 id="lead-tasks" className="text-lg font-bold tracking-heading text-text">
                 {t("tasks.title")}
               </h2>
               <RecordTasks slug={slug} subject={{ type: "LEAD", id: lead.id }} initial={tasks} zone={data.tenant.timeZone} now={now} startNew={startTask} />
@@ -241,8 +243,8 @@ export function LeadView({
           )}
         </div>
         <DetailsPanel>
-          <section aria-labelledby="lead-stage">
-            <h2 id="lead-stage" className="mb-1 text-lg font-semibold">
+          <section aria-labelledby="lead-stage" className={RECORD_SECTION}>
+            <h2 id="lead-stage" className={RECORD_SECTION_TITLE}>
               {t("leads.stage")}
             </h2>
             <p>
@@ -253,8 +255,8 @@ export function LeadView({
             </p>
           </section>
           {(lead.customer || lead.order) && (
-            <section aria-labelledby="lead-links" className="flex flex-col gap-1">
-              <h2 id="lead-links" className="mb-1 text-lg font-semibold">
+            <section aria-labelledby="lead-links" className={cn(RECORD_SECTION, "flex flex-col gap-1")}>
+              <h2 id="lead-links" className={RECORD_SECTION_TITLE}>
                 {t("leads.linked")}
               </h2>
               {lead.customer && (
@@ -283,8 +285,8 @@ export function LeadView({
               )}
             </section>
           )}
-          <section aria-labelledby="lead-history">
-            <h2 id="lead-history" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="lead-history" className={RECORD_SECTION}>
+            <h2 id="lead-history" className={RECORD_SECTION_TITLE}>
               {t("leads.history")}
             </h2>
             <ol className="flex flex-col gap-3">
