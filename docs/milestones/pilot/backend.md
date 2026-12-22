@@ -414,7 +414,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** Not started · **Needs:** B10
+**Status:** In progress. Built: the tables of shifts, skills and the skills of a service; `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employeeSkillsSet` and `requirements` in `catalogItemSave` (#444); free times and booking with shifts and skills, `Slot.team` and `skill_missing` (#445, done when 1 without travel); service areas, `serviceAreas`, `serviceAreaSave` and the location of an online booking (#448, done when 1 for areas). Open: the geocoder and travel (#446, #447), hold and rework (#450), late cancelling (#451) · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -458,6 +458,8 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 **Decided**
 - Without a shift, the opening hours count.
+- A week with a shift of an employee at any location makes the days of that week without a shift free days. Only the shifts at the location of a visit count as working time there. The week is counted in the time zone of that location (#445, decided by team in owner's absence).
+- Two services that need the same skill need it once, with the larger number of people. A team has the fewest people first, then the fewest visits on that day, then the names in order; at most 2,000 groups are tried for one start (#445, decided by team in owner's absence).
 - Travel time is the distance between addresses at 35 km per hour, at least 10 minutes. The distance is the straight line. If a position is not known, it is 30 minutes. Two visits at the same address need none.
 - The position of an address is looked up once, when the address is saved, with Amazon Location Service in our AWS account. The request contains only the address, and the stored-results option is used. If it fails, saving still works, and the worker tries again. The worker does the lookup after saving. Until then the address has no position.
 - On a local machine the adapter `simulated` finds the position, without a network call. It takes a random point within 15 km of one fixed centre. The random seed is the address, so the same address always has the same position. An address with the word `Nowhere` has no position, to try the 30 minutes. The application does not start online with this adapter.
@@ -468,6 +470,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 - The fee is an amount, with the tax rate of the company. The invoice names the order in its text but is not linked to it, because the balance of a cancelled order is zero.
 - `certified_until` and resources such as rooms stay unused.
 - Travel fees are not charged. `travelFee` of an area returns `VALIDATION` unless it is zero.
+- Postal codes are stored without spaces at the ends and in capital letters. A US ZIP+4 such as 98101-1234 matches the list entry 98101. A postal code can be listed by one location only, and `serviceAreaSave` refuses it with `postal_code_taken`; areas of one location may share codes. Areas of archived locations do not count. An online booking without a postal code is outside when a location has a list (#448, decided by team in owner's absence).
 
 **Not here:** Routes and real traffic, planning of shifts, resources, tracking (later).
 

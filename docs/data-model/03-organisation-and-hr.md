@@ -91,7 +91,7 @@ Planned working time. Tenant-owned.
 | `starts_at` | timestamptz | no | — | — |
 | `ends_at` | timestamptz | no | — | — |
 
-Rules: index (`tenant_id`, `employee_id`, `starts_at`); check `ends_at > starts_at`.
+Rules: index (`tenant_id`, `employee_id`, `starts_at`); check `ends_at > starts_at`; two shifts of one employee do not overlap (exclusion).
 
 **Added when needed.**
 

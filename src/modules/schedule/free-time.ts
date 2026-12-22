@@ -1,10 +1,11 @@
 import { openIntervalsOn, type BusinessHours } from "@/modules/company/business-hours";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { SLOT_STEP_MINUTES } from "./rules";
-import { DAY_MS } from "@/platform/time/units";
+import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
+import { mondayOf, type ShiftPlan, type Window } from "./availability";
 
-// Free time of employees = opening hours of the location − time off − visits and valid holds. The whole duration must
-// fit into one interval of opening hours. Starts are on quarter hours of the wall clock of the location, so on the two
+// Free time of employees = their working time − time off − visits and valid holds. Working time is the opening hours
+// of the location, or the shifts in a week with a shift (PILOT-B6). The whole duration must fit into one interval of it. Starts are on quarter hours of the wall clock of the location, so on the two
 // days when the clock changes they still match the opening hours. See MVP-B7 in docs/milestones/mvp/backend.md.
 
 const MINUTES_PER_HOUR = 60;
@@ -15,6 +16,8 @@ export interface Busy {
   employeeId: string;
   from: number;
   to: number;
+  /** A visit or hold, not time off: a team is chosen by the fewest visits on the day (PILOT-B6). */
+  visit?: boolean;
 }
 
 export interface FreeSlot {
@@ -22,6 +25,8 @@ export interface FreeSlot {
   endsAt: Date;
   /** Each of them can do the visit alone. */
   employeeIds: string[];
+  /** The people who must come together when no one can do it alone; then employeeIds is empty (PILOT-B6). */
+  team: string[];
 }
 
 const clock = (minutes: number) => `${String(Math.floor(minutes / MINUTES_PER_HOUR)).padStart(2, "0")}:${String(minutes % MINUTES_PER_HOUR).padStart(2, "0")}`;
@@ -82,12 +87,61 @@ function isBusy(index: Map<string, BusyOf>, employeeId: string, from: number, to
   return low > 0 && own.latestEnds[low - 1] > from;
 }
 
+/** Windows of one employee, sorted by start, that do not overlap. */
+function covers(windows: readonly Window[] | undefined, from: number, to: number): boolean {
+  if (!windows || windows.length === 0) return false;
+  // The last window that starts at or before the span; the span fits if it also ends in it.
+  let low = 0;
+  let high = windows.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (windows[middle].from <= from) low = middle + 1;
+    else high = middle;
+  }
+  return low > 0 && windows[low - 1].to >= to;
+}
+
+/** The opening hours of the dates from `first` to `last` as windows, in the wall clock of the zone. */
+function openingWindows(hours: Hours, zone: string, first: string, last: string): Map<string, Window[]> {
+  const byDate = new Map<string, Window[]>();
+  for (let date = first; date <= last; date = nextDate(date)) {
+    byDate.set(
+      date,
+      openIntervalsOn(hours, date).map((open) => ({ from: instantOf(date, open.from, zone).getTime(), to: instantOf(date, open.to, zone).getTime() })),
+    );
+  }
+  return byDate;
+}
+
+type Hours = Pick<BusinessHours, "weekly"> & { exceptions?: BusinessHours["exceptions"] };
+
+/**
+ * When each employee can work in a period: the shifts at the location in a week with a shift, the opening hours in a
+ * week without one (PILOT-B6). Without a plan of shifts, everyone works the opening hours.
+ */
+export function workWindows(input: { hours: Hours; zone: string; from: Date; to: Date; employeeIds: readonly string[]; plan?: ShiftPlan }): Map<string, Window[]> {
+  const first = dateInZone(new Date(input.from.getTime() - DAY_MS), input.zone);
+  const last = dateInZone(input.to, input.zone);
+  const opening = openingWindows(input.hours, input.zone, first, last);
+  const result = new Map<string, Window[]>();
+  for (const employeeId of input.employeeIds) {
+    const weeks = input.plan?.weeks.get(employeeId);
+    const windows: Window[] = [];
+    for (const [date, open] of opening) if (!weeks?.has(mondayOf(date))) windows.push(...open);
+    for (const shift of input.plan?.windows.get(employeeId) ?? []) windows.push(shift);
+    windows.sort((a, b) => a.from - b.from);
+    result.set(employeeId, windows);
+  }
+  return result;
+}
+
 /**
  * The free starts in a period, earliest first, at most `limit`. A start before `earliest` (now, or the start of the
- * period) is left out. Each start lists the employees who are free for the whole duration.
+ * period) is left out. Each start lists the employees who can work for the whole duration and are not busy. With
+ * `choose`, a start keeps only who it chooses, and a start it refuses is left out.
  */
 export function freeSlots(input: {
-  hours: Pick<BusinessHours, "weekly"> & { exceptions?: BusinessHours["exceptions"] };
+  hours: Hours;
   zone: string;
   from: Date;
   to: Date;
@@ -96,36 +150,27 @@ export function freeSlots(input: {
   employeeIds: readonly string[];
   busy: readonly Busy[];
   limit: number;
+  plan?: ShiftPlan;
+  choose?: (free: string[], startsAt: Date) => { employeeIds: string[]; team: string[] } | null;
 }): FreeSlot[] {
-  const { hours, zone, durationMinutes, employeeIds, limit } = input;
+  const { zone, durationMinutes, employeeIds, limit } = input;
   const busy = busyIndex(input.busy);
   const earliest = Math.max(input.from.getTime(), input.earliest.getTime());
+  const windows = workWindows({ hours: input.hours, zone, from: input.from, to: input.to, employeeIds, plan: input.plan });
   const slots: FreeSlot[] = [];
   const last = dateInZone(input.to, zone);
+  // Every quarter hour of the wall clock of each day: a shift can start where the opening hours do not.
   for (let date = dateInZone(new Date(earliest), zone); date <= last && slots.length < limit; date = nextDate(date)) {
-    for (const open of openIntervalsOn(hours, date)) {
-      const first = Math.ceil(open.from / SLOT_STEP_MINUTES) * SLOT_STEP_MINUTES;
-      for (let minutes = first; minutes + durationMinutes <= open.to && slots.length < limit; minutes += SLOT_STEP_MINUTES) {
-        const startsAt = instantOf(date, minutes, zone);
-        if (!exists(startsAt, date, minutes, zone)) continue;
-        if (startsAt.getTime() < earliest || startsAt.getTime() >= input.to.getTime()) continue;
-        const endsAt = instantOf(date, minutes + durationMinutes, zone);
-        const free = employeeIds.filter((employeeId) => !isBusy(busy, employeeId, startsAt.getTime(), endsAt.getTime()));
-        if (free.length > 0) slots.push({ startsAt, endsAt, employeeIds: free });
-      }
+    for (let minutes = 0; minutes < MINUTES_PER_DAY && slots.length < limit; minutes += SLOT_STEP_MINUTES) {
+      const startsAt = instantOf(date, minutes, zone);
+      if (!exists(startsAt, date, minutes, zone)) continue;
+      if (startsAt.getTime() < earliest || startsAt.getTime() >= input.to.getTime()) continue;
+      const endsAt = new Date(startsAt.getTime() + durationMinutes * MINUTE_MS);
+      const free = employeeIds.filter((employeeId) => covers(windows.get(employeeId), startsAt.getTime(), endsAt.getTime()) && !isBusy(busy, employeeId, startsAt.getTime(), endsAt.getTime()));
+      if (free.length === 0) continue;
+      const chosen = input.choose ? input.choose(free, startsAt) : { employeeIds: free, team: [] };
+      if (chosen) slots.push({ startsAt, endsAt, ...chosen });
     }
   }
   return slots;
-}
-
-/**
- * True if a span lies in one interval of opening hours, in the wall clock of the zone. A span over midnight never does:
- * work after midnight is an interval of the next day.
- */
-export function withinOpeningHours(hours: Pick<BusinessHours, "weekly"> & { exceptions?: BusinessHours["exceptions"] }, zone: string, startsAt: Date, endsAt: Date): boolean {
-  const date = dateInZone(startsAt, zone);
-  for (const open of openIntervalsOn(hours, date)) {
-    if (instantOf(date, open.from, zone).getTime() <= startsAt.getTime() && endsAt.getTime() <= instantOf(date, open.to, zone).getTime()) return true;
-  }
-  return false;
 }
