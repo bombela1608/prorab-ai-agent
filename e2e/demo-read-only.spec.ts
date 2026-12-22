@@ -111,11 +111,22 @@ async function pressEverything(page: Page, address: string, changes: string[]) {
   for (let index = 0; index < total && pressed < BUTTONS_PER_PAGE; index++) {
     const button = buttons().nth(index);
     if (!(await button.isVisible().catch(() => false))) continue;
+    // One look with a time limit: a press before may have changed the list, and a button that is gone would make a look
+    // without a limit wait until the test ends. A button that is gone is left out.
+    const seen = await button
+      .evaluate(
+        (node) => ({
+          inBanner: Boolean(node.closest("[aria-label=Demo]")),
+          row: (node.closest("tbody tr") as HTMLTableRowElement | null)?.sectionRowIndex ?? -1,
+          name: node.textContent?.trim() || node.getAttribute("aria-label") || "",
+        }),
+        undefined,
+        { timeout: PRESS_MS },
+      )
+      .catch(() => null);
     // The banner of the demo ends the session; it has tests of its own below.
-    if (await button.evaluate((node) => Boolean(node.closest("[aria-label=Demo]"))).catch(() => true)) continue;
-    const row = await button.evaluate((node) => (node.closest("tbody tr") as HTMLTableRowElement | null)?.sectionRowIndex ?? -1).catch(() => -1);
-    if (row >= ROWS_PER_TABLE) continue;
-    const name = (await button.textContent().catch(() => ""))?.trim() || (await button.getAttribute("aria-label").catch(() => "")) || `button ${index}`;
+    if (!seen || seen.inBanner || seen.row >= ROWS_PER_TABLE) continue;
+    const name = seen.name || `button ${index}`;
     pressed += 1;
     const before = changes.length;
     await button.click({ timeout: PRESS_MS }).catch(() => undefined);
@@ -127,7 +138,7 @@ async function pressEverything(page: Page, address: string, changes: string[]) {
     for (let innerIndex = 0; innerIndex < innerCount; innerIndex++) {
       const item = inner.nth(innerIndex);
       if (!(await item.isVisible().catch(() => false))) break;
-      const itemName = (await item.textContent().catch(() => ""))?.trim() || `item ${innerIndex}`;
+      const itemName = (await item.textContent({ timeout: PRESS_MS }).catch(() => ""))?.trim() || `item ${innerIndex}`;
       const mark = changes.length;
       await item.click({ timeout: PRESS_MS }).catch(() => undefined);
       await page.waitForTimeout(SETTLE_MS);
