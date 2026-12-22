@@ -12,6 +12,7 @@ import { SyncStatus, useKeptPages } from "./sync-status";
 import { useSteps } from "./use-steps";
 import { addressText, customerOf, groupVisits, placeOf, servicesOf, visitCount, withWaiting, type WorkVisit } from "./work-model";
 import { workVisitHref } from "./work-paths";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 function VisitCard({ slug, visit, zone }: { slug: string; visit: WorkVisit; zone: string }) {
   const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -83,8 +84,8 @@ export function WorkList({
         <SyncStatus steps={steps} loadedAt={loadedAt} zone={zone} labelOf={labelOf} />
       </div>
       {days.length === 0 && <EmptyState icon={<CalendarDays size={32} />} title={t("work.noVisits")} description={t("work.noVisitsHint")} />}
-      {days.map((day) => (
-        <section key={day.date} aria-labelledby={`day-${day.date}`} className="mb-6">
+      {days.map((day, index) => (
+        <section key={day.date} aria-labelledby={`day-${day.date}`} data-tour={index === 0 ? TOUR_TARGET.workVisits : undefined} className="mb-6">
           <h2 id={`day-${day.date}`} className="mb-2 text-lg font-semibold">
             {dayTitle(day.date)} · {visitCount(day.visits.length)}
           </h2>

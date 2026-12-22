@@ -67,6 +67,8 @@ export interface AppShellProps {
   notifications?: ReactNode;
   /** The page of the person's notification settings, in the person menu. */
   notificationSettingsHref?: string;
+  /** The tour of the demo company (PILOT-F11). With it the demo banner offers "Show me around". */
+  tour?: ReactNode;
   children: ReactNode;
 }
 
@@ -138,7 +140,7 @@ const MENU_ITEM = "flex cursor-pointer items-center rounded-control px-3 py-2 te
  * Staff frame: menu, top bar and content. Below 1024 px the menu becomes a drawer.
  * Shows a banner when the company is read-only, and the demo banner in the demo. See docs/ui/components.md#appshell.
  */
-export function AppShell({ menu, tenant, member, companies, search, notifications, notificationSettingsHref, websiteUrl = "/", children }: AppShellProps) {
+export function AppShell({ menu, tenant, member, companies, search, notifications, notificationSettingsHref, websiteUrl = "/", tour, children }: AppShellProps) {
   const [open, setOpen] = useState(false);
   const signOut = useRef<HTMLFormElement>(null);
   const memberId = useOptionalShell()?.memberId ?? null;
@@ -271,7 +273,7 @@ export function AppShell({ menu, tenant, member, companies, search, notification
         </aside>
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 focus:outline-none sm:p-6 lg:p-8">
           {tenant.isDemo ? (
-            <DemoBanner websiteUrl={websiteUrl} />
+            <DemoBanner websiteUrl={websiteUrl} showAround={tour != null} />
           ) : (
             tenant.status === "READ_ONLY" && (
               <Callout tone="warning" className="mb-6">
@@ -280,6 +282,7 @@ export function AppShell({ menu, tenant, member, companies, search, notification
             )
           )}
           {children}
+          {tour}
         </main>
       </div>
     </div>

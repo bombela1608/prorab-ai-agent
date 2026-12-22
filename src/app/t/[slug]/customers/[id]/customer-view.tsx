@@ -28,6 +28,7 @@ import { newQuoteHref } from "../../quotes/quote-paths";
 import { CustomerDrawer, type Customer } from "../customer-form";
 import { CustomerMerge } from "./customer-merge";
 import { customerHref, customersHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 type Timeline = CustomerPageQuery["customerTimeline"];
 type Order = CustomerOrdersQuery["orders"]["nodes"][number];
@@ -238,7 +239,7 @@ export function CustomerView({
             ))}
           </dl>
         </aside>
-        <div>
+        <div data-tour={TOUR_TARGET.customerHistory}>
           <Tabs label={t("customers.views")} items={tabs} value={shown} />
           {shown === "timeline" && <ActivityFeed items={items} empty={t("customers.noHistory")} hasOlder={timeline.pageInfo.hasNextPage} loadingOlder={loadingOlder} onLoadOlder={() => void loadOlder()} />}
           {shown === "orders" && orders && <DataTable caption={t("customers.tabs.orders")} columns={orderColumns} rows={orders.nodes} empty={<p className="text-text-muted">{t("customers.noOrders")}</p>} />}

@@ -24,6 +24,7 @@ import { flowSteps, invoicedTotal, orderActions, type Order, type OrderAction } 
 import { ordersHref } from "../order-paths";
 import { CancelDialog } from "./cancel-dialog";
 import { PlanVisitDrawer } from "./plan-visit-drawer";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 type File = OrderFilesQuery["attachments"]["nodes"][number];
 
@@ -103,7 +104,7 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
         </Link>
       </p>
       <PageHeader title={order.name ? t("orders.headingNamed", { number: order.number, name: order.name }) : t("orders.heading", { number: order.number })} status={<StatusBadge machine="salesOrder" state={order.status} />} actions={mainButton} more={more} />
-      <div className="mb-6">
+      <div className="mb-6" data-tour={TOUR_TARGET.orderSteps}>
         <Steps label={t("orders.flow")} steps={flowSteps(order.status, events.filter((entry) => entry.subjectType === "SALES_ORDER").map((entry) => entry.to))} />
       </div>
       {order.status === "REQUESTED" && order.expiresAt && <Callout tone="warning" className="mb-4">{t("orders.expires", { time: formatMoment(order.expiresAt, zone) })}</Callout>}

@@ -7,6 +7,7 @@ import { asSystem } from "@/platform/tenancy";
 import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { DEMO_LOGINS, DEMO_PAST_DAYS, LOCATION, type DemoLogin } from "./data";
+import { DEMO_NUMBERS } from "./records";
 import { DemoRun } from "./runner";
 import { demoSteps, type Series, type Step } from "./script";
 
@@ -21,13 +22,7 @@ export const DEMO_COMPANY = {
 
 export { DEMO_PAST_DAYS } from "./data";
 
-/** The numbers that the tour opens, per series of document_sequence: SO-512, Q-208, INV-1104 (PILOT-F11). */
-export const DEMO_NUMBERS: Record<Series, { prefix: string; value: number }> = {
-  sales_order: { prefix: "SO-", value: 512 },
-  quote: { prefix: "Q-", value: 208 },
-  // A year of invoices comes before the one of the tour, so it is past 1,000.
-  invoice: { prefix: "INV-", value: 1104 },
-};
+export { DEMO_NUMBERS } from "./records";
 
 /**
  * The first number of each series, so that the step that `marks` it gets the number of DEMO_NUMBERS: the steps run
