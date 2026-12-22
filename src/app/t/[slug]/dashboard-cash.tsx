@@ -10,7 +10,7 @@ import { invoicesDueHref, invoicesHref, invoicesViewHref, newInvoiceHref } from 
 // it the overdue sum, which opens the overdue invoices.
 
 const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
-const LINK = "inline-flex min-h-control-touch items-center self-start text-sm font-medium text-brand underline lg:min-h-control";
+const LINK = "inline-flex min-h-control-touch items-center self-start text-sm font-medium text-brand underline hover:text-brand-hover lg:min-h-control";
 
 export type CashDay = { date: string; amount: { amount: string; currency: string } };
 

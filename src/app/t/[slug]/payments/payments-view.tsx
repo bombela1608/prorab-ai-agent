@@ -122,7 +122,7 @@ export function PaymentsView({
   return (
     <>
       {days && (
-        <p className="mb-4 flex flex-wrap items-center gap-x-3">
+        <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-brand-soft px-4 py-2 text-sm text-text">
           <span className="font-medium">
             {t("payments.receivedIn", {
               from: formatCalendarDate(days.from),
@@ -131,7 +131,7 @@ export function PaymentsView({
           </span>
           <Link
             href={withoutDays(pathname, params)}
-            className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline lg:min-h-control"
+            className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline hover:text-brand-hover lg:min-h-control"
           >
             {t("payments.anyDay")}
           </Link>

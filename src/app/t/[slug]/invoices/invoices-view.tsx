@@ -77,7 +77,7 @@ export function InvoicesView({
       {due && (
         <p className="my-3 flex flex-wrap items-center gap-x-3">
           <span className="font-medium">{t("invoices.dueOnDay", { date: formatCalendarDate(due) })}</span>
-          <Link href={invoicesViewHref(slug, "open", locationId)} className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline lg:min-h-control">
+          <Link href={invoicesViewHref(slug, "open", locationId)} className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline hover:text-brand-hover lg:min-h-control">
             {t("invoices.allOpen")}
           </Link>
         </p>
