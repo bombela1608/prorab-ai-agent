@@ -13,7 +13,8 @@ const SESSION_COOKIE = "__Host-session";
 /** A page of a login whose session cookie a setup script made. __Host- needs Secure and Path=/, so no `url`. */
 async function signedIn(browser: Browser, cookie: string): Promise<Page> {
   const baseURL = test.info().project.use.baseURL!;
-  const context = await browser.newContext({ baseURL });
+  // The office runs with JavaScript, also from a test that reads a page without it.
+  const context = await browser.newContext({ baseURL, javaScriptEnabled: true });
   await context.addCookies([{ name: SESSION_COOKIE, value: cookie, domain: new URL(baseURL).hostname, path: "/", secure: true }]);
   return context.newPage();
 }
@@ -122,5 +123,26 @@ test.describe("@release-gate orders and invoices", () => {
     await dialog.getByRole("button", { name: /^Record \$/ }).click();
     await expect(page.getByRole("status").getByText("The payment was recorded.")).toBeVisible();
     await expect(page.locator("main").getByText("Paid", { exact: true }).first()).toBeVisible();
+  });
+});
+
+test.describe("@release-gate a quote from its link", () => {
+  // The page of a quote works without JavaScript (PILOT-F4, done when 3): the customer reads and accepts with plain forms.
+  test.use({ javaScriptEnabled: false });
+
+  test("@release-gate a customer accepts a quote on the host of the company, and the order of the quote is made", async ({ page, browser }) => {
+    const output = execFileSync("npx", ["tsx", "e2e/setup/quote-company.ts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    const quote = JSON.parse(output.trim().split("\n").at(-1)!) as { slug: string; office: string; customer: string; token: string };
+    const real = new URL(test.info().project.use.baseURL!);
+    await page.goto(`${real.protocol}//${quote.slug}.${real.host}/q/${quote.token}`);
+    await expect(page.getByRole("heading", { name: "Your quote" })).toBeVisible();
+    await page.getByLabel("Type your name to sign").fill("Rosa Link");
+    await page.getByRole("button", { name: "Accept quote" }).click();
+    await expect(page.getByText(/^You accepted this quote on .+, signed by Rosa Link\.$/)).toBeVisible();
+    await expect(page.getByText(/^What happens next:/)).toBeVisible();
+
+    const office = await signedIn(browser, quote.office);
+    await office.goto(`/t/${quote.slug}/orders`);
+    await expect(office.getByRole("table", { name: "Open" }).getByRole("row").filter({ hasText: quote.customer })).toContainText("Requested");
   });
 });

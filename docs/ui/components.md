@@ -22,10 +22,10 @@ Says on every page of the demo that the data is invented and changes are switche
 
 ### PortalShell
 
-Customer frame with the company's name, logo and color. Bottom tabs on phones.
+Customer frame with the company's name, logo and color, and its phone at the bottom. It works without JavaScript. Text on a light main color is dark. Bottom tabs on phones come with the portal sign-in (PILOT-F6).
 
-- Props: `company`, `tabs`
-- States: signed out, signed in
+- Props: `company`, `children`
+- States: signed out (built); signed in with tabs (PILOT-F6)
 
 ### AuthShell
 

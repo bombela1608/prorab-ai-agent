@@ -7,6 +7,7 @@ import { platformUrl } from "@/platform/hosts";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone } from "@/platform/time/zones";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { quotePdf } from "./sending";
 
 // PILOT-B4, #417 part 2: the portal endpoint `{slug}.<platform>/graphql` with `company`, `quoteByToken`,
 // `quoteAcceptByToken` and `quoteDeclineByToken`, as a customer uses them from the link of a quote. Done when 1, 4, 5.
@@ -113,6 +114,17 @@ describe("quoteByToken", () => {
     expect((await owner.quote.findUniqueOrThrow({ where: { id: quote.id } })).viewedAt).toEqual(first);
     const viewed = await owner.stateTransition.count({ where: { entityId: quote.id, event: "viewed" } });
     expect(viewed).toBe(1);
+  });
+
+  it("gives the PDF that sending made as a download, and no link before it is made (PILOT-F4.5)", async () => {
+    const quote = await sent();
+    expect((await portal(OPEN, { token: quote.token })).data!.quoteByToken.pdfUrl).toBeNull();
+    const made = await quotePdf(company.id, quote.id, new Date());
+    const url = (await portal(OPEN, { token: quote.token })).data!.quoteByToken.pdfUrl as string;
+    expect(url).toMatch(/^https?:\/\//);
+    const download = await fetch(url);
+    expect(download.status).toBe(200);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(new Uint8Array(made.content));
   });
 
   it("opens nothing for a wrong token, or for the token of another company's host", async () => {

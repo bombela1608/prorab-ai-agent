@@ -17,8 +17,9 @@ export interface PortalShellProps {
   children: ReactNode;
 }
 
-/** Text on the main color: white (--color-on-brand), or dark (--color-text) when white does not stand out enough. */
-const TEXT_ON = { light: "var(--color-on-brand)", dark: "var(--color-text)" } as const;
+/** Text on the main color: white (--color-surface), or dark (--color-text) when white does not stand out enough. */
+// Not var(--color-on-brand): the shell sets that very property, and a property that names itself has no value.
+const TEXT_ON = { light: "var(--color-surface)", dark: "var(--color-text)" } as const;
 
 /**
  * The colors of the company for everything inside the shell: bg-brand and text-on-brand take them, so buttons and the

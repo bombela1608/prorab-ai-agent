@@ -5,6 +5,7 @@ import { SIGNED_NAME_MAX, DECLINE_REASON_MAX } from "@/modules/quotes/portal";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { companySlugOfHost, requestHost } from "@/platform/hosts";
 import { AppError } from "@/platform/errors";
+import { newId } from "@/platform/ids";
 import { savedBrandingOf } from "./branding";
 import type { MockTenant } from "./fixtures";
 import type { Store } from "./store";
@@ -28,11 +29,20 @@ export const MOCK_QUOTE_TOKENS = {
   withdrawn: "withdrawn.alpha",
 } as const;
 
+/**
+ * A token of alpha that starts with this opens a new open quote the first time, so each e2e test answers its own quote:
+ * `fresh-<anything>.alpha`.
+ */
+export const MOCK_FRESH_QUOTE_PREFIX = "fresh-";
+/** The number of the fresh quotes. */
+const FRESH_NUMBER = "Q-210";
 /** The example phone of alpha's portal. */
 const ALPHA_PHONE = "+12065550142";
 /** The last day of the open quotes, as a date of the mock. */
 const OPEN_UNTIL = "2027-01-15";
 const ENDED_ON = "2026-12-01";
+/** A tiny PDF for the download link of a quote: the mock has no worker that makes one. */
+const PDF_URL = "data:application/pdf;base64,JVBERi0xLjcKJSVFT0YK";
 /** The time of the example answers. */
 const ANSWERED_AT = "2026-12-14T18:30:00.000Z";
 
@@ -97,11 +107,14 @@ export function portalResolvers({ storeOf, tenants, alphaId }: PortalDeps): { Qu
 
   function quoteOf(context: GraphQLContext, token: string): MockQuote | null {
     const tenant = tenantOf(context);
-    return tenant ? (quotesOf(storeOf(tenant.id), tenant.id === alphaId).get(token) ?? null) : null;
+    if (!tenant) return null;
+    const quotes = quotesOf(storeOf(tenant.id), tenant.id === alphaId);
+    if (!quotes.has(token) && tenant.id === alphaId && token.startsWith(MOCK_FRESH_QUOTE_PREFIX)) quotes.set(token, quote(newId(), FRESH_NUMBER, "SENT"));
+    return quotes.get(token) ?? null;
   }
 
   /** The quote as the portal schema shows it. Only the opening of a link leads to the newer revision. */
-  const shown = (row: MockQuote, leadOn: boolean) => ({ __typename: "Quote", ...row, ...linesAndTotals(), createdAt: ANSWERED_AT, updatedAt: ANSWERED_AT, version: 1, pdfUrl: null, replacedByToken: leadOn ? row.replacedByToken : null });
+  const shown = (row: MockQuote, leadOn: boolean) => ({ __typename: "Quote", ...row, ...linesAndTotals(), createdAt: ANSWERED_AT, updatedAt: ANSWERED_AT, version: 1, pdfUrl: PDF_URL, replacedByToken: leadOn ? row.replacedByToken : null });
 
   /** An answer to the quote of a token: refused without a quote, or the quote after `change`. */
   function answer(context: GraphQLContext, token: string, check: () => ReturnType<typeof error> | null, change: (row: MockQuote) => void, done: string) {

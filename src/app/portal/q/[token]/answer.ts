@@ -1,7 +1,7 @@
 import { hasMessage } from "@/ui/messages";
 import { isUuid, newId } from "@/platform/ids";
 import { OperationError } from "@/platform/pages";
-import { FORM_PARAM, KEY_FIELD, quotePath, REFUSED_PARAM, type AnswerForm } from "./load";
+import { FORM_PARAM, KEY_FIELD, quotePath, REFUSED_PARAM, type AnswerForm } from "./paths";
 
 // The answers of the forms of a quote page: plain HTML forms, so accepting works without JavaScript (PILOT-F4, done
 // when 3). Each answer leads back to the page with 303, which then shows the quote in its new state, or the reason why
