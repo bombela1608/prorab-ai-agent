@@ -2,7 +2,7 @@ import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { alphaLocationIdsOf, mockSession, mockStaffSchema, resetMock } from "./api";
+import { alphaLocationIdsOf, mockSession, mockStaffSchema, resetMock, storeOf } from "./api";
 import type { RoleName } from "./roles";
 
 // PILOT-F7: the mock of ownerDashboard, for the first screen with the mock API. Each number is that of its list.
@@ -84,6 +84,31 @@ describe("ownerDashboard mock at one location (PILOT-F7.D25)", () => {
     const [south] = alphaLocationIdsOf(["South"])!;
     await expect(run(AT, { period: YEAR, locationId: north }, "Owner", [south])).rejects.toThrow("The location is outside the locations of the person.");
     await expect(run(AT, { period: YEAR, locationId: south }, "Owner", [south])).resolves.toBeDefined();
+  });
+});
+
+describe("Revenue of the mock with a partly refunded payment (PILOT-F7.D25)", () => {
+  const REVENUE = `query($period: DateRange!) { ownerDashboard(period: $period) { revenue { amount } } }`;
+  const RECEIVED = `query($period: DateTimeRange!) { payments(status: [SUCCEEDED, PARTIALLY_REFUNDED, DISPUTED], period: $period, first: 200) { nodes { amount { amount } refunded { amount } } } }`;
+  type Received = { payments: { nodes: { amount: { amount: string }; refunded: { amount: string } }[] } };
+
+  it("counts what the company kept: the payments of the list less what was refunded of them", async () => {
+    const store = storeOf(mockSession("alpha", "Owner")!.tenantId);
+    const payment = store.all("Payment").find((record) => record.status === "SUCCEEDED")!;
+    const day = "2026-01-15";
+    Object.assign(payment, { createdAt: `${day}T12:00:00.000Z`, status: "PARTIALLY_REFUNDED", amount: { __typename: "Money", amount: "10000", currency: "USD" }, refunded: { __typename: "Money", amount: "2500", currency: "USD" } });
+    const period = { from: day, to: day };
+    const revenue = (await run<{ ownerDashboard: { revenue: { amount: string } } }>(REVENUE, { period })).ownerDashboard.revenue.amount;
+    const listed = (await run<Received>(RECEIVED, { period: { from: `${day}T00:00:00.000Z`, to: "2026-01-16T00:00:00.000Z" } })).payments.nodes;
+    expect(listed).toEqual([{ amount: { amount: "10000" }, refunded: { amount: "2500" } }]);
+    expect(revenue).toBe("7500");
+  });
+
+  it("counts a disputed payment, as the server does", async () => {
+    const store = storeOf(mockSession("alpha", "Owner")!.tenantId);
+    const payment = store.all("Payment").find((record) => record.status === "SUCCEEDED")!;
+    Object.assign(payment, { createdAt: "2026-01-20T12:00:00.000Z", status: "DISPUTED", amount: { __typename: "Money", amount: "4000", currency: "USD" }, refunded: { __typename: "Money", amount: "0", currency: "USD" } });
+    expect((await run<{ ownerDashboard: { revenue: { amount: string } } }>(REVENUE, { period: { from: "2026-01-20", to: "2026-01-20" } })).ownerDashboard.revenue.amount).toBe("4000");
   });
 });
 

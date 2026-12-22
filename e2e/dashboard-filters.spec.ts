@@ -75,7 +75,9 @@ for (const width of [1280, 390]) {
       await expect(rows.first().or(empty)).toBeVisible();
       const texts = (await empty.isVisible()) ? [] : await rows.evaluateAll((all) => all.map((row) => row.textContent ?? ""));
       expect(texts.every((text) => /Received|Partly refunded/.test(text))).toBe(true);
-      const total = texts.reduce((sum, text) => sum + Math.round(Number(text.match(/\$([\d,]+\.\d{2})/)![1].replace(/,/g, "")) * 100), 0);
+      // Each payment counts less what was refunded of it, which the list writes under its amount.
+      const cents = (text: string | undefined) => (text ? Math.round(Number(text.replace(/,/g, "")) * 100) : 0);
+      const total = texts.reduce((sum, text) => sum + cents(text.match(/\$([\d,]+\.\d{2})/)![1]) - cents(text.match(/\$([\d,]+\.\d{2}) refunded/)?.[1]), 0);
       return { shown, listed: dollars(total) };
     };
     // The list holds what Revenue counts: the received payments of the days of the period add up to the number.

@@ -1,6 +1,6 @@
 import type { GraphQLFieldResolver } from "graphql";
 import { ON_HOLD_DAYS } from "@/modules/reports/parts";
-import { BOARD_LEAD_STATUSES, changeOf, monthsToCompare, ORDER_STATUS_BARS, weekOf, weeksUpTo } from "@/modules/reports/rules";
+import { BOARD_LEAD_STATUSES, changeOf, monthsToCompare, ORDER_STATUS_BARS, RECEIVED_PAYMENT_STATUSES, weekOf, weeksUpTo } from "@/modules/reports/rules";
 import { AppError } from "@/platform/errors";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
@@ -17,7 +17,8 @@ import type { MockRecord } from "./store";
 type Args = Record<string, unknown>;
 type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
 
-const RECEIVED = ["SUCCEEDED", "PARTIALLY_REFUNDED"];
+/** The payments Revenue counts, as the server's RECEIVED_PAYMENT_STATUSES; each less what was refunded of it. */
+const RECEIVED = RECEIVED_PAYMENT_STATUSES;
 const ACTIVE_ORDERS = ["CONFIRMED", "IN_PROGRESS", "ON_HOLD"];
 const UNPAID = ["OPEN", "PARTIALLY_PAID"];
 /** Entries of "Needs attention", as ATTENTION_MAX of the server. */
@@ -222,7 +223,7 @@ export function dashboardResolvers(deps: {
           const totals = new Map<string, bigint>();
           for (const payment of await rows(deps.lists.payments, { status: RECEIVED, period: span })) {
             const id = (payment.customer as MockRecord | undefined)?.id;
-            if (id && listed.has(id)) totals.set(id, (totals.get(id) ?? BigInt(0)) + cents(payment.amount));
+            if (id && listed.has(id)) totals.set(id, (totals.get(id) ?? BigInt(0)) + cents(payment.amount) - cents(payment.refunded));
           }
           return [...totals]
             .sort(([a, x], [b, y]) => (y > x ? 1 : y < x ? -1 : a.localeCompare(b)))

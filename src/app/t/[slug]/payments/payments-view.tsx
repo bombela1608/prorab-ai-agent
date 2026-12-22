@@ -41,6 +41,9 @@ export function PaymentsView({ initial, variables, filtered = false, canTakeBack
       cell: (payment) => (
         <>
           {formatMoney(payment.amount.amount, payment.amount.currency)}
+          {BigInt(payment.refunded.amount) > BigInt(0) && (
+            <span className="block text-sm text-text-muted">{t("payments.refundedPart", { amount: formatMoney(payment.refunded.amount, payment.refunded.currency) })}</span>
+          )}
           {payment.order && BigInt(payment.unallocated.amount) > BigInt(0) && payment.status === "SUCCEEDED" && (
             <span className="block text-sm text-text-muted">{t("payments.notOnInvoice")}</span>
           )}

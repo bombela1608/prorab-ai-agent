@@ -498,7 +498,11 @@ export async function paymentsWhere(tx: Transaction, context: RequestContext, ar
   };
 }
 
-/** The sum of the amounts of the payments that `payments` lists with these arguments (PILOT-F7). See sumOfInvoiceBalances. */
+/**
+ * The sum of the amounts of the payments that `payments` lists with these arguments (PILOT-F7). See sumOfInvoiceBalances.
+ * Revenue is what the company kept: received less refunded. No refund is stored before PILOT-B5 (`refunded` is zero), so
+ * the amounts are that sum; the refunds of B5 must be subtracted here.
+ */
 export async function sumOfPayments(context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<bigint> {
   return withTenant(context.tenantId, async (tx) => (await tx.payment.aggregate({ where: await paymentsWhere(tx, context, args, known), _sum: { amount: true } }))._sum.amount ?? ZERO);
 }

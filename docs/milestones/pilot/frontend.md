@@ -327,7 +327,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 **Decided**
 - Numbers on the dashboard come from the same queries as the lists they open.
-- Revenue counts payments by the time they were recorded, as the Payments list filters them. A partially refunded payment counts in full until refunds exist; then the refunded part is subtracted.
+- Revenue counts payments by the time they were recorded, as the Payments list filters them. A partially refunded payment counts in full until refunds exist; then the refunded part is subtracted. It counts the statuses received, partially refunded and disputed, each less its refunded part, and the Payments list shows that part under the amount, so the list adds up to the number (#550).
 - The numbers of money are in the currency of the company. A company has one currency; payments and invoices in another are not converted.
 - Revenue and New leads show the change against the same number of days right before, as an arrow with a word, and a sparkline of the last 8 weeks, Monday to Sunday in the company's time zone; the last week ends on the last day of the period. Each week is read with the query of the list, and a table below the cards shows the same numbers.
 - Active orders and Unpaid are states, not flows, so they have no sparkline and no change: their history is not stored, and reading it back from the history of each order and invoice is not cheap.

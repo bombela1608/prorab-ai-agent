@@ -16,6 +16,10 @@ fragment PaymentRow on Payment {
     amount
     currency
   }
+  refunded {
+    amount
+    currency
+  }
   unallocated {
     amount
     currency
