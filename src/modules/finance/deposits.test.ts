@@ -15,6 +15,10 @@ const ISSUE = "mutation($id: ID!) { invoiceIssue(id: $id) { invoice { id number 
 const VOID = "mutation($id: ID!, $reason: String!) { invoiceVoid(id: $id, reason: $reason) { errors { code reason } } }";
 const CONFIRM = "mutation($id: ID!) { orderConfirm(id: $id) { errors { code reason } } }";
 const RECORD = "mutation($input: OfflinePaymentInput!) { paymentRecordOffline(input: $input) { payment { id } errors { code reason } } }";
+const WRITE_OFF = "mutation($id: ID!, $reason: String!) { invoiceWriteOff(id: $id, reason: $reason) { errors { code reason } } }";
+const CREDIT = 'mutation($invoiceId: ID!, $amount: MoneyInput!) { creditNoteIssue(invoiceId: $invoiceId, amount: $amount, reason: "Price agreed again") { errors { code reason } } }';
+const REFUND = `mutation($id: ID!, $amount: MoneyInput!, $creditNote: Boolean!, $invoiceId: ID) {
+  paymentRefund(id: $id, amount: $amount, reason: "Returned", creditNote: $creditNote, invoiceId: $invoiceId) { errors { code reason } } }`;
 const ORDER = "query($id: ID!) { order(id: $id) { status total { amount } balance { amount } } }";
 
 let founder: TestLogin;
@@ -61,12 +65,58 @@ async function deposit(orderId: string, cents: number) {
   return issued.data!.invoiceIssue.invoice as { id: string; number: string; total: { amount: string } };
 }
 
-async function pay(input: Record<string, unknown>) {
+async function pay(input: Record<string, unknown>): Promise<string> {
   const answer = await run(RECORD, { input: { customerId, method: "CASH", ...input } });
   expect(answer.data!.paymentRecordOffline.errors).toEqual([]);
+  return answer.data!.paymentRecordOffline.payment.id;
+}
+
+/** The issued final invoice of a confirmed order, of its one line. Confirming needs a planned visit, so it is set. */
+async function finalInvoice(orderId: string) {
+  await owner.salesOrder.update({ where: { id: orderId }, data: { status: "confirmed" } });
+  const { id: orderLineId } = await owner.orderLine.findFirstOrThrow({ where: { orderId } });
+  const draft = await run(SAVE, { input: { customerId, orderId, kind: "FINAL", lines: [{ orderLineId, quantity: "1" }] } });
+  expect(draft.data!.invoiceSave.errors).toEqual([]);
+  const final = await run(ISSUE, { id: draft.data!.invoiceSave.invoice.id });
+  expect(final.data!.invoiceIssue.errors).toEqual([]);
+  return final.data!.invoiceIssue.invoice as { total: { amount: string }; lines: { description: string; unitPrice: { amount: string } }[] };
 }
 
 describe("a deposit", () => {
+  // Review of #659: a written-off deposit was subtracted in full, as if it had been paid.
+  it("written off takes off the final invoice only what was paid on it", async () => {
+    const orderId = await requestedOrder();
+    const total = BigInt((await order(orderId)).total.amount);
+    const held = await deposit(orderId, 30000);
+    await pay({ amount: usd(10000), allocations: [{ invoiceId: held.id, amount: usd(10000) }] });
+    expect((await run(WRITE_OFF, { id: held.id, reason: "The rest will not come" })).data!.invoiceWriteOff.errors).toEqual([]);
+    const invoice = await finalInvoice(orderId);
+    expect(invoice.lines.at(-1)).toMatchObject({ description: `Deposit, invoice ${held.number}`, unitPrice: { amount: "-10000" } });
+    expect(invoice.total.amount).toBe(String(total - BigInt(10000)));
+  });
+
+  // Review of #659: the final invoice already subtracts the deposit, so a credit note on it would discount twice.
+  it("gets no credit note, nor a refund with one, once the final invoice of its order is issued", async () => {
+    const orderId = await requestedOrder();
+    const held = await deposit(orderId, 30000);
+    const paymentId = await pay({ amount: usd(30000), allocations: [{ invoiceId: held.id, amount: usd(30000) }] });
+    expect((await run(CREDIT, { invoiceId: held.id, amount: usd(1000) })).data!.creditNoteIssue.errors).toEqual([]);
+    await finalInvoice(orderId);
+    expect((await run(CREDIT, { invoiceId: held.id, amount: usd(1000) })).data!.creditNoteIssue.errors).toEqual([{ code: "GUARD_FAILED", reason: "deposit_billed" }]);
+    // The first credit note made 1,000 of the payment credit, which a refund gives back first; the rest comes from the deposit.
+    const refund = await run(REFUND, { id: paymentId, amount: usd(2000), creditNote: true, invoiceId: held.id });
+    expect(refund.data!.paymentRefund.errors).toEqual([{ code: "GUARD_FAILED", reason: "deposit_billed" }]);
+  });
+
+  // Review of #659: two deposits saved at once each saw no other, and together went above the total of the order.
+  it("saved twice at once stay below the total of the order together", async () => {
+    const orderId = await requestedOrder();
+    const total = Number((await order(orderId)).total.amount);
+    const save = () => run(SAVE, { input: { customerId, orderId, kind: "DEPOSIT", lines: [{ quantity: "1", unitPrice: usd(total * 0.6) }] } });
+    const answers = await Promise.all([save(), save(), save()]);
+    expect(answers.filter((answer) => answer.data!.invoiceSave.errors.length === 0)).toHaveLength(1);
+  });
+
   it("holds the order until it is paid, and the final invoice subtracts it (done when 6 and 7)", async () => {
     const orderId = await requestedOrder();
     const total = BigInt((await order(orderId)).total.amount);

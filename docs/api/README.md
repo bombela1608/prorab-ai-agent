@@ -149,6 +149,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `own_quote`, `above_limit` | The person wrote the quote, or their own limit does not cover it |
 | `APPROVAL_REQUIRED` | `above_limit` | A price or discount on an order or invoice is above the limit of the person. Someone whose limit covers it makes the change |
 | `GUARD_FAILED` | `deposit_unpaid` | The order has an open deposit invoice |
+| `GUARD_FAILED` | `deposit_billed` | A credit note, or a refund with one, on a deposit whose order has an issued final invoice, which already subtracts it |
 | `GUARD_FAILED` | `card_payment` | A card payment is given back with a refund, not taken back |
 | `GUARD_FAILED` | `not_refundable` | Only a payment that is `SUCCEEDED` or `PARTIALLY_REFUNDED` can be refunded |
 | `GUARD_FAILED` | `not_connected` | Stripe does not accept payments for this company |

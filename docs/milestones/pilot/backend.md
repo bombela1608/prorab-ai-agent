@@ -364,7 +364,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 *Deposit*
 - A deposit is an invoice of the kind `deposit` for an order, with one line and an amount below the total of the order. It is issued, sent and paid like any other.
 - While a deposit invoice of an order is open, the order cannot be confirmed. It returns `GUARD_FAILED` with `deposit_unpaid`. The order also does not expire. Voiding the deposit invoice lifts both.
-- The final invoice subtracts every issued deposit in its own line, less the credit notes of that deposit.
+- The final invoice subtracts the money paid on each issued deposit, in its own line, so a written-off deposit takes off only its paid part. Once the final invoice is issued, a deposit gets no credit note, nor a refund with one: `GUARD_FAILED` with `deposit_billed`.
 - Balance of an order before its final invoice = total − money taken, deposits included. After it = sum of the balances of its issued invoices.
 - An issued deposit invoice does not stop cash at the visit. Until the final invoice is issued, a payment can name the order, up to the balance of the order.
 

@@ -16,6 +16,8 @@ import {
   allocate,
   createInvoice,
   creditedOf,
+  DEPOSIT_BILLED,
+  depositBilled,
   holdRefundMoney,
   issueCreditNote,
   settleRefund,
@@ -201,6 +203,8 @@ async function depositLine(scope: CommandScope, orderId: string, invoiceId: stri
   const description = line.description?.trim() || t("invoices.depositDescription");
   if (description.length > DESCRIPTION_MAX) errors.push(invalid(at("description"), "The description is too long.", "too_long"));
   if (errors.length > 0 || !price) return { errors };
+  // The order is locked, so two deposits saved at once see each other (review of #659).
+  await scope.tx.$executeRaw`select 1 from sales_order where id = ${orderId}::uuid for update`;
   const order = await scope.tx.salesOrder.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } });
   const others = await scope.tx.invoice.aggregate({ where: { orderId, kind: "deposit", status: { not: "void" }, ...(invoiceId ? { id: { not: invoiceId } } : {}) }, _sum: { total: true } });
   if ((others._sum.total ?? ZERO) + price.amount >= order.total)
@@ -343,6 +347,7 @@ export const issueCreditNoteCommand = defineCommand({
     const errors = [amountProblem(amount, invoice.currency), reasonProblem(reason)].filter((error): error is UserError => error !== null);
     if (errors.length > 0) return refused(...errors);
     // Refunds that wait to make a credit note count, so the credit notes never pass the total.
+    if (await depositBilled(scope.tx, invoiceId)) return refused(DEPOSIT_BILLED);
     const credited = await creditedOf(scope.tx, invoiceId);
     if (amount.amount > invoice.total - credited) return refused(invalid(["amount"], "More than is left of the total after earlier credit notes.", "more_than_left"));
     return ok({ id: await issueCreditNote(scope, invoiceId, amount.amount, reason.trim()) });
@@ -396,6 +401,11 @@ export const refundPayment = defineCommand({
       if (!invoiceId)
         return refusedWith(current, invalid(["invoiceId"], "The payment is on several invoices. Choose the invoice that the money comes from.", "invoice_required"));
       if (rest > (onInvoice.get(invoiceId) ?? ZERO)) return refusedWith(current, invalid(["amount"], "More than this payment has on the invoice.", "more_than_left"));
+      if (input.creditNote) {
+        // The payment is locked; the invoice comes second, as below.
+        await tx.$executeRaw`select 1 from invoice where id = ${invoiceId}::uuid for update`;
+        if (await depositBilled(tx, invoiceId)) return refusedWith(current, DEPOSIT_BILLED);
+      }
     }
 
     const reason = input.reason.trim();

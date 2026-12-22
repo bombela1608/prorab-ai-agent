@@ -101,16 +101,24 @@ export const lineOfOrder = (line: Awaited<ReturnType<typeof unbilledLines>>[numb
 });
 
 /**
- * The issued deposits of an order with what each takes off its final invoice: its total less its credit notes
- * (PILOT-B5). A void deposit takes off nothing.
+ * The issued deposits of an order with what each takes off its final invoice: the money paid on it (PILOT-B5). A void
+ * deposit takes off nothing, and a written-off one only what was paid before it was written off (review of #659).
  */
 export async function depositsOf(tx: Transaction, orderId: string) {
   const deposits = await tx.invoice.findMany({
     where: { orderId, kind: "deposit", status: { in: ISSUED_STATUSES } },
-    select: { id: true, number: true, total: true, creditNotes: { select: { amount: true } } },
+    select: { id: true, number: true },
     orderBy: [{ issuedAt: "asc" }, { id: "asc" }],
   });
-  return deposits.map((deposit) => ({ id: deposit.id, number: deposit.number!, left: deposit.total - deposit.creditNotes.reduce((sum, note) => sum + note.amount, ZERO) }));
+  const paid = deposits.length
+    ? await tx.paymentAllocation.groupBy({
+        by: ["invoiceId"],
+        where: { invoiceId: { in: deposits.map((deposit) => deposit.id) }, reversedAt: null, payment: { status: { in: COUNTING_PAYMENT_STATUSES } } },
+        _sum: { amount: true },
+      })
+    : [];
+  const paidOn = new Map(paid.map((entry) => [entry.invoiceId, entry._sum.amount ?? ZERO]));
+  return deposits.map((deposit) => ({ id: deposit.id, number: deposit.number!, left: paidOn.get(deposit.id) ?? ZERO }));
 }
 
 /**
@@ -138,8 +146,13 @@ async function depositLines(tx: Transaction, orderId: string, upTo: bigint): Pro
   return lines;
 }
 
-/** A final invoice before it is issued: its deposit lines made again, for deposits issued or credited since the draft. */
+/**
+ * A final invoice before it is issued: its deposit lines made again, for deposits issued or credited since the draft.
+ * The order is locked, after the invoice as everywhere, so no credit note on a deposit comes in between (depositBilled).
+ */
 export async function refreshDepositLines(scope: CommandScope, invoiceId: string): Promise<void> {
+  const { orderId } = await scope.tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { orderId: true } });
+  if (orderId) await scope.tx.$executeRaw`select 1 from sales_order where id = ${orderId}::uuid for update`;
   const lines = await scope.tx.invoiceLine.findMany({ where: { invoiceId, depositInvoiceId: null }, orderBy: { position: "asc" } });
   await writeInvoiceLines(
     scope,
@@ -160,6 +173,21 @@ export async function refreshDepositLines(scope: CommandScope, invoiceId: string
 export async function hasOpenDeposit(tx: Transaction, orderId: string): Promise<boolean> {
   return (await tx.invoice.count({ where: { orderId, kind: "deposit", status: { in: UNPAID_STATUSES } } })) > 0;
 }
+
+/**
+ * Is this a deposit whose order has an issued final invoice? That invoice already subtracts the money paid on it, so a
+ * credit note on the deposit would take it off twice (review of #659). The caller locked the invoice; the order is
+ * locked after it, as refreshDepositLines does.
+ */
+export async function depositBilled(tx: Transaction, invoiceId: string): Promise<boolean> {
+  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { kind: true, orderId: true } });
+  if (invoice.kind !== "deposit" || !invoice.orderId) return false;
+  await tx.$executeRaw`select 1 from sales_order where id = ${invoice.orderId}::uuid for update`;
+  return (await tx.invoice.count({ where: { orderId: invoice.orderId, kind: "final", status: { in: ISSUED_STATUSES } } })) > 0;
+}
+
+/** The refusal of a credit note on a deposit that a final invoice already subtracts. */
+export const DEPOSIT_BILLED = { code: "GUARD_FAILED", reason: "deposit_billed", message: "The final invoice of the order already subtracts this deposit." } as const;
 
 /**
  * A void deposit no longer holds its order (PILOT-B5). A request whose time to expire passed while the deposit was open
