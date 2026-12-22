@@ -22,10 +22,20 @@ export const SETTINGS = {
   [REMINDER_SETTINGS.invoices]: { value: z.boolean(), default: true },
   /**
    * Receipts of received payments are emailed to the customer (PILOT-B5). Off by default: no email goes to the customers
-   * of a company until it is switched on. Receipts and their PDF are made either way.
+   * of a company until it is switched on. Receipts and their PDF are made either way. Only the owner switches it.
    */
-  [RECEIPT_EMAIL_SETTING]: { value: z.boolean(), default: false },
-} as const;
+  [RECEIPT_EMAIL_SETTING]: { value: z.boolean(), default: false, permission: "tenant.close" },
+} satisfies Record<string, Setting>;
+
+/**
+ * A setting of the catalog. `permission` is needed besides tenant.manage of tenantSettingSet, for a setting that only
+ * the owner may change: emailing receipts sends mail to every customer of the company, so only the owner switches it.
+ */
+export interface Setting {
+  value: z.ZodType;
+  default: unknown;
+  permission?: string;
+}
 
 export type SettingKey = keyof typeof SETTINGS;
 
