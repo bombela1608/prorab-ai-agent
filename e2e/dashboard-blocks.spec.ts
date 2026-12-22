@@ -142,7 +142,8 @@ for (const status of ["Confirmed", "Completed this week"]) {
     const count = Number((await row.innerText()).match(/(\d+) orders?/)![1]);
     await row.click();
     await expect(page).toHaveURL(/\/t\/alpha\/orders\?view=all&status=/);
-    if (count === 0) await expect(page.getByText("No orders here")).toBeVisible();
+    // A list with a filter that finds nothing says so in the words of a search.
+    if (count === 0) await expect(page.getByText("No orders match the search.")).toBeVisible();
     else await expect(page.getByRole("table").getByRole("row")).toHaveCount(count + 1);
   });
 }
