@@ -13,6 +13,15 @@ function quoteUrl(token: string): string {
   return `${base.protocol}//alpha.${base.host}/q/${token}`;
 }
 
+/**
+ * The name of alpha that the page shows, read from its title "Quote <number> from <name>". Other specs save a brand
+ * name in the shared mock (brand.spec), so the name is not written here.
+ */
+async function companyOfTitle(page: Page): Promise<string> {
+  await expect(page).toHaveTitle(/^Quote Q-210 from .+$/);
+  return (await page.title()).replace(/^Quote Q-210 from /, "");
+}
+
 const fresh = () => `fresh-${Date.now().toString(36)}${Math.floor(Math.random() * 1e6)}.alpha`;
 
 /** Nothing on the page scrolls sideways. */
@@ -27,7 +36,7 @@ for (const width of WIDTHS) {
 
     test("the customer reads the quote, is told a name is needed, and accepts it with the name", async ({ page }) => {
       await page.goto(quoteUrl(fresh()));
-      await expect(page).toHaveTitle("Quote Q-210 from Alpha Home Services LLC");
+      const company = await companyOfTitle(page);
       await expect(page.getByRole("heading", { name: "Your quote", level: 1 })).toBeVisible();
       const lines = page.getByRole("table", { name: "Lines of quote Q-210" });
       await expect(lines.getByRole("row")).toHaveCount(3);
@@ -48,17 +57,18 @@ for (const width of WIDTHS) {
       await page.getByRole("region", { name: "Accept the quote" }).getByLabel("Type your name to sign").fill("Maria Perez");
       await page.getByRole("region", { name: "Accept the quote" }).getByRole("button", { name: "Accept quote" }).click();
       await expect(page.getByText(/^You accepted this quote on .+, signed by Maria Perez\.$/)).toBeVisible();
-      await expect(page.getByText("What happens next: Alpha Home Services LLC plans the visit with you and gets in touch about a time.")).toBeVisible();
+      await expect(page.getByText(`What happens next: ${company} plans the visit with you and gets in touch about a time.`)).toBeVisible();
       await expect(page.getByRole("button", { name: "Accept quote" })).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Download PDF" })).toBeVisible();
     });
 
     test("the customer declines with a reason, and the page says whom to call", async ({ page }) => {
       await page.goto(quoteUrl(fresh()));
+      const company = await companyOfTitle(page);
       const decline = page.getByRole("region", { name: "Decline the quote" });
       await decline.getByLabel("Reason (optional)").fill("Too expensive for now.");
       await decline.getByRole("button", { name: "Decline quote" }).click();
-      await expect(page.getByText("You declined this quote. If you change your mind, call Alpha Home Services LLC.")).toBeVisible();
+      await expect(page.getByText(`You declined this quote. If you change your mind, call ${company}.`)).toBeVisible();
       await expect(page.getByRole("region", { name: "Decline the quote" })).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Call (206) 555-0142" })).toHaveAttribute("href", "tel:+12065550142");
     });
@@ -66,9 +76,11 @@ for (const width of WIDTHS) {
 }
 
 test("a link that opens no quote says so, with the company", async ({ page }) => {
+  await page.goto(quoteUrl(fresh()));
+  const company = await companyOfTitle(page);
   await page.goto(quoteUrl("unknown.alpha"));
   await expect(page.getByRole("heading", { name: "This link does not open a quote" })).toBeVisible();
-  await expect(page.getByText("Ask Alpha Home Services LLC for a new link.", { exact: false })).toBeVisible();
+  await expect(page.getByText(`Ask ${company} for a new link.`, { exact: false })).toBeVisible();
 });
 
 for (const width of WIDTHS) {
