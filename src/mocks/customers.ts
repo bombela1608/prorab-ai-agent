@@ -86,7 +86,9 @@ export function customerResolvers(deps: CustomerDeps) {
     customers: (_parent, args, context) => {
       const session = allowed(context, "customer.read");
       const store = deps.storeOf(session.tenantId);
-      const filter = (args.filter ?? {}) as { search?: string | null; kind?: string | null; ownerId?: string | null };
+      const filter = (args.filter ?? {}) as { search?: string | null; kind?: string | null; ownerId?: string | null; created?: { from: unknown; to: unknown } | null };
+      // Like the server: customers created in the period, `to` excluded (PILOT-F7.D23). ISO strings sort by time.
+      const created = filter.created ? { from: new Date(String(filter.created.from)).toISOString(), to: new Date(String(filter.created.to)).toISOString() } : null;
       const search = text(filter.search).toLowerCase();
       const country = deps.countryOf(session.tenantId);
       const rows = store
@@ -94,6 +96,7 @@ export function customerResolvers(deps: CustomerDeps) {
         .filter((customer) => !customer.archivedAt && visible(context, store, customer, "customer.read"))
         .filter((customer) => !filter.kind || customer.kind === filter.kind)
         .filter((customer) => !filter.ownerId || idOf(customer.owner) === filter.ownerId)
+        .filter((customer) => !created || (String(customer.createdAt) >= created.from && String(customer.createdAt) < created.to))
         .filter((customer) => !search || matches(customer, search, country))
         .sort((a, b) => String(a.displayName).localeCompare(String(b.displayName)) || a.id.localeCompare(b.id));
       return deps.connection("CustomerConnection", rows, args);
