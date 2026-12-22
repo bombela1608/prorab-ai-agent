@@ -82,6 +82,9 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/create-bucket.ts
       - run: npm run build
+      # The copy of the demo company, as a release makes it before people use the app. Without it the worker builds one
+      # first, and the hundreds of events of that build delay the sign-up emails of the gate past their wait (#631).
+      - run: npm run demo:build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e:gate
       # main may have moved on during the gate. Then this commit is not offered for approval.

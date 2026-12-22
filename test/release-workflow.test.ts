@@ -31,6 +31,9 @@ describe("release workflow", () => {
     expect(gate).toContain("ref: ${{ github.sha }}");
     expect(gate).toContain("run: npm run build");
     expect(gate).toContain("run: npm run e2e:gate");
+    // The demo copy exists before the gate, as online: a worker that builds it first delays the emails of the gate.
+    expect(gate.indexOf("run: npm run demo:build")).toBeGreaterThan(gate.indexOf("npx prisma migrate deploy"));
+    expect(gate.indexOf("run: npm run demo:build")).toBeLessThan(gate.indexOf("run: npm run e2e:gate"));
     // The gate gets no secret and no role of AWS: it only reads the code.
     expect(gate).not.toContain("secrets.");
     expect(gate).not.toContain("configure-aws-credentials");
