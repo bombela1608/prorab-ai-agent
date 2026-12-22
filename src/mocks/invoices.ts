@@ -141,6 +141,28 @@ export function settleCustomers(store: Store): void {
   }
 }
 
+/** The oldest location of the company, where an invoice without an order belongs. */
+function oldestLocationId(store: Store): string | null {
+  return [...store.all("Location")].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id))[0]?.id ?? null;
+}
+
+/** As the server's invoicesWhere: the location of the order, or the oldest location without one. */
+function invoiceAt(store: Store, invoice: MockRecord, locationId: string): boolean {
+  const order = idOf(invoice.order) ? store.get("SalesOrder", idOf(invoice.order)!) : null;
+  return order ? idOf(order.location) === locationId : oldestLocationId(store) === locationId;
+}
+
+/** As the server's paymentsWhere: the location of the order, or of an order of the invoices it paid. */
+function paymentAt(store: Store, payment: MockRecord, locationId: string): boolean {
+  const order = idOf(payment.order) ? store.get("SalesOrder", idOf(payment.order)!) : null;
+  if (order) return idOf(order.location) === locationId;
+  return ((payment.allocations ?? []) as { invoice: { id: string } }[]).some((part) => {
+    const invoice = store.get("Invoice", part.invoice.id);
+    const own = invoice && idOf(invoice.order) ? store.get("SalesOrder", idOf(invoice.order)!) : null;
+    return own !== null && idOf(own.location) === locationId;
+  });
+}
+
 /** The main email of a customer, or null. */
 function mainEmail(customer: MockRecord | null): string | null {
   const emails = ((customer?.contacts ?? []) as { kind: string; value: string; isPrimary?: boolean }[]).filter((contact) => contact.kind === "EMAIL");
@@ -238,8 +260,10 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
       const session = allowed(context, "invoice.read");
       const store = deps.storeOf(session.tenantId);
       const statuses = (args.status as string[] | null | undefined) ?? null;
+      const locationId = args.locationId ? String(args.locationId) : null;
       const rows = store
         .all("Invoice")
+        .filter((invoice) => !locationId || invoiceAt(store, invoice, locationId))
         .map((invoice) => invoiceView(context, invoice))
         .filter(
           (invoice) =>
@@ -262,10 +286,12 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
       const statuses = (args.status as string[] | null | undefined) ?? null;
       // Like the server: a period is on the time the payment was made, `to` excluded. ISO strings sort by time.
       const period = args.period ? { from: new Date(String((args.period as Args).from)).toISOString(), to: new Date(String((args.period as Args).to)).toISOString() } : null;
-      const rows = deps
-        .storeOf(session.tenantId)
+      const store = deps.storeOf(session.tenantId);
+      const locationId = args.locationId ? String(args.locationId) : null;
+      const rows = store
         .all("Payment")
         .filter((payment) => (!statuses || statuses.includes(String(payment.status))) && (!args.customerId || idOf(payment.customer) === args.customerId))
+        .filter((payment) => !locationId || paymentAt(store, payment, locationId))
         .filter((payment) => !period || (String(payment.createdAt) >= period.from && String(payment.createdAt) < period.to))
         .map((payment) => paymentView(context, payment))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));

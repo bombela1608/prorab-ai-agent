@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { numberHrefs, type NumberHrefs } from "./dashboard-links";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -61,7 +62,6 @@ import { RevenueByWeek } from "./dashboard-revenue";
 import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { MyTasks } from "./my-tasks";
 import { viewQuery } from "./inbox/inbox-shared";
-import { funnelHref } from "./leads/lead-shared";
 import { WaitingConversations } from "./waiting-conversations";
 import { shellOf, staffOf } from "./shell-data";
 import { RecentActivity } from "./recent-activity";
@@ -232,7 +232,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
         {numbers && <DashboardFilters base={base} cookie={cookie} period={choice.period} locationId={choice.locationId} locations={locations} className={SLOT.filters} />}
         {numbers && (
           <Suspense fallback={<NumbersSkeleton title={periodTitle} className={SLOT.numbers} />}>
-            <NumbersBlock numbers={numbers} base={base} title={periodTitle} leadsHref={funnelHref(slug, days, "created")} oneLocation={choice.locationId !== null} />
+            <NumbersBlock numbers={numbers} hrefs={numberHrefs(slug, days, choice.locationId)} title={periodTitle} oneLocation={choice.locationId !== null} />
           </Suspense>
         )}
         {numbers && (
@@ -282,7 +282,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
         )}
         {numbers && can("order.read") && (
           <Suspense fallback={loading(t("start.ordersByStatus"), SLOT.orders)}>
-            <OrdersBlock numbers={numbers} slug={slug} />
+            <OrdersBlock numbers={numbers} slug={slug} locationId={choice.locationId} />
           </Suspense>
         )}
         {numbers && can("employee.read") && can("schedule.read") && (
@@ -312,7 +312,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
         )}
         {numbers && can("invoice.read") && (
           <Suspense fallback={loading(t("start.cashWeek"), SLOT.cashWeek)}>
-            <CashBlock numbers={numbers} slug={slug} today={day.date} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
+            <CashBlock numbers={numbers} slug={slug} locationId={choice.locationId} today={day.date} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
           </Suspense>
         )}
         {payments && (
@@ -360,7 +360,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
 type Numbers = Promise<DashboardQuery["ownerDashboard"] | null>;
 
 /** The four numbers, or the error of the block in their place. */
-async function NumbersBlock({ numbers, title, ...rest }: { numbers: Numbers; base: string; title: string; leadsHref: string; oneLocation: boolean }) {
+async function NumbersBlock({ numbers, title, ...rest }: { numbers: Numbers; hrefs: NumberHrefs; title: string; oneLocation: boolean }) {
   const loaded = await numbers;
   return loaded ? <DashboardNumbers numbers={loaded} title={title} className={SLOT.numbers} {...rest} /> : <DashboardBlock title={title} state="error" className={SLOT.numbers} />;
 }
@@ -497,14 +497,14 @@ async function ConversionBlock({ numbers, slug }: { numbers: Numbers; slug: stri
   return <ConversionFunnel conversion={loaded ? loaded.conversion : null} slug={slug} className={SLOT.conversion} />;
 }
 
-async function CashBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; today: string; canCreate: boolean }) {
+async function CashBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; locationId: string | null; today: string; canCreate: boolean }) {
   const loaded = await numbers;
   return <CashThisWeek days={loaded?.cashWeek ?? null} overdue={loaded?.overdue ?? null} className={SLOT.cashWeek} {...rest} />;
 }
 
-async function OrdersBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
+async function OrdersBlock({ numbers, slug, locationId }: { numbers: Numbers; slug: string; locationId: string | null }) {
   const loaded = await numbers;
-  return <OrdersByStatus bars={loaded ? loaded.orderStatuses : null} slug={slug} className={SLOT.orders} />;
+  return <OrdersByStatus bars={loaded ? loaded.orderStatuses : null} slug={slug} locationId={locationId} className={SLOT.orders} />;
 }
 
 async function TeamBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; listHref?: string; inviteHref: string | null }) {

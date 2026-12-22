@@ -11,7 +11,9 @@ vi.mock("@/platform/pages", () => ({
     const name = document.definitions[0].name?.value ?? "";
     started.push(name);
     const data =
-      name === "InvoiceCounts"
+      name === "DashboardLocations"
+        ? { me: { locations: [] }, locations: { nodes: [] } }
+        : name === "InvoiceCounts"
         ? { overdue: { totalCount: 0 }, open: { totalCount: 0 }, drafts: { totalCount: 0 }, tenant: { timeZone: "UTC" }, locations: { nodes: [] } }
         : { invoices: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: 0 } };
     return new Promise((resolve) => {
@@ -44,11 +46,11 @@ async function open(view: string | undefined) {
 
 describe("the invoices page", () => {
   it("asks for the counts and the named view at the same time", async () => {
-    expect(await open("paid")).toEqual(["InvoiceCounts", "Invoices"]);
+    expect(await open("paid")).toEqual(["DashboardLocations", "InvoiceCounts", "Invoices"]);
   });
 
   it("asks for the list after the counts when they choose the view", async () => {
-    expect(await open(undefined)).toEqual(["InvoiceCounts"]);
-    expect(started).toEqual(["InvoiceCounts", "Invoices"]);
+    expect(await open(undefined)).toEqual(["DashboardLocations", "InvoiceCounts"]);
+    expect(started).toEqual(["DashboardLocations", "InvoiceCounts", "Invoices"]);
   });
 });

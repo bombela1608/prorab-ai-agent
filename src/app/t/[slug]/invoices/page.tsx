@@ -5,7 +5,10 @@ import { requireStaff, runOperation } from "@/platform/pages";
 import { isCalendarDate } from "@/platform/time/zones";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
-import { DUE_PARAM, firstView, INVOICE_VIEWS, isInvoiceView, VIEW_PARAM, viewVariables } from "./invoice-model";
+import { isUuid } from "@/platform/ids";
+import { LOCATION_FILTER_PARAM, locationFilterOf } from "../list-filters";
+import { listLocations } from "../list-locations";
+import { DUE_PARAM, firstView, isInvoiceView, VIEW_PARAM, viewVariables } from "./invoice-model";
 import { newInvoiceHref } from "./invoice-paths";
 import { InvoicesView } from "./invoices-view";
 
@@ -15,7 +18,7 @@ const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control bg-b
 
 /**
  * Invoices by view: Overdue, Open, Drafts, Paid and All. It opens with Overdue if there are any, otherwise with Open.
- * Cost: `InvoiceCounts` and `Invoices`; at the same time when the address names the view, else one after the other,
+ * Cost: `DashboardLocations` for the location filter (#433), `InvoiceCounts` and `Invoices`; all at the same time when the address names the view, else `Invoices` after the others,
  * because the counts choose the view (#359).
  */
 export default async function InvoicesPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -25,13 +28,20 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   // The open invoices due on one day, from the dashboard (PILOT-F7.D17).
   const due = typeof query[DUE_PARAM] === "string" && isCalendarDate(query[DUE_PARAM]) ? query[DUE_PARAM] : null;
   const named = due ? "open" : isInvoiceView(query[VIEW_PARAM]) ? query[VIEW_PARAM] : null;
-  const [counts, ofNamed] = await Promise.all([
+  // The location of the dashboard's number or bar, or chosen on the list (#433).
+  // The list asks for the location of the address at once; only if it is not one of the person's own does it ask again.
+  // An id that is not a UUID is refused by the API, so it is not asked for.
+  const value = query[LOCATION_FILTER_PARAM];
+  const asked = typeof value === "string" && isUuid(value) ? value : null;
+  const [choices, counts, ofNamed] = await Promise.all([
+    listLocations(context),
     runOperation(context, InvoiceCountsDocument, {}),
-    named ? runOperation(context, InvoicesDocument, viewVariables(named, due)) : null,
+    named ? runOperation(context, InvoicesDocument, viewVariables(named, due, asked)) : null,
   ]);
+  const locationId = locationFilterOf(query, choices);
   const overdue = counts.overdue.totalCount ?? 0;
   const view = named ?? firstView(overdue);
-  const first = ofNamed ?? (await runOperation(context, InvoicesDocument, INVOICE_VIEWS[view]));
+  const first = (asked === locationId ? ofNamed : null) ?? (await runOperation(context, InvoicesDocument, viewVariables(view, named ? due : null, locationId)));
   return (
     <>
       <PageHeader
@@ -45,10 +55,12 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
         }
       />
       <InvoicesView
-        key={`${view}-${due ?? ""}`}
+        key={`${view}-${due ?? ""}-${locationId ?? ""}`}
         slug={slug}
         view={view}
         due={due}
+        locationId={locationId}
+        choices={choices}
         initial={first.invoices}
         counts={{ overdue, open: counts.open.totalCount ?? 0, drafts: counts.drafts.totalCount ?? 0 }}
         zone={counts.tenant.timeZone}

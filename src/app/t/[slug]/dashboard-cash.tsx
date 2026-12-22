@@ -3,7 +3,7 @@ import { BarChart, type Bar } from "@/ui/charts/bar-chart";
 import { DashboardBlock } from "@/ui/dashboard-block";
 import { formatMoney, formatWeekday } from "@/ui/format";
 import { t } from "@/ui/messages";
-import { invoicesDueHref, invoicesHref, newInvoiceHref } from "./invoices/invoice-paths";
+import { invoicesDueHref, invoicesHref, invoicesViewHref, newInvoiceHref } from "./invoices/invoice-paths";
 
 // The block "Cash this week" of the start page (PILOT-F7.D17): one bar per day from Monday, each the open balance of the
 // invoices due that day from `cashWeek` of ownerDashboard, today marked; a bar opens the invoices due that day. Under
@@ -14,8 +14,8 @@ const LINK = "inline-flex min-h-control-touch items-center self-start text-sm fo
 
 export type CashDay = { date: string; amount: { amount: string; currency: string } };
 
-/** One bar per day, today marked, each opening the invoices due that day. */
-export function cashBars(days: readonly CashDay[], today: string, slug: string): Bar[] {
+/** One bar per day, today marked, each opening the invoices due that day at the chosen location (#433). */
+export function cashBars(days: readonly CashDay[], today: string, slug: string, locationId: string | null = null): Bar[] {
   return days.map((day) => ({
     key: day.date,
     label: formatWeekday(day.date),
@@ -23,7 +23,7 @@ export function cashBars(days: readonly CashDay[], today: string, slug: string):
     value: Number(day.amount.amount),
     text: formatMoney(day.amount.amount, day.amount.currency),
     current: day.date === today,
-    href: invoicesDueHref(slug, day.date),
+    href: invoicesDueHref(slug, day.date, locationId),
   }));
 }
 
@@ -36,6 +36,7 @@ export function CashThisWeek({
   overdue,
   today,
   slug,
+  locationId = null,
   canCreate,
   className,
 }: {
@@ -43,10 +44,12 @@ export function CashThisWeek({
   overdue: { amount: string; currency: string } | null;
   today: string;
   slug: string;
+  /** The location chosen on the dashboard, which the lists keep (#433). */
+  locationId?: string | null;
   canCreate: boolean;
   className?: string;
 }) {
-  const bars = days ? cashBars(days, today, slug) : null;
+  const bars = days ? cashBars(days, today, slug, locationId) : null;
   const late = overdue && BigInt(overdue.amount) > BigInt(0) ? overdue : null;
   return (
     <DashboardBlock
@@ -72,7 +75,7 @@ export function CashThisWeek({
         <div className="flex flex-col gap-2 p-4">
           <BarChart bars={bars} title={t("start.cashWeek")} currentLabel={t("start.today")} nameHeader={t("start.day")} valueHeader={t("start.amountDue")} />
           {late && (
-            <Link href={`${invoicesHref(slug)}?view=overdue`} className={LINK}>
+            <Link href={invoicesViewHref(slug, "overdue", locationId)} className={LINK}>
               {t("start.overdueSum", { amount: formatMoney(late.amount, late.currency) })}
             </Link>
           )}

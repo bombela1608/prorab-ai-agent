@@ -44,6 +44,32 @@ describe("ownerDashboard mock", () => {
   });
 });
 
+describe("the numbers of one location (#433)", () => {
+  it("equal the lists that the cards open with the same location and days", async () => {
+    const { locations } = await run<{ locations: { nodes: { id: string }[] } }>("{ locations(first: 50) { nodes { id } } }");
+    expect(locations.nodes.length).toBeGreaterThan(1);
+    const QUERY = `query($period: DateRange!, $locationId: ID) { ownerDashboard(period: $period, locationId: $locationId) { revenue { amount } activeOrders unpaid { amount } } }`;
+    const LOCATION_LISTS = `query($locationId: ID, $period: DateTimeRange) {
+      orders(filter: { status: [CONFIRMED, IN_PROGRESS, ON_HOLD], locationId: $locationId }, first: 200) { nodes { id } }
+      invoices(status: [OPEN, PARTIALLY_PAID], locationId: $locationId, first: 200) { nodes { balance { amount } } }
+      payments(status: [SUCCEEDED, PARTIALLY_REFUNDED, DISPUTED], locationId: $locationId, period: $period, first: 200) { nodes { amount { amount } refunded { amount } } }
+    }`;
+    type Lists = { orders: { nodes: unknown[] }; invoices: { nodes: { balance: { amount: string } }[] }; payments: { nodes: { amount: { amount: string }; refunded: { amount: string } | null }[] } };
+    const sum = (values: string[]) => String(values.reduce((total, value) => total + BigInt(value), BigInt(0)));
+    let differs = false;
+    const all = (await run<{ ownerDashboard: Dashboard }>(QUERY, { period: YEAR })).ownerDashboard;
+    for (const { id } of locations.nodes) {
+      const numbers = (await run<{ ownerDashboard: Dashboard }>(QUERY, { period: YEAR, locationId: id })).ownerDashboard;
+      const lists = await run<Lists>(LOCATION_LISTS, { locationId: id, period: { from: "2000-01-01T00:00:00.000Z", to: "2101-01-01T00:00:00.000Z" } });
+      expect(numbers.activeOrders).toBe(lists.orders.nodes.length);
+      expect(numbers.unpaid?.amount).toBe(sum(lists.invoices.nodes.map((invoice) => invoice.balance.amount)));
+      expect(numbers.revenue?.amount).toBe(sum(lists.payments.nodes.map((payment) => String(BigInt(payment.amount.amount) - BigInt(payment.refunded?.amount ?? "0")))));
+      differs ||= numbers.activeOrders !== all.activeOrders || numbers.unpaid?.amount !== all.unpaid?.amount || numbers.revenue?.amount !== all.revenue?.amount;
+    }
+    expect(differs).toBe(true);
+  });
+});
+
 describe("the top unpaid invoices of the mock (PILOT-F7.D8)", () => {
   it("are open invoices of the list, overdue ones first, at most 5", async () => {
     const { ownerDashboard } = await run<{ ownerDashboard: { topUnpaid: { id: string; isOverdue: boolean }[] } }>("query ($period: DateRange!) { ownerDashboard(period: $period) { topUnpaid { id isOverdue } } }", { period: YEAR });

@@ -1311,7 +1311,8 @@
       "confirm": "Plan visit",
       "chooseFirst": "Choose a time first.",
       "servicesFirst": "Choose the services first; the free times follow their duration."
-    }
+    },
+    "activeStatuses": "Active: confirmed, in progress or on hold"
   },
   "newOrder": {
     "noLocation": "Every location is archived. Restore one in Settings → Locations to create an order.",
@@ -1859,7 +1860,9 @@
     "takenBack": "The payment was taken back.",
     "empty": "No payments yet.",
     "emptyHint": "Payments recorded on invoices, orders and customers are listed here.",
-    "recordedToast": "The payment was recorded."
+    "recordedToast": "The payment was recorded.",
+    "receivedIn": "Received from {from} to {to}",
+    "anyDay": "All payments"
   },
   "inbox": {
     "title": "Inbox",
@@ -2386,5 +2389,9 @@
     "end": "End tour",
     "away": "The tour waits at step {number} of {total}.",
     "continue": "Continue the tour"
+  },
+  "lists": {
+    "location": "Location",
+    "allLocations": "All locations"
   }
 }

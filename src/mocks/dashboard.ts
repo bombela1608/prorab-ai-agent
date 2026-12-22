@@ -81,12 +81,14 @@ export function dashboardResolvers(deps: {
         const days = Math.round((Date.parse(period.to) - Date.parse(period.from)) / DAY_MS) + 1;
         const before = { from: new Date(Date.parse(period.from) - days * DAY_MS).toISOString().slice(0, 10), to: new Date(Date.parse(period.from) - DAY_MS).toISOString().slice(0, 10) };
         const within = (value: unknown, range: { from: string; to: string }) => dayOf(value) >= range.from && dayOf(value) <= range.to;
-        const payments = session.can("payment.read") ? await rows(deps.lists.payments, { status: RECEIVED }) : null;
+        // The numbers and the lists they open take the same location (#433).
+        const at = args.locationId ? { locationId: String(args.locationId) } : {};
+        const payments = session.can("payment.read") ? await rows(deps.lists.payments, { status: RECEIVED, ...at }) : null;
         const received = (range: { from: string; to: string }) =>
           (payments ?? []).filter((payment) => within(payment.createdAt, range)).reduce((sum, payment) => sum + cents(payment.amount) - cents(payment.refunded), BigInt(0));
-        const orders = session.can("order.read") ? await rows(deps.lists.orders, { filter: { status: ACTIVE_ORDERS } }) : null;
+        const orders = session.can("order.read") ? await rows(deps.lists.orders, { filter: { status: ACTIVE_ORDERS, ...at } }) : null;
         const leads = session.can("lead.read") ? await rows(deps.lists.leads, {}) : null;
-        const open = session.can("invoice.read") ? await rows(deps.lists.invoices, { status: UNPAID }) : null;
+        const open = session.can("invoice.read") ? await rows(deps.lists.invoices, { status: UNPAID, ...at }) : null;
         const now = Date.now();
         const overdue = (open ?? []).filter((invoice) => invoice.isOverdue === true || (invoice.dueAt !== null && invoice.dueAt !== undefined && Date.parse(String(invoice.dueAt)) < now));
         const waiting = session.can("conversation.read") ? await rows(deps.lists.conversations, { filter: { status: ["HUMAN_QUEUED"] } }) : [];

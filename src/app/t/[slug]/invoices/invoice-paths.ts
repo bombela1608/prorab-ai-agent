@@ -1,3 +1,5 @@
+import { LOCATION_FILTER_PARAM, withQuery } from "../list-filters";
+import { DUE_PARAM, VIEW_PARAM, type InvoiceView } from "./invoice-model";
 /** The list of invoices. */
 export const invoicesHref = (slug: string) => `/t/${encodeURIComponent(slug)}/invoices`;
 /** One invoice. */
@@ -8,7 +10,11 @@ export function newInvoiceHref(slug: string, from: { customer?: string; order?: 
   return `${invoicesHref(slug)}/new${query ? `?${query}` : ""}`;
 }
 /**
- * The open invoices due on one calendar day (PILOT-F7.D17). The start page has no location filter yet; when it gets one,
- * the link must carry the location too, so the list shows what the bar sums (review of #537).
+ * The open invoices due on one calendar day (PILOT-F7.D17), at the location chosen on the dashboard, so the list shows
+ * what the bar sums (review of #537, #433).
  */
-export const invoicesDueHref = (slug: string, date: string) => `${invoicesHref(slug)}?due=${encodeURIComponent(date)}`;
+export const invoicesDueHref = (slug: string, date: string, locationId: string | null = null) =>
+  withQuery(invoicesHref(slug), { [DUE_PARAM]: date, [LOCATION_FILTER_PARAM]: locationId });
+/** A view of the list at a location, as a number of the dashboard opens it (#433). */
+export const invoicesViewHref = (slug: string, view: InvoiceView, locationId: string | null = null) =>
+  withQuery(invoicesHref(slug), { [VIEW_PARAM]: view, [LOCATION_FILTER_PARAM]: locationId });
