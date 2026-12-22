@@ -1,0 +1,35 @@
+# The shifts page (PILOT-F8.1): the shifts and time off of a week, saving and deleting a shift.
+
+fragment ShiftCell on Shift {
+  id
+  version
+  startsAt
+  endsAt
+  employee { id fullName }
+  location { id name }
+}
+
+query ShiftsSetting {
+  tenant { timeZone }
+  me { locations { id } }
+  locations(first: 100) { nodes { id name timeZone archivedAt } }
+}
+
+query ShiftsWeek($period: DateTimeRange!) {
+  shifts(period: $period) { ...ShiftCell }
+  timeOff(period: $period) { id kind startsAt endsAt employee { id } }
+}
+
+mutation ShiftSave($id: ID, $employeeId: ID!, $locationId: ID!, $startsAt: DateTime!, $endsAt: DateTime!, $version: Int) {
+  shiftSave(id: $id, employeeId: $employeeId, locationId: $locationId, startsAt: $startsAt, endsAt: $endsAt, version: $version) {
+    shift { ...ShiftCell }
+    errors { code reason message field details }
+  }
+}
+
+mutation ShiftDelete($id: ID!) {
+  shiftDelete(id: $id) {
+    deletedId
+    errors { code reason message field details }
+  }
+}
