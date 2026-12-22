@@ -189,6 +189,10 @@ describe("card refunds", () => {
         idempotencyKey: id,
       },
     });
+    // Every record with a status has one `created` in its history, as the checkout will write it.
+    await owner.stateTransition.create({
+      data: { id: newId(), tenantId: company.id, entityType: "payment", entityId: id, event: "created", toState: "succeeded", actorType: "system", eventId: newId(), occurredAt: new Date() },
+    });
     await owner.paymentAllocation.create({ data: { id: newId(), tenantId: company.id, paymentId: id, invoiceId, amount: BigInt(amount) } });
     await owner.invoice.update({ where: { id: invoiceId }, data: { status: "paid", balance: BigInt(0) } });
     return id;
