@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { imageExists, MIGRATION_POLL_SECONDS, MIGRATION_WAIT_MINUTES, runningReleaseTasks, waitForStop, type TaskState } from "../scripts/release-task";
+import { buildDemoCopy, imageExists, MIGRATION_POLL_SECONDS, MIGRATION_WAIT_MINUTES, runningReleaseTasks, waitForStop, type TaskState } from "../scripts/release-task";
 
 const failing = (stderr: string) => () => {
   throw Object.assign(new Error("Command failed: aws ecr describe-images"), { stderr });
@@ -61,5 +61,20 @@ describe("runningReleaseTasks", () => {
       throw Object.assign(new Error("Command failed"), { stderr: "ThrottlingException" });
     };
     expect(() => runningReleaseTasks(throttled, () => {})).toThrow("could not be read");
+  });
+});
+
+describe("buildDemoCopy", () => {
+  it("builds the demo company after the migrations", () => {
+    const warnings: string[] = [];
+    expect(buildDemoCopy(() => 0, (text) => warnings.push(text))).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+
+  it("lets the release go on when the build fails or does not start, and says so in the log", () => {
+    const warnings: string[] = [];
+    expect(buildDemoCopy(() => 1, (text) => warnings.push(text))).toBe(false);
+    expect(buildDemoCopy(() => null, (text) => warnings.push(text))).toBe(false);
+    expect(warnings).toEqual([expect.stringMatching(/not built \(exit code 1\); the release goes on/), expect.stringMatching(/exit code none/)]);
   });
 });

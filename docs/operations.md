@@ -95,7 +95,7 @@ The release does this:
 1. It updates `ProrabBase`.
 2. It stops if the name servers of the domain are not the ones of the zone. The certificate of `app.` cannot be checked before.
 3. It builds the image for ARM and pushes it, unless the repository has it.
-4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application.
+4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application, then a fresh copy of the [demo company](#the-demo-company). A failed demo build does not stop the release.
 5. It updates `Prorab`. ECS starts the new version next to the old one. If the new one does not answer `/health` within 2 minutes, ECS stops it and the old one keeps running.
 
 The first release creates the services without tasks, runs step 4, then starts them. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Sign-up is open since 2026-12-19 and the app does not get the code; to close sign-up, set `SIGN_UP_OPEN` in `infra/stack.ts` to false and release, then give the code to invited owners.
@@ -236,6 +236,22 @@ What changes with each value:
 The currency changes only while the company has no prices, no leads with a value, no orders, no invoices and no payments. Otherwise the command refuses with `GUARD_FAILED (currency_in_use)` and the counts. Amounts are never converted, so the owner then creates a new company.
 
 The country changes only while the company has no issued invoice: the tax of an issued invoice belongs to the country it was charged in. Otherwise the command refuses with `GUARD_FAILED (country_in_use)` and the count. Draft invoices do not count: their tax rate moves with the company before they are issued.
+
+## The demo company
+
+The public demo (PILOT-B11) shows the invented company "Bright Home Services" at the address `demo`. Visitors only read it. Each copy is built by the script in `src/modules/demo`, through the commands of a real company, and uses the fakes of email and AI, so nothing of it reaches a person or a provider.
+
+**New copies.** A copy is built under `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy `demo-old-<yyyymmdd>`. Copies are built:
+
+- by each release, after the migrations;
+- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time;
+- by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
+
+If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them.
+
+**Switching the demo off.** The demo is open only while the setting `DEMO_ENABLED` is `true` (PILOT-B11.3). It is `false` by default; then `/auth/demo` answers "not found" and open demo sessions end with their next request. Switching it on in production is the owner's decision.
+
+**Deleting old copies.** Run `npm run demo:purge` in the release task. It deletes every `demo-old-...` copy: its files, invitation links and sessions, every row of its tables with the purge login, and then its row. Nothing of an old copy stays, and nothing of the copy at `demo` can be deleted: the purge login may delete only rows of a company in `purging` or of an old demo copy. If it stops, run it again. One copy is about 1,000 rows. A nightly task for it in production waits for the owner; until then old copies stay.
 
 ## Deleting a company
 
