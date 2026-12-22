@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { CompanyContactDocument, LocationsDocument, NextVisitsDocument } from "@/generated/graphql/staff";
+import { CompanyContactDocument, LocationsDocument, NextVisitsDocument, ServiceAreasDocument } from "@/generated/graphql/staff";
 import { CONTACT_SETTING, contactOf } from "@/modules/company/contact";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
@@ -14,7 +14,8 @@ const NEXT_VISITS_DAYS = 90;
 
 /**
  * Locations with address, time zone and opening hours, and the phone and email of the company for those who manage it
- * (#243). Cost: one operation, one more for the phone and email, one more with the next visits of the chosen location.
+ * (#243), and the postal codes each location serves for those who manage the catalog (#454). Cost: one operation, one
+ * more for the phone and email, one more for the postal codes, one more with the next visits of the chosen location.
  */
 export default async function LocationsPage({
   params,
@@ -36,6 +37,8 @@ export default async function LocationsPage({
   const contact = context.session.can("tenant.manage")
     ? contactOf((await runOperation(context, CompanyContactDocument, {})).settings.find((setting) => setting.key === CONTACT_SETTING)?.value)
     : null;
+  // Changing the postal codes needs catalog.manage, as serviceAreaSave does; reading them needs catalog.read.
+  const areas = context.session.can("catalog.manage") ? (await runOperation(context, ServiceAreasDocument, {})).serviceAreas : null;
   const now = new Date();
   const next =
     selected && canSchedule
@@ -55,6 +58,7 @@ export default async function LocationsPage({
       zone={data.tenant.timeZone}
       nextVisits={next?.appointments.nodes.map((visit) => visit.startsAt) ?? []}
       contact={contact}
+      areas={areas}
     />
   );
 }

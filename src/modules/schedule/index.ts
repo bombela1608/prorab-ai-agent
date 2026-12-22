@@ -8,4 +8,5 @@ export { registerScheduleHandlers, subscribeScheduleChanged, SCHEDULE_TOPIC } fr
 
 // Visits show their status changes to those who may read the visit.
 addHistorySubject("APPOINTMENT", { permission: "schedule.read", reaches: async (tx, filter, id) => (await tx.appointment.count({ where: { AND: [{ id }, visitsInRange(filter)] } })) > 0 });
-export { onlineLocation, postalCodeOf, type OnlineLocation } from "./areas";
+export { onlineLocation, type OnlineLocation } from "./areas";
+export { postalCodeOf } from "./postal-codes";

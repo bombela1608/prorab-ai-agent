@@ -42,3 +42,23 @@ mutation CompanyContactSave($value: JSON!) {
     errors { code reason message field details }
   }
 }
+
+# The postal codes the locations serve (PILOT-F8.3, #454).
+fragment ServiceAreaFields on ServiceArea {
+  id
+  version
+  name
+  postalCodes
+  location { id name archivedAt }
+}
+
+query ServiceAreas {
+  serviceAreas { ...ServiceAreaFields }
+}
+
+mutation ServiceAreaSave($id: ID, $name: String!, $locationId: ID!, $postalCodes: [String!]!, $version: Int) {
+  serviceAreaSave(id: $id, name: $name, locationId: $locationId, postalCodes: $postalCodes, version: $version) {
+    serviceArea { ...ServiceAreaFields }
+    errors { code reason message field details }
+  }
+}

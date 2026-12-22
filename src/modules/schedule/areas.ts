@@ -6,7 +6,7 @@ import type { UserError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
-import { AREA_NAME_MAX, POSTAL_CODE_MAX, POSTAL_CODES_MAX } from "./rules";
+import { AREA_NAME_MAX, POSTAL_CODE_MAX, POSTAL_CODES_MAX, postalCodeOf } from "./postal-codes";
 
 // Service areas of PILOT-B6.5: the postal codes a location serves. An online booking goes to the location that lists the
 // postal code of the customer; outside of all lists there is no online booking. The office books anywhere.
@@ -24,10 +24,6 @@ const invalid = (field: string[], message: string, reason = "invalid", details?:
   ...(details ? { details } : {}),
 });
 
-/** A postal code as it is stored and compared: no space at the ends, one space inside at most, capital letters. */
-export function postalCodeOf(text: string): string {
-  return text.trim().replace(/\s+/g, " ").toUpperCase();
-}
 
 /**
  * The codes that a postal code of a customer matches in a list: itself, and for a US ZIP+4 such as 98101-1234 also the

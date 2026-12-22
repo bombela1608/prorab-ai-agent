@@ -15,6 +15,8 @@ import { BackToStart } from "../../back-to-start";
 import { ContactForm } from "./contact-form";
 import { LocationForm } from "./location-form";
 import { LOCATION_PARAM, NEW } from "./location-paths";
+import type { AreaRow } from "./postal-codes";
+import { ServiceAreaPanel } from "./service-area-panel";
 
 
 function place(location: LocationFieldsFragment): string {
@@ -31,6 +33,7 @@ export function LocationsView({
   zone,
   nextVisits,
   contact,
+  areas,
 }: {
   locations: LocationFieldsFragment[];
   selected: LocationFieldsFragment | null;
@@ -41,6 +44,8 @@ export function LocationsView({
   nextVisits: string[];
   /** The phone and email of the company; null without the permission to change them. */
   contact: CompanyContact | null;
+  /** The postal codes of all locations; null without the permission to change them. */
+  areas: readonly AreaRow[] | null;
 }) {
   const pathname = usePathname();
   const params = useSearchParams();
@@ -78,7 +83,10 @@ export function LocationsView({
   const detail = creating ? (
     <LocationForm key={NEW} location={null} country={country} zone={zone} nextVisits={[]} listHref={hrefOf(null)} onlyOne={false} />
   ) : selected ? (
-    <LocationForm key={`${selected.id}:${selected.version}`} location={selected} country={country} zone={zone} nextVisits={nextVisits} listHref={hrefOf(null)} onlyOne={locations.length === 1} />
+    <div className="flex flex-col gap-4">
+      <LocationForm key={`${selected.id}:${selected.version}`} location={selected} country={country} zone={zone} nextVisits={nextVisits} listHref={hrefOf(null)} onlyOne={locations.length === 1} />
+      {areas && <ServiceAreaPanel location={selected} country={selected.address?.country || country} areas={areas} />}
+    </div>
   ) : (
     <EmptyState icon={<MapPin size={32} />} title={t("locations.nothingSelected")} />
   );
