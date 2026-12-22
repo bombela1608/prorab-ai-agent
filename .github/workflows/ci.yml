@@ -136,6 +136,9 @@ jobs:
       - run: npx tsx scripts/create-bucket.ts
       # The production build must succeed. The integration stories run against it.
       - run: npm run build
+      # The copy of the demo company, as a release makes it. Without it the worker builds one first, and the hundreds of
+      # events of that build delay the emails of the first tests past their wait (PILOT-B11, #631).
+      - run: npm run demo:build
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --project=integration --shard=${{ matrix.shard }}/2
       - if: failure()
