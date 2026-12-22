@@ -9,6 +9,9 @@ import { agentOf } from "./queries";
 
 // The results and the runs of AI for docs/api/graphql/staff/02-pilot.graphql (PILOT-B3, decided on #411).
 
+/** Statuses of a conversation that a person holds: it waits for one or one answers it. */
+const WITH_PERSON = ["human_queued", "human_active"];
+
 /** `ai_run.cost_micros` per cent of `Money`. */
 const MICROS_PER_CENT = BigInt(10_000);
 
@@ -33,7 +36,8 @@ function filterId(value: unknown, what: string): string | null {
 
 /**
  * `aiResults`: the customer conversations created in the period, without spam, and of them those with at least one answer
- * of AI and no handover to a person. Cost: one transaction of two counts over the conversations of the company, each
+ * of AI and no handover to a person. A handover is a handoff, a status that a person holds, or an answer of a member to the
+ * customer: a person who answers took the conversation over (decided on #411). Cost: one transaction of two counts over the conversations of the company, each
  * with a lookup of messages by conversation and of handovers.
  */
 export function readAiResults(context: RequestContext, args: Record<string, unknown>) {
@@ -42,7 +46,15 @@ export function readAiResults(context: RequestContext, args: Record<string, unkn
   return withTenant(context.tenantId, async (tx) => ({
     conversations: await tx.conversation.count({ where: started }),
     solvedAlone: await tx.conversation.count({
-      where: { AND: [started, { messages: { some: { authorType: "ai", isInternal: false } } }, { handoffs: { none: {} } }] },
+      where: {
+        AND: [
+          started,
+          { status: { notIn: WITH_PERSON } },
+          { messages: { some: { authorType: "ai", isInternal: false } } },
+          { messages: { none: { authorType: "staff", isInternal: false } } },
+          { handoffs: { none: {} } },
+        ],
+      },
     }),
   }));
 }

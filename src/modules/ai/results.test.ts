@@ -23,12 +23,12 @@ let company: { id: string; slug: string };
 let agentId: string;
 const run = (query: string, variables: Record<string, unknown> = {}, login = founder) => staff(company.slug, login.cookie, query, variables);
 
-type Shape = { createdAt?: Date; audience?: string; spam?: boolean; answers?: ("ai" | "staff" | "ai-note")[]; handoff?: boolean };
+type Shape = { createdAt?: Date; audience?: string; status?: string; spam?: boolean; answers?: ("ai" | "staff" | "ai-note")[]; handoff?: boolean };
 
 /** A conversation of a visitor as the inbox stores it, with the answers and handover it is given. */
-async function conversation({ createdAt = IN_PERIOD, audience = "customer", spam = false, answers = [], handoff = false }: Shape) {
+async function conversation({ createdAt = IN_PERIOD, audience = "customer", status = "received", spam = false, answers = [], handoff = false }: Shape) {
   const id = newId();
-  await owner.conversation.create({ data: { id, tenantId: company.id, audience, isSpam: spam, visitorName: "Vera Visitor", lastMessageAt: createdAt, createdAt } });
+  await owner.conversation.create({ data: { id, tenantId: company.id, audience, status, isSpam: spam, visitorName: "Vera Visitor", lastMessageAt: createdAt, createdAt } });
   await owner.message.create({ data: { id: newId(), tenantId: company.id, conversationId: id, authorType: "customer", channel: "web", body: "Do you clean gutters?", createdAt } });
   for (const answer of answers) {
     await owner.message.create({
@@ -106,6 +106,10 @@ describe("aiResults", () => {
     await conversation({ answers: ["ai", "ai"] }); // solved alone, counted once
     await conversation({ answers: ["ai"], handoff: true }); // handed over
     await conversation({ answers: ["staff"] }); // answered by a person
+    await conversation({ answers: ["ai", "staff"] }); // a member answered after AI: a handover too
+    await conversation({ answers: ["ai"], status: "human_queued" }); // waits for a person
+    await conversation({ answers: ["ai"], status: "human_active" }); // a person holds it
+    await conversation({ answers: ["ai"], status: "waiting_customer" }); // AI waits for the customer: still solved alone
     await conversation({ answers: ["ai-note"] }); // a note of AI is no answer
     await conversation({}); // not answered yet
     await conversation({ answers: ["ai"], spam: true }); // spam: not counted
@@ -115,7 +119,7 @@ describe("aiResults", () => {
 
     const answer = await run(RESULTS, { period: PERIOD });
     expect(answer.errors).toBeUndefined();
-    expect(answer.data!.aiResults).toEqual({ conversations: 6, solvedAlone: 2 });
+    expect(answer.data!.aiResults).toEqual({ conversations: 10, solvedAlone: 3 });
   });
 
   it("gives zeros for a period without conversations", async () => {
