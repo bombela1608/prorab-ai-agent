@@ -418,6 +418,24 @@ describe("sessions", () => {
     expect((await askForLink(alpha.slug, email)).sent).toBeNull();
   });
 
+  // #663: a removed email that the office adds back opens the portal again, with a new sign-in.
+  it("start again after the office adds the removed email back, and the old session stays ended", async () => {
+    const email = uniqueEmail("back");
+    const cookies = await signIn(alpha.slug, email, "Bo Back");
+    const customerId = (await owner.customerAccount.findUniqueOrThrow({ where: { tenantId_email: { tenantId: alpha.id, email } } })).customerId;
+    const save = async (contacts: { kind: string; value: string }[]) =>
+      expect(
+        (await executeCommand(saveCustomer, await contextOf(alpha.id, founder), { id: customerId, input: { kind: "PERSON", displayName: "Bo Back", contacts } }, { idempotencyKey: newId() })).ok,
+      ).toBe(true);
+    await save([{ kind: "EMAIL", value: uniqueEmail("wrong") }]);
+    expect((await askForLink(alpha.slug, email)).sent).toBeNull();
+
+    await save([{ kind: "EMAIL", value: email }]);
+    expect((await portal(alpha.slug, cookies, "{ profile { id } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+    const again = await signIn(alpha.slug, email, "Bo Back");
+    expect((await portal(alpha.slug, again, "{ profile { id } }")).data?.profile.id).toBe(customerId);
+  });
+
   it("go on when the office saves the customer and keeps the email", async () => {
     const email = uniqueEmail("kept");
     const cookies = await signIn(alpha.slug, email, "Kim Kept");
