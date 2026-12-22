@@ -67,6 +67,22 @@ describe("own records of a signed-in customer in the mock", () => {
     expect((await run("{ profile { displayName } }", session, {}, OTHER)).code).toBe("UNAUTHENTICATED");
   });
 
+  it("refuses the records of another company to a session of this one, even when the customer has an account there", async () => {
+    // Maria signs in at beta, so beta's store has her account. A session that names her beta account but
+    // belongs to alpha must still not read beta's records: the resolvers check the company of the session.
+    const beta = request(OTHER);
+    mockPortalCustomer.requestSignIn(beta, { email: "maria@example.com" });
+    const { session: cookie } = mockPortalCustomer.confirmSignIn(beta, { email: "maria@example.com", code: MOCK_SIGN_IN_CODE, terms_version: TERMS });
+    const own = mockPortalCustomer.sessionOf(beta, cookie ?? null);
+    expect(own).not.toBeNull();
+    const query = async (session: GraphQLContext["session"]) => {
+      const result = await execute({ schema: mockPortalSchema, document: parse("{ profile { displayName } }"), contextValue: { requestId: "test", request: beta, session, idempotencyKey: null } satisfies GraphQLContext });
+      return { name: (result.data?.profile as { displayName?: string } | null | undefined)?.displayName ?? null, code: (result.errors?.[0]?.originalError as { code?: string } | undefined)?.code ?? null };
+    };
+    expect(await query(own)).toEqual({ name: "Maria Perez", code: null });
+    expect(await query({ ...own!, tenantId: "01960000-0000-7000-8000-00000000a000" })).toEqual({ name: null, code: "UNAUTHENTICATED" });
+  });
+
   it("gives a known customer their orders, one order, quotes and unpaid invoices; nothing to move, cancel or pay yet", async () => {
     const { session } = signIn("maria@example.com");
     const orders = (await run("{ orders { nodes { id number cancellation { rule } appointments { canReschedule } } totalCount } }", session)).data!.orders;
