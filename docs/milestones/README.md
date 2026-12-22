@@ -41,7 +41,7 @@ It is read in the same way. The items [needed from the owner](pilot/integration.
 | 3 | [B5 Card payments](pilot/backend.md#pilot-b5-card-payments), [B6 Scheduling](pilot/backend.md#pilot-b6-scheduling-in-real-life) | [F5 Payments](pilot/frontend.md#pilot-f5-online-payments), [F8 Planning](pilot/frontend.md#pilot-f8-planning-in-the-office) | [I1 Chat booking](pilot/integration.md#pilot-i1-a-visit-through-the-chat) | B6 in progress: shifts, skills and free times with them built |
 | 4 | [B7 Customer access](pilot/backend.md#pilot-b7-customer-access), then [B8 SMS and email](pilot/backend.md#pilot-b8-sms-and-email) | [F6 Portal](pilot/frontend.md#pilot-f6-customer-portal) | [I2 Quote to payment](pilot/integration.md#pilot-i2-from-quote-to-card-payment) | Not started |
 | 5 | [B11 Demo](pilot/backend.md#pilot-b11-public-demo) | [F11 Tour](pilot/frontend.md#pilot-f11-guided-tour) | [I3 Customer side](pilot/integration.md#pilot-i3-customer-side), then [I5 First companies](pilot/integration.md#pilot-i5-first-companies) | B11 and F11 in progress |
-| 6 | | | [I6 Demo online](pilot/integration.md#pilot-i6-demo-online) | Not started |
+| 6 | | | [I6 Demo online](pilot/integration.md#pilot-i6-demo-online) | In progress |
 
 ## Order of v1.0
 

@@ -6,7 +6,7 @@ export const DEMO_PATH = "/demo";
 /** The REST path that starts a demo session, as `/auth/demo` in docs/api/openapi.yaml. */
 export const DEMO_AUTH_PATH = "/auth/demo";
 
-/** The address of the demo company. Addresses that start with `demo` are reserved (PILOT-B11). */
+/** The address of the demo company. `demo` and addresses that start with `demo-` are reserved (PILOT-B11). */
 export const DEMO_SLUG = "demo";
 
 /** The roles a visitor can look as, as `DemoStart.role` in openapi.yaml. */

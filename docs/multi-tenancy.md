@@ -169,7 +169,7 @@ On every build:
 3. Without a company every company table returns nothing.
 4. Two companies that share a database connection never see each other's rows.
 5. From the pilot on: AI attack conversations fail to reach another company, another customer or staff documents.
-6. `app_purge` deletes nothing of a company that is not in `purging` and is not an old copy of the demo company, and reads no column but `tenant_id` (MVP-I5). From v1.0 on: `app_support` reads nothing without an approved access, and reads no closed table or column with one.
+6. `app_purge` deletes nothing of a company that is not in `purging` and is not an old copy of the demo company, and reads no column but `tenant_id`, and of `tenant` the id, status, `is_demo` and address (MVP-I5, PILOT-B11). From v1.0 on: `app_support` reads nothing without an approved access, and reads no closed table or column with one.
 7. From v1.0 on: every mutation is called in `read_only`, and only the listed ones work.
 8. From the pilot on: every mutation is called with a demo session and answers `READ_ONLY`, as in [PILOT-B11](milestones/pilot/backend.md#pilot-b11-public-demo).
 
