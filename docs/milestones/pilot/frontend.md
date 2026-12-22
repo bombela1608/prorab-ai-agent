@@ -352,7 +352,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 As an owner, I tell the system who can do what and when, so that it offers only times we can keep.
 
-**Status:** In progress (F8.1 the shifts page, F8.2 skills and place of a service) · **Needs:** MVP-I5
+**Status:** In progress (F8.1 the shifts page, F8.2 skills and place of a service). Built (#455, #456): the calendar names why a visit no longer fits (`conflicts`) and the minutes to the next visit (`travelMinutesAfter`), in the week, on a phone and in the visit panel; choosing a time offers the team that must come together and holds the visit for all of them; the mock of both, with the rules of PILOT-B6. Open: free days and shifts in the calendar, keyboard moves (done when 3), refused moves that name the missing skill or the minutes to travel, and the travel of a free time (`Slot.travelMinutes` is null on the server for now) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B6](backend.md#pilot-b6-scheduling-in-real-life); wireframes [shifts](../../wireframes/shifts.svg), [hold](../../wireframes/order-hold.svg), [booking rules](../../wireframes/booking-rules.svg), [calendar](../../wireframes/calendar.svg)
 

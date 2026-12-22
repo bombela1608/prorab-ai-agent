@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { movedAssignees } from "./calendar-view";
 import { formatMoment } from "@/ui/format";
 import { calendarHref, calendarState, locationChoice, matching, worksOn } from "./calendar-paths";
-import { awayDuring, canMove, endText, occurredAt, otherPlannedDay, sameOr, stepsOf, stepTime, type Visit } from "./visit-model";
+import { awayDuring, canMove, conflictTexts, endText, occurredAt, otherPlannedDay, sameOr, stepsOf, stepTime, travelText, type Visit } from "./visit-model";
 
 const ZONE = "America/Los_Angeles";
 const NOW = Date.parse("2026-12-17T20:00:00Z"); // 12:00 in Los Angeles
@@ -20,6 +20,8 @@ const visit = (fields: Partial<Visit>): Visit =>
     order: null,
     address: null,
     assignees: [{ id: "e1", fullName: "Dina Roy" }],
+    conflicts: [],
+    travelMinutesAfter: null,
     ...fields,
   }) as Visit;
 
@@ -130,5 +132,28 @@ describe("time off loaded again", () => {
     const changed = [{ ...before[0], endsAt: "z" }];
     expect(sameOr(before, changed)).toBe(changed);
     expect(sameOr(undefined, changed)).toBe(changed);
+  });
+});
+
+// PILOT-F8.4 (#455): the calendar names each reason why a visit no longer fits, and the travel after it.
+describe("visits that no longer fit", () => {
+  const off = { id: "t", kind: "SICK", startsAt: "2026-12-17T17:00:00Z", endsAt: "2026-12-17T20:00:00Z", employee: { id: "e1" } };
+
+  it("names the reasons of the server in their order", () => {
+    expect(conflictTexts(visit({ conflicts: ["outside_hours", "skill_missing", "travel_time"] }), [])).toEqual(["Outside working hours", "Missing skill", "Too little time to travel"]);
+    expect(conflictTexts(visit({}), [])).toEqual([]);
+    expect(conflictTexts(visit({ conflicts: ["new_reason"] }), [])).toEqual(["No longer fits"]);
+  });
+
+  it("adds time off that the server does not name, once", () => {
+    expect(conflictTexts(visit({ status: "IN_PROGRESS" }), [off])).toEqual(["In time off"]);
+    expect(conflictTexts(visit({ conflicts: ["outside_hours", "skill_missing"] }), [off])).toEqual(["Outside working hours", "In time off", "Missing skill"]);
+    expect(conflictTexts(visit({ conflicts: ["time_off"] }), [off])).toEqual(["In time off"]);
+  });
+
+  it("gives the travel to the next visit, not at the same place", () => {
+    expect(travelText(visit({ travelMinutesAfter: 30 }))).toBe("30 min to the next visit");
+    expect(travelText(visit({ travelMinutesAfter: 0 }))).toBeNull();
+    expect(travelText(visit({}))).toBeNull();
   });
 });

@@ -21,7 +21,7 @@ import { NewOrderButton } from "../orders/new-order-button";
 import { newOrderHref } from "../orders/order-paths";
 import { failureText } from "../orders/slot-picker";
 import { calendarHref, EMPLOYEES_PER_PAGE, SEARCH_PARAM, type CalendarState } from "./calendar-paths";
-import { awayDuring, canMove, customerOf, sameOr, servicesOf, type TimeOffEntry, type Visit } from "./visit-model";
+import { canMove, conflictTexts, customerOf, sameOr, servicesOf, travelText, type TimeOffEntry, type Visit } from "./visit-model";
 import { VisitPanel } from "./visit-panel";
 
 /** Changes of others that come close together, such as the visits of one order, load the page once. */
@@ -179,7 +179,9 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
   const eventOf = useMemo(
     () =>
       remembered((visit: Visit, saving: boolean): CalendarEvent => {
-        const marked = awayDuring(visit, timeOff).length > 0;
+        const conflicts = conflictTexts(visit, timeOff);
+        const marked = conflicts.length > 0;
+        const travel = travelText(visit);
         const time = `${timeOfDay(visit.startsAt, zone)}–${timeOfDay(visit.endsAt, zone)}`;
         const status = statusText(visit.status);
         const event: CalendarEvent = {
@@ -192,9 +194,7 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
           name: customerOf(visit),
           movable: canMove(visit, can.manage),
           saving,
-          label: [t("calendar.visitLabel", { time, customer: customerOf(visit), services: servicesOf(visit), status }), marked ? t("calendar.inTimeOff") : null]
-            .filter(Boolean)
-            .join(" · "),
+          label: [t("calendar.visitLabel", { time, customer: customerOf(visit), services: servicesOf(visit), status }), ...conflicts, travel].filter(Boolean).join(" · "),
           content: (
             <>
               <span className="block truncate font-medium">
@@ -203,6 +203,8 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
               </span>
               <span className="block truncate">{servicesOf(visit)}</span>
               <span className="block truncate text-text-muted">{status}</span>
+              {marked && <span className="block truncate font-medium text-warning">{conflicts.join(" · ")}</span>}
+              {travel && <span className="block truncate text-text-muted">{travel}</span>}
             </>
           ),
         };
@@ -397,6 +399,7 @@ function PhoneList({
                       {[servicesOf(visit), visit.assignees.map((employee) => employee.fullName).join(", ")].filter(Boolean).join(" · ")}
                     </span>
                     <StatusBadge machine="appointment" state={visit.status} className="mt-1" />
+                    <VisitNotes visit={visit} timeOff={timeOff} />
                   </button>
                 </li>
               ))}
@@ -411,5 +414,17 @@ function PhoneList({
         );
       })}
     </div>
+  );
+}
+
+/** Why a visit no longer fits and its travel after, under the visit in the list of a phone. */
+function VisitNotes({ visit, timeOff }: { visit: Visit; timeOff: TimeOffEntry[] }) {
+  const conflicts = conflictTexts(visit, timeOff);
+  const travel = travelText(visit);
+  return (
+    <>
+      {conflicts.length > 0 && <span className="mt-1 block text-sm font-medium text-warning">{conflicts.join(" · ")}</span>}
+      {travel && <span className="block text-sm text-text-muted">{travel}</span>}
+    </>
   );
 }

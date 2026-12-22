@@ -12,6 +12,8 @@ fragment CalendarVisit on Appointment {
   order { id number customer { id displayName } lines { description catalogItem { id name } } }
   address { label accessNotes address { line1 line2 city region postalCode } }
   assignees { id fullName }
+  conflicts
+  travelMinutesAfter
 }
 
 query CalendarSetting {

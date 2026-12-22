@@ -3,7 +3,7 @@ import { dateInZone, zonedToUtc } from "@/platform/time/zones";
 import { overlaps } from "@/ui/calendar-layout";
 import type { Outcome } from "@/ui/data/outcome";
 import { formatDate, formatMoment } from "@/ui/format";
-import { t } from "@/ui/messages";
+import { hasMessage, t, type MessageKey } from "@/ui/messages";
 import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
 export type Visit = CalendarVisitFragment;
@@ -50,6 +50,28 @@ export function canMove(visit: Visit, manage: boolean): boolean {
 /** The steps this person can report now. */
 export function stepsOf(visit: Visit): Step[] {
   return STEPS.filter((step) => visit.allowedEvents.includes(step));
+}
+
+/** The reasons the server gives why a visit no longer fits, in its order (PILOT-B6). */
+export const CONFLICTS = ["outside_hours", "time_off", "skill_missing", "travel_time"] as const;
+
+/**
+ * Why a visit no longer fits, as short texts in the order the server gives them. Time off of an employee during the
+ * visit also counts when the server does not name it, such as for a visit that has started. A reason this page does not
+ * know yet shows as a general one, so a visit with a reason is never shown as fitting.
+ */
+export function conflictTexts(visit: Visit, timeOff: TimeOffEntry[]): string[] {
+  const reasons = [...visit.conflicts];
+  if (!reasons.includes("time_off") && awayDuring(visit, timeOff).length > 0) reasons.splice(reasons.includes("outside_hours") ? 1 : 0, 0, "time_off");
+  return [...new Set(reasons.map((reason) => {
+    const key = `calendar.conflict.${reason}`;
+    return hasMessage(key) ? t(key as MessageKey) : t("calendar.conflict.other");
+  }))];
+}
+
+/** The travel to the next visit of the day, such as "30 min to the next visit", or null without one or at the same place. */
+export function travelText(visit: Visit): string | null {
+  return visit.travelMinutesAfter ? t("calendar.travelAfter", { minutes: visit.travelMinutesAfter }) : null;
 }
 
 /** The employees of a visit who have time off during it. */

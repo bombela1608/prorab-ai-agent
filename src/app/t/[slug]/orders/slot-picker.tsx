@@ -49,8 +49,23 @@ export function useMinutesLeft(until: string | null): number | null {
  * What tells one free time from another in the list: its start, end and people. The API may offer one start more than
  * once, for other people, so the start alone is not enough.
  */
-export function slotKey(slot: { startsAt: string; endsAt: string; employees: { id: string }[] }): string {
-  return [slot.startsAt, slot.endsAt, ...slot.employees.map((person) => person.id).sort()].join("|");
+export function slotKey(slot: { startsAt: string; endsAt: string; employees: { id: string }[]; team: { id: string }[] }): string {
+  return [slot.startsAt, slot.endsAt, ...slot.employees.map((person) => person.id).sort(), ...slot.team.map((person) => `team:${person.id}`).sort()].join("|");
+}
+
+/**
+ * Who comes for a free time: the names of those who can do it alone, or the team that must come together (PILOT-B6),
+ * with the travel from the visit before when the API knows it.
+ */
+export function slotPeople(slot: { employees: { fullName: string }[]; team: { fullName: string }[]; travelMinutes?: number | null }): string {
+  const people = slot.team.length > 0 ? t("orders.plan.team", { names: slot.team.map((person) => person.fullName).join(" + ") }) : slot.employees.map((person) => person.fullName).join(", ");
+  return slot.travelMinutes ? `${people} · ${t("orders.plan.travel", { minutes: slot.travelMinutes })}` : people;
+}
+
+/** The employees a chosen free time is held for: the chosen person, the whole team, or the first who can do it. */
+export function slotEmployees(slot: { employees: { id: string }[]; team: { id: string }[] }, chosen: string): string[] {
+  if (slot.team.length > 0) return slot.team.map((person) => person.id);
+  return [chosen || slot.employees[0].id];
 }
 
 /** The text of a failed change. */
@@ -125,13 +140,12 @@ export function SlotPicker({
   const choose = async (slot: (typeof slots)[number]) => {
     setPending(slotKey(slot));
     setProblem(null);
-    const who = employee || slot.employees[0].id;
     const outcome = await run(
       AppointmentHoldDocument,
       {
         id: expired ? null : (hold?.id ?? null),
         version: expired ? null : (hold?.version ?? null),
-        input: { orderId, kind: addressId ? "ON_SITE" : "ON_PREMISES", startsAt: slot.startsAt, endsAt: slot.endsAt, addressId, locationId, employeeIds: [who], followUpOfId },
+        input: { orderId, kind: addressId ? "ON_SITE" : "ON_PREMISES", startsAt: slot.startsAt, endsAt: slot.endsAt, addressId, locationId, employeeIds: slotEmployees(slot, employee), followUpOfId },
       },
       "appointmentHold",
       newKey(),
@@ -206,7 +220,7 @@ export function SlotPicker({
                       {formatMoment(slot.startsAt, zone)}–{formatMoment(slot.endsAt, zone).split(", ").at(-1)}
                     </span>
                     {/* The names wrap on a phone rather than widen the page. */}
-                    <span className="min-w-0 text-right text-sm font-normal whitespace-normal">{slot.employees.map((person) => person.fullName).join(", ")}</span>
+                    <span className="min-w-0 text-right text-sm font-normal whitespace-normal">{slotPeople(slot)}</span>
                   </Button>
                 </li>
               );

@@ -59,7 +59,7 @@ query OrderFiles($subject: SubjectInput!) {
 }
 
 query Slots($search: SlotSearch!) {
-  slots(search: $search) { startsAt endsAt employees { id fullName } }
+  slots(search: $search) { startsAt endsAt employees { id fullName } team { id fullName } travelMinutes }
 }
 
 mutation AppointmentHold($id: ID, $input: AppointmentInput!, $version: Int) {

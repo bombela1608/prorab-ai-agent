@@ -28,7 +28,7 @@ import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { orderHref } from "../orders/order-paths";
-import { awayDuring, canMove, customerOf, endText, occurredAt, otherPlannedDay, REASON_STEPS, servicesOf, stepsOf, stepTime, type Step, type TimeOffEntry, type Visit } from "./visit-model";
+import { awayDuring, canMove, conflictTexts, customerOf, endText, occurredAt, otherPlannedDay, REASON_STEPS, servicesOf, stepsOf, stepTime, travelText, type Step, type TimeOffEntry, type Visit } from "./visit-model";
 import { MINUTE_MS } from "@/platform/time/units";
 
 /** Longest reason or note. See "Texts" in docs/milestones/README.md#values. */
@@ -268,6 +268,8 @@ export function VisitPanel({ slug, visit, zone, timeOff, employees, can, onClose
     onChanged(next);
   };
   const away = awayDuring(visit, timeOff);
+  const conflicts = conflictTexts(visit, timeOff);
+  const travel = travelText(visit);
   const steps = can.report ? stepsOf(visit) : [];
   const names = visit.assignees.map((employee) => employee.fullName).join(", ");
   const end = endText(visit, zone);
@@ -310,7 +312,18 @@ export function VisitPanel({ slug, visit, zone, timeOff, employees, can, onClose
               </>
             )}
           </dl>
-          {away.length > 0 && <Callout tone="warning">{t("calendar.timeOffWarning", { names: away.map((employee) => employee.fullName).join(", ") })}</Callout>}
+          {conflicts.length > 0 && (
+            <Callout tone="warning" title={t("calendar.conflictsTitle")}>
+              <ul className="list-disc pl-5">
+                {conflicts.map((text) => (
+                  <li key={text}>{text}</li>
+                ))}
+              </ul>
+              {away.length > 0 && <p>{t("calendar.timeOffWarning", { names: away.map((employee) => employee.fullName).join(", ") })}</p>}
+              <p>{t("calendar.conflictsHint")}</p>
+            </Callout>
+          )}
+          {travel && <p className="text-sm text-text-muted">{travel}</p>}
           {visit.status === "HELD" && visit.holdExpiresAt && <Callout tone="info">{t("calendar.holdNote", { time: formatMoment(visit.holdExpiresAt, zone) })}</Callout>}
           {can.manage && (canMove(visit, can.manage) || visit.allowedEvents.includes("reassigned") || visit.allowedEvents.includes("cancelled")) && (
             <div className="flex flex-wrap gap-2">
