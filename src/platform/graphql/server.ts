@@ -1,4 +1,14 @@
-import { GraphQLError, Kind, type DefinitionNode, type DocumentNode, type GraphQLSchema, type OperationDefinitionNode, type SelectionSetNode } from "graphql";
+import {
+  GraphQLError,
+  GraphQLObjectType,
+  GraphQLSchema,
+  Kind,
+  type DefinitionNode,
+  type DocumentNode,
+  type ExecutionResult,
+  type OperationDefinitionNode,
+  type SelectionSetNode,
+} from "graphql";
 // A Yoga plugin, not a React hook; renamed so the hook rules of the linter do not apply.
 import { Logger, type LogLevel } from "@graphql-hive/logger";
 import { usePersistedOperations as persistedOperations } from "@graphql-yoga/plugin-persisted-operations";
@@ -10,6 +20,8 @@ import { AppError, isAppError, type TopLevelCode } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
 import { errorFields, log } from "@/platform/log";
 import { currentRequestId } from "@/platform/request";
+import { readOnlyScope } from "@/platform/tenancy";
+import { t } from "@/ui/messages";
 import type { GraphQLContext } from "./context";
 
 /** Finds the signed-in person of a request. Returns null if nobody is signed in. */
@@ -87,10 +99,74 @@ export function withinSelectionLimit(document: DocumentNode, limit: SelectionLim
   return document.definitions.every((definition) => definition.kind !== Kind.OPERATION_DEFINITION || walk(definition.selectionSet, 1));
 }
 
+/** The reason of the refusal of every change of a demo session (PILOT-B11), as in docs/api/README.md#reasons. */
+export const DEMO_REASON = "demo";
+
+/**
+ * The schema with every mutation replaced by the refusal READ_ONLY with `demo`, for a demo session. Every payload has
+ * `errors` and only nullable other fields, so the answer has the form that the page expects. No resolver of a change
+ * runs, and the fields take no arguments, so the refusal comes before the permission and the input.
+ */
+export function demoRefusalSchema(schema: GraphQLSchema): GraphQLSchema {
+  const mutation = schema.getMutationType();
+  if (!mutation) return schema;
+  const config = mutation.toConfig();
+  const refusal = () => ({ errors: [{ code: "READ_ONLY", reason: DEMO_REASON, message: t("errors.demo"), field: null, details: null }] });
+  const refused = new GraphQLObjectType({
+    ...config,
+    fields: Object.fromEntries(Object.entries(config.fields).map(([name, field]) => [name, { ...field, args: {}, resolve: refusal }])),
+  });
+  const schemaConfig = schema.toConfig();
+  return new GraphQLSchema({ ...schemaConfig, mutation: refused, types: schemaConfig.types.map((type) => (type === mutation ? refused : type)) });
+}
+
+/**
+ * The mutation without its variables and the arguments of its root fields, for demoRefusalSchema. So no input is read,
+ * and a missing or wrong value cannot answer VALIDATION in place of READ_ONLY.
+ */
+export function withoutInput(document: DocumentNode): DocumentNode {
+  return {
+    ...document,
+    definitions: document.definitions.map((definition) =>
+      definition.kind === Kind.OPERATION_DEFINITION && definition.operation === "mutation"
+        ? {
+            ...definition,
+            variableDefinitions: [],
+            selectionSet: {
+              ...definition.selectionSet,
+              selections: definition.selectionSet.selections.map((selection) => (selection.kind === Kind.FIELD ? { ...selection, arguments: [] } : selection)),
+            },
+          }
+        : definition,
+    ),
+  };
+}
+
+/** Runs each step of a stream inside readOnlyScope, so the events of a subscription of a demo session read as app_demo. */
+function readOnlyStream<T>(stream: AsyncIterable<T>): AsyncIterableIterator<T> {
+  const iterator = stream[Symbol.asyncIterator]();
+  const wrapped: AsyncIterableIterator<T> = {
+    next: () => readOnlyScope(() => iterator.next()),
+    return: (value?: unknown) => (iterator.return ? readOnlyScope(() => iterator.return!(value)) : Promise.resolve({ done: true, value: undefined as T })),
+    throw: (error?: unknown) => (iterator.throw ? readOnlyScope(() => iterator.throw!(error)) : Promise.reject(error)),
+    [Symbol.asyncIterator]: () => wrapped,
+  };
+  return wrapped;
+}
+
+const isAsyncIterable = (value: unknown): value is AsyncIterable<unknown> =>
+  typeof value === "object" && value !== null && Symbol.asyncIterator in value;
+
 // Refuses every operation without a session, except public ones, of another company than the session, and every mutation without an Idempotency-Key.
 function accessRules(publicLimit?: PublicLimit): Plugin<GraphQLContext> {
+  const refusals = new WeakMap<GraphQLSchema, GraphQLSchema>();
+  const refusalOf = (schema: GraphQLSchema) => {
+    let refused = refusals.get(schema);
+    if (!refused) refusals.set(schema, (refused = demoRefusalSchema(schema)));
+    return refused;
+  };
   return {
-    async onExecute({ args, setResultAndStopExecution }) {
+    async onExecute({ args, executeFn, setExecuteFn, setResultAndStopExecution }) {
       const context = args.contextValue;
       if (!context.session && onlyPublicFields(args.schema, args.document as DocumentNode)) {
         if (publicLimit && !(await publicLimit(context.request, rootFields(args.document as DocumentNode)))) {
@@ -112,6 +188,22 @@ function accessRules(publicLimit?: PublicLimit): Plugin<GraphQLContext> {
       const isMutation = (args.document as DocumentNode).definitions.some(
         (definition: DefinitionNode) => definition.kind === Kind.OPERATION_DEFINITION && definition.operation === "mutation",
       );
+      const demo = context.session.demo;
+      if (demo) {
+        if (demo.retryAfter !== null) {
+          setResultAndStopExecution({ errors: [topLevelError("RATE_LIMITED", "Too many requests. Try again in a minute.", context.requestId)] });
+          return;
+        }
+        // Read-only before every other check, so a change of a demo session runs no resolver and reads no input.
+        if (isMutation) {
+          setExecuteFn((execution) =>
+            executeFn({ ...execution, schema: refusalOf(execution.schema), document: withoutInput(execution.document), variableValues: {} }),
+          );
+          return;
+        }
+        setExecuteFn((execution) => readOnlyScope(() => executeFn(execution)));
+        return;
+      }
       if (isMutation && !(context.idempotencyKey && isUuid(context.idempotencyKey))) {
         setResultAndStopExecution({
           errors: [
@@ -124,7 +216,7 @@ function accessRules(publicLimit?: PublicLimit): Plugin<GraphQLContext> {
         });
       }
     },
-    onSubscribe({ args, setResultAndStopExecution }) {
+    onSubscribe({ args, subscribeFn, setSubscribeFn, setResultAndStopExecution }) {
       const context = args.contextValue;
       if (!context.session) {
         setResultAndStopExecution({
@@ -135,6 +227,13 @@ function accessRules(publicLimit?: PublicLimit): Plugin<GraphQLContext> {
       // As for a query: another company answers as an unknown one (#142).
       if (context.companyId !== undefined && context.companyId !== context.session.tenantId) {
         setResultAndStopExecution({ errors: [topLevelError("NOT_FOUND", "No company here.", context.requestId)] });
+        return;
+      }
+      if (context.session.demo) {
+        setSubscribeFn(async (subscription) => {
+          const result = await readOnlyScope(() => subscribeFn(subscription));
+          return isAsyncIterable(result) ? readOnlyStream(result) : (result as ExecutionResult);
+        });
       }
     },
   };

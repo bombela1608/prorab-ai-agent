@@ -36,7 +36,8 @@ const RECORD_TYPES: Record<string, string> = {
   CONVERSATION: "Conversation",
 };
 
-function notice(topic: TopicName, subject: { type: string; id: string; label: string } | null, values: Record<string, string>, minutesAgo: number, read = false): MockRecord {
+/** A notice of a topic about a record, made this many minutes ago. */
+export function notice(topic: TopicName, subject: { type: string; id: string; label: string } | null, values: Record<string, string>, minutesAgo: number, read = false): MockRecord {
   const at = ago(minutesAgo);
   return {
     __typename: "Notification",
