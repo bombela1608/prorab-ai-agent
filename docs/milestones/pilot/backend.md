@@ -414,7 +414,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** Not started · **Needs:** B10
+**Status:** In progress. Built: the interface `Geocoder` in `src/platform/geocoder` with the adapters `amazon-location` and `simulated`, the fake and their contract tests; `GEOCODER_ADAPTER` and `GEOCODER_REGION` checked at the start (`simulated` refused online, no fake in production) (#446). Open: the IAM action `geo-places:Geocode` and the setting online, which wait for the owner; the lookup of the worker after saving an address; the rest of the story · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 

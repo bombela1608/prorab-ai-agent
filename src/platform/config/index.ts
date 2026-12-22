@@ -7,7 +7,7 @@ import { modelSettingProblems } from "@/modules/ai/model/settings";
  */
 
 /** The adapters that have a fake in memory. A fake loses files, emails and events, so production refuses it. */
-const ADAPTER_SETTINGS = ["FILES_ADAPTER", "EMAIL_ADAPTER", "EVENTS_ADAPTER", "LIVE_ADAPTER", "ERRORS_ADAPTER", "EMBEDDINGS_ADAPTER"] as const;
+const ADAPTER_SETTINGS = ["FILES_ADAPTER", "EMAIL_ADAPTER", "EVENTS_ADAPTER", "LIVE_ADAPTER", "ERRORS_ADAPTER", "EMBEDDINGS_ADAPTER", "GEOCODER_ADAPTER"] as const;
 const FAKE_ADAPTER = "fake";
 const PRODUCTION = "production";
 /**
@@ -88,6 +88,12 @@ const schema = z
      */
     EMBEDDINGS_ADAPTER: z.enum(["tei", "fake"]).optional(),
     EMBEDDINGS_URL: z.url({ protocol: /^https?$/ }).optional(),
+    /**
+     * Positions of addresses for travel times (PILOT-B6). Without it addresses have no position and travel takes 30
+     * minutes: online it waits for the IAM action in infra/. `simulated` is for a local machine only.
+     */
+    GEOCODER_ADAPTER: z.enum(["amazon-location", "simulated", "fake"]).optional(),
+    GEOCODER_REGION: z.string().min(1).optional(),
 
     /**
      * The language model of the chat and the one that answers when it fails (PILOT-B3), as `<provider>:<model>`. Without
@@ -129,6 +135,7 @@ const schema = z
       require("SMTP_PORT", "EMAIL_ADAPTER is smtp");
     }
     if (config.EMBEDDINGS_ADAPTER === "tei") require("EMBEDDINGS_URL", "EMBEDDINGS_ADAPTER is tei");
+    if (config.GEOCODER_ADAPTER === "amazon-location") require("GEOCODER_REGION", "GEOCODER_ADAPTER is amazon-location");
     for (const { setting, problem } of modelSettingProblems(config, { online: isImage(config), production: config.NODE_ENV === PRODUCTION })) {
       issues.addIssue({ code: "custom", path: [setting], message: problem });
     }
@@ -146,6 +153,10 @@ const schema = z
     if (isImage(config)) {
       if (LOOPBACK_HOSTS.includes(new URL(config.APP_URL).hostname)) {
         issues.addIssue({ code: "custom", path: ["APP_URL"], message: "must not be on this computer" });
+      }
+      // Made-up positions would offer times that cannot be kept.
+      if (config.GEOCODER_ADAPTER === "simulated") {
+        issues.addIssue({ code: "custom", path: ["GEOCODER_ADAPTER"], message: "must not be simulated online" });
       }
     }
     if (config.NODE_ENV === PRODUCTION) {
