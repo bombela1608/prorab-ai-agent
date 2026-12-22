@@ -15,6 +15,11 @@ const WIDTHS = { wide: { width: 1280, height: 900 }, phone: { width: 390, height
 /** The least size of a touch target on the phone, as docs/ui asks. */
 const TOUCH_PX = 44;
 const CARDS = ["Revenue", "Active orders", "New leads", "Unpaid"];
+/**
+ * The most the page may move while its blocks load (PILOT-F7.D21): the cumulative layout shift that browsers count as
+ * "good". Each block shows a skeleton of its own height until its list arrives, so the page should not move at all.
+ */
+const LAYOUT_SHIFT_MAX = 0.1;
 
 type Setup = {
   full: { slug: string; owner: string; operations: string; specialist: string; crew: string; customer: string; order: string; task: string };
@@ -32,6 +37,14 @@ test.beforeAll(() => {
 async function open(browser: Browser, cookie: string, viewport: { width: number; height: number }): Promise<Page> {
   const context = await browser.newContext({ baseURL: REAL, viewport });
   await context.addCookies([{ name: SESSION_COOKIE, value: cookie, ...HOST_COOKIE }]);
+  // Counts the layout shifts of each page from its first paint, as the browser reports them (PILOT-F7.D21).
+  await context.addInitScript(() => {
+    const shifts: number[] = [];
+    Object.assign(window, { layoutShifts: shifts });
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries() as unknown as { value: number; hadRecentInput: boolean }[]) if (!entry.hadRecentInput) shifts.push(entry.value);
+    }).observe({ type: "layout-shift", buffered: true });
+  });
   const page = await context.newPage();
   const refused: string[] = [];
   page.on("console", (message) => {
@@ -52,6 +65,12 @@ async function close(page: Page) {
 
 const block = (page: Page, name: string) => page.getByRole("region", { name });
 
+/** How far the page moved while its blocks loaded: waits until no block is loading, then sums the shifts. */
+async function layoutShift(page: Page): Promise<number> {
+  await page.waitForFunction(() => document.querySelectorAll("section[aria-busy]").length === 0);
+  return page.evaluate(() => (window as unknown as { layoutShifts: number[] }).layoutShifts.reduce((sum, value) => sum + value, 0));
+}
+
 /** The page scrolls sideways, which content must not do. */
 const scrollsSideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 
@@ -70,6 +89,8 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     const page = await open(browser, setup.full.owner, viewport);
     await page.goto(`/t/${setup.full.slug}`);
     await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+    // PILOT-F7.D21: the page does not move while its blocks load.
+    expect(await layoutShift(page)).toBeLessThan(LAYOUT_SHIFT_MAX);
     const numbers = block(page, "This month");
     for (const card of CARDS) await expect(numbers.getByRole("link", { name: new RegExp(`^${card}`) })).toBeVisible();
     await expect(numbers.getByRole("link", { name: /^Active orders/ })).toContainText("1");
@@ -91,6 +112,10 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(block(page, "Follow up").getByText("1 to follow up")).toBeVisible();
     // PILOT-F7.D24: the confirmed order in the block Orders.
     await expect(block(page, "Orders").getByRole("link", { name: /^Confirmed 1 order\s*· 100%$/ })).toBeVisible();
+    // PILOT-F7.D21: the second wave with the data of this company, which has no quotes, leads or invoices yet.
+    await expect(block(page, "Quotes with customers").getByText("No quotes are waiting")).toBeVisible();
+    await expect(block(page, "Last 30 days").getByText("No leads in the last 30 days")).toBeVisible();
+    await expect(block(page, "Cash this week").getByText("Nothing is due this week")).toBeVisible();
     // PILOT-F7.D22: the specialist of the visit in Team today, with the visit and a status word.
     const crew = block(page, "Team today").getByRole("link", { name: new RegExp(setup.full.crew) });
     await expect(crew).toContainText("1 visit today");
@@ -114,6 +139,7 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     const page = await open(browser, setup.fresh.owner, viewport);
     await page.goto(`/t/${setup.fresh.slug}`);
     await expect(page.getByRole("heading", { level: 1, name: /^Today, / })).toBeVisible();
+    expect(await layoutShift(page)).toBeLessThan(LAYOUT_SHIFT_MAX);
     for (const card of CARDS) await expect(block(page, "This month").getByRole("link", { name: new RegExp(`^${card}`) })).toBeVisible();
     await expect(block(page, "Needs attention").getByText("Nothing waits for you.")).toBeVisible();
     await expect(block(page, "Today's visits").getByText("No visits today")).toBeVisible();
@@ -125,6 +151,7 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     // PILOT-F7.D17: nothing is due this week, with the next step.
     await expect(block(page, "Cash this week").getByText("Nothing is due this week")).toBeVisible();
     await expect(block(page, "Cash this week").getByRole("link", { name: "Create invoice" })).toBeVisible();
+    await expect(block(page, "Quotes with customers").getByText("No quotes are waiting")).toBeVisible();
     await expect(block(page, "Follow up").getByText("No one is waiting for a follow-up")).toBeVisible();
     await expect(block(page, "Orders").getByText("No orders yet")).toBeVisible();
     await expect(block(page, "Orders").getByRole("link", { name: "New order" })).toBeVisible();

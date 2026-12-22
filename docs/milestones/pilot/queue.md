@@ -22,7 +22,7 @@ Done or in batch 13: #433 numbers, #434 Needs attention, D1 to D12 (#485 to #496
 | 5 | #527 | F7.D17 Cash expected this week | Серёжа | PR #537 |
 | 6 | #526 | F7.D16 Conversion: lead to quote to won | Серёжа | PR #542 |
 | 7 | #528 | F7.D18 Overdue follow-ups | Дима | Free |
-| 8 | #531 | F7.D21 Second wave: phone pass and gate test | Дима | After D14, D18, D19 |
+| 8 | #531 | F7.D21 Second wave: phone pass and gate test | Саша | PR open |
 | 9 | #550 | F7.D25 Period and location choice | Серёжа | Free |
 | 10 | #547 | F7.D22 Team today | Саша | Done |
 | 11 | #548 | F7.D23 New and top customers | Саша | PR open |
