@@ -1,5 +1,5 @@
 import { config } from "@/platform/config";
-import { DEMO_SLUG_PREFIX } from "@/modules/company/lists";
+import { isDemoSlug } from "@/modules/company/lists";
 
 // The hosts of the platform, worked out in this one place: the application at app.<platform>, the chat widget at
 // widget.<platform> (PILOT-F1), and which paths each of them answers (#179).
@@ -62,5 +62,5 @@ export function companySlugOfHost(host: string): string | null {
   if (!name.endsWith(suffix)) return null;
   const label = name.slice(0, -suffix.length);
   // The demo company and its copies have no portal (PILOT-B11): their hosts answer as no company. Cost: none.
-  return COMPANY_LABEL.test(label) && !OWN_HOSTS.has(label) && !label.startsWith(DEMO_SLUG_PREFIX) ? label : null;
+  return COMPANY_LABEL.test(label) && !OWN_HOSTS.has(label) && !isDemoSlug(label) ? label : null;
 }

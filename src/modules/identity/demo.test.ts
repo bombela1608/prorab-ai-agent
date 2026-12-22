@@ -289,6 +289,7 @@ describe("the hosts of the demo company", () => {
   it("are no company for the portal", () => {
     const platform = new URL(config().APP_URL).host.replace(/^app\./, "");
     for (const label of ["demo", "demo-20261221", "demo-old-20261220"]) expect(companySlugOfHost(`${label}.${platform}`), label).toBeNull();
+    expect(companySlugOfHost(`demolition-pros.${platform}`)).toBe("demolition-pros");
     expect(companySlugOfHost(`bright.${platform}`)).toBe("bright");
   });
 });

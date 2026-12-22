@@ -795,7 +795,7 @@ Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
 **Decided**
 - All visitors share one demo company. Nobody can change it, so a copy per visitor brings nothing.
 - The roles are owner and specialist, because they show the office and the phone. Other roles follow if visitors ask for them.
-- Addresses that start with `demo` are reserved, in addition to the list of MVP-B3. `slugAvailable` answers `false` for them.
+- The address `demo` and addresses that start with `demo-` are reserved, in addition to the list of MVP-B3. `slugAvailable` answers `false` for them. Other addresses that start with `demo`, such as `demolition-pros`, are free. Until then every address that started with `demo` was reserved (#581); the owner narrowed it on 2026-12-22.
 - The demo company is left out of `npm run pilot:report` and of the alarm about the cost of AI.
 - The pages of the demo are not listed by search engines.
 - The server writes one log line for each started demo session, with the role and without the IP.

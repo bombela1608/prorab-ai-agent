@@ -34,8 +34,8 @@ describe("address of a company", () => {
     for (const slug of ["none", "null", "undefined"]) expect(slugProblem(slug), slug).toBe("reserved");
   });
 
-  it("keeps every address that starts with demo for the demo company and its copies", () => {
-    for (const slug of ["demo", "demo-20261221", "demo-old-20261220", "demos"]) expect(slugProblem(slug), slug).toBe("reserved");
-    expect(slugProblem("my-demo")).toBeNull();
+  it("keeps demo and every address that starts with demo- for the demo company and its copies", () => {
+    for (const slug of ["demo", "demo-x", "demo-20261221", "demo-old-20261220"]) expect(slugProblem(slug), slug).toBe("reserved");
+    for (const slug of ["demolition-pros", "demos", "my-demo"]) expect(slugProblem(slug), slug).toBeNull();
   });
 });
