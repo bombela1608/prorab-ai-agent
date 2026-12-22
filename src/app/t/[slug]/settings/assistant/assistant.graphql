@@ -1,0 +1,19 @@
+# The AI assistant of PILOT-F3.2: its name, tone, hours, instructions, and whether it is on.
+
+fragment AssistantAgent on AiAgent { id version name enabled tone operatingHours instructions }
+
+query AssistantSettings {
+  aiAgents { ...AssistantAgent }
+}
+
+# The conversations that AI answers now. They go to people when AI is turned off.
+query AssistantRunning {
+  conversations(filter: { status: [AI_ACTIVE] }, first: 1) { totalCount }
+}
+
+mutation AssistantSave($id: ID!, $input: AiAgentInput!, $version: Int) {
+  aiAgentSave(id: $id, input: $input, version: $version) {
+    aiAgent { ...AssistantAgent }
+    errors { code reason message field details }
+  }
+}
