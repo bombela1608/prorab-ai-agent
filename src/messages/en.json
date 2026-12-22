@@ -4,6 +4,7 @@
   },
   "common": {
     "appName": "ProRab",
+    "details": "Details",
     "tryAgain": "Try again",
     "reference": "Reference: {id}",
     "cancel": "Cancel",

@@ -32,6 +32,12 @@ export interface Run {
   event: string;
 }
 
+/** The pull request that was merged as a commit of main: its head and the commit of main before the merge. */
+export interface Merge {
+  head: string;
+  parent: string;
+}
+
 /** The calls to GitHub that the queue needs. */
 export interface GitHub {
   /** The newest run of ci.yml for a push of this commit, or undefined while there is none. */
@@ -41,6 +47,14 @@ export interface GitHub {
   /** Runs of release.yml that wait for the approval in the environment production. */
   waitingReleases(): Promise<Run[]>;
   cancel(runId: number): Promise<void>;
+  /** The merged pull request of a commit of main, or undefined when the commit came without one. */
+  merge(sha: string): Promise<Merge | undefined>;
+  /** The newest run of ci.yml for a pull request whose head is this commit. */
+  pullCiRun(head: string): Promise<Run | undefined>;
+  /** The SHA of the tree (the files) of a commit. */
+  tree(sha: string): Promise<string>;
+  /** Whether `ancestor` is in the history of `sha` (or is `sha`). */
+  contains(sha: string, ancestor: string): Promise<boolean>;
 }
 
 /** What the release does after one look at CI and at main. */
@@ -61,6 +75,27 @@ export function verdict(sha: string, head: string, run: Run | undefined): Verdic
 /** Errors that end the wait and stop the release. */
 export class ReleaseQueueError extends Error {}
 
+/**
+ * Whether CI of the merged pull request already checked the files of `sha`, so the release need not wait for CI of
+ * main (about 30 minutes): the head of the pull request has the same tree as `sha`, it contains the commit of main
+ * before the merge (so the merge that CI of the pull request tested had these same files), and its newest CI passed.
+ * Any doubt, also an error of GitHub, answers false, and the release waits for CI of main as before.
+ */
+export async function checkedBeforeMerge(github: GitHub, sha: string, log: (line: string) => void): Promise<boolean> {
+  try {
+    const merge = await github.merge(sha);
+    if (!merge) return false;
+    const [mainTree, headTree, upToDate, run] = await Promise.all([github.tree(sha), github.tree(merge.head), github.contains(merge.head, merge.parent), github.pullCiRun(merge.head)]);
+    if (mainTree !== headTree || !upToDate) return false;
+    if (run?.status !== "completed" || run.conclusion !== "success") return false;
+    log(`CI run ${run.id} of the pull request passed on ${merge.head}, which has the same files as ${sha}. The release does not wait for CI of main.`);
+    return true;
+  } catch (error) {
+    log(`Could not compare ${sha} with its pull request (${error instanceof Error ? error.message : String(error)}). Waiting for CI of main.`);
+    return false;
+  }
+}
+
 interface WaitOptions {
   sha: string;
   log: (line: string) => void;
@@ -78,19 +113,22 @@ export async function waitForCi(github: GitHub, options: WaitOptions): Promise<"
   const end = now() + waitMs;
   let failedCalls = 0;
   let lastState = "";
+  // Checked once: a newer main still wins below, so the shortcut never releases an old commit.
+  const checked = await checkedBeforeMerge(github, sha, log);
   for (;;) {
     let next: Verdict | undefined;
     try {
       const [head, run] = await Promise.all([github.mainHead(), github.ciRun(sha)]);
       failedCalls = 0;
       next = verdict(sha, head, run);
+      if (checked && next.kind !== "superseded") next = { kind: "passed" };
     } catch (error) {
       failedCalls += 1;
       log(`GitHub did not answer (${failedCalls} of ${MAX_FAILED_CALLS}): ${error instanceof Error ? error.message : String(error)}`);
       if (failedCalls >= MAX_FAILED_CALLS) throw new ReleaseQueueError(`GitHub failed ${MAX_FAILED_CALLS} times in a row. The release stops.`, { cause: error });
     }
     if (next?.kind === "passed") {
-      log(`CI passed on ${sha}.`);
+      if (!checked) log(`CI passed on ${sha}.`);
       return "passed";
     }
     if (next?.kind === "superseded") {
@@ -142,6 +180,16 @@ function gitHubApi(repository: string, token: string): GitHub {
     mainHead: async () => ((await call("/git/ref/heads/main")) as { object: { sha: string } }).object.sha,
     waitingReleases: async () => ((await call("/actions/workflows/release.yml/runs?status=waiting&per_page=100")) as { workflow_runs: Run[] }).workflow_runs,
     cancel: async (runId) => void (await call(`/actions/runs/${runId}/cancel`, "POST")),
+    merge: async (sha) => {
+      const pulls = (await call(`/commits/${sha}/pulls`)) as { merged_at: string | null; merge_commit_sha: string | null; head: { sha: string } }[];
+      const pull = pulls.find((one) => one.merged_at && one.merge_commit_sha === sha);
+      if (!pull) return undefined;
+      const commit = (await call(`/git/commits/${sha}`)) as { parents: { sha: string }[] };
+      return commit.parents[0] ? { head: pull.head.sha, parent: commit.parents[0].sha } : undefined;
+    },
+    pullCiRun: async (head) => ((await call(`/actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&per_page=1`)) as { workflow_runs: Run[] }).workflow_runs[0],
+    tree: async (sha) => ((await call(`/git/commits/${sha}`)) as { tree: { sha: string } }).tree.sha,
+    contains: async (sha, ancestor) => ["ahead", "identical"].includes(((await call(`/compare/${ancestor}...${sha}`)) as { status: string }).status),
   };
 }
 

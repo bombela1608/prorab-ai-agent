@@ -17,6 +17,7 @@ import { rateToPercent } from "@/modules/catalog/rules";
 import { formatAddress, formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
+import { RECORD_NUMBER, RECORD_SECTION, RECORD_SECTION_TITLE, RECORD_SUMMARY, RECORD_TABLE_HEAD } from "@/ui/record-section";
 import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { contactLines, DUE_DAYS, dueOnIssue, dueText, invoiceZone, issuePreview, locationOf, mainEmail, paidOn, type Invoice } from "../invoice-model";
@@ -330,7 +331,7 @@ export function InvoiceView({
         }
       />
 
-      <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <dl className={RECORD_SUMMARY}>
         <div>
           <dt className="text-sm text-text-muted">{t("invoices.customer")}</dt>
           <dd className="font-medium">
@@ -345,15 +346,15 @@ export function InvoiceView({
         </div>
         <div>
           <dt className="text-sm text-text-muted">{t("invoices.total")}</dt>
-          <dd className="text-lg font-semibold">{money(invoice.total.amount)}</dd>
+          <dd className={RECORD_NUMBER}>{money(invoice.total.amount)}</dd>
         </div>
         <div>
           <dt className="text-sm text-text-muted">{t("invoices.paid")}</dt>
-          <dd className="text-lg font-semibold">{money(invoice.paid.amount)}</dd>
+          <dd className={RECORD_NUMBER}>{money(invoice.paid.amount)}</dd>
         </div>
         <div>
           <dt className="text-sm text-text-muted">{t("invoices.balance")}</dt>
-          <dd className="text-lg font-semibold">{money(invoice.balance.amount)}</dd>
+          <dd className={RECORD_NUMBER}>{money(invoice.balance.amount)}</dd>
         </div>
         {invoice.dueAt && (
           <div>
@@ -422,13 +423,13 @@ export function InvoiceView({
           }}
         />
       ) : (
-        <section aria-labelledby="invoice-lines">
-          <h2 id="invoice-lines" className="mb-2 text-lg font-semibold">
+        <section aria-labelledby="invoice-lines" className={RECORD_SECTION}>
+          <h2 id="invoice-lines" className={RECORD_SECTION_TITLE}>
             {t("invoices.lines")}
           </h2>
           <table className="w-full text-left">
             <thead>
-              <tr className="text-sm text-text-muted">
+              <tr className={RECORD_TABLE_HEAD}>
                 <th scope="col">{t("invoices.item")}</th>
                 <th scope="col" className="text-right">
                   {t("invoices.quantity")}
@@ -449,11 +450,11 @@ export function InvoiceView({
             <tbody>
               {invoice.lines.map((line) => (
                 <tr key={line.id} className="border-t border-border">
-                  <td className="py-2">{line.description}</td>
-                  <td className="py-2 text-right">{line.quantity}</td>
-                  <td className="py-2 text-right">{money(line.unitPrice.amount)}</td>
+                  <td className="py-3 font-medium">{line.description}</td>
+                  <td className="py-3 text-right tabular-nums">{line.quantity}</td>
+                  <td className="py-3 text-right tabular-nums">{money(line.unitPrice.amount)}</td>
                   {lineDiscounts && <td className="py-2 text-right">{BigInt(line.discount?.amount ?? 0) > BigInt(0) ? `−${money(line.discount!.amount)}` : ""}</td>}
-                  <td className="py-2 text-right">{money(line.total.amount)}</td>
+                  <td className="py-3 text-right font-semibold tabular-nums">{money(line.total.amount)}</td>
                 </tr>
               ))}
             </tbody>
@@ -463,8 +464,8 @@ export function InvoiceView({
       )}
 
       {files.length > 0 && (
-        <section aria-labelledby="invoice-photos">
-          <h2 id="invoice-photos" className="mb-2 text-lg font-semibold">
+        <section aria-labelledby="invoice-photos" className={RECORD_SECTION}>
+          <h2 id="invoice-photos" className={RECORD_SECTION_TITLE}>
             {t("invoices.photos")}
           </h2>
           <ul className="grid grid-cols-3 gap-2 sm:grid-cols-6">
@@ -486,8 +487,8 @@ export function InvoiceView({
         </section>
       )}
 
-      <section aria-labelledby="invoice-payments" data-tour={TOUR_TARGET.invoiceMoney}>
-        <h2 id="invoice-payments" className="mb-2 text-lg font-semibold">
+      <section aria-labelledby="invoice-payments" data-tour={TOUR_TARGET.invoiceMoney} className={RECORD_SECTION}>
+        <h2 id="invoice-payments" className={RECORD_SECTION_TITLE}>
           {t("invoices.payments")}
         </h2>
         {invoice.payments.length === 0 ? (
@@ -510,7 +511,7 @@ export function InvoiceView({
 
       {tasks && (
         <section aria-labelledby="invoice-tasks">
-          <h2 id="invoice-tasks" className="mb-2 text-lg font-semibold">
+          <h2 id="invoice-tasks" className={RECORD_SECTION_TITLE}>
             {t("tasks.title")}
           </h2>
           <RecordTasks slug={slug} subject={{ type: "INVOICE", id: invoice.id }} initial={tasks} zone={zone} now={now} />
