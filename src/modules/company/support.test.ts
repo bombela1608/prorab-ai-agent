@@ -7,6 +7,7 @@ import type { RequestContext } from "@/platform/context";
 import { createDatabase } from "@/platform/db";
 import { isAppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
+import { createdWith } from "../../../test/history";
 import { contextOf, createLogin, createStaffCompany, type TestLogin } from "../../../test/staff";
 import { changeCompanyDetails, OPERATOR_PERMISSION } from "./support";
 
@@ -151,11 +152,13 @@ describe("changing a company on request", () => {
     const customerId = newId();
     await owner.customer.create({ data: { id: customerId, tenantId: company.id, displayName: "Lee" } });
     const invoice = { tenantId: company.id, customerId, kind: "standalone", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), balance: BigInt(0), currency: "USD" };
-    await owner.invoice.create({ data: { ...invoice, id: newId() } });
+    const draftId = newId();
+    await createdWith(owner, { tenantId: company.id, entityType: "invoice", id: draftId, status: "draft" }, owner.invoice.create({ data: { ...invoice, id: draftId } }));
     // A draft has no tax charged yet: it gets the rate of the new country when it is issued.
     expect((await executeCommand(changeCompanyDetails, supportContext(company.id), { country: "CA", reason: "Request 48" }, { idempotencyKey: newId() })).ok).toBe(true);
 
-    await owner.invoice.create({ data: { ...invoice, id: newId(), status: "open", number: "INV-1", issuedAt: new Date() } });
+    const openId = newId();
+    await createdWith(owner, { tenantId: company.id, entityType: "invoice", id: openId, status: "open" }, owner.invoice.create({ data: { ...invoice, id: openId, status: "open", number: "INV-1", issuedAt: new Date() } }));
     const refused = await executeCommand(changeCompanyDetails, supportContext(company.id), { country: "US", legalName: "Other", reason: "Request 49" }, { idempotencyKey: newId() });
     expect(refused).toMatchObject({ ok: false, errors: [{ code: "GUARD_FAILED", reason: "country_in_use", details: { issuedInvoices: 1 } }] });
     expect(await tenantOf(company.id)).toMatchObject({ country: "CA", legalName: `Company ${company.slug}` });

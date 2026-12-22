@@ -98,7 +98,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `date_taken` | A date of opening hours has two special days |
 | `VALIDATION` | `archived` | The service is archived. A new line, a new order or a price check cannot have it; a line that has it already keeps it |
 | `VALIDATION` | `not_positive`, `too_high` | A quantity is not above zero, or a discount is more than the price of its line |
-| `VALIDATION` | `overlap` | The employee has another shift at this time |
+| `VALIDATION` | `shift_overlap` | The employee has another shift at this time |
 | `VALIDATION` | `postal_code_taken` | Another location lists these postal codes; `details.postalCodes` names them |
 | `VALIDATION` | `not_supported` | A travel fee other than zero: travel fees are not charged yet |
 | `VALIDATION` | `billed` | The line is on an invoice: it cannot be removed, and its quantity, price and discount cannot change until the invoice is voided |

@@ -9,6 +9,17 @@ type Scope = { kind: "tenant"; tenantId: string; readOnly: boolean; tx: Transact
 
 const open = new AsyncLocalStorage<Scope>();
 
+/** Set for the whole of a request of a demo session: every withTenant inside it is read-only (PILOT-B11). */
+const readOnlyRequest = new AsyncLocalStorage<true>();
+
+/**
+ * Runs the function so that every withTenant inside it reads as `app_demo`, as with `readOnly`, also where the code
+ * passes no option. A request of a demo session runs in it. Cost: none.
+ */
+export function readOnlyScope<T>(run: () => T): T {
+  return readOnlyRequest.run(true, run);
+}
+
 /** The database roles of withTenant (docs/multi-tenancy.md#isolation). */
 const RUNTIME_ROLE = "app_runtime";
 const DEMO_ROLE = "app_demo";
@@ -38,12 +49,12 @@ export interface TenantOptions extends ScopeOptions {
 
 /**
  * Runs the function inside one transaction of the company, as `app_runtime` with `app.tenant_id` set, or as `app_demo`
- * with `readOnly`. Row-level security limits every query to this company. A call inside another call for the same
+ * with `readOnly` or inside readOnlyScope. Row-level security limits every query to this company. A call inside another call for the same
  * company uses the same transaction; a call for another company throws, and so does a `readOnly` call inside one that
  * may write. Cost: one transaction and two `set_config` statements.
  */
 export async function withTenant<T>(tenantId: string, run: (tx: Transaction) => Promise<T>, options: TenantOptions = {}): Promise<T> {
-  const readOnly = options.readOnly === true;
+  const readOnly = options.readOnly === true || readOnlyRequest.getStore() === true;
   const current = open.getStore();
   if (current) {
     if (current.kind === "tenant" && current.tenantId === tenantId) {
@@ -117,6 +128,7 @@ export async function inNewCompany<T>(
   options: ScopeOptions = {},
 ): Promise<T> {
   if (open.getStore()) throw new TenantScopeError("inNewCompany was called inside withTenant, asSystem or asPurge.");
+  if (readOnlyRequest.getStore()) throw new TenantScopeError("inNewCompany was called inside readOnlyScope.");
   if (!isUuid(tenantId)) throw new TenantScopeError("inNewCompany needs the id of a company as a UUID.");
   return (options.database ?? db()).$transaction(
     async (tx) => {

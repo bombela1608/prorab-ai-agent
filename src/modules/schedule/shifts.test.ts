@@ -102,12 +102,12 @@ describe("shifts", () => {
     const { from, to } = hours(12);
     const first = await saveShift({ employeeId: crew, startsAt: from, endsAt: at(from, 6) });
     expect(first.errors).toEqual([]);
-    expect((await saveShift({ employeeId: crew, startsAt: at(from, 5), endsAt: to })).errors).toEqual([{ code: "VALIDATION", reason: "overlap", field: ["startsAt"] }]);
+    expect((await saveShift({ employeeId: crew, startsAt: at(from, 5), endsAt: to })).errors).toEqual([{ code: "VALIDATION", reason: "shift_overlap", field: ["startsAt"] }]);
     expect((await saveShift({ employeeId: crew, startsAt: at(from, 6), endsAt: to })).errors).toEqual([]);
     expect((await saveShift({ employeeId: other, startsAt: from, endsAt: to })).errors).toEqual([]);
     // Moving a shift into another one is refused too, and the shift stays as it was.
     const moved = await saveShift({ id: first.shift!.id, employeeId: crew, startsAt: from, endsAt: at(from, 7) });
-    expect(moved.errors).toEqual([{ code: "VALIDATION", reason: "overlap", field: ["startsAt"] }]);
+    expect(moved.errors).toEqual([{ code: "VALIDATION", reason: "shift_overlap", field: ["startsAt"] }]);
     expect(moved.shift?.endsAt).toBe(at(from, 6));
   });
 

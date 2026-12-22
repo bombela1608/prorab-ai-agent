@@ -21,7 +21,7 @@ const version = z.number().int().nullish();
 
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
 const NOT_FOUND: UserError = { code: "NOT_FOUND", message: "No shift has this id.", field: ["id"] };
-const OVERLAP: UserError = { code: "VALIDATION", reason: "overlap", message: "The employee has another shift at this time.", field: ["startsAt"] };
+const OVERLAP: UserError = { code: "VALIDATION", reason: "shift_overlap", message: "The employee has another shift at this time.", field: ["startsAt"] };
 
 /** Shifts of the employees in a range: the range of employee.read of the person who changes them. */
 function shiftsOfEmployees(scope: CommandScope): Prisma.ShiftWhereInput {
