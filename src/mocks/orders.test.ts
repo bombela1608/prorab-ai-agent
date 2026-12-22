@@ -89,3 +89,42 @@ describe("a price check in the mock", () => {
     await expect(run("query($input: PricingInput!) { pricing(input: $input) { total { amount } } }", { input: { lines: [{ catalogItemId: itemId, quantity: "1" }] } })).rejects.toThrow(/archived/);
   });
 });
+
+// PILOT-F8.6 (#457): the mock keeps the rule for late cancelling and charges the fee as PILOT-B6 does (#451).
+describe("a late cancellation in the mock", () => {
+  beforeEach(() => resetMock());
+
+  const SET = "mutation($value: JSON!) { tenantSettingSet(key: \"orders.cancellation\", value: $value) { errors { code } } }";
+  const CANCEL = "mutation($id: ID!, $chargeFee: Boolean) { orderCustomerCancel(id: $id, chargeFee: $chargeFee) { salesOrder { status } errors { code reason field } } }";
+  const FEES = "{ invoices(first: 200) { nodes { kind status total { amount } lines { description } } } }";
+  type Cancelled = { orderCustomerCancel: { salesOrder: { status: string }; errors: { code: string; reason: string | null; field: string[] | null }[] } };
+  type Fees = { invoices: { nodes: { kind: string; status: string; total: { amount: string }; lines: { description: string }[] }[] } };
+
+  /** Confirmed orders with a visit still to come, the next one first. */
+  async function coming() {
+    const { orders } = await run<{ orders: { nodes: { id: string; number: string; status: string; appointments: { status: string; startsAt: string }[] }[] } }>(
+      "{ orders(first: 200) { nodes { id number status appointments { status startsAt } } } }",
+    );
+    return orders.nodes.filter((order) => order.status === "CONFIRMED" && order.appointments.some((visit) => visit.status === "SCHEDULED" && Date.parse(visit.startsAt) > Date.now()));
+  }
+  const setRule = async (value: unknown) => expect((await run<{ tenantSettingSet: { errors: unknown[] } }>(SET, { value })).tenantSettingSet.errors).toEqual([]);
+  const cancel = async (id: string, chargeFee?: boolean) => (await run<Cancelled>(CANCEL, { id, chargeFee })).orderCustomerCancel;
+  const fees = async () => (await run<Fees>(FEES)).invoices.nodes.filter((invoice) => invoice.kind === "STANDALONE");
+
+  it("drafts an invoice of the fee with chargeFee on a late cancellation", async () => {
+    await setRule({ freeHours: 720, late: "fee", fee: 5000 });
+    const [order] = await coming();
+    expect(await cancel(order.id, true)).toEqual({ salesOrder: { status: "CANCELLED" }, errors: [] });
+    expect(await fees()).toEqual([{ kind: "STANDALONE", status: "DRAFT", total: { amount: "5000" }, lines: [{ description: `Fee for late cancelling of order ${order.number}` }] }]);
+  });
+
+  it("refuses chargeFee in time or without a fee in the rule, and cancels without it", async () => {
+    const [first, second] = await coming();
+    await setRule({ freeHours: 0, late: "fee", fee: 5000 });
+    expect((await cancel(first.id, true)).errors).toEqual([{ code: "VALIDATION", reason: "not_late", field: ["chargeFee"] }]);
+    await setRule({ freeHours: 720, late: "ask", fee: 0 });
+    expect((await cancel(first.id, true)).errors).toEqual([{ code: "VALIDATION", reason: "fee_missing", field: ["chargeFee"] }]);
+    expect(await cancel(second.id)).toEqual({ salesOrder: { status: "CANCELLED" }, errors: [] });
+    expect(await fees()).toEqual([]);
+  });
+});

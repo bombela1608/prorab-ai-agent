@@ -5,8 +5,10 @@ import { allowed } from "@/platform/graphql/session";
 import { AppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { CANCELLATION_SETTING, cancellationRule, DEFAULT_CANCELLATION, type CancellationRule } from "@/modules/company/settings";
 import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
+import { settingsOf } from "./setup";
 import type { MockRecord, Store } from "./store";
 import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 import { t } from "@/ui/messages";
@@ -24,6 +26,8 @@ const ORDER_NAME_MAX = 200;
 const REASON_MAX = 2000;
 /** Visits whose work has started, as STARTED_VISITS in src/modules/orders/workflow.ts: a release goes back to in progress. */
 const STARTED_VISITS = ["IN_PROGRESS", "COMPLETED", "INCOMPLETE"];
+/** Visits that still take place, as COMING_VISITS in src/modules/orders/cancel.ts: the next of them decides what is late. */
+const COMING_VISITS = ["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED"];
 
 type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
 
@@ -404,6 +408,10 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   // For the walk on a phone (e2e/phone-flows.spec.ts): a visit of Dina Roy today that only that walk reports. After the
   // others, so their numbers stay.
   visit(order({ customer: rachel, status: "CONFIRMED", lines: [drain], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(0, "13:30"), minutes: 60, employee: dina });
+  // For the late fee (PILOT-F8.6, e2e/booking.spec.ts): two orders of Drew Baker that only that test cancels, one with a
+  // visit on the next weekday and one in two weeks. After the others, so their numbers stay.
+  visit(order({ customer: jane, status: "CONFIRMED", lines: [drain], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(weekday, "16:00"), minutes: 60, employee: person("Drew Baker") });
+  visit(order({ customer: kim, status: "CONFIRMED", lines: [camera], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(14, "10:00"), minutes: 60, employee: person("Drew Baker") });
   // Lines on an invoice that is not void are billed.
   const billed = new Set(invoices.filter((entry) => entry.status !== "VOID").flatMap((entry) => (entry.lines as { orderLineId: string }[]).map((line) => line.orderLineId)));
   for (const owner of orders) for (const line of owner.lines as MockRecord[]) line.isBilled = billed.has(line.id);
@@ -457,6 +465,52 @@ export function orderResolvers(deps: OrderDeps) {
   const bump = (record: MockRecord, fields: Record<string, unknown>) => Object.assign(record, fields, { version: Number(record.version) + 1, updatedAt: nowIso() });
 
   /** Cancels an order with its open visits, unless a visit is running. */
+  /** The rule for late cancelling of the company, or the start value, as cancellationRuleOf in src/modules/orders/cancel.ts. */
+  function ruleOf(store: Store): CancellationRule {
+    const parsed = cancellationRule.safeParse(settingsOf(store).get(CANCELLATION_SETTING));
+    return parsed.success ? parsed.data : DEFAULT_CANCELLATION;
+  }
+
+  /** Whether cancelling now is late: less than freeHours before the next coming visit, as cancellationNow on the server. */
+  function lateNow(store: Store, order: MockRecord): { rule: CancellationRule; late: boolean } {
+    const rule = ruleOf(store);
+    const starts = visitsOf(store, order)
+      .filter((visit) => COMING_VISITS.includes(String(visit.status)))
+      .map((visit) => Date.parse(String(visit.startsAt)))
+      .sort((a, b) => a - b);
+    return { rule, late: starts.length > 0 && Date.now() >= starts[0] - rule.freeHours * HOUR_MS };
+  }
+
+  /** The draft invoice of the late fee, without a link to the order, as chargeLateFee on the server. */
+  function chargeFee(store: Store, order: MockRecord, fee: number) {
+    const now = nowIso();
+    const line = { __typename: "DocumentLine", id: newId(), orderLineId: null, catalogItem: null, description: t("orders.cancellation.feeLine", { number: String(order.number) }), quantity: "1", unitPrice: money(fee), discount: null, taxRate: "0", total: money(fee) };
+    store.put({
+      __typename: "Invoice",
+      id: newId(),
+      createdAt: now,
+      updatedAt: now,
+      version: 1,
+      number: null,
+      kind: "STANDALONE",
+      status: "DRAFT",
+      isOverdue: false,
+      customer: order.customer,
+      order: null,
+      lines: [line],
+      total: money(fee),
+      balance: money(fee),
+      payments: [],
+      issuedAt: null,
+      dueAt: null,
+      pdf: null,
+      sentTo: null,
+      sentAt: null,
+      sendFailedAt: null,
+      paymentUrl: null,
+    });
+  }
+
   function cancel(store: Store, order: MockRecord, reason: string | null) {
     const visits = visitsOf(store, order);
     if (visits.some((visit) => visit.status === "IN_PROGRESS")) {
@@ -698,7 +752,15 @@ export function orderResolvers(deps: OrderDeps) {
       const loaded = load(context, args, "order.manage");
       if ("refusal" in loaded) return loaded.refusal;
       if (!["REQUESTED", "CONFIRMED"].includes(String(loaded.order.status))) return { salesOrder: loaded.order, errors: [error("INVALID_TRANSITION", null, "After the first visit has started, only the company can cancel.")] };
-      return cancel(loaded.store, loaded.order, String(args.reason ?? "").trim() || null);
+      // PILOT-B6 (#451): with chargeFee the fee of the rule goes on a draft invoice; it needs a late cancellation and a fee.
+      const { rule, late } = lateNow(loaded.store, loaded.order);
+      if (args.chargeFee === true) {
+        if (!late) return { salesOrder: loaded.order, errors: [error("VALIDATION", "not_late", "The cancellation is in time, so no fee is charged.", ["chargeFee"])] };
+        if (rule.fee <= 0) return { salesOrder: loaded.order, errors: [error("VALIDATION", "fee_missing", "The rule for late cancelling has no fee.", ["chargeFee"])] };
+      }
+      const answer = cancel(loaded.store, loaded.order, String(args.reason ?? "").trim() || null);
+      if (answer.errors.length === 0 && args.chargeFee === true) chargeFee(loaded.store, loaded.order, rule.fee);
+      return answer;
     },
     // PILOT-B6.6 (#450), as src/modules/orders/commands.ts: hold, release and rework.
     orderHold: (_parent, args, context) => {
