@@ -35,6 +35,7 @@ import {
   type WorkspaceInput,
 } from "./auth";
 import { dateInZone } from "@/platform/time/zones";
+import { FRESH_RECORDS, type FreshKind } from "./fresh";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, DEMO_LOGINS, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
@@ -914,4 +915,10 @@ export function newMockConversation(kind: MockConversationKind): string {
   // As a new conversation of the widget does on the server: those who listen hear of it (PILOT-F7.D26).
   void mockLive().notify(alpha.id, CONVERSATION_TOPIC, { type: "conversation", id });
   return id;
+}
+
+/** A record that one e2e test makes for itself in alpha (POST /mock/records). See src/mocks/fresh.ts. */
+export function newMockRecord<Kind extends FreshKind>(kind: Kind, input: Record<string, unknown>): ReturnType<(typeof FRESH_RECORDS)[Kind]> {
+  const alpha = mockTenants().find((tenant) => tenant.slug === "alpha")!;
+  return FRESH_RECORDS[kind](storeOf(alpha.id), input as never) as ReturnType<(typeof FRESH_RECORDS)[Kind]>;
 }
