@@ -266,9 +266,10 @@ export function AppShell({ menu, tenant, member, companies, search, notification
       </header>
 
       <div className="flex flex-1">
-        <aside className="hidden w-64 shrink-0 border-r border-border bg-surface p-4 lg:block">
+        {/* The menu is a navigation landmark of its own; an aside around it would add an unnamed complementary one. */}
+        <div className="hidden w-64 shrink-0 border-r border-border bg-surface p-4 lg:block">
           <Navigation menu={menu} />
-        </aside>
+        </div>
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 focus:outline-none sm:p-6 lg:p-8">
           {tenant.isDemo ? (
             <DemoBanner websiteUrl={websiteUrl} />
