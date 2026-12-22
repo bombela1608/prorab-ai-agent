@@ -374,7 +374,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - `invoiceWriteOff` ends an invoice that will not be paid. A later payment is still accepted.
 
 *Comparison*
-- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice. A settled refund takes its money off the invoice that it came from, so without a credit note the customer owes it again, and with one the balance stays.
+- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice. A refund from an invoice takes its money off the invoice when it is made, even while a card refund waits for the provider, so nothing else can take that money. Without a credit note the customer owes it again; with one, the waiting refund counts as credited until it settles, so the balance stays. A refund that fails at the provider puts the money back, up to what the invoice still owes, and the rest stays as credit of the customer.
 - Every night our totals are compared with Stripe's, for each connected account and for the last 3 days. A difference is reported to us, with the ids. Nothing is corrected by itself.
 
 **Decided**
