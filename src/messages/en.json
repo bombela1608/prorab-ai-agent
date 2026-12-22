@@ -1753,6 +1753,8 @@
     "refused": "{name} was not added: {reason}"
   },
   "invoices": {
+    "depositLine": "Deposit, invoice {number}",
+    "depositDescription": "Deposit",
     "title": "Invoices",
     "newInvoice": "New invoice",
     "dueOnDay": "Open invoices due on {date}",

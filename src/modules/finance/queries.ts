@@ -304,7 +304,7 @@ export async function billingOfOrders(tx: Transaction, context: RequestContext, 
   const ids = rows.map((row) => row.id);
   const invoiceRows = await tx.invoice.findMany({
     where: { orderId: { in: ids } },
-    select: { id: true, orderId: true, status: true, balance: true },
+    select: { id: true, orderId: true, kind: true, status: true, total: true, balance: true, creditNotes: { select: { amount: true } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   const paymentRows = await tx.payment.findMany({
@@ -340,7 +340,7 @@ export async function billingOfOrders(tx: Transaction, context: RequestContext, 
     result.set(order.id, {
       invoices: canInvoices ? invoices.map((row) => graph.invoices.get(row.id)!) : [],
       payments: canPayments ? payments.map((row) => graph.payments.get(row.id)!).sort((a, b) => (b.createdAt as Date).getTime() - (a.createdAt as Date).getTime()) : [],
-      balance: orderBalance(order, invoices, unbilledAmount(orderLines.filter((line) => line.orderId === order.id)), forOrder),
+      balance: orderBalance(order, invoices.map((invoice) => ({ ...invoice, credited: invoice.creditNotes.reduce((sum, note) => sum + note.amount, ZERO) })), unbilledAmount(orderLines.filter((line) => line.orderId === order.id)), forOrder),
     });
   }
   return { byOrder: result, billedLineIds: new Set(billed.map((line) => line.orderLineId!)) };

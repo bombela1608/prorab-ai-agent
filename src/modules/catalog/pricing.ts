@@ -33,8 +33,12 @@ export function normalQuantity(text: string): string {
   return fraction ? `${whole}.${fraction}` : whole.toString();
 }
 
-/** Quantity × unit price in cents, rounded half up. */
+/**
+ * Quantity × unit price in cents, rounded half up. A negative price, the line that subtracts a deposit (PILOT-B5), is
+ * rounded the same way on its size, because division of a bigint cuts toward zero.
+ */
 export function grossOf(quantity: string, unitPrice: bigint): bigint {
+  if (unitPrice < BigInt(0)) return -grossOf(quantity, -unitPrice);
   return (scaledQuantity(quantity) * unitPrice + QUANTITY_SCALE / BigInt(2)) / QUANTITY_SCALE;
 }
 
