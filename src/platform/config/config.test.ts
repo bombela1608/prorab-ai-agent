@@ -65,6 +65,12 @@ describe("loadConfig", () => {
       expect(error.message).toContain("FILES_ADAPTER must not be fake in production");
     });
 
+    it("refuses the fake language model and a name that moves (PILOT-B3)", () => {
+      const error = errorOf({ ...production, AI_MODEL: "fake:written", AI_FALLBACK_MODEL: "openrouter:org/model-latest" });
+      expect(error.settings.sort()).toEqual(["AI_FALLBACK_MODEL", "AI_MODEL"]);
+      expect(error.message).toContain("AI_MODEL must not be fake in production");
+    });
+
     it("refuses an http APP_URL", () => {
       const error = errorOf({ ...production, APP_URL: "http://app.example.com" });
       expect(error.settings).toEqual(["APP_URL"]);
@@ -109,6 +115,12 @@ describe("loadConfig", () => {
           expect(error.message).toContain("PURGE_DATABASE_URL must not reach the");
         }
         expect(loadConfig(purge, "task").PURGE_DATABASE_URL).toBe(purge.PURGE_DATABASE_URL);
+      });
+
+      it("refuses AI_MODEL until the model has passed the test conversations (PILOT-B3)", () => {
+        const error = errorOf({ ...image, AI_MODEL: "openrouter:org/model-v1" });
+        expect(error.settings).toEqual(["AI_MODEL"]);
+        expect(error.message).toContain("AI_MODEL must be on approvedModels");
       });
 
       it("refuses an APP_URL on this computer", () => {

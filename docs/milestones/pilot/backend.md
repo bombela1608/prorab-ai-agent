@@ -139,7 +139,7 @@ Operations: `knowledgeDocuments`, `knowledgeUpload`, `knowledgeWithdraw`, `knowl
 
 As a visitor, I get a correct answer or a person, and can book in the chat.
 
-**Status:** Not started · **Needs:** B1, B2, B10
+**Status:** In progress. Built: the interface `LanguageModel` in `src/modules/ai/model` with the fake and its contract tests; `AI_MODEL` and `AI_FALLBACK_MODEL` checked at the start (`approvedModels`, which is empty, no names that move, no fake in production); the OpenRouter request with the `provider` settings and its test (done when 5); the Bedrock Converse request. Open: sending to OpenRouter and Bedrock waits for the keys and accounts of the owner, so a set model answers `not_connected` and the conversation goes to a person (#437); the run and the tools (B3.2 to B3.7) · **Needs:** B1, B2, B10
 
 **Read first:** [AI rules](../../multi-tenancy.md#ai), [conversation workflow](../../state-machines.md#conversation), [path of a new visit](../mvp/backend.md#mvp-b7-free-times-and-booking)
 

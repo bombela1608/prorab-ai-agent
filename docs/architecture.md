@@ -36,7 +36,7 @@ Each outside part has an interface in `src/platform/<name>/index.ts` and its ada
 | `EventBus` | Publish events, handle them at least once in groups of jobs, repeat after errors | `EVENTS_ADAPTER` | `postgres` | `nats` (JetStream), `sqs` | MVP |
 | `LiveUpdates` | Tell open pages that something changed | `LIVE_ADAPTER` | `postgres` (`LISTEN` and `NOTIFY`) | `nats`, `valkey` | MVP |
 | `ErrorReporter` | Report errors with company and version | `ERRORS_ADAPTER` | `log` | Any monitoring service | MVP |
-| `LanguageModel` | One answer with tools | `AI_MODEL` | `bedrock`, `openrouter` | Any provider with tool use | Pilot |
+| `LanguageModel` | One answer with tools. It is in `src/modules/ai/model`, because only the module `ai` uses it | `AI_MODEL`, `AI_FALLBACK_MODEL` | `openrouter`, `bedrock`, and `fake` for tests and local work | Any provider with tool use | Pilot |
 | `Embedder` | Text to vector | `EMBEDDINGS_ADAPTER` | `tei` | `bedrock`, with all vectors computed again | Pilot |
 | `PaymentProvider` | Payment page, refund, messages from the provider | `PAYMENTS_ADAPTER` | `stripe` | Another provider | Pilot |
 | `EmailReceiver` | Receive emails, returned emails and complaints | `EMAIL_RECEIVER_ADAPTER` | `ses`, and `mailpit` for local work | Any service with a signed call | Pilot |

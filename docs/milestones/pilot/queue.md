@@ -55,7 +55,7 @@ In flight: B4.5 signed links #416 (PR #520), B4.6 part 1 #417 (PR #541), D11 #49
 | 1 | #418 | B4.7 PDF, emails and branding (branding table is in PR #544) | Free, after #544 |
 | 2 | #444 | B6.1 Shifts and skills tables | Free |
 | 3 | #445 | B6.2 Free times with shifts and skills | Free, after B6.1 |
-| 4 | #437 | B3.1 LanguageModel, fake and settings | Free |
+| 4 | #437 | B3.1 LanguageModel, fake and settings | Саша PR open |
 | 5 | #439 | B3.3 Run loop and read tools | Free, after B3.2 (PR #534) |
 
 Next 3: #418, #444, #445.
