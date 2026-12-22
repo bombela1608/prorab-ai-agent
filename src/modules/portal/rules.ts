@@ -16,6 +16,8 @@ export const PORTAL_BROWSER_COOKIE = "__Host-portal-browser";
 export const SIGN_IN_LINK_MINUTES = 15;
 /** Wrong codes for one email before the code is refused, also when the next one is right. */
 export const SIGN_IN_CODE_ATTEMPTS = 5;
+/** Confirmations of a link or code from one IP in a minute, as the public operations of the portal (review of #662). */
+export const CONFIRMS_PER_IP_MINUTE = 60;
 /** Digits of the code in the email. */
 export const SIGN_IN_CODE_DIGITS = 6;
 
@@ -41,5 +43,8 @@ export const PORTAL_AUTH_PATHS = {
   signOut: "/auth/sign-out",
 } as const;
 
-/** The page of the portal that a link of the email opens. Opening it alone does not sign in (PILOT-F6 builds it). */
-export const SIGN_IN_PAGE = "/sign-in";
+/**
+ * The page of the portal that a link of the email opens, with the token in the fragment. Opening it alone does not sign
+ * in: the page posts the token (PILOT-F6 builds it).
+ */
+export { SIGN_IN_PAGE } from "@/platform/links/paths";

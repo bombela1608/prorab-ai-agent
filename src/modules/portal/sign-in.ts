@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { ADDRESS_EMAILS_PER_HOUR, LINK_REQUESTS_PER_IP_HOUR, emailProblem, normalEmail } from "@/modules/identity/rules";
 import { hashToken, newToken } from "@/modules/identity/secrets";
 import { executeCommand } from "@/platform/commands";
@@ -8,7 +7,8 @@ import { countAttempt, ipSubject, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, findCompany, withTenant } from "@/platform/tenancy";
 import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 import { signInCustomer, SIGN_IN_ACCESS } from "./commands";
-import { DISPLAY_NAME_MAX, SIGN_IN_CODE_ATTEMPTS, SIGN_IN_LINK_MINUTES, TERMS_VERSION_MAX } from "./rules";
+import { digestMatches, keyedDigest } from "./digest";
+import { CONFIRMS_PER_IP_MINUTE, DISPLAY_NAME_MAX, SIGN_IN_CODE_ATTEMPTS, SIGN_IN_LINK_MINUTES, TERMS_VERSION_MAX } from "./rules";
 import { startPortalSession } from "./sessions";
 
 // The sign-in of a customer to the portal of a company by a link or a code in an email (PILOT-B7). The request stores a
@@ -86,7 +86,7 @@ export async function requestSignIn(body: Record<string, unknown>, request: Sign
         subjectId: account?.id ?? newId(),
         tenantId: company.id,
         email,
-        browserHash: hashToken(browser),
+        browserHash: keyedDigest(browser),
         expiresAt: send ? new Date(now.getTime() + SIGN_IN_LINK_MINUTES * MINUTE_MS) : now,
         createdAt: now,
         updatedAt: now,
@@ -100,8 +100,6 @@ export async function requestSignIn(body: Record<string, unknown>, request: Sign
   });
   return accepted;
 }
-
-const sameHash = (stored: string | null, value: string) => stored !== null && stored.length === value.length && timingSafeEqual(Buffer.from(stored), Buffer.from(value));
 
 /** The token row of a link, or of a code from this browser; or the problem to answer. Counts a wrong code. */
 async function tokenOf(tenantId: string, body: Record<string, unknown>, browser: string | null, now: Date) {
@@ -122,7 +120,7 @@ async function tokenOf(tenantId: string, body: Record<string, unknown>, browser:
     const token = await tx.authToken.findUniqueOrThrow({ where: { id: row.id } });
     // After SIGN_IN_CODE_ATTEMPTS wrong codes even the right one is refused (done when 4).
     if (token.attempts >= SIGN_IN_CODE_ATTEMPTS) return null;
-    if (browser && sameHash(token.browserHash, hashToken(browser)) && sameHash(token.codeHash, hashToken(code))) return token;
+    if (browser && digestMatches(token.browserHash, browser) && digestMatches(token.codeHash, code)) return token;
     await tx.authToken.update({ where: { id: token.id }, data: { attempts: { increment: 1 }, updatedAt: now } });
     return null;
   });
@@ -137,12 +135,16 @@ function signInContext(tenantId: string, requestId: string, now: Date): RequestC
  * `POST /auth/magic-link/confirm` with the token of the link, or with the email and the code from the browser that asked
  * for it. A new customer also sends `display_name`; until then the answer is VALIDATION for it, and the link or code
  * stays valid. Using the link or the code ends both. Signs in with a session of PORTAL_SESSION_MAX_DAYS.
- * Cost: one system transaction to find the token, one tenant transaction to read the login and the customers of the
+ * Above CONFIRMS_PER_IP_MINUTE from one IP the answer is 429.
+ * Cost: one upsert of rate_limit, one system transaction to find the token, one tenant transaction to read the login and the customers of the
  * address, the sign-in command, and one system transaction for the token and the session.
  */
 export async function confirmSignIn(body: Record<string, unknown>, request: SignInRequest & { requestId: string }, now: Date = new Date()): Promise<PortalAnswer> {
   const company = await companyOf(request.slug);
   if (!company) return notFound;
+  // Guessing is hopeless against the limits of a token, but each try costs database work, so one IP gets a limit too.
+  const tries = await asSystem((tx) => countAttempt(tx, `portal-confirm-ip:${ipSubject(request.ip)}`, MINUTE_MS, now));
+  if (tries > CONFIRMS_PER_IP_MINUTE) return { status: 429, code: "RATE_LIMITED", title: "Too many requests. Try again later.", retryAfter: secondsLeft(now, MINUTE_MS) };
   const terms = typeof body.terms_version === "string" ? body.terms_version.trim() : "";
   if (!terms || terms.length > TERMS_VERSION_MAX) return { status: 400, code: "VALIDATION", reason: terms ? "too_long" : "required", title: "Accept the terms to sign in.", field: "terms_version" };
   const token = await tokenOf(company.id, body, request.browser, now);

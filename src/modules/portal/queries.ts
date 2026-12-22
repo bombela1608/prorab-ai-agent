@@ -50,7 +50,7 @@ export async function readProfile(context: RequestContext) {
       where: { id: customerId },
       include: { contacts: { where: { kind: "phone" }, orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }], take: 1 }, addresses: { where: { archivedAt: null }, orderBy: { createdAt: "asc" } } },
     });
-    const account = await tx.customerAccount.findFirst({ where: { customerId, sessionsEndedAt: null }, orderBy: { updatedAt: "desc" }, select: { email: true } });
+    const account = await tx.customerAccount.findFirst({ where: { customerId, disabledAt: null }, orderBy: { updatedAt: "desc" }, select: { email: true } });
     return {
       __typename: "Profile",
       id: customer.id,

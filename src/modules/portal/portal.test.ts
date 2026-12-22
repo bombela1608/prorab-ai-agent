@@ -14,7 +14,9 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { POST as confirmRoute } from "@/app/auth/magic-link/confirm/route";
 import { POST as magicLinkRoute } from "@/app/auth/magic-link/route";
 import { POST as signOutRoute } from "@/app/auth/sign-out/route";
+import { saveCustomer } from "@/modules/crm/commands";
 import { mergeCustomers } from "@/modules/crm/merge";
+import { hashToken } from "@/modules/identity/secrets";
 import { executeCommand, IDEMPOTENCY_KEY_HEADER } from "@/platform/commands";
 import { createDatabase } from "@/platform/db";
 import { emailSender } from "@/platform/email";
@@ -23,11 +25,15 @@ import { portalGraphQL, staffGraphQL } from "@/platform/graphql/endpoints";
 import { portalSchema } from "@/platform/graphql/portal/schema";
 import { platformUrl } from "@/platform/hosts";
 import { newId } from "@/platform/ids";
+import { withoutLinkToken } from "@/platform/links";
+import { SIGN_IN_PAGES_SOURCE } from "@/platform/links/paths";
 import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
+import nextConfig from "../../../next.config";
 import { createdWith } from "../../../test/history";
 import { contextOf, createLogin, createStaffCompany, type TestLogin } from "../../../test/staff";
+import { digestMatches } from "./digest";
 import { sendSignInEmail } from "./email";
-import { PORTAL_BROWSER_COOKIE, PORTAL_SESSION_COOKIE, PORTAL_SESSION_IDLE_DAYS, SIGN_IN_CODE_ATTEMPTS, SIGN_IN_LINK_MINUTES } from "./rules";
+import { CONFIRMS_PER_IP_MINUTE, PORTAL_BROWSER_COOKIE, PORTAL_SESSION_COOKIE, PORTAL_SESSION_IDLE_DAYS, SIGN_IN_CODE_ATTEMPTS, SIGN_IN_LINK_MINUTES } from "./rules";
 import { authenticatePortal } from "./sessions";
 import { requestSignIn } from "./sign-in";
 
@@ -92,7 +98,7 @@ async function askForLink(slug: string, email: string, cookies: Cookies = {}) {
   const before = (emailSender() as FakeEmailSender).sent.length;
   await sendSignInEmail({ tokenId: message.id, email, tenantId: payload.tenantId, slug: payload.slug }, new Date());
   const sent = (emailSender() as FakeEmailSender).sent.slice(before).find((item) => item.to === email)!;
-  return { cookies, sent, code: sent.subject.match(/(\d{6})$/)![1], token: sent.text.match(/\/sign-in\/([\w-]+)/)![1] };
+  return { cookies, sent, code: sent.subject.match(/(\d{6})$/)![1], token: sent.text.match(/\/sign-in#([\w-]+)/)![1], link: sent.text.match(/(https?:\/\/\S+\/sign-in\S*)/)![1] };
 }
 
 const confirm = (slug: string, body: Record<string, unknown>, cookies: Cookies = {}) => confirmRoute(post(slug, "/auth/magic-link/confirm", { terms_version: TERMS, ...body }, cookies));
@@ -162,15 +168,41 @@ beforeAll(async () => {
 describe("asking for a link", () => {
   it("emails a link and a code from the company to a new address, and answers 202", async () => {
     const email = uniqueEmail("new");
-    const { sent, code, token, cookies } = await askForLink(alpha.slug, email);
+    const { sent, code, token, cookies, link } = await askForLink(alpha.slug, email);
     expect(sent!.subject).toMatch(/^Your code for .+: \d{6}$/);
     expect(sent!.text).toContain(code);
-    expect(sent!.text).toContain(`${platformUrl().protocol}//${hostOf(alpha.slug)}/sign-in/${token}`);
+    expect(link).toBe(`${platformUrl().protocol}//${hostOf(alpha.slug)}/sign-in#${token}`);
     expect(cookies[PORTAL_BROWSER_COOKIE]).toBeTruthy();
     // Only hashes are stored.
     const row = await owner.authToken.findFirstOrThrow({ where: { email, tenantId: alpha.id } });
     expect([row.tokenHash, row.codeHash]).not.toContain(token);
     expect(row.codeHash).not.toBe(code);
+  });
+
+  // Review of #662: the token never reaches a log or a Referer.
+  it("puts the token of the link in the fragment, not in the path or the query, and the page sends no Referer", async () => {
+    const { token, link } = await askForLink(alpha.slug, uniqueEmail("fragment"));
+    const url = new URL(link!);
+    expect(url.pathname).toBe("/sign-in");
+    expect(url.search).toBe("");
+    expect(url.hash).toBe(`#${token}`);
+    expect(`${url.pathname}${url.search}`).not.toContain(token!);
+    const rules = await nextConfig.headers!();
+    expect(rules.find((rule) => rule.source === SIGN_IN_PAGES_SOURCE)?.headers).toEqual([{ key: "Referrer-Policy", value: "no-referrer" }]);
+    // A token put into the path by mistake is still taken out of log lines.
+    expect(withoutLinkToken(`GET /sign-in/${token!} 404`)).toBe("GET /sign-in/[token] 404");
+  });
+
+  // Review of #662: a copy of the database gives no live code, because 6 digits under plain SHA-256 are found at once.
+  it("stores the code and the browser mark as an HMAC with the signing key", async () => {
+    const email = uniqueEmail("keyed");
+    const { code, cookies } = await askForLink(alpha.slug, email);
+    const row = await owner.authToken.findFirstOrThrow({ where: { email, tenantId: alpha.id } });
+    expect(row.codeHash).not.toBe(hashToken(code!));
+    expect(row.browserHash).not.toBe(hashToken(cookies[PORTAL_BROWSER_COOKIE]));
+    expect(digestMatches(row.codeHash, code!)).toBe(true);
+    const otherKey = [{ id: row.codeHash!.split(":")[0], secret: Buffer.from("another key of 32 bytes, unknown") }];
+    expect(digestMatches(row.codeHash, code!, otherKey)).toBe(false);
   });
 
   it("answers the same for a disabled login and sends nothing", async () => {
@@ -274,6 +306,43 @@ describe("signing in", () => {
     expect(await right.json()).toMatchObject({ reason: "code_invalid" });
   });
 
+  // Review of #662: the link and the code are one, and work once.
+  it("takes the link once, and then neither the link nor the code works", async () => {
+    const email = uniqueEmail("once");
+    const { token, code, cookies } = await askForLink(alpha.slug, email);
+    expect((await confirm(alpha.slug, { token, display_name: "Una Once" })).status).toBe(200);
+    for (const body of [{ token }, { email, code }]) {
+      const again = await confirm(alpha.slug, { ...body, display_name: "Una Once" }, cookies);
+      expect(again.status).toBe(400);
+      expect(await again.json()).toMatchObject({ reason: "code_invalid" });
+    }
+  });
+
+  it("takes the code once, and then neither the code nor the link works", async () => {
+    const email = uniqueEmail("twice");
+    const { token, code, cookies } = await askForLink(alpha.slug, email);
+    expect((await confirm(alpha.slug, { email, code, display_name: "Tom Twice" }, cookies)).status).toBe(200);
+    for (const body of [{ email, code }, { token }]) {
+      const again = await confirm(alpha.slug, { ...body, display_name: "Tom Twice" }, cookies);
+      expect(again.status).toBe(400);
+      expect(await again.json()).toMatchObject({ reason: "code_invalid" });
+    }
+  });
+
+  // Review of #662.
+  it("answers 429 after 60 confirmations from one IP in a minute", async () => {
+    const ip = `198.19.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}`;
+    const statuses: number[] = [];
+    // The window is a minute of the clock: if the test crosses into the next one, the count starts again, so it goes on
+    // until the limit answers, at most two windows long.
+    for (let i = 0; i <= 2 * CONFIRMS_PER_IP_MINUTE && !statuses.includes(429); i++) {
+      statuses.push((await confirmRoute(post(alpha.slug, "/auth/magic-link/confirm", { terms_version: TERMS, token: `guess-${i}` }, {}, ip))).status);
+    }
+    expect(statuses.at(-1)).toBe(429);
+    expect(statuses.length).toBeGreaterThan(CONFIRMS_PER_IP_MINUTE);
+    expect(statuses.slice(0, -1).every((status) => status === 400)).toBe(true);
+  });
+
   it("refuses a link after 15 minutes", async () => {
     const email = uniqueEmail("late");
     const { token } = await askForLink(alpha.slug, email);
@@ -327,8 +396,40 @@ describe("sessions", () => {
     const merged = await executeCommand(mergeCustomers, await contextOf(alpha.id, founder), { sourceId, targetId }, { idempotencyKey: newId() });
     expect(merged.ok).toBe(true);
     expect((await portal(alpha.slug, cookies, "{ profile { id } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+    // The moved login still names its email on the profile (review of #662).
+    expect((await owner.customerAccount.findUniqueOrThrow({ where: { tenantId_email: { tenantId: alpha.id, email } } })).customerId).toBe(targetId);
     const again = await signIn(alpha.slug, email);
-    expect((await portal(alpha.slug, again, "{ profile { id displayName } }")).data?.profile).toEqual({ id: targetId, displayName: "Mo Target" });
+    expect((await portal(alpha.slug, again, "{ profile { id displayName email } }")).data?.profile).toEqual({ id: targetId, displayName: "Mo Target", email });
+  });
+
+  // Decided in #389: a login does not outlive the email it was made with.
+  it("end, and the login is disabled, when the office removes the email of the customer", async () => {
+    const email = uniqueEmail("removed");
+    const cookies = await signIn(alpha.slug, email, "Rae Removed");
+    const customerId = (await owner.customerAccount.findUniqueOrThrow({ where: { tenantId_email: { tenantId: alpha.id, email } } })).customerId;
+    const saved = await executeCommand(
+      saveCustomer,
+      await contextOf(alpha.id, founder),
+      { id: customerId, input: { kind: "PERSON", displayName: "Rae Removed", contacts: [{ kind: "EMAIL", value: uniqueEmail("right") }] } },
+      { idempotencyKey: newId() },
+    );
+    expect(saved.ok).toBe(true);
+    expect((await portal(alpha.slug, cookies, "{ profile { id } }")).errors?.[0].extensions?.code).toBe("UNAUTHENTICATED");
+    expect((await askForLink(alpha.slug, email)).sent).toBeNull();
+  });
+
+  it("go on when the office saves the customer and keeps the email", async () => {
+    const email = uniqueEmail("kept");
+    const cookies = await signIn(alpha.slug, email, "Kim Kept");
+    const customerId = (await owner.customerAccount.findUniqueOrThrow({ where: { tenantId_email: { tenantId: alpha.id, email } } })).customerId;
+    const saved = await executeCommand(
+      saveCustomer,
+      await contextOf(alpha.id, founder),
+      { id: customerId, input: { kind: "PERSON", displayName: "Kim Kept", contacts: [{ kind: "EMAIL", value: email }] } },
+      { idempotencyKey: newId() },
+    );
+    expect(saved.ok).toBe(true);
+    expect((await portal(alpha.slug, cookies, "{ profile { id } }")).data?.profile.id).toBe(customerId);
   });
 
   it("end with sign-out on the host of the company", async () => {

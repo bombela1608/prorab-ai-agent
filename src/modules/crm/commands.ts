@@ -128,6 +128,10 @@ async function writeContacts(scope: CommandScope, customerId: string, contacts: 
   const { tx, tenantId, now } = scope;
   await tx.customerContact.deleteMany({ where: { customerId } });
   await tx.customerContact.createMany({ data: contacts.map((contact) => ({ id: newId(), tenantId, customerId, ...contact, createdAt: now, updatedAt: now })) });
+  // A portal login made with an email that the office removed is disabled and its sessions end, so a wrong email does
+  // not keep access to the customer (PILOT-B7, decided in #389). Cost: one update by the index of the customer.
+  const emails = contacts.filter((contact) => contact.kind === "email").map((contact) => contact.valueNormalized);
+  await tx.customerAccount.updateMany({ where: { customerId, disabledAt: null, email: { notIn: emails } }, data: { disabledAt: now, sessionsEndedAt: now, updatedAt: now } });
 }
 
 /**
