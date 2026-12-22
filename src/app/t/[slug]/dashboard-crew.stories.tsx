@@ -10,7 +10,7 @@ import { TodayVisits } from "./today-visits";
 const DATE = "2026-12-20";
 const ZONE = "America/Chicago";
 const WEEKDAY = [{ from: "08:00", to: "18:00" }];
-const location = { id: "l1", businessHours: { weekly: { sun: WEEKDAY, mon: WEEKDAY, tue: WEEKDAY, wed: WEEKDAY, thu: WEEKDAY, fri: WEEKDAY, sat: WEEKDAY }, exceptions: [] } };
+const location = { id: "l1", timeZone: ZONE, businessHours: { weekly: { sun: WEEKDAY, mon: WEEKDAY, tue: WEEKDAY, wed: WEEKDAY, thu: WEEKDAY, fri: WEEKDAY, sat: WEEKDAY }, exceptions: [] } };
 const ana = { id: "e1", fullName: "Ana Diaz" };
 const ben = { id: "e2", fullName: "Ben Cole" };
 const cy = { id: "e3", fullName: "Cy Moss" };

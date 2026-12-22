@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { barPlace, crewLanes, visitTime } from "./today-model";
+import { barPlace, crewLanes, lineOf, visitTime } from "./today-model";
 
 const ZONE = "America/Los_Angeles";
 const DATE = "2026-12-15";
@@ -53,5 +53,20 @@ describe("the lanes of the view By crew", () => {
   it("place a bar at its time on the line from opening to closing", () => {
     // 09:00 to 10:30 in Los Angeles on a line from 08:00 to 18:00.
     expect(barPlace({ startsAt: "2026-12-15T17:00:00.000Z", endsAt: "2026-12-15T18:30:00.000Z" }, DATE, ZONE, { from: 480, to: 1080 })).toEqual({ left: 10, width: 15 });
+  });
+});
+
+// #562: the time line of By crew reads the opening hours of each location in the zone of that location.
+describe("the time line of By crew", () => {
+  const WEEKDAY = [{ from: "08:00", to: "17:00" }];
+  const hours = { weekly: { sun: WEEKDAY, mon: WEEKDAY, tue: WEEKDAY, wed: WEEKDAY, thu: WEEKDAY, fri: WEEKDAY, sat: WEEKDAY }, exceptions: [] };
+  // A short visit at 12:00 in Los Angeles, inside the hours of either location.
+  const at = (id: string, timeZone: string) => ({ startsAt: "2026-12-15T20:00:00.000Z", endsAt: "2026-12-15T20:30:00.000Z", location: { id, timeZone, businessHours: hours } });
+
+  it("runs from the first opening to the last closing of the locations, each in its own zone", () => {
+    expect(lineOf([at("la", ZONE)], DATE, ZONE)).toEqual({ from: 480, to: 1020 });
+    // 08:00 to 17:00 in New York is 05:00 to 14:00 in Los Angeles.
+    expect(lineOf([at("ny", "America/New_York")], DATE, ZONE)).toEqual({ from: 300, to: 840 });
+    expect(lineOf([at("la", ZONE), at("ny", "America/New_York")], DATE, ZONE)).toEqual({ from: 300, to: 1020 });
   });
 });

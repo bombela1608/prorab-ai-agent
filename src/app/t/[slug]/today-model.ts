@@ -1,5 +1,5 @@
 import { dateInZone } from "@/platform/time/zones";
-import { lanesOf, minutesInDay } from "@/ui/calendar-layout";
+import { lanesOf, minutesInDay, shownHours, type BusinessHours } from "@/ui/calendar-layout";
 import { formatMoment } from "@/ui/format";
 
 // The list of today's visits on the start page.
@@ -79,4 +79,18 @@ export function barPlace(visit: { startsAt: string; endsAt: string }, date: stri
   const from = Math.max(range.from, minutesInDay(visit.startsAt, date, zone));
   const to = Math.min(range.to, Math.max(minutesInDay(visit.endsAt, date, zone), from + shortestMinutes));
   return { left: ((from - range.from) / span) * 100, width: (Math.max(0, to - from) / span) * 100 };
+}
+
+/**
+ * The hours of the time line of By crew in the zone of the company: those of each location of the visits, together,
+ * each read in the zone of its location (PILOT-F7.D14, #562).
+ */
+export function lineOf(
+  visits: readonly { startsAt: string; endsAt: string; location: { id: string; timeZone: string; businessHours: unknown } }[],
+  date: string,
+  zone: string,
+): { from: number; to: number } {
+  const locations = new Map(visits.map((visit) => [visit.location.id, visit.location]));
+  const ranges = [...locations.values()].map((location) => shownHours(location.businessHours as BusinessHours, [date], [...visits], zone, location.timeZone));
+  return { from: Math.min(...ranges.map((range) => range.from)), to: Math.max(...ranges.map((range) => range.to)) };
 }

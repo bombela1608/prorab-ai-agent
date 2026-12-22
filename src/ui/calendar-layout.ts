@@ -120,10 +120,18 @@ export function closedHours(hours: BusinessHours, date: string, range: { from: n
 
 /**
  * The hours the grid shows for some dates: from the earliest opening to the latest closing, widened to whole hours
- * and to every visit of those dates. Without opening hours and visits, DEFAULT_HOURS.
+ * and to every visit of those dates. Without opening hours and visits, DEFAULT_HOURS. The grid is in `zone`; the
+ * opening hours are in `hoursZone`, the zone of their location, which may be another one (#562).
  */
-export function shownHours(hours: BusinessHours, dates: string[], visits: { startsAt: string; endsAt: string }[], zone: string): { from: number; to: number } {
-  const edges = dates.flatMap((date) => openHours(hours, date));
+export function shownHours(
+  hours: BusinessHours,
+  dates: string[],
+  visits: { startsAt: string; endsAt: string }[],
+  zone: string,
+  hoursZone: string = zone,
+): { from: number; to: number } {
+  const inGrid = (date: string, minutes: number) => (hoursZone === zone ? minutes : minutesInDay(instantOf(date, minutes, hoursZone), date, zone));
+  const edges = dates.flatMap((date) => openHours(hours, date).map((edge) => ({ from: inGrid(date, edge.from), to: inGrid(date, edge.to) })));
   for (const visit of visits) {
     for (const date of dates) {
       const from = minutesInDay(visit.startsAt, date, zone);

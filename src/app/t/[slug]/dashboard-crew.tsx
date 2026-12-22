@@ -1,10 +1,10 @@
 import Link from "next/link";
 import type { TodayQuery } from "@/generated/graphql/staff";
-import { shownHours, timeOfMinutes, MINUTES_PER_HOUR, type BusinessHours } from "@/ui/calendar-layout";
+import { timeOfMinutes, MINUTES_PER_HOUR } from "@/ui/calendar-layout";
 import { hasMessage, t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { recordHref } from "./record-links";
-import { barPlace, crewLanes, SHORTEST_BAR_SHARE, visitTime } from "./today-model";
+import { barPlace, crewLanes, lineOf, SHORTEST_BAR_SHARE, visitTime } from "./today-model";
 
 // The view By crew of the Today block (PILOT-F7.D14, #524): one lane per employee with a visit today, and "No one yet".
 // At 1280 px each visit is a bar on the time line of the day, from the earliest opening to the latest closing of the
@@ -24,13 +24,6 @@ const statusWord = (status: string) => {
   const key = `status.appointment.${status}`;
   return hasMessage(key) ? t(key) : status;
 };
-
-/** The hours of the line: those of each location of the visits, together. */
-function lineOf(visits: Visit[], date: string, zone: string): { from: number; to: number } {
-  const locations = new Map(visits.map((visit) => [visit.location.id, visit.location.businessHours as BusinessHours]));
-  const ranges = [...locations.values()].map((hours) => shownHours(hours, [date], visits, zone));
-  return { from: Math.min(...ranges.map((range) => range.from)), to: Math.max(...ranges.map((range) => range.to)) };
-}
 
 export function CrewLanes({ visits, date, zone, slug }: { visits: Visit[]; date: string; zone: string; slug: string }) {
   const line = lineOf(visits, date, zone);

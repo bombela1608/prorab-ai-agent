@@ -49,6 +49,13 @@ describe("calendar layout", () => {
     expect(shownHours({ weekly: {} }, ["2026-12-15"], [], ZONE)).toEqual({ from: 480, to: 1080 });
   });
 
+  // #562: a location in another zone than the grid opens at its own wall-clock hours.
+  it("reads the opening hours in the zone of their location", () => {
+    // 08:00 to 18:00 in Los Angeles is 10:00 to 20:00 in Chicago.
+    expect(shownHours(HOURS, ["2026-12-14"], [], "America/Chicago", ZONE)).toEqual({ from: 600, to: 1200 });
+    expect(shownHours(HOURS, ["2026-12-14"], [], ZONE, ZONE)).toEqual({ from: 480, to: 1080 });
+  });
+
   it("puts overlapping visits side by side and others in full width", () => {
     const lanes = lanesOf([visit("a", "17:00", "19:00"), visit("b", "18:00", "18:30"), visit("c", "18:30", "20:00"), visit("d", "21:00", "22:00")]);
     expect(lanes.get("a")).toEqual({ lane: 0, lanes: 2 });
