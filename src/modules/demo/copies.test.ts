@@ -12,6 +12,7 @@ import { asPurge } from "@/platform/tenancy";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { HOUR_MS } from "@/platform/time/units";
 import { createCompany } from "../../../test/companies";
+import { holdDemoAddress } from "../../../test/demo";
 import { claimNightlyRenewal, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
 import { purgeOldDemoCopies } from "./purge";
 
@@ -30,12 +31,16 @@ const purgeLogin = createDatabase(inject("purgeDatabaseUrl"));
 /** The two copies: the first build, and the second, which replaces it. */
 let first: string;
 let second: string;
+/** Ends the hold of the address `demo`, which the sessions of identity/demo.test.ts use too. */
+let releaseDemoAddress: () => Promise<void>;
 
 afterAll(async () => {
+  await releaseDemoAddress?.();
   await Promise.all([owner.$disconnect(), database.$disconnect(), purgeLogin.$disconnect()]);
 });
 
 beforeAll(async () => {
+  releaseDemoAddress = await holdDemoAddress(inject("ownerDatabaseUrl"));
   registerHandlers(eventBus());
   const yesterday = new Date(Date.now() - 24 * HOUR_MS);
   const built = await renewDemoCompany({ bus: eventBus(), now: yesterday });
@@ -83,9 +88,13 @@ describe("the copies of the demo company", () => {
     const result = await renewDemoCompany({ bus: stopped });
     expect(result.ok).toBe(false);
     expect(await slugOf(second)).toBe(DEMO_SLUG);
-    const failed = await owner.tenant.findFirstOrThrow({ where: { isDemo: true, slug: { startsWith: "demo-old-" }, id: { notIn: [first] } } });
-    expect(failed.slug).toMatch(/^demo-old-\d{8}-2$/);
-    expect((errorReporter() as FakeErrorReporter).reports.at(-1)).toMatchObject({ tenantId: failed.id });
+    // The reported copy: another demo company of the test database, such as one that an earlier file left at `demo`,
+    // has an old address too.
+    const reported = (errorReporter() as FakeErrorReporter).reports.at(-1) as { tenantId: string };
+    const failed = await owner.tenant.findUniqueOrThrow({ where: { id: reported.tenantId } });
+    expect(failed.isDemo).toBe(true);
+    expect([first, second]).not.toContain(failed.id);
+    expect(failed.slug).toMatch(/^demo-old-\d{8}-\d+$/);
     vi.restoreAllMocks();
   });
 

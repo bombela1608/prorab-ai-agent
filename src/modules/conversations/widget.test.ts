@@ -145,6 +145,15 @@ describe("a widget session", () => {
     expect((await session(off)).status).toBe(404);
   });
 
+  // PILOT-B11, done when 10: the demo company has no chat, also for a token given before.
+  it("is answered 404 for the demo company", async () => {
+    const shown = await companyWithWidget("Dina Demo");
+    const token = await tokenOf(shown);
+    await owner.tenant.update({ where: { id: shown.id }, data: { isDemo: true } });
+    expect((await session(shown)).status).toBe(404);
+    expect((await messagesOf(token)).status).toBe(404);
+  });
+
   it("gives a token with the name, greeting and color of the company, and stores nothing yet", async () => {
     const before = await owner.conversation.count({ where: { tenantId: alpha.id } });
     const started = await session(alpha, {}, anIp());
