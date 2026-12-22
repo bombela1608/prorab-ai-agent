@@ -232,4 +232,4 @@ jobs:
           path: all-blob-reports
           merge-multiple: true
       - run: npx playwright merge-reports --reporter json all-blob-reports > e2e-report.json
-      - run: node scripts/e2e-timings.ts e2e-report.json >> "$GITHUB_STEP_SUMMARY"
+      - run: node scripts/e2e-timings.ts e2e-report.json | tee -a "$GITHUB_STEP_SUMMARY"
