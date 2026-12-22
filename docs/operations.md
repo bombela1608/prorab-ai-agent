@@ -88,7 +88,10 @@ A person approves every release. The workflow `Release` (`.github/workflows/rele
 2. Approve it: in the GitHub app or on github.com, open the waiting run and choose Review deployments, then `production`, then Approve. GitHub also sends a notification.
 3. Watch the run. At the end, its log says `Version <commit> is online`.
 
-Only one release runs at a time. A release that has started always finishes; of the releases that wait, only the newest runs.
+Only one release runs at a time. A release that has started always finishes. Only the newest commit of `main` is released (`scripts/release-queue.ts`):
+
+- While a release waits for CI or runs the gate, it stops as soon as `main` moves on. Its jobs end green, and the job `release` is skipped.
+- After each merge, the workflow `Release queue` cancels the releases of older merges that wait for approval. A run started by hand may go back, so it is never cancelled.
 
 The release does this:
 
@@ -102,7 +105,7 @@ The first release creates the services without tasks, runs step 4, then starts t
 
 If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
 
-A release of a merge first waits until CI passed on the same commit (job `wait-ci`), then runs the release gate on it (job `gate`, below), and asks for approval only then. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
+A release of a merge first waits until CI passed on the same commit (job `wait-ci`), then runs the release gate on it (job `gate`, below), and asks for approval only then. `wait-ci` waits while CI is queued or runs, up to 120 minutes (`CI_WAIT_MINUTES`): CI of `main` runs one commit after the other. It stops the release only when CI fails, does not end in time, or GitHub fails 10 calls in a row. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
 
