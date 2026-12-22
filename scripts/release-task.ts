@@ -39,44 +39,71 @@ export function runningReleaseTasks(list: () => string, warn: (text: string) => 
   }
 }
 /**
- * How long a release waits for its migrations. The release job may run 60 minutes (.github/workflows/release.yml) and
- * the rest of a release takes about 20; a migration that runs longer is a fault to look at, not to wait for.
+ * How long a release waits for its migrations. The release job may run 75 minutes (.github/workflows/release.yml), the
+ * demo build waits DEMO_WAIT_MINUTES, and the rest of a release takes about 20; a migration that runs longer is a fault to look at, not to wait for.
  */
 export const MIGRATION_WAIT_MINUTES = 35;
 /** How often the release asks whether the migrations stopped. */
 export const MIGRATION_POLL_SECONDS = 15;
 
+/**
+ * How long a release waits for the build of the demo company after the update. A build with a year of data takes about
+ * 3.5 minutes on a laptop; the release task has less CPU. The release job may run 75 minutes in all.
+ */
+export const DEMO_WAIT_MINUTES = 15;
+
+/** What a release task does, for the waits and their messages. */
+export type TaskJob = { minutes: number; stillRuns: string };
+
+/** The migrations: a migration that still runs blocks the next release (see runningReleaseTasks). */
+export const MIGRATIONS: TaskJob = {
+  minutes: MIGRATION_WAIT_MINUTES,
+  stillRuns: `The migrations still run after ${MIGRATION_WAIT_MINUTES} minutes. The old version keeps running. Wait until the release task stops (ECS, cluster, tab Tasks) before a new release.`,
+};
+
+/** The build of the demo company, after the new version is online. */
+export const DEMO_BUILD: TaskJob = {
+  minutes: DEMO_WAIT_MINUTES,
+  stillRuns: `The demo build still runs after ${DEMO_WAIT_MINUTES} minutes. The new version is online; the build goes on in the release task.`,
+};
+
 /** The last status of a task, as ECS describes it. */
 export type TaskState = { lastStatus: string; exitCode?: number; stoppedReason?: string };
 const STOPPED = "STOPPED";
 
+/** A task that still runs after the wait of its job. Its message is the `stillRuns` text of the job. */
+export class TaskStillRunsError extends Error {}
+
 /**
- * Waits until the task stops and returns its state. If it still runs after MIGRATION_WAIT_MINUTES, it throws and says
- * the task still runs: the next release must not start a second migration beside it (see runningReleaseTasks).
+ * Waits until the task stops and returns its state. If it still runs after the minutes of `job` (the migrations by
+ * default), it throws TaskStillRunsError.
  */
-export async function waitForStop(describe: () => TaskState, sleep: (ms: number) => Promise<void>, now: () => number = Date.now): Promise<TaskState> {
-  const end = now() + MIGRATION_WAIT_MINUTES * 60_000;
+export async function waitForStop(describe: () => TaskState, sleep: (ms: number) => Promise<void>, now: () => number = Date.now, job: TaskJob = MIGRATIONS): Promise<TaskState> {
+  const end = now() + job.minutes * 60_000;
   for (;;) {
     const state = describe();
     if (state.lastStatus === STOPPED) return state;
-    if (now() >= end) {
-      throw new Error(`The migrations still run after ${MIGRATION_WAIT_MINUTES} minutes. The old version keeps running. Wait until the release task stops (ECS, cluster, tab Tasks) before a new release.`);
-    }
+    if (now() >= end) throw new TaskStillRunsError(job.stillRuns);
     await sleep(MIGRATION_POLL_SECONDS * 1000);
   }
 }
 
-/** The release task builds a fresh copy of the demo company after the migrations and the logins (PILOT-B11). */
+/**
+ * The release builds a fresh copy of the demo company (PILOT-B11) in its own release task, after the update of the
+ * services: the worker of the old version is gone then, so it cannot run the events of the copy in build (#631).
+ */
 export const DEMO_BUILD_COMMAND = ["npm", "run", "demo:build"] as const;
 
 /**
- * Runs the build of the demo company and returns whether it succeeded. A failed build does not stop the release: it
- * is written to the log of the release task, demo:build has reported the error, and the old copy stays at `demo`.
- * `run` returns the exit code of the command, or null when it did not start.
+ * The line that a release writes about the demo build. A failed build does not stop the release, as the new version is
+ * already online and the old copy stays at `demo`. On GitHub the line is an error annotation, so the run page shows
+ * the failure (`::error` is the syntax of GitHub Actions; elsewhere it is plain text).
  */
-export function buildDemoCopy(run: () => number | null, warn: (text: string) => void): boolean {
-  const status = run();
-  if (status === 0) return true;
-  warn(`The demo company was not built (exit code ${status ?? "none"}); the release goes on and the old copy stays at demo.`);
-  return false;
+export function demoBuildReport(result: TaskState | TaskStillRunsError): { built: boolean; line: string } {
+  if (result instanceof TaskStillRunsError) return { built: false, line: `::error title=Demo company::${result.message}` };
+  if (result.exitCode === 0) return { built: true, line: "The demo company is built at demo." };
+  return {
+    built: false,
+    line: `::error title=Demo company::The demo company was not built (exit code ${result.exitCode ?? "none"}${result.stoppedReason ? `: ${result.stoppedReason}` : ""}). The new version is online and the old copy stays at demo. See the Release log group in CloudWatch, then run npm run demo:build in the release task (docs/operations.md).`,
+  };
 }

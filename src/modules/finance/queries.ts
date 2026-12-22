@@ -214,7 +214,8 @@ export async function financeGraph(
     const own = allocations.filter((allocation) => allocation.paymentId === row.id);
     const active = own.filter((allocation) => allocation.reversedAt === null);
     const used = active.reduce((sum, allocation) => sum + allocation.amount, ZERO);
-    const creditRefunded = row.refunds.filter((refund) => !refund.failedAt && (!refund.invoiceId || refund.settledAt)).reduce((sum, refund) => sum + refund.amount, ZERO);
+    // Every refund that did not fail: one from an invoice took its money off when it was made (holdRefundMoney).
+    const creditRefunded = row.refunds.filter((refund) => !refund.failedAt).reduce((sum, refund) => sum + refund.amount, ZERO);
     const events = [...new Set(PAYMENT.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event))];
     const payment: Record<string, unknown> = {
       ...row,

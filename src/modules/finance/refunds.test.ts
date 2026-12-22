@@ -76,6 +76,40 @@ async function credit(invoiceId: string, amount: number, reason = "Price agreed 
   return (await run(CREDIT, { invoiceId, amount: usd(amount), reason })).data!.creditNoteIssue as { creditNote: Record<string, unknown> | null; errors: Errors };
 }
 
+/** A card payment that the provider took, on this invoice. The checkout comes with part 2, so the row is written here. */
+async function cardPayment(invoiceId: string, amount: number, providerRef: string): Promise<string> {
+  const id = newId();
+  const today = new Date().toISOString().slice(0, 10);
+  await owner.payment.create({
+    data: {
+      id,
+      tenantId: company.id,
+      customerId,
+      method: "card",
+      status: "succeeded",
+      amount: BigInt(amount),
+      capturedAmount: BigInt(amount),
+      currency: "USD",
+      receivedOn: new Date(today),
+      provider: "fake",
+      providerRef,
+      idempotencyKey: id,
+    },
+  });
+  // Every record with a status has one `created` in its history, as the checkout will write it.
+  await owner.stateTransition.create({
+    data: { id: newId(), tenantId: company.id, entityType: "payment", entityId: id, event: "created", toState: "succeeded", actorType: "system", eventId: newId(), occurredAt: new Date() },
+  });
+  await owner.paymentAllocation.create({ data: { id: newId(), tenantId: company.id, paymentId: id, invoiceId, amount: BigInt(amount) } });
+  await owner.invoice.update({ where: { id: invoiceId }, data: { status: "paid", balance: BigInt(0) } });
+  return id;
+}
+
+const requested = async (paymentId: string) => {
+  const rows = await owner.refund.findMany({ where: { paymentId }, orderBy: { createdAt: "asc" } });
+  return rows.map((row) => ({ id: newId(), type: REFUND_REQUESTED, tenantId: company.id, occurredAt: new Date(), entity: { type: "refund", id: row.id }, data: {} }));
+};
+
 describe("refunds of a recorded payment", () => {
   it("without a credit note settle at once, and the customer owes the amount again", async () => {
     const invoiceId = await issuedInvoice(10_000);
@@ -169,40 +203,6 @@ describe("refunds of a recorded payment", () => {
 });
 
 describe("card refunds", () => {
-  /** A card payment that the provider took, on this invoice. The checkout comes with part 2, so the row is written here. */
-  async function cardPayment(invoiceId: string, amount: number, providerRef: string): Promise<string> {
-    const id = newId();
-    const today = new Date().toISOString().slice(0, 10);
-    await owner.payment.create({
-      data: {
-        id,
-        tenantId: company.id,
-        customerId,
-        method: "card",
-        status: "succeeded",
-        amount: BigInt(amount),
-        capturedAmount: BigInt(amount),
-        currency: "USD",
-        receivedOn: new Date(today),
-        provider: "fake",
-        providerRef,
-        idempotencyKey: id,
-      },
-    });
-    // Every record with a status has one `created` in its history, as the checkout will write it.
-    await owner.stateTransition.create({
-      data: { id: newId(), tenantId: company.id, entityType: "payment", entityId: id, event: "created", toState: "succeeded", actorType: "system", eventId: newId(), occurredAt: new Date() },
-    });
-    await owner.paymentAllocation.create({ data: { id: newId(), tenantId: company.id, paymentId: id, invoiceId, amount: BigInt(amount) } });
-    await owner.invoice.update({ where: { id: invoiceId }, data: { status: "paid", balance: BigInt(0) } });
-    return id;
-  }
-
-  const requested = async (paymentId: string) => {
-    const rows = await owner.refund.findMany({ where: { paymentId }, orderBy: { createdAt: "asc" } });
-    return rows.map((row) => ({ id: newId(), type: REFUND_REQUESTED, tenantId: company.id, occurredAt: new Date(), entity: { type: "refund", id: row.id }, data: {} }));
-  };
-
   it("wait for the provider, and a lost answer sent again makes one refund there and one settled row", async () => {
     const provider = createFakePaymentProvider();
     setPaymentProvider(provider);
@@ -210,9 +210,10 @@ describe("card refunds", () => {
     const paymentId = await cardPayment(invoiceId, 8_000, `pi_${newId()}`);
     const answer = await refund(paymentId, 3_000);
     expect(answer.errors).toEqual([]);
-    // Nothing changes before the provider confirms it.
-    expect(answer.payment).toMatchObject({ status: "SUCCEEDED", refunded: { amount: "0" }, refunds: [{ settledAt: null, failedAt: null }] });
-    expect(await invoice(invoiceId)).toMatchObject({ status: "PAID" });
+    // The payment counts nothing refunded before the provider confirms it, but the money leaves the invoice at once,
+    // so nothing else can take it while the refund waits.
+    expect(answer.payment).toMatchObject({ status: "SUCCEEDED", refunded: { amount: "0" }, unallocated: { amount: "0" }, refunds: [{ settledAt: null, failedAt: null }] });
+    expect(await invoice(invoiceId)).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "3000" } });
 
     const [event] = await requested(paymentId);
     // The provider makes the refund, and its answer is lost on the way back.
@@ -247,6 +248,41 @@ describe("card refunds", () => {
     // The failed refund no longer holds the money: it can be refunded again.
     expect((await refund(paymentId, 2_000)).errors).toEqual([]);
   });
+
+  it("hold their money off the invoice, so a credit note while they wait cannot free it a second time", async () => {
+    const provider = createFakePaymentProvider();
+    setPaymentProvider(provider);
+    const invoiceId = await issuedInvoice(10_000);
+    const paymentId = await cardPayment(invoiceId, 10_000, `pi_${newId()}`);
+    expect((await refund(paymentId, 5_000)).errors).toEqual([]);
+    // A credit note of the whole invoice while the refund waits frees only the money still on the invoice.
+    expect((await credit(invoiceId, 10_000)).errors).toEqual([]);
+    expect(await invoice(invoiceId)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
+    expect(await payment(paymentId)).toMatchObject({ unallocated: { amount: "5000" }, allocations: [] });
+    expect(await customerCredit()).toBe(5_000);
+
+    await sendRefund((await requested(paymentId))[0]);
+    expect(await owner.refund.count({ where: { paymentId, settledAt: { not: null } } })).toBe(1);
+    expect(await payment(paymentId)).toMatchObject({ status: "PARTIALLY_REFUNDED", refunded: { amount: "5000" }, unallocated: { amount: "5000" } });
+    expect(await customerCredit()).toBe(5_000);
+    // Only the credit is left to give back.
+    expect((await refund(paymentId, 5_001)).errors).not.toEqual([]);
+  });
+
+  it("that fail give the money back to the invoice, up to what it still owes", async () => {
+    const provider = createFakePaymentProvider();
+    setPaymentProvider(provider);
+    const invoiceId = await issuedInvoice(6_000);
+    const paymentId = await cardPayment(invoiceId, 6_000, `pi_${newId()}`);
+    expect((await refund(paymentId, 4_000)).errors).toEqual([]);
+    // A credit note lowers what is owed while the refund waits.
+    expect((await credit(invoiceId, 1_000)).errors).toEqual([]);
+    provider.next("failed");
+    await sendRefund((await requested(paymentId))[0]);
+    expect(await invoice(invoiceId)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
+    // What the invoice no longer owes stays with the customer as credit.
+    expect(await payment(paymentId)).toMatchObject({ status: "SUCCEEDED", refunded: { amount: "0" }, unallocated: { amount: "1000" } });
+  });
 });
 
 describe("credit notes", () => {
@@ -267,6 +303,15 @@ describe("credit notes", () => {
     // The test company has no tax rate, so the invoice gets 1,000 of its 10,000 as tax here.
     await owner.invoice.update({ where: { id: invoiceId }, data: { taxTotal: BigInt(1_000) } });
     expect((await credit(invoiceId, 3_333)).creditNote).toMatchObject({ tax: { amount: "333" } });
+  });
+
+  it("of the whole total carry the whole tax, without a cent lost to rounding each note", async () => {
+    const invoiceId = await issuedInvoice(10_000);
+    await owner.invoice.update({ where: { id: invoiceId }, data: { taxTotal: BigInt(1_000) } });
+    const taxes: string[] = [];
+    for (const amount of [3_333, 3_333, 3_334]) taxes.push(((await credit(invoiceId, amount)).creditNote as { tax: { amount: string } }).tax.amount);
+    // Each note alone would round to 333, and the three would carry 999.
+    expect(taxes).toEqual(["333", "334", "333"]);
   });
 
   it("are refused for a draft invoice", async () => {
@@ -324,6 +369,22 @@ describe("credit put on invoices", () => {
     expect(answer.payment).toMatchObject({ unallocated: { amount: "0" } });
     expect(await invoice(open)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
     expect(await invoice(other)).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "4000" } });
+  });
+
+  it("cannot take money that a card refund from an invoice holds while it waits for the provider", async () => {
+    setPaymentProvider(createFakePaymentProvider());
+    const paid = await issuedInvoice(10_000);
+    const paymentId = await cardPayment(paid, 10_000, `pi_${newId()}`);
+    expect((await refund(paymentId, 5_000)).errors).toEqual([]);
+    // A credit note of the whole invoice frees only the 5,000 still on it; the other 5,000 waits to go back to the card.
+    expect((await credit(paid, 10_000)).errors).toEqual([]);
+    const open = await issuedInvoice(8_000);
+    expect((await put(paymentId, [{ invoiceId: open, amount: 5_001 }])).errors).toEqual([{ code: "VALIDATION", reason: "more_than_left", field: ["allocations"] }]);
+    expect((await put(paymentId, [{ invoiceId: open, amount: 5_000 }])).errors).toEqual([]);
+    // The provider confirms the refund, and its money was never put anywhere else.
+    await sendRefund((await requested(paymentId))[0]);
+    expect(await payment(paymentId)).toMatchObject({ status: "PARTIALLY_REFUNDED", refunded: { amount: "5000" }, unallocated: { amount: "0" } });
+    expect(await invoice(open)).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "3000" } });
   });
 
   it("is refused for an invoice of another customer", async () => {

@@ -98,16 +98,27 @@ The release does this:
 1. It updates `ProrabBase`.
 2. It stops if the name servers of the domain are not the ones of the zone. The certificate of `app.` cannot be checked before.
 3. It builds the image for ARM and pushes it, unless the repository has it.
-4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application, then a fresh copy of the [demo company](#the-demo-company). A failed demo build does not stop the release.
+4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application.
 5. It updates `Prorab`. ECS starts the new version next to the old one. If the new one does not answer `/health` within 2 minutes, ECS stops it and the old one keeps running.
+6. It builds a fresh copy of the [demo company](#the-demo-company) with `npm run demo:build` in a release task of the new version. The worker of the old version is stopped by then, so it cannot run the events of the copy in build. The release waits up to 15 minutes (`DEMO_WAIT_MINUTES`). A failed or slower build does not stop the release: the run page shows it as an error `Demo company`, and the old copy stays at `demo`. While that task still runs, the next release refuses to start.
 
-The first release creates the services without tasks, runs step 4, then starts them. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Sign-up is open since 2026-12-19 and the app does not get the code; to close sign-up, set `SIGN_UP_OPEN` in `infra/stack.ts` to false and release, then give the code to invited owners.
+The first release creates the services without tasks, runs step 4, then starts them and builds the demo. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Sign-up is open since 2026-12-19 and the app does not get the code; to close sign-up, set `SIGN_UP_OPEN` in `infra/stack.ts` to false and release, then give the code to invited owners.
 
 If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
 
 A release of a merge first waits until CI passed on the same commit (job `wait-ci`), then runs the release gate on it (job `gate`, below), and asks for approval only then. `wait-ci` waits while CI is queued or runs, up to 120 minutes (`CI_WAIT_MINUTES`): CI of `main` runs one commit after the other. It stops the release only when CI fails, does not end in time, or GitHub fails 10 calls in a row. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
+
+### CI
+
+CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `main`. The required checks of `main` are `check`, `test` and `e2e`.
+
+- The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
+- The job `e2e` passes when all of them passed. It is the required check.
+- A pull request that changes only documents skips them, unless code reads one of those documents (`scripts/ci-changes.ts`). On `main` they always run.
+- The job `e2e-timings` writes the time of each spec file into the summary of the run. Use it to balance the parts: change the number of parts in `ci.yml` (`shard`).
+- A new push to a pull request cancels its older CI run.
 
 ### The release gate
 
@@ -246,8 +257,8 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 
 **New copies.** A copy is built under `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy `demo-old-<yyyymmdd>`. Copies are built:
 
-- by each release, after the migrations;
-- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night;
+- by each release, after the update of the services;
+- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night. The worker builds beside its rounds, on an event bus of its own, so emails, timers and events of real companies go on during the build;
 - by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
 
 If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them. While a copy is built, the worker runs none of its events: the build runs them at the time of its steps.
