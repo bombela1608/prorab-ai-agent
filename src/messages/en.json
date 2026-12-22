@@ -198,7 +198,7 @@
     "above_limit": "This amount is above your approval limit.",
     "deposit_unpaid": "The deposit of this order is not paid yet.",
     "card_payment": "A card payment cannot be taken back here. Give it back with a refund.",
-    "not_refundable": "Only a received payment can be refunded.",
+    "not_refundable": "This payment cannot be refunded any more. Load the page again to see its state.",
     "invoice_required": "The payment is on several invoices. Choose the invoice that the money comes from.",
     "more_than_left": "The amount is more than is left to give back or to credit.",
     "not_connected": "Card payments are not set up for this company.",

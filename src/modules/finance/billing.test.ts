@@ -14,6 +14,7 @@ function scopeOf(total: number, paid: number) {
       update: async ({ data }: { data: { balance: bigint } }) => saved.push(data.balance),
     },
     paymentAllocation: { aggregate: async () => ({ _sum: { amount: BigInt(paid) } }) },
+    creditNote: { aggregate: async () => ({ _sum: { amount: null } }) },
   };
   return { scope: { tx, tenantId: "tenant-1" } as unknown as CommandScope, saved };
 }

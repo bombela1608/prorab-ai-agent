@@ -63,6 +63,7 @@ async function pay(allocations: { invoiceId: string; amount: number }[]): Promis
   return answer.data!.paymentRecordOffline.payment.id;
 }
 
+const customerCredit = async () => Number((await run("query($id: ID!) { customer(id: $id) { credit { amount } } }", { id: customerId })).data!.customer.credit.amount);
 const invoice = async (id: string) => (await run(INVOICE_READ, { id })).data!.invoice;
 const payment = async (id: string) => (await run(PAYMENT_READ, { id })).data!.payment;
 
@@ -108,6 +109,8 @@ describe("refunds of a recorded payment", () => {
     // A credit note on the paid invoice makes 3,000 of the payment credit of the customer.
     expect((await credit(invoiceId, 3_000)).errors).toEqual([]);
     expect(await payment(paymentId)).toMatchObject({ unallocated: { amount: "3000" } });
+    expect(await customerCredit()).toBeGreaterThanOrEqual(3_000);
+    const before = await customerCredit();
     const answer = await refund(paymentId, 5_000);
     expect(answer.errors).toEqual([]);
     expect(answer.payment!.refunds.map((entry: { amount: { amount: string }; invoice: { id: string } | null }) => [entry.amount.amount, entry.invoice?.id ?? null])).toEqual([
@@ -116,6 +119,7 @@ describe("refunds of a recorded payment", () => {
     ]);
     expect(answer.payment).toMatchObject({ status: "PARTIALLY_REFUNDED", unallocated: { amount: "0" } });
     expect(await invoice(invoiceId)).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "2000" } });
+    expect(await customerCredit()).toBe(before - 3_000);
   });
 
   it("of a payment on several invoices need the invoice once the credit is not enough", async () => {

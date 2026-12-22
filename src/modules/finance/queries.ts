@@ -11,7 +11,7 @@ import { checkFilterIds, isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { INVOICE, PAYMENT } from "@/platform/transitions";
-import { ORDER_LINE_BILLING, orderBalance, unbilledAmount } from "./billing";
+import { ORDER_LINE_BILLING, orderBalance, unallocated, unbilledAmount } from "./billing";
 import { COUNTING_PAYMENT_STATUSES, paidOf, UNPAID_STATUSES } from "./rules";
 import { pageCursor, pageSize } from "@/platform/paging";
 import { AppError } from "@/platform/errors";
@@ -505,6 +505,24 @@ export async function readCreditNote(context: RequestContext, id: string) {
   if (!note) return null;
   const invoice = (await readInvoice(context, note.invoiceId)) as { creditNotes: { id: string }[] } | null;
   return invoice?.creditNotes.find((entry) => entry.id === id) ?? null;
+}
+
+/**
+ * Customer.credit (PILOT-B5): money of the customer's received payments that is on no invoice and kept for no order, less
+ * refunds of it. Only payments in the person's range of payment.read count; without it the credit is zero.
+ * Cost: three reads and one per call of `unallocated`, for each customer shown.
+ */
+export async function customerCredit(context: RequestContext, customerId: string) {
+  return withTenant(context.tenantId, async (tx) => {
+    const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
+    if (!context.can("payment.read")) return moneyOf(ZERO, currency);
+    const payments = await tx.payment.findMany({
+      where: { AND: [{ customerId, orderId: null, status: { in: COUNTING_PAYMENT_STATUSES } }, paymentsInRange(scopeFilter(context, "payment.read"), await oldestLocationId(tx))] },
+      select: { id: true, amount: true },
+    });
+    const free = await unallocated(tx, payments);
+    return moneyOf([...free.values()].reduce((sum, amount) => sum + (amount > ZERO ? amount : ZERO), ZERO), currency);
+  });
 }
 
 /** One invoice in the range, or null. */
