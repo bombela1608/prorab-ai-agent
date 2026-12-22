@@ -4,6 +4,7 @@ import { BOARD_LEAD_STATUSES, changeOf, ORDER_STATUS_BARS, weekOf, weeksUpTo } f
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { openHours, type BusinessHours } from "@/ui/calendar-layout";
 import { formatMoney } from "@/ui/format";
 import { hasMessage, t } from "@/ui/messages";
 import type { MockRecord } from "./store";
@@ -39,12 +40,23 @@ export interface DashboardLists {
   leads: Resolver;
   conversations: Resolver;
   pipelines: Resolver;
+  employees: Resolver;
+  appointments: Resolver;
+  timeOff: Resolver;
 }
+
+/** Rows of the block Team today, as TEAM_TODAY_MAX of the server (PILOT-F7.D22). */
+const TEAM_TODAY_MAX = 20;
 
 /** Rows of one page of a list, as the largest page the lists give. */
 const PAGE = 100;
 
-export function dashboardResolvers(deps: { lists: DashboardLists; zoneOf: (context: GraphQLContext) => string }): { Query: Record<string, Resolver> } {
+export function dashboardResolvers(deps: {
+  lists: DashboardLists;
+  zoneOf: (context: GraphQLContext) => string;
+  /** The chosen location, or the first one of the person; its opening hours stand for the shifts (D22). */
+  locationOf: (context: GraphQLContext, locationId: string | null) => MockRecord | undefined;
+}): { Query: Record<string, Resolver> } {
   return {
     Query: {
       ownerDashboard: async (_parent, args, context, info) => {
@@ -148,6 +160,36 @@ export function dashboardResolvers(deps: { lists: DashboardLists; zoneOf: (conte
           const waiting = status === "ON_HOLD" ? listed.filter((order) => Date.parse(String(order.updatedAt)) < now - ON_HOLD_DAYS * DAY_MS).length : 0;
           orderStatuses!.push({ __typename: "DashboardOrderStatus", status, count: listed.length, waiting, completedFrom: completedIn?.from ?? null, completedTo: completedIn?.to ?? null });
         }
+        // PILOT-F7.D22: today in the zone of the location, the employees of its list who have not left, each away with time
+        // off today, working on a day the location is open, off otherwise, and with the count of their visits list today.
+        const teamToday = async () => {
+          if (!session.can("employee.read") || !session.can("schedule.read")) return null;
+          const locationId = args.locationId == null ? null : String(args.locationId);
+          const location = deps.locationOf(context, locationId);
+          if (!location) return [];
+          const place = String(location.timeZone ?? zone);
+          const date = dateInZone(new Date(), place);
+          const day = { from: zonedToUtcOrThrow(date, "00:00", place).toISOString(), to: zonedToUtcOrThrow(addDays(date, 1), "00:00", place).toISOString() };
+          const staff = (await rows(deps.lists.employees, { locationId }))
+            .filter((employee) => typeof employee.leftOn !== "string" || employee.leftOn >= date)
+            .slice(0, TEAM_TODAY_MAX);
+          const away = (await deps.lists.timeOff(undefined, { period: day, employeeIds: staff.map((employee) => employee.id) }, context, info)) as MockRecord[];
+          const open = openHours(location.businessHours as BusinessHours, date).length > 0;
+          const result = [];
+          for (const employee of staff) {
+            const mine = away.filter((entry) => (entry.employee as MockRecord | undefined)?.id === employee.id);
+            const last = mine.reduce((latest, entry) => Math.max(latest, Date.parse(String(entry.endsAt)) - 1), 0);
+            const visits = (await rows(deps.lists.appointments, { period: day, employeeIds: [employee.id], locationId })).length;
+            result.push({
+              __typename: "DashboardTeamMember",
+              employee,
+              status: mine.length > 0 ? "AWAY" : open ? "WORKING" : "OFF",
+              awayUntil: mine.length > 0 ? dateInZone(new Date(last), place) : null,
+              visits,
+            });
+          }
+          return result;
+        };
         const sum = (records: MockRecord[]) => money(records.reduce((total, invoice) => total + cents(invoice.balance), BigInt(0)));
         return {
           __typename: "OwnerDashboard",
@@ -173,6 +215,7 @@ export function dashboardResolvers(deps: { lists: DashboardLists; zoneOf: (conte
           cashWeek: await cashWeek(),
           conversion: await conversion(),
           orderStatuses,
+          teamToday: await teamToday(),
         };
       },
     },
