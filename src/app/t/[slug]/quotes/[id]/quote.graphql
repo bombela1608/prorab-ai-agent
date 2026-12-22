@@ -13,8 +13,27 @@ fragment QuoteFields on Quote {
   sentAt
   viewedAt
   acceptedAt
+  acceptedName
   declineReason
   publicUrl
+  createdBy {
+    id
+    name
+  }
+  approval {
+    id
+    decision
+    comment
+    decidedAt
+    decidedBy {
+      id
+      name
+    }
+    approvers {
+      id
+      name
+    }
+  }
   customer {
     id
     displayName
@@ -151,6 +170,7 @@ query QuoteRevisions($customerId: ID!) {
       revision
       status
       sentAt
+      publicUrl
     }
   }
 }
@@ -239,6 +259,51 @@ query NewQuoteLead($id: ID!) {
     contactName
     customer {
       id
+    }
+  }
+}
+
+mutation QuoteApprove($id: ID!, $version: Int) {
+  quoteApprove(id: $id, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation QuoteReject($id: ID!, $comment: String!, $version: Int) {
+  quoteReject(id: $id, comment: $comment, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation QuoteAccept($id: ID!, $note: String!, $version: Int) {
+  quoteAccept(id: $id, note: $note, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
     }
   }
 }
