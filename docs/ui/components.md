@@ -57,7 +57,7 @@ List on the left, details on the right. On phones one at a time.
 
 ### DetailsPanel
 
-The column of facts beside the main part of a record page, such as an order, a customer or a lead. A complementary landmark named "Details".
+The column of facts beside the main part of a record page, such as an order, a customer or a lead. A complementary landmark named "Details". Its sections are white cards, as the parts of the main column, so the column reads as a stack of cards on the page background.
 
 - Props: `children`
 - States: —

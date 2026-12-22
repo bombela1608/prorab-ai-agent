@@ -6,8 +6,8 @@ const meta = {
   component: DetailsPanel,
   args: {
     children: (
-      <section aria-labelledby="contacts">
-        <h2 id="contacts" className="mb-2 text-lg font-semibold">
+      <section aria-labelledby="contacts" className="rounded-card border border-border bg-surface p-5 shadow-card sm:p-6">
+        <h2 id="contacts" className="mb-3 text-lg font-bold tracking-heading text-text">
           Contacts
         </h2>
         <p>(415) 555-0133</p>
