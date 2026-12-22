@@ -231,6 +231,7 @@ for (const width of [1280, 390]) {
       await form.getByRole("button", { name: "Record the acceptance" }).click();
       await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("Accepted", { exact: true })).toBeVisible();
       await expect(page.getByRole("definition").filter({ hasText: "Recorded by the company" })).toBeVisible();
+      await expect(page.getByRole("definition").filter({ hasText: "Called on Monday, agreed to the total." })).toBeVisible();
     });
   });
 }

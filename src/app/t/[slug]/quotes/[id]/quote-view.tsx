@@ -433,6 +433,12 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
                   <dd>{quote.acceptedName ?? t("quotes.acceptedOutside")}</dd>
                 </>
               )}
+              {quote.acceptedNote && (
+                <>
+                  <dt className="text-text-muted">{t("quotes.acceptedNote")}</dt>
+                  <dd className="whitespace-pre-line">{quote.acceptedNote}</dd>
+                </>
+              )}
               {quote.declineReason && (
                 <>
                   <dt className="text-text-muted">{t("quotes.declineReason")}</dt>

@@ -1230,6 +1230,7 @@
     "acceptedByPhone": "Quote {number} is accepted.",
     "acceptedBy": "Accepted by",
     "acceptedOutside": "Recorded by the company",
+    "acceptedNote": "How they agreed",
     "customerView": "As the customer sees it"
   },
   "orders": {

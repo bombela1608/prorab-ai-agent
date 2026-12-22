@@ -727,6 +727,12 @@ QuoteRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     sentAt: t.field({ type: "DateTime", nullable: true, resolve: get("sentAt") }),
     viewedAt: t.field({ type: "DateTime", nullable: true, resolve: get("viewedAt") }),
     acceptedName: t.field({ type: "String", nullable: true, resolve: get("acceptedName") }),
+    acceptedNote: t.field({
+      type: "String",
+      nullable: true,
+      description: "How the customer agreed, written by the member who recorded an acceptance outside the link, such as by phone. Null otherwise.",
+      resolve: get("acceptedNote"),
+    }),
     acceptedAt: t.field({ type: "DateTime", nullable: true, resolve: get("acceptedAt") }),
     declineReason: t.field({ type: "String", nullable: true, resolve: get("declineReason") }),
     order: t.field({ type: SalesOrderRef, nullable: true, resolve: get("order") }),

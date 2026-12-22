@@ -90,6 +90,7 @@ export function quoteRecords(
       sentAt: sent ? createdAt : null,
       viewedAt: null,
       acceptedName: accepted ? String((customers.find((entry) => entry.id === customer.id)?.displayName as string | undefined) ?? "") : null,
+      acceptedNote: null,
       acceptedAt: accepted ? createdAt : null,
       declineReason: null,
       order: accepted ? ref("SalesOrder", order.id) : null,

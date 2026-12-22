@@ -686,6 +686,8 @@ type Quote implements Node {
   sentAt: DateTime
   viewedAt: DateTime
   acceptedName: String
+  "How the customer agreed, written by the member who recorded an acceptance outside the link, such as by phone. Null otherwise."
+  acceptedNote: String
   acceptedAt: DateTime
   declineReason: String
   order: SalesOrder

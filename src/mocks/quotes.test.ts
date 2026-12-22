@@ -124,7 +124,7 @@ describe("withdrawing in the mock (PILOT-F4.3)", () => {
 
 describe("approving and accepting by phone in the mock (PILOT-F4.3)", () => {
   const as = (role: "Owner" | "Admin" | "Operations") => ({ ...context(), session: mockSession("alpha", role) });
-  const QUOTE = "quote { id status sentAt acceptedAt acceptedName approval { decision comment decidedBy { name } approvers { name } } }";
+  const QUOTE = "quote { id status sentAt acceptedAt acceptedName acceptedNote approval { decision comment decidedBy { name } approvers { name } } }";
   async function call(role: "Owner" | "Admin" | "Operations", query: string, variables: Record<string, unknown>) {
     const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue: as(role) });
     expect(result.errors).toBeUndefined();
@@ -166,7 +166,7 @@ describe("approving and accepting by phone in the mock (PILOT-F4.3)", () => {
     const ACCEPT = `mutation ($id: ID!, $note: String!) { quoteAccept(id: $id, note: $note) { ${QUOTE} errors { code reason } } }`;
     expect((await call("Owner", ACCEPT, { id, note: "" })).errors).toEqual([{ code: "VALIDATION", reason: "required" }]);
     const accepted = await call("Owner", ACCEPT, { id, note: "Called on Monday, agreed to the total." });
-    expect(accepted.quote).toMatchObject({ status: "ACCEPTED", acceptedAt: expect.any(String), acceptedName: null });
+    expect(accepted.quote).toMatchObject({ status: "ACCEPTED", acceptedAt: expect.any(String), acceptedName: null, acceptedNote: "Called on Monday, agreed to the total." });
     expect((await call("Owner", ACCEPT, { id, note: "Again." })).errors).toEqual([{ code: "INVALID_TRANSITION", reason: null }]);
   });
 });

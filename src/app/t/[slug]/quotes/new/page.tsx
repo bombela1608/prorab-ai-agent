@@ -44,6 +44,7 @@ export default async function NewQuotePage({ params, searchParams }: { params: P
     viewedAt: null,
     acceptedAt: null,
     acceptedName: null,
+    acceptedNote: null,
     declineReason: null,
     publicUrl: null,
     createdBy: { id: context.session.actor.id, name: "" },
