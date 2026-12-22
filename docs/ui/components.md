@@ -108,10 +108,11 @@ Day, week and team view with drag, resize and keyboard moves.
 
 ### Timeline
 
-Planning chart for shifts, workshop and tables.
+Planning chart for shifts, workshop and tables: a row per person or place, a column per day, the bars in the cells. Below 640 px each row becomes a card with a line per column.
 
-- Props: `rows`, `bars`, `onMove`
-- States: late, conflict
+- Props: `caption`, `rowHeader`, `columns`, `rows` (a row may have `span`, one cell over all columns), `cell`
+- States: empty row (`span`)
+- Moving bars (`onMove`) and the states late and conflict come with the workshop and tables, which move them. The shifts page changes a shift in a Drawer.
 
 ### StatusBadge
 
