@@ -15,7 +15,7 @@ The owner asked on 2026-12-21 for a demo version before the other work: a visito
 
 **The first demo version contains:** the demo company "Bright Home Services" with the data of the stories on `main`; `/demo` with "Look as the owner" and "Look as the specialist"; the banner; all staff pages read-only; the database role `app_demo`; a new copy every night and at each release. It goes online when the owner sets `DEMO_ENABLED=true` in production.
 
-**It leaves out, for later:** the tour (F11) and "Show me around"; answers of AI with sources (B3), card payments, refund and dispute (B5), shifts and travel (B6) in the demo data; checks on staging, 100 visitors at once, and 7 days online (I6 Done when 3 and 4); the nightly purge task in production.
+**It leaves out, for later:** the tour (F11) and "Show me around"; answers of AI with sources (B3), card payments, refund and dispute (B5), shifts and travel (B6) in the demo data; checks on staging, 100 visitors at once, and 7 days online (I6 Done when 3 and 4). The nightly purge task in production came with #598.
 
 | Order | Issue | Slice | Starts | Owns |
 |---|---|---|---|---|
