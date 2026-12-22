@@ -349,6 +349,11 @@
       "failed": "Failed",
       "withdrawn": "Withdrawn",
       "none": "No file"
+    },
+    "teamToday": {
+      "WORKING": "Working",
+      "AWAY": "Away",
+      "OFF": "Off today"
     }
   },
   "employees": {
@@ -2275,6 +2280,14 @@
       "updated": "Updated {time}",
       "notLive": "Not live",
       "refresh": "Refresh"
+    },
+    "team": {
+      "title": "Team today",
+      "empty": "No employees yet",
+      "invite": "Invite someone",
+      "awayUntil": "Away until {date}",
+      "visitOne": "1 visit today",
+      "visits": "{count} visits today"
     },
     "customers": {
       "title": "Customers",
