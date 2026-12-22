@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { OrderConfirmDocument, type OrderFilesQuery, type OrderPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
+import { DetailsPanel } from "@/ui/details-panel";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -193,7 +194,7 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
             </section>
           )}
         </div>
-        <aside className="flex flex-col gap-6">
+        <DetailsPanel>
           <dl className="grid gap-3">
             <div>
               <dt className="text-sm text-text-muted">{t("orders.customer")}</dt>
@@ -286,7 +287,7 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
               })}
             </ol>
           </section>
-        </aside>
+        </DetailsPanel>
       </div>
       {dialog?.kind === "cancel" && (
         <CancelDialog

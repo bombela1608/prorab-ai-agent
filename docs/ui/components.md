@@ -8,7 +8,7 @@ Each component has a Storybook page with all states in light theme, in English a
 
 ### AppShell
 
-Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`.
+Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`. Landmarks: the top bar is the banner, the menu the navigation "Main menu", the content the main.
 
 - Props: `nav`, `tenant`, `member`, `search`, `websiteUrl`
 - States: trial and read-only banner, demo banner when `tenant.isDemo`
@@ -29,7 +29,7 @@ Customer frame with the company's name, logo and color. Bottom tabs on phones.
 
 ### AuthShell
 
-Centered card for sign-in and setup.
+Centered card for sign-in and setup. The name of the app is in the banner, the card is the main.
 
 - Props: `title`, `step`
 - States: —
@@ -54,6 +54,13 @@ List on the left, details on the right. On phones one at a time.
 
 - Props: `list`, `detail`
 - States: nothing selected
+
+### DetailsPanel
+
+The column of facts beside the main part of a record page, such as an order, a customer or a lead. A complementary landmark named "Details".
+
+- Props: `children`
+- States: —
 
 ### Tabs
 
