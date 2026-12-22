@@ -249,7 +249,8 @@
     "control_characters": "Remove line breaks and tabs.",
     "wrong_type": "Use a PNG or JPEG file.",
     "too_large": "The file is larger than 1 MB.",
-    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture."
+    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture.",
+    "messages_off": "Messages to customers are off. Switch them on in the settings first."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -859,6 +860,30 @@
     "quoteAccepted": {
       "subject": "You accepted quote {number}",
       "body": "Hello {name},\n\nthank you for accepting quote {number} from {company} for {total}. The quote you accepted is attached. {company} will contact you to plan the work.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "customer": {
+      "visit-confirmed": {
+        "subject": "Your visit with {company} on {when}",
+        "body": "Hello,\n\nyour visit with {company} is booked for {when}."
+      },
+      "visit-changed": {
+        "subject": "New time for your visit with {company}: {when}",
+        "body": "Hello,\n\nyour visit with {company} has a new time: {when}."
+      },
+      "visit-cancelled": {
+        "subject": "Your visit with {company} on {when} is cancelled",
+        "body": "Hello,\n\nyour visit with {company} on {when} is cancelled. Answer this email if you want a new time."
+      },
+      "visit-reminder": {
+        "subject": "Reminder: your visit with {company} on {when}",
+        "body": "Hello,\n\nthis is a reminder of your visit with {company} on {when}."
+      },
+      "invoice-reminder": {
+        "subject": "Reminder: invoice {number} from {company}",
+        "body": "Hello,\n\ninvoice {number} from {company} has {amount} open. It is due on {due}."
+      },
+      "linkLine": "See the details: {link}",
+      "unsubscribeLine": "To get no more reminders by email, open {link}. Confirmations and changes of your visits still come."
     }
   },
   "leads": {
@@ -2386,5 +2411,21 @@
     "end": "End tour",
     "away": "The tour waits at step {number} of {total}.",
     "continue": "Continue the tour"
+  },
+  "sms": {
+    "visit-confirmed": "{company}: your visit is booked for {when}. {link}",
+    "visit-changed": "{company}: your visit has a new time: {when}. {link}",
+    "visit-cancelled": "{company}: your visit on {when} is cancelled.",
+    "visit-reminder": "{company}: reminder of your visit on {when}. {link}",
+    "invoice-reminder": "{company}: invoice {number} has {amount} open, due {due}. {link}"
+  },
+  "unsubscribe": {
+    "title": "Stop reminders from {company}",
+    "text": "Press the button to get no more reminders by email from {company}. Confirmations and changes of your visits still come.",
+    "button": "Stop reminders by email",
+    "doneTitle": "Reminders stopped",
+    "done": "You get no more reminders by email from {company}.",
+    "notFoundTitle": "Link not found",
+    "notFound": "This link does not work."
   }
 }

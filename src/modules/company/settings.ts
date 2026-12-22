@@ -1,8 +1,15 @@
 import { z } from "zod";
+import type { Transaction } from "@/platform/db";
 import { companyContact, CONTACT_SETTING, NO_CONTACT } from "./contact";
 
 /** The keys of the reminder switches, as PILOT-B8 names them. */
 export const REMINDER_SETTINGS = { visits: "reminders.visits", invoices: "reminders.invoices" } as const;
+
+/**
+ * The switch of every message of the system to customers by SMS or email (PILOT-B8): confirmations, changes and
+ * reminders. Off until the owner agrees that customers get them; the reminder switches count only when it is on.
+ */
+export const CUSTOMER_MESSAGES_SETTING = "messages.send";
 
 /**
  * Settings that a company can change in the MVP, with the type of each value and its default.
@@ -17,10 +24,18 @@ export const SETTINGS = {
   [REMINDER_SETTINGS.visits]: { value: z.boolean(), default: true },
   /** Reminders of invoices to customers are sent (PILOT-B8); separately from those of visits. */
   [REMINDER_SETTINGS.invoices]: { value: z.boolean(), default: true },
+  /** Messages to customers are sent at all (PILOT-B8). Off by default until the owner agrees. */
+  [CUSTOMER_MESSAGES_SETTING]: { value: z.boolean(), default: false },
 } as const;
 
 export type SettingKey = keyof typeof SETTINGS;
 
 export function isSettingKey(key: string): key is SettingKey {
   return Object.hasOwn(SETTINGS, key);
+}
+
+/** The value of a switch of the company of the transaction: the stored one, or its default. Cost: one read by key. */
+export async function switchOn(tx: Transaction, key: typeof REMINDER_SETTINGS.visits | typeof REMINDER_SETTINGS.invoices | typeof CUSTOMER_MESSAGES_SETTING): Promise<boolean> {
+  const row = await tx.tenantSetting.findFirst({ where: { key }, select: { value: true } });
+  return row ? row.value === true : SETTINGS[key].default;
 }

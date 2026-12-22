@@ -124,6 +124,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `INVALID_TRANSITION` | — | The event is not allowed in the current status. The payload has the current record |
 | `GUARD_FAILED` | `last_owner`, `last_location` | The last one must stay |
 | `GUARD_FAILED` | `company_closing` | The company is closing or closed, so its details do not change |
+| `GUARD_FAILED` | `messages_off` | Messages to customers are off for the company (`messages.send`), so no reminder is sent |
 | `GUARD_FAILED` | `currency_in_use`, `country_in_use` | The currency cannot change once amounts exist, nor the country once invoices are issued. The company needs a new workspace |
 | `GUARD_FAILED` | `need_missing`, `contact_missing` | The lead has no need, or no phone and email |
 | `GUARD_FAILED` | `reason_missing` | A lost lead, a declined order and an order cancelled by the company need a reason; "not a request" needs spam, duplicate or not served |

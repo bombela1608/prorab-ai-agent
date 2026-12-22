@@ -12,6 +12,7 @@ import { searchResolvers } from "@/modules/search/graphql";
 import { ActorRef, AppointmentRef, PipelineStageRef, CatalogItemRef, CustomerRef, CustomerAddressRef, CustomerContactRef, CustomerPayloadRef, DateRangeRef, DateTimeRangeRef, DeletePayloadRef, DocumentLineRef, DocumentLineInputRef, EmployeeRef, EmployeePayloadRef, FileRef, InvoiceRef, InvoicePayloadRef, LeadRef, LeadSourceRef, LeadStatusRef, ListSortRef, LocationRef, MembershipRef, MoneyRef, MoneyInputRef, NodeRef, NotificationRef, NotificationChannelRef, PageInfoRef, PaymentRef, PaymentAllocationInputRef, PaymentPayloadRef, PipelineRef, SalesOrderRef, SalesOrderStatusRef, ServicePlaceRef, SlotRef, SubjectRef, SubjectInputRef, SubjectTypeRef, TenantRef, TimelineItemRef, UserErrorRef } from "./types";
 import { get, notBuilt } from "../resolvers";
 import { notificationResolvers } from "@/modules/notifications/graphql";
+import { messageResolvers } from "@/modules/messages/graphql";
 import { reportResolvers } from "@/modules/reports";
 import { subscribeNotificationReceived } from "@/modules/notifications/live";
 import { taskResolvers } from "@/modules/tasks/graphql";
@@ -900,7 +901,7 @@ builder.queryFields((t) => ({
 builder.mutationFields((t) => ({
     invoiceWriteOff: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), reason: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, transition: { machine: "invoice", event: "written_off" } } }, resolve: notBuilt("invoiceWriteOff") }),
     creditNoteIssue: t.field({ type: CreditNotePayloadRef, nullable: false, args: { invoiceId: t.arg({ type: "ID", required: true, }), amount: t.arg({ type: MoneyInputRef, required: true, }), reason: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, confirm: {  }, transition: { machine: "invoice", event: "balance_changed" } } }, resolve: notBuilt("creditNoteIssue") }),
-    invoiceRemind: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.manage" } } }, resolve: notBuilt("invoiceRemind") }),
+    invoiceRemind: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.manage" } } }, resolve: messageResolvers.invoiceRemind as never }),
     brandingSave: t.field({ type: BrandingPayloadRef, nullable: false, args: { input: t.arg({ type: BrandingInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: brandingResolvers.brandingSave as never }),
 }));
 
@@ -1001,13 +1002,13 @@ ConsentPayloadRef.implement({ fields: (t) => ({
 
 builder.queryFields((t) => ({
     notificationPreferences: t.field({ type: [NotificationPreferenceRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "self.read" } } }, resolve: notificationResolvers.notificationPreferences as never }),
-    consents: t.field({ type: [ConsentRef], nullable: { list: false, items: false }, args: { customerId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("consents") }),
-    customerMessages: t.field({ type: [CustomerMessageRef], nullable: { list: false, items: false }, description: "Messages about one visit, order, invoice or customer, newest first, at most 50.", args: { subject: t.arg({ type: SubjectInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("customerMessages") }),
+    consents: t.field({ type: [ConsentRef], nullable: { list: false, items: false }, args: { customerId: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: messageResolvers.consents as never }),
+    customerMessages: t.field({ type: [CustomerMessageRef], nullable: { list: false, items: false }, description: "Messages about one visit, order, invoice or customer, newest first, at most 50.", args: { subject: t.arg({ type: SubjectInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: messageResolvers.customerMessages as never }),
 }));
 
 builder.mutationFields((t) => ({
     notificationPreferenceSet: t.field({ type: NotificationPreferencePayloadRef, nullable: false, args: { topic: t.arg({ type: "String", required: true, }), channels: t.arg({ type: [NotificationChannelRef], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "self.manage" } } }, resolve: notificationResolvers.notificationPreferenceSet as never }),
-    consentSet: t.field({ type: ConsentPayloadRef, nullable: false, args: { customerId: t.arg({ type: "ID", required: true, }), purpose: t.arg({ type: "String", required: true, }), channel: t.arg({ type: ChannelKindRef, required: false, }), granted: t.arg({ type: "Boolean", required: true, }), evidence: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: notBuilt("consentSet") }),
+    consentSet: t.field({ type: ConsentPayloadRef, nullable: false, args: { customerId: t.arg({ type: "ID", required: true, }), purpose: t.arg({ type: "String", required: true, }), channel: t.arg({ type: ChannelKindRef, required: false, }), granted: t.arg({ type: "Boolean", required: true, }), evidence: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "customer.manage" } } }, resolve: messageResolvers.consentSet as never }),
     smsNumberRequest: t.field({ type: ChannelAccountPayloadRef, nullable: false, args: { areaCode: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "channel.manage" } } }, resolve: notBuilt("smsNumberRequest") }),
     emailChannelSave: t.field({ type: ChannelAccountPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), localPart: t.arg({ type: "String", required: true, }), name: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "channel.manage" } } }, resolve: notBuilt("emailChannelSave") }),
 }));
