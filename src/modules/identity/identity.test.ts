@@ -191,8 +191,8 @@ describe("sign-up to an active company", () => {
     // The link works once.
     expect(await (await post(verifyEmail, "/auth/verify-email", { token, password: PASSWORD })).json()).toMatchObject({ reason: "link_invalid" });
 
-    const me = await account(cookie, "{ account { email fullName emailVerified hasPassword sessions { current } memberships { tenantSlug } } }");
-    expect(me.data?.account).toEqual({ email, fullName: "Anna Lopez", emailVerified: true, hasPassword: true, sessions: [{ current: true }], memberships: [] });
+    const me = await account(cookie, "{ account { email fullName emailVerified isDemo hasPassword sessions { current } memberships { tenantSlug } } }");
+    expect(me.data?.account).toEqual({ email, fullName: "Anna Lopez", emailVerified: true, isDemo: false, hasPassword: true, sessions: [{ current: true }], memberships: [] });
 
     const slug = uniqueSlug();
     expect((await account(cookie, "query($slug: String!) { slugAvailable(slug: $slug) }", { slug })).data?.slugAvailable).toBe(true);

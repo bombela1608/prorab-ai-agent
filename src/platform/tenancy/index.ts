@@ -5,9 +5,13 @@ import { isUuid } from "@/platform/ids";
 // How long one transaction of a company may run. Long work is split into jobs of the worker.
 export const TENANT_TRANSACTION_TIMEOUT_MS = 30_000;
 
-type Scope = { kind: "tenant"; tenantId: string; tx: Transaction } | { kind: "system"; tx: Transaction } | { kind: "purge"; tenantId: string; tx: Transaction };
+type Scope = { kind: "tenant"; tenantId: string; readOnly: boolean; tx: Transaction } | { kind: "system"; tx: Transaction } | { kind: "purge"; tenantId: string; tx: Transaction };
 
 const open = new AsyncLocalStorage<Scope>();
+
+/** The database roles of withTenant (docs/multi-tenancy.md#isolation). */
+const RUNTIME_ROLE = "app_runtime";
+const DEMO_ROLE = "app_demo";
 
 const scopeName = (scope: Scope): string => ({ tenant: "withTenant", system: "asSystem", purge: "asPurge" })[scope.kind];
 
@@ -24,15 +28,29 @@ export interface ScopeOptions {
   database?: Database;
 }
 
+export interface TenantOptions extends ScopeOptions {
+  /**
+   * Reads as `app_demo` in place of `app_runtime`: a demo session (PILOT-B11). The database then answers only for a
+   * company with `is_demo`, and refuses every change.
+   */
+  readOnly?: boolean;
+}
+
 /**
- * Runs the function inside one transaction of the company, as `app_runtime` with `app.tenant_id` set.
- * Row-level security limits every query to this company. A call inside another call for the same company uses the same transaction;
- * a call for another company throws. Cost: one transaction and two `set_config` statements.
+ * Runs the function inside one transaction of the company, as `app_runtime` with `app.tenant_id` set, or as `app_demo`
+ * with `readOnly`. Row-level security limits every query to this company. A call inside another call for the same
+ * company uses the same transaction; a call for another company throws, and so does a `readOnly` call inside one that
+ * may write. Cost: one transaction and two `set_config` statements.
  */
-export async function withTenant<T>(tenantId: string, run: (tx: Transaction) => Promise<T>, options: ScopeOptions = {}): Promise<T> {
+export async function withTenant<T>(tenantId: string, run: (tx: Transaction) => Promise<T>, options: TenantOptions = {}): Promise<T> {
+  const readOnly = options.readOnly === true;
   const current = open.getStore();
   if (current) {
-    if (current.kind === "tenant" && current.tenantId === tenantId) return run(current.tx);
+    if (current.kind === "tenant" && current.tenantId === tenantId) {
+      // A read-only call must never inherit the right to write. The other way round is safe: it stays read-only.
+      if (readOnly && !current.readOnly) throw new TenantScopeError("withTenant with readOnly was called inside withTenant that may write.");
+      return run(current.tx);
+    }
     throw new TenantScopeError(
       current.kind === "tenant" ? "withTenant was called for another company inside withTenant." : `withTenant was called inside ${scopeName(current)}.`,
     );
@@ -40,10 +58,11 @@ export async function withTenant<T>(tenantId: string, run: (tx: Transaction) => 
   // The id is checked before it reaches the database, so a wrong value can never select a company.
   if (!isUuid(tenantId)) throw new TenantScopeError("withTenant needs the id of a company as a UUID.");
 
+  const role = readOnly ? DEMO_ROLE : RUNTIME_ROLE;
   return (options.database ?? db()).$transaction(
     async (tx) => {
-      await tx.$executeRaw`select set_config('role', 'app_runtime', true), set_config('app.tenant_id', ${tenantId}, true)`;
-      return open.run({ kind: "tenant", tenantId, tx }, () => run(tx));
+      await tx.$executeRaw`select set_config('role', ${role}, true), set_config('app.tenant_id', ${tenantId}, true)`;
+      return open.run({ kind: "tenant", tenantId, readOnly, tx }, () => run(tx));
     },
     { timeout: TENANT_TRANSACTION_TIMEOUT_MS, maxWait: TENANT_TRANSACTION_TIMEOUT_MS },
   );
@@ -104,7 +123,7 @@ export async function inNewCompany<T>(
       await tx.$executeRaw`select set_config('role', 'app_system', true)`;
       await open.run({ kind: "system", tx }, () => system(tx));
       await tx.$executeRaw`select set_config('role', 'app_runtime', true), set_config('app.tenant_id', ${tenantId}, true)`;
-      return open.run({ kind: "tenant", tenantId, tx }, () => company(tx));
+      return open.run({ kind: "tenant", tenantId, readOnly: false, tx }, () => company(tx));
     },
     { timeout: TENANT_TRANSACTION_TIMEOUT_MS, maxWait: TENANT_TRANSACTION_TIMEOUT_MS },
   );

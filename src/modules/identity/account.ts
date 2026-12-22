@@ -77,6 +77,7 @@ export async function readAccount(userId: string, currentSessionId: string | nul
     updatedAt: user.updatedAt,
     version: user.version,
     emailVerified: user.emailVerifiedAt !== null,
+    isDemo: user.isDemo,
     // Read when GraphQL resolves the field, not before: the resolvers of hasPassword and sessions read these properties.
     get hasPassword(): Promise<boolean> {
       return securityOf().then((found) => found.hasPassword);
