@@ -219,7 +219,11 @@ async function rowsOfDemo(): Promise<string> {
     parts.push(`${name}:${row.hash}`);
   }
   const [tenant] = await owner.$queryRawUnsafe<{ hash: string }[]>(`select md5(t::text) as hash from tenant t where id = $1::uuid`, demo.id);
-  const [users] = await owner.$queryRawUnsafe<{ hash: string }[]>(`select md5(string_agg(u::text, ',' order by u.id)) as hash from app_user u where is_demo`);
+  // Only the demo logins of this company: a copy that demo.test.ts of the demo module builds at the same time adds its own.
+  const [users] = await owner.$queryRawUnsafe<{ hash: string }[]>(
+    `select md5(string_agg(u::text, ',' order by u.id)) as hash from app_user u where is_demo and id in (select user_id from membership where tenant_id = $1::uuid)`,
+    demo.id,
+  );
   return [...parts, tenant.hash, users.hash].join("\n");
 }
 

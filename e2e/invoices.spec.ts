@@ -1,9 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, reactStarted, scrollsSideways, signIn } from "./helpers";
+import { expectNoAxeErrors, freshRecord, reactStarted, scrollsSideways, signIn } from "./helpers";
 
 // MVP-F9, part invoices, on the mock. The fixtures of alpha have an invoice in each status (src/mocks/orders.ts):
 // INV-1 partly paid by a deposit, INV-2 paid, INV-3 void, a draft, INV-5 partly paid in cash, INV-6 open and 5 days late,
-// INV-7 open for Kim Moss as well, and a finished order of Rachel Cole with nothing billed.
+// INV-7 open for Kim Moss as well, and a finished order of Rachel Cole with nothing billed. A test that voids an invoice,
+// bills an order or takes a payment back makes its own with freshRecord, so the others and a retry find these as they are.
 
 const views = (page: Page) => page.getByRole("navigation", { name: "Views of the invoices" });
 const row = (page: Page, text: string | RegExp) => page.getByRole("row", { name: text });
@@ -112,17 +113,18 @@ test("issuing shows the final document with tax, the address and the due date, t
 });
 
 test("a voided invoice offers a new draft for its order, with the same lines", async ({ page }) => {
-  await signIn(page, "Owner", "/t/alpha/invoices");
-  await openInvoice(page, "overdue", /INV-6/);
+  const invoice = await freshRecord(page, "invoice", { customer: "Kim Moss", services: ["AC repair"], dueInDays: -5 });
+  await signIn(page, "Owner", `/t/alpha/invoices/${invoice.id}`);
+  await expect(page.getByRole("heading", { name: `Invoice ${invoice.number}`, level: 1 })).toBeVisible({ timeout: INVOICE_OPEN_MS });
   await expect(page.getByRole("cell", { name: "AC repair" })).toBeVisible();
   await page.getByRole("button", { name: "Void", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Void invoice INV-6?" });
+  const dialog = page.getByRole("dialog", { name: `Void invoice ${invoice.number}?` });
   await dialog.getByRole("button", { name: "Void" }).click();
   await expect(dialog.getByText("Fill this in.")).toBeVisible();
   await dialog.getByLabel("Reason").fill("Wrong customer name.");
   await dialog.getByRole("button", { name: "Void" }).click();
   await expect(page.getByRole("status").getByText("The invoice was voided.")).toBeVisible();
-  await page.getByRole("link", { name: /^New draft for order SO-\d+$/ }).click();
+  await page.getByRole("link", { name: `New draft for order ${invoice.orderNumber}` }).click();
   await expect(page.getByText(/^AC repair · 1 · /)).toBeVisible();
   await page.getByRole("button", { name: "Create draft" }).click();
   await expect(page.getByRole("heading", { name: "Draft invoice", level: 1 })).toBeVisible();
@@ -130,11 +132,12 @@ test("a voided invoice offers a new draft for its order, with the same lines", a
 });
 
 test("a new invoice starts from a finished order with nothing billed, and its draft can be edited", async ({ page }) => {
+  const order = await freshRecord(page, "order", { customer: "Rachel Cole", services: ["Camera check"], status: "COMPLETED" });
   await signIn(page, "Owner", "/t/alpha/invoices");
   await page.getByRole("link", { name: "New invoice" }).click();
   await page
     .getByRole("region", { name: "From a finished order" })
-    .getByRole("link", { name: /Rachel Cole/ })
+    .getByRole("link", { name: new RegExp(`^${order.number} · Rachel Cole`) })
     .click();
   await expect(page.getByText(/^Camera check · 1 · /)).toBeVisible();
   // A second click while the draft opens makes no second draft, which would bill the same lines twice.
@@ -274,10 +277,13 @@ test("a payment of a customer with several open invoices is spread over them, th
 });
 
 test("the payments list shows who took the money, marks money not on an invoice, and takes a payment back", async ({ page }) => {
+  // Cash of an amount no other payment has, newest, so on the first page.
+  const cents = 1000 + Math.floor(Math.random() * 9000);
+  await freshRecord(page, "invoice", { customer: "Kim Moss", status: "PARTIALLY_PAID", cash: cents });
   await signIn(page, "Owner", "/t/alpha/payments");
   await expect(page.getByRole("heading", { name: "Payments", level: 1 })).toBeVisible();
   await expectNoAxeErrors(page);
-  const cash = page.getByRole("row").filter({ hasText: "Cash" }).filter({ hasText: "Received" }).first();
+  const cash = page.getByRole("row").filter({ hasText: "Cash" }).filter({ hasText: "Received" }).filter({ hasText: `$${(cents / 100).toFixed(2)}` });
   await cash.getByRole("button", { name: "Take back" }).click();
   const dialog = page.getByRole("dialog", { name: /^Take back \$/ });
   await expect(dialog.getByText("The whole amount is taken back. Its invoices are open again.")).toBeVisible();
