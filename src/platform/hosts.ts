@@ -1,4 +1,5 @@
 import { config } from "@/platform/config";
+import { isDemoSlug } from "@/modules/company/lists";
 
 // The hosts of the platform, worked out in this one place: the application at app.<platform>, the chat widget at
 // widget.<platform> (PILOT-F1), and which paths each of them answers (#179).
@@ -52,12 +53,14 @@ const COMPANY_LABEL = /^[a-z][a-z0-9-]*$/;
 
 /**
  * The address of the company of a host `{slug}.<platform>`, or null for the application, the widget and every other
- * host. The company of a portal request comes only from here (PILOT-B4, decided). Cost: no query.
+ * host, and for the hosts of the demo company. The company of a portal request comes only from here (PILOT-B4, decided).
+ * Cost: no query.
  */
 export function companySlugOfHost(host: string): string | null {
   const suffix = `.${platformUrl().host}`;
   const name = host.toLowerCase();
   if (!name.endsWith(suffix)) return null;
   const label = name.slice(0, -suffix.length);
-  return COMPANY_LABEL.test(label) && !OWN_HOSTS.has(label) ? label : null;
+  // The demo company and its copies have no portal (PILOT-B11): their hosts answer as no company. Cost: none.
+  return COMPANY_LABEL.test(label) && !OWN_HOSTS.has(label) && !isDemoSlug(label) ? label : null;
 }
