@@ -114,9 +114,21 @@ The first release creates the services without tasks, runs step 4, then starts t
 
 If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
 
-A release of a merge first waits until CI passed on the same commit (job `wait-ci`), then runs the release gate on it (job `gate`, below), and asks for approval only then. `wait-ci` waits while CI is queued or runs, up to 120 minutes (`CI_WAIT_MINUTES`): CI of `main` runs one commit after the other. It stops the release only when CI fails, does not end in time, or GitHub fails 10 calls in a row. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
+A release of a merge waits until CI passed on the same commit (job `wait-ci`) and, at the same time, runs the release gate on it (job `gate`, below). It asks for approval only when both passed. `wait-ci` waits while CI is queued or runs, up to 120 minutes (`CI_WAIT_MINUTES`): CI of `main` runs one commit after the other. It stops the release only when CI fails, does not end in time, or GitHub fails 10 calls in a row. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
+
+`wait-ci` does not wait when CI of the merged pull request already checked the same files: the head of the pull request has the same tree as the commit on `main`, it contains the commit of `main` before the merge, and its newest CI run passed. Its log then names that run. With the rule that a pull request is up to date before it merges, this is the usual case. If anything differs, or GitHub does not answer, it waits for CI of `main` as before. CI of `main` still runs and is still required for the next pull requests.
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
+
+### CI
+
+CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `main`. The required checks of `main` are `check`, `test` and `e2e`.
+
+- The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
+- The job `e2e` passes when all of them passed. It is the required check.
+- A pull request that changes only documents skips them, unless code reads one of those documents (`scripts/ci-changes.ts`). On `main` they always run.
+- The job `e2e-timings` writes the time of each spec file into the summary of the run. Use it to balance the parts: change the number of parts in `ci.yml` (`shard`).
+- A new push to a pull request cancels its older CI run.
 
 ### The release gate
 
@@ -128,7 +140,7 @@ npm run e2e:gate
 
 It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
 
-The release workflow runs the gate in its job `gate`, on the commit of the release, after its CI and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
+The release workflow runs the gate in its job `gate`, on the commit of the release, at the same time as `wait-ci` and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
 
 ### Checking a release by hand
 
@@ -266,7 +278,7 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 **New copies.** A copy is built under `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy `demo-old-<yyyymmdd>`. Copies are built:
 
 - by each release, after the update of the services;
-- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night;
+- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night. The worker builds beside its rounds, on an event bus of its own, so emails, timers and events of real companies go on during the build;
 - by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
 
 If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them. While a copy is built, the worker runs none of its events: the build runs them at the time of its steps.

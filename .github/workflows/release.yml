@@ -27,7 +27,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # A release of a merge waits until CI passed on that same commit, as the image skips the type check (Dockerfile).
+  # A release of a merge waits until CI passed on that same commit, as the image skips the type check (Dockerfile). When
+  # CI of the merged pull request already passed on the same files, it does not wait (scripts/release-queue.ts).
   # If main moves on first, it stops with `superseded=true`, the next jobs skip, and the release of the newer commit runs.
   # Going back starts an image that was released before, so it does not wait.
   wait-ci:
@@ -55,10 +56,9 @@ jobs:
   # build of this same commit, with the strict Content-Security-Policy, the real database and the worker. A commit on
   # which they fail is not released. Going back starts an image that was released before, so it skips the gate.
   # It runs before the approval, so the owner approves only a commit that passed. It reads the code and nothing else:
-  # no secret and no role of AWS.
+  # no secret and no role of AWS. It runs at the same time as wait-ci, not after it: the job release needs both.
   gate:
-    needs: wait-ci
-    if: ${{ !inputs.back && needs.wait-ci.outputs.superseded != 'true' }}
+    if: ${{ !inputs.back }}
     runs-on: ubuntu-24.04
     # The build takes about 5 minutes, the gate tests about 5.
     timeout-minutes: 40
@@ -98,8 +98,9 @@ jobs:
 
   release:
     needs: [wait-ci, gate]
-    # Runs after a green wait-ci and a passed gate, or without both when going back (both skipped).
-    if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.gate.result == 'success' && needs.gate.outputs.superseded != 'true')) }}
+    # Runs after a green wait-ci and a passed gate, or without both when going back (both skipped). Either of them can
+    # find that main moved on, and then this commit is not released.
+    if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.wait-ci.outputs.superseded != 'true' && needs.gate.result == 'success' && needs.gate.outputs.superseded != 'true')) }}
     # The tasks of ECS run on ARM; this runner builds linux/arm64 natively, without emulation.
     runs-on: ubuntu-24.04-arm
     # Branch main only, and the approval of the owner. The role in AWS trusts only jobs of this environment.
