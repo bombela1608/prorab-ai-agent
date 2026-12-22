@@ -23,6 +23,8 @@ const IDEMPOTENCY_KEY = "idempotency-key";
 /** A build of the demo copy with its year of data takes 1 to 4 minutes, longer on a busy computer. */
 const BUILD_MS = 480_000;
 const PHONE = { width: 390, height: 844 };
+/** The orders found by the number of the order of the tour, SO-512 (SEARCH_PARAM of the orders list). */
+const TOUR_ORDER_SEARCH = "/t/demo/orders?search=SO-512";
 
 type Role = "owner" | "specialist";
 const ROLE_BUTTONS: Record<Role, string> = { owner: "Look as the owner", specialist: "Look as the specialist" };
@@ -128,7 +130,8 @@ test.describe("refused changes, with the reason on the page", () => {
     const page = await visitor(browser);
     const changes = countChanges(page);
     await startFromSignIn(page, "owner");
-    await page.goto("/t/demo/orders");
+    // Found by its number: the newest orders of the calendar fill the first page of the list.
+    await page.goto(TOUR_ORDER_SEARCH);
     await page.getByRole("button", { name: "SO-512", exact: true }).click();
     await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
     await page.getByRole("textbox", { name: "Note" }).fill("Call before the visit");
@@ -169,7 +172,7 @@ test.describe("refused changes, with the reason on the page", () => {
     await startFromSignIn(page, "owner");
     // The invoice of the tour, paid in part, so a payment can still be recorded (DEMO_NUMBERS in src/modules/demo/build.ts).
     // It is opened from its order, the order of the tour: the lists of a year of data change with the day of the build.
-    await page.goto("/t/demo/orders");
+    await page.goto(TOUR_ORDER_SEARCH);
     await page.getByRole("button", { name: "SO-512", exact: true }).click();
     await page.getByRole("link", { name: "INV-1104", exact: true }).click();
     await expect(page).toHaveURL(/\/t\/demo\/invoices\/[^/]+$/);
@@ -233,7 +236,7 @@ test("the nightly switch to a new copy leaves an open page working with the data
   test.setTimeout(BUILD_MS);
   const page = await visitor(browser);
   await startFromSignIn(page, "owner");
-  await page.goto("/t/demo/orders");
+  await page.goto(TOUR_ORDER_SEARCH);
   await page.getByRole("button", { name: "SO-512", exact: true }).click();
   await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
   const before = page.url();
@@ -243,6 +246,7 @@ test("the nightly switch to a new copy leaves an open page working with the data
   // The open page goes on: its menu leads to the list of the new copy, whose order has a new id.
   await page.getByRole("link", { name: "Orders", exact: true }).first().click();
   await expect(page).toHaveURL(/\/t\/demo\/orders$/);
+  await page.getByRole("searchbox", { name: "Search orders" }).fill("SO-512");
   await page.getByRole("button", { name: "SO-512", exact: true }).click();
   await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
   expect(page.url()).not.toBe(before);
