@@ -39,6 +39,11 @@ function staffRoutes(): string[] {
 const RECORD = /\/\[[^\]]+\]$/;
 /** How many buttons of a page the walk presses at most, so a long list does not make the test run for minutes. */
 const BUTTONS_PER_PAGE = 25;
+/**
+ * How many rows of a table the walk presses buttons in. The rows repeat the same buttons, and in a list a row button
+ * opens its record, which costs a page load there and back: with all rows, /orders alone outlasted the test on CI.
+ */
+const ROWS_PER_TABLE = 3;
 /** How long the walk waits for what a press opens, a dialog or a menu, before it looks. */
 const SETTLE_MS = 150;
 /** How long a press may wait for its button, which a dialog of the press before may still cover. */
@@ -101,13 +106,17 @@ async function pressEverything(page: Page, address: string, changes: string[]) {
     }
   };
   const buttons = (): Locator => page.locator("main button:enabled, main [role=button]:not([aria-disabled=true])");
-  const total = Math.min(await buttons().count(), BUTTONS_PER_PAGE);
-  for (let index = 0; index < total; index++) {
+  const total = await buttons().count();
+  let pressed = 0;
+  for (let index = 0; index < total && pressed < BUTTONS_PER_PAGE; index++) {
     const button = buttons().nth(index);
     if (!(await button.isVisible().catch(() => false))) continue;
     // The banner of the demo ends the session; it has tests of its own below.
     if (await button.evaluate((node) => Boolean(node.closest("[aria-label=Demo]"))).catch(() => true)) continue;
+    const row = await button.evaluate((node) => (node.closest("tbody tr") as HTMLTableRowElement | null)?.sectionRowIndex ?? -1).catch(() => -1);
+    if (row >= ROWS_PER_TABLE) continue;
     const name = (await button.textContent().catch(() => ""))?.trim() || (await button.getAttribute("aria-label").catch(() => "")) || `button ${index}`;
+    pressed += 1;
     const before = changes.length;
     await button.click({ timeout: PRESS_MS }).catch(() => undefined);
     await page.waitForTimeout(SETTLE_MS);
@@ -176,6 +185,18 @@ test("a form of the demo opens and can be filled in, and its save button is disa
   const field = page.getByRole("main").getByRole("textbox").first();
   await field.fill("Invented");
   await expect(field).toHaveValue("Invented");
+});
+
+// The new order is no Form, and an empty order sends nothing, so the walk above cannot see its button.
+test("a new order can be filled in, and its create button is disabled with the reason", async ({ page }) => {
+  const company = await startDemo(page, "owner");
+  await page.goto(`${company}/orders/new`);
+  await reactStarted(page);
+  const create = page.getByRole("main").getByRole("button", { name: /^Create order/ });
+  await expect(create).toBeDisabled();
+  await expect(create).toHaveAccessibleDescription(/Changes are switched off in the demo\./);
+  await page.getByLabel("Job name (optional)").fill("Invented job");
+  await expect(page.getByLabel("Job name (optional)")).toHaveValue("Invented job");
 });
 
 for (const [name, viewport] of [
