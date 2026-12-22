@@ -36,7 +36,7 @@ function Page({ agent, running, readiness = null, canManage }: { agent: Agent; r
     <ShellProvider value={{ slug: "alpha", memberId: "member-1", tenantStatus: "ACTIVE", permissions: ["ai.read", "ai.manage"] }}>
       <GraphQLProvider slug="alpha">
         <ToastProvider>
-          <AssistantView agent={agent} running={running} readiness={readiness} canManage={canManage} links={LINKS} timeZone="America/Los_Angeles" />
+          <AssistantView agent={agent} running={running} results={{ conversations: 42, solvedAlone: 29 }} readiness={readiness} canManage={canManage} links={LINKS} timeZone="America/Los_Angeles" />
         </ToastProvider>
       </GraphQLProvider>
     </ShellProvider>

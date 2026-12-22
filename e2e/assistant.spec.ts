@@ -4,6 +4,7 @@ import { expectNoAxeErrors, reactStarted, signIn } from "./helpers";
 // PILOT-F3.2 with the mock API (src/mocks/ai.ts): the owner turns AI on and off in one click, and saves its name, tone,
 // hours and instructions. The agent of alpha stays in the mock between tests, so each test starts from the state it finds.
 // PILOT-F3.4: beta, a company without services or documents, sees the list before AI is switched on.
+// PILOT-F3.7: the results of the last 7 days from aiResults; beta has no conversations.
 // PILOT-F3.6: the test chat answers with the unsaved form, from the services and documents of alpha, and books nothing.
 
 const PAGE = "/t/alpha/settings/assistant";
@@ -100,6 +101,23 @@ for (const width of WIDTHS) {
       await expect(list).toBeVisible();
       await list.getByRole("link", { name: "Open services" }).first().click();
       await expect(page).toHaveURL(/\/t\/beta\/services$/);
+    });
+
+    test("the page shows the conversations of the last 7 days and how many AI solved alone", async ({ page }) => {
+      await signIn(page, "Owner", PAGE);
+      await reactStarted(page);
+      const results = page.getByRole("region", { name: "Last 7 days" });
+      // Other specs add conversations to the mock, so the numbers are read, not fixed.
+      const conversations = Number(await results.getByText(/^\d+$/).first().textContent());
+      expect(conversations).toBeGreaterThanOrEqual(4);
+      await expect(results.getByText("Solved by AI alone")).toBeVisible();
+      await expect(results.getByText(/^\d+% of the conversations$/)).toBeVisible();
+      await expectNoAxeErrors(page);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+      await signIn(page, "Owner", BETA_PAGE);
+      await reactStarted(page);
+      await expect(page.getByRole("region", { name: "Last 7 days" }).getByText("No conversations in the last 7 days.")).toBeVisible();
     });
 
     test("the test chat answers with the unsaved settings, names the price of a service and shows the card with Test", async ({ page }) => {

@@ -20,6 +20,8 @@ import { useToast } from "@/ui/toast";
 /** The longest instructions, written as people read numbers, such as 2,000. */
 const INSTRUCTIONS_MAX_TEXT = INSTRUCTIONS_MAX.toLocaleString("en-US");
 import { assistantValues, HOURS_MODES, operatingHoursOf, readinessOf, TONES, type AssistantValues, type ReadinessFacts, type ReadinessItem } from "./assistant-parts";
+import { AssistantResults } from "./results";
+import type { AiResultNumbers } from "./results-parts";
 import { TestChat } from "./test-chat";
 import type { TryAnswer, TrySend } from "./test-chat-parts";
 
@@ -174,6 +176,7 @@ function Switch({
 export function AssistantView({
   agent: loaded,
   running,
+  results,
   readiness,
   canManage,
   links,
@@ -181,6 +184,8 @@ export function AssistantView({
 }: {
   agent: Agent;
   running: number | null;
+  /** The results of the last 7 days. */
+  results: AiResultNumbers;
   /** What the list before switching on needs; null while AI was on when the page loaded. */
   readiness: ReadinessFacts | null;
   canManage: boolean;
@@ -227,6 +232,7 @@ export function AssistantView({
     <div className="flex max-w-2xl flex-col gap-8">
       <Switch agent={agent} running={running} canManage={canManage} missing={missing} onChanged={setAgent} />
       {!agent.enabled && missing.length > 0 && <Readiness items={items} links={links} />}
+      <AssistantResults results={results} />
       <section aria-labelledby="assistant-settings" className="rounded-card border border-border bg-surface p-4 sm:p-6">
         <h2 id="assistant-settings" className="mb-4 text-lg font-semibold text-text">
           {t("assistant.settingsTitle")}

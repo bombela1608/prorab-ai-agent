@@ -48,3 +48,8 @@ mutation AssistantTry($id: ID!, $input: AiAgentInput!, $messages: [AiTryMessage!
     errors { code reason message field }
   }
 }
+
+# The results of the last 7 days of PILOT-F3.7: the conversations, and how many AI solved alone.
+query AssistantResults($period: DateTimeRange!) {
+  aiResults(period: $period) { conversations solvedAlone }
+}

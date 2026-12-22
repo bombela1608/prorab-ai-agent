@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
-import { AssistantDocumentsDocument, AssistantTimeZoneDocument, AssistantHoursDocument, AssistantRunningDocument, AssistantServicesDocument, AssistantSettingsDocument } from "@/generated/graphql/staff";
+import { AssistantDocumentsDocument, AssistantResultsDocument, AssistantTimeZoneDocument, AssistantHoursDocument, AssistantRunningDocument, AssistantServicesDocument, AssistantSettingsDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { hasOpenDay, type ReadinessFacts } from "./assistant-parts";
 import { AssistantView } from "./assistant-view";
+import { resultsPeriod } from "./results-parts";
 
 export const metadata: Metadata = { title: t("assistant.title") };
 
@@ -34,7 +35,7 @@ async function readinessFacts(context: Awaited<ReturnType<typeof requireStaff>>)
 
 /**
  * The AI assistant of the company (PILOT-F3.2). A company has one, made with the company and switched off.
- * Cost: `AssistantSettings`, `AssistantRunning` for a person who may read conversations, and while AI is off the three
+ * Cost: `AssistantSettings`, `AssistantResults`, `AssistantRunning` for a person who may read conversations, and while AI is off the three
  * queries of the list before switching on, each for a person who may read its part, and `AssistantTimeZone` for a person
  * who may use the test chat. A question of the test chat sends `AssistantTry`.
  */
@@ -43,6 +44,7 @@ export default async function AssistantPage({ params }: { params: Promise<{ slug
   const context = await requireStaff(slug, "ai.read");
   const { aiAgents } = await runOperation(context, AssistantSettingsDocument, {});
   const running = context.session.can("conversation.read") ? ((await runOperation(context, AssistantRunningDocument, {})).conversations.totalCount ?? null) : null;
+  const { aiResults } = await runOperation(context, AssistantResultsDocument, { period: resultsPeriod() });
   const readiness = aiAgents[0].enabled ? null : await readinessFacts(context);
   const canManage = context.session.can("ai.manage");
   const timeZone = canManage && context.session.can("tenant.read") ? (await runOperation(context, AssistantTimeZoneDocument, {})).tenant.timeZone : FALLBACK_TIME_ZONE;
@@ -53,6 +55,7 @@ export default async function AssistantPage({ params }: { params: Promise<{ slug
       <AssistantView
         agent={aiAgents[0]}
         running={running}
+        results={aiResults}
         readiness={readiness}
         canManage={canManage}
         timeZone={timeZone}
