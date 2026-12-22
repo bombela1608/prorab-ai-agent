@@ -1,3 +1,4 @@
+import { DEMO_ROLES, demoFirstPage, isDemoRole, type DemoRole } from "@/app/demo/paths";
 import { TERMS_VERSION } from "@/app/terms/version";
 import { CURRENCIES, COUNTRIES, INDUSTRIES, slugProblem } from "@/modules/company/lists";
 import { contactProblems } from "@/modules/company/contact";
@@ -19,7 +20,7 @@ import { accepted, deviceOf, fieldProblem, invalid, tooManyAttempts, type AuthAn
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 import { t } from "@/ui/messages";
 export type { AuthAnswer, FieldError };
-import { MOCK_ACCOUNT, MOCK_NOW, TENANTS, type MockTenant } from "./fixtures";
+import { DEMO_LOGINS, DEMO_TENANT, MOCK_ACCOUNT, MOCK_NOW, TENANTS, type MockTenant } from "./fixtures";
 import type { RoleName } from "./roles";
 
 // Sign-in of the mock: logins, sessions, links by email and a mailbox, in memory until a restart.
@@ -46,6 +47,8 @@ export interface MockLogin {
   /** A new email that waits for its link. The old one stays valid until then. */
   pendingEmail: string | null;
   memberships: { tenantId: string; role: RoleName }[];
+  /** A demo login of PILOT-B11: no password, no sign-in, and the demo company as its only company. */
+  isDemo: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -60,6 +63,8 @@ export interface MockAuthSession {
   alphaRole: RoleName | null;
   /** The locations of alpha the member is limited to, chosen on /mock/sign-in; null for every location (#182). */
   alphaLocationIds: string[] | null;
+  /** When a demo session ends, in milliseconds since 1970; null for the session of a real login, which has no fixed end. */
+  expiresAt: number | null;
 }
 
 type LinkKind = "verify" | "reset" | "email";
@@ -116,12 +121,17 @@ function initialState(): AuthState {
     password: MOCK_PASSWORD,
     verified: true,
     pendingEmail: null,
-    memberships: TENANTS.map((tenant) => ({ tenantId: tenant.id, role: "Owner" })),
+    memberships: TENANTS.filter((tenant) => !tenant.isDemo).map((tenant) => ({ tenantId: tenant.id, role: "Owner" })),
+    isDemo: false,
     version: 1,
     createdAt: MOCK_NOW,
     updatedAt: MOCK_NOW,
   };
-  return { logins: new Map([[dana.id, dana]]), sessions: new Map(), links: new Map(), mailbox: [], failures: new Map(), tenants: [], invitations: new Map() };
+  const demo = DEMO_ROLES.map((role): MockLogin => {
+    const { id, fullName, email, role: roleName } = DEMO_LOGINS[role];
+    return { id, fullName, email, password: "", verified: true, pendingEmail: null, memberships: [{ tenantId: DEMO_TENANT.id, role: roleName }], isDemo: true, version: 1, createdAt: MOCK_NOW, updatedAt: MOCK_NOW };
+  });
+  return { logins: new Map([dana, ...demo].map((login) => [login.id, login])), sessions: new Map(), links: new Map(), mailbox: [], failures: new Map(), tenants: [], invitations: new Map() };
 }
 
 /** The state on globalThis, where route handlers and pages find the same one. */
@@ -147,14 +157,20 @@ export function loginByEmail(email: string): MockLogin | undefined {
   return [...authState().logins.values()].find((login) => login.email === normal(email));
 }
 
+/** The session of a cookie. A demo session past its end is removed and counts as none. */
 export function sessionById(id: string | null | undefined): MockAuthSession | null {
-  return (id && authState().sessions.get(id)) || null;
+  const session = (id && authState().sessions.get(id)) || null;
+  if (session?.expiresAt != null && session.expiresAt <= Date.now()) {
+    authState().sessions.delete(session.id);
+    return null;
+  }
+  return session;
 }
 
 export { deviceOf };
 
 export function startSession(loginId: string, device: string, alphaRole: RoleName | null = null, alphaLocationIds: string[] | null = null): MockAuthSession {
-  const session = { id: newId(), loginId, device, lastSeenAt: nowIso(), alphaRole, alphaLocationIds };
+  const session: MockAuthSession = { id: newId(), loginId, device, lastSeenAt: nowIso(), alphaRole, alphaLocationIds, expiresAt: null };
   authState().sessions.set(session.id, session);
   return session;
 }
@@ -265,7 +281,7 @@ export function mockSignUp(body: Record<string, unknown>, device = "Browser"): A
     const now = nowIso();
     const login: MockLogin = known
       ? Object.assign(known, { fullName, password: body.password as string, verified: true, updatedAt: now, version: known.version + 1 })
-      : { id: newId(), email, fullName, password: body.password as string, verified: true, pendingEmail: null, memberships: [], version: 1, createdAt: now, updatedAt: now };
+      : { id: newId(), email, fullName, password: body.password as string, verified: true, pendingEmail: null, memberships: [], isDemo: false, version: 1, createdAt: now, updatedAt: now };
     authState().logins.set(login.id, login);
     return { status: 201, body: { status: "signed_in" }, session: startSession(login.id, device) };
   }
@@ -278,7 +294,7 @@ export function mockSignUp(body: Record<string, unknown>, device = "Browser"): A
     send(email, "verify-email", { kind: "verify", loginId: known.id, password: body.password as string, fullName }, next);
   } else {
     const now = nowIso();
-    const login: MockLogin = { id: newId(), email, fullName, password: body.password as string, verified: false, pendingEmail: null, memberships: [], version: 1, createdAt: now, updatedAt: now };
+    const login: MockLogin = { id: newId(), email, fullName, password: body.password as string, verified: false, pendingEmail: null, memberships: [], isDemo: false, version: 1, createdAt: now, updatedAt: now };
     authState().logins.set(login.id, login);
     send(email, "verify-email", { kind: "verify", loginId: login.id, password: login.password, fullName }, next);
   }
@@ -294,7 +310,8 @@ export function mockSignIn(body: Record<string, unknown>, device: string): AuthA
     return tooManyAttempts(Math.ceil((failures[0] + windowMs - now) / 1000));
   }
   const login = loginByEmail(email);
-  if (!login || login.password !== body.password) {
+  // A demo login has no password: it opens only through /auth/demo.
+  if (!login || login.isDemo || login.password !== body.password) {
     authState().failures.set(email, [...failures, now]);
     // The same answer for an unknown email and a wrong password, and never a word about confirmation.
     return invalid(t("authApi.wrongSignIn"), [], "wrong_sign_in");
@@ -333,7 +350,8 @@ export function mockResendVerification(body: Record<string, unknown>): AuthAnswe
 
 export function mockForgotPassword(body: Record<string, unknown>): AuthAnswer {
   const login = loginByEmail(text(body.email));
-  if (login) send(login.email, "reset-password", { kind: "reset", loginId: login.id });
+  // A demo login gets no email: its address is invented.
+  if (login && !login.isDemo) send(login.email, "reset-password", { kind: "reset", loginId: login.id });
   return accepted();
 }
 
@@ -348,6 +366,32 @@ export function mockResetPassword(body: Record<string, unknown>, device: string)
   Object.assign(login, { password: body.password as string, verified: true, updatedAt: nowIso(), version: login.version + 1 });
   send(login.email, "password-changed");
   return { status: 200, body: { status: "signed_in" }, session: startSession(login.id, device) };
+}
+
+// ----- The demo of PILOT-B11 -----
+
+/** Header of a request to the mock that answers as if DEMO_ENABLED were false. Tests set it. */
+export const MOCK_DEMO_OFF_HEADER = "x-mock-demo-off";
+
+/** A demo session lasts this long from its start, as on the server (PILOT-B11). Use does not extend it. */
+export const DEMO_SESSION_HOURS = 4;
+
+/**
+ * POST /auth/demo: signs the visitor in as the demo login of the role, and answers with the first page of the role.
+ * A session of a real login answers 409 `signed_in`, because nobody is signed out without a question. A demo session
+ * in the browser is replaced. The route answers 404 itself while the demo is switched off.
+ */
+export function mockStartDemo(body: Record<string, unknown>, request: { device: string; sessionId: string | null }): AuthAnswer {
+  const role = body.role;
+  if (!isDemoRole(role)) return invalid(t("demo.start.api.role"), [fieldProblem("role", "invalid")]);
+  const current = sessionById(request.sessionId);
+  if (current) {
+    if (!authState().logins.get(current.loginId)?.isDemo) return { status: 409, code: "CONFLICT", reason: "signed_in", title: t("demo.start.api.signedIn") };
+    authState().sessions.delete(current.id);
+  }
+  const session = startSession(DEMO_LOGINS[role satisfies DemoRole].id, request.device);
+  session.expiresAt = Date.now() + DEMO_SESSION_HOURS * HOUR_MS;
+  return { status: 200, body: { url: demoFirstPage(role), expires_at: new Date(session.expiresAt).toISOString() }, session };
 }
 
 export function mockSignOut(sessionId: string | null | undefined): AuthAnswer {
@@ -479,6 +523,7 @@ export function createWorkspace(login: MockLogin, input: WorkspaceInput): { tena
     industry: input.industry,
     country: input.country,
     status: "ACTIVE",
+    isDemo: false,
     timeZone: input.timeZone,
     currency: input.currency,
     locale: "en-US",
