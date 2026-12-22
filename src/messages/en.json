@@ -2386,6 +2386,41 @@
   "assistant": {
     "title": "AI assistant",
     "description": "How AI answers your customers, and when.",
+    "ready": {
+      "title": "Before you turn on AI",
+      "text": "AI answers from what you set up here. It can be turned on without these, but it will hand more questions to people.",
+      "doneLabel": "Done:",
+      "missingLabel": "Missing:",
+      "confirmTitle": "Turn on AI with something missing?",
+      "confirmText": "AI can answer, but it hands more questions to people until you add: {items}.",
+      "confirmLabel": "Turn on anyway",
+      "prices": {
+        "title": "Services with prices",
+        "done": "Every service has a price.",
+        "missing": "Add the services you offer, each with its price.",
+        "unpriced": "Without a price: {names}.",
+        "unpricedMore": "Without a price: {names} and {more} more.",
+        "link": "Open services"
+      },
+      "places": {
+        "title": "Where each service happens",
+        "done": "{customer} at the customer's address, {location} at your location. Check that each one is right.",
+        "missing": "For each service, choose whether the work is at the customer's address or at your location.",
+        "link": "Open services"
+      },
+      "hours": {
+        "title": "Opening hours",
+        "done": "Your opening hours are set.",
+        "missing": "Set the days and hours when you are open.",
+        "link": "Open locations"
+      },
+      "knowledge": {
+        "title": "A document or instructions",
+        "done": "AI has a document or your instructions to answer from.",
+        "missing": "Upload a document for customers, such as a price list, or write instructions below.",
+        "link": "Open knowledge"
+      }
+    },
     "onTitle": "AI is on",
     "onText": "AI answers your customers in the hours below.",
     "offTitle": "AI is off",

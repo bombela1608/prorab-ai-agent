@@ -17,3 +17,16 @@ mutation AssistantSave($id: ID!, $input: AiAgentInput!, $version: Int) {
     errors { code reason message field details }
   }
 }
+
+# The list before AI is switched on (PILOT-F3.4). One query per permission, so a person without one still sees the rest.
+query AssistantServices {
+  catalogItems(kind: SERVICE, archived: false, first: 100) { nodes { id name place basePrice { amount } } }
+}
+
+query AssistantHours {
+  locations(first: 50) { nodes { id archivedAt businessHours } }
+}
+
+query AssistantDocuments {
+  knowledgeDocuments(audience: CUSTOMER, first: 100) { nodes { id current { status } } }
+}

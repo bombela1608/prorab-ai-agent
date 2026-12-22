@@ -1,5 +1,6 @@
 "use client";
 
+import { CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
@@ -18,7 +19,7 @@ import { useToast } from "@/ui/toast";
 
 /** The longest instructions, written as people read numbers, such as 2,000. */
 const INSTRUCTIONS_MAX_TEXT = INSTRUCTIONS_MAX.toLocaleString("en-US");
-import { assistantValues, HOURS_MODES, operatingHoursOf, TONES, type AssistantValues } from "./assistant-parts";
+import { assistantValues, HOURS_MODES, operatingHoursOf, readinessOf, TONES, type AssistantValues, type ReadinessFacts, type ReadinessItem } from "./assistant-parts";
 
 // The AI assistant of the company (PILOT-F3.2): on or off in one click, and its name, tone, hours and instructions.
 
@@ -46,12 +47,72 @@ function OwnHours() {
   return mode === "own" ? <ScheduleField name="hours" label={t("assistant.ownHours")} hint={t("assistant.ownHoursHint")} /> : null;
 }
 
+export type Links = { knowledge: string; website: string; services: string; locations: string };
+
+/** Where each item of the list is fixed. */
+const ITEM_LINKS: Record<ReadinessItem["key"], keyof Links> = { prices: "services", places: "services", hours: "locations", knowledge: "knowledge" };
+
+/** The text of an item: what is done, or what is missing. */
+function itemText(item: ReadinessItem): string {
+  if (item.done) return t(`assistant.ready.${item.key}.done`, item.values);
+  if (item.key === "prices" && Number(item.values.count) > 0) {
+    return Number(item.values.more) > 0 ? t("assistant.ready.prices.unpricedMore", item.values) : t("assistant.ready.prices.unpriced", item.values);
+  }
+  return t(`assistant.ready.${item.key}.missing`, item.values);
+}
+
+/** The list before AI is switched on (PILOT-F3.4): what AI needs to answer well, each with the page that fixes it. */
+function Readiness({ items, links }: { items: ReadinessItem[]; links: Links }) {
+  return (
+    <section aria-labelledby="assistant-ready" className="flex flex-col gap-3 rounded-card border border-border bg-surface p-4 sm:p-6">
+      <div>
+        <h2 id="assistant-ready" className="text-lg font-semibold text-text">
+          {t("assistant.ready.title")}
+        </h2>
+        <p className="text-sm text-text-muted">{t("assistant.ready.text")}</p>
+      </div>
+      <ul className="flex flex-col gap-3">
+        {items.map((item) => (
+          <li key={item.key} className="flex gap-3">
+            {item.done ? <CircleCheck aria-hidden size={20} className="mt-0.5 shrink-0 text-success" /> : <CircleAlert aria-hidden size={20} className="mt-0.5 shrink-0 text-warning" />}
+            <div className="flex flex-col gap-0.5">
+              <span className="text-base font-medium text-text">
+                <span className="sr-only">{item.done ? t("assistant.ready.doneLabel") : t("assistant.ready.missingLabel")} </span>
+                {t(`assistant.ready.${item.key}.title`)}
+              </span>
+              <span className="text-sm text-text-muted">{itemText(item)}</span>
+              {!item.done && (
+                <Link href={links[ITEM_LINKS[item.key]]} className="text-sm font-medium text-brand underline">
+                  {t(`assistant.ready.${item.key}.link`)}
+                </Link>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * On or off, with one click and no question (PILOT-F3, done when 1). Turned off, the page says how many conversations
- * that AI answers go to people.
+ * that AI answers go to people. Turning on while the list misses something asks first, and names what is missing.
  */
-function Switch({ agent, running, canManage, onChanged }: { agent: Agent; running: number | null; canManage: boolean; onChanged: (agent: Agent) => void }) {
+function Switch({
+  agent,
+  running,
+  canManage,
+  missing,
+  onChanged,
+}: {
+  agent: Agent;
+  running: number | null;
+  canManage: boolean;
+  missing: ReadinessItem[];
+  onChanged: (agent: Agent) => void;
+}) {
   const run = useRunChange();
+  const warn = !agent.enabled && missing.length > 0;
   const [turnedOff, setTurnedOff] = useState(false);
   const toggle = (key: string) => run(AssistantSaveDocument, { id: agent.id, version: agent.version, input: { enabled: !agent.enabled } }, "aiAgentSave", key);
   return (
@@ -67,6 +128,16 @@ function Switch({ agent, running, canManage, onChanged }: { agent: Agent; runnin
           <ActionButton
             tone={agent.enabled ? "secondary" : "primary"}
             run={toggle}
+            confirm={
+              warn
+                ? {
+                    title: t("assistant.ready.confirmTitle"),
+                    // The dialog shows its consequence in one paragraph, so the items are one sentence.
+                    consequence: t("assistant.ready.confirmText", { items: missing.map((item) => t(`assistant.ready.${item.key}.title`).toLowerCase()).join(", ") }),
+                    confirmLabel: t("assistant.ready.confirmLabel"),
+                  }
+                : undefined
+            }
             onDone={(record) => {
               const saved = record as Agent;
               setTurnedOff(!saved.enabled);
@@ -87,13 +158,29 @@ function Switch({ agent, running, canManage, onChanged }: { agent: Agent; runnin
   );
 }
 
-export function AssistantView({ agent: loaded, running, canManage, links }: { agent: Agent; running: number | null; canManage: boolean; links: { knowledge: string; website: string } }) {
+export function AssistantView({
+  agent: loaded,
+  running,
+  readiness,
+  canManage,
+  links,
+}: {
+  agent: Agent;
+  running: number | null;
+  /** What the list before switching on needs; null while AI was on when the page loaded. */
+  readiness: ReadinessFacts | null;
+  canManage: boolean;
+  links: Links;
+}) {
   const run = useRunChange();
   const router = useRouter();
   const toast = useToast();
   // The switch saves at once; the form then sends the new version.
   const [agent, setAgent] = useState(loaded);
   const defaults = useMemo(() => assistantValues(agent), [agent]);
+  // The saved instructions count as knowledge, so the list follows a save of the form.
+  const items = useMemo(() => (readiness ? readinessOf(readiness, agent.instructions ?? null) : []), [readiness, agent.instructions]);
+  const missing = items.filter((item) => !item.done);
   const submit = useCallback(
     (values: AssistantValues, attempt: Attempt) =>
       run(
@@ -111,7 +198,8 @@ export function AssistantView({ agent: loaded, running, canManage, links }: { ag
 
   return (
     <div className="flex max-w-2xl flex-col gap-8">
-      <Switch agent={agent} running={running} canManage={canManage} onChanged={setAgent} />
+      <Switch agent={agent} running={running} canManage={canManage} missing={missing} onChanged={setAgent} />
+      {!agent.enabled && missing.length > 0 && <Readiness items={items} links={links} />}
       <section aria-labelledby="assistant-settings" className="rounded-card border border-border bg-surface p-4 sm:p-6">
         <h2 id="assistant-settings" className="mb-4 text-lg font-semibold text-text">
           {t("assistant.settingsTitle")}

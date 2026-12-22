@@ -3,8 +3,10 @@ import { expectNoAxeErrors, reactStarted, signIn } from "./helpers";
 
 // PILOT-F3.2 with the mock API (src/mocks/ai.ts): the owner turns AI on and off in one click, and saves its name, tone,
 // hours and instructions. The agent of alpha stays in the mock between tests, so each test starts from the state it finds.
+// PILOT-F3.4: beta, a company without services or documents, sees the list before AI is switched on.
 
 const PAGE = "/t/alpha/settings/assistant";
+const BETA_PAGE = "/t/beta/settings/assistant";
 const WIDTHS = [1280, 390];
 const PHONE_HEIGHT = 844;
 const DESKTOP_HEIGHT = 900;
@@ -62,6 +64,41 @@ for (const width of WIDTHS) {
       await expect(page.getByText("The assistant is saved.")).toBeVisible();
       await openAssistant(page);
       await expect(page.getByLabel(/^Hours/)).toHaveValue("always");
+    });
+
+    test("a company without services or documents sees what is missing, and can turn AI on anyway", async ({ page }) => {
+      await signIn(page, "Owner", BETA_PAGE);
+      await reactStarted(page);
+      // A run that stopped in the middle may have left AI on.
+      if (await page.getByRole("button", { name: "Turn off AI" }).isVisible()) {
+        await page.getByRole("button", { name: "Turn off AI" }).click();
+        await expect(page.getByRole("heading", { name: "AI is off" })).toBeVisible();
+        await page.goto(BETA_PAGE);
+        await reactStarted(page);
+      }
+      const list = page.getByRole("region", { name: "Before you turn on AI" });
+      await expect(list).toBeVisible();
+      await expect(list.getByText("Add the services you offer, each with its price.")).toBeVisible();
+      await expect(list.getByText("Your opening hours are set.")).toBeVisible();
+      await expect(list.getByRole("link", { name: "Open knowledge" })).toHaveAttribute("href", "/t/beta/settings/knowledge");
+      await expectNoAxeErrors(page);
+
+      await page.getByRole("button", { name: "Turn on AI" }).click();
+      const dialog = page.getByRole("dialog", { name: "Turn on AI with something missing?" });
+      await expect(dialog.getByText(/until you add: services with prices, where each service happens, a document or instructions\.$/)).toBeVisible();
+      await expectNoAxeErrors(page);
+      await dialog.getByRole("button", { name: "Turn on anyway" }).click();
+      await expect(page.getByRole("heading", { name: "AI is on" })).toBeVisible();
+      await expect(list).toHaveCount(0);
+
+      // Off again, as the company was: the list is back.
+      await page.getByRole("button", { name: "Turn off AI" }).click();
+      await expect(page.getByRole("heading", { name: "AI is off" })).toBeVisible();
+      await page.goto(BETA_PAGE);
+      await reactStarted(page);
+      await expect(list).toBeVisible();
+      await list.getByRole("link", { name: "Open services" }).first().click();
+      await expect(page).toHaveURL(/\/t\/beta\/services$/);
     });
   });
 }

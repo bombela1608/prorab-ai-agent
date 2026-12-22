@@ -54,3 +54,63 @@ export function operatingHoursOf(values: Pick<AssistantValues, "mode" | "hours">
 }
 
 export { HOURS_MODES, TONES };
+
+// The list before AI is switched on (PILOT-F3.4): what AI needs to answer well. AI can be switched on without it.
+
+/** What the page read for the list. Null for a part the person may not read; that part is left out of the list. */
+export interface ReadinessFacts {
+  /** The active services, with their price and where the work happens. */
+  services: { name: string; priced: boolean; place: "CUSTOMER" | "LOCATION" | null }[] | null;
+  /** True if a location of the company is open on some day of the week. */
+  openingHours: boolean | null;
+  /** The documents for customers that AI can read. */
+  documents: number | null;
+}
+
+export type ReadinessKey = "prices" | "places" | "hours" | "knowledge";
+
+export interface ReadinessItem {
+  key: ReadinessKey;
+  done: boolean;
+  /** Values for the text of the item, such as the names of services without a price. */
+  values: Record<string, string | number>;
+}
+
+/** Names of services without a price that the list shows; the rest are counted. */
+export const UNPRICED_NAMES_SHOWN = 3;
+
+/**
+ * The items of the list, in the order of the story: services with prices, where each service happens, opening hours,
+ * and one document or instructions. A service has a place from its creation, so "places" is done with the first
+ * service and shows the counts to check.
+ */
+export function readinessOf(facts: ReadinessFacts, instructions: string | null): ReadinessItem[] {
+  const items: ReadinessItem[] = [];
+  if (facts.services) {
+    const unpriced = facts.services.filter((service) => !service.priced).map((service) => service.name);
+    const hasServices = facts.services.length > 0;
+    items.push({
+      key: "prices",
+      done: hasServices && unpriced.length === 0,
+      values: { count: unpriced.length, names: unpriced.slice(0, UNPRICED_NAMES_SHOWN).join(", "), more: Math.max(0, unpriced.length - UNPRICED_NAMES_SHOWN) },
+    });
+    items.push({
+      key: "places",
+      done: hasServices,
+      values: {
+        customer: facts.services.filter((service) => service.place === "CUSTOMER").length,
+        location: facts.services.filter((service) => service.place === "LOCATION").length,
+      },
+    });
+  }
+  if (facts.openingHours !== null) items.push({ key: "hours", done: facts.openingHours, values: {} });
+  const written = Boolean(instructions?.trim());
+  if (facts.documents !== null || written) items.push({ key: "knowledge", done: written || (facts.documents ?? 0) > 0, values: {} });
+  return items;
+}
+
+/** True if a business week has an open interval on some day. */
+export function hasOpenDay(hours: unknown): boolean {
+  const weekly = (hours as { weekly?: Record<string, unknown[]> } | null)?.weekly ?? {};
+  return Object.values(weekly).some((day) => Array.isArray(day) && day.length > 0);
+}
