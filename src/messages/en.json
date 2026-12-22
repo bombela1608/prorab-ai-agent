@@ -2367,9 +2367,14 @@
       "api": {
         "role": "Choose the owner or the specialist.",
         "signedIn": "You are signed in. Sign out first to open the demo.",
-        "off": "The demo is not available now.",
-        "notBuilt": "The demo is not built on the server yet."
+        "off": "The demo is not available now."
       }
+    },
+    "banner": {
+      "label": "Demo",
+      "text": "Demo of an invented company. Changes are switched off.",
+      "createCompany": "Create your company",
+      "leave": "Leave the demo"
     }
   },
   "tour": {

@@ -10,15 +10,15 @@ Each component has a Storybook page with all states in light theme, in English a
 
 Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`.
 
-- Props: `nav`, `tenant`, `member`, `search`
-- States: trial and read-only banner
+- Props: `nav`, `tenant`, `member`, `search`, `websiteUrl`
+- States: trial and read-only banner, demo banner when `tenant.isDemo`
 
 ### DemoBanner
 
 Says on every page of the demo that the data is invented and changes are switched off.
 
-- Props: `onTour`, `onSignUp`, `onLeave`
-- States: tour running, session ending
+- Props: `websiteUrl`. "Create your company" and "Leave the demo" end the session, then open the sign-up or the website. "Show me around" comes with the tour (PILOT-F11)
+- States: session ending
 
 ### PortalShell
 
@@ -97,14 +97,14 @@ Table with sorting, filters, paging, row actions. Cards on phones.
 Columns with cards that can be dragged or moved by menu.
 
 - Props: `columns`, `onMove`
-- States: drop allowed, drop refused with reason
+- States: drop allowed, drop refused with reason. In a read-only company or the demo every column refuses with the reason
 
 ### Calendar
 
 Day, week and team view with drag, resize and keyboard moves.
 
 - Props: `view`, `resources`, `events`, `onMove`
-- States: held, conflict, saving, moved back
+- States: held, conflict, saving, moved back. In a read-only company or the demo a dropped visit moves back, and a toast says why
 
 ### Timeline
 
@@ -235,7 +235,7 @@ PDF or image in the page.
 Connects fields, checks and errors. Built on React Hook Form and Zod.
 
 - Props: `schema`, `onSubmit`
-- States: saving, failed, conflict
+- States: saving, failed, conflict, read-only. In the demo the fields can be filled in; saving is disabled with the reason
 
 ### TextField
 
