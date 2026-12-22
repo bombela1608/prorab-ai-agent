@@ -353,9 +353,13 @@ describe("postgres event bus", () => {
     bus.on(event.type, () => opened, { group: "ai" });
     await withTenant(company.id, (tx) => bus.publish(tx, event));
     const now = new Date();
+    const started = Date.now();
     await bus.start(now);
     const first = (await outbox(event.id)).nextAttemptAt!.getTime();
-    expect(first).toBe(now.getTime() + CLAIM_LEASE_MS);
+    // The claim holds it for CLAIM_LEASE_MS from now. A renewal may land before this read, as when the whole suite runs
+    // beside it; it holds it from now plus the time that passed.
+    expect(first).toBeGreaterThanOrEqual(now.getTime() + CLAIM_LEASE_MS);
+    expect(first).toBeLessThanOrEqual(now.getTime() + CLAIM_LEASE_MS + (Date.now() - started));
     await new Promise((resolve) => setTimeout(resolve, renewEveryMs * 4));
     expect((await outbox(event.id)).nextAttemptAt!.getTime()).toBeGreaterThan(first);
 
