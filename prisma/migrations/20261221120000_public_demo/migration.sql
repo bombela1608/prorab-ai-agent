@@ -75,9 +75,11 @@ BEGIN
     SELECT c.table_name FROM information_schema.columns c
     JOIN information_schema.tables s ON s.table_schema = c.table_schema AND s.table_name = c.table_name
     WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND c.is_nullable = 'NO' AND s.table_type = 'BASE TABLE'
-      AND has_table_privilege('app_runtime', format('%I', c.table_name), 'SELECT')
   LOOP
-    PERFORM apply_demo_policy(format('%I', t.table_name)::regclass);
+    -- Checked here, not in the query: there PostgreSQL may test the privilege on rows of other schemas first.
+    IF has_table_privilege('app_runtime', format('public.%I', t.table_name), 'SELECT') THEN
+      PERFORM apply_demo_policy(format('public.%I', t.table_name)::regclass);
+    END IF;
   END LOOP;
 END $$;
 
