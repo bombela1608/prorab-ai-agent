@@ -50,9 +50,9 @@ async function leadNamed(name: string) {
 beforeEach(() => resetMock());
 
 describe("leads mock", () => {
-  it("has the stages and sources of a new company", async () => {
+  it("has the stages and sources of a new company, as the server makes them", async () => {
     const { stages } = await board();
-    expect(stages.map((stage) => stage.name)).toEqual(["New", "Contacted", "Qualified", "Won", "Lost"]);
+    expect(stages.map((stage) => stage.name)).toEqual(["New", "Contacted", "Qualified", "Quoted", "Won", "Lost"]);
   });
 
   it("lists a column oldest first, and leaves disqualified leads out of the counts", async () => {

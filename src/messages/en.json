@@ -958,7 +958,8 @@
       "disqualified": "Not a request",
       "reopened": "Opened again",
       "sla_breached": "No answer in time"
-    }
+    },
+    "newQuote": "New quote"
   },
   "customers": {
     "title": "Customers",
@@ -1198,7 +1199,19 @@
     "notYet": "Not yet",
     "declineReason": "Reason of the customer",
     "revisions": "Revisions",
-    "revisionItem": "Revision {revision}"
+    "revisionItem": "Revision {revision}",
+    "orderMade": "The customer accepted. Order {number} was made.",
+    "orderWaits": "Plan its visit to confirm it with the customer.",
+    "orderOn": "The order is on its way.",
+    "planVisit": "Plan visit",
+    "openOrder": "Open order {number}",
+    "fromLead": "From the lead",
+    "leadUnnamed": "without a name",
+    "link": "Link for the customer",
+    "linkHint": "Copy it into a message of your own. The customer reads and answers the quote there.",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied.",
+    "copyFailed": "The link could not be copied. Select it and copy it by hand."
   },
   "orders": {
     "title": "Orders",

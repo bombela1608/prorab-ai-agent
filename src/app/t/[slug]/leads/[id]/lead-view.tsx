@@ -19,6 +19,8 @@ import { useToast } from "@/ui/toast";
 import { NotesPanel } from "../../notes/notes-panel";
 import { RecordTasks } from "../../tasks/record-tasks";
 import { newOrderHref } from "../../orders/order-paths";
+import { newQuoteHref } from "../../quotes/quote-paths";
+import { QUOTABLE_LEAD_STATUSES } from "@/modules/quotes/rules";
 import { DisqualifyDialog, LoseDialog } from "../lead-dialogs";
 import { LeadFields, leadSchema, leadValues, leadValuesInput, type LeadValues } from "../lead-form";
 import { leadInput, leadsHref, type LeadCard } from "../lead-shared";
@@ -26,6 +28,9 @@ import { leadInput, leadsHref, type LeadCard } from "../lead-shared";
 type Lead = NonNullable<LeadPageQuery["lead"]>;
 
 /** The customer that the phone or email of a lead belongs to, when the lead has none yet. */
+/** The statuses of a lead that a quote can start from, as the server takes them. */
+const QUOTABLE = QUOTABLE_LEAD_STATUSES.map((status) => status.toUpperCase());
+
 function useKnownCustomer(lead: Lead) {
   const canRead = useCan("customer.read");
   const search = lead.customer ? null : (lead.contactPhone ?? lead.contactEmail);
@@ -117,6 +122,18 @@ export function LeadView({
       </Link>
     ) : null;
 
+  // A quote starts from a lead of a customer (PILOT-F4); sending it moves the lead to "Quoted". A lead without a customer
+  // is linked to one first, so the quote has someone to go to.
+  const newQuote =
+    can("quote.manage") && !readOnly && hasPage(slug, "/quotes", can) && lead.customer && QUOTABLE.includes(lead.status) ? (
+      <Link
+        href={newQuoteHref(slug, lead.customer.id, lead.id)}
+        className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted"
+      >
+        {t("leads.newQuote")}
+      </Link>
+    ) : null;
+
   return (
     <>
       <p className="mb-2 text-sm">
@@ -124,7 +141,16 @@ export function LeadView({
           {t("leads.backToBoard")}
         </Link>
       </p>
-      <PageHeader title={title} status={<StatusBadge machine="lead" state={lead.status} label={lead.stage.name} />} actions={createOrder} more={more} />
+      <PageHeader title={title} status={<StatusBadge machine="lead" state={lead.status} label={lead.stage.name} />} actions={
+          createOrder || newQuote ? (
+            <div className="flex flex-wrap gap-2">
+              {newQuote}
+              {createOrder}
+            </div>
+          ) : null
+        }
+        more={more}
+      />
       {lead.status === "LOST" && (
         <Callout
           tone="warning"

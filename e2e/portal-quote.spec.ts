@@ -60,10 +60,27 @@ for (const width of WIDTHS) {
       await decline.getByRole("button", { name: "Decline quote" }).click();
       await expect(page.getByText("You declined this quote. If you change your mind, call Alpha Home Services LLC.")).toBeVisible();
       await expect(page.getByRole("region", { name: "Decline the quote" })).toHaveCount(0);
-      await expect(page.getByRole("link", { name: "Call (206) 555-0142" })).toHaveAttribute("href", "tel:+12065550142");
+      // With the text and in the footer.
+      await expect(page.getByRole("main").getByRole("link", { name: "Call (206) 555-0142" })).toHaveAttribute("href", "tel:+12065550142");
     });
   });
 }
+
+test("a declined, expired or withdrawn quote says so and shows the phone of the company, without JavaScript at 390 px", async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  const endings = {
+    "declined.alpha": "You declined this quote. If you change your mind, call Alpha Home Services LLC.",
+    "expired.alpha": /^This quote ended on .+\. For a new quote, call Alpha Home Services LLC\.$/,
+    "withdrawn.alpha": "Alpha Home Services LLC withdrew this quote. For questions, call them.",
+  };
+  for (const [token, text] of Object.entries(endings)) {
+    await page.goto(quoteUrl(token));
+    await expect(page.getByText(text)).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: "Call (206) 555-0142" })).toHaveAttribute("href", "tel:+12065550142");
+    await expect(page.getByRole("region", { name: "Accept the quote" })).toHaveCount(0);
+  }
+  await page.close();
+});
 
 test("a link that opens no quote says so, with the company", async ({ page }) => {
   await page.goto(quoteUrl("unknown.alpha"));

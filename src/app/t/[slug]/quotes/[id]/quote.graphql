@@ -14,9 +14,19 @@ fragment QuoteFields on Quote {
   viewedAt
   acceptedAt
   declineReason
+  publicUrl
   customer {
     id
     displayName
+  }
+  lead {
+    id
+    contactName
+  }
+  order {
+    id
+    number
+    status
   }
   location {
     id
@@ -218,6 +228,17 @@ mutation QuoteWithdraw($id: ID!, $reason: String, $version: Int) {
       message
       field
       details
+    }
+  }
+}
+
+# The lead a new quote starts from: it must belong to the customer of the quote, or to none yet.
+query NewQuoteLead($id: ID!) {
+  lead(id: $id) {
+    id
+    contactName
+    customer {
+      id
     }
   }
 }

@@ -4,6 +4,7 @@ import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import { DAY_MS } from "@/platform/time/units";
 import { dateInZone } from "@/platform/time/zones";
+import { quoteLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
 
 // The example quotes of alpha for the list of PILOT-F4: one or more in each view, a sent one with days left and one on its
@@ -12,6 +13,10 @@ import type { MockRecord, Store } from "./store";
 /** How long a quote stays valid, as in "Quote valid until" in docs/state-machines.md. */
 const VALID_DAYS = 30;
 const FIRST_NUMBER = 1001;
+
+/** The link of a sent quote: the mock of the portal opens any token that ends with the slug of alpha. */
+const LINK_BASE = "http://alpha.localhost:3000/q/";
+const linkOf = (id: string) => `${LINK_BASE}${id}.alpha`;
 
 const money = (cents: number) => ({ __typename: "Money", amount: String(cents), currency: "USD" });
 const ref = (type: string, id: string) => ({ __ref: type, id });
@@ -48,13 +53,16 @@ export function quoteRecords(
   author: { id: string; name: string },
   services: { id: string }[] = [],
   now: number = Date.now(),
+  /** The order that the accepted example quote made: a request of its customer without a visit. */
+  order: MockRecord | null = null,
 ): Record<string, MockRecord[]> {
   if (customers.length === 0) return { Quote: [] };
   const today = Date.parse(`${dateInZone(new Date(now), location.timeZone)}T12:00:00Z`);
   const ids = SEEDS.map(() => newId());
   const quotes = SEEDS.map((seed, index): MockRecord => {
     const createdAt = new Date(now - (SEEDS.length - index) * DAY_MS).toISOString();
-    const customer = customers[seed.customer % customers.length];
+    const accepted = seed.status === "ACCEPTED" && order !== null;
+    const customer = accepted ? { id: (order.customer as { id: string }).id } : customers[seed.customer % customers.length];
     const number = `Q-${FIRST_NUMBER + (seed.revises ?? index)}`;
     const total = money(seed.cents);
     const sent = seed.status !== "DRAFT" && seed.status !== "PENDING_APPROVAL";
@@ -78,13 +86,13 @@ export function quoteRecords(
       tax: money(0),
       total,
       validUntil: new Date(today + seed.lastDayIn * DAY_MS).toISOString().slice(0, 10),
-      publicUrl: null,
+      publicUrl: sent ? linkOf(ids[index]) : null,
       sentAt: sent ? createdAt : null,
       viewedAt: null,
-      acceptedName: null,
-      acceptedAt: null,
+      acceptedName: accepted ? String((customers.find((entry) => entry.id === customer.id)?.displayName as string | undefined) ?? "") : null,
+      acceptedAt: accepted ? createdAt : null,
       declineReason: null,
-      order: null,
+      order: accepted ? ref("SalesOrder", order.id) : null,
       pdf: null,
       createdBy: { __typename: "Actor", type: "MEMBER", id: author.id, name: author.name },
       approval: null,
@@ -104,7 +112,7 @@ export interface QuoteDeps {
   storeOf: (tenantId: string) => Store;
   /** Prices lines as the server does, as for orders. */
   priceLines: (store: Store, lenient: boolean, lines: LineInput[]) => Priced;
-  actorOf: (context: GraphQLContext) => { type: string; id: string; name: string };
+  actorOf: (context: GraphQLContext) => MockActor;
   /** The role of the person, for the limits of sending. */
   roleOf: (context: GraphQLContext) => string;
 }
@@ -125,7 +133,7 @@ export function quoteResolvers(deps: QuoteDeps) {
   const quoteSave: Resolver = (_parent, args, context) => {
     const session = allowed(context, "quote.manage");
     const store = deps.storeOf(session.tenantId);
-    const input = args.input as { customerId: string; locationId: string; addressId?: string | null; lines: LineInput[]; validUntil?: string | null; message?: string | null };
+    const input = args.input as { customerId: string; leadId?: string | null; locationId: string; addressId?: string | null; lines: LineInput[]; validUntil?: string | null; message?: string | null };
     let quote = typeof args.id === "string" ? store.get("Quote", args.id) : null;
     if (typeof args.id === "string" && !quote) return { quote: null, errors: [error("NOT_FOUND", null, "No quote has this id.", ["id"])] };
     if (quote && typeof args.version === "number" && args.version !== quote.version) {
@@ -137,6 +145,7 @@ export function quoteResolvers(deps: QuoteDeps) {
     const now = new Date().toISOString();
     const fields = {
       customer: ref("Customer", input.customerId),
+      lead: input.leadId ? ref("Lead", input.leadId) : null,
       location: ref("Location", input.locationId),
       address: null,
       lines: (result.lines ?? []).map((line) => ({ ...line, __typename: "DocumentLine", orderLineId: null })),
@@ -199,7 +208,9 @@ export function quoteResolvers(deps: QuoteDeps) {
     if ((quote.lines as unknown[]).length === 0) return { quote, errors: [error("VALIDATION", "required", "Add at least one service.", ["lines"])] };
     const now = new Date().toISOString();
     const sent = withinLimits(store, deps.roleOf(context), quote);
-    Object.assign(quote, { status: sent ? "SENT" : "PENDING_APPROVAL", sentAt: sent ? now : null, updatedAt: now, version: Number(quote.version) + 1 });
+    Object.assign(quote, { status: sent ? "SENT" : "PENDING_APPROVAL", sentAt: sent ? now : null, publicUrl: sent ? linkOf(quote.id) : null, updatedAt: now, version: Number(quote.version) + 1 });
+    const lead = sent && quote.lead ? store.get("Lead", (quote.lead as { id: string }).id) : null;
+    if (lead) quoteLead(store, lead, quote.customer as { id: string }, deps.actorOf(context));
     return { quote, errors: [] };
   };
 
@@ -221,6 +232,7 @@ export function quoteResolvers(deps: QuoteDeps) {
       validUntil: new Date(Date.now() + VALID_DAYS * DAY_MS).toISOString().slice(0, 10),
       sentAt: null,
       viewedAt: null,
+      publicUrl: null,
       supersedes: ref("Quote", quote.id),
       supersededBy: null,
       createdBy: { __typename: "Actor", ...deps.actorOf(context) },

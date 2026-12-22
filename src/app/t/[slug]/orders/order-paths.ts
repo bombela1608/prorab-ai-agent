@@ -43,6 +43,10 @@ export function statusListHref(slug: string, status: SalesOrderStatus, completed
   return `${ordersHref(slug)}?${query.toString()}`;
 }
 export const orderHref = (slug: string, id: string) => `${ordersHref(slug)}/${encodeURIComponent(id)}`;
+/** Opens "Plan visit" of an order at once, as "Plan visit" of an accepted quote leads there (PILOT-F4). */
+export const PLAN_PARAM = "plan";
+export const PLAN_VISIT = "visit";
+export const planVisitHref = (slug: string, id: string) => `${orderHref(slug, id)}?${PLAN_PARAM}=${PLAN_VISIT}`;
 
 /** True once the page of a new order exists (MVP-F6, part new order). */
 export const NEW_ORDER_PAGE = true;

@@ -27,6 +27,7 @@ import { useToast } from "@/ui/toast";
 import { revisionsOf, validityText, WITHDRAWABLE } from "../quote-model";
 import { quoteHref } from "../quote-paths";
 import { draftOf, inputOf, sameDraft, type QuoteDraft } from "./quote-draft";
+import { QuoteWayOn } from "./quote-way-on";
 
 /** A draft saves itself this long after the last change. See PILOT-F4: "1 second after a change". */
 export const AUTOSAVE_DELAY_MS = 1000;
@@ -208,6 +209,14 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   const canReview = editable && !isNew && input !== null && input.lines.length > 0 && sameDraft(draft, savedDraft) && saving.kind !== "saving" && saving.kind !== "conflict";
   const field = "min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base";
   const time = (value: string | null | undefined) => (value ? formatMoment(value, timeZone) : t("quotes.notYet"));
+  const copyLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast({ tone: "success", message: t("quotes.linkCopied") });
+    } catch {
+      toast({ tone: "danger", message: t("quotes.copyFailed") });
+    }
+  };
 
   return (
     <>
@@ -235,6 +244,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
           </Callout>
         )}
         {quote.status === "PENDING_APPROVAL" && <Callout tone="warning">{t("quotes.waitsForApproval", { number: quote.number })}</Callout>}
+        <QuoteWayOn slug={slug} quote={quote} onCopy={(url) => void copyLink(url)} />
         {quote.status === "SENT" && canManage && <p className="text-text-muted">{t("quotes.changeHint", { revision: quote.revision + 1 })}</p>}
         {withdrawing && (
           <section aria-label={t("quotes.withdraw")} className="flex flex-col gap-2 rounded-card border border-border p-4">

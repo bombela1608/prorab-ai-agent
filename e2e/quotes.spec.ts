@@ -131,3 +131,48 @@ test("a quote of operations below the price list waits for an approval, and can 
   await page.getByRole("button", { name: "Withdraw the quote" }).click();
   await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("Withdrawn", { exact: true })).toBeVisible();
 });
+
+// PILOT-F4.6 (#425): the way on from a quote, at the width of a computer and of a phone.
+for (const width of [1280, 390]) {
+  test.describe(`the way on, at ${width} px`, () => {
+    test.use({ viewport: { width, height: 844 } });
+
+    test("a quote starts from a lead of a customer, sending it moves the lead to Quoted, and its link can be copied", async ({ page, context }) => {
+      await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+      await signIn(page, "Owner", "/t/alpha/leads");
+      await page.getByRole("link", { name: "Rachel Cole", exact: true }).first().click();
+      await page.getByRole("link", { name: "New quote" }).click();
+      await expect(page.getByRole("heading", { name: "New quote for Rachel Cole" })).toBeVisible();
+      await page.getByLabel("Service 1", { exact: true }).selectOption({ index: 1 });
+      await expect(page).toHaveURL(/\/t\/alpha\/quotes\/[^/n][^/]*$/);
+      await expect(page.getByText("From the lead")).toContainText("Rachel Cole");
+      await page.getByRole("button", { name: "Review and send" }).click();
+      await page.getByRole("button", { name: /^Send to / }).click();
+
+      const link = page.getByRole("textbox", { name: "Link for the customer" });
+      await expect(link).toHaveValue(/\/q\/.+/);
+      await page.getByRole("button", { name: "Copy link" }).click();
+      await expect(page.getByText("Link copied.")).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await link.inputValue());
+      await expectNoAxeErrors(page);
+
+      await page.getByRole("link", { name: "Rachel Cole", exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1 }).locator("..").getByText("Quoted", { exact: true })).toBeVisible();
+    });
+
+    test("an accepted quote leads to its order, and Plan visit opens planning there", async ({ page }) => {
+      await signIn(page, "Owner", "/t/alpha/quotes?view=accepted");
+      // A table on a computer, a list on a phone: the number opens the quote in both.
+      await page.getByRole("main").getByRole("button", { name: /^Q-\d+$/ }).first().click();
+      await expect(page.getByText(/^The customer accepted\. Order SO-\d+ was made\.$/)).toBeVisible();
+      await expectNoAxeErrors(page);
+      await page.getByRole("link", { name: "Plan visit" }).click();
+      await expect(page.getByRole("dialog", { name: /^Plan visit for order SO-\d+$/ })).toBeVisible();
+      // The address forgets the request, so a reload shows the order without the dialog.
+      await expect(page).toHaveURL(/\/t\/alpha\/orders\/[^/?]+$/);
+      await page.reload();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    });
+  });
+}
