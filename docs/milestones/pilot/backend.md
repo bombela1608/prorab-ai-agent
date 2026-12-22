@@ -742,7 +742,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I look at a working company without signing up, and I cannot change anything.
 
-**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4). Open: the script (#582), the sessions and the refusal (#583), the nightly copy and the purge (#584) · **Needs:** B1 to B10
+**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4); demo sessions through `/auth/demo`, `DEMO_ENABLED`, the refusal of every change, and no chat or portal for the demo company (#583, done when 2, 8, 9 and 10). Open: the script (#582), the nightly copy and the purge (#584); the 404 of the hooks, which come with B5 and B8; `DEMO_ENABLED=true` online, which the owner decides · **Needs:** B1 to B10
 
 **Read first:** [isolation](../../multi-tenancy.md#isolation), [execution rules](../../state-machines.md#execution-rules), [pilot transitions](../../state-machines.md#pilot-transitions), [MVP-B2](../mvp/backend.md#mvp-b2-companies-are-separate), [MVP-B3](../mvp/backend.md#mvp-b3-sign-up-and-sign-in), the path `/auth/demo` in [openapi.yaml](../../api/openapi.yaml), the top of [schema.sql](../../data-model/schema.sql)
 

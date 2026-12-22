@@ -90,6 +90,11 @@ const schema = z
 
     SIGN_UP_CODE: z.string().min(1).optional(),
     /**
+     * The public demo (PILOT-B11): true lets `/auth/demo` start demo sessions. Off by default, because it opens a login
+     * without password; the owner switches it on. Off, `/auth/demo` answers 404 and open demo sessions end.
+     */
+    DEMO_ENABLED: boolean.default(false),
+    /**
      * Proxies in front of the application that add the client address to X-Forwarded-For: 1 for the load balancer.
      * Entries before theirs come from the browser and are not trusted.
      */
