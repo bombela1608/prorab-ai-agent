@@ -439,6 +439,29 @@ describe("a company that is being deleted (#325)", () => {
   });
 });
 
+describe("a copy of the demo company in build (PILOT-B11)", () => {
+  it("runs none of its events in a round of the worker; the build, limited to the copy, runs them", async () => {
+    // A release builds the copy while the worker of the old version runs: that worker must leave it alone. Its timers
+    // wait too, as src/modules/demo/copies.test.ts shows.
+    const copy = await createCompany(database);
+    await owner.tenant.update({ where: { id: copy.id }, data: { isDemo: true, slug: `demo-${newId().slice(-8)}` } });
+    const bus = createPostgresEventBus();
+    const type = `test.${newId()}`;
+    const handled: string[] = [];
+    bus.on(type, async (event) => void handled.push(event.tenantId));
+    const copyEvent = eventOf(type, copy.id);
+    await withTenant(copy.id, (tx) => bus.publish(tx, copyEvent));
+    await withTenant(company.id, (tx) => bus.publish(tx, eventOf(type)));
+
+    await drain(bus, new Date());
+    expect(handled).toEqual([company.id]);
+    expect((await owner.outboxEvent.findUniqueOrThrow({ where: { id: copyEvent.id } })).claimedAt).toBeNull();
+
+    while ((await bus.deliver(new Date(), { tenantId: copy.id })) > 0);
+    expect(handled).toEqual([company.id, copy.id]);
+  });
+});
+
 describe("the postgres event bus with other adapters and workers", () => {
   // #107: the wake went out as a postgres NOTIFY whatever LIVE_ADAPTER said, so another adapter never heard it.
   it("wakes through the LiveUpdates adapter it is given", async () => {
