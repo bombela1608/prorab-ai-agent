@@ -1,4 +1,5 @@
 import type { ModelMessage } from "../model";
+import { clockText } from "./time";
 import { HISTORY_MESSAGES, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS, type Tone } from "../rules";
 
 // What the model reads (PILOT-B3.3): the rules, the settings of the owner and the facts of the company first, so a
@@ -72,7 +73,7 @@ export function historyOf(messages: readonly HistoryMessage[], now: { date: stri
   for (const message of recent) result.push(message.authorType === "customer" ? { role: "customer", text: message.body } : { role: "assistant", text: message.body });
   // The time comes last, with the newest message, so the instructions before it stay the same and cached.
   const last = result.at(-1);
-  const clock = `(Now it is ${now.weekday}, ${now.date}, ${now.time}.)`;
+  const clock = clockText(now);
   if (last?.role === "customer") result[result.length - 1] = { role: "customer", text: `${last.text}\n\n${clock}` };
   else result.push({ role: "customer", text: clock });
   return result;

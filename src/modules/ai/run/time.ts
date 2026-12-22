@@ -10,3 +10,8 @@ export function localNow(instant: Date, zone: string): { date: string; weekday: 
   const date = dateInZone(instant, zone);
   return { date, weekday: WEEKDAY.format(new Date(`${date}T12:00:00Z`)), time: clockOf(zone).format(instant) };
 }
+
+/** The time of now as the model reads it with the newest message. */
+export function clockText(now: { date: string; weekday: string; time: string }): string {
+  return `(Now it is ${now.weekday}, ${now.date}, ${now.time}.)`;
+}
