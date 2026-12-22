@@ -98,3 +98,30 @@ describe("the test chat of the mock", () => {
     expect(result.errors?.[0].message).toBe("The permission ai.manage is missing.");
   });
 });
+
+describe("the results of AI in the mock", () => {
+  const RESULTS = "query($period: DateTimeRange!) { aiResults(period: $period) { conversations solvedAlone } }";
+  const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+  const lastWeek = () => ({ from: new Date(Date.now() - WEEK_MS).toISOString(), to: new Date(Date.now() + 60_000).toISOString() });
+
+  it("counts the conversations of the period, and as solved alone only those that AI answered without a person", async () => {
+    // Alpha: waiting for a person after AI, with AI only, with a colleague, and resolved by a colleague.
+    expect((await run(RESULTS, { period: lastWeek() })).data!.aiResults).toEqual({ conversations: 4, solvedAlone: 1 });
+  });
+
+  it("leaves out conversations created outside the period", async () => {
+    const before = { from: new Date(Date.now() - 2 * WEEK_MS).toISOString(), to: new Date(Date.now() - WEEK_MS).toISOString() };
+    expect((await run(RESULTS, { period: before })).data!.aiResults).toEqual({ conversations: 0, solvedAlone: 0 });
+  });
+
+  it("stops counting a conversation as solved alone once it is handed over", async () => {
+    const store = storeOf(mockSession("alpha", "Owner")!.tenantId);
+    const withAi = store.all("Conversation").find((record) => record.status === "AI_ACTIVE")!;
+    withAi.handoff = { __typename: "Handoff", id: "handoff-1", reason: "asked_for_person", summary: "", requestedAt: new Date().toISOString(), acceptedBy: null, acceptedAt: null };
+    expect((await run(RESULTS, { period: lastWeek() })).data!.aiResults).toEqual({ conversations: 4, solvedAlone: 0 });
+  });
+
+  it("is not open to a specialist", async () => {
+    expect((await run(RESULTS, { period: lastWeek() }, "Specialist")).errors?.[0].message).toBe("The permission ai.read is missing.");
+  });
+});
