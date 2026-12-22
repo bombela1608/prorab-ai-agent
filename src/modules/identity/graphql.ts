@@ -63,8 +63,9 @@ export const identityResolvers = {
 };
 
 /** The context of a signed-in login on the account pages, or null. It has no company and no permission of a role. */
-export function accountContext(session: { id: string | null; userId: string } | null, requestId: string): RequestContext | null {
-  return session ? { tenantId: "", actor: { type: "member", id: session.userId }, requestId, now: new Date(), can: () => false, sessionId: session.id } : null;
+export function accountContext(session: { id: string | null; userId: string; demo?: RequestContext["demo"] } | null, requestId: string): RequestContext | null {
+  if (!session) return null;
+  return { tenantId: "", actor: { type: "member", id: session.userId }, requestId, now: new Date(), can: () => false, sessionId: session.id, ...(session.demo ? { demo: session.demo } : {}) };
 }
 
 /** Finds the login of a request to /account/graphql from its session cookie. Cost: one short transaction. */
