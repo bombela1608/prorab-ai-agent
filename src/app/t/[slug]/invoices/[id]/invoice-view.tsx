@@ -4,7 +4,17 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { z } from "zod";
-import { InvoiceDiscardDocument, InvoiceIssueDocument, InvoiceSendDocument, InvoiceVoidDocument, type InvoicePageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
+import {
+  CreditNoteIssueDocument,
+  InvoiceDiscardDocument,
+  InvoiceIssueDocument,
+  InvoiceSendDocument,
+  InvoiceVoidDocument,
+  InvoiceWriteOffDocument,
+  PaymentRefundDocument,
+  type InvoicePageQuery,
+  type RecordTasksQuery,
+} from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -14,6 +24,7 @@ import { Dialog } from "@/ui/dialog";
 import { TextField } from "@/ui/fields";
 import { Form, type Attempt } from "@/ui/form";
 import { rateToPercent } from "@/modules/catalog/rules";
+import { ISSUED_STATUSES, REFUNDABLE_PAYMENT_STATUSES } from "@/modules/finance/rules";
 import { formatAddress, formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -23,12 +34,14 @@ import { contactLines, DUE_DAYS, dueOnIssue, dueText, invoiceZone, issuePreview,
 import { newInvoiceHref } from "../invoice-paths";
 import { RecordPayment, TakeBack } from "../../payments/record-payment";
 import { RecordTasks } from "../../tasks/record-tasks";
+import { creditedOf, creditNoteMax, PROVIDER_METHODS, refundable } from "../money-back";
 import { DraftEditor } from "./draft-editor";
+import { CreditNoteDialog, RefundDialog, WriteOffDialog } from "./money-back-dialogs";
 
 /** Longest reason. See "Texts" in docs/milestones/README.md#values. */
 const TEXT_MAX = 2000;
 
-type Can = { manage: boolean; issue: boolean; void: boolean; order: boolean; customer: boolean; locations: boolean; collect: boolean; refund: boolean };
+type Can = { manage: boolean; issue: boolean; void: boolean; order: boolean; customer: boolean; locations: boolean; collect: boolean; refund: boolean; payments: boolean };
 type Location = { id: string; name: string; address?: { line1: string; line2?: string | null; city: string; region?: string | null; postalCode?: string | null } | null } | null;
 
 /** "Issue and send": the final document drawn by the page, the money taken before, the address and the due date. */
@@ -265,7 +278,9 @@ export function InvoiceView({
   const router = useRouter();
   const run = useRunChange();
   const toast = useToast();
-  const [dialog, setDialog] = useState<"issue" | "send" | "void" | "pay" | null>(null);
+  const [dialog, setDialog] = useState<"issue" | "send" | "void" | "pay" | "creditNote" | "writeOff" | null>(null);
+  // The payment whose refund dialog is open (PILOT-F5).
+  const [refunding, setRefunding] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const reload = () => router.refresh();
   const done = (message: string) => () => {
@@ -289,6 +304,14 @@ export function InvoiceView({
   const allows = (event: string) => invoice.allowedEvents.includes(event);
   const hasPayments = paidOn(invoice) > BigInt(0);
   const email = mainEmail(invoice.customer);
+  // Money given back (PILOT-F5): a credit note while some of the total is not credited yet, a refund while some of a
+  // received payment is left. The API refuses the rest; these only hide what would be refused.
+  const creditNoteLeft = creditNoteMax(BigInt(invoice.total.amount), creditedOf(invoice.creditNotes));
+  const canCreditNote = can.void && ISSUED_STATUSES.includes(invoice.status.toLowerCase()) && creditNoteLeft > BigInt(0);
+  const leftOf = (payment: (typeof invoice.payments)[number]) => refundable(BigInt(payment.amount.amount), payment.refunds);
+  const canRefund = (payment: (typeof invoice.payments)[number]) =>
+    can.refund && REFUNDABLE_PAYMENT_STATUSES.includes(payment.status.toLowerCase()) && leftOf(payment) > BigInt(0);
+  const refundPayment = invoice.payments.find((payment) => payment.id === refunding) ?? null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -320,6 +343,12 @@ export function InvoiceView({
               </Button>
             )}
             {issued && can.issue && <Button onClick={() => setDialog("send")}>{t("invoices.sendAgain")}</Button>}
+            {canCreditNote && <Button onClick={() => setDialog("creditNote")}>{t("moneyBack.creditNoteAction")}</Button>}
+            {can.void && allows("written_off") && (
+              <Button tone="danger" onClick={() => setDialog("writeOff")}>
+                {t("moneyBack.writeOffAction")}
+              </Button>
+            )}
             {invoice.status === "OPEN" && can.void && allows("voided") && !hasPayments && (
               <Button tone="danger" onClick={() => setDialog("void")}>
                 {t("invoices.void")}
@@ -498,14 +527,43 @@ export function InvoiceView({
                 <span>{money(payment.allocations.find((part) => part.invoice.id === invoice.id)?.amount.amount ?? payment.amount.amount)}</span>
                 <span className="text-text-muted">{t(`invoices.method.${payment.method}`)}</span>
                 <StatusBadge machine="payment" state={payment.status} />
-                <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
+                {can.payments ? (
+                  <Link href={`${base}/payments/${encodeURIComponent(payment.id)}`} className="text-brand underline">
+                    {formatCalendarDate(payment.receivedOn)}
+                  </Link>
+                ) : (
+                  <span className="text-text-muted">{formatCalendarDate(payment.receivedOn)}</span>
+                )}
                 {payment.note && <span className="text-text-muted">{payment.note}</span>}
                 {can.refund && payment.allowedEvents.includes("payment_returned") && <TakeBack payment={payment} onDone={done(t("payments.takenBack"))} />}
+                {canRefund(payment) && (
+                  <Button onClick={() => setRefunding(payment.id)}>
+                    {t("moneyBack.refundAction")}
+                  </Button>
+                )}
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      {invoice.creditNotes.length > 0 && (
+        <section aria-labelledby="invoice-credit-notes">
+          <h2 id="invoice-credit-notes" className="mb-2 text-lg font-semibold">
+            {t("moneyBack.creditNotes")}
+          </h2>
+          <ul className="flex flex-col gap-2">
+            {invoice.creditNotes.map((note) => (
+              <li key={note.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span className="font-medium">{note.number}</span>
+                <span className="text-text-muted">{day(note.createdAt)}</span>
+                <span className="tabular-nums">−{money(note.amount.amount)}</span>
+                <span className="min-w-0 break-words text-text-muted">{note.reason}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {tasks && (
         <section aria-labelledby="invoice-tasks">
@@ -526,6 +584,37 @@ export function InvoiceView({
           invoiceId={invoice.id}
           onClose={() => setDialog(null)}
           onRecorded={done(t("payments.recordedToast"))}
+        />
+      )}
+      {dialog === "creditNote" && invoice.number && (
+        <CreditNoteDialog
+          invoice={{ ...invoice, number: invoice.number }}
+          customer={{ name: invoice.customer.displayName }}
+          save={(request, key) => run(CreditNoteIssueDocument, request, "creditNoteIssue", key)}
+          onClose={() => setDialog(null)}
+          onIssued={done(t("moneyBack.creditNoteIssued"))}
+        />
+      )}
+      {dialog === "writeOff" && invoice.number && (
+        <WriteOffDialog
+          invoice={{ ...invoice, number: invoice.number }}
+          save={(request, key) => run(InvoiceWriteOffDocument, request, "invoiceWriteOff", key)}
+          onClose={() => setDialog(null)}
+          onWrittenOff={done(t("moneyBack.writtenOff"))}
+        />
+      )}
+      {refundPayment && invoice.number && (
+        <RefundDialog
+          payment={refundPayment}
+          refundable={leftOf(refundPayment)}
+          invoice={{ id: invoice.id, number: invoice.number, balance: invoice.balance }}
+          customer={{ name: invoice.customer.displayName, credit: invoice.customer.credit }}
+          save={(request, key) => run(PaymentRefundDocument, request, "paymentRefund", key)}
+          onClose={() => setRefunding(null)}
+          onRefunded={() => {
+            setRefunding(null);
+            done(t(PROVIDER_METHODS.includes(refundPayment.method) ? "moneyBack.refundedCard" : "moneyBack.refundedByHand"))();
+          }}
         />
       )}
       {dialog === "void" && <VoidDialog invoice={invoice} onClose={() => setDialog(null)} onVoided={done(t("invoices.voided"))} />}

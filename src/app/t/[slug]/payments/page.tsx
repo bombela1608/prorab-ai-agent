@@ -15,7 +15,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ slug:
   return (
     <>
       <PageHeader title={t("payments.title")} />
-      <PaymentsView initial={first} canTakeBack={context.session.can("payment.refund")} />
+      <PaymentsView slug={slug} initial={first} canTakeBack={context.session.can("payment.refund")} />
     </>
   );
 }

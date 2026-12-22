@@ -1,7 +1,7 @@
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { HOUR_MS } from "@/platform/time/units";
-import { settleCustomers } from "./invoices";
+import { settleBalances } from "./invoices";
 import { notice } from "./notifications";
 import { nextWeekday, orderMaker } from "./orders";
 import type { MockRecord, Store } from "./store";
@@ -132,7 +132,8 @@ export function freshInvoice(store: Store, input: FreshInvoiceInput) {
     invoice.payments = [ref("Payment", payment.id)];
     paymentId = payment.id;
   }
-  settleCustomers(store);
+  // The credit notes, refunds and credit of the customer (PILOT-F5), as after any change of money.
+  settleBalances(store);
   return { id: invoice.id, number: invoice.number as string | null, orderId: order.id, orderNumber: String(order.number), paymentId };
 }
 

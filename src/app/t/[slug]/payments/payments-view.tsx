@@ -14,8 +14,11 @@ import { TakeBack } from "./record-payment";
 
 const NO_VARIABLES = {};
 
-/** The payments of the company. Money for an order without an invoice is marked; a received one can be taken back. */
-export function PaymentsView({ initial, canTakeBack }: { initial: PaymentsQuery; canTakeBack: boolean }) {
+/**
+ * The payments of the company. Money for an order without an invoice is marked; a received one can be taken back. The
+ * date opens the payment, with its refunds (PILOT-F5).
+ */
+export function PaymentsView({ slug, initial, canTakeBack }: { slug: string; initial: PaymentsQuery; canTakeBack: boolean }) {
   const router = useRouter();
   const pick = useCallback((result: PaymentsQuery) => result.payments, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(PaymentsDocument, initial.payments, NO_VARIABLES, pick);
@@ -60,6 +63,7 @@ export function PaymentsView({ initial, canTakeBack }: { initial: PaymentsQuery;
       caption={t("payments.title")}
       columns={columns}
       rows={nodes}
+      onOpen={(payment) => router.push(`/t/${encodeURIComponent(slug)}/payments/${encodeURIComponent(payment.id)}`)}
       hasNextPage={hasNextPage}
       onLoadMore={loadMore}
       loadingMore={loadingMore}

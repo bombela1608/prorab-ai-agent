@@ -108,3 +108,57 @@ mutation PaymentTakeBack($id: ID!, $reason: String!) {
     }
   }
 }
+
+# One payment (PILOT-F5): where its money went and what was given back of it.
+query PaymentPage($id: ID!) {
+  tenant {
+    timeZone
+  }
+  payment(id: $id) {
+    ...PaymentRow
+    version
+    refunded {
+      amount
+      currency
+    }
+    failureReason
+    customer {
+      id
+      displayName
+      credit {
+        amount
+        currency
+      }
+    }
+    allocations {
+      invoice {
+        id
+        number
+        status
+        balance {
+          amount
+          currency
+        }
+      }
+    }
+    refunds {
+      id
+      createdAt
+      amount {
+        amount
+        currency
+      }
+      reason
+      invoice {
+        id
+        number
+      }
+      creditNote {
+        id
+        number
+      }
+      settledAt
+      failedAt
+    }
+  }
+}

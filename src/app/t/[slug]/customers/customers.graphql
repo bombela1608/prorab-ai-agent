@@ -25,7 +25,8 @@ query Customers($search: String, $after: String) {
 # The page of a customer: data, notes and the newest entries of the timeline.
 query CustomerPage($id: ID!, $subject: SubjectInput!) {
   tenant { country timeZone }
-  customer(id: $id) { ...CustomerFields }
+  # Money received that is on no invoice (PILOT-F5), shown only to a person who may read payments.
+  customer(id: $id) { ...CustomerFields credit { amount currency } }
   notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
   customerTimeline(customerId: $id, first: 50) {
     nodes { id kind title subject { type id label } actor { name } occurredAt }
