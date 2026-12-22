@@ -43,6 +43,7 @@ export default async function ConversationPage({ params, searchParams }: { param
         view={view}
         memberId={memberId}
         initial={list.conversations}
+        now={now}
         selectedId={conversation.id}
         detail={
           <div className="grid gap-6 xl:grid-cols-[1fr_20rem]">
