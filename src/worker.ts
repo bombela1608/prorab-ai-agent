@@ -15,6 +15,7 @@ import { closeStuckImports } from "@/modules/crm/import/job";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
 import { deleteOldNotifications, sendNotificationEmails } from "@/modules/notifications";
 import { registerHandlers } from "@/handlers";
+import { renewDemoCompanyIfDue, runningRenewal } from "@/modules/demo";
 
 /** Longest wait for the running round and jobs after SIGTERM. See MVP-B1. */
 export const STOP_GRACE_MS = 30_000;
@@ -31,7 +32,14 @@ export const CLEANING_MS = 60 * 60_000;
  */
 export const NOTIFICATION_EMAILS_MS = 30_000;
 
+/**
+ * How often the worker asks whether the demo company of the night is due (PILOT-B11). The question is one update by
+ * the address, and the copy may start up to this late after 03:00.
+ */
+export const DEMO_CHECK_MS = 60_000;
+
 let lastReport = 0;
+let lastDemoCheck = 0;
 let lastCleaning = 0;
 let lastNotificationEmails = 0;
 
@@ -56,6 +64,11 @@ async function otherWork(now: Date): Promise<boolean> {
   if (now.getTime() - lastCleaning >= CLEANING_MS) {
     lastCleaning = now.getTime();
     log.info("Cleaning done", { ...(await clean(now)), files: await deleteUnkeptFiles(now), conversations: await deleteOldConversations(now), notifications: await deleteOldNotifications(now), imports: await closeStuckImports(now) });
+  }
+  if (now.getTime() - lastDemoCheck >= DEMO_CHECK_MS) {
+    lastDemoCheck = now.getTime();
+    // The build runs beside the rounds; its events go through the same bus and handlers.
+    await renewDemoCompanyIfDue(now, bus);
   }
   return fired + mailed > 0;
 }
@@ -96,6 +109,8 @@ async function main() {
       process.exit(1);
     }, STOP_GRACE_MS).unref();
     await rounds.stop();
+    // A build stopped in the middle leaves a copy that the next build moves to an old address; waiting is still better.
+    await runningRenewal();
     await (await listening)?.();
     await liveUpdates()
       .close()

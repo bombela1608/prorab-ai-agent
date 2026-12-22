@@ -80,6 +80,8 @@ export interface BuildOptions {
   bus: EventBus;
   /** The real time of the build: today of the copy, and no step after it. */
   now?: Date;
+  /** The id of the new company. The switch of copies.ts gives it, so it can move a failed copy out of the way. */
+  id?: string;
 }
 
 /**
@@ -90,7 +92,7 @@ export interface BuildOptions {
  */
 export async function buildDemoCompany(options: BuildOptions): Promise<{ id: string; slug: string }> {
   const now = options.now ?? new Date();
-  const id = newId();
+  const id = options.id ?? newId();
   const start = zonedToUtcOrThrow(addDays(dateInZone(now, DEMO_COMPANY.timeZone), -DEMO_PAST_DAYS), "07:00", DEMO_COMPANY.timeZone);
   const run = new DemoRun(id, options.bus, start, now);
   // Sorted by time; steps at the same time keep the order of the script.
