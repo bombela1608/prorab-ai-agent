@@ -5,6 +5,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
 import { countQueries } from "../../../test/count-queries";
+import { createdWith } from "../../../test/history";
 import { contextOf, createLogin, createStaffCompany } from "../../../test/staff";
 
 // The layout of a company and its page run their operations one by one in the same request (runOperation in
@@ -91,7 +92,12 @@ describe("numbers on the views", () => {
   // list would answer with no rows.
   it("still read the rows when a named or inline fragment asks for them", async () => {
     const session = await setup();
-    await owner.conversation.create({ data: { id: newId(), tenantId: session.tenantId, audience: "customer", status: "human_queued", visitorName: "Fran", lastMessageAt: new Date() } });
+    const conversationId = newId();
+    await createdWith(
+      owner,
+      { tenantId: session.tenantId, entityType: "conversation", id: conversationId, status: "human_queued" },
+      owner.conversation.create({ data: { id: conversationId, tenantId: session.tenantId, audience: "customer", status: "human_queued", visitorName: "Fran", lastMessageAt: new Date() } }),
+    );
     for (const query of [
       "{ conversations(first: 5) { ...Rows } } fragment Rows on ConversationConnection { totalCount nodes { id } }",
       "{ conversations(first: 5) { totalCount ... on ConversationConnection { nodes { id } } } }",

@@ -20,7 +20,8 @@ const ADDRESS = { line1: "1 Main St", city: "Seattle", region: "WA", postalCode:
 const PRICE = 14_000;
 /**
  * Tests that start many commands at once. The commands wait in turn, as for the one invoice number of a company, so a
- * test that takes 4 seconds alone took over 30 when the whole suite ran beside it.
+ * test that takes 4 seconds alone took over 30 when the whole suite ran beside it. The same holds for the rounds of
+ * payments at the same time that show no deadlock: 10 rounds of 8 commands took 4 seconds alone and over 30 in the suite.
  */
 const CONCURRENT_TEST_MS = 120_000;
 
@@ -426,7 +427,7 @@ describe("payments", () => {
     expect(strip((await pay(5_000, [])).errors)).toEqual([{ code: "VALIDATION", reason: "required" }]);
   });
 
-  it("of two invoices named in the opposite order at the same time are both recorded, without a deadlock", async () => {
+  it("of two invoices named in the opposite order at the same time are both recorded, without a deadlock", { timeout: CONCURRENT_TEST_MS }, async () => {
     const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(10_000) }];
     const standalone = async () => (await run(SAVE, { input: { customerId, kind: "STANDALONE", lines } })).data!.invoiceSave.invoice.id as string;
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -440,7 +441,7 @@ describe("payments", () => {
     }
   });
 
-  it("on the same two invoices taken back at the same time are both taken back, without a deadlock", async () => {
+  it("on the same two invoices taken back at the same time are both taken back, without a deadlock", { timeout: CONCURRENT_TEST_MS }, async () => {
     const lines = [{ description: "Call-out fee", quantity: "1", unitPrice: usd(10_000) }];
     const standalone = async () => (await run(SAVE, { input: { customerId, kind: "STANDALONE", lines } })).data!.invoiceSave.invoice.id as string;
     for (let attempt = 0; attempt < 10; attempt++) {

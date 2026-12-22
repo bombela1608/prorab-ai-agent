@@ -3,6 +3,9 @@ import { withTenant } from "@/platform/tenancy";
 // Whether a company is a copy of the demo company (PILOT-B11). Such a company uses the fakes of the adapters that reach
 // people or paid services, so nothing of the demo reaches a customer or a provider.
 
+/** The address of the current copy of the demo company. Other demo companies are copies in build or old copies. */
+export const DEMO_SLUG = "demo";
+
 /** The answers so far, per company. `is_demo` is set when a company is made and never changes. */
 const known = new Map<string, boolean>();
 
