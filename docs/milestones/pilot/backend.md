@@ -765,7 +765,7 @@ Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
 - Size: 2 locations, 11 employees, about 220 customers with more addresses and contacts, about 190 leads, about 490 orders, about 420 invoices, about 45 conversations and 3 documents for AI. A copy has about 20,000 rows and takes 2 to 3 minutes to build.
 - The random choices of the year come from a fixed seed, so two copies built on the same day are equal.
 - Emails end in `@demo.example`. Phone numbers are between 555-0100 and 555-0199, which are not given to real people.
-- The script gives fixed ids to the records that the tour of [PILOT-F11](frontend.md#pilot-f11-guided-tour) opens, such as order SO-512 of Maria Perez. `DEMO_RECORDS` in `src/modules/demo/index.ts` exports them.
+- The script gives fixed numbers and customers to the records that the tour of [PILOT-F11](frontend.md#pilot-f11-guided-tour) opens, such as order SO-512 of Maria Perez. `DEMO_RECORDS` in `src/modules/demo/records.ts` lists them. Their ids differ in each copy: the query `demoRecords` gives them in the current copy, and null in every other company.
 
 *Building a copy*
 - A copy is built through the same commands and event handlers as a real company, one step after another. The context of each step carries the time of the step in the past. So balances, history and numbers are the result of the real rules.

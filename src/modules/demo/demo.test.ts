@@ -166,6 +166,11 @@ describe("a copy of the demo company", () => {
     const quote = await owner.quote.findUniqueOrThrow({ where: { id: ids.quote }, include: { customer: true } });
     expect([quote.customer.displayName, quote.status]).toEqual(["Hill Cafe", "pending_approval"]);
     expect(ids.conversation).toBeTruthy();
+    // The phone tour opens the first visit of the order (PILOT-F11): Dina Roy's visit of today.
+    const visit = await owner.appointment.findFirstOrThrow({ where: { orderId: ids.order }, orderBy: { startsAt: "asc" }, include: { assignments: { include: { employee: true } } } });
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(new Date());
+    expect(new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(visit.startsAt)).toBe(today);
+    expect(visit.assignments.map((entry) => entry.employee.fullName)).toContain(DEMO_LOGINS.specialist.fullName);
   });
 
   it("fills every block of the owner's dashboard, with each of the 8 weeks and the last 30 days", async () => {
