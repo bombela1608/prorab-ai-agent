@@ -555,8 +555,9 @@ export const returnPayment = defineCommand({
 
 /**
  * Puts credit of a payment on issued invoices of the same customer that wait for money (PILOT-B5), or that were written
- * off. Money of a payment taken for an order goes only on invoices of that order. Nothing moves by itself. No invoice gets more than its balance, and the amounts cannot add up to more than the credit. The payment and
- * the invoices are locked, the invoices in the order of their ids, as recordOfflinePayment does.
+ * off. Money of a payment taken for an order goes only on invoices of that order. Nothing moves by itself. No invoice
+ * gets more than its balance, and the amounts cannot add up to more than the credit. The payment and the invoices are
+ * locked, the invoices in the order of their ids, as recordOfflinePayment does.
  */
 export const allocatePayment = defineCommand({
   name: "payment.allocate",
