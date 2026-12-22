@@ -86,6 +86,120 @@ export function linesOf(services: { service: Service; quantity?: string; discoun
   };
 }
 
+export interface OrderFields {
+  customer: MockRecord;
+  status: string;
+  lines: Service[];
+  hoursAgo: number;
+  expiresAt?: string | null;
+  cancelReason?: string;
+  name?: string;
+  at?: { id: string };
+}
+
+export interface VisitFields {
+  status: string;
+  startsAt: Date;
+  minutes: number;
+  employee: { id: string };
+  others?: { id: string }[];
+  holdMinutes?: number;
+}
+
+/**
+ * Makes orders, their visits and invoices in the shape of the API, and gives each to `add`. The seed of alpha uses it,
+ * and so do the records that an e2e test makes for itself (src/mocks/fresh.ts).
+ */
+export function orderMaker(env: { location: { id: string }; now: number; add: (record: MockRecord) => void; orderNumber: () => string; invoiceNumber: () => string }) {
+  const { location, now, add } = env;
+  const order = (fields: OrderFields) => {
+    const priced = linesOf(fields.lines.map((service) => ({ service })));
+    const record = {
+      __typename: "SalesOrder",
+      id: newId(),
+      createdAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
+      updatedAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
+      // Not a field of the API: the list filters on it, as the server does (PILOT-F7.D24).
+      completedAt: ["COMPLETED", "CLOSED"].includes(fields.status) ? new Date(now - fields.hoursAgo * HOUR_MS).toISOString() : null,
+      version: 1,
+      number: env.orderNumber(),
+      name: fields.name ?? null,
+      status: fields.status,
+      customer: ref("Customer", fields.customer.id),
+      location: ref("Location", (fields.at ?? location).id),
+      address: (fields.customer.addresses as unknown[])[0] ?? null,
+      lead: null,
+      source: null,
+      lines: priced.lines,
+      holdReason: null,
+      cancelReason: fields.cancelReason ?? null,
+      expiresAt: fields.expiresAt ?? null,
+      requestedFrom: null,
+      requestedTo: null,
+      total: money(priced.total),
+      balance: money(["COMPLETED", "CLOSED"].includes(fields.status) ? 0 : priced.total),
+      appointments: [] as unknown[],
+      invoices: [] as unknown[],
+      payments: [] as unknown[],
+      custom: {},
+      createdById: null,
+    } as MockRecord;
+    add(record);
+    return record;
+  };
+  const visit = (owner: MockRecord, fields: VisitFields) => {
+    const record = {
+      __typename: "Appointment",
+      id: newId(),
+      createdAt: owner.createdAt,
+      updatedAt: owner.updatedAt,
+      version: 1,
+      order: ref("SalesOrder", owner.id),
+      kind: "ON_SITE",
+      status: fields.status,
+      startsAt: fields.startsAt.toISOString(),
+      endsAt: new Date(fields.startsAt.getTime() + fields.minutes * MINUTE_MS).toISOString(),
+      holdExpiresAt: fields.holdMinutes ? new Date(now + fields.holdMinutes * MINUTE_MS).toISOString() : null,
+      address: owner.address,
+      location: owner.location,
+      assignees: [fields.employee, ...(fields.others ?? [])].map((employee) => ref("Employee", employee.id)),
+      followUpOf: null,
+    } as MockRecord;
+    add(record);
+    (owner.appointments as unknown[]).push(ref("Appointment", record.id));
+    return record;
+  };
+  /** An invoice of all lines of the order. A numbered one is issued when the order was made. */
+  const invoice = (owner: MockRecord, fields: { status: string; numbered: boolean; balance: bigint; dueInDays?: number }) => {
+    const record = {
+      __typename: "Invoice",
+      id: newId(),
+      createdAt: owner.createdAt,
+      updatedAt: owner.createdAt,
+      version: 1,
+      number: fields.numbered ? env.invoiceNumber() : null,
+      kind: "FINAL",
+      status: fields.status,
+      isOverdue: false,
+      customer: owner.customer,
+      order: ref("SalesOrder", owner.id),
+      lines: invoiceLinesOf(owner),
+      total: owner.total,
+      balance: money(fields.balance),
+      payments: [],
+      issuedAt: fields.numbered ? owner.createdAt : null,
+      dueAt: fields.numbered ? new Date(now + (fields.dueInDays ?? 10) * 24 * HOUR_MS).toISOString() : null,
+      pdf: null,
+      sentTo: null,
+      sentAt: null,
+    } as MockRecord;
+    add(record);
+    (owner.invoices as unknown[]).push(ref("Invoice", record.id));
+    return record;
+  };
+  return { order, visit, invoice };
+}
+
 /**
  * The orders, visits, invoices, payments and files of alpha: one order in each state that the order pages show, with
  * visits today and tomorrow in the time zone of the location.
@@ -166,63 +280,8 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   const attachments: MockRecord[] = [];
   let number = 0;
 
-  const order = (fields: { customer: MockRecord; status: string; lines: Service[]; hoursAgo: number; expiresAt?: string | null; cancelReason?: string; name?: string; at?: { id: string } }) => {
-    const priced = linesOf(fields.lines.map((service) => ({ service })));
-    const record = {
-      __typename: "SalesOrder",
-      id: newId(),
-      createdAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
-      updatedAt: new Date(now - fields.hoursAgo * HOUR_MS).toISOString(),
-      // Not a field of the API: the list filters on it, as the server does (PILOT-F7.D24).
-      completedAt: ["COMPLETED", "CLOSED"].includes(fields.status) ? new Date(now - fields.hoursAgo * HOUR_MS).toISOString() : null,
-      version: 1,
-      number: `SO-${++number}`,
-      name: fields.name ?? null,
-      status: fields.status,
-      customer: ref("Customer", fields.customer.id),
-      location: ref("Location", (fields.at ?? location).id),
-      address: (fields.customer.addresses as unknown[])[0] ?? null,
-      lead: null,
-      source: null,
-      lines: priced.lines,
-      holdReason: null,
-      cancelReason: fields.cancelReason ?? null,
-      expiresAt: fields.expiresAt ?? null,
-      requestedFrom: null,
-      requestedTo: null,
-      total: money(priced.total),
-      balance: money(["COMPLETED", "CLOSED"].includes(fields.status) ? 0 : priced.total),
-      appointments: [] as unknown[],
-      invoices: [] as unknown[],
-      payments: [] as unknown[],
-      custom: {},
-      createdById: null,
-    } as MockRecord;
-    orders.push(record);
-    return record;
-  };
-  const visit = (owner: MockRecord, fields: { status: string; startsAt: Date; minutes: number; employee: { id: string }; others?: { id: string }[]; holdMinutes?: number }) => {
-    const record = {
-      __typename: "Appointment",
-      id: newId(),
-      createdAt: owner.createdAt,
-      updatedAt: owner.updatedAt,
-      version: 1,
-      order: ref("SalesOrder", owner.id),
-      kind: "ON_SITE",
-      status: fields.status,
-      startsAt: fields.startsAt.toISOString(),
-      endsAt: new Date(fields.startsAt.getTime() + fields.minutes * MINUTE_MS).toISOString(),
-      holdExpiresAt: fields.holdMinutes ? new Date(now + fields.holdMinutes * MINUTE_MS).toISOString() : null,
-      address: owner.address,
-      location: owner.location,
-      assignees: [fields.employee, ...(fields.others ?? [])].map((employee) => ref("Employee", employee.id)),
-      followUpOf: null,
-    } as MockRecord;
-    visits.push(record);
-    (owner.appointments as unknown[]).push(ref("Appointment", record.id));
-    return record;
-  };
+  const add = (record: MockRecord) => ({ SalesOrder: orders, Appointment: visits, Invoice: invoices, Payment: payments })[record.__typename as "SalesOrder"].push(record);
+  const { order, visit, invoice: invoiceOf } = orderMaker({ location, now, add, orderNumber: () => `SO-${++number}`, invoiceNumber: () => `INV-${invoices.length + 1}` });
   const [jane, rachel, kim] = customers;
 
   order({ customer: jane, status: "REQUESTED", lines: [drain], hoursAgo: 18, expiresAt: new Date(now + 30 * HOUR_MS).toISOString() });
@@ -324,25 +383,7 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
     } as MockRecord);
   }
   // An invoice and a payment in each of their other states, on the closed and the cancelled order.
-  const extraInvoice = (owner: MockRecord, status: string, numbered: boolean, balance: bigint, dueInDays = 10) => {
-    const record = {
-      ...invoice,
-      id: newId(),
-      number: numbered ? `INV-${invoices.length + 1}` : null,
-      status,
-      order: ref("SalesOrder", owner.id),
-      customer: owner.customer,
-      lines: invoiceLinesOf(owner),
-      total: owner.total,
-      balance: money(balance),
-      payments: [],
-      issuedAt: numbered ? owner.createdAt : null,
-      dueAt: numbered ? new Date(now + dueInDays * 24 * HOUR_MS).toISOString() : null,
-    } as MockRecord;
-    invoices.push(record);
-    (owner.invoices as unknown[]).push(ref("Invoice", record.id));
-    return record;
-  };
+  const extraInvoice = (owner: MockRecord, status: string, numbered: boolean, balance: bigint, dueInDays = 10) => invoiceOf(owner, { status, numbered, balance, dueInDays });
   extraInvoice(closed, "PAID", true, BigInt(0));
   extraInvoice(closed, "VOID", true, BigInt(0));
   extraInvoice(running, "DRAFT", false, BigInt((running.total as { amount: string }).amount));

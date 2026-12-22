@@ -8,6 +8,7 @@ import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure, type Outcome } from "@/ui/data/outcome";
+import { useReadOnlyReason } from "@/ui/data/shell";
 import { Dialog } from "@/ui/dialog";
 import { currencySymbol, formatDay, formatMoney, moneyText, parseMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
@@ -53,6 +54,8 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
   const id = useId();
   const run = useRunChange();
   const client = useClient();
+  // In the demo or a read-only company the dialog opens and can be filled in; recording is disabled (PILOT-F10).
+  const readOnly = useReadOnlyReason();
   // Every open invoice of the customer, not only the first page (#156). "failed" when a page could not be loaded.
   const [loaded, setLoaded] = useState<{ customerId: string; nodes: OpenNode[] | "failed" } | null>(null);
   useEffect(() => {
@@ -137,7 +140,7 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
         <>
           <Button onClick={onClose}>{t("payments.cancel")}</Button>
           {/* Until the open invoices are loaded, the payment cannot be given to them. */}
-          <Button tone="primary" pending={saving || fetching} disabledReason={failed ? t("payments.invoicesFailed") : undefined} onClick={() => void submit()}>
+          <Button tone="primary" pending={saving || fetching} disabledReason={readOnly ?? (failed ? t("payments.invoicesFailed") : undefined)} onClick={() => void submit()}>
             {t("payments.recordAmount", { amount: amount !== null ? formatMoney(amount, currency) : "" })}
           </Button>
         </>
@@ -166,7 +169,8 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
           {t("payments.amount")}
           <span className="flex items-center gap-2">
             <span aria-hidden>{currencySymbol(currency)}</span>
-            <input className={FIELD} inputMode="decimal" value={amountText} onChange={(event) => setTyped(event.target.value)} />
+            {/* Until the open invoices are loaded the amount waits: the balance then put in the field would join what was typed. */}
+            <input className={FIELD} inputMode="decimal" readOnly={fetching} aria-busy={fetching || undefined} value={amountText} onChange={(event) => setTyped(event.target.value)} />
           </span>
         </label>
         <label className="flex flex-col gap-1">
@@ -228,6 +232,7 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
 /** "Take back" asks for the reason, and always takes back the whole amount. */
 export function TakeBack({ payment, onDone }: { payment: { id: string; amount: { amount: string; currency: string } }; onDone: () => void }) {
   const run = useRunChange();
+  const readOnly = useReadOnlyReason();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -260,7 +265,7 @@ export function TakeBack({ payment, onDone }: { payment: { id: string; amount: {
           actions={
             <>
               <Button onClick={() => setOpen(false)}>{t("payments.cancel")}</Button>
-              <Button tone="danger" pending={saving} onClick={() => void submit()}>
+              <Button tone="danger" pending={saving} disabledReason={readOnly ?? undefined} onClick={() => void submit()}>
                 {t("payments.takeBack")}
               </Button>
             </>

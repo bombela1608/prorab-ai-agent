@@ -38,17 +38,23 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "undefined", "widget", "wpad", "www",
 ]);
 
+/** The address of the demo company (PILOT-B11). */
+const DEMO_SLUG = "demo";
+
 /**
- * The demo company and its copies use `demo`, `demo-<yyyymmdd>` and `demo-old-<yyyymmdd>` (PILOT-B11). Every address
- * that starts with it is kept, so no real company can take the address of a future copy.
+ * True for `demo` and every address that starts with `demo-`. The demo company and its copies use `demo`,
+ * `demo-<yyyymmdd>` and `demo-old-<yyyymmdd>` (PILOT-B11), so no real company can take the address of a future copy.
+ * Other addresses that start with demo, such as `demolition-pros`, are free (the owner decided, 2026-12-22).
  */
-export const DEMO_SLUG_PREFIX = "demo";
+export function isDemoSlug(slug: string): boolean {
+  return slug === DEMO_SLUG || slug.startsWith(`${DEMO_SLUG}-`);
+}
 
 /** Why an address cannot be used, or null if its form is right. Whether it is free only the server knows. */
 export function slugProblem(slug: string): "required" | "invalid" | "reserved" | null {
   if (!slug) return "required";
   if (slug.length < SLUG_MIN_LENGTH || slug.length > SLUG_MAX_LENGTH || !SLUG_PATTERN.test(slug)) return "invalid";
-  if (RESERVED_SLUGS.has(slug) || slug.startsWith(DEMO_SLUG_PREFIX)) return "reserved";
+  if (RESERVED_SLUGS.has(slug) || isDemoSlug(slug)) return "reserved";
   return null;
 }
 

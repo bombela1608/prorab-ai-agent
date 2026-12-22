@@ -142,7 +142,7 @@
     "time_future": "This time is in the future.",
     "time_too_old": "This time is too long ago. Choose a time in the last {hours} hours.",
     "time_taken": "Someone on the team is not free at this time.",
-    "overlap": "The employee has another shift at this time.",
+    "shift_overlap": "The employee has another shift at this time.",
     "customer_known": "This phone or email belongs to another customer.",
     "taken_by_other": "Another team member is already answering this conversation.",
     "conversation_has_lead": "This conversation has a lead already.",
@@ -2368,9 +2368,14 @@
       "api": {
         "role": "Choose the owner or the specialist.",
         "signedIn": "You are signed in. Sign out first to open the demo.",
-        "off": "The demo is not available now.",
-        "notBuilt": "The demo is not built on the server yet."
+        "off": "The demo is not available now."
       }
+    },
+    "banner": {
+      "label": "Demo",
+      "text": "Demo of an invented company. Changes are switched off.",
+      "createCompany": "Create your company",
+      "leave": "Leave the demo"
     }
   },
   "tour": {
