@@ -8,6 +8,8 @@ import * as actions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as ecs from "aws-cdk-lib/aws-ecs";
+import * as events from "aws-cdk-lib/aws-events";
+import * as eventTargets from "aws-cdk-lib/aws-events-targets";
 import * as patterns from "aws-cdk-lib/aws-ecs-patterns";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
@@ -75,6 +77,16 @@ const CORS_MAX_AGE_SECONDS = 600;
 const SMTP_PORT = 465;
 /** Name of the login of the application in PostgreSQL, as in docker/postgres/init.sql. */
 const APP_LOGIN = "prorab_app";
+/** The public demo (PILOT-B11) is on: the owner decided it on 2026-12-22. False closes /demo and ends demo sessions. */
+export const DEMO_ENABLED = true;
+/** The command that deletes the old copies of the demo company (docs/operations.md#the-demo-company). */
+export const DEMO_PURGE_COMMAND = ["npm", "run", "demo:purge"];
+/**
+ * Every night at 12:00 UTC, 04:00 or 05:00 in Los Angeles: after the nightly copy of the demo, which the worker builds
+ * from 03:00 there, so the copy it replaced is already old. EventBridge rules count in UTC.
+ */
+export const DEMO_PURGE_SCHEDULE = { minute: "0", hour: "12" };
+
 /** The login of the purge job, which deletes a company on request (docs/multi-tenancy.md). Only the release task has it. */
 const PURGE_LOGIN = "prorab_purge";
 const DATABASE_NAME = "prorab";
@@ -187,6 +199,7 @@ export class ProrabStack extends cdk.Stack {
       EVENTS_ADAPTER: "postgres",
       LIVE_ADAPTER: "postgres",
       ERRORS_ADAPTER: "log",
+      DEMO_ENABLED: String(DEMO_ENABLED),
     };
     const appSecrets: Record<string, ecs.Secret> = {
       DATABASE_APP_PASSWORD: ecs.Secret.fromSecretsManager(appLogin, "password"),
@@ -281,6 +294,24 @@ export class ProrabStack extends cdk.Stack {
       database.connections.allowDefaultPortFrom(peer, `PostgreSQL from ${name}`);
     }
     for (const task of [app.taskDefinition, workerTask, releaseTask]) bucket.grantReadWrite(task.taskRole);
+
+    // The old copies of the demo company go every night, with the purge login that only the release task has. A
+    // release deploys this rule with the release task of its own version.
+    new events.Rule(this, "DemoPurge", {
+      description: "Deletes the old copies of the demo company (npm run demo:purge).",
+      schedule: events.Schedule.cron(DEMO_PURGE_SCHEDULE),
+      targets: [
+        new eventTargets.EcsTask({
+          cluster,
+          taskDefinition: releaseTask,
+          launchType: ecs.LaunchType.FARGATE,
+          subnetSelection: { subnetType: ec2.SubnetType.PUBLIC },
+          assignPublicIp: true,
+          securityGroups: [releaseGroup],
+          containerOverrides: [{ containerName: "release", command: DEMO_PURGE_COMMAND }],
+        }),
+      ],
+    });
 
     this.alarms({ alarmEmail, app, workerLogs });
 

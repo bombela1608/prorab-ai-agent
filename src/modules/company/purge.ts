@@ -138,6 +138,25 @@ export async function checkPurgeLogin(): Promise<void> {
 }
 
 /**
+ * Deletes the rows of every company table with the purge login, children first, each table in its own transaction.
+ * With `keepHistory` the rows of KEPT stay, as for a company deleted on request; an old copy of the demo company keeps
+ * nothing. Returns the deleted rows by table. Cost: one transaction per company table.
+ */
+export async function deleteCompanyRows(tenantId: string, purgeDatabase: Database, options: { keepHistory: boolean }): Promise<Record<string, number>> {
+  const rows: Record<string, number> = {};
+  const tables = await asPurge(tenantId, purgeDatabase, (tx) => companyTablesInDeletionOrder(tx));
+  for (const table of tables) {
+    // One statement per table, also for rows that reference rows of the same table: their keys are checked at the
+    // end of the statement. purge.test.ts keeps out keys of RESTRICT, which would need two steps.
+    const kept = options.keepHistory ? keptCondition(table) : { sql: "", values: [] };
+    const params: unknown[] = [tenantId, ...(kept.sql ? [kept.values] : [])];
+    const deleted = await asPurge(tenantId, purgeDatabase, (tx) => tx.$executeRawUnsafe(`delete from ${quoted(table)} where tenant_id = $1::uuid${kept.sql}`, ...params));
+    if (deleted > 0) rows[table] = deleted;
+  }
+  return rows;
+}
+
+/**
  * Deletes the files, the one-time links and the rows of a company in `purging`. Each table is its own transaction, so a
  * stop in the middle leaves a company that a second run finishes. The rows are deleted with the purge login, which
  * row-level security lets delete only rows of a company in `purging`.
@@ -166,16 +185,7 @@ export async function purgeCompany(tenantId: string, options: { purgeDatabase?: 
     const links = await asSystem((tx) => tx.authToken.deleteMany({ where: { tenantId } }), { database: options.database });
     const sessions = await asSystem((tx) => tx.userSession.deleteMany({ where: { tenantId } }), { database: options.database });
 
-    const rows: Record<string, number> = {};
-    const tables = await asPurge(tenantId, database, (tx) => companyTablesInDeletionOrder(tx));
-    for (const table of tables) {
-      // One statement per table, also for rows that reference rows of the same table: their keys are checked at the
-      // end of the statement. purge.test.ts keeps out keys of RESTRICT, which would need two steps.
-      const kept = keptCondition(table);
-      const params: unknown[] = [tenantId, ...(kept.sql ? [kept.values] : [])];
-      const deleted = await asPurge(tenantId, database, (tx) => tx.$executeRawUnsafe(`delete from ${quoted(table)} where tenant_id = $1::uuid${kept.sql}`, ...params));
-      if (deleted > 0) rows[table] = deleted;
-    }
+    const rows = await deleteCompanyRows(tenantId, database, { keepHistory: true });
     return { rows, files, links: links.count, sessions: sessions.count };
   } finally {
     if (!options.purgeDatabase) await database.$disconnect();

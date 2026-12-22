@@ -5,14 +5,17 @@ const MOCK_PORT = 3000;
 const REAL_PORT = 3001;
 const REAL_URL = `http://localhost:${REAL_PORT}`;
 /** The specs of the integration stories (MVP-I2 onwards). They use only the real server. */
-const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|widget|inbox-live|security|session|locations|release-gate)\.spec\.ts$/;
+const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|widget|inbox-live|security|session|locations|release-gate|demo)\.spec\.ts$/;
 /**
  * Tests that measure time. They run alone, after all other tests, so the other projects, the real server and its worker
  * take no processor time from their frames (#79).
  */
 const SPEED = /@speed/;
-/** What the real server and its worker need besides .env.local: no mock, and links that lead to the real server. */
-const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL };
+/**
+ * What the real server and its worker need besides .env.local: no mock, links that lead to the real server, and the
+ * demo switched on for e2e/demo-session.spec.ts.
+ */
+const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL, DEMO_ENABLED: "true" };
 /**
  * Set by `npm run e2e:gate`, which runs only the release gate in the integration project (#462): the mock server and
  * the warm-up of its pages are then not needed, and are left out.
