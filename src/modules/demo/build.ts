@@ -6,7 +6,7 @@ import { newId } from "@/platform/ids";
 import { asSystem } from "@/platform/tenancy";
 import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { DEMO_LOGINS, LOCATION, type DemoLogin } from "./data";
+import { DEMO_LOGINS, DEMO_PAST_DAYS, LOCATION, type DemoLogin } from "./data";
 import { DemoRun } from "./runner";
 import { demoSteps, type Series, type Step } from "./script";
 
@@ -19,14 +19,14 @@ export const DEMO_COMPANY = {
   currency: "USD",
 } as const;
 
-/** How many days of work lie before today: the 6 weeks of B11. The company starts on that day. */
-export const DEMO_PAST_DAYS = 42;
+export { DEMO_PAST_DAYS } from "./data";
 
-/** The numbers that the tour opens, per series of document_sequence: SO-512, Q-208, INV-104 (PILOT-F11). */
+/** The numbers that the tour opens, per series of document_sequence: SO-512, Q-208, INV-1104 (PILOT-F11). */
 export const DEMO_NUMBERS: Record<Series, { prefix: string; value: number }> = {
   sales_order: { prefix: "SO-", value: 512 },
   quote: { prefix: "Q-", value: 208 },
-  invoice: { prefix: "INV-", value: 104 },
+  // A year of invoices comes before the one of the tour, so it is past 1,000.
+  invoice: { prefix: "INV-", value: 1104 },
 };
 
 /**
@@ -47,6 +47,7 @@ export function firstNumbers(steps: readonly Step[]): Record<Series, number> {
       before += step.takes?.[series] ?? 0;
     }
     if (!found) throw new Error(`No step of the demo script takes the number ${DEMO_NUMBERS[series].prefix}${DEMO_NUMBERS[series].value}.`);
+    if (before >= DEMO_NUMBERS[series].value) throw new Error(`${before} numbers of ${DEMO_NUMBERS[series].prefix} come before the one of the tour; it needs a higher value.`);
     result[series] = DEMO_NUMBERS[series].value - before;
   }
   return result;
@@ -82,13 +83,19 @@ export interface BuildOptions {
   now?: Date;
   /** The id of the new company. The switch of copies.ts gives it, so it can move a failed copy out of the way. */
   id?: string;
+  /**
+   * False builds only the 8 weeks of the script, without the year of ./year.ts: about 15 seconds instead of 2 to 3
+   * minutes. The tests of the switch and the purge use it; every real copy has the year.
+   */
+  withYear?: boolean;
 }
 
 /**
  * Builds a new copy of the demo company: the company with `is_demo`, its owner Anna Lopez and the members Dina Roy and
  * Ben Carter, and then every step of the script, through the commands and event handlers of a real company. If a step
  * fails, it throws, and the copy stays unfinished under its own address. Returns the id and address of the copy.
- * Cost: about 400 commands, each one transaction, plus the timers and events of the copy after each step.
+ * Cost: about 4,500 commands, each one transaction, plus the timers and events of the copy after each step: 2 to 3
+ * minutes and about 21,000 rows.
  */
 export async function buildDemoCompany(options: BuildOptions): Promise<{ id: string; slug: string }> {
   const now = options.now ?? new Date();
@@ -96,7 +103,7 @@ export async function buildDemoCompany(options: BuildOptions): Promise<{ id: str
   const start = zonedToUtcOrThrow(addDays(dateInZone(now, DEMO_COMPANY.timeZone), -DEMO_PAST_DAYS), "07:00", DEMO_COMPANY.timeZone);
   const run = new DemoRun(id, options.bus, start, now);
   // Sorted by time; steps at the same time keep the order of the script.
-  const steps = demoSteps(run, DEMO_COMPANY.timeZone, now)
+  const steps = demoSteps(run, DEMO_COMPANY.timeZone, now, { withYear: options.withYear ?? true })
     .map((step, index) => ({ step, index }))
     .sort((a, b) => a.step.at.getTime() - b.step.at.getTime() || a.index - b.index)
     .map(({ step }) => step);
