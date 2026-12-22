@@ -1637,6 +1637,16 @@
     "paid": "Paid",
     "balance": "Balance due"
   },
+  "creditNotePdf": {
+    "title": "Credit note {number}",
+    "issued": "Issued",
+    "invoice": "For invoice",
+    "creditTo": "Credit to",
+    "reason": "Reason",
+    "subtotal": "Amount before tax",
+    "tax": "Tax",
+    "total": "Total credited"
+  },
   "quotePdf": {
     "title": "Quote {number}",
     "titleRevision": "Quote {number}, revision {revision}",

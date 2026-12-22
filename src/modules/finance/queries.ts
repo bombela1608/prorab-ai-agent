@@ -91,7 +91,7 @@ const CREDIT_NOTE_ORDER = [{ createdAt: "asc" }, { id: "asc" }] satisfies Prisma
 const INVOICE_INCLUDE = {
   lines: { orderBy: { position: "asc" }, include: LINE_INCLUDE },
   pdfFile: true,
-  creditNotes: { orderBy: CREDIT_NOTE_ORDER },
+  creditNotes: { orderBy: CREDIT_NOTE_ORDER, include: { pdfFile: true } },
 } satisfies Prisma.InvoiceInclude;
 
 /** Shows the order of a record. Orders of these records are given; others are read only when a query asks for them. */
@@ -132,7 +132,7 @@ export async function financeGraph(
         });
   const invoiceRows = invoiceIds.length ? await tx.invoice.findMany({ where: { id: { in: invoiceIds } }, include: INVOICE_INCLUDE }) : [];
   const paymentRows = paymentIds.length
-    ? await tx.payment.findMany({ where: { id: { in: paymentIds } }, include: { refunds: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { creditNote: true } } } })
+    ? await tx.payment.findMany({ where: { id: { in: paymentIds } }, include: { refunds: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { creditNote: { include: { pdfFile: true } } } } } })
     : [];
   // The customers that the caller has already, such as that of the order of the page, are not read again (#359).
   const knownCustomers = wanted.customers ?? new Map<string, unknown>();
@@ -203,7 +203,7 @@ export async function financeGraph(
       // Online payment comes with the pilot.
       paymentUrl: null,
     };
-    invoice.creditNotes = row.creditNotes.map((note) => creditNoteOf(note, invoice));
+    invoice.creditNotes = row.creditNotes.map((note) => creditNoteOf(note, invoice, context));
     setOrder(invoice, context, row.orderId, known);
     invoices.set(row.id, invoice);
   }
@@ -243,7 +243,7 @@ export async function financeGraph(
       ...refund,
       amount: money(refund.amount),
       invoice: refund.invoiceId ? (shown.get(refund.invoiceId) ?? null) : null,
-      creditNote: refund.creditNote && shown.has(refund.creditNote.invoiceId) ? creditNoteOf(refund.creditNote, shown.get(refund.creditNote.invoiceId) as Record<string, unknown>) : null,
+      creditNote: refund.creditNote && shown.has(refund.creditNote.invoiceId) ? creditNoteOf(refund.creditNote, shown.get(refund.creditNote.invoiceId) as Record<string, unknown>, context) : null,
     });
     // A refund shows its invoice and credit note only to those who reach the invoice.
     Object.defineProperty(payment, "refunds", {
@@ -493,9 +493,14 @@ export async function readInvoices(context: RequestContext, args: Record<string,
   });
 }
 
-/** A credit note in the shape of the schema, with its invoice. */
-function creditNoteOf(note: { amount: bigint; taxTotal: bigint; currency: string } & Record<string, unknown>, invoice: Record<string, unknown>) {
-  return { ...note, amount: moneyOf(note.amount, note.currency), tax: moneyOf(note.taxTotal, note.currency), invoice, pdf: null };
+/** A credit note in the shape of the schema, with its invoice. Its PDF is null until the worker has made it. */
+function creditNoteOf(
+  note: { amount: bigint; taxTotal: bigint; currency: string; pdfFile: Parameters<typeof fileOf>[0] | null } & Record<string, unknown>,
+  invoice: Record<string, unknown>,
+  context: RequestContext,
+) {
+  const { pdfFile, ...rest } = note;
+  return { ...rest, amount: moneyOf(note.amount, note.currency), tax: moneyOf(note.taxTotal, note.currency), invoice, pdf: pdfFile ? fileOf(pdfFile, context) : null };
 }
 
 /** A credit note with its invoice, when the person reaches the invoice; else null. */
