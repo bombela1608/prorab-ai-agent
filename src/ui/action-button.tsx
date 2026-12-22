@@ -5,7 +5,7 @@ import { Button, type ButtonTone } from "./button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { goToSignIn, newKey } from "./data/client";
 import { describeFailure, type Outcome } from "./data/outcome";
-import { useReadOnly } from "./data/shell";
+import { useReadOnlyReason } from "./data/shell";
 import { t } from "./messages";
 import { useToast } from "./toast";
 
@@ -34,7 +34,7 @@ export interface ActionButtonProps {
  */
 export function ActionButton({ children, run, confirm, successMessage, onDone, onReload, tone = "secondary", disabledReason, icon, touch = false }: ActionButtonProps) {
   const toast = useToast();
-  const readOnly = useReadOnly();
+  const readOnly = useReadOnlyReason();
   const [pending, setPending] = useState(false);
   const [asking, setAsking] = useState(false);
   const [key, setKey] = useState<string | null>(null);
@@ -83,7 +83,7 @@ export function ActionButton({ children, run, confirm, successMessage, onDone, o
         icon={icon}
         touch={touch}
         pending={pending && !asking}
-        disabledReason={readOnly ? t("errors.readOnly") : disabledReason}
+        disabledReason={readOnly ?? disabledReason}
         onClick={() => (confirm ? setAsking(true) : void go())}
       >
         {children}

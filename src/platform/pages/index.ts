@@ -16,6 +16,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
+import { readOnlyScope } from "@/platform/tenancy";
 import { pageFailure } from "./failure";
 import { RETURN_TO_HEADER, signInHref } from "./return-to";
 
@@ -145,7 +146,9 @@ export async function runOperation<Result, Variables extends Record<string, unkn
     idempotencyKey: null,
     pageReads: readsOfPage(),
   };
-  const result = await execute({ schema: schemaOf(options.surface ?? "staff"), document, variableValues: variables, contextValue });
+  const run = () => execute({ schema: schemaOf(options.surface ?? "staff"), document, variableValues: variables, contextValue });
+  // A demo session reads as app_demo, as on the GraphQL endpoints (PILOT-B11).
+  const result = await (context.session.demo ? readOnlyScope(run) : run());
   const error = result.errors?.[0];
   // GraphQL makes objects without a prototype, which cannot be passed to client components. JSON makes them plain.
   if (!error) return JSON.parse(JSON.stringify(result.data)) as Result;

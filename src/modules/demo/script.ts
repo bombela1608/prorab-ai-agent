@@ -28,7 +28,8 @@ import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { MINUTE_MS } from "@/platform/time/units";
-import { CUSTOMERS, DEMO_LOGINS, DOCUMENTS, LOCATION, PROSPECTS, SERVICES, TECHNICIANS, type Service, type Worker } from "./data";
+import { CUSTOMERS, DEMO_LOGINS, DEMO_PAST_DAYS, DOCUMENTS, LOCATION, PROSPECTS, SECOND_LOCATION, SERVICES, TECHNICIANS, type Service, type Worker } from "./data";
+import { slotsMet, yearSteps } from "./year";
 import type { Actor, DemoRun } from "./runner";
 
 // The script of the demo company (PILOT-B11): 8 weeks of work, the 6 weeks before today and the 2 weeks after it. Each
@@ -99,7 +100,7 @@ const JOBS: Job[] = [
   { customer: 21, services: ["furnace"], day: -10, start: "11:00", worker: "sam", made: -11, path: "declined" },
   { customer: 22, services: ["drain"], day: -6, start: "11:00", worker: "sam", made: -8, path: "request_cancelled" },
   { customer: 23, services: ["furnace"], day: -1, start: "08:00", worker: "luis", made: -4, path: "return_needed" },
-  // SO-512 of the tour: Maria Perez, a visit of Dina today, with INV-104 paid in part.
+  // SO-512 of the tour: Maria Perez, a visit of Dina today, with INV-1104 paid in part.
   { customer: 0, services: ["drain", "camera"], day: 0, start: "10:00", worker: "dina", made: -3, path: "tour" },
   { customer: 24, services: ["ac"], day: 0, start: "14:00", worker: "dina", made: -4, path: "scheduled" },
   { customer: 25, services: ["leak"], day: 0, start: "08:00", worker: "omar", made: -3, path: "scheduled" },
@@ -109,8 +110,9 @@ const JOBS: Job[] = [
 ];
 
 /** What the steps make, for the steps after them. */
-interface Made {
+export interface Made {
   locationId: string;
+  secondLocationId: string;
   widgetId: string;
   services: Partial<Record<Service, string>>;
   employees: Partial<Record<Worker, string>>;
@@ -123,12 +125,12 @@ interface Made {
  * The steps of the script for a copy built at `now`. Every step lies before `now`; today means today in the time zone
  * of the company. `recent` steps happen in the last hour, so a held visit and a waiting conversation are fresh.
  */
-export function demoSteps(run: DemoRun, timeZone: string, now: Date): Step[] {
+export function demoSteps(run: DemoRun, timeZone: string, now: Date, options: { withYear: boolean } = { withYear: true }): Step[] {
   const today = dateInZone(now, timeZone);
   const at = (day: number, time: string, plusMinutes = 0) => new Date(zonedToUtcOrThrow(addDays(today, day), time, timeZone).getTime() + plusMinutes * MINUTE_MS);
   const recent = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * MINUTE_MS);
   const dayOf = (day: number) => addDays(today, day);
-  const made: Made = { locationId: "", widgetId: "", services: {}, employees: {}, customers: [], leads: {}, quotes: {} };
+  const made: Made = { locationId: "", secondLocationId: "", widgetId: "", services: {}, employees: {}, customers: [], leads: {}, quotes: {} };
   const steps: Step[] = [];
   const step = (time: Date, body: () => Promise<void>, extra: Omit<Step, "at" | "run"> = {}) => steps.push({ at: time, run: body, ...extra });
   const byWorker = (worker: Worker): Actor => (worker === "dina" ? DINA : ANNA);
@@ -136,10 +138,11 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date): Step[] {
   // -------------------------------------------------------------------------------------------------------------------
   // The company: location, services, employees, widget, customers.
 
-  step(at(-42, "08:00"), async () => {
+  step(at(-DEMO_PAST_DAYS, "08:00"), async () => {
     made.locationId = await run.read(async (tx) => (await tx.location.findFirstOrThrow({ select: { id: true } })).id);
     const hours = { weekly: { mon: OPEN_DAY, tue: OPEN_DAY, wed: OPEN_DAY, thu: OPEN_DAY, fri: OPEN_DAY, sat: OPEN_DAY, sun: OPEN_DAY }, exceptions: [] };
     await run.run(ANNA, saveLocation, { id: made.locationId, input: { name: LOCATION.name, address: LOCATION.address, timeZone, businessHours: hours } });
+    made.secondLocationId = (await run.run(ANNA, saveLocation, { input: { name: SECOND_LOCATION.name, address: SECOND_LOCATION.address, timeZone, businessHours: hours } })).id;
     for (const [key, service] of Object.entries(SERVICES) as [Service, (typeof SERVICES)[Service]][]) {
       const saved = await run.run(ANNA, saveCatalogItem, { input: { kind: "SERVICE", name: service.name, unit: "visit", durationMinutes: service.minutes, price: money(service.cents) } });
       made.services[key] = (saved as { id: string }).id;
@@ -156,7 +159,7 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date): Step[] {
     made.widgetId = (await run.run(ANNA, saveWidget, { input: { name: "Website", allowedOrigins: ["https://brighthome.example.com"] } })).id;
   });
   CUSTOMERS.forEach((customer, index) => {
-    step(at(-42, "09:00", index), async () => {
+    step(at(-DEMO_PAST_DAYS, "09:00", index), async () => {
       const contacts = [
         { kind: "PHONE" as const, value: customer.phone, name: customer.contactName },
         { kind: "EMAIL" as const, value: customer.email, name: customer.contactName },
@@ -428,7 +431,7 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date): Step[] {
     takes: { sales_order: 1 },
   });
   step(at(-6, "09:00"), async () => {
-    const order = await run.read(async (tx) => (await tx.salesOrder.findFirstOrThrow({ where: { customerId: made.customers[32].id }, select: { id: true } })).id);
+    const order = await run.read(async (tx) => (await tx.salesOrder.findFirstOrThrow({ where: { quoteId: made.quotes.accepted }, select: { id: true } })).id);
     const startsAt = at(5, "11:00");
     await run.run(ANNA, holdAppointment, {
       input: { orderId: order, kind: "ON_SITE", startsAt, endsAt: at(5, "13:00"), addressId: made.customers[32].addressId, locationId: made.locationId, employeeIds: [made.employees.omar!] },
@@ -559,5 +562,23 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date): Step[] {
     { takes: { sales_order: 1 } },
   );
 
+  // -------------------------------------------------------------------------------------------------------------------
+  // The year before: hundreds of orders, quotes, leads, conversations, tasks and time off (./year.ts).
+
+  if (options.withYear) steps.push(...yearSteps({ run, timeZone, now, at, recent, dayOf, made, money, invoiceOf, invoiceTotal, sourceId, busy: busyFromJobs() }));
   return steps;
+}
+
+/**
+ * The slots of the year that the visits above take, as `worker|day|start`, so the visits of the year never meet them.
+ * Rescheduled and follow-up visits take both their times.
+ */
+function busyFromJobs(): Set<string> {
+  const busy = new Set<string>();
+  const take = (worker: Worker, day: number, start: string, minutes: number) => slotsMet(start, minutes).forEach((slot) => busy.add(`${worker}|${day}|${slot}`));
+  for (const job of JOBS) take(job.worker, job.day, job.start, job.services.reduce((sum, key) => sum + SERVICES[key].minutes, 0));
+  // The follow-up of Luis, the visit of Omar on day 5, the plan visit of Dina, the moved visit of Sam, and the visit given to Luis.
+  const more: [Worker, number, string, number][] = [["luis", 2, "08:00", 120], ["omar", 5, "11:00", 120], ["dina", 2, "14:00", 60], ["sam", 1, "08:00", 120], ["luis", 4, "11:00", 60]];
+  for (const [worker, day, start, minutes] of more) take(worker, day, start, minutes);
+  return busy;
 }

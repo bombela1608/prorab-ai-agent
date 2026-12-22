@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { createCompany } from "../../../test/companies";
-import { asPurge, asSystem, findCompany, TenantScopeError, withTenant } from "./index";
+import { asPurge, asSystem, findCompany, inNewCompany, readOnlyScope, TenantScopeError, withTenant } from "./index";
 
 const databaseUrl = inject("databaseUrl");
 const database = createDatabase(databaseUrl);
@@ -275,6 +275,23 @@ describe("withTenant with readOnly", () => {
     const id = newId();
     await withTenant(demo.id, (tx) => tx.location.create({ data: { id, tenantId: demo.id, name: "Runtime", timeZone: "UTC", businessHours: HOURS } }), { database });
     await owner.location.delete({ where: { id } });
+  });
+});
+
+// PILOT-B11.3: a request of a demo session runs in readOnlyScope, so code that passes no option still reads as app_demo.
+describe("readOnlyScope", () => {
+  it("makes every withTenant inside it read-only", async () => {
+    const write = (tx: Parameters<Parameters<typeof withTenant>[1]>[0]) =>
+      tx.location.create({ data: { id: newId(), tenantId: demo.id, name: "Written", timeZone: "UTC", businessHours: HOURS } });
+    await expect(readOnlyScope(() => withTenant(demo.id, write, { database }))).rejects.toThrow(/permission denied/);
+    expect(await readOnlyScope(() => withTenant(alpha.id, (tx) => tx.location.count(), { database }))).toBe(0);
+    expect(await readOnlyScope(() => withTenant(demo.id, (tx) => tx.location.count(), { database }))).toBe(1);
+    await expect(readOnlyScope(() => inNewCompany(newId(), async () => {}, async () => null, { database }))).rejects.toBeInstanceOf(TenantScopeError);
+  });
+
+  it("ends with its function", async () => {
+    await readOnlyScope(async () => null);
+    expect(await withTenant(alpha.id, (tx) => tx.location.count(), { database })).toBe(1);
   });
 });
 
