@@ -9,7 +9,7 @@ import { Button } from "./button";
 import { Callout } from "./callout";
 import { goToSignIn, newKey } from "./data/client";
 import { describeFailure, KEY_REUSED, type Failure, type Outcome, type UserErrorShape } from "./data/outcome";
-import { useReadOnly } from "./data/shell";
+import { readOnlyReason as readOnlyReasonOf, useOptionalShell } from "./data/shell";
 import { draftValues } from "./form-draft";
 import { errorsWithoutInput, leafErrors } from "./form-errors";
 import { t } from "./messages";
@@ -107,7 +107,11 @@ export function Form<Values extends FieldValues>({
     reValidateMode: "onSubmit",
     shouldFocusError: true,
   });
-  const readOnly = useReadOnly();
+  const shell = useOptionalShell();
+  const readOnlyReason = readOnlyReasonOf(shell);
+  const readOnly = readOnlyReason !== null;
+  // The demo shows its forms, so they can be filled in; only saving is switched off (PILOT-F10).
+  const fieldsLocked = readOnly && !shell?.isDemo;
   const [key, setKey] = useState(newKey);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -209,7 +213,8 @@ export function Form<Values extends FieldValues>({
 
   const onSubmit = useCallback(
     (event?: React.BaseSyntheticEvent) =>
-      methods.handleSubmit(send, (errors) => {
+      // Enter in a field of a read-only form sends nothing: its save button is disabled.
+      readOnly ? event?.preventDefault() : methods.handleSubmit(send, (errors) => {
         // An error on a value that no input shows, such as a stored value of a group, is named above the fields.
         // Without it the save stopped without a word (#378).
         const hasInput = (name: string) => Boolean(formRef.current?.querySelector(`[name="${CSS.escape(name)}"]`));
@@ -219,7 +224,7 @@ export function Form<Values extends FieldValues>({
         const first = Object.keys(errors)[0];
         if (first) methods.setFocus(first as Path<Values>);
       })(event),
-    [methods, send],
+    [methods, send, readOnly],
   );
 
   return (
@@ -228,7 +233,7 @@ export function Form<Values extends FieldValues>({
         {/* POST: a form sent before React has started is sent by the browser itself, and must not put its values,
             such as a password, into the address (issue #16). */}
         <form ref={formRef} id={id} method="post" noValidate onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={pending || undefined}>
-          {readOnly && <Callout tone="warning">{t("errors.readOnly")}</Callout>}
+          {readOnlyReason && <Callout tone="warning">{readOnlyReason}</Callout>}
           {failure?.kind === "fields" && (
             <Callout tone="danger" live>
               <p>{failure.errors.length === 0 && failure.others?.length ? t("errors.valuesNotShown") : t("errors.fixFields")}</p>
@@ -300,12 +305,12 @@ export function Form<Values extends FieldValues>({
               )}
             </Callout>
           )}
-          <fieldset disabled={readOnly} className="flex flex-col gap-4">
+          <fieldset disabled={fieldsLocked} className="flex flex-col gap-4">
             {children}
           </fieldset>
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
             {secondaryActions}
-            <Button type="submit" tone="primary" pending={pending} disabledReason={readOnly ? t("errors.readOnly") : undefined}>
+            <Button type="submit" tone="primary" pending={pending} disabledReason={readOnlyReason ?? undefined}>
               {pending ? t("common.saving") : submitLabel}
             </Button>
           </div>

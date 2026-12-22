@@ -36,7 +36,12 @@ test("opening a notice marks it as read and leads to its record", async ({ page 
   await notice.click();
   await expect(page).toHaveURL(/\/t\/alpha\/leads\/[^/]+$/);
 
-  await expect(await openBellUntil(page, /New lead from the chat: J\. Stone/)).not.toContainText("new");
+  // The list the bell shows next may still be the one loaded before the click: look again until it has the read state.
+  await expect(async () => {
+    if (await page.getByRole("menu").isVisible()) await page.keyboard.press("Escape");
+    await lookAgain(page);
+    await expect(await openBellUntil(page, /New lead from the chat: J\. Stone/)).not.toContainText("new", { timeout: 1_000 });
+  }).toPass();
 });
 
 test("a notice of a record the person may no longer see opens not found, without naming it", async ({ page }) => {
