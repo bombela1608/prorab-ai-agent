@@ -208,6 +208,49 @@ export function CheckboxField({ name, label, plainLabel, hint }: CheckboxFieldPr
   );
 }
 
+export interface RadioFieldProps {
+  name: string;
+  label: string;
+  hint?: ReactNode;
+  /** Each choice with an optional line under it that says what it does. */
+  options: { value: string; label: string; hint?: string }[];
+}
+
+/**
+ * One choice from two to five, all in view, inside a Form. Use it when the choices need a line each to explain them;
+ * otherwise use SelectField. See docs/ui/components.md#radiofield.
+ */
+export function RadioField({ name, label, hint, options }: RadioFieldProps) {
+  const id = useId();
+  const { field, error } = useField(name, label);
+  const describedBy = [hint ? hintId(id) : null, error ? errorId(id) : null].filter(Boolean).join(" ") || undefined;
+  return (
+    <fieldset aria-describedby={describedBy} aria-invalid={error ? true : undefined} className="flex flex-col gap-1">
+      <legend className="mb-1 text-base font-medium text-text">{label}</legend>
+      {options.map((option) => (
+        <label key={option.value} className="flex min-h-control cursor-pointer items-start gap-3 py-1 text-base text-text">
+          <input type="radio" value={option.value} className="mt-0.5 size-5 shrink-0 accent-brand" {...field} />
+          <span>
+            {option.label}
+            {option.hint && <span className="block text-sm text-text-muted">{option.hint}</span>}
+          </span>
+        </label>
+      ))}
+      {hint && (
+        <p id={hintId(id)} className="text-sm text-text-muted">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId(id)} className="flex items-center gap-1 text-sm font-medium text-danger">
+          <AlertCircle aria-hidden size={16} />
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
 export interface ChecksFieldProps {
   name: string;
   label: string;

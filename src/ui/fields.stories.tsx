@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { z } from "zod";
-import { CheckboxField, TextField, SelectField } from "./fields";
+import { CheckboxField, RadioField, TextField, SelectField } from "./fields";
 import { Form } from "./form";
 
-const schema = z.object({ fullName: z.string(), email: z.string(), note: z.string(), role: z.string(), terms: z.boolean() });
+const schema = z.object({ fullName: z.string(), email: z.string(), note: z.string(), role: z.string(), terms: z.boolean(), late: z.string() });
 type Values = z.infer<typeof schema>;
 
 function Fields({ readOnlyField, error }: { readOnlyField?: boolean; error?: boolean }) {
@@ -11,7 +11,7 @@ function Fields({ readOnlyField, error }: { readOnlyField?: boolean; error?: boo
     <Form<Values>
       id="fields"
       schema={schema}
-      defaultValues={{ fullName: error ? "" : "Dina Roy", email: "dina@alpha.example", note: "", role: "specialist", terms: false }}
+      defaultValues={{ fullName: error ? "" : "Dina Roy", email: "dina@alpha.example", note: "", role: "specialist", terms: false, late: "ask" }}
       submit={async () => (error ? { kind: "refused", errors: [{ code: "VALIDATION", reason: "required", message: "", field: ["input", "fullName"] }], current: null } : { kind: "ok", value: null })}
     >
       <TextField name="fullName" label="Full name" required />
@@ -24,6 +24,14 @@ function Fields({ readOnlyField, error }: { readOnlyField?: boolean; error?: boo
         options={[
           { value: "owner", label: "Owner" },
           { value: "specialist", label: "Specialist" },
+        ]}
+      />
+      <RadioField
+        name="late"
+        label="If a customer cancels late"
+        options={[
+          { value: "free", label: "Free", hint: "The order is cancelled, nothing is charged." },
+          { value: "ask", label: "We decide each time" },
         ]}
       />
       <CheckboxField name="terms" plainLabel="Terms" label={<>I accept the <a href="/terms">terms</a></>} />

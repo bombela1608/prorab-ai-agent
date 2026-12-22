@@ -1,4 +1,5 @@
 import type { OrderFieldsFragment } from "@/generated/graphql/staff";
+import { HOUR_MS } from "@/platform/time/units";
 import { t } from "@/ui/messages";
 import type { Step } from "@/ui/steps";
 
@@ -25,6 +26,18 @@ export type OrderAction =
 
 export const openVisits = (order: Order) => order.appointments.filter((visit) => OPEN_VISITS.has(visit.status));
 const heldVisits = (order: Order, now: number) => order.appointments.filter((visit) => visit.status === "HELD" && (!visit.holdExpiresAt || Date.parse(visit.holdExpiresAt) > now));
+
+/** Visits that still take place, as COMING_VISITS in src/modules/orders/cancel.ts: the next of them decides what is late. */
+const COMING_VISITS = new Set(["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED"]);
+
+/**
+ * The next visit when cancelling the order now is late under the rule: less than `freeHours` before it, as the server
+ * counts it (PILOT-B6). Null when the cancellation is in time or the order has no coming visit.
+ */
+export function lateVisit(order: Order, freeHours: number, now: number): Visit | null {
+  const next = order.appointments.filter((visit) => COMING_VISITS.has(visit.status)).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
+  return next && now >= Date.parse(next.startsAt) - freeHours * HOUR_MS ? next : null;
+}
 
 /**
  * The steps an order offers now: one main step, and the others for the menu. Every step comes from `allowedEvents` of the

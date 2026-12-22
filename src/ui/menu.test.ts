@@ -40,6 +40,7 @@ describe("staffMenu", () => {
           { key: "websiteChat", label: "Website chat", href: "/t/alpha/settings/assistant/website" },
           { key: "brand", label: "Brand", href: "/t/alpha/settings/brand" },
           { key: "channels", label: "Channels", href: "/t/alpha/settings/channels" },
+          { key: "booking", label: "Booking rules", href: "/t/alpha/settings/booking" },
         ],
       },
     ]);
@@ -49,10 +50,11 @@ describe("staffMenu", () => {
   // MVP-F7 adds the calendar, without Finance, and time off for owner, admin and HR; MVP-F8 adds My visits for those who do work;
   // MVP-F9 adds Invoices and Payments for those who read them; PILOT-F2 adds the Inbox for those who read conversations;
   // PILOT-F9 adds Tasks for those who read tasks; PILOT-F3 adds Knowledge for those who read it;
-  // PILOT-F4 adds Brand for those who manage the company; PILOT-F7 adds Channels for those who read them.
+  // PILOT-F4 adds Brand for those who manage the company; PILOT-F7 adds Channels for those who read them; PILOT-F8.6 adds
+  // Booking rules for those who manage the company.
   it.each([
-    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge,websiteChat,brand,channels"]],
-    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge,websiteChat,brand,channels"]],
+    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge,websiteChat,brand,channels,booking"]],
+    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff", "settings:locations,tax,knowledge,websiteChat,brand,channels,booking"]],
     ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees", "settings:tax,knowledge,websiteChat,channels"]],
     ["Finance", ["dashboard", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments"]],
     ["HR", ["dashboard", "calendar", "tasks", "services", "team:employees,timeOff"]],

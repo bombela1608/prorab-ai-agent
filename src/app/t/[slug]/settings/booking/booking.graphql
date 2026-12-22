@@ -1,0 +1,11 @@
+query BookingSettings {
+  settings { key value }
+  tenant { currency }
+}
+
+mutation CancellationRuleSet($key: String!, $value: JSON!) {
+  tenantSettingSet(key: $key, value: $value) {
+    tenantSetting { key value }
+    errors { code reason message field details }
+  }
+}

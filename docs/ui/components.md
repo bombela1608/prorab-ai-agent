@@ -258,6 +258,13 @@ One yes-or-no choice, such as accepting the terms. The box and its text are one 
 - Props: `name`, `label`, `plainLabel`, `hint`
 - States: checked, error
 
+### RadioField
+
+One choice from two to five, all in view, each with an optional line that says what it does. Use SelectField when the choices need no explanation.
+
+- Props: `name`, `label`, `hint`, `options` (`value`, `label`, `hint`)
+- States: chosen, error
+
 ### EntityPicker
 
 Search and choose a customer, item or employee; create a new one in place.

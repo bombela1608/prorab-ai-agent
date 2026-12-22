@@ -352,7 +352,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 As an owner, I tell the system who can do what and when, so that it offers only times we can keep.
 
-**Status:** In progress. Built: the mock of `orderHold`, `orderRelease` and `orderRework` (#450), with the pilot transitions of the order and an example order on hold in alpha; hold, release and "Open again" on the order page (#457). Open: the other pages, the rule for late cancelling and the fee question when cancelling (wait for #451) · **Needs:** MVP-I5
+**Status:** In progress. Built: the mock of `orderHold`, `orderRelease` and `orderRework` (#450), with the pilot transitions of the order and an example order on hold in alpha; hold, release and "Open again" on the order page (#457); `/settings/booking` with the rule for late cancelling and what the customer reads, the question whether to charge the fee when the customer cancels late, and the mock of the rule and of `chargeFee` (#457). Open: the other pages, the postal codes on `/settings/booking` (F8.3) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B6](backend.md#pilot-b6-scheduling-in-real-life); wireframes [shifts](../../wireframes/shifts.svg), [hold](../../wireframes/order-hold.svg), [booking rules](../../wireframes/booking-rules.svg), [calendar](../../wireframes/calendar.svg)
 

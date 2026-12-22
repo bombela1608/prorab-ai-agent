@@ -49,7 +49,8 @@ query OrderCounts {
 }
 
 query OrderPage($id: ID!, $subject: SubjectInput!) {
-  tenant { timeZone }
+  tenant { timeZone currency }
+  settings { key value }
   order(id: $id) { ...OrderFields }
   notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
   history(subject: $subject, first: 50) { nodes { id subjectType event to reason occurredAt actor { name } } }
@@ -98,8 +99,8 @@ mutation OrderCancel($id: ID!, $reason: String!, $version: Int) {
   }
 }
 
-mutation OrderCustomerCancel($id: ID!, $reason: String, $version: Int) {
-  orderCustomerCancel(id: $id, reason: $reason, version: $version) {
+mutation OrderCustomerCancel($id: ID!, $reason: String, $chargeFee: Boolean, $version: Int) {
+  orderCustomerCancel(id: $id, reason: $reason, chargeFee: $chargeFee, version: $version) {
     salesOrder { ...OrderFields }
     errors { code reason message field details }
   }

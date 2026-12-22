@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SALES_ORDER } from "@/platform/transitions/definitions";
-import { flowSteps, invoicedTotal, orderActions, suggestedMinutes, type Order, type Visit } from "./order-actions";
+import { flowSteps, invoicedTotal, lateVisit, orderActions, suggestedMinutes, type Order, type Visit } from "./order-actions";
 
 // MVP-F6, done when 1: no status shows a button that the workflow forbids. One test per status.
 
@@ -65,6 +65,24 @@ describe("the steps of an order", () => {
 
   it("an order on hold keeps the step it reached in the step bar", () => {
     expect(flowSteps("ON_HOLD", ["requested", "confirmed"]).map((step) => step.state)).toEqual(["done", "current", "next", "next", "next"]);
+  });
+});
+
+describe("a late cancellation (PILOT-F8.6)", () => {
+  const at = (startsAt: string, status = "SCHEDULED") => visit(status, { startsAt });
+  it("is late less than freeHours before the next coming visit", () => {
+    const next = at("2026-12-18T10:00:00Z");
+    // 22 hours before the visit: late under 24 hours, in time under 12.
+    expect(lateVisit(order("CONFIRMED", [at("2026-12-20T10:00:00Z"), next]), 24, NOW)).toBe(next);
+    expect(lateVisit(order("CONFIRMED", [next]), 12, NOW)).toBeNull();
+    expect(lateVisit(order("CONFIRMED", [next]), 22, NOW)).toBe(next);
+  });
+  it("counts only visits that still take place", () => {
+    expect(lateVisit(order("CONFIRMED", [at("2026-12-18T10:00:00Z", "CANCELLED")]), 24, NOW)).toBeNull();
+    expect(lateVisit(order("CONFIRMED", []), 24, NOW)).toBeNull();
+    const held = at("2026-12-17T13:00:00Z", "HELD");
+    expect(lateVisit(order("REQUESTED", [held]), 0, NOW)).toBeNull();
+    expect(lateVisit(order("REQUESTED", [held]), 1, NOW)).toBe(held);
   });
 });
 

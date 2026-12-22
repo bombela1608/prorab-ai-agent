@@ -64,7 +64,8 @@
       "knowledge": "Knowledge",
       "websiteChat": "Website chat",
       "brand": "Brand",
-      "channels": "Channels"
+      "channels": "Channels",
+      "booking": "Booking rules"
     },
     "personMenuPrefix": "Menu of",
     "navCount": "{count} waiting",
@@ -1325,7 +1326,14 @@
       "visit": "Visit {time}",
       "moneyTaken": "{amount} was taken for this order. Give it back and record it under Payments.",
       "confirm": "Cancel order",
-      "keep": "Keep order"
+      "keep": "Keep order",
+      "chargeFee": "Charge the late cancellation fee of {fee}",
+      "chargeFeeHint": "The next visit is on {visit}, so this cancellation is late. {rule} A draft invoice of the fee is made for the customer.",
+      "lateRule": {
+        "free": "Your rule: a late cancellation is free.",
+        "fee": "Your rule: the fee is charged.",
+        "ask": "Your rule: you decide each time."
+      }
     },
     "plan": {
       "title": "Plan visit for order {number}",
@@ -2351,6 +2359,37 @@
       "too_many": "The file has more than {limit} rows. Split it and upload the parts.",
       "failed": "This row could not be saved. Try it again in a new import."
     }
+  },
+  "booking": {
+    "title": "Booking rules",
+    "description": "When customers may cancel at no cost, and what happens after that.",
+    "cancelTitle": "If a customer cancels late",
+    "freeHours": "Late is less than this many hours before the visit",
+    "freeHoursHint": "Counted to the next visit of the order. 0 means only once the visit has started.",
+    "hoursInvalid": "Enter whole hours from 0 to {max}.",
+    "lateQuestion": "Then",
+    "late": {
+      "free": "Free",
+      "fee": "The fee is charged",
+      "ask": "We decide each time"
+    },
+    "lateHint": {
+      "free": "The order is cancelled and nothing is charged.",
+      "fee": "The order is cancelled and a draft invoice of the fee is made for the customer.",
+      "ask": "The order stays and the office gets a task to decide; it may charge the fee."
+    },
+    "fee": "Fee",
+    "feeHint": "Charged under \"The fee is charged\", and when the office chooses it.",
+    "feeInvalid": "Enter an amount, such as 50.00.",
+    "feeNeeded": "Enter a fee above zero, or choose another rule.",
+    "customerReads": "For a visit on {visit}, the customer reads:",
+    "customer": {
+      "free": "You can cancel at no cost at any time before the visit.",
+      "until": "You can cancel at no cost until {until}. After that, {after}",
+      "afterFee": "a late cancellation fee of {fee} is charged.",
+      "afterAsk": "please ask us."
+    },
+    "saved": "Booking rules saved"
   },
   "brand": {
     "title": "Brand",

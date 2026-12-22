@@ -22,6 +22,7 @@ import { NotesPanel } from "../../notes/notes-panel";
 import { RecordTasks } from "../../tasks/record-tasks";
 import { flowSteps, invoicedTotal, orderActions, type Order, type OrderAction } from "../order-actions";
 import { ordersHref } from "../order-paths";
+import { cancellationOf } from "../../settings/booking/booking-model";
 import { CancelDialog } from "./cancel-dialog";
 import { HoldDialog, holdReasonText, ReworkDialog } from "./hold-dialog";
 import { PlanVisitDrawer } from "./plan-visit-drawer";
@@ -308,6 +309,8 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
         <CancelDialog
           order={order}
           can={can}
+          rule={cancellationOf(data.settings)}
+          currency={data.tenant.currency}
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);
