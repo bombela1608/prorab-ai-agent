@@ -15,6 +15,7 @@ import { formatAddress, formatCalendarDate, formatMoment, formatMoney } from "@/
 import { hasPage } from "@/ui/menu";
 import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
+import { cn } from "@/ui/cn";
 import { RECORD_SECTION, RECORD_SECTION_TITLE, RECORD_TABLE_HEAD } from "@/ui/record-section";
 import { StatusBadge } from "@/ui/status-badge";
 import { invoiceHref, newInvoiceHref } from "../../invoices/invoice-paths";
@@ -196,7 +197,7 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
           )}
         </div>
         <DetailsPanel>
-          <dl className="grid gap-3">
+          <dl className={cn(RECORD_SECTION, "grid gap-3")}>
             <div>
               <dt className="text-sm text-text-muted">{t("orders.customer")}</dt>
               <dd className="font-medium">
@@ -215,22 +216,22 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
             </div>
             <div>
               <dt className="text-sm text-text-muted">{t("orders.total")}</dt>
-              <dd className="text-lg font-semibold">{formatMoney(order.total.amount, order.total.currency)}</dd>
+              <dd className="text-lg font-bold tracking-heading tabular-nums">{formatMoney(order.total.amount, order.total.currency)}</dd>
             </div>
             {invoiced !== null && invoiced !== BigInt(order.total.amount) && (
               // The invoice bills what was done, which may differ from what was ordered (#252).
               <div>
                 <dt className="text-sm text-text-muted">{t("orders.invoiced")}</dt>
-                <dd className="text-lg font-semibold">{formatMoney(invoiced, order.total.currency)}</dd>
+                <dd className="text-lg font-bold tracking-heading tabular-nums">{formatMoney(invoiced, order.total.currency)}</dd>
               </div>
             )}
             <div>
               <dt className="text-sm text-text-muted">{t("orders.balance")}</dt>
-              <dd className="text-lg font-semibold">{formatMoney(order.balance.amount, order.balance.currency)}</dd>
+              <dd className="text-lg font-bold tracking-heading tabular-nums">{formatMoney(order.balance.amount, order.balance.currency)}</dd>
             </div>
           </dl>
-          <section aria-labelledby="order-money">
-            <h2 id="order-money" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-money" className={RECORD_SECTION}>
+            <h2 id="order-money" className={RECORD_SECTION_TITLE}>
               {t("orders.money")}
             </h2>
             {(canInvoice || canPay) && (
@@ -268,8 +269,8 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
               </ul>
             )}
           </section>
-          <section aria-labelledby="order-history">
-            <h2 id="order-history" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-history" className={RECORD_SECTION}>
+            <h2 id="order-history" className={RECORD_SECTION_TITLE}>
               {t("orders.history")}
             </h2>
             <ol className="flex flex-col gap-2">
