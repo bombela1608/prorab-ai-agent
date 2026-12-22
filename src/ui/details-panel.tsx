@@ -8,7 +8,7 @@ import { t } from "./messages";
  */
 export function DetailsPanel({ children }: { children: ReactNode }) {
   return (
-    <aside aria-label={t("common.details")} className="flex flex-col gap-6">
+    <aside aria-label={t("common.details")} className="flex min-w-0 flex-col gap-6">
       {children}
     </aside>
   );

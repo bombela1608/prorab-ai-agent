@@ -67,7 +67,7 @@ export function DataTable<Row extends { id: string }>({
 
   if (rows.length === 0) {
     if (loading) return <Skeleton variant="table" />;
-    return <div className="rounded-card border border-border bg-surface">{filtersActive && noResults ? noResults : empty}</div>;
+    return <div className="rounded-card border border-border bg-surface shadow-card">{filtersActive && noResults ? noResults : empty}</div>;
   }
 
   const name = (row: Row) =>
@@ -89,7 +89,7 @@ export function DataTable<Row extends { id: string }>({
           <thead>
             <tr className="border-b border-border bg-surface-muted">
               {[primary, ...others].map((column) => (
-                <th key={column.key} scope="col" className={cn("px-4 py-3 text-sm font-semibold text-text-muted", column.numeric && "text-right")}>
+                <th key={column.key} scope="col" className={cn("px-4 py-3 text-sm font-bold text-text-muted", column.numeric && "text-right")}>
                   {column.header}
                 </th>
               ))}
@@ -97,7 +97,7 @@ export function DataTable<Row extends { id: string }>({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id} className="border-b border-border last:border-0 hover:bg-surface-muted">
+              <tr key={row.id} className="border-b border-border transition-colors duration-[var(--motion-fast)] last:border-0 hover:bg-surface-muted">
                 <th scope="row" className="px-4 py-3 font-normal">
                   {name(row)}
                 </th>
