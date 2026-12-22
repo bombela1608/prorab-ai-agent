@@ -3,7 +3,7 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { AssistantSaveDocument, AssistantTryDocument, type AssistantAgentFragment } from "@/generated/graphql/staff";
@@ -49,10 +49,11 @@ function OwnHours() {
   return mode === "own" ? <ScheduleField name="hours" label={t("assistant.ownHours")} hint={t("assistant.ownHoursHint")} /> : null;
 }
 
-/** Keeps the values of the form up to date in a ref, so the test chat outside the form uses them before saving. */
-function FormValues({ into }: { into: { current: AssistantValues } }) {
+/** Reports the values of the form on each change, so the test chat outside the form uses them before saving. */
+function FormValues({ onValues }: { onValues: (values: AssistantValues) => void }) {
   const { control } = useFormContext<AssistantValues>();
-  into.current = useWatch({ control }) as AssistantValues;
+  const values = useWatch({ control }) as AssistantValues;
+  useEffect(() => onValues(values), [values, onValues]);
   return null;
 }
 
@@ -211,6 +212,9 @@ export function AssistantView({
     [run, agent.id, agent.version],
   );
   const formValues = useRef<AssistantValues>(defaults);
+  const keepValues = useCallback((values: AssistantValues) => {
+    formValues.current = values;
+  }, []);
   const tryChat = useCallback<TrySend>(
     async (messages) => {
       const outcome = await run(AssistantTryDocument, { id: agent.id, input: agentInputOf(formValues.current), messages }, "aiAgentTry", crypto.randomUUID());
@@ -246,7 +250,7 @@ export function AssistantView({
             <SelectField name="mode" label={t("assistant.hours")} hint={t("assistant.hoursHint")} options={HOURS_MODES.map((mode) => ({ value: mode, label: t(`assistant.modes.${mode}`) }))} required />
             <OwnHours />
             <TextField name="instructions" label={t("assistant.instructions")} hint={t("assistant.instructionsHint", { max: INSTRUCTIONS_MAX_TEXT })} multiline />
-            <FormValues into={formValues} />
+            <FormValues onValues={keepValues} />
           </Form>
         ) : (
           <p className="text-sm text-text-muted">{t("assistant.readOnly")}</p>
