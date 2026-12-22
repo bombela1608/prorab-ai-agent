@@ -40,12 +40,23 @@ export interface CleaningResult {
   failedCompanies: number;
 }
 
-/** Deletes the rows of one condition in batches, each run by `inTransaction`, until a batch is not full. */
-async function deleteInBatches(inTransaction: (run: (tx: Transaction) => Promise<number>) => Promise<number>, table: string, condition: string, value: Date, batch: number): Promise<number> {
+/**
+ * Deletes the rows of one condition in batches, each run by `inTransaction`, until a batch is not full. The condition
+ * reads the end time as $1; with `tenantIds` it also reads them as $3.
+ */
+async function deleteInBatches(
+  inTransaction: (run: (tx: Transaction) => Promise<number>) => Promise<number>,
+  table: string,
+  condition: string,
+  value: Date,
+  batch: number,
+  tenantIds?: readonly string[] | null,
+): Promise<number> {
   let total = 0;
+  const values = tenantIds === undefined ? [value, batch] : [value, batch, tenantIds];
   for (;;) {
     const deleted = await inTransaction((tx) =>
-      tx.$executeRawUnsafe(`delete from "${table}" where ctid in (select ctid from "${table}" where ${condition} limit $2)`, value, batch),
+      tx.$executeRawUnsafe(`delete from "${table}" where ctid in (select ctid from "${table}" where ${condition} limit $2)`, ...values),
     );
     total += deleted;
     if (deleted < batch) return total;
@@ -58,10 +69,15 @@ async function deleteInBatches(inTransaction: (run: (tx: Transaction) => Promise
  * Cost: per expiring table and company, and for each shared table, one statement per CLEANING_BATCH rows, each in its
  * own transaction.
  */
-export async function clean(now: Date, batch: number = CLEANING_BATCH): Promise<CleaningResult> {
+export async function clean(now: Date, batch: number = CLEANING_BATCH, only: { tenantIds?: readonly string[] } = {}): Promise<CleaningResult> {
   const expiredBefore = new Date(now.getTime() - EXPIRED_KEPT_MS);
   const handledBefore = new Date(now.getTime() - HANDLED_KEPT_MS);
-  const companies = await asSystem((tx) => tx.tenant.findMany({ select: { id: true }, orderBy: { id: "asc" } }));
+  // Tests limit the cleaning of company rows to their own companies: the files that run beside them, such as the check
+  // that a demo session changes no row, keep theirs.
+  const tenantIds = only.tenantIds ?? null;
+  const companies = tenantIds
+    ? tenantIds.map((id) => ({ id }))
+    : await asSystem((tx) => tx.tenant.findMany({ select: { id: true }, orderBy: { id: "asc" } }));
   let expired = 0;
   let failedCompanies = 0;
   for (const company of companies) {
@@ -79,7 +95,8 @@ export async function clean(now: Date, batch: number = CLEANING_BATCH): Promise<
   for (const { table, endColumn, keptMs } of EXPIRING_GLOBAL_TABLES) {
     expired += await deleteInBatches(asSystem, table, `"${endColumn}" < $1`, new Date(now.getTime() - keptMs), batch);
   }
-  const events = await deleteInBatches(asSystem, "outbox_event", "published_at < $1", handledBefore, batch);
-  const timers = await deleteInBatches(asSystem, "timer", "done_at < $1", handledBefore, batch);
+  const ofCompanies = "($3::uuid[] is null or tenant_id = any($3::uuid[]))";
+  const events = await deleteInBatches(asSystem, "outbox_event", `published_at < $1 and ${ofCompanies}`, handledBefore, batch, tenantIds);
+  const timers = await deleteInBatches(asSystem, "timer", `done_at < $1 and ${ofCompanies}`, handledBefore, batch, tenantIds);
   return { expired, events, timers, failedCompanies };
 }

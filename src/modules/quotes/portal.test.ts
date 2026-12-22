@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { IDEMPOTENCY_KEY_HEADER } from "@/platform/commands";
 import { createDatabase } from "@/platform/db";
 import { portalGraphQL } from "@/platform/graphql/endpoints";
@@ -247,6 +247,21 @@ describe("quoteDeclineByToken", () => {
 });
 
 describe("the endpoint", () => {
+  /**
+   * Runs requests at one frozen instant. The limit counts in fixed minutes: requests that cross into the next minute
+   * start a new count, so the request above the limit would pass. With the whole suite beside it, the 61 requests take
+   * seconds, and they crossed a minute now and then.
+   */
+  async function inOneMinute(requests: () => Promise<void>) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date());
+    try {
+      await requests();
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
   it("answers operations for signed-in customers with UNAUTHENTICATED", async () => {
     const answer = await portal("{ quotes { totalCount } }");
     expect(answer.errors?.[0]?.extensions?.code).toBe("UNAUTHENTICATED");
@@ -254,11 +269,13 @@ describe("the endpoint", () => {
 
   it(`takes ${PORTAL_PUBLIC_PER_MINUTE} public operations per address in a minute`, async () => {
     const ip = nextAddress();
-    for (let request = 0; request < PORTAL_PUBLIC_PER_MINUTE; request++) {
-      expect((await portal(OPEN, { token: "wrong.token" }, { ip })).errors).toBeUndefined();
-    }
-    expect((await portal(OPEN, { token: "wrong.token" }, { ip })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
-    expect((await portal(OPEN, { token: "wrong.token" })).errors).toBeUndefined();
+    await inOneMinute(async () => {
+      for (let request = 0; request < PORTAL_PUBLIC_PER_MINUTE; request++) {
+        expect((await portal(OPEN, { token: "wrong.token" }, { ip })).errors).toBeUndefined();
+      }
+      expect((await portal(OPEN, { token: "wrong.token" }, { ip })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
+      expect((await portal(OPEN, { token: "wrong.token" })).errors).toBeUndefined();
+    });
   });
 
   it("counts the addresses of one IPv6 /64 together (#567)", async () => {
@@ -274,8 +291,10 @@ describe("the endpoint", () => {
     const aliases = (count: number) => `{ ${Array.from({ length: count }, (_, at) => `q${at}: quoteByToken(token: "wrong.token") { id }`).join(" ")} }`;
     expect((await portal(aliases(PORTAL_PUBLIC_PER_MINUTE + 1), {}, { ip })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
     const other = nextAddress();
-    expect((await portal(aliases(PORTAL_PUBLIC_PER_MINUTE - 1), {}, { ip: other })).errors).toBeUndefined();
-    expect((await portal(aliases(2), {}, { ip: other })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
+    await inOneMinute(async () => {
+      expect((await portal(aliases(PORTAL_PUBLIC_PER_MINUTE - 1), {}, { ip: other })).errors).toBeUndefined();
+      expect((await portal(aliases(2), {}, { ip: other })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
+    });
   });
 
   it(`refuses a request deeper than ${PORTAL_MAX_DEPTH} or with more than ${PORTAL_MAX_FIELDS} fields`, async () => {
