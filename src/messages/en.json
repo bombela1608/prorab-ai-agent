@@ -2348,6 +2348,12 @@
         "off": "The demo is not available now.",
         "notBuilt": "The demo is not built on the server yet."
       }
+    },
+    "banner": {
+      "label": "Demo",
+      "text": "Demo of an invented company. Changes are switched off.",
+      "createCompany": "Create your company",
+      "leave": "Leave the demo"
     }
   }
 }

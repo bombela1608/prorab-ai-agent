@@ -5,8 +5,10 @@ import { DOCX } from "@/modules/files/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { config } from "@/platform/config";
 import { newId } from "@/platform/ids";
-import { MOCK_ERROR_HEADER, mockAccountSchema, mockSession, mockStaffSchema, resetMock } from "./api";
+import { dateInZone } from "@/platform/time/zones";
+import { MOCK_ERROR_HEADER, mockAccountSchema, mockSession, mockStaffSchema, resetMock, storeOf } from "./api";
 import { putMockFile } from "./files";
+import { DEMO_LOGINS, DEMO_TENANT, MOCK_ACCOUNT, TENANTS } from "./fixtures";
 import { parsePermissionTable, type RoleName } from "./roles";
 
 function context(role: RoleName | null, headers: Record<string, string> = {}, slug = "alpha"): GraphQLContext {
@@ -133,5 +135,43 @@ describe("uploads of the mock", () => {
       const attach = await run(`mutation { attachmentAdd(subject: { type: SALES_ORDER, id: "${newId()}" }, fileId: "${fileId}", visibility: INTERNAL) { errors { code reason } } }`);
       expect(attach.attachmentAdd.errors).toEqual([{ code: "GUARD_FAILED", reason: "file_refused" }]);
     }
+  });
+});
+
+describe("the demo company of the mock (PILOT-F10)", () => {
+  const runIn = async (slug: string, role: RoleName, query: string, variables: Record<string, unknown> = {}) => {
+    const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue: context(role, {}, slug) });
+    return JSON.parse(JSON.stringify(result)) as { data?: Record<string, never>; errors?: unknown[] };
+  };
+
+  it("says isDemo, and refuses every change with READ_ONLY and the reason demo", async () => {
+    expect((await runIn(DEMO_TENANT.slug, "Owner", "{ tenant { isDemo } }")).data).toEqual({ tenant: { isDemo: true } });
+    const saved = await runIn(DEMO_TENANT.slug, "Owner", SAVE, { input: { fullName: "Lee Chan" } });
+    expect(saved.data).toEqual({ employeeSave: { employee: null, errors: [{ code: "READ_ONLY", reason: "demo", field: null }] } });
+  });
+
+  it("leaves other companies as they are", async () => {
+    expect((await runIn("beta", "Owner", "{ tenant { isDemo } }")).data).toEqual({ tenant: { isDemo: false } });
+    const saved = await runIn("beta", "Owner", SAVE, { input: { fullName: "Lee Chan" } });
+    expect((saved.data!.employeeSave as { errors: unknown[] }).errors).toEqual([]);
+  });
+
+  it("has the example records of alpha, with Anna Lopez as the owner and the members at demo.example", async () => {
+    const names = (await runIn(DEMO_TENANT.slug, "Owner", LIST)).data!.employees as { nodes: { fullName: string }[] };
+    expect(names.nodes.map((node) => node.fullName)).toContain("Anna Lopez");
+    expect(names.nodes.map((node) => node.fullName)).not.toContain(MOCK_ACCOUNT.fullName);
+    const members = storeOf(DEMO_TENANT.id).all("Employee").map((employee) => (employee.membership as { email: string } | null)?.email);
+    expect(members).toEqual(expect.arrayContaining([DEMO_LOGINS.owner.email, DEMO_LOGINS.specialist.email]));
+    expect(storeOf(DEMO_TENANT.id).all("SalesOrder").length).toBe(storeOf(TENANTS[0].id).all("SalesOrder").length);
+  });
+
+  it("gives Dina Roy, the specialist, visits today", () => {
+    const dina = storeOf(DEMO_TENANT.id).all("Employee").find((employee) => employee.fullName === DEMO_LOGINS.specialist.fullName)!;
+    const zone = String(storeOf(DEMO_TENANT.id).all("Location")[0].timeZone);
+    const today = dateInZone(new Date(), zone);
+    const visits = storeOf(DEMO_TENANT.id)
+      .all("Appointment")
+      .filter((visit) => (visit.assignees as { id: string }[]).some((employee) => employee.id === dina.id) && dateInZone(new Date(String(visit.startsAt)), zone) === today);
+    expect(visits.length).toBeGreaterThan(0);
   });
 });
