@@ -28,17 +28,23 @@ describe("the steps of an order", () => {
   });
 
   it("CONFIRMED with a visit: no main step; without one: plan a visit", () => {
-    expect(orderActions(order("CONFIRMED", [visit("SCHEDULED")]), ALL, NOW)).toEqual({ main: null, menu: [{ kind: "cancel", disabledReason: null }] });
+    expect(orderActions(order("CONFIRMED", [visit("SCHEDULED")]), ALL, NOW)).toEqual({ main: null, menu: [{ kind: "hold", disabledReason: null }, { kind: "cancel", disabledReason: null }] });
     expect(orderActions(order("CONFIRMED", [visit("CANCELLED")]), ALL, NOW).main).toEqual({ kind: "planVisit" });
   });
 
   it("IN_PROGRESS: cancelling waits for the running visit; after return needed, plan the return visit", () => {
-    expect(orderActions(order("IN_PROGRESS", [visit("IN_PROGRESS")]), ALL, NOW)).toEqual({ main: null, menu: [{ kind: "cancel", disabledReason: "visit_running" }] });
+    expect(orderActions(order("IN_PROGRESS", [visit("IN_PROGRESS")]), ALL, NOW)).toEqual({
+      main: null,
+      menu: [
+        { kind: "hold", disabledReason: "visit_running" },
+        { kind: "cancel", disabledReason: "visit_running" },
+      ],
+    });
     const incomplete = visit("INCOMPLETE");
     expect(orderActions(order("IN_PROGRESS", [incomplete]), ALL, NOW).main).toEqual({ kind: "planReturn", followUpOfId: incomplete.id });
   });
 
-  it.each(["COMPLETED", "CANCELLED", "CLOSED"])("%s: no step at all", (status) => {
+  it.each(["CANCELLED", "CLOSED"])("%s: no step at all", (status) => {
     expect(orderActions(order(status, [visit("COMPLETED")]), ALL, NOW)).toEqual({ main: null, menu: [] });
   });
 
@@ -48,9 +54,17 @@ describe("the steps of an order", () => {
 
   // PILOT-B6.6 (#450): an order on hold takes no new visit until it is released, and a completed order needs "Open
   // again" before its next visit, though both now have events.
-  it("ON_HOLD and COMPLETED with the events of the pilot: no visit to plan", () => {
-    expect(orderActions(order("ON_HOLD", [visit("CANCELLED")]), ALL, NOW)).toEqual({ main: null, menu: [{ kind: "cancel", disabledReason: null }] });
-    expect(orderActions(order("COMPLETED", [visit("COMPLETED")]), ALL, NOW).main).toBeNull();
+  it("ON_HOLD and COMPLETED with the events of the pilot: no visit to plan, but release and open again (PILOT-F8.6)", () => {
+    expect(orderActions(order("ON_HOLD", [visit("CANCELLED")]), ALL, NOW)).toEqual({ main: { kind: "release" }, menu: [{ kind: "cancel", disabledReason: null }] });
+    expect(orderActions(order("COMPLETED", [visit("COMPLETED")]), ALL, NOW)).toEqual({ main: { kind: "rework" }, menu: [] });
+    // Without order.manage, neither.
+    const viewer = (permission: string) => permission !== "order.manage";
+    expect(orderActions(order("ON_HOLD", [visit("CANCELLED")]), viewer, NOW).main).toBeNull();
+    expect(orderActions(order("CONFIRMED", [visit("SCHEDULED")]), viewer, NOW).menu).toEqual([{ kind: "cancel", disabledReason: null }]);
+  });
+
+  it("an order on hold keeps the step it reached in the step bar", () => {
+    expect(flowSteps("ON_HOLD", ["requested", "confirmed"]).map((step) => step.state)).toEqual(["done", "current", "next", "next", "next"]);
   });
 });
 

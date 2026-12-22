@@ -18,7 +18,10 @@ export type OrderAction =
   | { kind: "confirm" }
   | { kind: "planVisit" }
   | { kind: "planReturn"; followUpOfId: string }
-  | { kind: "cancel"; disabledReason: "visit_running" | null };
+  | { kind: "cancel"; disabledReason: "visit_running" | null }
+  | { kind: "hold"; disabledReason: "visit_running" | null }
+  | { kind: "release" }
+  | { kind: "rework" };
 
 export const openVisits = (order: Order) => order.appointments.filter((visit) => OPEN_VISITS.has(visit.status));
 const heldVisits = (order: Order, now: number) => order.appointments.filter((visit) => visit.status === "HELD" && (!visit.holdExpiresAt || Date.parse(visit.holdExpiresAt) > now));
@@ -42,11 +45,18 @@ export function orderActions(order: Order, can: (permission: string) => boolean,
     const returned = last?.status === "INCOMPLETE" && !order.appointments.some((visit) => visit.followUpOf?.id === last.id);
     main = returned ? { kind: "planReturn", followUpOfId: last.id } : { kind: "planVisit" };
   }
+  // PILOT-F8.6: an order on hold is released first, and a completed one is opened again for rework.
+  const canManage = can("order.manage");
+  if (canManage && events.has("hold_released")) main = { kind: "release" };
+  else if (canManage && events.has("rework_opened")) main = { kind: "rework" };
+  const running = order.appointments.some((visit) => visit.status === "IN_PROGRESS") ? ("visit_running" as const) : null;
   // Cancel only with a way to cancel that the dialog offers: an allowed event alone may need order.cancel (#154).
   const choices = cancelChoices(order, can);
-  const menu: OrderAction[] = choices.customer || choices.company
-    ? [{ kind: "cancel", disabledReason: order.appointments.some((visit) => visit.status === "IN_PROGRESS") ? "visit_running" : null }]
-    : [];
+  const menu: OrderAction[] = [
+    // Holding cancels the open visits, and is refused while one runs, as cancelling is (PILOT-B6.6).
+    ...(canManage && events.has("hold_placed") ? [{ kind: "hold" as const, disabledReason: running }] : []),
+    ...(choices.customer || choices.company ? [{ kind: "cancel" as const, disabledReason: running }] : []),
+  ];
   return { main, menu };
 }
 
@@ -77,7 +87,8 @@ const FLOW = ["REQUESTED", "CONFIRMED", "IN_PROGRESS", "COMPLETED", "CLOSED"];
  */
 export function flowSteps(status: string, reached: readonly string[]): Step[] {
   const furthest = Math.max(0, ...reached.map((entry) => FLOW.indexOf(entry.toUpperCase())));
-  const at = FLOW.indexOf(status);
+  // An order on hold stays at the step it had reached (PILOT-F8.6).
+  const at = status === "ON_HOLD" ? furthest : FLOW.indexOf(status);
   return FLOW.map((key, index) => ({
     key,
     label: t(`status.salesOrder.${key}` as never),
