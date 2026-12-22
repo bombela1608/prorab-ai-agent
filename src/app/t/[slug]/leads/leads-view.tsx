@@ -4,7 +4,7 @@ import { Inbox } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
-import { LeadColumnDocument, type LeadColumnQuery, type LeadFilter } from "@/generated/graphql/staff";
+import { LeadColumnDocument, type LeadColumnQuery, type LeadFilter, type ListSort } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
@@ -31,6 +31,7 @@ export function LeadsView({
   columns,
   list,
   now,
+  sort = "NEWEST_FIRST",
 }: {
   slug: string;
   view: "board" | "list";
@@ -43,6 +44,8 @@ export function LeadsView({
   /** The first page of the list. */
   list: ColumnPage | null;
   now: number;
+  /** The order of the list: the leads without contact show the oldest activity first (#562). */
+  sort?: ListSort;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -125,6 +128,7 @@ export function LeadsView({
         <LeadsList
           slug={slug}
           initial={list}
+          sort={sort}
           filter={filter}
           stages={stages}
           now={now}
@@ -147,6 +151,7 @@ export function LeadsView({
 function LeadsList({
   slug,
   initial,
+  sort,
   filter,
   stages,
   now,
@@ -162,6 +167,7 @@ function LeadsList({
 }: {
   slug: string;
   initial: ColumnPage;
+  sort: ListSort;
   filter: LeadFilter;
   stages: StageChoice[];
   now: number;
@@ -175,7 +181,7 @@ function LeadsList({
   sources: SourceChoice[];
   currency: string;
 }) {
-  const variables = useMemo(() => ({ filter, sort: "NEWEST_FIRST" as const }), [filter]);
+  const variables = useMemo(() => ({ filter, sort }), [filter, sort]);
   const pick = useCallback((result: LeadColumnQuery) => result.leads, []);
   const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(LeadColumnDocument, initial, variables, pick);
   const stageName = (lead: LeadCard) => stages.find((stage) => stage.id === lead.stage.id)?.name ?? "";

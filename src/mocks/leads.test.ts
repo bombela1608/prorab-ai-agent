@@ -158,19 +158,32 @@ describe("leads mock", () => {
   });
 });
 
-// PILOT-F7.D18: as the server, staleSince keeps the leads with no change since then, ordered by their last change.
-describe("leads with no change since a moment", () => {
-  const STALE = "query($filter: LeadFilter) { leads(filter: $filter, sort: OLDEST_FIRST, first: 100) { totalCount nodes { id status updatedAt } } }";
-  type Answer = { leads: { totalCount: number; nodes: { id: string; status: string; updatedAt: string }[] } };
+// PILOT-F7.D18: as the server, staleSince keeps the leads without activity since then, ordered by their last activity.
+// #562: a note or task on a lead is activity, as on the server.
+describe("leads without activity since a moment", () => {
+  const STALE = "query($filter: LeadFilter) { leads(filter: $filter, sort: OLDEST_FIRST, first: 100) { totalCount nodes { id status lastActivityAt } } }";
+  const OPEN = ["NEW", "CONTACTED", "QUALIFIED", "QUOTED"];
+  type Answer = { leads: { totalCount: number; nodes: { id: string; status: string; lastActivityAt: string }[] } };
 
-  it("leave out a lead changed since then, and count what they list", async () => {
-    const all = (await run<Answer>(STALE, { filter: { status: ["NEW", "CONTACTED", "QUALIFIED", "QUOTED"] } })).leads.nodes;
-    const newest = all.map((lead) => lead.updatedAt).sort().at(-1)!;
-    const stale = (await run<Answer>(STALE, { filter: { staleSince: newest, status: ["NEW", "CONTACTED", "QUALIFIED", "QUOTED"] } })).leads;
-    expect(stale.nodes.every((lead) => lead.updatedAt < newest)).toBe(true);
-    expect(stale.nodes.length).toBe(all.filter((lead) => lead.updatedAt < newest).length);
+  it("leave out a lead active since then, and count what they list", async () => {
+    const all = (await run<Answer>(STALE, { filter: { status: OPEN } })).leads.nodes;
+    const newest = all.map((lead) => lead.lastActivityAt).sort().at(-1)!;
+    const stale = (await run<Answer>(STALE, { filter: { staleSince: newest, status: OPEN } })).leads;
+    expect(stale.nodes.every((lead) => lead.lastActivityAt < newest)).toBe(true);
+    expect(stale.nodes.length).toBe(all.filter((lead) => lead.lastActivityAt < newest).length);
     expect(stale.totalCount).toBe(stale.nodes.length);
-    expect(stale.nodes.map((lead) => lead.updatedAt)).toEqual([...stale.nodes.map((lead) => lead.updatedAt)].sort());
+    expect(stale.nodes.map((lead) => lead.lastActivityAt)).toEqual([...stale.nodes.map((lead) => lead.lastActivityAt)].sort());
     expect(stale.nodes.some((lead) => lead.status === "WON" || lead.status === "LOST")).toBe(false);
+  });
+
+  it("leave out a lead once a task is added to it", async () => {
+    const since = new Date().toISOString();
+    const before = (await run<Answer>(STALE, { filter: { staleSince: since, status: OPEN } })).leads.nodes;
+    expect(before.length).toBeGreaterThan(0);
+    const { id } = before[0];
+    const saved = await run<{ taskSave: { errors: unknown[] } }>("mutation($input: TaskInput!) { taskSave(input: $input) { errors { code } } }", { input: { title: "Call back", subject: { type: "LEAD", id } } });
+    expect(saved.taskSave.errors).toEqual([]);
+    const after = (await run<Answer>(STALE, { filter: { staleSince: since, status: OPEN } })).leads.nodes;
+    expect(after.map((lead) => lead.id)).not.toContain(id);
   });
 });

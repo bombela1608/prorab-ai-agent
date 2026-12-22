@@ -136,6 +136,29 @@ describe("who sees a task", () => {
   });
 });
 
+// #562: the late tasks of the dashboard come from the server, with the count of all of them.
+describe("tasks due before a moment", () => {
+  const LATE = `query($assigneeId: ID, $dueBefore: DateTime) { tasks(assigneeId: $assigneeId, done: false, dueBefore: $dueBefore, first: 2) { nodes { id } totalCount pageInfo { hasNextPage } } }`;
+
+  it("lists the open tasks due before it, the one due longest ago first, and counts all of one's own", async () => {
+    const now = Date.now();
+    const at = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+    const oldest = await made(logins.sid, { title: "Due three days ago", dueAt: at(-72) });
+    const older = await made(logins.sid, { title: "Due a day ago", dueAt: at(-24) });
+    const late = await made(logins.sid, { title: "Due an hour ago", dueAt: at(-1) });
+    await made(logins.sid, { title: "Due tomorrow", dueAt: at(24) });
+    await made(logins.sid, { title: "No due time" });
+    const done = await made(logins.sid, { title: "Done, due two days ago", dueAt: at(-48) });
+    expect((await run(logins.sid, TASK_COMPLETE, { id: done.id })).data!.taskComplete.errors).toEqual([]);
+
+    const own = (await run(logins.sid, LATE, { assigneeId: members.sid, dueBefore: at(0) })).data!.tasks;
+    expect(own).toEqual({ nodes: [{ id: oldest.id }, { id: older.id }], totalCount: 3, pageInfo: { hasNextPage: true } });
+    expect(late.id).toBeTruthy();
+    // The tasks of another person are counted only by themselves: some may be on records the reader cannot see.
+    expect((await run(founder, LATE, { assigneeId: members.sid, dueBefore: at(0) })).data!.tasks.totalCount).toBeNull();
+  });
+});
+
 // Issue #225: the person of a task may not read its record, so their page shows no record and sends none back.
 describe("the record of a changed task", () => {
   it("stays when the person who cannot read it opens the task again or renames it, and goes only with subjectClear", async () => {

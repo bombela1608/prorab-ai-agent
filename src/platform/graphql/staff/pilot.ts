@@ -564,7 +564,7 @@ ImportJobRef.implement({ interfaces: [NodeRef], fields: (t) => ({
 TaskConnectionRef.implement({ fields: (t) => ({
     nodes: t.field({ type: [TaskRef], nullable: { list: false, items: false }, resolve: get("nodes") }),
     pageInfo: t.field({ type: PageInfoRef, nullable: false, resolve: get("pageInfo") }),
-    totalCount: t.field({ type: "Int", nullable: true, resolve: get("totalCount") }),
+    totalCount: t.field({ type: "Int", nullable: true, description: "All tasks of the filter when `assigneeId` is the person's own id, else null (#562).", resolve: get("totalCount") }),
   }) });
 
 ImportJobPayloadRef.implement({ fields: (t) => ({
@@ -609,10 +609,11 @@ builder.objectFields(CustomerContactRef, (t) => ({
 
 builder.objectFields(LeadRef, (t) => ({
     conversation: t.field({ type: ConversationRef, nullable: true, resolve: notBuilt("Lead.conversation") }),
+    lastActivityAt: t.field({ type: "DateTime", nullable: false, description: "The last activity: a change of the lead, a note or task added to it, a task of it done, or a message in its conversation (#562).", resolve: get("lastActivityAt") }),
 }));
 
 builder.queryFields((t) => ({
-    tasks: t.field({ type: TaskConnectionRef, nullable: false, args: { assigneeId: t.arg({ type: "ID", required: false, }), subject: t.arg({ type: SubjectInputRef, required: false, }), done: t.arg({ type: "Boolean", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "task.read" } } }, resolve: taskResolvers.tasks as never }),
+    tasks: t.field({ type: TaskConnectionRef, nullable: false, description: "Newest first. With `dueBefore`, only tasks due before that moment, the one due longest ago first (#562).", args: { assigneeId: t.arg({ type: "ID", required: false, }), subject: t.arg({ type: SubjectInputRef, required: false, }), done: t.arg({ type: "Boolean", required: false, }), dueBefore: t.arg({ type: "DateTime", required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "task.read" } } }, resolve: taskResolvers.tasks as never }),
     tags: t.field({ type: [TagRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: notBuilt("tags") }),
     customFields: t.field({ type: [CustomFieldRef], nullable: { list: false, items: false }, args: { entityType: t.arg({ type: SubjectTypeRef, required: true, }) }, extensions: { directives: { auth: { permission: "tenant.read" } } }, resolve: notBuilt("customFields") }),
     importJob: t.field({ type: ImportJobRef, nullable: true, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "customer.read" } } }, resolve: importResolvers.importJob as never }),

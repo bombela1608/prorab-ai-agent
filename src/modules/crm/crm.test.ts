@@ -212,10 +212,11 @@ describe("leads", () => {
   });
 });
 
-// PILOT-F7.D18 (#528), "Done when": a lead changed 2 days ago is not listed and one changed 4 days ago is; a lead with a
-// won or lost stage is never listed when the open statuses are asked for; the count equals the list.
-describe("leads with no change since a moment", () => {
-  it("are those changed before it, the oldest change first, with their count", async () => {
+// PILOT-F7.D18 (#528), "Done when": a lead active 2 days ago is not listed and one active 4 days ago is; a lead with a
+// won or lost stage is never listed when the open statuses are asked for; the count equals the list. #562: by the last
+// activity, not the last change of the row.
+describe("leads without activity since a moment", () => {
+  it("are those active before it, the oldest activity first, with their count", async () => {
     const DAY_MS = 86_400_000;
     const ago = (days: number) => new Date(Date.now() - days * DAY_MS);
     const four = await newLead({ contactName: "Flo Four" });
@@ -223,7 +224,7 @@ describe("leads with no change since a moment", () => {
     const six = await newLead({ contactName: "Sid Six" });
     const lost = await newLead({ contactName: "Lou Lost" });
     expect((await run(LEAD_LOSE, { id: lost.id, reason: "Price" })).data!.leadLose.errors).toEqual([]);
-    for (const [lead, days] of [[four, 4], [two, 2], [six, 6], [lost, 5]] as const) await owner.lead.update({ where: { id: lead.id }, data: { updatedAt: ago(days) } });
+    for (const [lead, days] of [[four, 4], [two, 2], [six, 6], [lost, 5]] as const) await owner.lead.update({ where: { id: lead.id }, data: { lastActivityAt: ago(days) } });
     const filter = { staleSince: ago(3).toISOString(), status: ["NEW", "CONTACTED", "QUALIFIED", "QUOTED"] };
     const answer = (await run(LEADS, { filter, sort: "OLDEST_FIRST" })).data!.leads as { nodes: { contactName: string }[]; totalCount: number };
     const names = answer.nodes.map((lead) => lead.contactName);
@@ -232,6 +233,55 @@ describe("leads with no change since a moment", () => {
     expect(names).not.toContain("Tia Two");
     expect(names).not.toContain("Lou Lost");
     expect(answer.totalCount).toBe(answer.nodes.length);
+  });
+});
+
+// #562: "Add task" on the dashboard did not clear the lead, because a task did not change the row of the lead.
+describe("the last activity of a lead", () => {
+  const TASK_SAVE = "mutation($input: TaskInput!) { taskSave(input: $input) { task { id } errors { code } } }";
+  const TASK_COMPLETE = "mutation($id: ID!) { taskComplete(id: $id) { errors { code } } }";
+  const ACTIVITY = "query($id: ID!) { lead(id: $id) { lastActivityAt } }";
+  const old = new Date(Date.now() - 5 * 86_400_000);
+  const activity = async (id: string) => Date.parse((await run(ACTIVITY, { id })).data!.lead.lastActivityAt);
+  const aged = async (id: string) => {
+    await owner.lead.update({ where: { id }, data: { lastActivityAt: old } });
+    expect(await activity(id)).toBe(old.getTime());
+  };
+
+  it("starts when the lead is made, and moves with a change, a move of its status, a note, a task made or done", async () => {
+    const before = Date.now();
+    const lead = await newLead({ contactName: "Al Active", contactPhone: phone(), need: "Gutter" });
+    expect(await activity(lead.id)).toBeGreaterThanOrEqual(before - 1000);
+
+    await aged(lead.id);
+    expect((await run(LEAD_SAVE, { id: lead.id, input: { sourceId: phoneSource, contactName: "Al Active", need: "Gutters" } })).data!.leadSave.errors).toEqual([]);
+    expect(await activity(lead.id)).toBeGreaterThan(old.getTime());
+
+    await aged(lead.id);
+    expect((await run(NOTE_ADD, { subject: { type: "LEAD", id: lead.id }, body: "Left a voicemail." })).data!.noteAdd.errors).toEqual([]);
+    expect(await activity(lead.id)).toBeGreaterThan(old.getTime());
+
+    await aged(lead.id);
+    const task = (await run(TASK_SAVE, { input: { title: "Call again", subject: { type: "LEAD", id: lead.id } } })).data!.taskSave;
+    expect(task.errors).toEqual([]);
+    expect(await activity(lead.id)).toBeGreaterThan(old.getTime());
+
+    await aged(lead.id);
+    expect((await run(TASK_COMPLETE, { id: task.task.id })).data!.taskComplete.errors).toEqual([]);
+    expect(await activity(lead.id)).toBeGreaterThan(old.getTime());
+
+    await aged(lead.id);
+    expect((await run(LEAD_LOSE, { id: lead.id, reason: "Price" })).data!.leadLose.errors).toEqual([]);
+    expect(await activity(lead.id)).toBeGreaterThan(old.getTime());
+  });
+
+  it("stays with a note or task on another record", async () => {
+    const lead = await newLead({ contactName: "Bo Quiet" });
+    await aged(lead.id);
+    const customer = (await run(CUSTOMER_SAVE, { input: { kind: "PERSON", displayName: "Someone Else" } })).data!.customerSave.customer.id;
+    expect((await run(NOTE_ADD, { subject: { type: "CUSTOMER", id: customer }, body: "Not about the lead." })).data!.noteAdd.errors).toEqual([]);
+    expect((await run(TASK_SAVE, { input: { title: "Elsewhere", subject: { type: "CUSTOMER", id: customer } } })).data!.taskSave.errors).toEqual([]);
+    expect(await activity(lead.id)).toBe(old.getTime());
   });
 });
 

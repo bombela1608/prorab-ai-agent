@@ -78,18 +78,35 @@ test("a specialist is not asked whom a task is for: it is their own", async ({ p
   await expect(row(page, "Decide about the late cancelling")).toHaveCount(0);
 });
 
-// PILOT-F7.D18: the block Follow up of the first screen lists open leads with no change for 3 days; "Add task" opens
-// the form of a new task on the lead.
+// PILOT-F7.D18: the block Follow up of the first screen lists open leads without activity for 3 days; "Add task" opens
+// the form of a new task on the lead. #562: the badge counts the leads of the list that "See all" opens and the late
+// tasks, and a new task on a lead takes it out of the block.
 for (const [width, viewport] of Object.entries({ wide: { width: 1280, height: 900 }, phone: { width: 390, height: 844 } })) {
-  test(`at ${width} "Add task" of Follow up opens the form of a new task on the lead`, async ({ page }) => {
+  test(`at ${width} "Add task" of Follow up opens the form of a new task on the lead, which then leaves the block`, async ({ page }) => {
     await page.setViewportSize(viewport);
     // Operations starts on the dashboard; the owner of alpha still has the list of the setup.
     await signIn(page, "Operations", "/t/alpha");
     const block = page.getByRole("region", { name: "Follow up" });
-    await expect(block.getByText(/\d+ to follow up/)).toBeVisible();
-    await expect(block.getByText(/days without contact/).first()).toBeVisible();
+    const badge = block.getByText(/^\d+ to follow up$/);
+    await expect(badge).toBeVisible();
+    const count = async () => Number((await badge.textContent())!.split(" ")[0]);
+    const before = await count();
+    const leadRows = block.getByRole("listitem").filter({ hasText: /without contact/ });
+    const lateRows = block.getByRole("listitem").filter({ hasText: /late$/ });
+    const names = (await leadRows.getByRole("link").filter({ hasNotText: /^Add task/ }).locator("span:first-child").allTextContents()).map((name) => name.trim());
+    expect(names.length).toBeGreaterThan(0);
+    const late = await lateRows.count();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)).toBe(false);
     await expectNoAxeErrors(page);
+
+    // The list of these leads holds as many as the badge counts besides the late tasks, the oldest activity first.
+    await page.goto("/t/alpha/leads?view=list&stale=1");
+    await expect(page.getByText("Open leads without contact for 3 days or more")).toBeVisible();
+    const listed = page.getByRole("main").locator('a[href^="/t/alpha/leads/"]').filter({ visible: true });
+    await expect(listed).toHaveCount(before - late);
+    expect((await listed.allTextContents()).map((name) => name.trim()).slice(0, names.length)).toEqual(names);
+
+    await page.goto("/t/alpha");
     await block.getByRole("link", { name: /^Add task/ }).first().click();
     await expect(page).toHaveURL(/\/t\/alpha\/leads\/[^/?]+\?task=new$/);
     const form = page.getByRole("dialog", { name: "New task" });
@@ -97,5 +114,10 @@ for (const [width, viewport] of Object.entries({ wide: { width: 1280, height: 90
     await form.getByLabel(/^Task/).fill(`Call back ${Date.now()}`);
     await form.getByRole("button", { name: "Add task" }).click();
     await expect(form).toBeHidden();
+
+    await page.goto("/t/alpha");
+    if (before > 1) await expect(badge).toHaveText(`${before - 1} to follow up`);
+    else await expect(block.getByText("No one is waiting for a follow-up")).toBeVisible();
+    await expect(leadRows.filter({ hasText: names[0] })).toHaveCount(0);
   });
 }

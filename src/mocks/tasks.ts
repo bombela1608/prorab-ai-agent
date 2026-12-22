@@ -126,15 +126,23 @@ export function taskResolvers(deps: TaskDeps) {
       const session = allowed(context, "task.read");
       const store = deps.storeOf(session.tenantId);
       const subject = args.subject as { type: string; id: string } | null | undefined;
+      const dueBefore = args.dueBefore == null ? null : Date.parse(args.dueBefore instanceof Date ? args.dueBefore.toISOString() : String(args.dueBefore));
       const rows = store
         .all("Task")
         .filter((task) => sees(context, store, task))
         .filter((task) => args.assigneeId == null || (task.assignee as { id: string } | null)?.id === args.assigneeId)
         .filter((task) => !subject || ((task.subject as { type: string; id: string } | null)?.type === subject.type && (task.subject as { id: string }).id === subject.id))
         .filter((task) => args.done == null || Boolean(task.doneAt) === args.done)
-        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id))
+        .filter((task) => dueBefore === null || (task.dueAt != null && Date.parse(String(task.dueAt)) < dueBefore))
+        .sort(
+          dueBefore === null
+            ? (a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id)
+            : (a, b) => Date.parse(String(a.dueAt)) - Date.parse(String(b.dueAt)) || a.id.localeCompare(b.id),
+        )
         .map((task) => view(context, store, task));
-      return { ...(deps.connection("TaskConnection", rows, args) as object), totalCount: null };
+      // As the server: the count of all of one's own tasks, else none (#562).
+      const own = args.assigneeId != null && args.assigneeId === session.actor.id;
+      return { ...(deps.connection("TaskConnection", rows, args) as object), totalCount: own ? rows.length : null };
     },
   };
 

@@ -7,6 +7,7 @@ import { newId } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { lockCurrency } from "@/platform/tenancy";
 import { LEAD, transition, type TransitionData } from "@/platform/transitions";
+import { leadActive } from "./last-activity";
 import { createLead } from "./new-lead";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, QUOTED_STAGE, normalContact, normalContactEmail, normalPhone } from "./rules";
@@ -394,7 +395,7 @@ export const saveLead = defineCommand({
     if (leadId && existing) {
       const owner = input.ownerId === undefined || filter.scope === "OWN" ? existing.ownerMembershipId : await ownerFor(scope, filter, input.ownerId);
       if (isError(owner)) return refused(owner);
-      await tx.lead.update({ where: { id: leadId }, data: { ...data, ownerMembershipId: owner, updatedAt: now, version: { increment: 1 } } });
+      await tx.lead.update({ where: { id: leadId }, data: { ...data, ownerMembershipId: owner, updatedAt: now, lastActivityAt: now, version: { increment: 1 } } });
       return ok({ id: leadId });
     }
     const owner = await ownerFor(scope, filter, input.ownerId);
@@ -422,7 +423,7 @@ export const moveLead = defineCommand({
     const current = await scope.tx.pipelineStage.findUniqueOrThrow({ where: { id: lead.stageId }, select: { pipelineId: true } });
     if (!stage || stage.pipelineId !== current.pipelineId) return refusedWith(lead, invalid(["stageId"], "The stage does not exist."));
     if (stage.leadStatus === lead.status) {
-      await scope.tx.lead.update({ where: { id: leadId }, data: { stageId, updatedAt: scope.now, version: { increment: 1 } } });
+      await scope.tx.lead.update({ where: { id: leadId }, data: { stageId, updatedAt: scope.now, lastActivityAt: scope.now, version: { increment: 1 } } });
       return ok({ id: leadId });
     }
     const events = [...new Set(LEAD.rows.filter((row) => row.from === lead.status && row.to === stage.leadStatus && MOVE_EVENTS.has(row.event)).map((row) => row.event))];
@@ -520,6 +521,7 @@ export const addNote = defineCommand({
     await scope.tx.note.create({
       data: { id: noteId, tenantId: scope.tenantId, subjectType: subject.type.toLowerCase(), subjectId: subject.id, authorMembershipId: author, body: text, createdAt: scope.now, updatedAt: scope.now },
     });
+    if (subject.type === "LEAD") await leadActive(scope.tx, subject.id, scope.now);
     return ok({ id: noteId });
   },
 });

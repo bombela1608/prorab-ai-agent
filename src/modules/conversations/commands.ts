@@ -8,6 +8,7 @@ import { CONVERSATION, transition } from "@/platform/transitions";
 import { allowedOrigin, isColor, MESSAGE_MAX, newWidgetKey, WEB, WIDGET_GREETING_MAX, WIDGET_NAME_MAX, WIDGETS_PER_COMPANY } from "./rules";
 import { chatSource } from "./workflow";
 import { customersInRange } from "@/modules/crm";
+import { conversationLeadActive } from "@/modules/crm/last-activity";
 
 // Commands of channels, conversations and messages: PILOT-B1 in docs/milestones/pilot/backend.md. Each returns the id of
 // its record; the resolver reads it after the change.
@@ -115,6 +116,10 @@ export async function addMessage(scope: CommandScope, message: NewMessage): Prom
       updatedAt: now,
     },
   });
+  // A message in the conversation of a lead is activity of the lead (#562): one more update, which writes only when the
+  // conversation has a lead.
+  await conversationLeadActive(tx, message.conversationId, now);
+
   if (!message.isInternal) await tx.conversation.update({ where: { id: message.conversationId }, data: { lastMessageAt: now } });
   await eventBus().publish(tx, {
     id: newId(),

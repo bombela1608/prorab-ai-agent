@@ -89,16 +89,20 @@ export async function readTask(context: RequestContext, id: string) {
 }
 
 /**
- * `tasks`, newest first, filtered by person, record and done. A page can be shorter than asked when tasks on it are not
- * seen by the person; hasNextPage still tells whether more follow.
- * Cost: one read of the page, one read per task with a record, two reads of members.
+ * `tasks`, newest first, filtered by person, record and done. With `dueBefore`, only the tasks due before it, the one due
+ * longest ago first. A page can be shorter than asked when tasks on it are not seen by the person; hasNextPage still
+ * tells whether more follow. The person sees all of their own tasks, so for their own tasks totalCount counts them all
+ * (#562); for others it stays null.
+ * Cost: one read of the page, one read per task with a record, two reads of members, and a count for one's own tasks.
  */
 export async function readTasks(context: RequestContext, args: Record<string, unknown>) {
   const filter = scopeFilter(context, "task.read");
   const first = pageSize(args.first);
   const after = pageCursor(args.after);
   const subject = args.subject as { type: string; id: string } | null | undefined;
-  const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: null };
+  const dueBefore = args.dueBefore instanceof Date ? args.dueBefore : args.dueBefore != null ? new Date(String(args.dueBefore)) : null;
+  const own = args.assigneeId != null && filter.membershipId !== null && args.assigneeId === filter.membershipId;
+  const empty = { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: own ? 0 : null };
   if ((args.assigneeId != null && !isUuid(String(args.assigneeId))) || (subject && !isUuid(subject.id))) return empty;
   const where: Prisma.TaskWhereInput = {
     AND: [
@@ -106,16 +110,19 @@ export async function readTasks(context: RequestContext, args: Record<string, un
       args.assigneeId != null ? { assigneeMembershipId: String(args.assigneeId) } : {},
       subject ? { subjectType: subject.type.toLowerCase(), subjectId: subject.id } : {},
       args.done == null ? {} : args.done ? { doneAt: { not: null } } : { doneAt: null },
+      dueBefore ? { dueAt: { lt: dueBefore } } : {},
     ],
   };
+  const orderBy: Prisma.TaskOrderByWithRelationInput[] = dueBefore ? [{ dueAt: "asc" }, { id: "asc" }] : [{ createdAt: "desc" }, { id: "desc" }];
   return withTenant(context.tenantId, async (tx) => {
-    const rows = await tx.task.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
+    const rows = await tx.task.findMany({ where, orderBy, take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
     const page = rows.slice(0, first);
     const checked = [];
     for (const row of page) {
       const { visible, label } = await seen(tx, context, row);
       if (visible) checked.push({ row, label });
     }
-    return { nodes: await shape(tx, context, checked), pageInfo: { hasNextPage: rows.length > first, endCursor: page.at(-1)?.id ?? null }, totalCount: null };
+    const totalCount = own ? await tx.task.count({ where }) : null;
+    return { nodes: await shape(tx, context, checked), pageInfo: { hasNextPage: rows.length > first, endCursor: page.at(-1)?.id ?? null }, totalCount };
   });
 }

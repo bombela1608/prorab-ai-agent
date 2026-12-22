@@ -98,7 +98,8 @@ export async function transition(scope: CommandScope, ref: RecordRef, event: str
 
   const occurredAt = data.occurredAt ?? scope.now;
   await scope.tx.$executeRawUnsafe(
-    `update ${table(workflow)} set status = $1, version = version + 1, updated_at = $2 where id = $3::uuid`,
+    // A lead also keeps the time of its last activity, which a transition is (#562, src/modules/crm/last-activity.ts).
+    `update ${table(workflow)} set status = $1, version = version + 1, updated_at = $2${workflow.machine === "lead" ? ", last_activity_at = $2" : ""} where id = $3::uuid`,
     chosen.to,
     scope.now,
     ref.id,

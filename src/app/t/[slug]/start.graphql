@@ -138,11 +138,20 @@ query WaitingQuotes($status: [QuoteStatus!], $first: Int!) {
   }
 }
 
-# The block Follow up (PILOT-F7.D18): open leads with no change since a moment, the oldest change first.
+# The block Follow up (PILOT-F7.D18): open leads without activity since a moment, the oldest activity first (#562).
 query FollowUps($staleSince: DateTime!, $status: [LeadStatus!], $first: Int!) {
   leads(filter: { staleSince: $staleSince, status: $status }, sort: OLDEST_FIRST, first: $first) {
     totalCount
-    nodes { id contactName contactPhone contactEmail updatedAt customer { displayName } stage { name } }
+    nodes { id contactName contactPhone contactEmail lastActivityAt customer { displayName } stage { name } }
+  }
+}
+
+# The late tasks of the block Follow up: the person's open tasks due before now, the one due longest ago first, and the
+# count of all of them from the server (#562).
+query LateTasks($assigneeId: ID!, $dueBefore: DateTime!, $first: Int!) {
+  tasks(assigneeId: $assigneeId, done: false, dueBefore: $dueBefore, first: $first) {
+    nodes { id title dueAt doneAt subject { type id label } }
+    totalCount
   }
 }
 

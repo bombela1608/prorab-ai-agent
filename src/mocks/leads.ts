@@ -493,7 +493,7 @@ export function leadResolvers(deps: LeadDeps) {
       // PILOT-F7.D16: the mock keeps no quotes, so a lead with a sent quote is one that reached Quoted or Won.
       const QUOTED_OR_WON = ["QUOTED", "WON"];
       const period = filter.period ? { from: new Date(filter.period.from).toISOString(), to: new Date(filter.period.to).toISOString() } : null;
-      // As the server: leads with no change since then, ordered by their last change.
+      // As the server: leads without activity since then, ordered by their last activity (#562).
       const stale = filter.staleSince ? Date.parse(filter.staleSince) : null;
       const own = deps.ownOnly(context, "lead.read") ? deps.actorOf(context).id : null;
       const rows = store
@@ -514,8 +514,8 @@ export function leadResolvers(deps: LeadDeps) {
                 .includes(search),
             ),
         )
-        .filter((lead) => stale === null || Date.parse(String(lead.updatedAt)) < stale)
-        .sort((a, b) => (stale === null ? String(a.createdAt).localeCompare(String(b.createdAt)) : String(a.updatedAt).localeCompare(String(b.updatedAt))) || a.id.localeCompare(b.id));
+        .filter((lead) => stale === null || Date.parse(leadLastActivity(store, lead)) < stale)
+        .sort((a, b) => (stale === null ? String(a.createdAt).localeCompare(String(b.createdAt)) : leadLastActivity(store, a).localeCompare(leadLastActivity(store, b))) || a.id.localeCompare(b.id));
       if (args.sort !== "OLDEST_FIRST") rows.reverse();
       return deps.connection("LeadConnection", rows, args);
     },
@@ -745,4 +745,23 @@ export function winLead(store: Store, lead: MockRecord, order: MockRecord, actor
   followStatus(store, lead);
   remember(store, lead, from, "order_created", "WON", actor);
   return true;
+}
+
+/**
+ * The last activity of a lead, as the server keeps it in lead.last_activity_at (#562): the latest of its own change, its
+ * notes, its tasks made or done, and the messages of its conversation. The mock works it out when read.
+ */
+export function leadLastActivity(store: Store, lead: MockRecord): string {
+  const onLead = (record: MockRecord) => {
+    const subject = record.subject as { type?: string; id?: string } | null;
+    return subject?.type === "LEAD" && subject.id === lead.id;
+  };
+  const conversationId = (lead.conversation as { id?: string } | null)?.id;
+  const times = [
+    String(lead.updatedAt),
+    ...store.all("Note").filter(onLead).map((note) => String(note.createdAt)),
+    ...store.all("Task").filter(onLead).flatMap((task) => [String(task.createdAt), ...(task.doneAt ? [String(task.doneAt)] : [])]),
+    ...(conversationId ? store.all("Message").filter((message) => message.conversationId === conversationId).map((message) => String(message.createdAt)) : []),
+  ];
+  return times.map((time) => new Date(time).toISOString()).sort().at(-1)!;
 }

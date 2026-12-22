@@ -155,6 +155,14 @@ Rules: index (`tenant_id`, `status`, `stage_id`); index (`tenant_id`, `customer_
 
 Rules: unique (`tenant_id`, `conversation_id`) where `conversation_id is not null`.
 
+**Added in PILOT-F7 (#562).**
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `last_activity_at` | timestamptz | no | `now()` | The last change of the lead or of its status, note or task added, task done, or message in its conversation. |
+
+Rules: index (`tenant_id`, `last_activity_at`).
+
 ## task
 
 A to-do linked to anything. Tenant-owned.

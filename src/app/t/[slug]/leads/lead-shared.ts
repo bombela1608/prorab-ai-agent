@@ -35,6 +35,12 @@ export const TO_PARAM = "to";
 export const STEP_PARAM = "step";
 export type FunnelStep = "created" | "quoted" | "won";
 export const isFunnelStep = (value: unknown): value is FunnelStep => value === "created" || value === "quoted" || value === "won";
+/**
+ * The leads of the dashboard's Follow up (PILOT-F7.D18, #562): open leads without activity for FOLLOW_UP_DAYS, the
+ * oldest activity first.
+ */
+export const STALE_PARAM = "stale";
+export const staleHref = (slug: string) => `${leadsHref(slug)}?${VIEW_PARAM}=${LIST_VIEW}&${STALE_PARAM}=1`;
 export const funnelHref = (slug: string, days: { from: string; to: string }, step: FunnelStep) =>
   `${leadsHref(slug)}?${VIEW_PARAM}=${LIST_VIEW}&${FROM_PARAM}=${days.from}&${TO_PARAM}=${days.to}&${STEP_PARAM}=${step}`;
 

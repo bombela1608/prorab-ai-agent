@@ -868,6 +868,7 @@
       "won": "Leads created from {from} to {to} and won",
       "all": "All leads"
     },
+    "stale": "Open leads without contact for {days} days or more",
     "title": "Leads",
     "leadTitle": "Lead",
     "newLead": "New lead",
@@ -2280,7 +2281,9 @@
       "dayOne": "1 day without contact",
       "late": "{days} days late",
       "lateOne": "1 day late",
-      "addTask": "Add task"
+      "addTask": "Add task",
+      "allLeads": "See all {count} leads",
+      "allTasks": "See all {count} late tasks"
     },
     "live": {
       "label": "Updates of the start page",

@@ -49,7 +49,7 @@ import { markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
 import { addMockConversation, CONVERSATION_TOPIC, conversationEvents, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
-import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
+import { leadLastActivity, leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { notificationRecords, notificationResolvers, notificationSubscription } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
@@ -827,6 +827,7 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     if (field.name === "allowedEvents" && typeof record.__typename === "string" && typeof record.status === "string") {
       return allowedEvents(catalog, record as MockRecord, context.session);
     }
+    if (record.__typename === "Lead" && field.name === "lastActivityAt" && store) return leadLastActivity(store, record as MockRecord);
     // The money of an invoice follows its lines, total and balance, which change with each payment (#357).
     if (record.__typename === "Invoice" && INVOICE_MONEY_FIELDS.includes(field.name)) return invoiceMoney(record as MockRecord)[field.name];
     const value = record[field.name];

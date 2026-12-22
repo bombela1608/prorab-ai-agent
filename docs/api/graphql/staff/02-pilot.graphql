@@ -449,6 +449,7 @@ type ImportJob implements Node {
 type TaskConnection {
   nodes: [Task!]!
   pageInfo: PageInfo!
+  "All tasks of the filter when `assigneeId` is the person's own id, else null (#562)."
   totalCount: Int
 }
 
@@ -497,6 +498,8 @@ extend type CustomerContact {
 
 extend type Lead {
   conversation: Conversation
+  "The last activity: a change of the lead, a note or task added to it, a task of it done, or a message in its conversation (#562)."
+  lastActivityAt: DateTime!
 }
 
 extend input LeadInput {
@@ -509,7 +512,7 @@ extend input LeadFilter {
   period: DateTimeRange
   "Leads with at least one quote that was sent (PILOT-F7.D16). Needs quote.read."
   quoted: Boolean
-  "Leads with no change since this moment, ordered by their last change: the oldest first with OLDEST_FIRST."
+  "Leads with no activity since this moment, by `lastActivityAt`, and ordered by it: the oldest first with OLDEST_FIRST."
   staleSince: DateTime
 }
 
@@ -529,7 +532,8 @@ extend input CustomerFilter {
 }
 
 extend type Query {
-  tasks(assigneeId: ID, subject: SubjectInput, done: Boolean, first: Int = 50, after: String): TaskConnection! @auth(permission: "task.read")
+  "Newest first. With `dueBefore`, only tasks due before that moment, the one due longest ago first (#562)."
+  tasks(assigneeId: ID, subject: SubjectInput, done: Boolean, dueBefore: DateTime, first: Int = 50, after: String): TaskConnection! @auth(permission: "task.read")
   tags: [Tag!]! @auth(permission: "customer.read")
   customFields(entityType: SubjectType!): [CustomField!]! @auth(permission: "tenant.read")
   importJob(id: ID!): ImportJob @auth(permission: "customer.read")

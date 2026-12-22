@@ -5,7 +5,8 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import Link from "next/link";
 import { formatCalendarDate } from "@/ui/format";
-import { BOARD_STATUSES, CLOSED_STATUSES, funnelFilter, funnelOf, leadsHref, LIST_VIEW, SEARCH_PARAM, SOURCE_PARAM, STAGE_PARAM, VIEW_PARAM, type StageChoice } from "./lead-shared";
+import { FOLLOW_UP_DAYS, OPEN_LEAD_STATUSES, staleSince } from "../dashboard-followups-model";
+import { BOARD_STATUSES, CLOSED_STATUSES, funnelFilter, funnelOf, leadsHref, LIST_VIEW, SEARCH_PARAM, SOURCE_PARAM, STAGE_PARAM, STALE_PARAM, VIEW_PARAM, type StageChoice } from "./lead-shared";
 import { LeadsView } from "./leads-view";
 import { NewLeadButton } from "./new-lead-button";
 
@@ -27,11 +28,16 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
   // A step of the dashboard's Conversion (PILOT-F7.D16): the leads created on these days in the company's zone.
   // Without quote.read the step Quote sent would be refused: the plain list shows instead (review of #542).
   const funnel = funnelOf(query, board.tenant.timeZone, context.session.can("quote.read"));
-  const view = funnel || query[VIEW_PARAM] === LIST_VIEW ? "list" : "board";
+  // The leads of the dashboard's Follow up (PILOT-F7.D18, #562): the same filter as the block, the oldest activity first.
+  // The moment is fixed for the page, so its next pages hold the same leads.
+  // eslint-disable-next-line react-hooks/purity -- the time of this page
+  const stale = !funnel && query[STALE_PARAM] === "1" ? staleSince(Date.now()) : null;
+  const view = funnel || stale || query[VIEW_PARAM] === LIST_VIEW ? "list" : "board";
   const filter: LeadFilter = {
     pipelineId: pipeline?.id ?? null,
     status: BOARD_STATUSES,
     ...(funnel ? funnelFilter(funnel.step, funnel.period) : {}),
+    ...(stale ? { pipelineId: null, status: OPEN_LEAD_STATUSES, staleSince: stale } : {}),
     search: text(query[SEARCH_PARAM]),
     sourceId: text(query[SOURCE_PARAM]),
   };
@@ -52,7 +58,7 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
     list = (
       await runOperation(context, LeadColumnDocument, {
         filter: { ...filter, stageId: text(query[STAGE_PARAM]) },
-        sort: "NEWEST_FIRST",
+        sort: stale ? "OLDEST_FIRST" : "NEWEST_FIRST",
       })
     ).leads;
   }
@@ -60,9 +66,11 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
   return (
     <>
       <PageHeader title={t("leads.title")} actions={<NewLeadButton />} />
-      {funnel && (
+      {(funnel || stale) && (
         <p className="mb-3 flex flex-wrap items-center gap-x-3">
-          <span className="font-medium">{t(`leads.funnel.${funnel.step}`, { from: formatCalendarDate(funnel.from), to: formatCalendarDate(funnel.to) })}</span>
+          <span className="font-medium">
+            {funnel ? t(`leads.funnel.${funnel.step}`, { from: formatCalendarDate(funnel.from), to: formatCalendarDate(funnel.to) }) : t("leads.stale", { days: FOLLOW_UP_DAYS })}
+          </span>
           <Link href={leadsHref(slug)} className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline lg:min-h-control">
             {t("leads.funnel.all")}
           </Link>
@@ -77,6 +85,7 @@ export default async function LeadsPage({ params, searchParams }: { params: Prom
         filter={view === "list" ? { ...filter, stageId: text(query[STAGE_PARAM]) } : filter}
         columns={columns}
         list={list}
+        sort={stale ? "OLDEST_FIRST" : "NEWEST_FIRST"}
         // eslint-disable-next-line react-hooks/purity -- the time of this page, so ages read the same on server and browser
         now={Date.now()}
       />

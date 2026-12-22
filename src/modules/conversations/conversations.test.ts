@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { executeCommand } from "@/platform/commands";
 import { createDatabase } from "@/platform/db";
@@ -282,6 +283,67 @@ describe("resolving", () => {
     await run(RESOLVE, { id: conversationId });
     await fireDueTimers(new Date(start + (REOPEN_WINDOW_HOURS + 1) * 3_600_000), { tenantId: company.id });
     expect((await run(ONE, { id: conversationId })).data!.conversation.status).toBe("RESOLVED");
+  });
+});
+
+// #562: a message in the conversation of a lead is activity of the lead; another conversation changes no lead.
+describe("the last activity of the lead of a conversation", () => {
+  it("moves with each message in its conversation, of the visitor and of staff, and never back", async () => {
+    const visitor = newVisitor();
+    const { conversationId } = await write(visitor, "Need a quote for a deck.");
+    const sourceId = (await run("{ leadSources { id } }")).data!.leadSources[0].id as string;
+    const lead = (await run("mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } } }", { input: { sourceId, contactName: "Dee", conversationId } })).data!.leadSave.lead.id as string;
+    const old = new Date(Date.now() - 5 * 86_400_000);
+    const activity = async () => (await owner.lead.findUniqueOrThrow({ where: { id: lead } })).lastActivityAt;
+    const age = () => owner.lead.update({ where: { id: lead }, data: { lastActivityAt: old } });
+
+    await age();
+    const later = new Date(Date.now() + 60_000);
+    await write(visitor, "Any news?", newId(), later);
+    expect(await activity()).toEqual(later);
+    // A message with an earlier time does not move it back.
+    expect((await run(NOTE, { id: conversationId, body: "Call her back." })).data!.messageAddInternal.errors).toEqual([]);
+    expect(await activity()).toEqual(later);
+
+    await age();
+    const other = await write(newVisitor(), "Another question");
+    expect(other.conversationId).not.toBe(conversationId);
+    expect(await activity()).toEqual(old);
+    expect((await run(NOTE, { id: conversationId, body: "Waiting for her photos." })).data!.messageAddInternal.errors).toEqual([]);
+    expect((await activity()).getTime()).toBeGreaterThan(old.getTime());
+  });
+});
+
+// #562: the migration fills last_activity_at of the leads that exist, in one statement. Run here on one company.
+describe("the migration of the last activity", () => {
+  it("takes the latest of the lead's change, its notes, its tasks and the messages of its conversation", async () => {
+    const sql = readFileSync("prisma/migrations/20261223140000_lead_last_activity/migration.sql", "utf8");
+    const update = sql.slice(sql.indexOf('UPDATE "lead" l'), sql.indexOf(";", sql.indexOf('UPDATE "lead" l')));
+    expect(update).toContain('WHERE l0."id" = l."id"');
+    const fill = () => owner.$executeRawUnsafe(`${update} AND l."tenant_id" = '${company.id}'::uuid`);
+
+    const sourceId = (await run("{ leadSources { id } }")).data!.leadSources[0].id as string;
+    const save = async (contactName: string, conversationId?: string) =>
+      (await run("mutation($input: LeadInput!) { leadSave(input: $input) { lead { id } } }", { input: { sourceId, contactName, conversationId } })).data!.leadSave.lead.id as string;
+    const day = (days: number) => new Date(Date.UTC(2026, 0, days));
+    const quiet = await save("Quiet");
+    const noted = await save("Noted");
+    const tasked = await save("Tasked");
+    const { conversationId } = await write(newVisitor(), "Hello there");
+    const chatted = await save("Chatted", conversationId);
+    for (const id of [quiet, noted, tasked, chatted]) await owner.lead.update({ where: { id }, data: { updatedAt: day(1), lastActivityAt: day(30) } });
+    const author = (await owner.membership.findFirstOrThrow({ where: { tenantId: company.id } })).id;
+    const stamps = { tenantId: company.id, createdAt: day(5), updatedAt: day(5) };
+    await owner.note.create({ data: { id: newId(), subjectType: "lead", subjectId: noted, authorMembershipId: author, body: "Called", ...stamps } });
+    await owner.task.create({ data: { id: newId(), subjectType: "lead", subjectId: tasked, title: "Call", createdByType: "system", ...stamps, doneAt: day(7) } });
+    await owner.message.updateMany({ where: { conversationId }, data: { createdAt: day(9) } });
+
+    await fill();
+    const after = new Map((await owner.lead.findMany({ where: { id: { in: [quiet, noted, tasked, chatted] } } })).map((row) => [row.id, row.lastActivityAt]));
+    expect(after.get(quiet)).toEqual(day(1));
+    expect(after.get(noted)).toEqual(day(5));
+    expect(after.get(tasked)).toEqual(day(7));
+    expect(after.get(chatted)).toEqual(day(9));
   });
 });
 

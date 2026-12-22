@@ -19,7 +19,7 @@ export async function createLead(scope: CommandScope, lead: NewLead): Promise<st
   await lockCurrency(tx, tenantId);
   const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { currency: true } });
   const id = newId();
-  await tx.lead.create({ data: { ...lead, id, tenantId, stageId: first.id, status: LEAD.initial, currency, createdAt: now, updatedAt: now } });
+  await tx.lead.create({ data: { ...lead, id, tenantId, stageId: first.id, status: LEAD.initial, currency, createdAt: now, updatedAt: now, lastActivityAt: now } });
   await created(scope, { workflow: LEAD, id });
   return id;
 }

@@ -8,6 +8,7 @@ import {
   DashboardLocationsDocument,
   DayVisitsDocument,
   FollowUpsDocument,
+  LateTasksDocument,
   GettingStartedDocument,
   InboxListDocument,
   RecentPaymentsDocument,
@@ -19,6 +20,7 @@ import {
   ApprovalQuotesDocument,
   type DashboardQuery,
   type FollowUpsQuery,
+  type LateTasksQuery,
   type InboxListQuery,
   type RecentPaymentsQuery,
   type TasksPageQuery,
@@ -157,10 +159,16 @@ export default async function CompanyStart({ params, searchParams }: { params: P
     : null;
   // Recent payments come from the payments list (PILOT-F7.D9).
   const now = new Date().getTime();
-  // "Follow up" (PILOT-F7.D18): the leads list with no change for some days; the late tasks come from "My tasks".
+  // "Follow up" (PILOT-F7.D18): the leads list without activity for some days, and the person's late tasks, each counted
+  // by the server (#562).
   const followUps = can("lead.read")
     ? runOperation(context, FollowUpsDocument, { staleSince: staleSince(now), status: OPEN_LEAD_STATUSES, first: FOLLOW_UP_ROWS })
         .then((answer) => answer.leads)
+        .catch(failed)
+    : null;
+  const lateTasks = can("task.read")
+    ? runOperation(context, LateTasksDocument, { assigneeId: me.id, dueBefore: new Date(now).toISOString(), first: FOLLOW_UP_ROWS })
+        .then((answer) => answer.tasks)
         .catch(failed)
     : null;
   const payments =
@@ -273,7 +281,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
         )}
         {followUps && (
           <Suspense fallback={loading(t("dashboard.followUps.title"), SLOT.followUps)}>
-            <FollowUpsBlock leads={followUps} tasks={tasks} slug={slug} now={now} canAddTask={can("task.manage")} />
+            <FollowUpsBlock leads={followUps} late={lateTasks} slug={slug} now={now} canAddTask={can("task.manage")} />
           </Suspense>
         )}
         {waiting && (
@@ -460,17 +468,17 @@ async function TasksBlock({ tasks, slug, zone }: { tasks: Promise<TasksPageQuery
 
 async function FollowUpsBlock({
   leads,
-  tasks,
+  late,
   ...rest
 }: {
   leads: Promise<FollowUpsQuery["leads"] | null>;
-  tasks: Promise<TasksPageQuery["tasks"]["nodes"] | null> | null;
+  late: Promise<LateTasksQuery["tasks"] | null> | null;
   slug: string;
   now: number;
   canAddTask: boolean;
 }) {
-  const [loaded, open] = await Promise.all([leads, tasks]);
-  return <FollowUps leads={loaded} tasks={open ?? null} className={SLOT.followUps} {...rest} />;
+  const [loaded, tasks] = await Promise.all([leads, late]);
+  return <FollowUps leads={loaded} late={tasks ?? null} className={SLOT.followUps} {...rest} />;
 }
 
 async function WaitingBlock({ waiting, slug }: { waiting: Promise<InboxListQuery["conversations"] | null>; slug: string }) {

@@ -92,3 +92,22 @@ describe("tasks mock", () => {
     expect((await complete({ id: other.id }, "Specialist")).errors.map((error) => error.code)).toEqual(["NOT_FOUND"]);
   });
 });
+
+// #562: as the server, tasks due before a moment, the one due longest ago first, counted for one's own tasks.
+describe("tasks due before a moment", () => {
+  const LATE = `query($assigneeId: ID, $dueBefore: DateTime) { tasks(assigneeId: $assigneeId, done: false, dueBefore: $dueBefore, first: 1) { nodes { id dueAt } totalCount } }`;
+  type Late = { tasks: { nodes: { id: string; dueAt: string }[]; totalCount: number | null } };
+
+  it("lists the open tasks due before it, the one due longest ago first, and counts all of one's own", async () => {
+    const me = await meOf("Owner");
+    const now = new Date().toISOString();
+    for (const hours of [-30, -5]) {
+      expect((await save({ input: { title: `Late by ${hours}`, assigneeId: me, dueAt: new Date(Date.now() + hours * 3_600_000).toISOString() } })).errors).toEqual([]);
+    }
+    const late = (await list({ assigneeId: me, done: false })).filter((task) => task.dueAt !== null && task.dueAt < now);
+    const answer = (await run<Late>(LATE, { assigneeId: me, dueBefore: now })).tasks;
+    expect(answer.totalCount).toBe(late.length);
+    expect(answer.nodes[0].dueAt).toBe(late.map((task) => task.dueAt).sort()[0]);
+    expect((await run<Late>(LATE, { dueBefore: now })).tasks.totalCount).toBeNull();
+  });
+});

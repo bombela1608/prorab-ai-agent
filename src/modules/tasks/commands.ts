@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { leadActive } from "@/modules/crm/last-activity";
 import { isAttachmentSubject, subjectLabel } from "@/modules/files/subjects";
 import { notify } from "@/modules/notifications";
 import { defineCommand, ok, refused, refusedWith, type CommandResult, type CommandScope } from "@/platform/commands";
@@ -108,6 +109,8 @@ export const saveTask = defineCommand({
     } else {
       const actor = scope.actor;
       saved = await tx.task.create({ data: { ...data, id: newId(), tenantId: scope.tenantId, createdByType: actor.type, createdById: actor.id, createdAt: now } });
+      // A new task on a lead is a follow-up: the lead leaves the block Follow up of the dashboard (#562).
+      if (saved.subjectType === "lead" && saved.subjectId) await leadActive(tx, saved.subjectId, now);
     }
     if (saved.assigneeMembershipId && saved.assigneeMembershipId !== current?.assigneeMembershipId) await tellAssignee(tx, scope, saved);
     return ok({ id: saved.id });
@@ -127,6 +130,7 @@ export const completeTask = defineCommand({
     }
     if (!current.doneAt) {
       await scope.tx.task.update({ where: { id: current.id }, data: { doneAt: scope.now, updatedAt: scope.now, version: { increment: 1 } } });
+      if (current.subjectType === "lead" && current.subjectId) await leadActive(scope.tx, current.subjectId, scope.now);
     }
     return ok({ id: current.id });
   },
