@@ -53,7 +53,7 @@ export function DemoBanner({ websiteUrl, endSession = signOut, go = (href) => wi
     <section
       aria-label={t("demo.banner.label")}
       data-tour={DEMO_BANNER_TARGET}
-      className="mb-6 flex flex-col gap-3 rounded-control border border-brand bg-brand-soft p-3 text-base text-text sm:flex-row sm:items-center"
+      className="mb-6 flex flex-col gap-3 rounded-card border border-brand/40 bg-brand-soft p-4 text-base text-text sm:flex-row sm:items-center"
     >
       <p className="flex flex-1 items-start gap-2">
         <FlaskConical aria-hidden size={20} className="mt-0.5 shrink-0 text-brand" />
