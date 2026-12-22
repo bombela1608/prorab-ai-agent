@@ -88,6 +88,10 @@ describe("describeFailure", () => {
     expect(describeFailure(refused(code))).toMatchObject({ kind: "message", text });
   });
 
+  it("names the demo as the reason of READ_ONLY", () => {
+    expect(describeFailure(refused("READ_ONLY", "demo"))).toEqual({ kind: "message", text: "Changes are switched off in the demo." });
+  });
+
   it("handles top-level codes", () => {
     const failed = (code: string) => ({ kind: "failed" as const, code, message: "m", requestId: "r1" });
     expect(describeFailure(failed("UNAUTHENTICATED"))).toEqual({ kind: "signIn" });

@@ -12,9 +12,9 @@ import { Form } from "./form";
 const schema = z.object({ fullName: z.string().trim().min(1, "Fill this in."), position: z.string() });
 type Values = z.infer<typeof schema>;
 
-function Demo({ answer, readOnly = false }: { answer: Outcome<unknown>; readOnly?: boolean }) {
+function Demo({ answer, readOnly = false, isDemo = false }: { answer: Outcome<unknown>; readOnly?: boolean; isDemo?: boolean }) {
   return (
-    <ShellProvider value={{ slug: "alpha", memberId: "member-1", tenantStatus: readOnly ? "READ_ONLY" : "ACTIVE", permissions: [] }}>
+    <ShellProvider value={{ slug: "alpha", memberId: "member-1", tenantStatus: readOnly ? "READ_ONLY" : "ACTIVE", isDemo, permissions: [] }}>
       <div className="max-w-md">
         <Form<Values>
           id="demo"
@@ -60,6 +60,20 @@ export const NoConnection: Story = { args: { answer: { kind: "offline" } }, play
 export const Internal: Story = { args: { answer: { kind: "failed", code: "INTERNAL", message: "", requestId: "01960000-0000-7000-8000-000000000001" } }, play: save };
 export const NotFound: Story = { args: { answer: { kind: "failed", code: "NOT_FOUND", message: "", requestId: null } }, play: save };
 export const ReadOnlyCompany: Story = { args: { readOnly: true } };
+/** In the demo the form can be filled in, so the visitor sees it; saving is disabled with the reason of the demo. */
+export const InTheDemo: Story = {
+  args: { isDemo: true, answer: { kind: "failed", code: "INTERNAL", message: "", requestId: null } },
+  play: async ({ canvas }) => {
+    const name = canvas.getByLabelText(/Full name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, "Lee Chan{Enter}");
+    await expect(name).toHaveValue("Lee Chan");
+    await expect(canvas.getByRole("button", { name: "Save" })).toBeDisabled();
+    await expect(canvas.getAllByText("Changes are switched off in the demo.").length).toBeGreaterThan(0);
+    // Enter sent nothing: the answer of the submit would show an error.
+    await expect(canvas.queryByText("Something went wrong on our side.")).toBeNull();
+  },
+};
 
 const rowsSchema = z.object({ rows: z.array(z.object({ city: z.string().trim().min(1, "Fill this in.") })) });
 type RowsValues = z.infer<typeof rowsSchema>;

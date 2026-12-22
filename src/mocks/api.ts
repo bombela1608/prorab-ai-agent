@@ -35,7 +35,7 @@ import {
   type WorkspaceInput,
 } from "./auth";
 import { dateInZone } from "@/platform/time/zones";
-import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
+import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, DEMO_LOGINS, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
 import { importResolvers } from "./imports";
@@ -92,7 +92,7 @@ interface MockState {
 const holder = globalThis as typeof globalThis & { __prorabMock?: MockState };
 
 /**
- * The records of a company: alpha has examples of every type, beta starts empty. The examples are made relative to
+ * The records of a company: alpha and the demo company have examples of every type, beta starts empty. The examples are made relative to
  * today in the zone of the company, such as the visits of today on My visits. After midnight there they are made again,
  * so a server that runs past midnight, as one in CI may, still shows today's examples.
  */
@@ -103,11 +103,11 @@ export function storeOf(tenantId: string): Store {
   const today = dateInZone(new Date(), tenant?.timeZone ?? "UTC");
   const kept = stores.get(tenantId);
   if (kept && kept.day === today) return kept.store;
-  const alpha = tenantId === TENANTS[0].id;
-  // Alpha has done the setup; every other company starts as a new one, as after sign-up.
-  const fixed = alpha ? alphaRecords() : { Employee: [], CatalogItem: [], ...(tenant ? newCompanyRecords(tenant, today) : {}), ...leadRecords(false) };
-  const store = new Store(catalog, alpha, fixed as Record<string, MockRecord[]>);
-  if (alpha) {
+  // Alpha and the demo company have done the setup; every other company starts as a new one, as after sign-up.
+  const examples = tenantId === TENANTS[0].id || isDemoTenant(tenant);
+  const fixed = examples ? alphaRecords(isDemoTenant(tenant)) : { Employee: [], CatalogItem: [], ...(tenant ? newCompanyRecords(tenant, today) : {}), ...leadRecords(false) };
+  const store = new Store(catalog, examples, fixed as Record<string, MockRecord[]>);
+  if (examples) {
     markSetupDone(store);
     linkWonOrder(store);
     settleCustomers(store);
@@ -116,20 +116,36 @@ export function storeOf(tenantId: string): Store {
   return store;
 }
 
-/** The records of alpha: the setup, leads and customers, and orders with visits today and tomorrow. */
-function alphaRecords(): Record<string, unknown[]> {
+/**
+ * The records of alpha: the setup, leads and customers, and orders with visits today and tomorrow. The demo company
+ * gets the same records with its own logins: Anna Lopez in place of the owner of alpha, and the emails of the members
+ * at demo.example, so the demo logins of PILOT-F10 are those members. Dina Roy, the specialist, has visits today.
+ */
+function alphaRecords(demo = false): Record<string, unknown[]> {
   const leads = leadRecords(true);
   const [location, south] = alphaLocations();
-  const employees = alphaEmployees();
+  const employees = demo ? alphaEmployees().map((employee) => (employee.fullName === MOCK_ACCOUNT.fullName ? { ...employee, fullName: DEMO_LOGINS.owner.fullName } : employee)) : alphaEmployees();
+  const domain = demo ? DEMO_EMAIL_DOMAIN : ALPHA_EMAIL_DOMAIN;
+  const owner = demo ? demoOwner(employees) : alphaOwner();
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
   const shifts = alphaShifts({ employees, location: { id: location.id, timeZone: String(location.timeZone) } });
-  return { Employee: employees.map(employeeRecord), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, Shift: shifts, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, alphaOwner(), alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, alphaOwner(), alphaServices()) };
+  return { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, Shift: shifts, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices()) };
 }
 
 /** The owner of alpha as the example login signs in: the member of the session, for the example tasks. */
 const alphaOwner = () => ({ id: memberIdOf(TENANTS[0], "Owner"), name: MOCK_ACCOUNT.fullName });
+
+/** The emails of the members of alpha and of the demo company: the first name at this domain. */
+const ALPHA_EMAIL_DOMAIN = "alpha.example";
+const DEMO_EMAIL_DOMAIN = "demo.example";
+
+/** The owner of the demo company: the member whose email is that of the demo login of the owner. */
+function demoOwner(employees: MockEmployee[]) {
+  const employee = employees.find((entry) => entry.fullName === DEMO_LOGINS.owner.fullName)!;
+  return { id: `${employee.id}-m`, name: employee.fullName };
+}
 
 /** Another active member of alpha, for an example task of someone else. */
 function alphaColleague(employees: MockEmployee[]) {
@@ -266,7 +282,7 @@ function roleNode(name: RoleName) {
 }
 
 /** An employee of the fixtures as a record of the store, with its login as a nested membership. */
-function employeeRecord(employee: MockEmployee): MockRecord {
+function employeeRecord(employee: MockEmployee, domain = ALPHA_EMAIL_DOMAIN): MockRecord {
   const { membership, ...fields } = employee;
   return {
     __typename: "Employee",
@@ -279,7 +295,7 @@ function employeeRecord(employee: MockEmployee): MockRecord {
       version: 1,
       status: membership.status,
       name: employee.fullName,
-      email: `${employee.fullName.split(" ")[0].toLowerCase()}@alpha.example`,
+      email: `${employee.fullName.split(" ")[0].toLowerCase()}@${domain}`,
       role: roleNode(membership.role),
       locations: [],
       allowedEvents: [],
@@ -608,7 +624,10 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
         lastSeenAt: MOCK_NOW,
       };
     },
-    tenant: (_parent, _args, context) => ({ __typename: "Tenant", ...tenantOf(allowed(context, "tenant.read")) }),
+    tenant: (_parent, _args, context) => {
+      const tenant = tenantOf(allowed(context, "tenant.read"));
+      return { __typename: "Tenant", ...tenant, isDemo: isDemoTenant(tenant) };
+    },
     employees: (_parent, args, context) => {
       const session = allowed(context, "employee.read") as MockSession;
       const all = storeOf(session.tenantId).all("Employee");
@@ -771,6 +790,24 @@ const PAYLOAD_CODES = new Set([
 ]);
 const TOP_LEVEL_CODES = new Set<TopLevelCode>(["UNAUTHENTICATED", "NOT_FOUND", "FORBIDDEN", "VALIDATION", "RATE_LIMITED", "NOT_IMPLEMENTED", "INTERNAL"]);
 
+/** True for the company of the public demo (PILOT-F10). */
+function isDemoTenant(tenant: MockTenant | undefined): boolean {
+  return tenant?.isDemo === true;
+}
+
+/** The message of the refusal of a change in the demo, as the server gives it (PILOT-B11). */
+const DEMO_REFUSAL = "Changes are switched off in the demo.";
+
+/** Refuses every change in the demo company with READ_ONLY and the reason `demo`, as the server does (PILOT-B11). */
+function refusedInDemo(resolve: Resolver): Resolver {
+  return (parent, args, context, info) => {
+    const tenantId = context.session?.tenantId;
+    const tenant = tenantId ? mockTenants().find((candidate) => candidate.id === tenantId) : undefined;
+    if (isDemoTenant(tenant)) return refused(null, null, "READ_ONLY", "demo", DEMO_REFUSAL);
+    return resolve(parent, args, context, info);
+  };
+}
+
 /** Answers with the error that the header X-Mock-Error asks for, or runs the resolver. */
 function honourMockError(resolve: Resolver, isMutation: boolean): Resolver {
   return (parent, args, context, info) => {
@@ -858,7 +895,7 @@ function mockSchema(
         .filter((field) => !REAL_OPERATIONS.includes(field.name))
         .map((field) => {
           const mock = own[type.name]?.[field.name] ?? (generic ? (isMutation ? genericMutation(field) : genericQuery(field)) : (notBuilt(field.name) as Resolver));
-          const answer = honourMockError(mock, isMutation);
+          const answer = honourMockError(isMutation ? refusedInDemo(mock) : mock, isMutation);
           return [field.name, isMutation && live ? announced(answer) : answer];
         }),
     );

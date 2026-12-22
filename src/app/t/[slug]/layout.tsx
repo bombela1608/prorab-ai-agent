@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ShellAccountDocument } from "@/generated/graphql/account";
 import { InboxWaitingCountDocument } from "@/generated/graphql/staff";
+import { platformUrl } from "@/platform/hosts";
 import { runOperation } from "@/platform/pages";
 import { AppShell } from "@/ui/app-shell";
 import { GraphQLProvider } from "@/ui/data/client";
@@ -47,14 +48,15 @@ export default async function CompanyLayout({ children, params }: { children: Re
     .map((membership) => ({ slug: membership.tenantSlug, name: membership.tenantName }));
 
   return (
-    <ShellProvider value={{ slug, memberId: shell.me.id, tenantStatus: shell.tenant.status, permissions }}>
+    <ShellProvider value={{ slug, memberId: shell.me.id, tenantStatus: shell.tenant.status, isDemo: shell.tenant.isDemo, permissions }}>
       <GraphQLProvider slug={slug}>
         <ToastProvider>
           <MenuCountsProvider loaded={counts}>
             <MenuCountRefresh readsInbox={has.has(INBOX_PERMISSION)} />
             <AppShell
               menu={menu}
-              tenant={{ name: shell.tenant.legalName, slug: shell.tenant.slug, status: shell.tenant.status }}
+              tenant={{ name: shell.tenant.legalName, slug: shell.tenant.slug, status: shell.tenant.status, isDemo: shell.tenant.isDemo }}
+              websiteUrl={platformUrl().href}
               member={{ name: shell.me.name, email: shell.me.email }}
               companies={companies}
               search={<ShellSearch menu={menu} />}

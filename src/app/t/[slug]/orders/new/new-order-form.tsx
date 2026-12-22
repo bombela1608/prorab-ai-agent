@@ -7,7 +7,7 @@ import { AppointmentHoldDocument, CustomerChoicesDocument, OrderConfirmDocument,
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { newKey, useRunChange } from "@/ui/data/client";
-import { useCan, useShell } from "@/ui/data/shell";
+import { useCan, useReadOnlyReason, useShell } from "@/ui/data/shell";
 import { EntityPicker, type EntityOption } from "@/ui/entity-picker";
 import { grossOf } from "@/modules/catalog/pricing";
 import { formatAddress, formatMoment, formatMoney, parseMoney } from "@/ui/format";
@@ -95,6 +95,8 @@ export function NewOrderForm({
   const shell = useShell();
   const canPlan = useCan("schedule.manage");
   const canCreateCustomer = useCan("customer.manage");
+  // In the demo, or in a read-only company, the order can be filled in but not created (PILOT-F10).
+  const readOnly = useReadOnlyReason();
   const { currency, country, timeZone } = setting.tenant;
   const locations = setting.locations.nodes.filter((location) => !location.archivedAt);
   const services = setting.catalogItems.nodes.filter((item) => !item.archivedAt);
@@ -356,7 +358,7 @@ export function NewOrderForm({
       )}
       <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
         <Button onClick={() => router.back()}>{t("common.cancel")}</Button>
-        <Button tone="primary" pending={saving} onClick={() => void save()}>
+        <Button tone="primary" pending={saving} disabledReason={readOnly ?? undefined} onClick={() => void save()}>
           {created ? t("newOrder.tryAgain") : !withoutTime && canPlan && hold ? t("newOrder.createAndConfirm") : t("newOrder.create")}
         </Button>
       </div>
