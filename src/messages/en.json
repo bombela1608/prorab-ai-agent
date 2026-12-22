@@ -2288,6 +2288,16 @@
       "awayUntil": "Away until {date}",
       "visitOne": "1 visit today",
       "visits": "{count} visits today"
+    },
+    "customers": {
+      "title": "Customers",
+      "newThisMonth": "New this month",
+      "top": "Paid the most in 90 days",
+      "customer": "Customer",
+      "paid": "Paid",
+      "noPayments": "No payments in the last 90 days",
+      "empty": "No customers yet",
+      "import": "Import customers"
     }
   },
   "import": {

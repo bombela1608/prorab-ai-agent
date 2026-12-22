@@ -534,6 +534,7 @@ const dashboard = dashboardResolvers({
     employees: (...call) => staffResolvers.Query.employees(...call),
     appointments: schedule.Query.appointments,
     timeOff: schedule.Query.timeOff,
+    customers: customers.Query.customers,
   },
   zoneOf: (context) => tenantOf(context.session as MockSession).timeZone,
   locationOf: (context, locationId) => {
