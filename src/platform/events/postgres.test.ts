@@ -172,6 +172,20 @@ describe("postgres event bus", () => {
     expect(await retryFailedEvent(newId())).toBe(false);
   });
 
+  it("gives only the events of one company when delivery is limited to it", async () => {
+    const mine = await createCompany(database);
+    const bus = createPostgresEventBus();
+    const type = `test.${newId()}`;
+    const seen: string[] = [];
+    bus.on(type, async (event) => void seen.push(event.tenantId));
+    await withTenant(company.id, (tx) => bus.publish(tx, eventOf(type)));
+    await withTenant(mine.id, (tx) => bus.publish(tx, eventOf(type, mine.id)));
+    while ((await bus.deliver(new Date(), { tenantId: mine.id })) > 0);
+    expect(seen).toEqual([mine.id]);
+    await drain(bus, new Date());
+    expect(seen).toEqual([mine.id, company.id]);
+  });
+
   it("reports as waiting only an event that is due, from the time it became due", async () => {
     const own = await createCompany(database);
     const bus = createPostgresEventBus();

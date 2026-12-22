@@ -1,5 +1,5 @@
 import { config } from "@/platform/config";
-import { emailSender, type Email, type EmailSender } from "@/platform/email";
+import { emailSender, emailSenderFor, type Email, type EmailSender } from "@/platform/email";
 import { errorReporter } from "@/platform/error-reporter";
 import { RETRY_DELAYS_MS } from "@/platform/events/postgres";
 import { errorFields, log } from "@/platform/log";
@@ -116,15 +116,18 @@ async function sendForCompany(company: { id: string; slug: string }, now: Date, 
  * Sends the due emails of notices in every company, at most NOTIFICATION_EMAIL_BATCH per company. A failed send is
  * tried again after RETRY_DELAYS_MS, then given up with failed_at and the error. Returns how many emails it handled.
  * `only` limits the round to one company, for tests that move the clock.
+ * A copy of the demo company always sends with the fake of emailSenderFor, also when a sender is given.
  * Cost: the list of companies, then per company one claiming update, and per email about four short transactions.
  */
-export async function sendNotificationEmails(now: Date, sender: EmailSender = emailSender(), only: { tenantId?: string } = {}): Promise<number> {
-  const companies = await asSystem((tx) => tx.tenant.findMany({ where: only.tenantId ? { id: only.tenantId } : {}, select: { id: true, slug: true }, orderBy: { id: "asc" } }));
+export async function sendNotificationEmails(now: Date, sender?: EmailSender, only: { tenantId?: string } = {}): Promise<number> {
+  const companies = await asSystem((tx) =>
+    tx.tenant.findMany({ where: only.tenantId ? { id: only.tenantId } : {}, select: { id: true, slug: true, isDemo: true }, orderBy: { id: "asc" } }),
+  );
   let handled = 0;
   for (const company of companies) {
     // One company that fails, as with a lock or a timeout, must not stop the emails of the others.
     try {
-      handled += await sendForCompany(company, now, sender);
+      handled += await sendForCompany(company, now, company.isDemo ? await emailSenderFor(company.id) : (sender ?? emailSender()));
     } catch (error) {
       log.warn("Notification emails of a company failed, tried again next round", { tenantId: company.id, ...errorFields(error) });
       errorReporter().report(error, { tenantId: company.id });

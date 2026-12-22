@@ -19,6 +19,8 @@ export interface NewCompany {
   country: string;
   timeZone: string;
   currency: string;
+  /** A copy of the demo company (PILOT-B11). */
+  isDemo?: boolean;
 }
 
 /** Who creates a company before anyone is a member of it. */
@@ -34,17 +36,20 @@ export interface ProvisionSteps {
 
 /**
  * Creates an active company with its history, in one transaction with the given steps: if any part fails, no row
- * remains. MVP-B3 calls it for a new workspace; the example data and tests use it too.
+ * remains. MVP-B3 calls it for a new workspace; the example data, the demo company and tests use it too. `now` is the
+ * time of its history: the demo company is made in the past.
  * Cost: one transaction.
  */
-export async function provisionCompany(company: NewCompany, options: ScopeOptions & { steps?: ProvisionSteps; actor?: Actor } = {}): Promise<{ id: string; slug: string }> {
+export async function provisionCompany(
+  company: NewCompany,
+  options: ScopeOptions & { steps?: ProvisionSteps; actor?: Actor; now?: Date } = {},
+): Promise<{ id: string; slug: string }> {
   const id = company.id ?? newId();
-  const now = new Date();
-  const { steps = {}, actor = PROVISIONING_ACTOR, ...scopeOptions } = options;
+  const { steps = {}, actor = PROVISIONING_ACTOR, now = new Date(), ...scopeOptions } = options;
   await inNewCompany(
     id,
     async (tx) => {
-      await tx.tenant.create({ data: { ...company, id, status: TENANT.initial } });
+      await tx.tenant.create({ data: { ...company, id, status: TENANT.initial, createdAt: now, updatedAt: now } });
       await steps.system?.(tx);
     },
     async (tx) => {

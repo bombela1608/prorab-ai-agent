@@ -9,17 +9,12 @@ import { listenForEvents } from "@/platform/events/wake";
 import { errorFields, log } from "@/platform/log";
 import { liveUpdates } from "@/platform/live";
 import { fireDueTimers } from "@/platform/transitions/timers";
-import { registerConversationHandlers } from "@/modules/conversations";
 import { deleteOldConversations } from "@/modules/conversations/retention";
-import { deleteUnkeptFiles, registerFileHandlers } from "@/modules/files";
-import { registerFinanceHandlers } from "@/modules/finance";
-import { registerQuoteHandlers } from "@/modules/quotes/sending";
-import { closeStuckImports, registerImportHandlers } from "@/modules/crm/import/job";
-import { registerKnowledgeHandlers } from "@/modules/knowledge/processing";
+import { deleteUnkeptFiles } from "@/modules/files";
+import { closeStuckImports } from "@/modules/crm/import/job";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
-import { deleteOldNotifications, registerNotificationHandlers, sendNotificationEmails } from "@/modules/notifications";
-import { registerScheduleHandlers } from "@/modules/schedule";
-import { registerTeamHandlers } from "@/modules/team";
+import { deleteOldNotifications, sendNotificationEmails } from "@/modules/notifications";
+import { registerHandlers } from "@/handlers";
 
 /** Longest wait for the running round and jobs after SIGTERM. See MVP-B1. */
 export const STOP_GRACE_MS = 30_000;
@@ -81,15 +76,7 @@ async function main() {
     throw error;
   }
 
-  registerTeamHandlers(eventBus());
-  registerScheduleHandlers(eventBus());
-  registerFinanceHandlers(eventBus());
-  registerQuoteHandlers(eventBus());
-  registerFileHandlers(eventBus());
-  registerConversationHandlers(eventBus());
-  registerKnowledgeHandlers(eventBus());
-  registerImportHandlers(eventBus());
-  registerNotificationHandlers(eventBus());
+  registerHandlers(eventBus());
   const rounds = startRounds(eventBus(), otherWork);
 
   // Without the wake messages the worker still reads the table every IDLE_PAUSE_MS.
