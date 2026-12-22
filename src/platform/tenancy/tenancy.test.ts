@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { createCompany } from "../../../test/companies";
-import { asPurge, asSystem, findCompany, TenantScopeError, withTenant } from "./index";
+import { asPurge, asSystem, findCompany, inNewCompany, readOnlyScope, TenantScopeError, withTenant } from "./index";
 
 const databaseUrl = inject("databaseUrl");
 const database = createDatabase(databaseUrl);
@@ -11,6 +11,7 @@ const owner = createDatabase(inject("ownerDatabaseUrl"));
 
 let alpha: { id: string; slug: string };
 let beta: { id: string; slug: string };
+let demo: { id: string; slug: string };
 
 const HOURS = { weekly: { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, exceptions: [] };
 
@@ -30,6 +31,9 @@ beforeAll(async () => {
   beta = await createCompany(database);
   await addRows(alpha.id, "Alpha North");
   await addRows(beta.id, "Beta North");
+  demo = await createCompany(database);
+  await addRows(demo.id, "Demo North");
+  await owner.tenant.update({ where: { id: demo.id }, data: { isDemo: true } });
 });
 
 afterAll(async () => {
@@ -172,6 +176,122 @@ describe("withTenant", () => {
 
   it("throws for an id that is not a UUID", async () => {
     await expect(withTenant("alpha'; drop table tenant; --", async () => null, { database })).rejects.toBeInstanceOf(TenantScopeError);
+  });
+});
+
+/**
+ * Every table that app_runtime may read, from the catalog, so a new table is checked without a change of this test.
+ * Tables of other test files, such as `test_event_result`, start with `test_` and are left out.
+ */
+async function runtimeTables(): Promise<string[]> {
+  const rows = await owner.$queryRaw<{ name: string }[]>`
+    select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and has_table_privilege('app_runtime', c.oid, 'SELECT') and left(c.relname, 5) <> 'test_'
+    order by 1`;
+  return rows.map((r) => r.name);
+}
+
+/** The number of rows of each table that the role sees in the company, read on the application login. */
+async function rowsSeen(role: string, tenantId: string, tables: string[]): Promise<Record<string, number>> {
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const seen: Record<string, number> = {};
+    for (const table of tables) {
+      await client.query("begin");
+      await client.query("select set_config('role', $1, true), set_config('app.tenant_id', $2, true)", [role, tenantId]);
+      const { rows } = await client.query(`select count(*)::int as n from ${table}`);
+      await client.query("rollback");
+      seen[table] = rows[0].n;
+    }
+    return seen;
+  } finally {
+    await client.end();
+  }
+}
+
+// PILOT-B11, Done when 4: app_demo selects where app_runtime selects, only in a company with is_demo, and has no other right.
+describe("app_demo", () => {
+  it("may select every table that app_runtime may select, and do nothing else", async () => {
+    const tables = await runtimeTables();
+    expect(tables).toEqual(expect.arrayContaining(["tenant", "app_user", "location", "tenant_setting"]));
+    const rights = await owner.$queryRaw<{ name: string; select: boolean; other: boolean }[]>`
+      select c.relname as name, has_table_privilege('app_demo', c.oid, 'SELECT') as select,
+        has_table_privilege('app_demo', c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') as other
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind in ('r', 'v', 'm') and left(c.relname, 5) <> 'test_'`;
+    expect(rights.filter((r) => tables.includes(r.name) && !r.select).map((r) => r.name), "tables that app_runtime reads and app_demo does not").toEqual([]);
+    expect(rights.filter((r) => r.select && !tables.includes(r.name)).map((r) => r.name), "tables that only app_demo reads").toEqual([]);
+    expect(rights.filter((r) => r.other).map((r) => r.name), "tables that app_demo may change").toEqual([]);
+    const columns = await owner.$queryRaw<{ name: string }[]>`
+      select distinct table_name as name from information_schema.column_privileges where grantee = 'app_demo' and privilege_type <> 'SELECT'`;
+    expect(columns, "columns that app_demo may change").toEqual([]);
+    const policies = await owner.$queryRaw<{ name: string; cmd: string }[]>`
+      select tablename as name, cmd from pg_policies where 'app_demo' = any(roles) and cmd <> 'SELECT'`;
+    expect(policies, "policies of app_demo for a change").toEqual([]);
+  });
+
+  it("sees in the demo company what app_runtime sees there, and nothing in any other company", async () => {
+    const tables = await runtimeTables();
+    const runtime = await rowsSeen("app_runtime", demo.id, tables);
+    expect(runtime.location).toBeGreaterThan(0);
+    expect(await rowsSeen("app_demo", demo.id, tables)).toEqual(runtime);
+    const other = await rowsSeen("app_demo", alpha.id, tables);
+    expect(Object.entries(other).filter(([, n]) => n > 0).map(([table]) => table), "tables that app_demo reads in a real company").toEqual([]);
+  });
+});
+
+describe("withTenant with readOnly", () => {
+  it("reads the demo company", async () => {
+    const names = await withTenant(demo.id, async (tx) => (await tx.location.findMany()).map((l) => l.name), { database, readOnly: true });
+    expect(names).toEqual(["Demo North"]);
+    expect(await withTenant(demo.id, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: demo.id } }), { database, readOnly: true })).toMatchObject({ isDemo: true });
+  });
+
+  it("reads nothing of a company without is_demo", async () => {
+    const seen = await withTenant(alpha.id, async (tx) => ({ tenants: await tx.tenant.count(), locations: await tx.location.count() }), { database, readOnly: true });
+    expect(seen).toEqual({ tenants: 0, locations: 0 });
+  });
+
+  // PILOT-B11, Done when 3: with no check in the code, the database refuses the write.
+  it("lets the database refuse every write", async () => {
+    const write = (tx: Parameters<Parameters<typeof withTenant>[1]>[0]) =>
+      tx.location.create({ data: { id: newId(), tenantId: demo.id, name: "Written", timeZone: "UTC", businessHours: HOURS } });
+    await expect(withTenant(demo.id, write, { database, readOnly: true })).rejects.toThrow(/permission denied/);
+    await expect(withTenant(demo.id, (tx) => tx.tenant.update({ where: { id: demo.id }, data: { legalName: "Changed" } }), { database, readOnly: true })).rejects.toThrow(/permission denied/);
+    await expect(withTenant(demo.id, (tx) => tx.tenantSetting.deleteMany(), { database, readOnly: true })).rejects.toThrow(/permission denied/);
+    // A call without the option inside a read-only one stays read-only.
+    await expect(withTenant(demo.id, () => withTenant(demo.id, write, { database }), { database, readOnly: true })).rejects.toThrow(/permission denied/);
+    expect(await owner.location.count({ where: { tenantId: demo.id } })).toBe(1);
+  });
+
+  it("throws inside a call for the same company that may write", async () => {
+    await expect(withTenant(demo.id, () => withTenant(demo.id, async () => null, { database, readOnly: true }), { database })).rejects.toBeInstanceOf(
+      TenantScopeError,
+    );
+  });
+
+  it("changes nothing without the option: app_runtime writes in the demo company", async () => {
+    const id = newId();
+    await withTenant(demo.id, (tx) => tx.location.create({ data: { id, tenantId: demo.id, name: "Runtime", timeZone: "UTC", businessHours: HOURS } }), { database });
+    await owner.location.delete({ where: { id } });
+  });
+});
+
+// PILOT-B11.3: a request of a demo session runs in readOnlyScope, so code that passes no option still reads as app_demo.
+describe("readOnlyScope", () => {
+  it("makes every withTenant inside it read-only", async () => {
+    const write = (tx: Parameters<Parameters<typeof withTenant>[1]>[0]) =>
+      tx.location.create({ data: { id: newId(), tenantId: demo.id, name: "Written", timeZone: "UTC", businessHours: HOURS } });
+    await expect(readOnlyScope(() => withTenant(demo.id, write, { database }))).rejects.toThrow(/permission denied/);
+    expect(await readOnlyScope(() => withTenant(alpha.id, (tx) => tx.location.count(), { database }))).toBe(0);
+    expect(await readOnlyScope(() => withTenant(demo.id, (tx) => tx.location.count(), { database }))).toBe(1);
+    await expect(readOnlyScope(() => inNewCompany(newId(), async () => {}, async () => null, { database }))).rejects.toBeInstanceOf(TenantScopeError);
+  });
+
+  it("ends with its function", async () => {
+    await readOnlyScope(async () => null);
+    expect(await withTenant(alpha.id, (tx) => tx.location.count(), { database })).toBe(1);
   });
 });
 

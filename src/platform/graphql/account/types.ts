@@ -102,7 +102,7 @@ AccountRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     linkedProviders: t.field({ type: ["String"], nullable: { list: false, items: false }, resolve: get("linkedProviders") }),
     memberships: t.field({ type: [AccountMembershipRef], nullable: { list: false, items: false }, resolve: get("memberships") }),
     sessions: t.field({ type: [SessionRef], nullable: { list: false, items: false }, resolve: get("sessions") }),
-    isDemo: t.field({ type: "Boolean", nullable: false, description: "A login of the demo. Every change answers READ_ONLY with the reason demo.", resolve: notBuilt("Account.isDemo") }),
+    isDemo: t.field({ type: "Boolean", nullable: false, description: "A login of the demo. Every change answers READ_ONLY with the reason demo.", resolve: get("isDemo") }),
     mfaEnabled: t.field({ type: "Boolean", nullable: false, resolve: get("mfaEnabled") }),
     mfaRequired: t.field({ type: "Boolean", nullable: false, description: "True if the login is owner or admin in a company.", resolve: get("mfaRequired") }),
     factors: t.field({ type: [FactorRef], nullable: { list: false, items: false }, resolve: get("factors") }),

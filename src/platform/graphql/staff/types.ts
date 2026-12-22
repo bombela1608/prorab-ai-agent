@@ -769,6 +769,7 @@ CustomerFilterRef.implement({ fields: (t) => ({
     ownerId: t.field({ type: "ID", required: false, }),
     kind: t.field({ type: CustomerKindRef, required: false, }),
     tagIds: t.field({ type: ["ID"], required: { list: false, items: true }, }),
+    created: t.field({ type: DateTimeRangeRef, required: false, description: "Customers created in this period (PILOT-F7.D23).", }),
   }) });
 
 LeadRef.implement({ interfaces: [NodeRef], fields: (t) => ({

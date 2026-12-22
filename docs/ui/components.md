@@ -10,15 +10,15 @@ Each component has a Storybook page with all states in light theme, in English a
 
 Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`.
 
-- Props: `nav`, `tenant`, `member`, `search`
-- States: trial and read-only banner
+- Props: `nav`, `tenant`, `member`, `search`, `websiteUrl`
+- States: trial and read-only banner, demo banner when `tenant.isDemo`
 
 ### DemoBanner
 
 Says on every page of the demo that the data is invented and changes are switched off.
 
-- Props: `onTour`, `onSignUp`, `onLeave`
-- States: tour running, session ending
+- Props: `websiteUrl`. "Create your company" and "Leave the demo" end the session, then open the sign-up or the website. "Show me around" comes with the tour (PILOT-F11)
+- States: session ending
 
 ### PortalShell
 
@@ -97,14 +97,14 @@ Table with sorting, filters, paging, row actions. Cards on phones.
 Columns with cards that can be dragged or moved by menu.
 
 - Props: `columns`, `onMove`
-- States: drop allowed, drop refused with reason
+- States: drop allowed, drop refused with reason. In a read-only company or the demo every column refuses with the reason
 
 ### Calendar
 
 Day, week and team view with drag, resize and keyboard moves.
 
 - Props: `view`, `resources`, `events`, `onMove`
-- States: held, conflict, saving, moved back
+- States: held, conflict, saving, moved back. In a read-only company or the demo a dropped visit moves back, and a toast says why
 
 ### Timeline
 
@@ -119,6 +119,7 @@ Workflow state in the language of the company.
 
 - Props: `machine`, `state`
 - States: one tone per meaning: neutral, info, success, warning, danger
+- Besides the workflows, the dashboard's own states: `due`, `quoteSeen`, `quoteValidity` and `teamToday` (Working, Away, Off today)
 
 ### KpiCard
 
@@ -144,7 +145,7 @@ One block of the dashboard: a title, the link to its list ("See all", or a label
 - States: loading (a skeleton of the same height as the content, so the page does not jump), empty (what it means and the next step), error (with Try again), hidden (`allowed` is false when the person may not open its list)
 - The content has a least height by `size` (`short` or `tall`) in every state. Colours, space and type only from the tokens.
 - On a phone its link is at least 44 px high. On the start page each block streams on its own: the page shows the block in its loading state until its list arrives, so the slowest list does not hold the others.
-- Its place on the start page is a slot of `SLOT` in `src/app/t/[slug]/dashboard-layout.ts` (#485, #523, #549). At 1280 px: the checklist Getting started (full row, until it is finished); the four numbers; revenue by week (8) and Needs attention (4); today and this week (8) and My tasks (4); lead pipeline, waiting conversations and top unpaid invoices (4 each); recent payments and activity (6 each); quotes with the customer, conversion and cash this week (4 each); overdue follow-ups and AI activity (6 each); orders by status (6). On a phone, one column: checklist, numbers, today, Needs attention, My tasks, overdue follow-ups, waiting conversations, leads, revenue, the week, unpaid invoices, payments, activity, quotes with the customer, cash this week, conversion, AI activity, orders by status. The crew view is part of Today. A block not built, or that the person may not open, leaves no hole.
+- Its place on the start page is a slot of `SLOT` in `src/app/t/[slug]/dashboard-layout.ts` (#485, #523, #549, #547, #548). At 1280 px: the checklist Getting started (full row, until it is finished); the four numbers; revenue by week (8) and Needs attention (4); today and this week (8) and My tasks (4); lead pipeline, waiting conversations and top unpaid invoices (4 each); recent payments and activity (6 each); quotes with the customer, conversion and cash this week (4 each); overdue follow-ups and AI activity (6 each); orders by status and customers (6 each). On a phone, one column: checklist, numbers, today, Needs attention, My tasks, overdue follow-ups, waiting conversations, leads, revenue, the week, unpaid invoices, payments, activity, quotes with the customer, cash this week, conversion, AI activity, orders by status, customers. The crew view is part of Today. A block not built, or that the person may not open, leaves no hole.
 
 ### BarChart
 
@@ -234,7 +235,7 @@ PDF or image in the page.
 Connects fields, checks and errors. Built on React Hook Form and Zod.
 
 - Props: `schema`, `onSubmit`
-- States: saving, failed, conflict
+- States: saving, failed, conflict, read-only. In the demo the fields can be filled in; saving is disabled with the reason
 
 ### TextField
 
@@ -382,8 +383,8 @@ Asks for password, passkey or code before a sensitive action.
 
 Leads through steps on several pages. Each step points at an element with `data-tour`.
 
-- Props: `steps`, `onEnd`
-- States: step, waiting for the element, element missing, small, phone sheet
+- Props: `steps`, `name` (the key of the step in the session storage), `path`, `onNavigate`, `onEnd`
+- States: step, waiting for the element (no box, up to 5 seconds), element missing, small, phone sheet
 
 ### Toast
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { modelSettingProblems } from "@/modules/ai/model/settings";
 
 /**
  * All settings of the application and the worker, read once at the start.
@@ -88,7 +89,19 @@ const schema = z
     EMBEDDINGS_ADAPTER: z.enum(["tei", "fake"]).optional(),
     EMBEDDINGS_URL: z.url({ protocol: /^https?$/ }).optional(),
 
+    /**
+     * The language model of the chat and the one that answers when it fails (PILOT-B3), as `<provider>:<model>`. Without
+     * AI_MODEL conversations go to people. Online only models of approvedModels start (src/modules/ai/model/settings.ts).
+     */
+    AI_MODEL: z.string().min(1).optional(),
+    AI_FALLBACK_MODEL: z.string().min(1).optional(),
+
     SIGN_UP_CODE: z.string().min(1).optional(),
+    /**
+     * The public demo (PILOT-B11): true lets `/auth/demo` start demo sessions. Off by default, because it opens a login
+     * without password; the owner switches it on. Off, `/auth/demo` answers 404 and open demo sessions end.
+     */
+    DEMO_ENABLED: boolean.default(false),
     /**
      * Proxies in front of the application that add the client address to X-Forwarded-For: 1 for the load balancer.
      * Entries before theirs come from the browser and are not trusted.
@@ -121,6 +134,9 @@ const schema = z
       require("SMTP_PORT", "EMAIL_ADAPTER is smtp");
     }
     if (config.EMBEDDINGS_ADAPTER === "tei") require("EMBEDDINGS_URL", "EMBEDDINGS_ADAPTER is tei");
+    for (const { setting, problem } of modelSettingProblems(config, { online: isImage(config), production: config.NODE_ENV === PRODUCTION })) {
+      issues.addIssue({ code: "custom", path: [setting], message: problem });
+    }
     for (const [name, example] of KEY_SETTINGS) {
       const pairs = (config[name] ?? "").split(",").filter(Boolean);
       // A token is checked only with the first key of its id, so a reused id would end every token of the other key.

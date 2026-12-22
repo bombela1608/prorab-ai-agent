@@ -288,7 +288,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 
 As an owner, I start with my existing customers and see how the month goes.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23). Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B8](backend.md#pilot-b8-sms-and-email), [PILOT-B9](backend.md#pilot-b9-import-and-clean-records); wireframes [dashboard](../../wireframes/owner-dashboard.svg), [import](../../wireframes/customer-import.svg), [merge](../../wireframes/customer-merge.svg), [channels](../../wireframes/channels.svg)
 
@@ -416,7 +416,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I open the demo with one click and see what the product does.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built (#585): `/demo` with "Look as the owner" and "Look as the specialist", the question before a real login is signed out, the page after the end of a demo session and while the demo is switched off, the link "Try the demo" on the sign-in page while the demo is on, and the demo session of the mock with the demo company `demo` and its two demo logins. A page of the demo company that asks for sign-in opens `/demo` with "The demo has ended", because only demo logins are its members. Built (#586): DemoBanner with "Create your company" and "Leave the demo" in the shell when `Tenant.isDemo`; `useReadOnly` and its reason also for the demo, so ActionButton and Form are disabled with "Changes are switched off in the demo."; forms of the demo can be filled in; dragging on Board and Calendar moves nothing and says why; the mock refuses every change in the demo company with `READ_ONLY` and `demo`, and gives it the example records of alpha; the walk of every staff page in `e2e/demo-read-only.spec.ts`. Open: "Show me around" with the tour (PILOT-F11); the link on the marketing page (#589) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B11](backend.md#pilot-b11-public-demo), [showing what is allowed](../../ui/README.md#showing-what-is-allowed); wireframes [demo start](../../wireframes/demo-start.svg), [demo](../../wireframes/demo.svg)
 
@@ -452,7 +452,7 @@ Operations: REST `/auth/demo`, `/auth/sign-out`; `tenant`, `account`
 
 As a visitor of the demo, I follow a short tour and understand what the product does for my company.
 
-**Status:** Not started · **Needs:** F10, F2, F4, F5, F7, F8, F9
+**Status:** In progress. Built (#587): the component Tour in `src/ui` on Radix Popover, with its stories at 320 and 1280 px. Open: the steps of both tours in `src/app/demo/tours.ts`, the `data-tour` attributes on the pages, "Show me around", "Take the phone tour" and "Take the office tour", and done when 1 and 3 · **Needs:** F10, F2, F4, F5, F7, F8, F9
 
 **Read first:** [PILOT-F10](#pilot-f10-demo), `DEMO_RECORDS` in [PILOT-B11](backend.md#pilot-b11-public-demo); wireframes [tour](../../wireframes/tour.svg), [tour on a phone](../../wireframes/tour-phone.svg)
 

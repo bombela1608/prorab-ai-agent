@@ -5,9 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { Button } from "@/ui/button";
 import { useCan } from "@/ui/data/shell";
 import { t } from "@/ui/messages";
-
-/** Name of the URL parameter of the open employee: an id, or `new`. */
-export const EMPLOYEE_PARAM = "employee";
+import { EMPLOYEE_PARAM } from "./employee-paths";
 
 /** Opens the drawer of a new employee. Hidden without employee.manage. */
 export function AddEmployeeButton() {

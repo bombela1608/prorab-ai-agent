@@ -1,4 +1,5 @@
 import { config } from "@/platform/config";
+import { isDemoCompany } from "@/platform/demo";
 import { createFakeEmbedder } from "./fake";
 import { createTeiEmbedder } from "./tei";
 
@@ -61,4 +62,16 @@ export function embedder(): Embedder {
           : createMissingEmbedder();
   }
   return current;
+}
+
+let demo: Embedder | undefined;
+
+/**
+ * The embedder for the documents and searches of a company: the fake for a copy of the demo company, so the demo makes no
+ * request to the embedding service (PILOT-B11), else the embedder of EMBEDDINGS_ADAPTER. Cost: isDemoCompany.
+ */
+export async function embedderFor(tenantId: string): Promise<Embedder> {
+  if (!(await isDemoCompany(tenantId))) return embedder();
+  demo ??= createFakeEmbedder({ keep: false });
+  return demo;
 }

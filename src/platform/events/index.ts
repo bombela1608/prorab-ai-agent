@@ -29,6 +29,8 @@ export interface StartOptions {
   onFinished?: (group: JobGroup) => void;
   /** Takes events of these groups only, such as the group of a job that just ended. Default: every group. */
   groups?: readonly JobGroup[];
+  /** Takes events of this company only, as the build of the demo company does for its copy. Default: every company. */
+  tenantId?: string;
 }
 
 /**
@@ -47,8 +49,8 @@ export interface EventBus {
   start(now: Date, options?: StartOptions): Promise<number>;
   /** Resolves when every started handler has ended. */
   idle(): Promise<void>;
-  /** Starts waiting events and waits for them. Returns the number whose handlers all succeeded. */
-  deliver(now: Date): Promise<number>;
+  /** Starts waiting events and waits for them. Returns the number whose handlers all succeeded. `only` limits it to one company. */
+  deliver(now: Date, only?: { tenantId?: string }): Promise<number>;
 }
 
 let current: EventBus | undefined;

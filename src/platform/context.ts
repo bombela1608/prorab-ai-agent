@@ -25,4 +25,9 @@ export interface RequestContext {
   sessionId?: string | null;
   /** The member, role ranges and locations of a signed-in staff member. Missing for the system and in tests of commands. */
   access?: StaffAccess;
+  /**
+   * Set for a demo session (PILOT-B11): every mutation answers READ_ONLY with `demo`, and the request reads as
+   * `app_demo`. `retryAfter` is set once the session sent too many requests in a minute.
+   */
+  demo?: { retryAfter: number | null };
 }

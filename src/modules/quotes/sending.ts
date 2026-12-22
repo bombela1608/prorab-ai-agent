@@ -5,7 +5,7 @@ import { readContact } from "@/modules/company/contact";
 import { addressLines, type PdfAddress } from "@/modules/finance/pdf";
 import { mainEmail, questionsLine } from "@/modules/finance/sending";
 import type { Transaction } from "@/platform/db";
-import { emailSender } from "@/platform/email";
+import { emailSenderFor } from "@/platform/email";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
@@ -160,7 +160,7 @@ async function sendWithPdf(event: DomainEvent, statuses: readonly string[], text
     questions: questionsLine(email.contact, brand.name),
   };
   try {
-    await emailSender().send({ to: email.to, fromName: brand.name, ...texts(values, email.link), attachments: [{ fileName: file.name, contentType: PDF_TYPE, content }] });
+    await (await emailSenderFor(tenantId)).send({ to: email.to, fromName: brand.name, ...texts(values, email.link), attachments: [{ fileName: file.name, contentType: PDF_TYPE, content }] });
   } catch (error) {
     log.warn("Quote email failed, tried again later", { quoteId, eventId: event.id, type: event.type });
     throw error;
