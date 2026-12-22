@@ -2318,5 +2318,36 @@
     "previewText": "Your quote is ready. Check it and accept it online.",
     "previewButton": "Accept quote",
     "saved": "The brand is saved."
+  },
+  "demo": {
+    "start": {
+      "title": "Try the demo",
+      "intro": "Bright Home Services is an invented company, and all of its customers, orders and money are invented too. Look around as long as you like, but nothing can be changed.",
+      "ownerTitle": "Look as the owner",
+      "ownerText": "Leads, quotes, calendar, invoices and the AI assistant.",
+      "specialistTitle": "Look as the specialist",
+      "specialistText": "The visits of today on the phone, one step at a time.",
+      "privacy": "Not a real company. The demo sets no cookie except the session.",
+      "endedTitle": "The demo has ended",
+      "ended": "Your demo session is over. Start it again to go on looking around.",
+      "offTitle": "The demo is not available now",
+      "off": "Try again later, or create your own company.",
+      "createCompany": "Create your company",
+      "signedInTitle": "You are signed in",
+      "signedIn": "You are signed in as {email}. Sign out to open the demo. Your choice stays.",
+      "signedInNoEmail": "You are signed in. Sign out to open the demo. Your choice stays.",
+      "signOutAndOpen": "Sign out and open the demo",
+      "failed": "The demo did not open. Try again.",
+      "offline": "No connection. Try again when you are back online.",
+      "tooMany": "Many demos were started from your network. Try again in {minutes} minutes.",
+      "signInQuestion": "Want to look around first?",
+      "signInLink": "Try the demo",
+      "api": {
+        "role": "Choose the owner or the specialist.",
+        "signedIn": "You are signed in. Sign out first to open the demo.",
+        "off": "The demo is not available now.",
+        "notBuilt": "The demo is not built on the server yet."
+      }
+    }
   }
 }
