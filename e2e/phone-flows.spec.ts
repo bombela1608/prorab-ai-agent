@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { reactStarted, signIn } from "./helpers";
+import { freshRecord, reactStarted, signIn } from "./helpers";
 
 // The main MVP flows of a field worker and an office person on a phone, on the mock. Every page of the walk fits the
 // width of the screen: nothing makes the page scroll sideways. The specialist's own steps on a visit are in
@@ -33,13 +33,14 @@ test("an owner signs in on a phone and starts on a page that fits", async ({ pag
 });
 
 test("a specialist signs in on a phone, opens a visit of today and finishes it", async ({ page }) => {
+  // Its own visit of today, so the walk meets no other test and a retry finds it as it was.
+  const { visitId } = await freshRecord(page, "order", { customer: "Rachel Cole", services: ["Drain cleaning"], visit: { time: "13:30" } });
   await signIn(page, "Specialist", "/t/alpha");
   await expect(page).toHaveURL(/\/t\/alpha\/work$/);
   await expect(page.getByRole("heading", { name: /^Today · / })).toBeVisible();
   await expectFits(page, "My visits");
 
-  // Its own visit of today (src/mocks/orders.ts), so the walk meets no other test.
-  await page.getByRole("link", { name: /13:30 · Drain cleaning.*Rachel Cole/ }).click();
+  await page.locator(`a[href$="/work/${visitId}"]`).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expectFits(page, "the visit");
   for (const [name, saved] of [["On my way", "On my way: saved."], ["Arrived", "Arrived: saved."], ["Start", "Start: saved."]]) {
@@ -79,8 +80,19 @@ test("an office person records a payment on an invoice on a phone", async ({ pag
   await page.getByRole("list", { name: "All" }).getByRole("button", { name: "INV-7", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Invoice INV-7", level: 1 })).toBeVisible({ timeout: 30_000 });
   await expectFits(page, "the invoice");
+  // The open invoices load slowly, as on a phone. The amount waits for their balance, or the balance would join what was
+  // typed meanwhile ("87.101.00", CI run 51005463054).
+  let release = () => {};
+  const loaded = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/t/alpha/graphql", async (route) => {
+    if ((route.request().postDataJSON() as { operationName?: string } | null)?.operationName === "PaymentInvoices") await loaded;
+    await route.continue();
+  });
   await page.getByRole("button", { name: "Record payment" }).click();
   const dialog = page.getByRole("dialog", { name: "Record payment" });
+  await expect(dialog.getByLabel("Amount")).not.toBeEditable();
+  release();
+  await expect(dialog.getByLabel("Amount")).toHaveValue(/^\d+\.\d{2}$/);
   await expectFits(page, "the payment dialog");
   await dialog.getByLabel("Amount").fill("1.00");
   await dialog.getByRole("button", { name: "Record $1.00" }).click();
