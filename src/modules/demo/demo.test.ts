@@ -4,7 +4,8 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import "@/platform/graphql/endpoints";
 import { registerHandlers } from "@/handlers";
 import { readSettings } from "@/modules/company/queries";
-import { staffAccess } from "@/modules/team/access";
+import { readOwnerDashboard } from "@/modules/reports/dashboard";
+import { staffAccess, staffContext } from "@/modules/team/access";
 import { createDatabase } from "@/platform/db";
 import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
@@ -31,8 +32,15 @@ afterAll(async () => {
 
 beforeAll(async () => {
   registerHandlers(eventBus());
+  const started = Date.now();
   copy = await buildDemoCompany({ slug: `demo-test-${newId().slice(-12)}`, bus: eventBus() });
-}, 300_000);
+  // The time and size of a copy, for the pull request: both grow the database each night until the purge.
+  const rows = await owner.$queryRaw<{ n: number }[]>`
+    select sum((xpath('/row/n/text()', query_to_xml(format('select count(*) as n from %I where tenant_id = %L', c.table_name, ${copy.id}::text), false, true, '')))[1]::text::int)::int as n
+    from information_schema.columns c join information_schema.tables t on t.table_schema = c.table_schema and t.table_name = c.table_name
+    where c.table_schema = 'public' and c.column_name = 'tenant_id' and t.table_type = 'BASE TABLE'`;
+  console.log(`Demo copy built in ${Math.round((Date.now() - started) / 1000)} s with ${rows[0].n} rows.`);
+}, 600_000);
 
 const count = (table: string) => owner.$queryRawUnsafe<{ n: number }[]>(`select count(*)::int as n from ${table} where tenant_id = $1::uuid`, copy.id).then((rows) => rows[0].n);
 
@@ -54,8 +62,29 @@ function documentedStatuses(): Map<string, string[]> {
   return result;
 }
 
+type Money = { amount: bigint };
+/** The fields of ownerDashboard that the test reads; the blocks are read when asked, so most are promises. */
+interface Board {
+  revenue: Money;
+  activeOrders: number;
+  newLeads: number;
+  unpaid: Money;
+  overdue: Money;
+  attention: Promise<unknown[]>;
+  weeks: Promise<{ start: string; revenue: Money; newLeads: number }[]>;
+  pipeline: Promise<{ count: number }[]>;
+  orderStatuses: Promise<{ status: string; count: number }[]>;
+  topUnpaid: Promise<unknown[]>;
+  recentActivity(first: number): Promise<unknown[]>;
+  cashWeek: Promise<{ amount: Money }[]>;
+  conversion: Promise<{ leads: number; quoted: number; won: number }>;
+  teamToday: Promise<{ visits: number; status: string }[]>;
+  newCustomers: Promise<{ count: number }>;
+  topCustomers: Promise<unknown[]>;
+}
+
 describe("a copy of the demo company", () => {
-  it("is a demo company of Los Angeles with the size of B11", async () => {
+  it("is a demo company of Los Angeles with a year of work", async () => {
     const tenant = await owner.tenant.findUniqueOrThrow({ where: { id: copy.id } });
     expect(tenant).toMatchObject({ isDemo: true, legalName: DEMO_COMPANY.legalName, timeZone: "America/Los_Angeles", status: "active" });
     const sizes = {
@@ -68,28 +97,44 @@ describe("a copy of the demo company", () => {
       conversations: await count("conversation"),
       documents: await count("knowledge_document"),
     };
-    expect(sizes).toEqual({ locations: 1, employees: 6, customers: 40, leads: 15, orders: 30, invoices: 25, conversations: 8, documents: 3 });
+    expect(sizes).toMatchObject({ locations: 2, employees: 11, documents: 3 });
+    expect(sizes.customers).toBeGreaterThanOrEqual(150);
+    expect(sizes.customers).toBeLessThanOrEqual(250);
+    expect(sizes.orders).toBeGreaterThanOrEqual(400);
+    expect(sizes.orders).toBeLessThanOrEqual(700);
+    expect(sizes.leads).toBeGreaterThanOrEqual(150);
+    expect(sizes.invoices).toBeGreaterThanOrEqual(300);
+    expect(sizes.conversations).toBeGreaterThanOrEqual(40);
+    // Some customers have a second address and a second contact.
+    expect(await count("customer_address")).toBeGreaterThan(sizes.customers);
+    expect(await count("customer_contact")).toBeGreaterThan(2 * sizes.customers);
   });
 
-  it("has 8 weeks of visits, and visits today", async () => {
+  it("has 12 months of visits, visits for 2 weeks, and visits today for each field worker who is not away", async () => {
     const visits = await owner.appointment.findMany({ where: { tenantId: copy.id }, select: { startsAt: true } });
     const day = 24 * 60 * 60 * 1000;
     const now = Date.now();
     const first = Math.min(...visits.map((visit) => visit.startsAt.getTime()));
     const last = Math.max(...visits.map((visit) => visit.startsAt.getTime()));
-    expect((now - first) / day).toBeGreaterThan(5 * 7);
-    expect((last - now) / day).toBeGreaterThan(6);
+    expect((now - first) / day).toBeGreaterThan(340);
+    expect((last - now) / day).toBeGreaterThan(12);
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(new Date());
-    const todays = visits.filter((visit) => new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(visit.startsAt) === today);
-    expect(todays.length).toBeGreaterThanOrEqual(2);
+    const todays = await owner.appointmentAssignment.findMany({
+      where: { tenantId: copy.id, appointment: { status: { in: ["scheduled", "held"] } } },
+      select: { appointment: { select: { startsAt: true } }, employee: { select: { fullName: true } } },
+    });
+    const working = new Set(todays.filter((row) => new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(row.appointment.startsAt) === today).map((row) => row.employee.fullName));
+    // Marco Ruiz is on vacation today; the dispatcher stays in the office.
+    expect([...working].sort()).toEqual(["Dina Roy", "Luis Garcia", "Nina Brandt", "Omar Aziz", "Priya Shah", "Sam Lee", "Tom Becker"]);
   });
 
-  it("uses only invented emails and phones of 555-0100 to 555-0199", async () => {
+  it("uses only invented emails at demo.example and phones of 555-0100 to 555-0199", async () => {
     const contacts = await owner.customerContact.findMany({ where: { tenantId: copy.id }, select: { kind: true, valueNormalized: true } });
     const leads = await owner.lead.findMany({ where: { tenantId: copy.id }, select: { contactEmail: true, contactPhone: true } });
     const emails = [...contacts.filter((contact) => contact.kind === "email").map((contact) => contact.valueNormalized), ...leads.flatMap((lead) => (lead.contactEmail ? [lead.contactEmail] : []))];
     const phones = [...contacts.filter((contact) => contact.kind === "phone").map((contact) => contact.valueNormalized), ...leads.flatMap((lead) => (lead.contactPhone ? [lead.contactPhone] : []))];
-    expect(emails.filter((email) => !email.endsWith("@example.com"))).toEqual([]);
+    const logins = await owner.appUser.findMany({ where: { id: { in: Object.values(DEMO_LOGINS).map((login) => login.id) } }, select: { email: true } });
+    expect([...emails, ...logins.map((login) => login.email)].filter((email) => !email.endsWith("@demo.example"))).toEqual([]);
     expect(phones.filter((phone) => !/^\+1\d{3}55501\d\d$/.test(phone))).toEqual([]);
   });
 
@@ -121,6 +166,38 @@ describe("a copy of the demo company", () => {
     const quote = await owner.quote.findUniqueOrThrow({ where: { id: ids.quote }, include: { customer: true } });
     expect([quote.customer.displayName, quote.status]).toEqual(["Hill Cafe", "pending_approval"]);
     expect(ids.conversation).toBeTruthy();
+  });
+
+  it("fills every block of the owner's dashboard, with each of the 8 weeks and the last 30 days", async () => {
+    const access = (await staffAccess(copy.id, DEMO_LOGINS.owner.id, new Date()))!;
+    const context = staffContext(copy.id, access, newId(), null);
+    const to = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(new Date());
+    const from = new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(new Date(Date.parse(`${to}T12:00:00Z`) - 29 * 86_400_000));
+    const board = (await readOwnerDashboard(context, { period: { from, to } })) as unknown as Board;
+    const amount = (money: Money) => Number(money.amount);
+    expect(amount(board.revenue)).toBeGreaterThan(0);
+    expect(board.activeOrders).toBeGreaterThan(0);
+    expect(board.newLeads).toBeGreaterThan(0);
+    expect(amount(board.unpaid)).toBeGreaterThan(0);
+    expect(amount(board.overdue)).toBeGreaterThan(0);
+    expect((await board.attention).length).toBeGreaterThan(0);
+    const weeks = await board.weeks;
+    expect(weeks).toHaveLength(8);
+    expect(weeks.filter((week) => amount(week.revenue) === 0 || week.newLeads === 0)).toEqual([]);
+    const pipeline = await board.pipeline;
+    expect(pipeline.filter((row) => row.count > 0).length).toBeGreaterThanOrEqual(5);
+    const orders = Object.fromEntries((await board.orderStatuses).map((row) => [row.status, row.count]));
+    expect([orders.REQUESTED, orders.CONFIRMED, orders.IN_PROGRESS].every((count) => count > 0)).toBe(true);
+    expect((await board.topUnpaid).length).toBeGreaterThan(0);
+    expect((await board.recentActivity(10)).length).toBe(10);
+    expect((await board.cashWeek).some((row) => amount(row.amount) > 0)).toBe(true);
+    const conversion = await board.conversion;
+    expect([conversion.leads, conversion.quoted, conversion.won].every((count) => count > 0)).toBe(true);
+    const team = await board.teamToday;
+    expect(team.some((row) => row.visits > 0)).toBe(true);
+    expect(team.some((row) => row.status !== team[0].status)).toBe(true);
+    expect((await board.newCustomers).count).toBeGreaterThan(0);
+    expect((await board.topCustomers).length).toBeGreaterThan(0);
   });
 
   it("opens on the dashboard for the owner, not on the start steps", async () => {

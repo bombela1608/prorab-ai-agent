@@ -137,7 +137,8 @@ export function describeFailure(outcome: Exclude<Outcome<unknown>, { kind: "ok" 
     case "LIMIT_REACHED":
       return { kind: "message", text: t("errors.limitReached") };
     case "READ_ONLY":
-      return { kind: "message", text: t("errors.readOnly") };
+      // The reason says which: the demo, a suspended or a closing company.
+      return { kind: "message", text: reasonText(first.reason, t("errors.readOnly")) };
     case "FORBIDDEN":
       return { kind: "message", text: reasonText(first.reason, t("errors.forbidden")) };
     case "RATE_LIMITED":
