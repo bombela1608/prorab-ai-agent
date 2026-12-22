@@ -20,8 +20,8 @@ const REFUSAL = { code: "READ_ONLY", reason: "demo" };
 const STORED_OPERATIONS = "src/generated/graphql/operations.json";
 /** The header that marks a change sent by our pages (IDEMPOTENCY_KEY_HEADER). */
 const IDEMPOTENCY_KEY = "idempotency-key";
-/** A build of the demo copy takes about 20 seconds locally. */
-const BUILD_MS = 180_000;
+/** A build of the demo copy with its year of data takes 1 to 4 minutes, longer on a busy computer. */
+const BUILD_MS = 480_000;
 const PHONE = { width: 390, height: 844 };
 
 type Role = "owner" | "specialist";
@@ -105,7 +105,7 @@ test.describe("refused changes, with the reason on the page", () => {
     const changes = countChanges(page);
     await startFromSignIn(page, "owner");
     await page.goto("/t/demo/orders");
-    await page.getByRole("button", { name: "SO-512" }).click();
+    await page.getByRole("button", { name: "SO-512", exact: true }).click();
     await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
     await page.getByRole("textbox", { name: "Note" }).fill("Call before the visit");
     await expectRefused(page.getByRole("button", { name: "Add note" }));
@@ -118,14 +118,20 @@ test.describe("refused changes, with the reason on the page", () => {
     const changes = countChanges(page);
     await startFromSignIn(page, "owner");
     await page.goto("/t/demo/calendar");
-    const visit = page.getByRole("button", { name: /^\d{1,2}:\d{2}–\d{1,2}:\d{2} · / }).first();
+    // A visit that can move: done and past visits of the year of data are plain buttons, not draggable ones.
+    const visit = page.locator("main button[aria-roledescription='draggable']").filter({ hasText: /^\d{1,2}:\d{2}–\d{1,2}:\d{2} · / }).first();
+    await expect(visit).toBeVisible();
+    // The columns of eleven employees are wider than the window: the mouse reaches only a visit on the screen.
+    await visit.scrollIntoViewIfNeeded();
     const label = (await visit.textContent())!;
     const box = (await visit.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + 5);
+    // Taken in its middle: the top of a visit at the start of the day lies under the sticky row of names.
+    const middle = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width / 2, middle);
     await page.mouse.down();
     // Moved in steps, so the drag starts and passes over other times.
-    await page.mouse.move(box.x + box.width / 2, box.y + 40, { steps: 5 });
-    await page.mouse.move(box.x + box.width / 2, box.y + 120, { steps: 10 });
+    await page.mouse.move(box.x + box.width / 2, middle + 40, { steps: 5 });
+    await page.mouse.move(box.x + box.width / 2, middle + 120, { steps: 10 });
     await page.mouse.up();
     await expect(page.getByRole("status").filter({ hasText: DEMO_REASON }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: label.slice(0, 20) }).first()).toBeVisible();
@@ -137,8 +143,11 @@ test.describe("refused changes, with the reason on the page", () => {
     const page = await visitor(browser);
     const changes = countChanges(page);
     await startFromSignIn(page, "owner");
-    await page.goto("/t/demo/invoices");
-    await page.getByRole("button", { name: "INV-99" }).click();
+    // The invoice of the tour, paid in part, so a payment can still be recorded (DEMO_NUMBERS in src/modules/demo/build.ts).
+    // It is opened from its order, the order of the tour: the lists of a year of data change with the day of the build.
+    await page.goto("/t/demo/orders");
+    await page.getByRole("button", { name: "SO-512", exact: true }).click();
+    await page.getByRole("link", { name: "INV-1104", exact: true }).click();
     await expect(page).toHaveURL(/\/t\/demo\/invoices\/[^/]+$/);
     await page.getByRole("button", { name: "Record payment" }).click();
     const dialog = page.getByRole("dialog", { name: "Record payment" });
@@ -201,7 +210,7 @@ test("the nightly switch to a new copy leaves an open page working with the data
   const page = await visitor(browser);
   await startFromSignIn(page, "owner");
   await page.goto("/t/demo/orders");
-  await page.getByRole("button", { name: "SO-512" }).click();
+  await page.getByRole("button", { name: "SO-512", exact: true }).click();
   await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
   const before = page.url();
 
@@ -210,7 +219,7 @@ test("the nightly switch to a new copy leaves an open page working with the data
   // The open page goes on: its menu leads to the list of the new copy, whose order has a new id.
   await page.getByRole("link", { name: "Orders", exact: true }).first().click();
   await expect(page).toHaveURL(/\/t\/demo\/orders$/);
-  await page.getByRole("button", { name: "SO-512" }).click();
+  await page.getByRole("button", { name: "SO-512", exact: true }).click();
   await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
   expect(page.url()).not.toBe(before);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
