@@ -1,5 +1,6 @@
 // The invented people, services and places of the demo company "Bright Home Services" (PILOT-B11). Every name is
-// invented. Emails end in @example.com, and phones are 555-0100 to 555-0199, which are not given to real people.
+// invented. Emails end in @demo.example, and phones are 555-0100 to 555-0199 of Los Angeles area codes, which are not
+// given to real people.
 
 /** The logins of the demo. They have no password and sign in only through a demo session. */
 export interface DemoLogin {
@@ -12,26 +13,44 @@ export interface DemoLogin {
 }
 
 export const DEMO_LOGINS = {
-  owner: { id: "01960000-0000-7000-8000-00000000d001", email: "anna.lopez@example.com", fullName: "Anna Lopez", role: "owner", position: "Owner" },
-  specialist: { id: "01960000-0000-7000-8000-00000000d002", email: "dina.roy@example.com", fullName: "Dina Roy", role: "specialist", position: "Plumber" },
+  owner: { id: "01960000-0000-7000-8000-00000000d001", email: "anna@demo.example", fullName: "Anna Lopez", role: "owner", position: "Owner" },
+  specialist: { id: "01960000-0000-7000-8000-00000000d002", email: "dina@demo.example", fullName: "Dina Roy", role: "specialist", position: "Plumber" },
   // Writes quotes with a discount above the limit of the role, so a quote waits for an approval of the owner.
-  operations: { id: "01960000-0000-7000-8000-00000000d003", email: "ben.carter@example.com", fullName: "Ben Carter", role: "operations", position: "Office manager" },
+  operations: { id: "01960000-0000-7000-8000-00000000d003", email: "ben@demo.example", fullName: "Ben Carter", role: "operations", position: "Office manager" },
 } as const satisfies Record<string, DemoLogin>;
 
-/** Employees without a login. With the three logins they make the 6 employees of the company. */
+/** Days of work before today: a year. The company starts on that day, so the dashboard has 12 months of history. */
+export const DEMO_PAST_DAYS = 365;
+
+/** Employees without a login. With the three logins they make the 11 employees of the company. */
 export const TECHNICIANS = [
   { key: "luis", fullName: "Luis Garcia", position: "HVAC technician" },
   { key: "sam", fullName: "Sam Lee", position: "Plumber" },
   { key: "omar", fullName: "Omar Aziz", position: "Technician" },
+  { key: "priya", fullName: "Priya Shah", position: "Plumber" },
+  { key: "marco", fullName: "Marco Ruiz", position: "HVAC technician" },
+  { key: "nina", fullName: "Nina Brandt", position: "Lead technician" },
+  { key: "tom", fullName: "Tom Becker", position: "Apprentice" },
+  { key: "grace", fullName: "Grace Okafor", position: "Dispatcher" },
 ] as const;
 
 export type Worker = "dina" | (typeof TECHNICIANS)[number]["key"];
+
+/** The employees who go to visits: the dispatcher stays in the office. */
+export const FIELD_WORKERS: readonly Worker[] = ["dina", "luis", "sam", "omar", "priya", "marco", "nina", "tom"];
 
 export const LOCATION = {
   name: "Los Angeles",
   address: { line1: "2400 Sunset Blvd", city: "Los Angeles", region: "CA", postalCode: "90026", country: "US" },
   phone: "+12135550199",
-  email: "brighthome.office@example.com",
+  email: "office@demo.example",
+};
+
+/** The second location, which serves the customers of Pasadena and Glendale. */
+export const SECOND_LOCATION = {
+  name: "Pasadena",
+  address: { line1: "180 Colorado Blvd", city: "Pasadena", region: "CA", postalCode: "91101", country: "US" },
+  cities: ["Pasadena", "Glendale"] as readonly string[],
 };
 
 /** Services of the catalog, with their price in cents. */
@@ -106,7 +125,7 @@ const NAMES = [
 /** Companies among the customers, with the person who speaks for them. */
 const COMPANIES: Record<string, string> = { "Hill Cafe": "Laura Hill", "Oak Dental": "Peter Oak" };
 
-const emailOf = (name: string) => `${name.toLowerCase().replace(/[^a-z ]/g, "").trim().replace(/ +/g, ".")}@example.com`;
+const emailOf = (name: string) => `${name.toLowerCase().replace(/[^a-z ]/g, "").trim().replace(/ +/g, ".")}@demo.example`;
 
 /** A phone of the range 555-0100 to 555-0199. Customers use 0100 to 0139, leads and visitors 0140 to 0189. */
 export const phoneOf = (index: number) => `(213) 555-${String(100 + index).padStart(4, "0")}`;
@@ -135,6 +154,55 @@ export const CUSTOMERS: DemoCustomer[] = NAMES.map((name, index) => {
 });
 
 /** A person who writes in the chat or calls, before they are a customer. Phones 555-0140 and up. */
+/** The area codes of Los Angeles for the phones: each gives 100 numbers of 555-0100 to 555-0199. */
+const AREA_CODES = ["213", "323", "310", "626", "818"];
+
+/** A phone of the range 555-0100 to 555-0199 in the area code `area`, numbered by `index`. */
+export const phoneIn = (area: number, index: number) => `(${AREA_CODES[area % AREA_CODES.length]}) 555-${String(100 + (index % 100)).padStart(4, "0")}`;
+
+const FIRST_NAMES = ["Aaron", "Bella", "Carlos", "Dana", "Elena", "Felix", "Gina", "Hugo", "Ivy", "Jonah", "Kara", "Luca", "Maya", "Nate", "Opal", "Pablo", "Quinn", "Rita", "Seth", "Tara", "Uma", "Vince", "Wendy", "Xavi", "Yara", "Zane"];
+const LAST_NAMES = ["Abbott", "Barlow", "Castro", "Dorsey", "Ellis", "Finch", "Garner", "Holt", "Irwin", "Jensen", "Keller", "Lowry", "Moreno", "Nash", "Osborn", "Pruitt", "Quade", "Rios", "Sutton", "Tate"];
+const BUSINESSES = ["Sunrise Bakery", "Echo Park Gym", "Silver Lake Dental", "Arroyo Books", "Mesa Coffee", "Canyon Yoga", "Harbor Pets", "Redwood Salon", "Juniper Florist", "Atlas Print Shop", "Lotus Noodle Bar", "Granite Fitness", "Willow Day Spa", "Copper Kettle Diner", "Blue Fern Studio", "Palm Laundry", "Orchard Market"];
+
+/** The customers after the first 40: people and small businesses, made during the year. */
+export const MORE_CUSTOMERS = 170;
+
+/**
+ * Customer `index` of the year, from 40 on: a person or a business, one or two addresses and contacts. Phones of the
+ * area codes 323 and 310, and of 818 or 213 for a second contact. The same index gives the same customer in every copy.
+ */
+export function customerOfYear(index: number): DemoCustomer & { second: { address: DemoCustomer["address"] | null; contactName: string | null; phone: string | null } } {
+  const k = index - CUSTOMERS.length;
+  const business = k % 10 === 4 ? BUSINESSES[Math.floor(k / 10) % BUSINESSES.length] : null;
+  const person = `${FIRST_NAMES[k % FIRST_NAMES.length]} ${LAST_NAMES[(k * 7) % LAST_NAMES.length]}`;
+  const name = business ? `${business}${k >= 10 * BUSINESSES.length ? " 2" : ""}` : person;
+  const place = CITIES[(k * 3) % CITIES.length];
+  const address = { line1: `${100 + k * 11} ${STREETS[(k * 3) % STREETS.length]}`, city: place.city, region: "CA", postalCode: place.postalCode, country: "US" };
+  const otherPlace = CITIES[(k * 3 + 1) % CITIES.length];
+  return {
+    index,
+    name,
+    kind: business ? "COMPANY" : "PERSON",
+    contactName: business ? person : null,
+    phone: phoneIn(1 + Math.floor(k / 100), k),
+    email: `${emailOf(business ? person : name).replace("@", `.${k}@`)}`,
+    address,
+    second: {
+      // A rental or a second shop for every fifth customer, and a second person to call for every fourth.
+      address: k % 5 === 2 ? { line1: `${20 + k * 13} ${STREETS[(k * 7 + 2) % STREETS.length]}`, city: otherPlace.city, region: "CA", postalCode: otherPlace.postalCode, country: "US" } : null,
+      contactName: k % 4 === 1 ? `${FIRST_NAMES[(k + 5) % FIRST_NAMES.length]} ${LAST_NAMES[(k * 7) % LAST_NAMES.length]}` : null,
+      // Area code 818 for the first 100, then the free numbers 0150 to 0199 of 213.
+      phone: k % 4 === 1 ? (k < 100 ? phoneIn(4, k) : phoneIn(0, 50 + Math.floor((k - 100) / 2))) : null,
+    },
+  };
+}
+
+/** A person who asks for work during the year before being a customer, numbered by `index`; phones of the area code 626. */
+export function prospectOfYear(index: number): { name: string; phone: string; email: string } {
+  const name = `${FIRST_NAMES[(index * 5 + 3) % FIRST_NAMES.length]} ${LAST_NAMES[(index * 3 + 11) % LAST_NAMES.length]}`;
+  return { name, phone: phoneIn(3, index), email: emailOf(name).replace("@", `.p${index}@`) };
+}
+
 export const PROSPECTS = [
   "Tom Reed",
   "Nina Shaw",

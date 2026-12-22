@@ -34,6 +34,18 @@ export const Desktop: Story = {};
 export const OneCompany: Story = { args: { companies: [{ slug: "alpha", name: "Alpha Home Services LLC" }] } };
 export const ReadOnly: Story = { args: { tenant: { name: "Alpha Home Services LLC", slug: "alpha", status: "READ_ONLY" } } };
 export const Phone: Story = { globals: { viewport: { value: "phone" } } };
+const DEMO = { name: "Bright Home Services", slug: "bright-home", status: "ACTIVE", isDemo: true };
+/** The demo company shows the demo banner on every page instead of the banner of a read-only company. */
+export const Demo: Story = {
+  args: { tenant: DEMO, companies: [], websiteUrl: "https://prorabagent.com/" },
+  play: async ({ canvas }) => {
+    const banner = canvas.getByRole("region", { name: "Demo" });
+    await expect(banner).toHaveTextContent("Demo of an invented company. Changes are switched off.");
+    await expect(within(banner).getByRole("button", { name: "Create your company" })).toBeEnabled();
+    await expect(within(banner).getByRole("button", { name: "Leave the demo" })).toBeEnabled();
+  },
+};
+export const DemoPhone: Story = { args: Demo.args, globals: { viewport: { value: "phone" } } };
 
 const LOADED = { [INBOX_MENU_KEY]: 2 };
 

@@ -7,5 +7,5 @@ query Shell {
     status
     role { key name permissions { permission scope } }
   }
-  tenant { id slug legalName status timeZone currency locale }
+  tenant { id slug legalName status isDemo timeZone currency locale }
 }

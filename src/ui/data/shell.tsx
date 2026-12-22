@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, type ReactNode } from "react";
+import { t } from "../messages";
 
 /** What the shell loads once: the person, the company and the permissions. See "Showing what is allowed" in docs/ui/README.md. */
 export interface ShellValue {
@@ -8,6 +9,8 @@ export interface ShellValue {
   /** The membership of the person in this company: one login in one company. Data kept on the device is kept per membership. */
   memberId: string;
   tenantStatus: string;
+  /** The company of the public demo (PILOT-F10). It is read-only, with the reason of the demo. */
+  isDemo?: boolean;
   permissions: readonly string[];
 }
 
@@ -42,7 +45,19 @@ export function usePermissions(): (permission: string) => boolean {
   return (permission) => permissions.includes(permission);
 }
 
-/** True when the company is read-only. Changes are then shown disabled, with the reason. */
+/** Why nothing can be changed in this company, or null if changes are allowed. Outside the staff app it is null. */
+export function readOnlyReason(shell: Pick<ShellValue, "tenantStatus" | "isDemo"> | null): string | null {
+  if (shell?.isDemo) return t("errors.demo");
+  if (shell?.tenantStatus === "READ_ONLY") return t("errors.readOnly");
+  return null;
+}
+
+/** The reason of useReadOnly, shown on every disabled change. See "Showing what is allowed" in docs/ui/README.md. */
+export function useReadOnlyReason(): string | null {
+  return readOnlyReason(useOptionalShell());
+}
+
+/** True when the company is read-only, or the demo. Changes are then shown disabled, with the reason. */
 export function useReadOnly(): boolean {
-  return useOptionalShell()?.tenantStatus === "READ_ONLY";
+  return useReadOnlyReason() !== null;
 }
