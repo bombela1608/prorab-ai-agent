@@ -1,8 +1,11 @@
 import type { CommandScope } from "@/platform/commands";
 import { createLead } from "@/modules/crm/new-lead";
 import { newId } from "@/platform/ids";
+import { eventBus } from "@/platform/events";
+import { languageModels } from "@/modules/ai/model/select";
+import { CUSTOMER_AUDIENCE } from "@/modules/ai/rules";
 import { CONVERSATION, startTimer, type Effect, type Guard, type RecordRow } from "@/platform/transitions";
-import { CHAT_SOURCE, MESSAGE_MAX, REOPEN_WINDOW_ELAPSED, REOPEN_WINDOW_HOURS } from "./rules";
+import { AI_RUN_REQUESTED, CHAT_SOURCE, MESSAGE_MAX, REOPEN_WINDOW_ELAPSED, REOPEN_WINDOW_HOURS } from "./rules";
 import { HOUR_MS } from "@/platform/time/units";
 
 // Guards and effects of the conversation workflow (docs/state-machines.md#conversation), PILOT-B1. The rows are in
@@ -12,16 +15,17 @@ import { HOUR_MS } from "@/platform/time/units";
 export const QUEUED = "human_queued";
 
 /**
- * AI answers from PILOT-B3 on. Until then no AI exists, so `routed` always leads to a person and a conversation cannot
- * be returned to AI.
+ * AI answers when the assistant for customers is switched on and a model is set (PILOT-B3.3). Its hours and the daily
+ * limit of cost come with PILOT-B3.5. Cost: one read of the agent.
  */
-export async function aiAvailable(): Promise<boolean> {
-  return false;
+export async function aiAvailable(scope: CommandScope): Promise<boolean> {
+  if (!languageModels().main) return false;
+  return (await scope.tx.aiAgent.count({ where: { audience: CUSTOMER_AUDIENCE, enabled: true } })) > 0;
 }
 
 /** The AI agent is switched on and within its hours. */
-export const aiOn: Guard = async () =>
-  (await aiAvailable()) ? null : { code: "GUARD_FAILED", reason: "ai_off", message: "AI does not answer for this company now." };
+export const aiOn: Guard = async ({ scope }) =>
+  (await aiAvailable(scope)) ? null : { code: "GUARD_FAILED", reason: "ai_off", message: "AI does not answer for this company now." };
 
 /** The conversation was last handled by AI, and AI answers now. */
 export const lastWithAi: Guard = async (input) =>
@@ -54,6 +58,22 @@ export const keepWaitingSince: Effect = async ({ scope, record, to }) => {
 /** A customer message or a takeover raises ai_turn, so an older AI run saves nothing. */
 export const nextAiTurn: Effect = async ({ scope, record }) => {
   await scope.tx.conversation.update({ where: { id: record.id }, data: { aiTurn: { increment: 1 } } });
+};
+
+/**
+ * Asks the worker for an answer of AI, with the turn it answers: a later message or a takeover raises ai_turn, and the
+ * run of an older turn saves nothing (PILOT-B3.3). Runs after nextAiTurn. Cost: one read of the turn, one event.
+ */
+export const startAiRun: Effect = async ({ scope, record }) => {
+  const { aiTurn } = await scope.tx.conversation.findUniqueOrThrow({ where: { id: String(record.id) }, select: { aiTurn: true } });
+  await eventBus().publish(scope.tx, {
+    id: newId(),
+    type: AI_RUN_REQUESTED,
+    tenantId: scope.tenantId,
+    occurredAt: scope.now,
+    entity: { type: CONVERSATION.machine, id: String(record.id) },
+    data: { turn: aiTurn },
+  });
 };
 
 /** A handoff that is open: nobody accepted it, and the conversation still waits for a person. */

@@ -1,0 +1,109 @@
+import { MESSAGE_MAX } from "@/modules/conversations/rules";
+import type { RequestContext } from "@/platform/context";
+import type { UserError } from "@/platform/errors";
+import { isUuid, newId } from "@/platform/ids";
+import { withTenant } from "@/platform/tenancy";
+import type { LanguageModel } from "../model";
+import { languageModels } from "../model/select";
+import { agentChanges, ANSWER_TIME_MS, PROMPT_VERSION, type AgentInput } from "../rules";
+import { costMicrosOf, HANDOFF_REASONS } from "./answer";
+import { runLoop } from "./loop";
+import { historyOf, instructionsOf, type HistoryMessage } from "./prompt";
+import { sentencesOf } from "./sentences";
+import { localNow } from "./time";
+import { aiContext, READ_TOOLS } from "./tools";
+
+// aiAgentTry (PILOT-B3): the test chat of the settings. It answers with the unsaved settings of the form, reads real
+// services, prices and free times, books nothing and stores only its cost, as an `ai_run` without a conversation.
+
+/** The reason of a test answer without a model: AI_MODEL is not set, and conversations go to people. */
+export const NO_MODEL = "ai_unavailable";
+
+export interface TryInput {
+  id: string;
+  input: AgentInput;
+  messages: { fromCustomer: boolean; body: string }[];
+}
+
+export interface TryAnswer {
+  body: string;
+  /** The card of a booking. `propose_booking` comes with PILOT-B3.6; until then there is none. */
+  proposal: null;
+  handoffReason: string | null;
+  citations: { documentTitle: string; excerpt: string; score: number }[];
+}
+
+const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
+const notFound: UserError = { code: "NOT_FOUND", message: "No assistant has this id.", field: ["id"] };
+
+/**
+ * Answers the last message of the test chat with the settings of the form over the stored ones. The messages must end
+ * with one of the customer. Cost: one transaction of three reads; the loop with its model calls and tools, without a
+ * transaction open; one transaction with the insert of the run.
+ */
+export async function tryAgent(context: RequestContext, args: TryInput, options: { model?: LanguageModel | null; clock?: () => number } = {}): Promise<{ aiTry: TryAnswer | null; errors: UserError[] }> {
+  if (!isUuid(args.id)) return { aiTry: null, errors: [notFound] };
+  const changes = agentChanges(args.input);
+  if (!changes.ok) return { aiTry: null, errors: changes.errors.map(({ field, reason, message }) => invalid(["input", field], message, reason)) };
+  const messages = args.messages.map((message) => ({ ...message, body: message.body.trim() }));
+  const errors: UserError[] = [];
+  messages.forEach((message, index) => {
+    if (!message.body) errors.push(invalid(["messages", String(index), "body"], "Write the message.", "required"));
+    else if (message.body.length > MESSAGE_MAX) errors.push(invalid(["messages", String(index), "body"], "The message is too long.", "too_long"));
+  });
+  if (!messages.at(-1)?.fromCustomer) errors.push(invalid(["messages"], "The last message must be one of the customer.", "customer_last"));
+  if (errors.length > 0) return { aiTry: null, errors };
+
+  const clock = options.clock ?? Date.now;
+  const started = clock();
+  const now = new Date(started);
+  const setting = await withTenant(context.tenantId, async (tx) => {
+    const agent = await tx.aiAgent.findUnique({ where: { id: args.id } });
+    if (!agent) return null;
+    const company = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { legalName: true, timeZone: true } });
+    return { agent: { ...agent, ...changes.changes }, company };
+  });
+  if (!setting) return { aiTry: null, errors: [notFound] };
+  const { agent, company } = setting;
+
+  const model = options.model === undefined ? languageModels().main : options.model;
+  if (!model) return { aiTry: { body: "", proposal: null, handoffReason: NO_MODEL, citations: [] }, errors: [] };
+  const history: HistoryMessage[] = messages.map((message) => ({ authorType: message.fromCustomer ? "customer" : "ai", body: message.body }));
+  const loop = await runLoop({
+    model,
+    instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent),
+    tools: READ_TOOLS,
+    messages: historyOf(history, localNow(now, company.timeZone)),
+    scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone },
+    deadline: started + ANSWER_TIME_MS,
+    clock,
+  });
+  const answered = loop.end.kind === "answer";
+  await withTenant(context.tenantId, (tx) =>
+    tx.aiRun.create({
+      data: {
+        id: newId(),
+        tenantId: context.tenantId,
+        aiAgentId: agent.id,
+        conversationId: null,
+        model: loop.model,
+        promptVersion: PROMPT_VERSION,
+        outcome: answered ? "replied" : "handed_off",
+        inputTokens: loop.inputTokens,
+        outputTokens: loop.outputTokens,
+        costMicros: costMicrosOf(loop.costUsd),
+        latencyMs: clock() - started,
+        error: loop.end.kind === "model_failed" ? loop.end.reason : null,
+      },
+    }),
+  );
+  return {
+    aiTry: {
+      body: loop.end.kind === "answer" ? sentencesOf(loop.end.text).join(" ") : "",
+      proposal: null,
+      handoffReason: loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : null,
+      citations: loop.citations.map(({ citation }) => ({ documentTitle: citation.documentTitle, excerpt: citation.excerpt, score: citation.score })),
+    },
+    errors: [],
+  };
+}
