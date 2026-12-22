@@ -2051,7 +2051,8 @@
     "dueYesterday": "Yesterday, {time}",
     "dueOn": "{day}, {time}",
     "system": {
-      "quoteClosed": "Follow up {name}: quote {number} has ended"
+      "quoteClosed": "Follow up {name}: quote {number} has ended",
+      "orderHeld": "Order {number} is on hold: plan how it goes on"
     }
   },
   "authApi": {

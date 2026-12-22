@@ -414,7 +414,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** Not started · **Needs:** B10
+**Status:** In progress. Built: hold, release and rework of orders, `orderHold`, `orderRelease`, `orderRework` (#450); the order workflow follows the [pilot transitions](../../state-machines.md#pilot-transitions), and the row of late cancelling waits for its guard (#451). Open: shifts, skills, free times, travel, `Geocoder`, areas and late cancelling (#444 to #448, #451) · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 

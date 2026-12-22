@@ -44,6 +44,7 @@ import {
   withdrawOpenQuotes,
   withinAuthorLimits,
 } from "@/modules/quotes/workflow";
+import { clearHoldReason, fulfilmentStarted, holdTask, noFulfilmentStarted } from "@/modules/orders/workflow";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -355,10 +356,20 @@ export const SALES_ORDER: Workflow = {
     { ...row("requested", "request_expired", "cancelled"), effects: [cancelOpenVisits] },
     { ...row("requested", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
     { ...row("confirmed", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
+    // Late, by the customer, under the rule `ask`: the guard comes with the rule for late cancelling (PILOT-B6.7, #451).
+    // Until then the row above always applies first.
+    row("confirmed", "customer_cancelled", "confirmed"),
     row("confirmed", "work_started", "in_progress"),
+    { ...row("confirmed", "hold_placed", "on_hold"), effects: [cancelOpenVisits, holdTask] },
     { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
+    { ...row("in_progress", "hold_placed", "on_hold"), guard: noVisitRunning, effects: [cancelOpenVisits, holdTask] },
     { ...row("in_progress", "work_completed", "completed"), effects: [billOrder] },
     { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits] },
+    { ...row("on_hold", "hold_released", "confirmed"), guard: noFulfilmentStarted, effects: [clearHoldReason] },
+    { ...row("on_hold", "hold_released", "in_progress"), guard: fulfilmentStarted, effects: [clearHoldReason] },
+    { ...row("on_hold", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
+    // The order needs a new visit; when it is finished, the order is completed and new lines are billed (PILOT-B6).
+    { ...row("completed", "rework_opened", "in_progress"), guard: reasonGiven },
     { ...row("completed", "settled", "closed"), guard: nothingToBill },
   ],
 };
@@ -566,7 +577,7 @@ export const QUOTE: Workflow = {
  * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
  * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
  */
-export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine]);
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, SALES_ORDER.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine]);
 
 /** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
