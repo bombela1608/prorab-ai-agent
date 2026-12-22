@@ -1,3 +1,4 @@
+import { DEMO_SLUG } from "@/app/demo/paths";
 import { mockRoles, type RoleName } from "./roles";
 
 // Example records of the mock for the company alpha, as in docs/milestones/mvp/integration.md#mvp-i1-one-contract.
@@ -12,6 +13,8 @@ export interface MockTenant {
   industry: string;
   country: string;
   status: "ACTIVE" | "READ_ONLY";
+  /** The read-only demo company of PILOT-B11. Only demo logins are its members. */
+  isDemo: boolean;
   timeZone: string;
   currency: string;
   locale: string;
@@ -42,6 +45,7 @@ export const TENANTS: MockTenant[] = [
     industry: "home_services",
     country: "US",
     status: "ACTIVE",
+    isDemo: false,
     timeZone: "America/Los_Angeles",
     currency: "USD",
     locale: "en-US",
@@ -53,11 +57,36 @@ export const TENANTS: MockTenant[] = [
     industry: "cleaning",
     country: "US",
     status: "ACTIVE",
+    isDemo: false,
     timeZone: "America/New_York",
     currency: "USD",
     locale: "en-US",
   },
+  {
+    id: "01960000-0000-7000-8000-00000000d000",
+    slug: DEMO_SLUG,
+    legalName: "Bright Home Services",
+    industry: "home_services",
+    country: "US",
+    status: "ACTIVE",
+    isDemo: true,
+    timeZone: "America/Chicago",
+    currency: "USD",
+    locale: "en-US",
+  },
 ];
+
+/** The demo company of the mock, as the script of PILOT-B11 builds it on the server. */
+export const DEMO_TENANT = TENANTS.find((tenant) => tenant.isDemo)!;
+
+/**
+ * The two demo logins of PILOT-B11: Anna Lopez as owner and Dina Roy as specialist. They have no password, and the
+ * demo company is their only company. Many visitors use them at once, each with a session of their own.
+ */
+export const DEMO_LOGINS = {
+  owner: { id: "01960000-0000-7000-8000-0000000d0d01", fullName: "Anna Lopez", email: "anna@demo.example", role: "Owner" },
+  specialist: { id: "01960000-0000-7000-8000-0000000d0d02", fullName: "Dina Roy", email: "dina@demo.example", role: "Specialist" },
+} as const satisfies Record<string, { id: string; fullName: string; email: string; role: RoleName }>;
 
 /** The person who signs in to the mock. Their role in alpha is chosen on /mock/sign-in. */
 export const MOCK_ACCOUNT = { id: "01960000-0000-7000-8000-0000000d0001", fullName: "Dana Brooks", email: "dana@alpha.example" };
