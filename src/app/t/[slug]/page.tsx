@@ -62,6 +62,7 @@ import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { MyTasks } from "./my-tasks";
 import { viewQuery } from "./inbox/inbox-shared";
 import { funnelHref } from "./leads/lead-shared";
+import { receivedHref } from "./payments/payment-filter";
 import { WaitingConversations } from "./waiting-conversations";
 import { shellOf, staffOf } from "./shell-data";
 import { RecentActivity } from "./recent-activity";
@@ -232,7 +233,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
         {numbers && <DashboardFilters base={base} cookie={cookie} period={choice.period} locationId={choice.locationId} locations={locations} className={SLOT.filters} />}
         {numbers && (
           <Suspense fallback={<NumbersSkeleton title={periodTitle} className={SLOT.numbers} />}>
-            <NumbersBlock numbers={numbers} base={base} title={periodTitle} leadsHref={funnelHref(slug, days, "created")} oneLocation={choice.locationId !== null} />
+            <NumbersBlock numbers={numbers} base={base} title={periodTitle} leadsHref={funnelHref(slug, days, "created")} revenueHref={receivedHref(slug, days, choice.locationId)} oneLocation={choice.locationId !== null} />
           </Suspense>
         )}
         {numbers && (
@@ -360,7 +361,7 @@ export default async function CompanyStart({ params, searchParams }: { params: P
 type Numbers = Promise<DashboardQuery["ownerDashboard"] | null>;
 
 /** The four numbers, or the error of the block in their place. */
-async function NumbersBlock({ numbers, title, ...rest }: { numbers: Numbers; base: string; title: string; leadsHref: string; oneLocation: boolean }) {
+async function NumbersBlock({ numbers, title, ...rest }: { numbers: Numbers; base: string; title: string; leadsHref: string; revenueHref: string; oneLocation: boolean }) {
   const loaded = await numbers;
   return loaded ? <DashboardNumbers numbers={loaded} title={title} className={SLOT.numbers} {...rest} /> : <DashboardBlock title={title} state="error" className={SLOT.numbers} />;
 }

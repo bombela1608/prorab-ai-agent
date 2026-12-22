@@ -1820,6 +1820,12 @@
   },
   "payments": {
     "title": "Payments",
+    "received": "Received from {from} to {to}",
+    "receivedAt": "Received at {location} from {from} to {to}",
+    "oneLocation": "one location",
+    "all": "All payments",
+    "emptyReceived": "No payment was received on these days.",
+    "emptyReceivedHint": "Choose another period on the start page, or open all payments.",
     "record": "Record payment",
     "recordTitle": "Record payment",
     "customer": "Customer",

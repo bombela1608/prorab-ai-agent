@@ -47,6 +47,54 @@ for (const width of [1280, 390]) {
   });
 }
 
+/** "$1,234.50" of an amount in cents, as the cards write money. */
+const dollars = (cents: number) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+for (const width of [1280, 390]) {
+  test(`Revenue opens the payments received in the chosen period and location, at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, "Operations", "/t/alpha");
+    const choice = page.getByRole("navigation", { name: "Period and location" });
+
+    /** Revenue of a period, and the sum of the list it opens: a table on a wide screen, a list of cards on the phone. */
+    const revenueAndList = async (period: string, location: string | null = null) => {
+      await page.goto("/t/alpha");
+      await choice.getByRole("link", { name: period }).click();
+      if (location) {
+        await choice.getByRole("combobox", { name: "Location" }).selectOption({ label: location });
+        await expect(page).toHaveURL(/location=/);
+      }
+      const revenue = page.getByRole("region", { name: period, exact: true }).first().getByRole("link", { name: /^Revenue/ });
+      await expect(revenue).toBeVisible();
+      const shown = (await revenue.textContent())!.match(/\$[\d,]+\.\d{2}/)![0];
+      expect(await revenue.getAttribute("href")).toMatch(location ? /^\/t\/alpha\/payments\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&location=[\w-]+$/ : /^\/t\/alpha\/payments\?from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}$/);
+      await revenue.click();
+      await expect(page.getByText(location ? new RegExp(`^Received at ${location} from `) : /^Received from \w+ \d+, \d{4} to \w+ \d+, \d{4}$/)).toBeVisible();
+      const rows = width < 640 ? page.getByRole("list", { name: "Payments" }).getByRole("listitem") : page.getByRole("table", { name: "Payments" }).getByRole("row").filter({ has: page.getByRole("cell") });
+      const empty = page.getByText("No payment was received on these days.");
+      await expect(rows.first().or(empty)).toBeVisible();
+      const texts = (await empty.isVisible()) ? [] : await rows.evaluateAll((all) => all.map((row) => row.textContent ?? ""));
+      expect(texts.every((text) => /Received|Partly refunded/.test(text))).toBe(true);
+      const total = texts.reduce((sum, text) => sum + Math.round(Number(text.match(/\$([\d,]+\.\d{2})/)![1].replace(/,/g, "")) * 100), 0);
+      return { shown, listed: dollars(total) };
+    };
+    // The list holds what Revenue counts: the received payments of the days of the period add up to the number.
+    for (const period of ["This week", "This quarter"]) {
+      const { shown, listed } = await revenueAndList(period);
+      expect(listed, period).toBe(shown);
+    }
+    expect(await scrollsSideways(page)).toBe(false);
+    await expectNoAxeErrors(page);
+    await page.getByRole("link", { name: "All payments" }).click();
+    await expect(page).toHaveURL(/\/payments$/);
+    await expect(page.getByText(/^Received from /)).toHaveCount(0);
+
+    // At one location: the payments of that location, which add up to its Revenue.
+    const south = await revenueAndList("This quarter", "South");
+    expect(south.listed).toBe(south.shown);
+  });
+}
+
 test("a member with one location sees the periods but no location to choose", async ({ page }) => {
   await signIn(page, "Operations", "/t/alpha", "South");
   const choice = page.getByRole("navigation", { name: "Period and location" });

@@ -1,6 +1,7 @@
 import type { GraphQLFieldResolver } from "graphql";
 import { ON_HOLD_DAYS } from "@/modules/reports/parts";
 import { BOARD_LEAD_STATUSES, changeOf, monthsToCompare, ORDER_STATUS_BARS, weekOf, weeksUpTo } from "@/modules/reports/rules";
+import { AppError } from "@/platform/errors";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
@@ -61,6 +62,8 @@ export function dashboardResolvers(deps: {
   zoneOf: (context: GraphQLContext) => string;
   /** The chosen location, or the first one of the person; its opening hours stand for the shifts (D22). */
   locationOf: (context: GraphQLContext, locationId: string | null) => MockRecord | undefined;
+  /** The locations the person is limited to, null for all, as StaffAccess.locationIds of the server. */
+  locationIdsOf: (context: GraphQLContext) => readonly string[] | null;
 }): { Query: Record<string, Resolver> } {
   return {
     Query: {
@@ -77,16 +80,22 @@ export function dashboardResolvers(deps: {
           } while (after);
           return all;
         };
+        // As the server: a location outside the person's locations is refused; the chosen one narrows every number that
+        // has a location. New leads and Conversion count all locations.
+        const at = args.locationId == null ? null : String(args.locationId);
+        const reach = deps.locationIdsOf(context);
+        if (at !== null && reach !== null && !reach.includes(at)) throw new AppError("FORBIDDEN", "The location is outside the locations of the person.");
+        const here: Args = at === null ? {} : { locationId: at };
         const period = args.period as { from: string; to: string };
         const days = Math.round((Date.parse(period.to) - Date.parse(period.from)) / DAY_MS) + 1;
         const before = { from: new Date(Date.parse(period.from) - days * DAY_MS).toISOString().slice(0, 10), to: new Date(Date.parse(period.from) - DAY_MS).toISOString().slice(0, 10) };
         const within = (value: unknown, range: { from: string; to: string }) => dayOf(value) >= range.from && dayOf(value) <= range.to;
-        const payments = session.can("payment.read") ? await rows(deps.lists.payments, { status: RECEIVED }) : null;
+        const payments = session.can("payment.read") ? await rows(deps.lists.payments, { status: RECEIVED, ...here }) : null;
         const received = (range: { from: string; to: string }) =>
           (payments ?? []).filter((payment) => within(payment.createdAt, range)).reduce((sum, payment) => sum + cents(payment.amount) - cents(payment.refunded), BigInt(0));
-        const orders = session.can("order.read") ? await rows(deps.lists.orders, { filter: { status: ACTIVE_ORDERS } }) : null;
+        const orders = session.can("order.read") ? await rows(deps.lists.orders, { filter: { status: ACTIVE_ORDERS, ...here } }) : null;
         const leads = session.can("lead.read") ? await rows(deps.lists.leads, {}) : null;
-        const open = session.can("invoice.read") ? await rows(deps.lists.invoices, { status: UNPAID }) : null;
+        const open = session.can("invoice.read") ? await rows(deps.lists.invoices, { status: UNPAID, ...here }) : null;
         const now = Date.now();
         const overdue = (open ?? []).filter((invoice) => invoice.isOverdue === true || (invoice.dueAt !== null && invoice.dueAt !== undefined && Date.parse(String(invoice.dueAt)) < now));
         const waiting = session.can("conversation.read") ? await rows(deps.lists.conversations, { filter: { status: ["HUMAN_QUEUED"] } }) : [];
@@ -104,12 +113,12 @@ export function dashboardResolvers(deps: {
         // present status when it last changed, worded as the timeline of the server words it.
         const activityOf = async () => {
           if (!session.can("history.read")) return [];
-          const all = async (permission: string, list: Resolver) => (session.can(permission) ? await rows(list, {}) : []);
+          const all = async (permission: string, list: Resolver, listArgs: Args = {}) => (session.can(permission) ? await rows(list, listArgs) : []);
           const [leadRows, orderRows, invoiceRows, paymentRows] = await Promise.all([
             all("lead.read", deps.lists.leads),
-            all("order.read", deps.lists.orders),
-            all("invoice.read", deps.lists.invoices),
-            all("payment.read", deps.lists.payments),
+            all("order.read", deps.lists.orders, { filter: { ...here } }),
+            all("invoice.read", deps.lists.invoices, here),
+            all("payment.read", deps.lists.payments, here),
           ]);
           return [
             ...leadRows.map((lead) => activity(lead, "LEAD", String(lead.contactName ?? "—"), t("timeline.leadStatus", { status: word("lead", lead.status) }))),
@@ -141,7 +150,7 @@ export function dashboardResolvers(deps: {
           const monday = Date.parse(today) - ((new Date(today).getUTCDay() + 6) % 7) * DAY_MS;
           const days = Array.from({ length: 7 }, (_, index) => new Date(monday + index * DAY_MS).toISOString().slice(0, 10));
           const result = [];
-          for (const date of days) result.push({ __typename: "DashboardDay", date, amount: sum(await rows(deps.lists.invoices, { status: UNPAID, due: { from: date, to: date } })) });
+          for (const date of days) result.push({ __typename: "DashboardDay", date, amount: sum(await rows(deps.lists.invoices, { status: UNPAID, due: { from: date, to: date }, ...here })) });
           return result;
         };
         // PILOT-F7.D16: the last 30 days to today (UTC in the mock), each count that of its leads list.
@@ -161,7 +170,7 @@ export function dashboardResolvers(deps: {
         const orderStatuses: Record<string, unknown>[] | null = session.can("order.read") ? [] : null;
         for (const status of orderStatuses ? ORDER_STATUS_BARS : []) {
           const completedIn = status === "COMPLETED" ? thisWeek : null;
-          const listed = await rows(deps.lists.orders, { filter: { status: [status], completedIn } });
+          const listed = await rows(deps.lists.orders, { filter: { status: [status], completedIn, ...here } });
           const waiting = status === "ON_HOLD" ? listed.filter((order) => Date.parse(String(order.updatedAt)) < now - ON_HOLD_DAYS * DAY_MS).length : 0;
           orderStatuses!.push({ __typename: "DashboardOrderStatus", status, count: listed.length, waiting, completedFrom: completedIn?.from ?? null, completedTo: completedIn?.to ?? null });
         }

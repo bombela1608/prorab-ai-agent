@@ -40,11 +40,12 @@ fragment PaymentRow on Payment {
   }
 }
 
-query Payments($after: String) {
+# Without a period, every payment; with one (Revenue of the first screen, PILOT-F7.D25), those received then.
+query Payments($after: String, $status: [PaymentStatus!], $period: DateTimeRange, $locationId: ID) {
   tenant {
     timeZone
   }
-  payments(first: 50, after: $after) {
+  payments(first: 50, after: $after, status: $status, period: $period, locationId: $locationId) {
     nodes {
       ...PaymentRow
     }
@@ -105,6 +106,22 @@ mutation PaymentTakeBack($id: ID!, $reason: String!) {
       message
       field
       details
+    }
+  }
+}
+
+# The zone of the company, to read the days of the address, and the names of the locations for the line above the list.
+query PaymentsFilter {
+  tenant {
+    timeZone
+  }
+}
+
+query PaymentsLocations {
+  locations(first: 100) {
+    nodes {
+      id
+      name
     }
   }
 }

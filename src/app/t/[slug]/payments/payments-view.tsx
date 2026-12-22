@@ -3,7 +3,7 @@
 import { Banknote } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
-import { PaymentsDocument, type PaymentRowFragment, type PaymentsQuery } from "@/generated/graphql/staff";
+import { PaymentsDocument, type PaymentRowFragment, type PaymentsQuery, type PaymentsQueryVariables } from "@/generated/graphql/staff";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
@@ -12,13 +12,14 @@ import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
 import { TakeBack } from "./record-payment";
 
-const NO_VARIABLES = {};
-
-/** The payments of the company. Money for an order without an invoice is marked; a received one can be taken back. */
-export function PaymentsView({ initial, canTakeBack }: { initial: PaymentsQuery; canTakeBack: boolean }) {
+/**
+ * The payments of the company, or those of the filter of the page. Money for an order without an invoice is marked; a
+ * received one can be taken back.
+ */
+export function PaymentsView({ initial, variables, filtered = false, canTakeBack }: { initial: PaymentsQuery; variables: Omit<PaymentsQueryVariables, "after">; filtered?: boolean; canTakeBack: boolean }) {
   const router = useRouter();
   const pick = useCallback((result: PaymentsQuery) => result.payments, []);
-  const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(PaymentsDocument, initial.payments, NO_VARIABLES, pick);
+  const { nodes, hasNextPage, loadMore, loadingMore, error } = useConnection(PaymentsDocument, initial.payments, variables, pick);
 
   const columns: Column<PaymentRowFragment>[] = [
     { key: "date", header: t("payments.date"), primary: true, cell: (payment) => formatCalendarDate(payment.receivedOn) },
@@ -64,7 +65,13 @@ export function PaymentsView({ initial, canTakeBack }: { initial: PaymentsQuery;
       onLoadMore={loadMore}
       loadingMore={loadingMore}
       error={error ? { reference: error.kind === "failed" ? error.requestId : null, onRetry: loadMore } : null}
-      empty={<EmptyState icon={<Banknote size={32} />} title={t("payments.empty")} description={t("payments.emptyHint")} />}
+      empty={
+        filtered ? (
+          <EmptyState icon={<Banknote size={32} />} title={t("payments.emptyReceived")} description={t("payments.emptyReceivedHint")} />
+        ) : (
+          <EmptyState icon={<Banknote size={32} />} title={t("payments.empty")} description={t("payments.emptyHint")} />
+        )
+      }
     />
   );
 }

@@ -288,7 +288,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 
 As an owner, I start with my existing customers and see how the month goes.
 
-**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23). Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
+**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22), customers (D23) and the choice of period and location (D25), where Revenue opens the payments received in the chosen days at the chosen location, and the mock counts each number at the chosen location as the server does. Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B8](backend.md#pilot-b8-sms-and-email), [PILOT-B9](backend.md#pilot-b9-import-and-clean-records); wireframes [dashboard](../../wireframes/owner-dashboard.svg), [import](../../wireframes/customer-import.svg), [merge](../../wireframes/customer-merge.svg), [channels](../../wireframes/channels.svg)
 

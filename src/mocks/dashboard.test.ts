@@ -2,13 +2,14 @@ import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { mockSession, mockStaffSchema, resetMock } from "./api";
+import { alphaLocationIdsOf, mockSession, mockStaffSchema, resetMock } from "./api";
 import type { RoleName } from "./roles";
 
 // PILOT-F7: the mock of ownerDashboard, for the first screen with the mock API. Each number is that of its list.
 
-async function run<Data>(query: string, variables: Record<string, unknown> = {}, role: RoleName = "Owner") {
-  const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session: mockSession("alpha", role), idempotencyKey: null };
+async function run<Data>(query: string, variables: Record<string, unknown> = {}, role: RoleName = "Owner", locationIds: string[] | null = null) {
+  const session = { ...mockSession("alpha", role)!, locationIds };
+  const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session, idempotencyKey: null };
   const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue });
   if (result.errors) throw result.errors[0];
   return JSON.parse(JSON.stringify(result.data)) as Data;
@@ -41,6 +42,48 @@ describe("ownerDashboard mock", () => {
   it("leaves out the numbers whose list the person may not open", async () => {
     const { ownerDashboard } = await run<{ ownerDashboard: Dashboard }>(DASHBOARD, { period: YEAR }, "HR");
     expect(ownerDashboard).toMatchObject({ revenue: null, activeOrders: null, newLeads: null, unpaid: null, attention: [] });
+  });
+});
+
+describe("ownerDashboard mock at one location (PILOT-F7.D25)", () => {
+  const AT = `query($period: DateRange!, $locationId: ID) { ownerDashboard(period: $period, locationId: $locationId) {
+    revenue { amount } activeOrders newLeads unpaid { amount } topUnpaid { id }
+  } }`;
+  const LISTS_AT = `query($locationId: ID) {
+    orders(filter: { status: [CONFIRMED, IN_PROGRESS, ON_HOLD], locationId: $locationId }, first: 200) { nodes { id } }
+    invoices(status: [OPEN, PARTIALLY_PAID], locationId: $locationId, first: 200) { nodes { id balance { amount } } }
+    payments(status: [SUCCEEDED, PARTIALLY_REFUNDED], locationId: $locationId, first: 200) { nodes { amount { amount } refunded { amount } } }
+  }`;
+  type Lists = { orders: { nodes: unknown[] }; invoices: { nodes: { id: string; balance: { amount: string } }[] }; payments: { nodes: { amount: { amount: string }; refunded: { amount: string } | null }[] } };
+  type Numbers = { revenue: { amount: string }; activeOrders: number; newLeads: number; unpaid: { amount: string }; topUnpaid: { id: string }[] };
+  const total = (values: string[]) => String(values.reduce((sum, value) => sum + BigInt(value), BigInt(0)));
+
+  it("gives at each location the numbers of the lists of that location, and New leads of all locations", async () => {
+    const all = (await run<{ ownerDashboard: Numbers }>(AT, { period: YEAR })).ownerDashboard;
+    const counted = { activeOrders: 0, unpaid: BigInt(0) };
+    for (const name of ["North", "South"]) {
+      const [locationId] = alphaLocationIdsOf([name])!;
+      const here = (await run<{ ownerDashboard: Numbers }>(AT, { period: YEAR, locationId })).ownerDashboard;
+      const lists = await run<Lists>(LISTS_AT, { locationId });
+      expect(here.activeOrders).toBe(lists.orders.nodes.length);
+      expect(here.unpaid.amount).toBe(total(lists.invoices.nodes.map((invoice) => invoice.balance.amount)));
+      expect(here.revenue.amount).toBe(String(BigInt(total(lists.payments.nodes.map((payment) => payment.amount.amount))) - BigInt(total(lists.payments.nodes.map((payment) => payment.refunded?.amount ?? "0")))));
+      expect(here.topUnpaid.every((invoice) => lists.invoices.nodes.some((open) => open.id === invoice.id))).toBe(true);
+      expect(here.newLeads).toBe(all.newLeads);
+      counted.activeOrders += here.activeOrders;
+      counted.unpaid += BigInt(here.unpaid.amount);
+    }
+    // Every order and invoice is at one location, so the two together are the whole company.
+    expect(counted.activeOrders).toBe(all.activeOrders);
+    expect(String(counted.unpaid)).toBe(all.unpaid.amount);
+    expect(counted.activeOrders).toBeGreaterThan(0);
+  });
+
+  it("refuses a location outside the locations of the person", async () => {
+    const [north] = alphaLocationIdsOf(["North"])!;
+    const [south] = alphaLocationIdsOf(["South"])!;
+    await expect(run(AT, { period: YEAR, locationId: north }, "Owner", [south])).rejects.toThrow("The location is outside the locations of the person.");
+    await expect(run(AT, { period: YEAR, locationId: south }, "Owner", [south])).resolves.toBeDefined();
   });
 });
 

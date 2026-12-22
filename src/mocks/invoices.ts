@@ -233,6 +233,23 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
     return { invoice: invoiceView(context, invoice), errors: [] };
   };
 
+  // The location of an invoice or a payment, as the server reads it (src/modules/finance/queries.ts): that of its order;
+  // a payment without an order counts where the orders of its invoices are; the rest at the oldest location.
+  const oldestLocationOf = (store: Store) => [...store.all("Location")].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id))[0]?.id ?? null;
+  const orderLocationOf = (store: Store, orderId: string | null) => (orderId ? (idOf(store.get("SalesOrder", orderId)?.location) ?? null) : null);
+  const invoiceAt = (store: Store, invoice: MockRecord, locationId: string) => {
+    const orderId = idOf(invoice.order);
+    return orderId ? orderLocationOf(store, orderId) === locationId : oldestLocationOf(store) === locationId;
+  };
+  const paymentAt = (store: Store, payment: MockRecord, locationId: string) => {
+    const orderId = idOf(payment.order);
+    if (orderId) return orderLocationOf(store, orderId) === locationId;
+    const invoices = ((payment.allocations ?? []) as { invoice: { id: string } }[]).map((part) => store.get("Invoice", part.invoice.id)).filter((invoice) => invoice != null);
+    const ordered = invoices.filter((invoice) => idOf(invoice.order));
+    if (ordered.length > 0) return ordered.some((invoice) => orderLocationOf(store, idOf(invoice.order)) === locationId);
+    return oldestLocationOf(store) === locationId;
+  };
+
   const Query: Record<string, Resolver> = {
     invoices: (_parent, args, context) => {
       const session = allowed(context, "invoice.read");
@@ -246,6 +263,7 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
             (!statuses || statuses.includes(String(invoice.status))) &&
             (args.overdue == null || invoice.isOverdue === args.overdue) &&
             (!args.customerId || idOf(invoice.customer) === args.customerId) &&
+            (!args.locationId || invoiceAt(store, invoice, String(args.locationId))) &&
             // PILOT-F7.D17: due on these days; the mock reads every due date in UTC.
             (!args.due || (typeof invoice.dueAt === "string" && invoice.dueAt.slice(0, 10) >= String((args.due as Args).from) && invoice.dueAt.slice(0, 10) <= String((args.due as Args).to))),
         )
@@ -262,10 +280,11 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
       const statuses = (args.status as string[] | null | undefined) ?? null;
       // Like the server: a period is on the time the payment was made, `to` excluded. ISO strings sort by time.
       const period = args.period ? { from: new Date(String((args.period as Args).from)).toISOString(), to: new Date(String((args.period as Args).to)).toISOString() } : null;
-      const rows = deps
-        .storeOf(session.tenantId)
+      const store = deps.storeOf(session.tenantId);
+      const rows = store
         .all("Payment")
         .filter((payment) => (!statuses || statuses.includes(String(payment.status))) && (!args.customerId || idOf(payment.customer) === args.customerId))
+        .filter((payment) => !args.locationId || paymentAt(store, payment, String(args.locationId)))
         .filter((payment) => !period || (String(payment.createdAt) >= period.from && String(payment.createdAt) < period.to))
         .map((payment) => paymentView(context, payment))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));

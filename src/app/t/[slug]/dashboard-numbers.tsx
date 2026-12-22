@@ -37,6 +37,7 @@ export function DashboardNumbers({
   base,
   title = t("start.numbers"),
   leadsHref = `${base}/leads`,
+  revenueHref = `${base}/payments`,
   oneLocation = false,
   className,
 }: {
@@ -44,6 +45,8 @@ export function DashboardNumbers({
   base: string;
   title?: string;
   leadsHref?: string;
+  /** The payments received in the period of the numbers, at their location (PILOT-F7.D25). */
+  revenueHref?: string;
   oneLocation?: boolean;
   className?: string;
 }) {
@@ -65,7 +68,7 @@ export function DashboardNumbers({
             value={money(numbers.revenue)}
             trend={trendOf(numbers.revenueChange)}
             chart={revenueLine && first.revenue && last.revenue && <Sparkline values={revenueLine} label={t("start.revenueLine", { first: money(first.revenue), last: money(last.revenue) })} />}
-            href={`${base}/payments`}
+            href={revenueHref}
           />
         )}
         {numbers.activeOrders !== null && numbers.activeOrders !== undefined && <KpiCard label={t("start.activeOrders")} value={numbers.activeOrders} href={`${base}/orders`} />}
