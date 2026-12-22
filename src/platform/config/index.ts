@@ -212,6 +212,19 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   return result.data;
 }
 
+/**
+ * Settings that start the process but leave a gap, as lines for the log at start (#567). TRUSTED_PROXIES=0 in the
+ * image makes every request an unknown address: all limits per IP, such as that of the portal, then share one counter.
+ */
+export function settingWarnings(settings: Config): string[] {
+  if (!isImage(settings)) return [];
+  const warnings: string[] = [];
+  if (settings.TRUSTED_PROXIES === 0) {
+    warnings.push("TRUSTED_PROXIES is 0: no request has a known address, so every limit per IP counts all requests together.");
+  }
+  return warnings;
+}
+
 let current: Config | undefined;
 
 /** Returns the settings of this process. Reads them at the first call. */

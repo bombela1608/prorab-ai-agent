@@ -271,7 +271,8 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 *Customer*
 - The link opens the quote without signing in. The first opening is stored as `viewed`.
 - Accepting stores name, time, IP, and the checksum of the exact PDF. Accepting twice creates one order.
-- An expired or replaced quote cannot be accepted, even from an open page. It returns `GUARD_FAILED` with the reason `quote_expired` or `quote_replaced`. The old link leads to the new revision as soon as that one is sent.
+- An expired or replaced quote cannot be accepted, even from an open page. It returns `GUARD_FAILED` with the reason `quote_expired` or `quote_replaced`. The old link leads to the new revision as soon as that one is sent. It leads there only while that revision is sent or accepted. When the newest sent revision is withdrawn, declined, expired or replaced by a draft, the old link leads nowhere (#567).
+- A signed name is one line with at least one letter or digit. Control characters, format characters such as bidi overrides and zero-width spaces, and line separators are refused with `VALIDATION`: `control_characters` or `no_letters` (#567).
 - `quoteAccept` in the staff schema records an agreement by phone. It needs a note, and stores the member instead of the name of the customer.
 - The order from a quote is `requested`, with the lines, prices and tax of the quote. It does not expire after 48 hours. The office gets a notification and plans the visit.
 - The lines and prices of an order from a quote stay as accepted. Only a person with `quote.approve` can change them. Others get `FORBIDDEN`.
@@ -291,6 +292,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 - `LINK_SIGNING_KEYS` holds the keys with their ids. New links use the newest key. During a key change the old key is still accepted, so links that were sent keep working. The change is in [PILOT-I4](integration.md#pilot-i4-safe-changes).
 - Link pages send `Referrer-Policy: no-referrer`. Access logs of the load balancer and the application write the path of a link without the token.
 - The company of a portal request comes only from the hostname.
+- The portal endpoint takes only `POST`, so the token of a link never stands in an address; `GET` answers `405`. In production it also refuses introspection (`__schema`, `__type`) with `VALIDATION`. Our tools read the schema files, not the endpoint (#567).
 - The migration adds the stage "Quoted" before "Won" to each pipeline that has no stage for `quoted`.
 - A logo is a PNG or JPEG of at most 1 MB. SVG is refused, because it can contain code.
 - The logo and the display name are also on invoices that are issued from now on.
@@ -525,7 +527,8 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 - The portal has no passwords in the pilot. `passwordSet` answers `NOT_IMPLEMENTED`.
 - Signing in stores the version of the terms that is shown above the button.
 - The session cookie belongs to the hostname of the company. The worker and the staff pages cannot use it.
-- Public operations are limited to 60 a minute per IP.
+- Public operations are limited to 60 a minute per IP. Each root field counts, aliases too. An IPv6 address counts by its /64 network.
+- The window is fixed, so up to twice the limit can pass around the end of a minute. All requests without an IP share one counter, as in [MVP-B3](../mvp/backend.md#mvp-b3-sign-up-and-sign-in): with a wrong `TRUSTED_PROXIES`, such as 1 behind a CDN that needs 2, all customers share it. The image writes a warning at start when `TRUSTED_PROXIES` is 0 (#567).
 - Deliveries, positions, reservations, surveys, devices, uploads, marketing, `verificationSend` and `verificationConfirm` in the portal schema belong to later phases and answer `NOT_IMPLEMENTED`.
 
 **Not here:** One login for several companies, passwords, photos from customers, own domain (later).

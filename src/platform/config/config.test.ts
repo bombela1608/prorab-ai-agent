@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ConfigError, EXAMPLE_LINK_SECRET, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig, LOOPBACK_HOSTS } from "./index";
+import { ConfigError, EXAMPLE_LINK_SECRET, EXAMPLE_WIDGET_SECRET, fileStoreOrigin, loadConfig, LOOPBACK_HOSTS, settingWarnings } from "./index";
 
 const example = Object.fromEntries(
   readFileSync(".env.example", "utf8")
@@ -91,6 +91,15 @@ describe("loadConfig", () => {
       it("accepts its own widget key, no purge login and a public APP_URL", () => {
         expect(loadConfig(image, "app")).toMatchObject({ APP_VERSION: "abc123" });
         expect(loadConfig(image, "worker")).toMatchObject({ APP_VERSION: "abc123" });
+      });
+
+      // #567: without a trusted proxy no request has an address, and every limit per IP shares one counter.
+      it("starts with TRUSTED_PROXIES=0, and warns that limits per IP then count all requests together", () => {
+        expect(settingWarnings(loadConfig(image, "app"))).toEqual([]);
+        const warnings = settingWarnings(loadConfig({ ...image, TRUSTED_PROXIES: "0" }, "app"));
+        expect(warnings).toEqual([expect.stringContaining("TRUSTED_PROXIES is 0")]);
+        // The production build on this computer, as in the end-to-end tests, gets no warning.
+        expect(settingWarnings(loadConfig({ ...production, TRUSTED_PROXIES: "0" }))).toEqual([]);
       });
 
       it("refuses the widget key of .env.example, which anyone can read", () => {

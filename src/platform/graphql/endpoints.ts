@@ -47,7 +47,9 @@ const account = createGraphQLServer({
 });
 
 // Customers have no sessions before PILOT-B7, so the portal answers only its public operations; the others answer
-// UNAUTHENTICATED. Its pages add their stored operations with PILOT-F6.
+// UNAUTHENTICATED. Its pages add their stored operations with PILOT-F6. In production it refuses introspection as well,
+// so its schema does not rest on the list of stored operations alone (#567); codegen, scripts/check-graphql.ts and the
+// tests read the schema files in docs/api/graphql, and the mock API has no portal.
 const portal = createGraphQLServer({
   schema: portalSchema,
   endpoint: PORTAL_GRAPHQL_PATH,
@@ -56,6 +58,7 @@ const portal = createGraphQLServer({
   onlyStoredOperations,
   publicLimit: portalLimit,
   selectionLimit: { depth: PORTAL_MAX_DEPTH, fields: PORTAL_MAX_FIELDS },
+  introspection: !onlyStoredOperations,
 });
 
 /** Route handler of the staff GraphQL endpoint. Only members of the company of the slug get answers. */
@@ -68,7 +71,12 @@ export const accountGraphQL = withRequestId((request: Request) =>
   account.handleRequest(request, { requestId: currentRequestId() }),
 );
 
-/** Route handler of the portal GraphQL endpoint of a company host. */
+/**
+ * Route handler of the portal GraphQL endpoint of a company host. Only POST: a GET carries the token of a link in its
+ * address, and addresses reach the logs of the load balancer and of proxies on the way (#567).
+ */
 export const portalGraphQL = withRequestId((request: Request) =>
-  portal.handleRequest(request, { requestId: currentRequestId() }),
+  request.method === "POST"
+    ? portal.handleRequest(request, { requestId: currentRequestId() })
+    : new Response(null, { status: 405, headers: { Allow: "POST" } }),
 );
