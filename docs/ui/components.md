@@ -112,6 +112,7 @@ Columns with cards that can be dragged or moved by menu.
 Day, week and team view with drag, resize and keyboard moves.
 
 - Props: `view`, `resources`, `events`, `onMove`
+- A visit is a brand-soft card with a brand bar at its left edge. A held visit has a dashed border, and a marked one a warning border, without the bar.
 - States: held, conflict, saving, moved back. In a read-only company or the demo a dropped visit moves back, and a toast says why
 
 ### Timeline
@@ -188,6 +189,10 @@ History of a record.
 
 - Props: `items`
 - States: load older
+
+### Record sections
+
+The parts of a record page, such as an order or an invoice: cards with a title, a table head and a summary of the main numbers. The classes are in `src/ui/record-section.ts`; pages keep their own elements and landmarks. A part whose content is already framed, such as the tasks table, takes the title only.
 
 ### DescriptionList
 

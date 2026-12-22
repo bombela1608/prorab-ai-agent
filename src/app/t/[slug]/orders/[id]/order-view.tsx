@@ -15,6 +15,7 @@ import { formatAddress, formatCalendarDate, formatMoment, formatMoney } from "@/
 import { hasPage } from "@/ui/menu";
 import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
+import { RECORD_SECTION, RECORD_SECTION_TITLE, RECORD_TABLE_HEAD } from "@/ui/record-section";
 import { StatusBadge } from "@/ui/status-badge";
 import { invoiceHref, newInvoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
@@ -111,14 +112,14 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
       {order.status === "CANCELLED" && order.cancelReason && <Callout tone="info" className="mb-4">{t("orders.cancelledBecause", { reason: order.cancelReason })}</Callout>}
       {menu.some((action) => action.kind === "cancel" && action.disabledReason) && <Callout tone="info" className="mb-4">{t("orders.visitRunning")}</Callout>}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-8">
-          <section aria-labelledby="order-lines">
-            <h2 id="order-lines" className="mb-2 text-lg font-semibold">
+        <div className="flex flex-col gap-6">
+          <section aria-labelledby="order-lines" className={RECORD_SECTION}>
+            <h2 id="order-lines" className={RECORD_SECTION_TITLE}>
               {t("orders.lines")}
             </h2>
             <table className="w-full text-left">
-              <thead className="text-sm text-text-muted">
-                <tr>
+              <thead>
+                <tr className={RECORD_TABLE_HEAD}>
                   <th scope="col">{t("orders.item")}</th>
                   <th scope="col">{t("orders.quantity")}</th>
                   <th scope="col">{t("orders.done")}</th>
@@ -130,17 +131,17 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
               <tbody>
                 {order.lines.map((line) => (
                   <tr key={line.id} className="border-t border-border">
-                    <td className="py-2">{line.description}</td>
-                    <td>{line.quantity}</td>
-                    <td>{line.fulfilledQuantity}</td>
-                    <td className="text-right">{formatMoney(line.total.amount, line.total.currency)}</td>
+                    <td className="py-3 font-medium">{line.description}</td>
+                    <td className="tabular-nums">{line.quantity}</td>
+                    <td className="tabular-nums">{line.fulfilledQuantity}</td>
+                    <td className="text-right font-semibold tabular-nums">{formatMoney(line.total.amount, line.total.currency)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </section>
-          <section aria-labelledby="order-visits">
-            <h2 id="order-visits" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-visits" className={RECORD_SECTION}>
+            <h2 id="order-visits" className={RECORD_SECTION_TITLE}>
               {t("orders.visits")}
             </h2>
             {order.appointments.length === 0 ? (
@@ -165,8 +166,8 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
               </ul>
             )}
           </section>
-          <section aria-labelledby="order-files">
-            <h2 id="order-files" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-files" className={RECORD_SECTION}>
+            <h2 id="order-files" className={RECORD_SECTION_TITLE}>
               {t("orders.files")}
             </h2>
             {files.length === 0 ? (
@@ -179,15 +180,15 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
               </ul>
             )}
           </section>
-          <section aria-labelledby="order-notes">
-            <h2 id="order-notes" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-notes" className={RECORD_SECTION}>
+            <h2 id="order-notes" className={RECORD_SECTION_TITLE}>
               {t("notes.title")}
             </h2>
             <NotesPanel subject={{ type: "SALES_ORDER", id: order.id }} notes={data.notes.nodes} timeZone={data.tenant.timeZone} onAdded={reload} />
           </section>
           {tasks && (
             <section aria-labelledby="order-tasks">
-              <h2 id="order-tasks" className="mb-2 text-lg font-semibold">
+              <h2 id="order-tasks" className={RECORD_SECTION_TITLE}>
                 {t("tasks.title")}
               </h2>
               <RecordTasks slug={slug} subject={{ type: "SALES_ORDER", id: order.id }} initial={tasks} zone={data.tenant.timeZone} now={now} />
