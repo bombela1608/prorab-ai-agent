@@ -196,7 +196,8 @@ query Invoices($status: [InvoiceStatus!], $overdue: Boolean, $due: DateRange, $l
 }
 
 # The numbers on the views, which also choose the first view.
-query InvoiceCounts {
+# The counts of the tabs, of the location the list shows (#433).
+query InvoiceCounts($locationId: ID) {
   tenant {
     timeZone
   }
@@ -208,13 +209,13 @@ query InvoiceCounts {
       timeZone
     }
   }
-  overdue: invoices(overdue: true, first: 1) {
+  overdue: invoices(overdue: true, locationId: $locationId, first: 1) {
     totalCount
   }
-  open: invoices(status: [OPEN, PARTIALLY_PAID], first: 1) {
+  open: invoices(status: [OPEN, PARTIALLY_PAID], locationId: $locationId, first: 1) {
     totalCount
   }
-  drafts: invoices(status: [DRAFT], first: 1) {
+  drafts: invoices(status: [DRAFT], locationId: $locationId, first: 1) {
     totalCount
   }
 }

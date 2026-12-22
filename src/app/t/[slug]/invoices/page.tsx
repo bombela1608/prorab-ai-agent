@@ -29,16 +29,17 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   const due = typeof query[DUE_PARAM] === "string" && isCalendarDate(query[DUE_PARAM]) ? query[DUE_PARAM] : null;
   const named = due ? "open" : isInvoiceView(query[VIEW_PARAM]) ? query[VIEW_PARAM] : null;
   // The location of the dashboard's number or bar, or chosen on the list (#433).
-  // The list asks for the location of the address at once; only if it is not one of the person's own does it ask again.
+  // The counts and the list ask for the location of the address at once; only if it is not one of the person's own do they ask again.
   // An id that is not a UUID is refused by the API, so it is not asked for.
   const value = query[LOCATION_FILTER_PARAM];
   const asked = typeof value === "string" && isUuid(value) ? value : null;
-  const [choices, counts, ofNamed] = await Promise.all([
+  const [choices, countsAsked, ofNamed] = await Promise.all([
     listLocations(context),
-    runOperation(context, InvoiceCountsDocument, {}),
+    runOperation(context, InvoiceCountsDocument, { locationId: asked }),
     named ? runOperation(context, InvoicesDocument, viewVariables(named, due, asked)) : null,
   ]);
   const locationId = locationFilterOf(query, choices);
+  const counts = asked === locationId ? countsAsked : await runOperation(context, InvoiceCountsDocument, { locationId });
   const overdue = counts.overdue.totalCount ?? 0;
   const view = named ?? firstView(overdue);
   const first = (asked === locationId ? ofNamed : null) ?? (await runOperation(context, InvoicesDocument, viewVariables(view, named ? due : null, locationId)));

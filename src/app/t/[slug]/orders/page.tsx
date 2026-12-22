@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: t("orders.title") };
 
 /**
  * Orders by view: open, to confirm, needing a visit, done or all, the last also by status; each also by location.
- * Cost: `OrderCounts` and `DashboardLocations` at the same time, then `Orders`, which needs the location (#433).
+ * Cost: `DashboardLocations`, then `Orders` and `OrderCounts` at the same time, as both need the location (#433).
  */
 export default async function OrdersPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { slug } = await params;
@@ -24,11 +24,10 @@ export default async function OrdersPage({ params, searchParams }: { params: Pro
   // A status and a period of completion apply in the view "All" only, the one a bar of the dashboard opens.
   const { status, completedIn } = view === "all" ? statusFilterOf(query) : { status: null, completedIn: null };
   // The location applies in every view, as the dashboard passes it (#433).
-  const asked = runOperation(context, OrderCountsDocument, {});
   const locations = await listLocations(context);
   const locationId = locationFilterOf(query, locations);
   const filter = { ...ORDER_VIEWS[view], ...(status ? { status } : {}), ...(completedIn ? { completedIn } : {}), ...(locationId ? { locationId } : {}), search };
-  const [first, counts] = await Promise.all([runOperation(context, OrdersDocument, { filter }), asked]);
+  const [first, counts] = await Promise.all([runOperation(context, OrdersDocument, { filter }), runOperation(context, OrderCountsDocument, { locationId })]);
   return (
     <>
       <PageHeader title={t("orders.title")} actions={<NewOrderButton />} />

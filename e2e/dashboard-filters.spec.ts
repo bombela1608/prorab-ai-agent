@@ -84,6 +84,14 @@ for (const width of [1280, 390]) {
     const orders = width < 1024 ? page.getByRole("list", { name: "All" }).getByRole("listitem") : page.locator("main").getByRole("row").filter({ hasNot: page.getByRole("columnheader") });
     await expect(orders).toHaveCount(activeOrders);
     expect(await scrollsSideways(page)).toBe(false);
+    // The count of a tab is of the same location, so it equals the list the tab opens.
+    const toConfirm = page.getByRole("navigation", { name: "Views of the orders" }).getByRole("link", { name: /To confirm/ });
+    const toConfirmCount = Number((await toConfirm.innerText()).match(/\d+/)?.[0] ?? "0");
+    await toConfirm.click();
+    await expect(page).toHaveURL(new RegExp(`view=toConfirm.*location=${location}`));
+    const confirmRows = width < 1024 ? page.locator("main").getByRole("list").last().getByRole("listitem") : page.locator("main").getByRole("row").filter({ hasNot: page.getByRole("columnheader") });
+    await expect(confirmRows).toHaveCount(toConfirmCount);
+    await page.goBack();
 
     await page.goBack();
     await card(/^Unpaid/).click();
