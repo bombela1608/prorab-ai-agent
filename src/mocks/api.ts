@@ -1,3 +1,4 @@
+import { visitFit } from "./conflicts";
 import { addResolversToSchema } from "@graphql-tools/schema";
 import { cookieValue } from "@/platform/auth/request";
 import {
@@ -843,6 +844,8 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
     if (field.name === "allowedEvents" && typeof record.__typename === "string" && typeof record.status === "string") {
       return allowedEvents(catalog, record as MockRecord, context.session);
     }
+    // Why a visit no longer fits and its travel after are read from the visits around it (PILOT-F8.4, #455).
+    if (record.__typename === "Appointment" && (field.name === "conflicts" || field.name === "travelMinutesAfter") && store) return visitFit(store, record as MockRecord)[field.name];
     // The money of an invoice follows its lines, total and balance, which change with each payment (#357).
     if (record.__typename === "Invoice" && INVOICE_MONEY_FIELDS.includes(field.name)) return invoiceMoney(record as MockRecord)[field.name];
     const value = record[field.name];

@@ -89,3 +89,34 @@ describe("a price check in the mock", () => {
     await expect(run("query($input: PricingInput!) { pricing(input: $input) { total { amount } } }", { input: { lines: [{ catalogItemId: itemId, quantity: "1" }] } })).rejects.toThrow(/archived/);
   });
 });
+
+// PILOT-F8.5 (#456): free times with the skills that the services need, as readSlots of PILOT-B6.
+describe("free times with skills in the mock", () => {
+  beforeEach(() => resetMock());
+
+  const SLOTS = "query($search: SlotSearch!) { slots(search: $search) { startsAt employees { fullName } team { fullName } } }";
+  type Slots = { slots: { startsAt: string; employees: { fullName: string }[]; team: { fullName: string }[] }[] };
+
+  async function slotsFor(name: string) {
+    const { catalogItems } = await run<{ catalogItems: { nodes: { id: string; name: string }[] } }>("{ catalogItems(kind: SERVICE, first: 50) { nodes { id name } } }");
+    const item = catalogItems.nodes.find((entry) => entry.name === name)!;
+    const from = new Date(Date.now() + 2 * 24 * 3_600_000);
+    const period = { from: from.toISOString(), to: new Date(from.getTime() + 2 * 24 * 3_600_000).toISOString() };
+    return (await run<Slots>(SLOTS, { search: { catalogItemIds: [item.id], period, durationMinutes: 60 } })).slots;
+  }
+
+  it("lists those who can do a service alone", async () => {
+    const slots = await slotsFor("Drain cleaning");
+    expect(slots.length).toBeGreaterThan(0);
+    for (const slot of slots) {
+      expect(slot.team).toEqual([]);
+      expect(slot.employees.map((person) => person.fullName).every((name) => ["Dina Roy", "Lee Chan"].includes(name))).toBe(true);
+    }
+  });
+
+  it("offers the team that must come together when no one has every skill", async () => {
+    const slots = await slotsFor("AC repair");
+    expect(slots.length).toBeGreaterThan(0);
+    for (const slot of slots) expect(slot).toEqual({ startsAt: slot.startsAt, employees: [], team: [{ fullName: "Ivan Petrov" }, { fullName: "Lee Chan" }] });
+  });
+});

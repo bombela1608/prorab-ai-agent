@@ -5,6 +5,7 @@ import { allowed } from "@/platform/graphql/session";
 import { AppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { missingSkills, teamFor } from "@/modules/schedule/availability";
 import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
@@ -395,6 +396,29 @@ export function alphaOrders(input: { customers: MockRecord[]; services: Service[
   // For the walk on a phone (e2e/phone-flows.spec.ts): a visit of Dina Roy today that only that walk reports. After the
   // others, so their numbers stay.
   visit(order({ customer: rachel, status: "CONFIRMED", lines: [drain], hoursAgo: 12 }), { status: "SCHEDULED", startsAt: at(0, "13:30"), minutes: 60, employee: dina });
+  // For the marks of the calendar (PILOT-F8.4, e2e/calendar-marks.spec.ts): two visits of Emery Cruz on the next weekday
+  // without an order, at the addresses of two customers 10 minutes apart, so neither leaves time to travel. Without an
+  // order they change no number.
+  for (const [customer, time, minutes] of [[jane, "09:00", 60], [rachel, "10:10", 50]] as const) {
+    const startsAt = at(weekday, time);
+    visits.push({
+      __typename: "Appointment",
+      id: newId(),
+      createdAt: MOCK_NOW,
+      updatedAt: MOCK_NOW,
+      version: 1,
+      order: null,
+      kind: "ON_SITE",
+      status: "SCHEDULED",
+      startsAt: startsAt.toISOString(),
+      endsAt: new Date(startsAt.getTime() + minutes * MINUTE_MS).toISOString(),
+      holdExpiresAt: null,
+      address: (customer.addresses as unknown[])[0] ?? null,
+      location: ref("Location", location.id),
+      assignees: [ref("Employee", person("Emery Cruz").id)],
+      followUpOf: null,
+    } as MockRecord);
+  }
   // Lines on an invoice that is not void are billed.
   const billed = new Set(invoices.filter((entry) => entry.status !== "VOID").flatMap((entry) => (entry.lines as { orderLineId: string }[]).map((line) => line.orderLineId)));
   for (const owner of orders) for (const line of owner.lines as MockRecord[]) line.isBilled = billed.has(line.id);
@@ -470,6 +494,17 @@ export function orderResolvers(deps: OrderDeps) {
           startsAt < Date.parse(String(visit.endsAt)),
       );
   }
+
+  /** What services need, as requirementsOf on the server: each skill once, with the larger number of people. */
+  const neededSkills = (items: readonly MockRecord[]) => {
+    const needed = new Map<string, number>();
+    for (const item of items) {
+      for (const row of (item.requirements as { skill: { id: string } | null; quantity: number }[] | undefined) ?? []) {
+        if (row.skill) needed.set(row.skill.id, Math.max(needed.get(row.skill.id) ?? 0, row.quantity));
+      }
+    }
+    return needed;
+  };
 
   /** The employees who do the work in the mock: those with a trade. */
   const workers = (store: Store) => store.all("Employee").filter((employee) => ["Plumber", "Electrician"].includes(String(employee.position))).slice(0, 4);
@@ -556,9 +591,22 @@ export function orderResolvers(deps: OrderDeps) {
         : ([...store.all("Location")].filter(inReach).sort((a, b) => a.id.localeCompare(b.id))[0] ?? null);
       if (!location || !inReach(location)) return [];
       const zone = String(location.timeZone);
-      const people = workers(store).filter(
+      // As readSlots (PILOT-B6): with skills that the services need, every employee may come, and a start lists those
+      // who can do it alone, or else the team with the fewest people and visits that day. Without skills the mock offers
+      // its tradespeople.
+      const needed = neededSkills(items);
+      const today = dateInZone(new Date(), zone);
+      const candidates =
+        needed.size === 0
+          ? workers(store)
+          : store
+              .all("Employee")
+              .filter((employee) => !employee.leftOn || String(employee.leftOn) >= today)
+              .sort((a, b) => String(a.fullName).localeCompare(String(b.fullName)) || a.id.localeCompare(b.id));
+      const people = candidates.filter(
         (employee) => (!search.employeeId || employee.id === search.employeeId) && (deps.employeeInRange?.(context, employee, location.id) ?? true),
       );
+      const skills = new Map(people.map((employee) => [employee.id, new Set(((employee.skills as { id: string }[] | undefined) ?? []).map((entry) => entry.id))]));
       const from = Math.max(new Date(search.period.from).getTime(), Date.now());
       const to = new Date(search.period.to).getTime();
       const step = SLOT_STEP_MINUTES * MINUTE_MS;
@@ -570,7 +618,22 @@ export function orderResolvers(deps: OrderDeps) {
         // Opening hours of the mock: 08:00 to 18:00.
         if (local < "08:00" || localEnd > "18:00" || localEnd < local) continue;
         const free = people.filter((employee) => !overlaps(store, employee.id, start, end, search.appointmentId ?? null));
-        if (free.length > 0) slots.push({ __typename: "Slot", startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), employees: free, team: [], travelMinutes: null });
+        if (free.length === 0) continue;
+        const slot = { __typename: "Slot", startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), travelMinutes: null };
+        if (needed.size === 0) {
+          slots.push({ ...slot, employees: free, team: [] });
+          continue;
+        }
+        const alone = free.filter((employee) => missingSkills(needed, [employee.id], skills).length === 0);
+        if (alone.length > 0) {
+          slots.push({ ...slot, employees: alone, team: [] });
+          continue;
+        }
+        const day = dateInZone(new Date(start), zone);
+        const visitsThatDay = (employeeId: string) =>
+          store.all("Appointment").filter((visit) => OPEN_VISITS.includes(String(visit.status)) && dateInZone(new Date(String(visit.startsAt)), zone) === day && (visit.assignees as { id: string }[]).some((entry) => entry.id === employeeId)).length;
+        const team = teamFor(needed, free.map((employee) => ({ id: employee.id, name: String(employee.fullName), visits: visitsThatDay(employee.id) })), skills);
+        if (team) slots.push({ ...slot, employees: [], team: team.map((id) => free.find((employee) => employee.id === id)!) });
       }
       return slots;
     },
