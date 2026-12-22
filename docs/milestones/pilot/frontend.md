@@ -471,7 +471,7 @@ Operations: none of its own. The pages of the steps load their data.
 | 5 | `/orders/[id]`, SO-512 | The next step as the main button, the visits and the money |
 | 6 | `/calendar` | Visits for each employee, time off and time to travel |
 | 7 | `/team/shifts` | Shifts and skills decide the free times |
-| 8 | `/invoices/[id]`, INV-104 | The issued invoice, its payment link and a card payment |
+| 8 | `/invoices/[id]`, INV-1104 | The issued invoice, its payment link and a card payment |
 | 9 | `/payments` | Cash, card, refund and dispute |
 | 10 | `/customers/[id]`, Maria Perez | One history of leads, orders, messages and payments |
 | 11 | `/settings/assistant` | Tone and hours of AI, and the test chat |
