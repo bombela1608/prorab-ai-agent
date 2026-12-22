@@ -3,10 +3,9 @@ import type { Transaction } from "@/platform/db";
 import { DEMO_NUMBERS } from "./build";
 
 export { buildDemoCompany, DEMO_COMPANY, DEMO_NUMBERS, type BuildOptions } from "./build";
+export { claimNightlyRenewal, DEMO_OLD_PREFIX, DEMO_SLUG, renewDemoCompany, renewDemoCompanyIfDue, runningRenewal, type RenewResult } from "./copies";
 export { DEMO_LOGINS } from "./data";
-
-/** The address of the current copy on the platform. */
-export const DEMO_SLUG = "demo";
+export { purgeOldDemoCopies, type DemoPurgeReport } from "./purge";
 
 const numberOf = (series: keyof typeof DEMO_NUMBERS) => `${DEMO_NUMBERS[series].prefix}${DEMO_NUMBERS[series].value}`;
 
