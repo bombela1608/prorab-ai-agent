@@ -78,10 +78,13 @@ for (const width of WIDTHS) {
 
 test("a declined, expired or withdrawn quote says so and shows the phone of the company, without JavaScript at 390 px", async ({ browser }) => {
   const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  await page.goto(quoteUrl(fresh()));
+  const company = await companyOfTitle(page);
+  const name = company.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const endings = {
-    "declined.alpha": "You declined this quote. If you change your mind, call Alpha Home Services LLC.",
-    "expired.alpha": /^This quote ended on .+\. For a new quote, call Alpha Home Services LLC\.$/,
-    "withdrawn.alpha": "Alpha Home Services LLC withdrew this quote. For questions, call them.",
+    "declined.alpha": `You declined this quote. If you change your mind, call ${company}.`,
+    "expired.alpha": new RegExp(`^This quote ended on .+\\. For a new quote, call ${name}\\.$`),
+    "withdrawn.alpha": `${company} withdrew this quote. For questions, call them.`,
   };
   for (const [token, text] of Object.entries(endings)) {
     await page.goto(quoteUrl(token));
