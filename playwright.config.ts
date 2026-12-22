@@ -11,8 +11,11 @@ const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|widget
  * take no processor time from their frames (#79).
  */
 const SPEED = /@speed/;
-/** What the real server and its worker need besides .env.local: no mock, and links that lead to the real server. */
-const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL };
+/**
+ * What the real server and its worker need besides .env.local: no mock, links that lead to the real server, and the
+ * demo switched on for e2e/demo-session.spec.ts.
+ */
+const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL, DEMO_ENABLED: "true" };
 /**
  * Set by `npm run e2e:gate`, which runs only the release gate in the integration project (#462): the mock server and
  * the warm-up of its pages are then not needed, and are left out.
