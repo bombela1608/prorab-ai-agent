@@ -1150,5 +1150,5 @@ builder.mutationFields((t) => ({
 }));
 
 builder.objectFields(TenantRef, (t) => ({
-    isDemo: t.field({ type: "Boolean", nullable: false, description: "The read-only demo company. Every change answers READ_ONLY with the reason demo.", resolve: notBuilt("Tenant.isDemo") }),
+    isDemo: t.field({ type: "Boolean", nullable: false, description: "The read-only demo company. Every change answers READ_ONLY with the reason demo.", resolve: get("isDemo") }),
 }));

@@ -43,6 +43,8 @@ model Tenant {
   timeZone     String    @map("time_zone")
   currency     String    @db.Char(3)
   locale       String    @default("en-US")
+  /// The read-only demo company of PILOT-B11. The role app_demo reads only such a company.
+  isDemo       Boolean   @default(false) @map("is_demo")
   closingAt    DateTime? @map("closing_at") @db.Timestamptz
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz
@@ -228,6 +230,8 @@ model AppUser {
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
   mfaEnrolledAt   DateTime? @map("mfa_enrolled_at") @db.Timestamptz
   disabledAt      DateTime? @map("disabled_at") @db.Timestamptz
+  /// A login of the demo of PILOT-B11: no password, and only demo sessions.
+  isDemo          Boolean   @default(false) @map("is_demo")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
   version         Int       @default(1)

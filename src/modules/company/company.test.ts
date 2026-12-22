@@ -106,8 +106,8 @@ describe("creating a company with an address that others ask for at the same mom
 
 describe("tenant and settings", () => {
   it("returns the company of the address with its status in upper case", async () => {
-    const result = await staffClient(alpha)("{ tenant { id slug status currency } }");
-    expect(result.data?.tenant).toEqual({ id: alpha.id, slug: alpha.slug, status: "ACTIVE", currency: "USD" });
+    const result = await staffClient(alpha)("{ tenant { id slug status currency isDemo } }");
+    expect(result.data?.tenant).toEqual({ id: alpha.id, slug: alpha.slug, status: "ACTIVE", currency: "USD", isDemo: false });
   });
 
   it("answers NOT_FOUND for the address of another company or an unknown one", async () => {
