@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { IDEMPOTENCY_KEY_HEADER } from "@/platform/commands";
 import { createDatabase } from "@/platform/db";
+import { fileStore } from "@/platform/files";
+import type { FakeFileStore } from "@/platform/files/fake";
 import { portalGraphQL } from "@/platform/graphql/endpoints";
 import { PORTAL_MAX_DEPTH, PORTAL_MAX_FIELDS, PORTAL_PUBLIC_PER_MINUTE } from "@/platform/graphql/portal/limit";
 import { platformUrl } from "@/platform/hosts";
@@ -11,6 +13,9 @@ import { quotePdf } from "./sending";
 
 // PILOT-B4, #417 part 2: the portal endpoint `{slug}.<platform>/graphql` with `company`, `quoteByToken`,
 // `quoteAcceptByToken` and `quoteDeclineByToken`, as a customer uses them from the link of a quote. Done when 1, 4, 5.
+
+// The PDF is kept in the file store in memory, so the test needs no S3 service.
+process.env.FILES_ADAPTER = "fake";
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
 const ZONE = "America/Chicago";
@@ -122,7 +127,7 @@ describe("quoteByToken", () => {
     const made = await quotePdf(company.id, quote.id, new Date());
     const url = (await portal(OPEN, { token: quote.token })).data!.quoteByToken.pdfUrl as string;
     expect(url).toMatch(/^https?:\/\//);
-    const download = await fetch(url);
+    const download = await (fileStore() as FakeFileStore).fetch(url);
     expect(download.status).toBe(200);
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(new Uint8Array(made.content));
   });
