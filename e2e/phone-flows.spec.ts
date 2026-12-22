@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { reactStarted, signIn } from "./helpers";
+import { freshRecord, reactStarted, signIn } from "./helpers";
 
 // The main MVP flows of a field worker and an office person on a phone, on the mock. Every page of the walk fits the
 // width of the screen: nothing makes the page scroll sideways. The specialist's own steps on a visit are in
@@ -33,13 +33,14 @@ test("an owner signs in on a phone and starts on a page that fits", async ({ pag
 });
 
 test("a specialist signs in on a phone, opens a visit of today and finishes it", async ({ page }) => {
+  // Its own visit of today, so the walk meets no other test and a retry finds it as it was.
+  const { visitId } = await freshRecord(page, "order", { customer: "Rachel Cole", services: ["Drain cleaning"], visit: { time: "13:30" } });
   await signIn(page, "Specialist", "/t/alpha");
   await expect(page).toHaveURL(/\/t\/alpha\/work$/);
   await expect(page.getByRole("heading", { name: /^Today · / })).toBeVisible();
   await expectFits(page, "My visits");
 
-  // Its own visit of today (src/mocks/orders.ts), so the walk meets no other test.
-  await page.getByRole("link", { name: /13:30 · Drain cleaning.*Rachel Cole/ }).click();
+  await page.locator(`a[href$="/work/${visitId}"]`).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expectFits(page, "the visit");
   for (const [name, saved] of [["On my way", "On my way: saved."], ["Arrived", "Arrived: saved."], ["Start", "Start: saved."]]) {
