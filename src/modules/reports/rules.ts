@@ -24,6 +24,9 @@ export const BOARD_LEAD_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "QUOTED", "
 export const DASHBOARD_WEEKS = 8;
 const WEEK_DAYS = 7;
 
+/** A calendar date plus some days, as a calendar date. */
+const addCalendarDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+
 /** The Monday of the week of a calendar date. */
 function mondayOf(date: string): string {
   const instant = Date.parse(`${date}T00:00:00Z`);
@@ -46,6 +49,21 @@ export function weeksUpTo(to: string): { from: string; to: string }[] {
     const end = new Date(Math.min(start + (WEEK_DAYS - 1) * DAY_MS, Date.parse(`${to}T00:00:00Z`))).toISOString().slice(0, 10);
     return { from: new Date(start).toISOString().slice(0, 10), to: end };
   });
+}
+
+/** The last day of the month of a calendar date. */
+const lastOfMonth = (date: string) => addCalendarDays(`${addCalendarDays(`${date.slice(0, 8)}28`, 4).slice(0, 8)}01`, -1);
+
+/**
+ * This month so far, from the 1st to today, and the same days of last month, cut at its last day: December 1 to 21
+ * against November 1 to 21; March 1 to 31 against February 1 to 28.
+ */
+export function monthsToCompare(today: string): { now: { from: string; to: string }; before: { from: string; to: string } } {
+  const first = `${today.slice(0, 8)}01`;
+  const lastMonthFirst = `${addCalendarDays(first, -1).slice(0, 8)}01`;
+  const sameDay = `${lastMonthFirst.slice(0, 8)}${today.slice(8)}`;
+  const end = lastOfMonth(lastMonthFirst);
+  return { now: { from: first, to: today }, before: { from: lastMonthFirst, to: sameDay > end ? end : sameDay } };
 }
 
 /** The change from `before` to `now` as a fraction with 4 decimals, such as "0.1250" for 12.5% more. Null without a base. */

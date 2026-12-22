@@ -24,8 +24,8 @@ Done or in batch 13: #433 numbers, #434 Needs attention, D1 to D12 (#485 to #496
 | 7 | #528 | F7.D18 Overdue follow-ups | Дима | Free |
 | 8 | #531 | F7.D21 Second wave: phone pass and gate test | Дима | After D14, D18, D19 |
 | 9 | #550 | F7.D25 Period and location choice | Серёжа | Free |
-| 10 | #547 | F7.D22 Team today | Роман | Free |
-| 11 | #548 | F7.D23 New and top customers | Роман | Free |
+| 10 | #547 | F7.D22 Team today | Саша | Done |
+| 11 | #548 | F7.D23 New and top customers | Саша | PR open |
 | 12 | #549 | F7.D24 Orders by status | Дима | Free |
 | 13 | #551 | F7.D26 Live blocks and time of the last update | Серёжа | Free |
 | 14 | #552 | F7.D27 Third wave: phone pass and gate test | Дима | Last |
