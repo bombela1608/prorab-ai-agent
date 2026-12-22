@@ -855,6 +855,10 @@
       "subjectJob": "Invoice {number} for {job} from {company}",
       "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
     },
+    "receipt": {
+      "subject": "Receipt for {amount} from {company}",
+      "body": "Hello {name},\n\nthank you for your payment of {amount}, received on {receivedOn}. Attached is receipt {number}.\n\n{questions}\n\n{company}\n{address}"
+    },
     "quote": {
       "subject": "Quote {number} from {company}",
       "body": "Hello {name},\n\nattached is quote {number} from {company} for {total}. It is valid until {validUntil}.\n\nTo accept or decline it, open {link}\n\n{questions}\n\n{company}\n{address}",
@@ -1646,6 +1650,21 @@
     "subtotal": "Amount before tax",
     "tax": "Tax",
     "total": "Total credited"
+  },
+  "receiptPdf": {
+    "title": "Receipt {number}",
+    "receivedFrom": "Received from",
+    "receivedOn": "Received on",
+    "method": "Paid by",
+    "methods": {
+      "cash": "Cash",
+      "check": "Check",
+      "bank": "Bank transfer",
+      "card": "Card",
+      "wallet": "Wallet"
+    },
+    "invoices": "For invoices",
+    "amount": "Amount paid"
   },
   "quotePdf": {
     "title": "Quote {number}",

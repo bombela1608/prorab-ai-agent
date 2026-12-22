@@ -9,7 +9,7 @@ import { newId } from "@/platform/ids";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { companyLines, totalRows } from "./pdf";
 import { CREDIT_NOTE_ISSUED } from "./billing";
-import { INVOICE_SEND_REQUESTED, makeCreditNotePdf, sendInvoice } from "./sending";
+import { INVOICE_SEND_REQUESTED, makeCreditNotePdf, sendInvoice, sendReceipt } from "./sending";
 
 // MVP-B8, the PDF of an invoice and its email. The worker's handler gets the events of this company directly, as the
 // worker would; the file store and the email service are the fakes in memory.
@@ -322,5 +322,83 @@ describe("a credit note", () => {
     const download = await (fileStore() as FakeFileStore).fetch(shown.pdf.downloadUrl);
     const text = await textOf(new Uint8Array(await download.arrayBuffer()));
     for (const part of [`Credit note ${note.number}`, `For invoice: ${invoice.number}`, "Carla Customer", "Scratched door", "Total credited", "$50.00", `Company ${company.slug}`]) expect(text).toContain(part);
+  });
+});
+
+// PILOT-B5 part 2: every received payment gets a receipt R-n with its PDF, emailed once when the customer has an address.
+describe("a received payment", () => {
+  const RECORD = "mutation($input: OfflinePaymentInput!) { paymentRecordOffline(input: $input) { payment { id } errors { code reason } } }";
+  const PAYMENT = "query($id: ID!) { payment(id: $id) { receipt { name mimeType scanState downloadUrl } } }";
+  const textOf = async (bytes: Uint8Array) => (await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: true })).text;
+
+  async function record(customerId: string, allocations: { invoiceId: string; amount: number }[], amount: number) {
+    const usd = (cents: number) => ({ amount: String(cents), currency: "USD" });
+    const answer = await run(RECORD, { input: { customerId, method: "CHECK", amount: usd(amount), allocations: allocations.map((entry) => ({ invoiceId: entry.invoiceId, amount: usd(entry.amount) })) } });
+    expect(answer.data!.paymentRecordOffline.errors).toEqual([]);
+    return answer.data!.paymentRecordOffline.payment.id as string;
+  }
+
+  /** Gives the event of the received payment to the handler, as the worker does. */
+  async function receive(paymentId: string) {
+    const [event] = await owner.outboxEvent.findMany({ where: { tenantId: company.id, entityId: paymentId, eventType: "payment.recorded_offline" } });
+    await sendReceipt({ id: event.id, type: event.eventType, tenantId: company.id, occurredAt: event.createdAt, entity: { type: "payment", id: paymentId }, data: {} });
+  }
+  const receiptOf = async (paymentId: string) => (await run(PAYMENT, { id: paymentId })).data!.payment.receipt;
+  const numberOf = async (paymentId: string) => (await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).number;
+
+  it("gets a receipt with the next number, its PDF, and one email to the customer", async () => {
+    const address = `paid-${Date.now()}@customer.example`;
+    const invoice = await issued(await customer(address));
+    const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
+    const paymentId = await record(customerId, [{ invoiceId: invoice.id, amount: 25000 }], 25000);
+    expect(await receiptOf(paymentId)).toBeNull();
+
+    await receive(paymentId);
+    await receive(paymentId);
+    const number = await numberOf(paymentId);
+    expect(number).toMatch(/^R-\d+$/);
+    const sent = sentTo(address);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].subject).toBe(`Receipt for $250.00 from Company ${company.slug}`);
+    expect(sent[0].text).toContain(`thank you for your payment of $250.00`);
+    expect(sent[0].attachments![0]).toMatchObject({ fileName: `${number}.pdf`, contentType: "application/pdf" });
+
+    const receipt = await receiptOf(paymentId);
+    expect(receipt).toMatchObject({ name: `${number}.pdf`, mimeType: "application/pdf", scanState: "CLEAN" });
+    const download = new Uint8Array(await (await (fileStore() as FakeFileStore).fetch(receipt.downloadUrl)).arrayBuffer());
+    expect(download).toEqual(sent[0].attachments![0].content);
+    const text = await textOf(download);
+    for (const part of [`Receipt ${number}`, "Carla Customer", "Check", invoice.number, "Amount paid", "$250.00", `Company ${company.slug}`]) expect(text).toContain(part);
+
+    // The next payment gets the next number.
+    const next = await issued(customerId);
+    const second = await record(customerId, [{ invoiceId: next.id, amount: 1000 }], 1000);
+    await receive(second);
+    expect(Number((await numberOf(second)).slice(2))).toBe(Number(number.slice(2)) + 1);
+  });
+
+  it("without an email of the customer keeps its receipt and sends nothing; a failed email is sent when the service is back", async () => {
+    const quiet = await customer(null);
+    const paymentId = await record(quiet, [{ invoiceId: (await issued(quiet)).id, amount: 5000 }], 5000);
+    const before = mail().sent.length;
+    await receive(paymentId);
+    expect(mail().sent.length).toBe(before);
+    expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
+
+    const address = `later-${Date.now()}@customer.example`;
+    const payer = await customer(address);
+    const owed = await issued(payer);
+    const other = await record(payer, [{ invoiceId: owed.id, amount: 7000 }], 7000);
+    mail().failNext(1);
+    await expect(receive(other)).rejects.toThrow();
+    expect(sentTo(address)).toHaveLength(0);
+    const fileId = async () => (await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId: other } })).fileId;
+    const first = await fileId();
+    expect(first).not.toBeNull();
+    await receive(other);
+    expect(sentTo(address)).toHaveLength(1);
+    // The PDF of the first try is the one that was sent, under the same number.
+    expect(await fileId()).toBe(first);
+    expect(await owner.receipt.count({ where: { tenantId: company.id, paymentId: other } })).toBe(1);
   });
 });
