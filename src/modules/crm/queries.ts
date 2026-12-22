@@ -78,8 +78,12 @@ export function linkFinance(links: FinanceLinks): void {
   financeLinks = links;
 }
 
-/** The status of a payment that holds money; a payment that is taken back is `failed`. */
-const PAYMENT_KEPT = "succeeded";
+/**
+ * Statuses of a payment that holds money, in part when some of it was refunded (PILOT-B5). A payment that is taken back
+ * is `failed`, and one refunded in full is `refunded`. The same list as COUNTING_PAYMENT_STATUSES of finance, which
+ * imports this module.
+ */
+const PAYMENT_KEPT = ["succeeded", "partially_refunded", "disputed"];
 
 /** Leads in the range of a filter: "own" are those the person owns. */
 export function leadsInRange(filter: ScopeFilter): Prisma.LeadWhereInput {
@@ -95,28 +99,42 @@ async function customersOf(tx: Transaction, context: RequestContext, rows: Custo
   return rows.map((row) => customerShape(row, currency, owners, balances.get(row.id) ?? BigInt(0), paid.get(row.id) ?? BigInt(0)));
 }
 
-/** What each customer has paid: their payments that are not taken back (lifetimeValue of MVP-B6). One read. */
+/**
+ * What each customer has paid (lifetimeValue of MVP-B6): their payments that are not taken back, less their settled
+ * refunds (#647). Two reads.
+ */
 async function paidBy(tx: Transaction, customerIds: string[]): Promise<Map<string, bigint>> {
   if (customerIds.length === 0) return new Map();
-  const paid = await tx.payment.groupBy({ by: ["customerId"], where: { customerId: { in: customerIds }, status: PAYMENT_KEPT }, _sum: { amount: true } });
-  return new Map(paid.map((entry) => [entry.customerId, entry._sum.amount ?? BigInt(0)]));
+  const kept = { customerId: { in: customerIds }, status: { in: PAYMENT_KEPT } };
+  const paid = await tx.payment.groupBy({ by: ["customerId"], where: kept, _sum: { amount: true } });
+  const result = new Map(paid.map((entry) => [entry.customerId, entry._sum.amount ?? BigInt(0)]));
+  const refunds = await tx.refund.findMany({ where: { settledAt: { not: null }, payment: { is: kept } }, select: { amount: true, payment: { select: { customerId: true } } } });
+  for (const refund of refunds) result.set(refund.payment.customerId, (result.get(refund.payment.customerId) ?? BigInt(0)) - refund.amount);
+  return result;
 }
 
 /**
- * What each customer owes (MVP-B6): the balances of their issued invoices that wait for money, less the money taken for
- * their orders that is not on an invoice yet, such as cash taken at a visit (#244). Below zero the company holds money
- * of the customer. Two reads.
+ * What each customer owes (MVP-B6): the balances of their issued invoices that wait for money, less the money of their
+ * payments that is on no invoice: money taken for their orders, such as cash taken at a visit (#244), and their credit
+ * (PILOT-B5). Refunds of that money, and settled refunds that took money off an invoice, gave it back (#647). Below zero
+ * the company holds money of the customer. Two reads.
  */
 async function owedBy(tx: Transaction, customerIds: string[]): Promise<Map<string, bigint>> {
   if (customerIds.length === 0) return new Map();
   const owed = await tx.invoice.groupBy({ by: ["customerId"], where: { customerId: { in: customerIds }, status: { in: ["open", "partially_paid"] } }, _sum: { balance: true } });
   const result = new Map(owed.map((entry) => [entry.customerId, entry._sum.balance ?? BigInt(0)]));
   const taken = await tx.payment.findMany({
-    where: { customerId: { in: customerIds }, orderId: { not: null }, status: PAYMENT_KEPT },
-    select: { customerId: true, amount: true, allocations: { where: { reversedAt: null }, select: { amount: true } } },
+    where: { customerId: { in: customerIds }, status: { in: PAYMENT_KEPT } },
+    select: {
+      customerId: true,
+      amount: true,
+      allocations: { where: { reversedAt: null }, select: { amount: true } },
+      // As unallocated in src/modules/finance/billing.ts: a refund of credit holds its money until it fails.
+      refunds: { where: { failedAt: null, OR: [{ invoiceId: null }, { settledAt: { not: null } }] }, select: { amount: true } },
+    },
   });
   for (const payment of taken) {
-    const open = payment.allocations.reduce((left, part) => left - part.amount, payment.amount);
+    const open = [...payment.allocations, ...payment.refunds].reduce((left, part) => left - part.amount, payment.amount);
     if (open > BigInt(0)) result.set(payment.customerId, (result.get(payment.customerId) ?? BigInt(0)) - open);
   }
   return result;
