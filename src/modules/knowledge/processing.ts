@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { CommandScope } from "@/platform/commands";
 import type { Actor } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
-import { embedder, EmbedderUnavailableError } from "@/platform/embeddings";
+import { embedderFor, EmbedderUnavailableError } from "@/platform/embeddings";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { FileNotFoundError, fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
@@ -32,10 +32,10 @@ export interface ProcessOptions {
 const scopeOf = (tx: Transaction, tenantId: string, event: DomainEvent, now: Date): CommandScope => ({ tx, tenantId, actor: WORKER_ACTOR, requestId: event.id, now, can: () => true });
 
 /** Embeds the texts, and repeats after the waits of `delays` while the container does not answer. Null after the last. */
-async function embedWithRepeats(texts: string[], delays: number[]): Promise<{ vectors: number[][]; model: string } | null> {
+async function embedWithRepeats(tenantId: string, texts: string[], delays: number[]): Promise<{ vectors: number[][]; model: string } | null> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const service = embedder();
+      const service = await embedderFor(tenantId);
       return { vectors: await service.embed(texts), model: service.model };
     } catch (error) {
       if (!(error instanceof EmbedderUnavailableError)) throw error;
@@ -85,7 +85,7 @@ export async function processVersion(event: DomainEvent, options: ProcessOptions
   );
   if (others + passages.length > CHUNKS_PER_COMPANY) return fail("too_long");
 
-  const embedded = await embedWithRepeats(passages.map(textToEmbed), options.retryDelaysMs ?? EMBED_RETRY_DELAYS_MS);
+  const embedded = await embedWithRepeats(tenantId, passages.map(textToEmbed), options.retryDelaysMs ?? EMBED_RETRY_DELAYS_MS);
   if (!embedded) return fail("service_unavailable");
 
   await withTenant(tenantId, async (tx) => {

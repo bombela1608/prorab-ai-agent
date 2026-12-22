@@ -1,4 +1,5 @@
 import { config } from "@/platform/config";
+import { isDemoCompany } from "@/platform/demo";
 import { createFakeEmailSender } from "./fake";
 import { createSmtpEmailSender } from "./smtp";
 
@@ -68,4 +69,16 @@ export function emailSender(): EmailSender {
         : createFakeEmailSender();
   }
   return current;
+}
+
+let demo: EmailSender | undefined;
+
+/**
+ * The email sender for the emails of a company: the fake for a copy of the demo company, so no email of the demo leaves
+ * the platform (PILOT-B11), else the sender of EMAIL_ADAPTER. Cost: isDemoCompany.
+ */
+export async function emailSenderFor(tenantId: string): Promise<EmailSender> {
+  if (!(await isDemoCompany(tenantId))) return emailSender();
+  demo ??= createFakeEmailSender({ keep: false });
+  return demo;
 }

@@ -29,7 +29,9 @@ export function createFakeEventBus(): FakeEventBus {
     const { onFinished } = options;
     const started: Promise<boolean>[] = [];
     for (const group of options.groups ?? groups.groups) {
-      const due = waiting.filter((item) => item.notBefore <= now.getTime() && groups.groupOf(item.event.type) === group).slice(0, groups.free(group));
+      const due = waiting
+        .filter((item) => item.notBefore <= now.getTime() && groups.groupOf(item.event.type) === group && (!options.tenantId || item.event.tenantId === options.tenantId))
+        .slice(0, groups.free(group));
       for (const item of due) {
         waiting.splice(waiting.indexOf(item), 1);
         started.push(groups.run(group, () => handle(item, now), onFinished));
@@ -49,8 +51,8 @@ export function createFakeEventBus(): FakeEventBus {
       return start(now, options).length;
     },
     idle: groups.idle,
-    async deliver(now) {
-      const results = await Promise.all(start(now));
+    async deliver(now, only = {}) {
+      const results = await Promise.all(start(now, only));
       return results.filter(Boolean).length;
     },
   };
