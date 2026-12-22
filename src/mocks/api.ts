@@ -36,6 +36,7 @@ import {
 } from "./auth";
 import { dateInZone } from "@/platform/time/zones";
 import { FRESH_RECORDS, type FreshKind } from "./fresh";
+import { addTourRecords, tourRecordIds } from "./demo-tour";
 import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, DEMO_LOGINS, MOCK_ACCOUNT, MOCK_NOW, newCompanyRecords, roleByName, TENANTS, type MockEmployee, type MockTenant } from "./fixtures";
 import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
@@ -46,7 +47,7 @@ import { demoKnowledgeRecords, knowledgeRecords, knowledgeResolvers } from "./kn
 import { aiRecords, aiResolvers } from "./ai";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
-import { markSetupDone, setupResolvers } from "./setup";
+import { closeStartList, markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
 import { addMockConversation, CONVERSATION_TOPIC, conversationEvents, conversationRecords, demoConversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
@@ -111,6 +112,10 @@ export function storeOf(tenantId: string): Store {
     markSetupDone(store);
     linkWonOrder(store);
     settleCustomers(store);
+    if (isDemoTenant(tenant)) {
+      closeStartList(store);
+      addTourRecords(store);
+    }
   }
   stores.set(tenantId, { store, day: today });
   return store;
@@ -626,6 +631,11 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     tenant: (_parent, _args, context) => {
       const tenant = tenantOf(allowed(context, "tenant.read"));
       return { __typename: "Tenant", ...tenant, isDemo: isDemoTenant(tenant) };
+    },
+    // PILOT-F11: the ids of the records of the tour, only in the demo company, as the server's demoRecords.
+    demoRecords: (_parent, _args, context) => {
+      const session = allowed(context, "self.read");
+      return isDemoTenant(tenantOf(session)) ? tourRecordIds(storeOf(session.tenantId)) : null;
     },
     employees: (_parent, args, context) => {
       const session = allowed(context, "employee.read") as MockSession;

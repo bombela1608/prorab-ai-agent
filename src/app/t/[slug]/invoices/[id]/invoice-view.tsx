@@ -25,6 +25,7 @@ import { newInvoiceHref } from "../invoice-paths";
 import { RecordPayment, TakeBack } from "../../payments/record-payment";
 import { RecordTasks } from "../../tasks/record-tasks";
 import { DraftEditor } from "./draft-editor";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 /** Longest reason. See "Texts" in docs/milestones/README.md#values. */
 const TEXT_MAX = 2000;
@@ -486,7 +487,7 @@ export function InvoiceView({
         </section>
       )}
 
-      <section aria-labelledby="invoice-payments" className={RECORD_SECTION}>
+      <section aria-labelledby="invoice-payments" data-tour={TOUR_TARGET.invoiceMoney} className={RECORD_SECTION}>
         <h2 id="invoice-payments" className={RECORD_SECTION_TITLE}>
           {t("invoices.payments")}
         </h2>

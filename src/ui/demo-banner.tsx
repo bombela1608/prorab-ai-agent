@@ -4,6 +4,7 @@ import { FlaskConical } from "lucide-react";
 import { useState } from "react";
 import { Button } from "./button";
 import { clearRecentRecords } from "./data/recent-records";
+import { DEMO_BANNER_TARGET, SHOW_AROUND_EVENT } from "./demo-tour-events";
 import { t } from "./messages";
 
 /** Where the sign-up of a new company starts. */
@@ -16,6 +17,8 @@ export interface DemoBannerProps {
   endSession?: () => Promise<void>;
   /** Opens an address. Tests and stories replace it. */
   go?: (href: string) => void;
+  /** Shows "Show me around", which starts the tour of the demo again (PILOT-F11). Only when the page has a tour. */
+  showAround?: boolean;
 }
 
 /** Ends the session of the demo, as the sign-out of the person menu does. An answer that fails still leaves the page. */
@@ -33,7 +36,7 @@ async function signOut(): Promise<void> {
  * "Create your company" and "Leave the demo" end the demo session first, so the next page is not shown as the demo.
  * See docs/wireframes/demo.svg.
  */
-export function DemoBanner({ websiteUrl, endSession = signOut, go = (href) => window.location.assign(href) }: DemoBannerProps) {
+export function DemoBanner({ websiteUrl, endSession = signOut, go = (href) => window.location.assign(href), showAround = false }: DemoBannerProps) {
   const [leaving, setLeaving] = useState<"signUp" | "leave" | null>(null);
   const leave = async (to: "signUp" | "leave") => {
     setLeaving(to);
@@ -49,6 +52,7 @@ export function DemoBanner({ websiteUrl, endSession = signOut, go = (href) => wi
   return (
     <section
       aria-label={t("demo.banner.label")}
+      data-tour={DEMO_BANNER_TARGET}
       className="mb-6 flex flex-col gap-3 rounded-control border border-brand bg-brand-soft p-3 text-base text-text sm:flex-row sm:items-center"
     >
       <p className="flex flex-1 items-start gap-2">
@@ -56,6 +60,11 @@ export function DemoBanner({ websiteUrl, endSession = signOut, go = (href) => wi
         {t("demo.banner.text")}
       </p>
       <div className="flex flex-wrap gap-2">
+        {showAround && (
+          <Button tone="quiet" disabled={leaving !== null} onClick={() => window.dispatchEvent(new Event(SHOW_AROUND_EVENT))}>
+            {t("demo.banner.showAround")}
+          </Button>
+        )}
         <Button tone="primary" pending={leaving === "signUp"} disabled={leaving === "leave"} onClick={() => void leave("signUp")}>
           {t("demo.banner.createCompany")}
         </Button>

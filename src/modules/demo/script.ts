@@ -42,7 +42,8 @@ import type { Actor, DemoRun } from "./runner";
 // its records here and takes its names off DEMO_LEFT_OUT in index.ts.
 
 /** The document numbers that people read: the series of document_sequence, as their commands name them. */
-export type Series = "sales_order" | "quote" | "invoice";
+export type { Series } from "./records";
+import type { Series } from "./records";
 
 export interface Step {
   at: Date;

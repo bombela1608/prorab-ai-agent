@@ -400,8 +400,9 @@ Asks for password, passkey or code before a sensitive action.
 
 Leads through steps on several pages. Each step points at an element with `data-tour`.
 
-- Props: `steps`, `name` (the key of the step in the session storage), `path`, `onNavigate`, `onEnd`
-- States: step, waiting for the element (no box, up to 5 seconds), element missing, small, phone sheet
+- Props: `steps` (each with an optional `action`, a button such as "Take the phone tour"), `name` (the key of the step in the session storage), `path`, `onNavigate`, `onEnd`
+- Helpers: `restartTour`, `endTour`, `isTourRunning`
+- States: step, waiting for the element (no box, up to 5 seconds), element missing, element taller than 60% of the screen (box in the corner at the bottom right), small, phone sheet
 
 ### Toast
 
