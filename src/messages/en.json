@@ -142,6 +142,7 @@
     "time_future": "This time is in the future.",
     "time_too_old": "This time is too long ago. Choose a time in the last {hours} hours.",
     "time_taken": "Someone on the team is not free at this time.",
+    "overlap": "The employee has another shift at this time.",
     "customer_known": "This phone or email belongs to another customer.",
     "taken_by_other": "Another team member is already answering this conversation.",
     "conversation_has_lead": "This conversation has a lead already.",

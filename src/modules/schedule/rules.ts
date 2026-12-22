@@ -39,3 +39,12 @@ export function visitStepRefusal(event: string, visit: { kind: string; employees
   if (event === "started" && visit.employees === 0) return "The visit has no employee.";
   return null;
 }
+
+/**
+ * The longest shift. A shift is one working day, also through the night; a longer one would be a mistake of input, and
+ * free times read shifts a day at a time (PILOT-B6).
+ */
+export const SHIFT_MAX_HOURS = 24;
+
+/** The longest name of a skill, as other names in the catalog. */
+export const SKILL_NAME_MAX = 200;
