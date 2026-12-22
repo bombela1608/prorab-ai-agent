@@ -60,7 +60,9 @@ export function DemoStart({ state, signedInAs, open = openPage }: DemoStartProps
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-page px-4 py-8 font-body text-text sm:justify-center">
-      <p className="mb-6 font-brand text-2xl font-bold text-brand">{t("common.appName")}</p>
+      <header>
+        <p className="mb-6 font-brand text-2xl font-bold text-brand">{t("common.appName")}</p>
+      </header>
       <main className="w-full max-w-3xl rounded-card border border-border bg-surface p-6 shadow-card sm:p-8">
         <h1 className="mb-4 text-2xl font-semibold">{t("demo.start.title")}</h1>
         {off ? (

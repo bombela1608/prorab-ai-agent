@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "urql";
 import { KnownCustomerDocument, LeadReopenDocument, LeadSaveDocument, type LeadPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
+import { DetailsPanel } from "@/ui/details-panel";
 import { ActionButton } from "@/ui/action-button";
 import { Callout } from "@/ui/callout";
 import { useRunChange } from "@/ui/data/client";
@@ -239,7 +240,7 @@ export function LeadView({
             </section>
           )}
         </div>
-        <aside className="flex flex-col gap-6">
+        <DetailsPanel>
           <section aria-labelledby="lead-stage">
             <h2 id="lead-stage" className="mb-1 text-lg font-semibold">
               {t("leads.stage")}
@@ -298,7 +299,7 @@ export function LeadView({
               ))}
             </ol>
           </section>
-        </aside>
+        </DetailsPanel>
       </div>
       {dialog === "lose" && (
         <LoseDialog

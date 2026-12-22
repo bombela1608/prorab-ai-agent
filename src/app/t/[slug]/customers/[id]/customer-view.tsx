@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useClient } from "urql";
 import { CustomerArchiveDocument, CustomerTimelineDocument, type CustomerInvoicesQuery, type CustomerOrdersQuery, type CustomerPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
+import { DetailsPanel } from "@/ui/details-panel";
 import { ActivityFeed, type ActivityItem } from "@/ui/activity-feed";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { Button } from "@/ui/button";
@@ -180,7 +181,7 @@ export function CustomerView({
         }
       />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <aside className="flex flex-col gap-6">
+        <DetailsPanel>
           <section aria-labelledby="customer-contacts">
             <h2 id="customer-contacts" className="mb-2 text-lg font-semibold">
               {t("customers.contacts")}
@@ -237,7 +238,7 @@ export function CustomerView({
               </div>
             ))}
           </dl>
-        </aside>
+        </DetailsPanel>
         <div>
           <Tabs label={t("customers.views")} items={tabs} value={shown} />
           {shown === "timeline" && <ActivityFeed items={items} empty={t("customers.noHistory")} hasOlder={timeline.pageInfo.hasNextPage} loadingOlder={loadingOlder} onLoadOlder={() => void loadOlder()} />}
