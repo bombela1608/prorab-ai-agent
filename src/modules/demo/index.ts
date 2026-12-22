@@ -3,7 +3,7 @@ import type { Transaction } from "@/platform/db";
 import { DEMO_NUMBERS } from "./build";
 
 export { buildDemoCompany, DEMO_COMPANY, DEMO_NUMBERS, type BuildOptions } from "./build";
-export { claimNightlyRenewal, DEMO_OLD_PREFIX, DEMO_SLUG, renewDemoCompany, renewDemoCompanyIfDue, runningRenewal, type RenewResult } from "./copies";
+export { DEMO_OLD_PREFIX, DEMO_SLUG, renewDemoCompany, type RenewResult } from "./copies";
 export { DEMO_LOGINS } from "./data";
 export { purgeOldDemoCopies, type DemoPurgeReport } from "./purge";
 

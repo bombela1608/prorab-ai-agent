@@ -4,7 +4,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BaseStack, DMARC, REPOSITORY_NAME, VERCEL_ROOT_ADDRESS, VERCEL_WWW_TARGET } from "./base";
 import { GITHUB_ENVIRONMENT, GITHUB_REPOSITORY, GitHubReleaseStack, RELEASE_ROLE_NAME } from "./github";
-import { DEMO_ENABLED, DEMO_PURGE_COMMAND, EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SIGN_UP_OPEN, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
+import { DEMO_ENABLED, DEMO_NIGHTLY_COMMAND, EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SIGN_UP_OPEN, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
 
 // MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
 
@@ -93,9 +93,9 @@ describe("the demo", () => {
     }
   });
 
-  it("deletes its old copies every night with the release task, which alone has the purge login", () => {
+  it("deletes its old copies and builds a new copy every night in the release task, which alone has the purge login", () => {
     const rules = Object.values(template.findResources("AWS::Events::Rule") as Record<string, Resource>).filter((rule) =>
-      JSON.stringify(rule.Properties.Targets).includes("demo:purge"),
+      JSON.stringify(rule.Properties.Targets).includes("demo:nightly"),
     );
     expect(rules).toHaveLength(1);
     const [rule] = rules;
@@ -106,7 +106,7 @@ describe("the demo", () => {
     )![0];
     expect(target.EcsParameters.TaskDefinitionArn).toEqual({ Ref: release });
     expect(target.EcsParameters.LaunchType).toBe("FARGATE");
-    expect(JSON.parse(target.Input)).toEqual({ containerOverrides: [{ name: "release", command: DEMO_PURGE_COMMAND }] });
+    expect(JSON.parse(target.Input)).toEqual({ containerOverrides: [{ name: "release", command: DEMO_NIGHTLY_COMMAND }] });
   });
 });
 

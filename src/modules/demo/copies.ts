@@ -5,7 +5,7 @@ import { newId } from "@/platform/ids";
 import { errorFields, log } from "@/platform/log";
 import { DEMO_SLUG } from "@/platform/demo";
 import { asSystem } from "@/platform/tenancy";
-import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { dateInZone } from "@/platform/time/zones";
 import { buildDemoCompany, DEMO_COMPANY } from "./build";
 
 // The copies of the demo company (PILOT-B11.4): a new copy is built under its own address, and one transaction gives it
@@ -24,9 +24,6 @@ const NEW_COPY = /^demo-\d{8}(-\d+)?$/;
  * purge login may delete exactly such a company (migration demo_old_copies), so the two must stay the same.
  */
 export const DEMO_OLD_PREFIX = "demo-old-";
-
-/** The time of day, in the time zone of the demo company, after which the worker builds the copy of the day. */
-export const DEMO_NIGHTLY_TIME = "03:00";
 
 /** The day of `now` in the time zone of the demo company, as in the addresses: 20261221. */
 function dayStamp(now: Date): string {
@@ -82,66 +79,4 @@ export async function renewDemoCompany(options: { bus: EventBus; now?: Date; wit
     return retired;
   });
   return { ok: true, id, old };
-}
-
-/** The last time of day DEMO_NIGHTLY_TIME at or before `now`, in the time zone of the demo company. */
-export function lastNightlyTime(now: Date): Date {
-  const today = dateInZone(now, DEMO_COMPANY.timeZone);
-  const time = zonedToUtcOrThrow(today, DEMO_NIGHTLY_TIME, DEMO_COMPANY.timeZone);
-  return time <= now ? time : zonedToUtcOrThrow(addDays(today, -1), DEMO_NIGHTLY_TIME, DEMO_COMPANY.timeZone);
-}
-
-/**
- * The key of the row of rate_limit that claims the first copy of a night, when no copy has the address `demo`. Its
- * window starts at the last DEMO_NIGHTLY_TIME, so one caller per night gets it. The worker deletes rows of rate_limit
- * after RATE_LIMIT_KEPT_MS, a day: after a night of 25 hours a second caller may get it in the last hour, which only
- * builds once more.
- */
-const FIRST_COPY_KEY = "demo:first-copy";
-
-/**
- * True for the one caller that may build the copy of this night. With a current copy: the copy is older than the last
- * DEMO_NIGHTLY_TIME, and this caller moved its `updated_at` to now. Without one, such as after a release whose build
- * failed or stopped: this caller wrote the row of FIRST_COPY_KEY for this night. A second worker, or a check a minute
- * later, gets false, and so does a failed build, which is tried again the next night.
- * Cost: one conditional update and one read by the unique address; without a current copy one insert more.
- */
-export async function claimNightlyRenewal(now: Date): Promise<boolean> {
-  const night = lastNightlyTime(now);
-  return asSystem(async (tx) => {
-    const claimed = await tx.tenant.updateMany({ where: { slug: DEMO_SLUG, isDemo: true, updatedAt: { lt: night } }, data: { updatedAt: now } });
-    if (claimed.count === 1) return true;
-    if (await tx.tenant.findUnique({ where: { slug: DEMO_SLUG }, select: { id: true } })) return false;
-    // The unique key and window let one insert of the night through; the others change nothing.
-    const first = await tx.$queryRaw<{ id: string }[]>`
-      insert into rate_limit (id, key, window_start, attempts, created_at, updated_at) values (${newId()}::uuid, ${FIRST_COPY_KEY}, ${night}, 1, ${now}, ${now})
-      on conflict (key, window_start) do nothing
-      returning id`;
-    return first.length === 1;
-  });
-}
-
-let renewing: Promise<RenewResult> | null = null;
-
-/**
- * The nightly job of the worker: claims the copy of this night and starts its build in the background, on an event
- * bus that `newBus` makes for it. It returns true at once when a build started, and never waits for the build: an
- * async function that returned the build would wait for it, and the round of the worker with the emails of logins,
- * the timers and the events of real companies would stop for the whole build (#631, release gate). The bus of its own
- * keeps the places of the job groups of the worker free for the events of real companies. One build runs at a time
- * per process; runningRenewal gives it.
- * Cost: one conditional update per call while no build runs.
- */
-export async function renewDemoCompanyIfDue(now: Date, newBus: () => EventBus): Promise<boolean> {
-  if (renewing || !(await claimNightlyRenewal(now))) return false;
-  log.info("Building the demo company of the night");
-  renewing = renewDemoCompany({ bus: newBus() }).finally(() => {
-    renewing = null;
-  });
-  return true;
-}
-
-/** The running build of the nightly job, if any: the worker waits for it when it stops. */
-export function runningRenewal(): Promise<RenewResult> | null {
-  return renewing;
 }

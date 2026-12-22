@@ -79,13 +79,14 @@ const SMTP_PORT = 465;
 const APP_LOGIN = "prorab_app";
 /** The public demo (PILOT-B11) is on: the owner decided it on 2026-12-22. False closes /demo and ends demo sessions. */
 export const DEMO_ENABLED = true;
-/** The command that deletes the old copies of the demo company (docs/operations.md#the-demo-company). */
-export const DEMO_PURGE_COMMAND = ["npm", "run", "demo:purge"];
 /**
- * Every night at 12:00 UTC, 04:00 or 05:00 in Los Angeles: after the nightly copy of the demo, which the worker builds
- * from 03:00 there, so the copy it replaced is already old. EventBridge rules count in UTC.
+ * The nightly job of the demo company (docs/operations.md#the-demo-company): deletes the old copies, then builds a new
+ * copy, in a release task of its own, so the build never runs in the worker. The copy it replaces stays until the next
+ * night, for visitors who still have it open.
  */
-export const DEMO_PURGE_SCHEDULE = { minute: "0", hour: "12" };
+export const DEMO_NIGHTLY_COMMAND = ["npm", "run", "demo:nightly"];
+/** Every night at 12:00 UTC, 04:00 or 05:00 in Los Angeles, when few people look at the demo. EventBridge rules count in UTC. */
+export const DEMO_NIGHTLY_SCHEDULE = { minute: "0", hour: "12" };
 
 /** The login of the purge job, which deletes a company on request (docs/multi-tenancy.md). Only the release task has it. */
 const PURGE_LOGIN = "prorab_purge";
@@ -295,11 +296,12 @@ export class ProrabStack extends cdk.Stack {
     }
     for (const task of [app.taskDefinition, workerTask, releaseTask]) bucket.grantReadWrite(task.taskRole);
 
-    // The old copies of the demo company go every night, with the purge login that only the release task has. A
-    // release deploys this rule with the release task of its own version.
+    // Every night the old copies of the demo company go, with the purge login that only the release task has, and a new
+    // copy is built in the same task. A release deploys this rule with the release task of its own version. The id stays
+    // DemoPurge, so the rule is changed in place, not replaced.
     new events.Rule(this, "DemoPurge", {
-      description: "Deletes the old copies of the demo company (npm run demo:purge).",
-      schedule: events.Schedule.cron(DEMO_PURGE_SCHEDULE),
+      description: "Deletes the old copies of the demo company and builds a new one (npm run demo:nightly).",
+      schedule: events.Schedule.cron(DEMO_NIGHTLY_SCHEDULE),
       targets: [
         new eventTargets.EcsTask({
           cluster,
@@ -308,7 +310,7 @@ export class ProrabStack extends cdk.Stack {
           subnetSelection: { subnetType: ec2.SubnetType.PUBLIC },
           assignPublicIp: true,
           securityGroups: [releaseGroup],
-          containerOverrides: [{ containerName: "release", command: DEMO_PURGE_COMMAND }],
+          containerOverrides: [{ containerName: "release", command: DEMO_NIGHTLY_COMMAND }],
         }),
       ],
     });

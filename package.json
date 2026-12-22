@@ -24,6 +24,7 @@
     "company:purge": "tsx scripts/company-purge.ts",
     "demo:build": "tsx scripts/demo-build.ts",
     "demo:purge": "tsx scripts/demo-purge.ts",
+    "demo:nightly": "npm run demo:purge; purged=$?; npm run demo:build && exit $purged",
     "release": "tsx scripts/release.ts",
     "release:database": "tsx scripts/release-database.ts && tsx scripts/release-demo.ts"
   },

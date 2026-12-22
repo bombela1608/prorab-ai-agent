@@ -13,7 +13,7 @@ import { fireDueTimers } from "@/platform/transitions/timers";
 import { HOUR_MS } from "@/platform/time/units";
 import { createCompany } from "../../../test/companies";
 import { holdDemoAddress } from "../../../test/demo";
-import { claimNightlyRenewal, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
+import { DEMO_SLUG, renewDemoCompany } from "./copies";
 import { purgeOldDemoCopies } from "./purge";
 
 // PILOT-B11, slice B11.4 (#584): a new copy of the demo company replaces the old one at the address `demo` in one
@@ -96,36 +96,6 @@ describe("the copies of the demo company", () => {
     expect([first, second]).not.toContain(failed.id);
     expect(failed.slug).toMatch(/^demo-old-\d{8}-\d+$/);
     vi.restoreAllMocks();
-  });
-
-  it("lets one caller build the copy of each night, and none before 03:00", async () => {
-    const { updatedAt } = await owner.tenant.findUniqueOrThrow({ where: { id: second } });
-    expect(await claimNightlyRenewal(updatedAt)).toBe(false);
-    // 25 hours later, at least one 03:00 has passed, also on a day of 23 or 25 hours.
-    const later = new Date(updatedAt.getTime() + 25 * HOUR_MS);
-    expect(lastNightlyTime(later).getTime()).toBeGreaterThan(updatedAt.getTime());
-    expect(await claimNightlyRenewal(later)).toBe(true);
-    expect(await claimNightlyRenewal(later)).toBe(false);
-    expect(await slugOf(second)).toBe(DEMO_SLUG);
-  });
-
-  it("lets one caller build the first copy of a night when no copy has the address demo", async () => {
-    // A release whose build failed or stopped leaves no copy at demo; then the worker builds one, once per night.
-    const now = new Date();
-    const night = lastNightlyTime(now);
-    const claims = { key: "demo:first-copy", windowStart: night };
-    await owner.rateLimit.deleteMany({ where: claims });
-    await owner.tenant.update({ where: { id: second }, data: { slug: `demo-away-${second.slice(-8)}` } });
-    try {
-      expect(await claimNightlyRenewal(now)).toBe(true);
-      expect(await claimNightlyRenewal(now)).toBe(false);
-      expect(await claimNightlyRenewal(new Date(now.getTime() + 60_000))).toBe(false);
-    } finally {
-      await owner.tenant.update({ where: { id: second }, data: { slug: DEMO_SLUG } });
-      await owner.rateLimit.deleteMany({ where: claims });
-    }
-    // With a copy at demo the row of the first copy plays no part.
-    expect(await claimNightlyRenewal(now)).toBe(false);
   });
 
   it("fires no timer of the demo company on its own; the build, limited to the copy, still fires them", async () => {
