@@ -11,7 +11,7 @@ import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { eventBusContract } from "./contract";
 import { JOB_GROUP_LIMITS, type DomainEvent } from "./index";
-import { CLAIM_LEASE_MS, createPostgresEventBus, retryFailedEvent, RETRY_DELAYS_MS } from "./postgres";
+import { CLAIM_LEASE_MS, createPostgresEventBus, retryFailedEvent, RETRY_DELAYS_MS, type PostgresEventBus, type PostgresEventBusOptions } from "./postgres";
 import { IDLE_PAUSE_MS, startRounds } from "./rounds";
 import { WAKE_TENANT_ID, WAKE_TOPIC } from "./wake";
 
@@ -86,10 +86,29 @@ const eventOf = (type: string, tenantId = company.id): DomainEvent => ({
   data: {},
 });
 
+/**
+ * A bus that takes only the events of these companies of this file. The outbox is shared with the other test files that
+ * run at the same time. A bus without a handler for their events would mark them delivered, and a file that delivers its
+ * own events later finds none: knowledge.test.ts lost the reading of a document so.
+ */
+function ownBus(options: PostgresEventBusOptions = {}, tenantIds: readonly string[] = [company.id]): PostgresEventBus {
+  const bus = createPostgresEventBus(options);
+  const each = async (only: { tenantId?: string }, run: (tenantId: string) => Promise<number>) => {
+    let total = 0;
+    for (const tenantId of only.tenantId ? [only.tenantId] : tenantIds) total += await run(tenantId);
+    return total;
+  };
+  return {
+    ...bus,
+    deliver: (now, only = {}) => each(only, (tenantId) => bus.deliver(now, { ...only, tenantId })),
+    start: (now, options = {}) => each(options, (tenantId) => bus.start(now, { ...options, tenantId })),
+  };
+}
+
 eventBusContract("postgres", () => {
-  const inner = createPostgresEventBus();
-  // Other test files leave events in the same database, and one round takes a few of them per group. Here a delivery
-  // goes on until nothing is left, so the event of the contract is surely among them.
+  const inner = ownBus();
+  // Earlier tests of this file leave events of its company, and one round takes a few of them per group. Here a
+  // delivery goes on until nothing is left, so the event of the contract is surely among them.
   const bus: typeof inner = {
     ...inner,
     async deliver(now) {
@@ -116,7 +135,7 @@ eventBusContract("postgres", () => {
   };
 });
 
-/** Delivers until a round delivers nothing, so that the events of other test files are out of the way. */
+/** Delivers until a round delivers nothing, so that the earlier events of this file are out of the way. */
 async function drain(bus: { deliver(now: Date): Promise<number> }, now: Date) {
   while ((await bus.deliver(now)) > 0);
 }
@@ -126,8 +145,19 @@ describe("postgres event bus", () => {
     return withTenant(company.id, (tx) => tx.outboxEvent.findUniqueOrThrow({ where: { id } }));
   }
 
+  it("of this file leave the events of other companies to their own test files", async () => {
+    const other = await createCompany(database);
+    const event = eventOf(`test.${newId()}`, other.id);
+    await withTenant(other.id, (tx) => createPostgresEventBus().publish(tx, event));
+    const bus = ownBus();
+    await drain(bus, new Date());
+    await bus.start(new Date());
+    await bus.idle();
+    expect((await owner.outboxEvent.findUniqueOrThrow({ where: { id: event.id } })).publishedAt).toBeNull();
+  });
+
   it("delivers nothing of a rolled back transaction", async () => {
-    const bus = createPostgresEventBus();
+    const bus = ownBus();
     const event = eventOf(`test.${newId()}`);
     await withTenant(company.id, async (tx) => {
       await bus.publish(tx, event);
@@ -137,7 +167,7 @@ describe("postgres event bus", () => {
   });
 
   it("repeats a failing handler after 10 s, 1 min, 10 min, 1 h and 6 h, then marks the event as failed", async () => {
-    const bus = createPostgresEventBus();
+    const bus = ownBus();
     const event = eventOf(`test.${newId()}`);
     let calls = 0;
     bus.on(event.type, async () => {
@@ -174,7 +204,7 @@ describe("postgres event bus", () => {
 
   it("gives only the events of one company when delivery is limited to it", async () => {
     const mine = await createCompany(database);
-    const bus = createPostgresEventBus();
+    const bus = ownBus({}, [company.id, mine.id]);
     const type = `test.${newId()}`;
     const seen: string[] = [];
     bus.on(type, async (event) => void seen.push(event.tenantId));
@@ -188,7 +218,7 @@ describe("postgres event bus", () => {
 
   it("reports as waiting only an event that is due, from the time it became due", async () => {
     const own = await createCompany(database);
-    const bus = createPostgresEventBus();
+    const bus = ownBus({}, [own.id]);
     const event = eventOf(`test.${newId()}`, own.id);
     bus.on(event.type, async () => {
       throw new Error("fails once");
@@ -205,12 +235,12 @@ describe("postgres event bus", () => {
 
   it("marks an event as failed whose handler stops the worker at every try, instead of trying it forever", async () => {
     const event = eventOf(`test.crash.${newId()}`);
-    await withTenant(company.id, (tx) => createPostgresEventBus().publish(tx, event));
+    await withTenant(company.id, (tx) => ownBus().publish(tx, event));
     let runs = 0;
     let at = Date.now();
     // Each try runs in a worker that never ends it, as one that dies in the handler. The next worker comes when the hold ends.
     for (let attempt = 1; attempt <= RETRY_DELAYS_MS.length + 2; attempt += 1) {
-      const dying = createPostgresEventBus({ renewEveryMs: 3_600_000 });
+      const dying = ownBus({ renewEveryMs: 3_600_000 });
       dying.on(event.type, () => ((runs += 1), new Promise<void>(() => {})), { group: "ai" });
       await dying.start(new Date(at));
       at += CLAIM_LEASE_MS + 1_000;
@@ -222,7 +252,7 @@ describe("postgres event bus", () => {
   });
 
   it("counts the delay of a repeat from the end of a long job, not from its start", async () => {
-    const bus = createPostgresEventBus();
+    const bus = ownBus();
     const event = eventOf(`test.${newId()}`);
     const jobMs = 1_500;
     bus.on(event.type, async () => {
@@ -241,14 +271,13 @@ describe("postgres event bus", () => {
   // #148: a hung handler, such as one on a dead socket, held its place until the worker restarted.
   it("ends a handler that runs longer than the time limit of its group, frees its place and tries it again later", async () => {
     const limitMs = 300;
-    const bus = createPostgresEventBus({ timeLimitsMs: { ai: limitMs } });
+    const bus = ownBus({ timeLimitsMs: { ai: limitMs } });
     const event = eventOf(`test.${newId()}`);
     let calls = 0;
     bus.on(event.type, () => ((calls += 1), new Promise<void>(() => {})), { group: "ai" });
     await withTenant(company.id, (tx) => bus.publish(tx, event));
     const now = new Date();
     const started = Date.now();
-    // Not the count of deliver: its default group also takes the events of other test files.
     await bus.deliver(now);
     expect(Date.now() - started).toBeLessThan(limitMs + 5_000);
     const row = await outbox(event.id);
@@ -262,7 +291,7 @@ describe("postgres event bus", () => {
 
   it("waits for every renewal of the hold before it saves the result", async () => {
     const renewEveryMs = 20;
-    const bus = createPostgresEventBus({ renewEveryMs });
+    const bus = ownBus({ renewEveryMs });
     const event = eventOf(`test.${newId()}`);
     bus.on(event.type, async () => {
       await new Promise((resolve) => setTimeout(resolve, renewEveryMs * 5));
@@ -286,7 +315,7 @@ describe("postgres event bus", () => {
   it("finishes every handler once after the worker is killed in the middle of 100 events", async () => {
     const type = `test.kill.${newId()}`;
     const events = Array.from({ length: 100 }, () => eventOf(type));
-    const bus = createPostgresEventBus();
+    const bus = ownBus();
     await withTenant(company.id, async (tx) => {
       for (const event of events) await bus.publish(tx, event);
     });
@@ -294,7 +323,7 @@ describe("postgres event bus", () => {
     const results = async () =>
       Number((await owner.$queryRawUnsafe<{ count: bigint }[]>("select count(*) as count from test_event_result where event_id = any($1::uuid[])", ids))[0].count);
 
-    const worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/event-worker.ts", type], {
+    const worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/event-worker.ts", type, company.id], {
       env: { ...process.env, DATABASE_URL: inject("databaseUrl") },
       stdio: "ignore",
     });
@@ -317,7 +346,7 @@ describe("postgres event bus", () => {
 
   it("renews the hold of a running job, so no other worker takes it", async () => {
     const renewEveryMs = 50;
-    const bus = createPostgresEventBus({ renewEveryMs });
+    const bus = ownBus({ renewEveryMs });
     const event = eventOf(`test.${newId()}`);
     let open = () => {};
     const opened = new Promise<void>((resolve) => (open = resolve));
@@ -330,7 +359,7 @@ describe("postgres event bus", () => {
     await new Promise((resolve) => setTimeout(resolve, renewEveryMs * 4));
     expect((await outbox(event.id)).nextAttemptAt!.getTime()).toBeGreaterThan(first);
 
-    const other = createPostgresEventBus();
+    const other = ownBus();
     let taken = 0;
     other.on(event.type, async () => void (taken += 1), { group: "ai" });
     await other.deliver(new Date(first));
@@ -344,12 +373,12 @@ describe("postgres event bus", () => {
   it("runs a job that calls an outside service again within 3 minutes after its worker was killed", async () => {
     const type = `test.outside.${newId()}`;
     const event = eventOf(type);
-    const bus = createPostgresEventBus();
+    const bus = ownBus();
     await withTenant(company.id, (tx) => bus.publish(tx, event));
     const started = async () =>
       Number((await owner.$queryRawUnsafe<{ count: bigint }[]>("select count(*) as count from test_event_result where event_id = $1::uuid", event.id))[0].count);
 
-    const worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/event-worker.ts", type, "outside"], {
+    const worker = spawn(process.execPath, ["--import", "tsx", "test/fixtures/event-worker.ts", type, company.id, "outside"], {
       env: { ...process.env, DATABASE_URL: inject("databaseUrl") },
       stdio: "ignore",
     });
@@ -376,7 +405,7 @@ describe("postgres event bus", () => {
     // Other test files publish events at the same time, so only the message of this event counts.
     let wakes = 0;
     const stop = await live.listen(WAKE_TENANT_ID, WAKE_TOPIC, (message) => void (message.id === event.id && (wakes += 1)));
-    const bus = createPostgresEventBus();
+    const bus = ownBus();
     await withTenant(company.id, async (tx) => {
       await bus.publish(tx, event);
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -392,7 +421,7 @@ describe("postgres event bus", () => {
 
 describe("a company that is being deleted (#325)", () => {
   it("costs no extra transaction per event: the status of the company comes with the claim", async () => {
-    const bus = createPostgresEventBus();
+    const bus = ownBus();
     const type = `test.${newId()}`;
     let handled = 0;
     bus.on(type, async () => void (handled += 1));
@@ -408,7 +437,7 @@ describe("a company that is being deleted (#325)", () => {
     const statusOf = (tenantId: string, status: string) => owner.tenant.update({ where: { id: tenantId }, data: { status } });
     const purging = await createCompany(database);
     const closing = await createCompany(database);
-    const bus = createPostgresEventBus();
+    const bus = ownBus({}, [purging.id, closing.id]);
     const type = `test.${newId()}`;
     const handled: string[] = [];
     bus.on(type, async (event) => void handled.push(event.tenantId));
@@ -446,7 +475,7 @@ describe("the postgres event bus with other adapters and workers", () => {
     const event = eventOf(`test.${newId()}`);
     const woken: string[] = [];
     const stop = await live.listen(WAKE_TENANT_ID, WAKE_TOPIC, (message) => void woken.push(message.id));
-    await withTenant(company.id, (tx) => createPostgresEventBus({ live }).publish(tx, event));
+    await withTenant(company.id, (tx) => ownBus({ live }).publish(tx, event));
     expect(woken).toEqual([event.id]);
     await stop();
   });
@@ -458,7 +487,7 @@ describe("the postgres event bus with other adapters and workers", () => {
     let most = 0;
     let release!: () => void;
     const released = new Promise<void>((resolve) => (release = resolve));
-    const workers = [createPostgresEventBus(), createPostgresEventBus()];
+    const workers = [ownBus(), ownBus()];
     for (const bus of workers) {
       bus.on(
         type,
@@ -514,7 +543,7 @@ describe("the worker with slow jobs", () => {
     expect(answer.data!.appointmentHold.errors).toEqual([]);
     const holdId = answer.data!.appointmentHold.appointment.id as string;
 
-    const bus = createPostgresEventBus();
+    const bus = ownBus({}, [shop.id]);
     let open = () => {};
     const opened = new Promise<void>((resolve) => (open = resolve));
     let answering = 0;
