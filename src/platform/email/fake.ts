@@ -8,8 +8,12 @@ export interface FakeEmailSender extends EmailSender {
   failNext(count?: number): void;
 }
 
-/** Email sender in memory, for tests. */
-export function createFakeEmailSender(): FakeEmailSender {
+/**
+ * Email sender in memory, for tests. With `keep: false` it keeps no email, as the sender of the demo company, which runs
+ * for months in the worker.
+ */
+export function createFakeEmailSender(options: { keep?: boolean } = {}): FakeEmailSender {
+  const keep = options.keep ?? true;
   const sent: (Email & { messageId: string })[] = [];
   let failures = 0;
   return {
@@ -25,7 +29,7 @@ export function createFakeEmailSender(): FakeEmailSender {
       }
       const messageId = `<${newId()}@fake.invalid>`;
       // As the SMTP adapter: the subject and the sender name on one line.
-      sent.push({ ...email, subject: oneLine(email.subject), ...(email.fromName === undefined ? {} : { fromName: oneLine(email.fromName) }), messageId });
+      if (keep) sent.push({ ...email, subject: oneLine(email.subject), ...(email.fromName === undefined ? {} : { fromName: oneLine(email.fromName) }), messageId });
       return { messageId };
     },
   };

@@ -1,4 +1,4 @@
-import { embedder, EmbedderUnavailableError } from "@/platform/embeddings";
+import { embedderFor, EmbedderUnavailableError } from "@/platform/embeddings";
 import { log } from "@/platform/log";
 import { withTenant } from "@/platform/tenancy";
 import { audiencesFor, QUESTION_EMBED_TIMEOUT_MS, QUESTION_MAX, RRF_K, SEARCH_CANDIDATES, SEARCH_RESULTS, type Audience } from "./rules";
@@ -24,8 +24,8 @@ export interface Citation {
 const WORD_MIN_LENGTH = 3;
 
 /** The vector of a question, or null if the embedding container does not answer within QUESTION_EMBED_TIMEOUT_MS. */
-async function questionVector(question: string): Promise<{ vector: string; model: string } | null> {
-  const service = embedder();
+async function questionVector(tenantId: string, question: string): Promise<{ vector: string; model: string } | null> {
+  const service = await embedderFor(tenantId);
   try {
     const [vector] = await service.embed([question], { timeoutMs: QUESTION_EMBED_TIMEOUT_MS });
     return { vector: `[${vector.join(",")}]`, model: service.model };
@@ -47,7 +47,7 @@ async function questionVector(question: string): Promise<{ vector: string; model
 export async function searchKnowledge(tenantId: string, question: string, audience: Audience): Promise<Citation[]> {
   const text = question.trim().slice(0, QUESTION_MAX);
   if (!text) return [];
-  const meaning = await questionVector(text);
+  const meaning = await questionVector(tenantId, text);
   const audiences = audiencesFor(audience);
   // One statement, so both lists see the same published versions, also while a document is replaced.
   // The vector list reads a MATERIALIZED set without order, so PostgreSQL never takes a vector index for it.
