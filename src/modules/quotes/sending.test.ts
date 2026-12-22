@@ -8,7 +8,8 @@ import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
-import { quotePdf, sendQuote, sendQuoteAccepted } from "./sending";
+import type { EventBus } from "@/platform/events";
+import { makeSkippedQuotePdfs, quotePdf, registerQuoteHandlers, sendQuote, sendQuoteAccepted } from "./sending";
 
 /**
  * Renders as the app does. A test can hold a render back, to let another worker pass it, and make each render differ as
@@ -235,6 +236,33 @@ describe("a sent quote", () => {
     expect(mail().sent.length).toBe(before);
     const pdf = await stored(quote.id);
     expect(pdf.downloaded).toBe(pdf.checksum);
+  });
+});
+
+describe("a company whose closing is cancelled (#571)", () => {
+  it("gets the PDFs of the quotes it skipped while closing, and sends no email", async () => {
+    const address = `closing-${Date.now()}@customer.example`;
+    const quote = await sent(await customer(address));
+    await owner.tenant.update({ where: { id: company.id }, data: { status: "closing" } });
+    try {
+      await deliver(quote.id, "quote.submitted");
+    } finally {
+      await owner.tenant.update({ where: { id: company.id }, data: { status: "active" } });
+    }
+    expect((await owner.quote.findUniqueOrThrow({ where: { id: quote.id } })).pdfFileId).toBeNull();
+
+    const before = mail().sent.length;
+    await makeSkippedQuotePdfs({ id: newId(), type: "tenant.closure_cancelled", tenantId: company.id, occurredAt: new Date(), entity: { type: "tenant", id: company.id }, data: {} });
+    const pdf = await stored(quote.id);
+    expect(pdf.downloaded).toBe(pdf.checksum);
+    expect(await textOf(pdf.content)).toContain(`Quote ${quote.number}`);
+    expect(mail().sent.length).toBe(before);
+    expect(sentTo(address)).toHaveLength(0);
+  });
+  it("is what the worker runs when a closing is cancelled", () => {
+    const handlers = new Map<string, unknown>();
+    registerQuoteHandlers({ on: (type: string, handler: unknown) => void handlers.set(type, handler) } as unknown as EventBus);
+    expect(handlers.get("tenant.closure_cancelled")).toBe(makeSkippedQuotePdfs);
   });
 });
 

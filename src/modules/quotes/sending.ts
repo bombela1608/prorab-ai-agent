@@ -25,6 +25,8 @@ const PDF_TYPE = "application/pdf";
 /** The quote events that send the quote: submitted within the limits, or approved. Both end in `sent`. */
 const SENT_EVENTS = ["quote.submitted", "quote.approved"] as const;
 const ACCEPTED_EVENT = "quote.accepted";
+/** The event of a company whose closing was cancelled: it serves its customers again. */
+const CLOSURE_CANCELLED_EVENT = "tenant.closure_cancelled";
 /** The answer of the read of a quote email when the company does not serve its customers now. */
 const NOT_SERVING = "not_serving";
 
@@ -199,8 +201,26 @@ export async function sendQuoteAccepted(event: DomainEvent): Promise<void> {
   await sendWithPdf(event, ["accepted"], "acceptedEmailedAt", (values) => ({ subject: t("emails.quoteAccepted.subject", values), text: t("emails.quoteAccepted.body", values) }));
 }
 
+/**
+ * Makes the PDFs that a closing company skipped (#571, option c of the team): quotes still `sent` whose event found the
+ * company not serving. They are made when the closing is cancelled, from their frozen lines. No
+ * email goes out: the customers may have waited days, and the company decides whether to send the quote again.
+ * Cost: one read of the quotes, then one render and one write to the file store per quote without a PDF.
+ */
+export async function makeSkippedQuotePdfs(event: DomainEvent): Promise<void> {
+  const { tenantId } = event;
+  const missing = await withTenant(tenantId, async (tx) => {
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { status: true } });
+    // Closed again before this ran: the next cancel makes them.
+    if (tenant.status !== SERVING_STATUS) return [];
+    return tx.quote.findMany({ where: { status: "sent", pdfFileId: null }, select: { id: true } });
+  });
+  for (const quote of missing) await quotePdf(tenantId, quote.id, new Date());
+}
+
 /** Adds the handlers of this module to the event bus. The worker calls it once. */
 export function registerQuoteHandlers(bus: EventBus): void {
   for (const type of SENT_EVENTS) bus.on(type, sendQuote);
   bus.on(ACCEPTED_EVENT, sendQuoteAccepted);
+  bus.on(CLOSURE_CANCELLED_EVENT, makeSkippedQuotePdfs);
 }

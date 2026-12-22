@@ -96,6 +96,10 @@ describe("branding", () => {
     for (const name of ["Acme\r\nBcc: x@evil.test", "Acme\u0000", "Acme\tWindows", "Acme\u007f"]) {
       expect(strip((await save({ displayName: name })).data!.brandingSave.errors)).toEqual([{ code: "VALIDATION", reason: "control_characters" }]);
     }
+    // The name is the sender name of the emails of the company: with @ it could look like another address (#571).
+    for (const name of ["billing@bank.example", "Acme @ Seattle"]) {
+      expect(strip((await save({ displayName: name })).data!.brandingSave.errors)).toEqual([{ code: "VALIDATION", reason: "email_sign" }]);
+    }
     const color = (await save({ displayName: "Bright", primaryColor: "blue" })).data!.brandingSave;
     expect(color.errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["input", "primaryColor"] }]);
   });

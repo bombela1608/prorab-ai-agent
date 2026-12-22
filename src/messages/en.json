@@ -247,6 +247,7 @@
     "email_unverified": "Confirm your email first.",
     "order_cancelled": "The order is cancelled. Discard the draft instead.",
     "control_characters": "Remove line breaks and tabs.",
+    "email_sign": "Remove the @. Customers see this name as the sender of your emails, so it cannot look like an email address.",
     "wrong_type": "Use a PNG or JPEG file.",
     "too_large": "The file is larger than 1 MB.",
     "not_matching": "The file content does not match its type. Use a PNG or JPEG picture."
