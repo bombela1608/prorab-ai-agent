@@ -249,7 +249,8 @@
     "control_characters": "Remove line breaks and tabs.",
     "wrong_type": "Use a PNG or JPEG file.",
     "too_large": "The file is larger than 1 MB.",
-    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture."
+    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture.",
+    "postal_code_taken": "Another location lists some of these postal codes. Remove them there or here."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -748,6 +749,28 @@
     "zoneVisit": "{before} → {after}",
     "zoneNoVisits": "No visits are planned here yet, so no times change.",
     "backToList": "All locations"
+  },
+  "serviceArea": {
+    "title": "Postal codes served",
+    "intro": "Online bookings from these postal codes go to this location. If no location lists postal codes, they go to the oldest location.",
+    "field": "Postal codes",
+    "hint": "Paste the list. Put each code on its own line, or separate them with commas.",
+    "listLabel": "Postal codes to save",
+    "none": "No postal codes listed.",
+    "count": "Postal codes: {count}.",
+    "countWrong": "Postal codes: {count}. Marked: {wrong}.",
+    "fixMarked": "Correct or remove the marked postal codes.",
+    "tooMany": "Use at most {max} postal codes.",
+    "save": "Save postal codes",
+    "saved": "The postal codes of {name} are saved.",
+    "problem": {
+      "formatUs": "is not a ZIP code. Use five digits, like 98101.",
+      "formatCa": "is not a postal code. Use the form A1A 1A1.",
+      "format": "is not a postal code. Use letters and digits only.",
+      "zip4": "lists one block only. Use the five digits: {zip}.",
+      "tooLong": "is too long for a postal code.",
+      "taken": "is listed by {location} already."
+    }
   },
   "companyContact": {
     "title": "Company phone and email",

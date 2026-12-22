@@ -58,6 +58,7 @@ import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
 import { quoteRecords, quoteResolvers } from "./quotes";
 import { taskRecords, taskResolvers } from "./tasks";
+import { serviceAreaRecords, serviceAreaResolvers } from "./service-areas";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 import { slugOfAddress } from "@/platform/company-address";
 
@@ -129,7 +130,7 @@ function alphaRecords(demo = false): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices()) };
+  return { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices()), ...serviceAreaRecords(location, "USD") };
 }
 
 /** The owner of alpha as the example login signs in: the member of the session, for the example tasks. */
@@ -541,6 +542,12 @@ const tasks = taskResolvers({
   },
 });
 
+const serviceAreas = serviceAreaResolvers({
+  storeOf,
+  locationIdsOf: (context) => (context.session as MockSession).locationIds ?? null,
+  currencyOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)?.currency ?? "USD",
+});
+
 const notifications = notificationResolvers({ storeOf, connection, isOwner: (context) => (context.session as MockSession).role === "Owner" });
 const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
 
@@ -592,6 +599,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...search.Query,
     ...dashboard.Query,
     ...tasks.Query,
+    ...serviceAreas.Query,
     ...knowledge.Query,
     ...ai.Query,
     ...branding.Query,
@@ -644,6 +652,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...conversations.Mutation,
     ...notifications.Mutation,
     ...tasks.Mutation,
+    ...serviceAreas.Mutation,
     ...knowledge.Mutation,
     ...quotes.Mutation,
     ...ai.Mutation,
