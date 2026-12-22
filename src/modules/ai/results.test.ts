@@ -64,6 +64,30 @@ async function aiRun(data: { conversationId: string | null; createdAt: Date; cos
   return id;
 }
 
+/** A passage of a published document, as the knowledge worker stores it; the embedding is not read here. */
+async function passage(title: string) {
+  const member = await owner.membership.findFirstOrThrow({ where: { tenantId: company.id } });
+  const fileId = newId();
+  await owner.fileObject.create({
+    data: { id: fileId, tenantId: company.id, storageKey: `knowledge/${fileId}`, name: "gutters.md", mimeType: "text/markdown", sizeBytes: BigInt(64), uploadedByType: "member", uploadedById: member.id },
+  });
+  const documentId = newId();
+  const versionId = newId();
+  await owner.knowledgeDocument.create({ data: { id: documentId, tenantId: company.id, title, audience: "customer" } });
+  await owner.knowledgeDocumentVersion.create({
+    data: { id: versionId, tenantId: company.id, documentId, versionNo: 1, fileId, status: "published", checksum: "test", uploadedBy: member.id, publishedAt: new Date() },
+  });
+  const chunkId = newId();
+  await owner.$executeRawUnsafe(
+    `INSERT INTO knowledge_chunk (id, tenant_id, version_id, position, content, embedding, embedding_model) VALUES ($1::uuid, $2::uuid, $3::uuid, 0, $4, array_fill(0, ARRAY[1024])::vector, 'test')`,
+    chunkId,
+    company.id,
+    versionId,
+    "We clean gutters in spring and fall.",
+  );
+  return chunkId;
+}
+
 afterAll(async () => {
   await owner.$disconnect();
 });
@@ -116,7 +140,9 @@ describe("aiRuns", () => {
     await owner.aiToolCall.create({
       data: { id: newId(), tenantId: company.id, aiRunId: answered, position: 0, tool: "list_services", arguments: { search: "gutter" }, result: { services: [{ name: "Gutter check" }] } },
     });
-    await owner.aiCitation.create({ data: { id: newId(), tenantId: company.id, aiRunId: answered, chunkId: null, toolCallPosition: 0, excerpt: "We clean gutters in spring.", score: 0.71 } });
+    const chunkId = await passage("Gutter care");
+    await owner.aiCitation.create({ data: { id: newId(), tenantId: company.id, aiRunId: answered, chunkId, toolCallPosition: 0, excerpt: "We clean gutters in spring and fall.", score: 0.71 } });
+    await owner.aiCitation.create({ data: { id: newId(), tenantId: company.id, aiRunId: answered, chunkId: null, toolCallPosition: 0, excerpt: "We clean gutters in spring.", score: 0.64 } });
     // The test chat of the settings: no conversation, and less than a cent.
     tried = await aiRun({ conversationId: null, createdAt: new Date("2026-12-10T11:00:00Z"), costMicros: BigInt(1_500), outcome: "handed_off" });
   });
@@ -143,8 +169,11 @@ describe("aiRuns", () => {
       // 2.5 cents, rounded up.
       cost: { amount: "3", currency: "USD" },
       latencyMs: 1800,
-      // The passage of a deleted document keeps its text without a title.
-      citations: [{ documentTitle: "", excerpt: "We clean gutters in spring.", score: 0.71 }],
+      // The title comes from the document of the passage; a passage of a deleted document keeps its text without a title.
+      citations: [
+        { documentTitle: "Gutter care", excerpt: "We clean gutters in spring and fall.", score: 0.71 },
+        { documentTitle: "", excerpt: "We clean gutters in spring.", score: 0.64 },
+      ],
       toolCalls: [{ id: expect.any(String), tool: "list_services", arguments: { search: "gutter" }, result: { services: [{ name: "Gutter check" }] } }],
     });
   });
