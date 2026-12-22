@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
+import { createdWith } from "../../../test/history";
 import { createLogin, createStaffCompany } from "../../../test/staff";
 import nextConfig from "../../../next.config";
+import type { Prisma } from "@/generated/prisma/client";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
 import { withTenant } from "@/platform/tenancy";
 import { DAY_MS, HOUR_MS } from "@/platform/time/units";
-import { CREATED_EVENT } from "@/platform/transitions";
 import { INVOICE_LINK_AFTER_END_DAYS, linkFor, linkKeys, LINK_REFERRER_POLICY, openLink, signLink, withoutLinkToken, type LinkKind } from "./index";
 import { LINK_PAGES_SOURCE } from "./paths";
 
@@ -34,15 +35,12 @@ const link = (kind: LinkKind, id: string, now: Date) => withTenant(alpha.id, (tx
 const open = (url: string, now: Date, slug = alpha.slug, keys = linkKeys()) => openLink(slug, new URL(url).pathname.split("/")[1], tokenOf(url), now, { keys });
 
 /**
- * The history row `created` of a record made here directly, as every command that creates one writes it; the check of
- * transitions.test.ts that each record has exactly one may run in the same test run.
+ * A record made here directly, with its history row `created` in the same transaction, as every command that creates
+ * one writes it; the check of transitions.test.ts that each record has exactly one may run at the same time.
  */
-async function withCreated<T extends { id: string }>(entityType: string, status: string, made: Promise<T>): Promise<T> {
-  const row = await made;
-  await owner.stateTransition.create({
-    data: { id: newId(), tenantId: alpha.id, entityType, entityId: row.id, fromState: null, event: CREATED_EVENT, toState: status, actorType: "system", eventId: newId(), occurredAt: SENT },
-  });
-  return row;
+function withCreated<T>(entityType: string, status: string, made: (id: string) => Prisma.PrismaPromise<T>): Promise<T> {
+  const id = newId();
+  return createdWith(owner, { tenantId: alpha.id, entityType, id, status, occurredAt: SENT }, made(id));
 }
 
 afterAll(async () => {
@@ -60,8 +58,8 @@ beforeAll(async () => {
     await withCreated(
       "quote",
       "sent",
-      owner.quote.create({
-        data: { id: newId(), tenantId: alpha.id, number: "Q-1", customerId, locationId, status: "sent", validUntil: new Date(`${VALID_UNTIL}T00:00:00Z`), sentAt: SENT, createdByType: "member", ...money },
+      (id) => owner.quote.create({
+        data: { id, tenantId: alpha.id, number: "Q-1", customerId, locationId, status: "sent", validUntil: new Date(`${VALID_UNTIL}T00:00:00Z`), sentAt: SENT, createdByType: "member", ...money },
       }),
     )
   ).id;
@@ -69,7 +67,7 @@ beforeAll(async () => {
     await withCreated(
       "invoice",
       "paid",
-      owner.invoice.create({ data: { id: newId(), tenantId: alpha.id, number: "INV-1", customerId, kind: "standalone", status: "paid", issuedAt: SENT, balance: BigInt(0), ...money } }),
+      (id) => owner.invoice.create({ data: { id, tenantId: alpha.id, number: "INV-1", customerId, kind: "standalone", status: "paid", issuedAt: SENT, balance: BigInt(0), ...money } }),
     )
   ).id;
   await owner.stateTransition.create({
@@ -79,7 +77,7 @@ beforeAll(async () => {
     await withCreated(
       "appointment",
       "scheduled",
-      owner.appointment.create({ data: { id: newId(), tenantId: alpha.id, kind: "on_premises", status: "scheduled", startsAt: new Date(VISIT_ENDS.getTime() - HOUR_MS), endsAt: VISIT_ENDS, locationId } }),
+      (id) => owner.appointment.create({ data: { id, tenantId: alpha.id, kind: "on_premises", status: "scheduled", startsAt: new Date(VISIT_ENDS.getTime() - HOUR_MS), endsAt: VISIT_ENDS, locationId } }),
     )
   ).id;
 });
@@ -128,8 +126,8 @@ describe("signed links", () => {
     const shortQuote = await withCreated(
       "quote",
       "sent",
-      owner.quote.create({
-        data: { id: newId(), tenantId: alpha.id, number: "Q-3", customerId, locationId, status: "sent", validUntil: new Date(`${VALID_UNTIL}T00:00:00Z`), sentAt: SENT, createdByType: "member", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD" },
+      (id) => owner.quote.create({
+        data: { id, tenantId: alpha.id, number: "Q-3", customerId, locationId, status: "sent", validUntil: new Date(`${VALID_UNTIL}T00:00:00Z`), sentAt: SENT, createdByType: "member", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD" },
       }),
     );
     const quote = (await link("q", shortQuote.id, SENT))!;
@@ -139,8 +137,8 @@ describe("signed links", () => {
     const unpaid = await withCreated(
       "invoice",
       "open",
-      owner.invoice.create({
-        data: { id: newId(), tenantId: alpha.id, number: "INV-2", customerId, kind: "standalone", status: "open", issuedAt: SENT, balance: BigInt(100), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD" },
+      (id) => owner.invoice.create({
+        data: { id, tenantId: alpha.id, number: "INV-2", customerId, kind: "standalone", status: "open", issuedAt: SENT, balance: BigInt(100), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD" },
       }),
     );
     const invoice = (await link("i", unpaid.id, SENT))!;
@@ -153,7 +151,7 @@ describe("signed links", () => {
     const visitRow = await withCreated(
       "appointment",
       "scheduled",
-      owner.appointment.create({ data: { id: newId(), tenantId: alpha.id, kind: "on_premises", status: "scheduled", startsAt: new Date(VISIT_ENDS.getTime() - HOUR_MS), endsAt: VISIT_ENDS, locationId } }),
+      (id) => owner.appointment.create({ data: { id, tenantId: alpha.id, kind: "on_premises", status: "scheduled", startsAt: new Date(VISIT_ENDS.getTime() - HOUR_MS), endsAt: VISIT_ENDS, locationId } }),
     );
     const before = new Date(VISIT_ENDS.getTime() - 2 * HOUR_MS);
     const visit = (await link("v", visitRow.id, before))!;
@@ -177,8 +175,8 @@ describe("signed links", () => {
     const draft = await withCreated(
       "quote",
       "draft",
-      owner.quote.create({
-        data: { id: newId(), tenantId: alpha.id, number: "Q-2", customerId, locationId, status: "draft", validUntil: new Date(`${VALID_UNTIL}T00:00:00Z`), createdByType: "member", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD" },
+      (id) => owner.quote.create({
+        data: { id, tenantId: alpha.id, number: "Q-2", customerId, locationId, status: "draft", validUntil: new Date(`${VALID_UNTIL}T00:00:00Z`), createdByType: "member", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD" },
       }),
     );
     expect(await link("q", draft.id, SENT)).toBeNull();
