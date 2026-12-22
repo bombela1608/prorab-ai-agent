@@ -133,6 +133,31 @@ function readText(fileId: string, mimeType: string): string[] {
   return new TextDecoder().decode(stored.content).split(/\n\s*\n/).map((part) => part.trim()).filter(Boolean);
 }
 
+export interface MockCitation {
+  __typename: "Citation";
+  documentTitle: string;
+  excerpt: string;
+  score: number;
+}
+
+/** The passages that answer a question, best first. Staff documents are never found as a customer; staff find both. */
+export function searchKnowledge(store: Store, query: string, audience: "CUSTOMER" | "STAFF"): MockCitation[] {
+  finishReading(store);
+  const asked = new Set(wordsOf(query));
+  if (asked.size === 0) return [];
+  const documents = store.all("KnowledgeDocument").filter((document) => audience === "STAFF" || document.audience === "CUSTOMER");
+  return documents
+    .flatMap((document) =>
+      passagesOf(store, document).map((excerpt): MockCitation => {
+        const found = wordsOf(excerpt).filter((word) => asked.has(word));
+        return { __typename: "Citation", documentTitle: String(document.title), excerpt, score: Math.round((new Set(found).size / asked.size) * 100) / 100 };
+      }),
+    )
+    .filter((citation) => citation.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, SEARCH_RESULTS);
+}
+
 export function knowledgeResolvers(deps: KnowledgeDeps): { Query: Record<string, Resolver>; Mutation: Record<string, Resolver> } {
   return {
     Query: {
@@ -149,22 +174,7 @@ export function knowledgeResolvers(deps: KnowledgeDeps): { Query: Record<string,
       },
       knowledgeSearch: (_parent, args, context) => {
         const session = allowed(context, "knowledge.read");
-        const store = deps.storeOf(session.tenantId);
-        finishReading(store);
-        const asked = new Set(wordsOf(String(args.query)));
-        if (asked.size === 0) return [];
-        // Staff documents are never found as a customer; staff find both.
-        const documents = store.all("KnowledgeDocument").filter((document) => args.audience === "STAFF" || document.audience === "CUSTOMER");
-        return documents
-          .flatMap((document) =>
-            passagesOf(store, document).map((excerpt) => {
-              const found = wordsOf(excerpt).filter((word) => asked.has(word));
-              return { __typename: "Citation", documentTitle: document.title, excerpt, score: Math.round((new Set(found).size / asked.size) * 100) / 100 };
-            }),
-          )
-          .filter((citation) => citation.score > 0)
-          .sort((a, b) => b.score - a.score)
-          .slice(0, SEARCH_RESULTS);
+        return searchKnowledge(deps.storeOf(session.tenantId), String(args.query), args.audience === "STAFF" ? "STAFF" : "CUSTOMER");
       },
     },
     Mutation: {

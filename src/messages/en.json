@@ -2421,6 +2421,32 @@
         "link": "Open knowledge"
       }
     },
+    "try": {
+      "title": "Test chat",
+      "text": "Write as a customer would. AI answers with the settings above, also before you save, and with your services, prices and documents. The test books nothing.",
+      "question": "Question of a customer",
+      "send": "Send",
+      "startOver": "Start over",
+      "customer": "Customer",
+      "list": "Messages of the test chat",
+      "writing": "AI is writing…",
+      "failed": "The test chat did not answer. Try again.",
+      "empty": "No messages yet. Ask what a customer would ask, such as the price of a service.",
+      "handoff": "AI would hand this conversation to a person.",
+      "sources": "Sources:",
+      "card": "Booking card",
+      "service": "Service",
+      "time": "Time",
+      "address": "Address",
+      "price": "Price",
+      "test": "Test",
+      "testHint": "A customer would confirm here. The test books nothing.",
+      "asks": "AI would still ask for: {items}.",
+      "fields": {
+        "NAME": "name",
+        "PHONE": "phone"
+      }
+    },
     "onTitle": "AI is on",
     "onText": "AI answers your customers in the hours below.",
     "offTitle": "AI is off",
