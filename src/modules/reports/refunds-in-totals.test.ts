@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
+import { newId } from "@/platform/ids";
 import { dateInZone } from "@/platform/time/zones";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 
@@ -85,5 +86,26 @@ describe("totals of money received", () => {
     // Giving the credit back leaves nothing owed either way.
     await refund(paymentId, 1_000);
     expect((await run(CUSTOMER, { id })).data!.customer).toEqual({ lifetimeValue: { amount: "4000" }, balance: { amount: "0" }, credit: { amount: "0" } });
+  });
+
+  it("count a card refund that waits for the provider in the balance at once, not yet in the lifetime value", async () => {
+    const id = await customer("Wes Waiting");
+    const saved = await run(SAVE, { input: { customerId: id, kind: "STANDALONE", lines: [{ description: "Work", quantity: "1", unitPrice: usd(8_000) }] } });
+    const invoiceId = saved.data!.invoiceSave.invoice.id as string;
+    expect((await run(ISSUE, { id: invoiceId })).data!.invoiceIssue.errors).toEqual([]);
+    // A card payment that the provider took; the checkout writes these rows.
+    const paymentId = newId();
+    await owner.payment.create({
+      data: { id: paymentId, tenantId: company.id, customerId: id, method: "card", status: "succeeded", amount: BigInt(8_000), capturedAmount: BigInt(8_000), currency: "USD", receivedOn: new Date(period.to), provider: "fake", providerRef: `pi_${paymentId}`, idempotencyKey: paymentId },
+    });
+    await owner.stateTransition.create({
+      data: { id: newId(), tenantId: company.id, entityType: "payment", entityId: paymentId, event: "created", toState: "succeeded", actorType: "system", eventId: newId(), occurredAt: new Date() },
+    });
+    await owner.paymentAllocation.create({ data: { id: newId(), tenantId: company.id, paymentId, invoiceId, amount: BigInt(8_000) } });
+    await owner.invoice.update({ where: { id: invoiceId }, data: { status: "paid", balance: BigInt(0) } });
+
+    await refund(paymentId, 3_000);
+    // The refund took its money off the invoice when it was made, so the customer owes it again, and none of it is credit.
+    expect((await run(CUSTOMER, { id })).data!.customer).toEqual({ lifetimeValue: { amount: "8000" }, balance: { amount: "3000" }, credit: { amount: "0" } });
   });
 });

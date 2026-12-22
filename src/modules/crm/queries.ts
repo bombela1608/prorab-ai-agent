@@ -116,7 +116,7 @@ async function paidBy(tx: Transaction, customerIds: string[]): Promise<Map<strin
 /**
  * What each customer owes (MVP-B6): the balances of their issued invoices that wait for money, less the money of their
  * payments that is on no invoice: money taken for their orders, such as cash taken at a visit (#244), and their credit
- * (PILOT-B5). Refunds of that money, and settled refunds that took money off an invoice, gave it back (#647). Below zero
+ * (PILOT-B5). Refunds that have not failed gave that money back (#647). Below zero
  * the company holds money of the customer. Two reads.
  */
 async function owedBy(tx: Transaction, customerIds: string[]): Promise<Map<string, bigint>> {
@@ -129,8 +129,8 @@ async function owedBy(tx: Transaction, customerIds: string[]): Promise<Map<strin
       customerId: true,
       amount: true,
       allocations: { where: { reversedAt: null }, select: { amount: true } },
-      // As unallocated in src/modules/finance/billing.ts: a refund of credit holds its money until it fails.
-      refunds: { where: { failedAt: null, OR: [{ invoiceId: null }, { settledAt: { not: null } }] }, select: { amount: true } },
+      // As unallocated in src/modules/finance/billing.ts: a refund holds its money from when it is made until it fails.
+      refunds: { where: { failedAt: null }, select: { amount: true } },
     },
   });
   for (const payment of taken) {
