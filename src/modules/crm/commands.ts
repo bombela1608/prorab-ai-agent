@@ -8,6 +8,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { lockCurrency } from "@/platform/tenancy";
 import { LEAD, transition, type TransitionData } from "@/platform/transitions";
 import { createLead } from "./new-lead";
+import { mergedCustomerError } from "./merged";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, QUOTED_STAGE, normalContact, normalContactEmail, normalPhone } from "./rules";
 import { PENDING_STATUSES } from "@/modules/finance/rules";
@@ -362,8 +363,12 @@ export const saveLead = defineCommand({
     // The customer a lead has already stays, also when it was archived since.
     const linked = existing?.customerId ?? null;
     const choosable = scope.can("customer.read") ? customersInRange(scopeFilter(scope, "customer.read")) : null;
-    if (input.customerId && input.customerId !== linked && (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0)) {
-      errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+    if (input.customerId && input.customerId !== linked) {
+      const merged = await mergedCustomerError(scope, input.customerId, ["input", "customerId"]);
+      if (merged) errors.push(merged);
+      else if (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0) {
+        errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+      }
     }
     // The conversation of a new lead: one of customers, read by conversation.read, which has no narrower range.
     const conversationId = !leadId && input.conversationId ? input.conversationId : null;

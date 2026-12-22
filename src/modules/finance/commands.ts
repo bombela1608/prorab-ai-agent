@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { rateOn } from "@/modules/catalog";
 import { calculatePrice, grossOf, normalQuantity, quantityProblem } from "@/modules/catalog/pricing";
-import { customersInRange } from "@/modules/crm";
+import { customersInRange, mergedCustomerError } from "@/modules/crm";
 import { beyondLimit } from "@/modules/quotes/limits";
 import { normalContactEmail } from "@/modules/crm/rules";
 import { eventBus } from "@/platform/events";
@@ -215,7 +215,9 @@ export const saveInvoice = defineCommand({
 
     const errors: UserError[] = [];
     const customer = await tx.customer.findFirst({ where: { AND: [{ id: input.customerId }, customersInRange(scopeFilter(scope, "customer.read"))] } });
-    if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+    const merged = customer && (await mergedCustomerError(scope, input.customerId, ["input", "customerId"]));
+    if (merged) errors.push(merged);
+    else if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
     // Deposits come with the pilot.
     if (kind === "deposit") errors.push(invalid(["input", "kind"], "Deposit invoices come later."));
     if (kind === "final" && !input.orderId) errors.push(invalid(["input", "orderId"], "A final invoice needs its order.", "required"));
@@ -320,7 +322,9 @@ export const recordOfflinePayment = defineCommand({
     if (note && note.length > REASON_MAX) errors.push(invalid(["input", "note"], "The note is too long.", "too_long"));
     if (input.receivedOn && !isCalendarDate(input.receivedOn)) errors.push(invalid(["input", "receivedOn"], "The date is not valid."));
     const customer = await tx.customer.findFirst({ where: { AND: [{ id: input.customerId }, customersInRange(scopeFilter(scope, "customer.read"))] } });
-    if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+    const merged = customer && (await mergedCustomerError(scope, input.customerId, ["input", "customerId"]));
+    if (merged) errors.push(merged);
+    else if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
     if (input.allocations.length === 0 && !input.orderId) errors.push(invalid(["input", "allocations"], "Choose the invoices that get the money.", "required"));
     if (input.allocations.length > 0 && input.orderId) errors.push(invalid(["input", "orderId"], "Money goes on invoices or on an order, not both."));
     const sum = input.allocations.reduce((all, entry) => all + entry.amount.amount, ZERO);
