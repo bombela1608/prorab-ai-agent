@@ -50,7 +50,8 @@ test("saving time off over visits names them and links to the calendar, where th
   await page.getByRole("link", { name: /Open the calendar on/ }).click();
   await expect(page).toHaveURL(new RegExp(`/calendar\\?day=${day}&search=Casey`));
   const column = page.getByRole("group", { name: "Casey Adams", exact: true });
-  await expect(column.getByText("Time off · sick")).toBeVisible();
+  // A retry saves the same day again, so the column may show the time off of the first try too.
+  await expect(column.getByText("Time off · sick").first()).toBeVisible();
   await expect(column.getByRole("button", { name: /In time off/ })).toHaveCount(10);
 });
 

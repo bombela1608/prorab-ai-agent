@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 // The staff endpoint first: it loads the modules in the order of the app, which their links to each other need.
+import { createdWith } from "../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { createDatabase } from "@/platform/db";
 
@@ -75,9 +76,10 @@ describe("limits on orders and invoices", () => {
   // Done when 11, second part: a line of an order from a quote changes only with quote.approve.
   it("refuses a specialist who changes a line of an order from a quote, and lets operations change it", async () => {
     const made = (await create(logins.sam, [line(10_000)])).salesOrder!;
-    const quote = await owner.quote.create({
-      data: { id: crypto.randomUUID(), tenantId: company.id, number: "Q-900", customerId: customers[logins.sam.fullName], locationId, status: "accepted", validUntil: new Date(), subtotal: BigInt(10_000), taxTotal: BigInt(0), total: BigInt(10_000), currency: "USD", createdByType: "member" },
-    });
+    const quoteId = crypto.randomUUID();
+    const quote = await createdWith(owner, { tenantId: company.id, entityType: "quote", id: quoteId, status: "accepted" }, owner.quote.create({
+      data: { id: quoteId, tenantId: company.id, number: "Q-900", customerId: customers[logins.sam.fullName], locationId, status: "accepted", validUntil: new Date(), subtotal: BigInt(10_000), taxTotal: BigInt(0), total: BigInt(10_000), currency: "USD", createdByType: "member" },
+    }));
     await owner.salesOrder.update({ where: { id: made.id }, data: { quoteId: quote.id } });
     const input = { customerId: customers[logins.sam.fullName], locationId, lines: [{ id: made.lines[0].id, catalogItemId: drain, quantity: "2", fulfilment: "APPOINTMENT" }] };
     const refused = await run(UPDATE, { id: made.id, input }, logins.sam);

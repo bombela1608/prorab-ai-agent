@@ -43,10 +43,10 @@ beforeAll(async () => {
   releaseDemoAddress = await holdDemoAddress(inject("ownerDatabaseUrl"));
   registerHandlers(eventBus());
   const yesterday = new Date(Date.now() - 24 * HOUR_MS);
-  const built = await renewDemoCompany({ bus: eventBus(), now: yesterday });
+  const built = await renewDemoCompany({ bus: eventBus(), now: yesterday, withYear: false });
   if (!built.ok) throw built.error;
   first = built.id;
-  const renewed = await renewDemoCompany({ bus: eventBus() });
+  const renewed = await renewDemoCompany({ bus: eventBus(), withYear: false });
   if (!renewed.ok) throw renewed.error;
   second = renewed.id;
 }, 600_000);
@@ -85,7 +85,7 @@ describe("the copies of the demo company", () => {
       },
     });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const result = await renewDemoCompany({ bus: stopped });
+    const result = await renewDemoCompany({ bus: stopped, withYear: false });
     expect(result.ok).toBe(false);
     expect(await slugOf(second)).toBe(DEMO_SLUG);
     // The reported copy: another demo company of the test database, such as one that an earlier file left at `demo`,
