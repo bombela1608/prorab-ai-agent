@@ -31,6 +31,7 @@ import { useMenuCounts } from "./data/menu-counts";
 import { clearRecentRecords } from "./data/recent-records";
 import { useOptionalShell } from "./data/shell";
 import { cn } from "./cn";
+import { DemoBanner } from "./demo-banner";
 import { currentHref, type MenuGroup } from "./menu";
 import { t } from "./messages";
 import { keepOpenOnToast } from "./toast";
@@ -53,7 +54,10 @@ const ICONS: Record<string, LucideIcon> = {
 
 export interface AppShellProps {
   menu: MenuGroup[];
-  tenant: { name: string; slug: string; status: string };
+  /** `isDemo`: the company of the public demo, which shows the demo banner on every page (PILOT-F10). */
+  tenant: { name: string; slug: string; status: string; isDemo?: boolean };
+  /** The website of the product, which "Leave the demo" opens. Needed when the tenant is the demo. */
+  websiteUrl?: string;
   member: { name: string; email: string };
   /** The companies of the login. With more than one, the top bar offers to switch. */
   companies: { slug: string; name: string }[];
@@ -132,9 +136,9 @@ const MENU_ITEM = "flex cursor-pointer items-center rounded-control px-3 py-2 te
 
 /**
  * Staff frame: menu, top bar and content. Below 1024 px the menu becomes a drawer.
- * Shows a banner when the company is read-only. See docs/ui/components.md#appshell.
+ * Shows a banner when the company is read-only, and the demo banner in the demo. See docs/ui/components.md#appshell.
  */
-export function AppShell({ menu, tenant, member, companies, search, notifications, notificationSettingsHref, children }: AppShellProps) {
+export function AppShell({ menu, tenant, member, companies, search, notifications, notificationSettingsHref, websiteUrl = "/", children }: AppShellProps) {
   const [open, setOpen] = useState(false);
   const signOut = useRef<HTMLFormElement>(null);
   const memberId = useOptionalShell()?.memberId ?? null;
@@ -266,10 +270,14 @@ export function AppShell({ menu, tenant, member, companies, search, notification
           <Navigation menu={menu} />
         </aside>
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 focus:outline-none sm:p-6 lg:p-8">
-          {tenant.status === "READ_ONLY" && (
-            <Callout tone="warning" className="mb-6">
-              {t("shell.readOnly")}
-            </Callout>
+          {tenant.isDemo ? (
+            <DemoBanner websiteUrl={websiteUrl} />
+          ) : (
+            tenant.status === "READ_ONLY" && (
+              <Callout tone="warning" className="mb-6">
+                {t("shell.readOnly")}
+              </Callout>
+            )
           )}
           {children}
         </main>
