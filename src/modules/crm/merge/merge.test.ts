@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import type { Prisma } from "@/generated/prisma/client";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { APPOINTMENT, CONVERSATION, CREATED_EVENT, INVOICE, LEAD, PAYMENT, QUOTE, SALES_ORDER } from "@/platform/transitions";
+import { APPOINTMENT, CONVERSATION, INVOICE, LEAD, PAYMENT, QUOTE, SALES_ORDER } from "@/platform/transitions";
+import { createdWith } from "../../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../../test/staff";
 import { MERGED_ACTION } from "./commands";
 import { MERGED_TABLES, MOVED_TABLES } from "./tables";
@@ -33,9 +35,9 @@ beforeAll(async () => {
   locationId = (await owner.location.findFirstOrThrow({ where: { tenantId: company.id } })).id;
 });
 
-/** Each record with a status starts with one "created" entry of its history. */
-async function created(machine: string, entityId: string, toState: string) {
-  await owner.stateTransition.create({ data: { id: newId(), tenantId: company.id, entityType: machine, entityId, event: CREATED_EVENT, toState, actorType: "system", eventId: newId(), occurredAt: new Date() } });
+/** Each record with a status starts with one "created" entry of its history, written in the same transaction. */
+async function created<T>(machine: string, entityId: string, toState: string, write: Prisma.PrismaPromise<T>) {
+  return createdWith(owner, { tenantId: company.id, entityType: machine, id: entityId, status: toState }, write);
 }
 
 async function customer(displayName: string) {
@@ -47,25 +49,37 @@ async function customer(displayName: string) {
 async function order(customerId: string) {
   const id = newId();
   number += 1;
-  await owner.salesOrder.create({ data: { id, tenantId: company.id, number: `SO-M${number}`, customerId, locationId, status: "confirmed", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" } });
-  await created(SALES_ORDER.machine, id, SALES_ORDER.initial);
+  await created(
+    SALES_ORDER.machine,
+    id,
+    SALES_ORDER.initial,
+    owner.salesOrder.create({ data: { id, tenantId: company.id, number: `SO-M${number}`, customerId, locationId, status: "confirmed", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" } }),
+  );
   return id;
 }
 
 async function invoice(customerId: string, status: string, balance: number, orderId: string | null = null) {
   const id = newId();
   number += 1;
-  await owner.invoice.create({
-    data: { id, tenantId: company.id, number: `INV-M${number}`, customerId, orderId, kind: "standalone", status, issuedAt: new Date(), dueAt: new Date(), subtotal: BigInt(balance), taxTotal: BigInt(0), total: BigInt(balance), balance: BigInt(balance), currency: "USD" },
-  });
-  await created(INVOICE.machine, id, INVOICE.initial);
+  await created(
+    INVOICE.machine,
+    id,
+    INVOICE.initial,
+    owner.invoice.create({
+      data: { id, tenantId: company.id, number: `INV-M${number}`, customerId, orderId, kind: "standalone", status, issuedAt: new Date(), dueAt: new Date(), subtotal: BigInt(balance), taxTotal: BigInt(0), total: BigInt(balance), balance: BigInt(balance), currency: "USD" },
+    }),
+  );
   return id;
 }
 
 async function payment(customerId: string, amount: number, orderId: string | null = null) {
   const id = newId();
-  await owner.payment.create({ data: { id, tenantId: company.id, customerId, orderId, method: "cash", status: "succeeded", amount: BigInt(amount), currency: "USD", receivedOn: new Date(), idempotencyKey: newId() } });
-  await created(PAYMENT.machine, id, PAYMENT.initial);
+  await created(
+    PAYMENT.machine,
+    id,
+    PAYMENT.initial,
+    owner.payment.create({ data: { id, tenantId: company.id, customerId, orderId, method: "cash", status: "succeeded", amount: BigInt(amount), currency: "USD", receivedOn: new Date(), idempotencyKey: newId() } }),
+  );
 }
 
 const contact = (customerId: string, kind: string, value: string, isPrimary: boolean, bouncedAt: Date | null = null) =>
@@ -100,20 +114,16 @@ describe("customerMerge", () => {
     const leadSource = await owner.leadSource.findFirstOrThrow({ where: { tenantId } });
     const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId } });
     const lead = newId();
-    await owner.lead.create({ data: { id: lead, tenantId, sourceId: leadSource.id, stageId: stage.id, customerId: source, contactName: "Sam Source", currency: "USD" } });
-    await created(LEAD.machine, lead, LEAD.initial);
+    await created(LEAD.machine, lead, LEAD.initial, owner.lead.create({ data: { id: lead, tenantId, sourceId: leadSource.id, stageId: stage.id, customerId: source, contactName: "Sam Source", currency: "USD" } }));
     await owner.priceList.create({ data: { id: newId(), tenantId, name: `Sam ${newId()}`, currency: "USD", customerId: source } });
     const quote = newId();
     number += 1;
-    await owner.quote.create({ data: { id: quote, tenantId, number: `Q-M${number}`, customerId: source, locationId, validUntil: new Date(), subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" } });
-    await created(QUOTE.machine, quote, QUOTE.initial);
+    await created(QUOTE.machine, quote, QUOTE.initial, owner.quote.create({ data: { id: quote, tenantId, number: `Q-M${number}`, customerId: source, locationId, validUntil: new Date(), subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" } }));
     const conversation = newId();
-    await owner.conversation.create({ data: { id: conversation, tenantId, audience: "customer", customerId: source, lastMessageAt: new Date() } });
-    await created(CONVERSATION.machine, conversation, CONVERSATION.initial);
+    await created(CONVERSATION.machine, conversation, CONVERSATION.initial, owner.conversation.create({ data: { id: conversation, tenantId, audience: "customer", customerId: source, lastMessageAt: new Date() } }));
     const visit = newId();
     const start = new Date(Date.now() + 86_400_000);
-    await owner.appointment.create({ data: { id: visit, tenantId, kind: "remote", status: "scheduled", startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), locationId, orderId: sourceOrder } });
-    await created(APPOINTMENT.machine, visit, APPOINTMENT.initial);
+    await created(APPOINTMENT.machine, visit, APPOINTMENT.initial, owner.appointment.create({ data: { id: visit, tenantId, kind: "remote", status: "scheduled", startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), locationId, orderId: sourceOrder } }));
     const file = newId();
     await owner.fileObject.create({ data: { id: file, tenantId, storageKey: `merge/${file}`, name: "plan.pdf", mimeType: "application/pdf", sizeBytes: BigInt(10), uploadedByType: "member" } });
     for (const subjectId of [target, source]) await owner.attachment.create({ data: { id: newId(), tenantId, fileId: file, subjectType: "customer", subjectId, addedByType: "member" } });

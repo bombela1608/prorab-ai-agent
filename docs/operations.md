@@ -16,7 +16,7 @@ How the MVP runs online, and what an operator does. The setup is in `infra/` ([M
 | Stack | Holds |
 |---|---|
 | `ProrabBase` (`infra/base.ts`) | DNS zone with all records the domain needs, email domain, image repository |
-| `Prorab` (`infra/stack.ts`) | Network, database, files, application, worker, release task, alarms |
+| `Prorab` (`infra/stack.ts`) | Network, database, files, application, worker, release task, nightly purge of old demo copies, alarms |
 | `ProrabGitHub` (`infra/github.ts`) | The role that the release workflow of GitHub takes. Deployed by hand, never by a release |
 
 ## Before the first release
@@ -125,7 +125,7 @@ Before a commit is released, the main flows of an owner must pass on a productio
 npm run e2e:gate
 ```
 
-It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts` and the sessions in `e2e/session.spec.ts`. Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
+It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
 
 The release workflow runs the gate in its job `gate`, on the commit of the release, after its CI and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
 
@@ -316,14 +316,14 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 **New copies.** A copy is built under `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy `demo-old-<yyyymmdd>`. Copies are built:
 
 - by each release, after the migrations;
-- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time;
+- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night;
 - by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
 
-If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them.
+If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them. While a copy is built, the worker runs none of its events: the build runs them at the time of its steps.
 
-**Switching the demo off.** The demo is open only while the setting `DEMO_ENABLED` is `true` (PILOT-B11.3). It is `false` by default; then `/auth/demo` answers "not found" and open demo sessions end with their next request. Switching it on in production is the owner's decision.
+**Switching the demo off.** The demo is open only while the setting `DEMO_ENABLED` is `true` (PILOT-B11.3). The application is `false` by default; production sets it to `true` in `infra/stack.ts` (`DEMO_ENABLED`), as the owner decided on 2026-12-21. To switch the demo off, set it to `false` there and release. Then `/auth/demo` answers "not found" and open demo sessions end with their next request.
 
-**Deleting old copies.** Run `npm run demo:purge` in the release task. It deletes every `demo-old-...` copy: its files, invitation links and sessions, every row of its tables with the purge login, and then its row. Nothing of an old copy stays, and nothing of the copy at `demo` can be deleted: the purge login may delete only rows of a company in `purging` or of an old demo copy. If it stops, run it again. One copy is about 1,000 rows. A nightly task for it in production waits for the owner; until then old copies stay.
+**Deleting old copies.** Run `npm run demo:purge` in the release task. It deletes every `demo-old-...` copy: its files, invitation links and sessions, every row of its tables with the purge login, and then its row. Nothing of an old copy stays, and nothing of the copy at `demo` can be deleted: the purge login may delete only rows of a company in `purging` or of an old demo copy. If it stops, run it again. One copy is about 1,000 rows. In production the rule `DemoPurge` of EventBridge (`infra/stack.ts`) starts it in the release task every day at 12:00 UTC (`DEMO_PURGE_SCHEDULE`), after the nightly copy. Its log is in the log group of the release task.
 
 ## Deleting a company
 
