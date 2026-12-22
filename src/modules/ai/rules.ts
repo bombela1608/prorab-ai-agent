@@ -108,7 +108,7 @@ export const ANSWER_TOKENS_MAX = 600;
  * The version of the rules that the run gives the model, stored in `ai_run.prompt_version`. Raise it when the text of
  * the rules or of a tool changes, so results of runs can be compared by version.
  */
-export const PROMPT_VERSION = "b3.5-1";
+export const PROMPT_VERSION = "b3.6-1";
 
 /** Times offered online start at the earliest this many hours from now (PILOT-B3, booking). */
 export const ONLINE_EARLIEST_HOURS = 2;
@@ -132,3 +132,11 @@ export const MICROS_PER_USD = 1_000_000;
 export const FALLBACK_AFTER_MS = 10_000;
 /** The reasons with which the model hands over through `request_person` (PILOT-B3: asked, a complaint, unsure). */
 export const PERSON_REASONS = ["requested", "complaint", "low_confidence"] as const;
+
+// Booking in the chat (PILOT-B3.6).
+
+/**
+ * Times that the chats of one company hold at once (PILOT-B3, decided). Above it a card is shown without a hold, and
+ * the confirmation checks the time again: strangers cannot block the calendar.
+ */
+export const CHAT_HOLDS_PER_COMPANY = 5;

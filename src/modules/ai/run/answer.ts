@@ -1,4 +1,5 @@
 import { addMessage } from "@/modules/conversations";
+import { PROPOSAL_KIND } from "@/modules/conversations/proposal";
 import { AI_RUN_REQUESTED, WEB } from "@/modules/conversations/rules";
 import type { CommandScope } from "@/platform/commands";
 import type { Transaction } from "@/platform/db";
@@ -12,7 +13,7 @@ import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, HISTORY_MESSAGES, PR
 import { runLoop, type LoopResult } from "./loop";
 import { historyOf, instructionsOf } from "./prompt";
 import { sentencesOf } from "./sentences";
-import { aiContext, PERSON_TOOLS, READ_TOOLS, type ToolScope } from "./tools";
+import { aiContext, ACT_TOOLS, READ_TOOLS, type ToolScope } from "./tools";
 import { aiOff, OFF_REASONS } from "../availability";
 import { clockText, localNow } from "./time";
 import { checkAnswer, cleanText } from "../checks";
@@ -64,7 +65,7 @@ export interface AnswerOptions {
 type Outcome = "replied" | "handed_off" | "cancelled" | "failed";
 
 /** The tools of an answer in a conversation: reading, and calling a person or saving a request (PILOT-B3.5). */
-export const ANSWER_TOOLS = [...READ_TOOLS, ...PERSON_TOOLS];
+export const ANSWER_TOOLS = [...READ_TOOLS, ...ACT_TOOLS];
 
 /**
  * The first model and the fallback of a run. A conversation that the fallback answered last stays with it, and the
@@ -108,7 +109,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
     const company = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, timeZone: true } });
     const channel = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, select: { channel: { select: { allowedOrigins: true } } } });
     const messages = await tx.message.findMany({
-      where: { conversationId, isInternal: false },
+      where: { conversationId, isInternal: false, kind: "text" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: HISTORY_READ,
       select: { authorType: true, body: true },
@@ -138,7 +139,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
         stillCurrent: () => withTenant(tenantId, (tx) => current(tx, conversationId, turn, false)),
         clock,
       })
-    : { end: { kind: "model_failed", reason: off ?? "not_set" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null };
+    : { end: { kind: "model_failed", reason: off ?? "not_set" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null, proposal: null };
 
   const save = async (tx: Transaction, outcome: Outcome, error?: string) => saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, clock() - started, error);
   const person = loop.person;
@@ -192,6 +193,10 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
         return false;
       }
       await addMessage(scope(tx), { conversationId, authorType: "ai", authorId: agent.id, channel: WEB, body: sentence, deliveryState: "delivered" });
+      // The card of propose_booking comes after the whole answer, with its button (PILOT-B3.6).
+      if (last && loop.proposal) {
+        await addMessage(scope(tx), { conversationId, authorType: "ai", authorId: agent.id, channel: WEB, body: "", kind: PROPOSAL_KIND, data: loop.proposal, deliveryState: "delivered" });
+      }
       if (last && person) await handingOver(tx, person.reason);
       else if (last) {
         await save(tx, "replied");

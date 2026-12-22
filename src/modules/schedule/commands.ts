@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { Prisma } from "@/generated/prisma/client";
+import { addressSchema } from "@/modules/company/location-input";
 import type { BusinessHours } from "@/modules/company/business-hours";
 import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
@@ -32,6 +34,10 @@ const appointmentInput = z.object({
   addressId: id.nullish(),
   locationId: id,
   employeeIds: z.array(id),
+  /** The address of a time held in the chat before the customer exists (PILOT-B3). Only without an order. */
+  heldAddress: addressSchema.nullish(),
+  /** The chat that holds the time. The limits of held times count by it (PILOT-B3). */
+  conversationId: id.nullish(),
 });
 
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
@@ -127,7 +133,8 @@ export const holdAppointment = defineCommand({
     if (!(KINDS as readonly string[]).includes(input.kind)) errors.push(invalid(["input", "kind"], "This kind of visit does not exist in the MVP."));
     if (input.endsAt <= input.startsAt) errors.push(invalid(["input", "endsAt"], "The end is before the start."));
     if (input.employeeIds.length === 0) errors.push(invalid(["input", "employeeIds"], "Choose who comes.", "required"));
-    if (input.kind === "ON_SITE" && !input.addressId) errors.push(invalid(["input", "addressId"], "A visit at an address needs the address.", "required"));
+    if (input.heldAddress && (input.orderId || input.addressId)) errors.push(invalid(["input", "heldAddress"], "A held address is only for a time without an order."));
+    if (input.kind === "ON_SITE" && !input.addressId && !input.heldAddress) errors.push(invalid(["input", "addressId"], "A visit at an address needs the address.", "required"));
     if (errors.length > 0) return refused(...errors);
     if (input.startsAt.getTime() < now.getTime() - PAST_START_MINUTES * MINUTE_MS) return refused(guard("time_past", "This time is in the past."));
     const locations = scopeFilter(scope, "schedule.manage").locationIds;
@@ -172,6 +179,8 @@ export const holdAppointment = defineCommand({
       addressId: input.addressId ?? null,
       locationId: input.locationId,
       followUpOfId: input.followUpOfId ?? null,
+      heldAddress: input.heldAddress ?? Prisma.DbNull,
+      conversationId: input.conversationId ?? current?.conversationId ?? null,
       updatedAt: now,
     };
     const visitId = current?.id ?? newId();

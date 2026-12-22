@@ -2051,7 +2051,8 @@
     "dueYesterday": "Yesterday, {time}",
     "dueOn": "{day}, {time}",
     "system": {
-      "quoteClosed": "Follow up {name}: quote {number} has ended"
+      "quoteClosed": "Follow up {name}: quote {number} has ended",
+    "mergeChatCustomer": "Check {name}: booked in the chat with the phone or email of a known customer. Merge them if they are the same"
     }
   },
   "authApi": {

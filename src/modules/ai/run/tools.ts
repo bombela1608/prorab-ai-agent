@@ -11,6 +11,8 @@ import { DAY_MS, HOUR_MS } from "@/platform/time/units";
 import { addDays, dateInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
 import type { ModelTool } from "../model";
 import { officeState } from "../availability";
+import type { ProposalCard } from "@/modules/conversations/proposal";
+import { proposeBooking, ProposalRefusal } from "./propose";
 import { localNow } from "./time";
 import { PERSON_REASONS, FIND_SERVICES_RESULTS, FIND_TIMES_DAYS_MAX, FIND_TIMES_RESULTS, ONLINE_EARLIEST_HOURS, ONLINE_LATEST_DAYS } from "../rules";
 
@@ -35,6 +37,8 @@ export interface ToolResult {
   citations?: Citation[];
   /** `request_person` asks for a person: the run hands over after its last sentence. */
   person?: PersonRequest;
+  /** `propose_booking` made a card: the run shows it after its answer. */
+  proposal?: ProposalCard;
 }
 
 /** A handover that the model asked for, with the reason of the handoff and its summary for the person. */
@@ -59,8 +63,26 @@ const SERVICE = "service";
 /** An amount in cents as the customer reads it, such as "120.00 USD". */
 const priceText = (amount: bigint, currency: string) => `${(Number(amount) / 100).toFixed(2)} ${currency}`;
 
-/** The tools that call a person and save a request (PILOT-B3.5). */
-export const PERSON_TOOLS: ModelTool[] = [
+/** The tools that call a person and save a request (PILOT-B3.5), and the card of a booking (PILOT-B3.6). */
+export const ACT_TOOLS: ModelTool[] = [
+  {
+    name: "propose_booking",
+    description:
+      "Shows the customer a card with the button that books a time, after your answer. It holds the time for a few minutes. Use it once the customer chose the services and a time from find_times; for a visit at the customer's address, ask for the address first. It does not book: only the button does.",
+    parameters: {
+      type: "object",
+      properties: {
+        serviceIds: { type: "array", items: { type: "string" }, description: "The ids that find_services gave." },
+        startsAt: { type: "string", description: "The startsAt of a time that find_times gave." },
+        address: {
+          type: "object",
+          description: "For a visit at the customer's address.",
+          properties: { line1: { type: "string" }, line2: { type: "string" }, city: { type: "string" }, region: { type: "string" }, postalCode: { type: "string" } },
+        },
+      },
+      required: ["serviceIds", "startsAt"],
+    },
+  },
   {
     name: "request_person",
     description:
@@ -129,10 +151,14 @@ export async function runTool(scope: ToolScope, name: string, args: Record<strin
     if (name === "find_services") return { result: await findServices(scope, args) };
     if (name === "find_times") return { result: await findTimes(scope, args) };
     if (name === "request_person") return await requestPersonTool(scope, args);
+    if (name === "propose_booking") {
+      const { card, result } = await proposeBooking(scope, args);
+      return { result, proposal: card };
+    }
     if (name === "save_request") return { result: await saveRequestTool(scope, args) };
     throw new ToolRefusal(`There is no tool ${name}.`);
   } catch (error) {
-    if (error instanceof ToolRefusal) return { result: { error: error.message } };
+    if (error instanceof ToolRefusal || error instanceof ProposalRefusal) return { result: { error: error.message } };
     if (error instanceof AppError && error.code === "VALIDATION") return { result: { error: error.message } };
     throw error;
   }

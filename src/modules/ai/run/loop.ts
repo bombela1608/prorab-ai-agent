@@ -1,6 +1,7 @@
 import type { Citation } from "@/modules/knowledge";
 import { ModelUnavailableError, type LanguageModel, type ModelMessage, type ModelRequest, type ModelTool } from "../model";
 import { ANSWER_STEPS_MAX, ANSWER_TOKENS_MAX, FALLBACK_AFTER_MS } from "../rules";
+import type { ProposalCard } from "@/modules/conversations/proposal";
 import { runTool, type PersonRequest, type ToolScope } from "./tools";
 
 // The loop of one answer (PILOT-B3.3): the model answers, the server runs the tools it asks for and gives the results
@@ -38,6 +39,8 @@ export interface LoopResult {
   citations: { position: number; citation: Citation }[];
   /** The model called `request_person`: the run hands over after its answer. The last call counts. */
   person: PersonRequest | null;
+  /** The card of the last `propose_booking`, shown after the answer. */
+  proposal: ProposalCard | null;
 }
 
 export interface LoopInput {
@@ -68,7 +71,7 @@ const FALLBACK_REASONS: ReadonlySet<string> = new Set(["timeout", "server"]);
 export async function runLoop(input: LoopInput): Promise<LoopResult> {
   const clock = input.clock ?? Date.now;
   const messages: ModelMessage[] = [...input.messages];
-  const result: LoopResult = { end: { kind: "limit" }, model: input.model.id, steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null };
+  const result: LoopResult = { end: { kind: "limit" }, model: input.model.id, steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null, proposal: null };
   let model = input.model;
   let fallback = input.fallback ?? null;
   while (result.steps < ANSWER_STEPS_MAX) {
@@ -105,11 +108,12 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
       const position = result.toolCalls.length;
       // Only the tools of this request run: a name the model invents is an error for it to read.
       const offered = input.tools.some((tool) => tool.name === call.name);
-      const { result: output, citations, person } = offered ? await runTool(input.scope, call.name, call.arguments) : { result: { error: `There is no tool ${call.name}.` }, citations: [] };
+      const { result: output, citations, person, proposal } = offered ? await runTool(input.scope, call.name, call.arguments) : { result: { error: `There is no tool ${call.name}.` }, citations: [] };
       const error = typeof output.error === "string" ? output.error : null;
       result.toolCalls.push({ position, tool: call.name, arguments: call.arguments, result: error ? null : output, error });
       for (const citation of citations ?? []) result.citations.push({ position, citation });
       if (person) result.person = person;
+      if (proposal) result.proposal = proposal;
       messages.push({ role: "tool", toolCallId: call.id, name: call.name, result: JSON.stringify(output) });
     }
   }

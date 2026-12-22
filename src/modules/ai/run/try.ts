@@ -1,4 +1,5 @@
 import { MESSAGE_MAX, WEB } from "@/modules/conversations/rules";
+import type { ProposalCard } from "@/modules/conversations/proposal";
 import type { RequestContext } from "@/platform/context";
 import type { UserError } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
@@ -28,8 +29,8 @@ export interface TryInput {
 
 export interface TryAnswer {
   body: string;
-  /** The card of a booking. `propose_booking` comes with PILOT-B3.6; until then there is none. */
-  proposal: null;
+  /** The card of a booking, as AiTryProposal. */
+  proposal: Record<string, unknown> | null;
   handoffReason: string | null;
   citations: { documentTitle: string; excerpt: string; score: number }[];
 }
@@ -127,10 +128,26 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
   return {
     aiTry: {
       body: sentences.join(" "),
-      proposal: null,
+      // The card that the customer would see, without a hold: the test chat books nothing (PILOT-B3.6).
+      proposal: loop.end.kind === "answer" && problem === null && loop.proposal ? tryProposal(loop.proposal) : null,
       handoffReason: loop.person ? loop.person.reason : problem ? CHECK_HANDOFF_REASON : loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : null,
       citations: loop.citations.map(({ citation }) => ({ documentTitle: citation.documentTitle, excerpt: citation.excerpt, score: citation.score })),
     },
     errors: [],
+  };
+}
+
+/** A card as AiTryProposal: an open card that would still ask for name and phone. */
+function tryProposal(card: ProposalCard): Record<string, unknown> {
+  return {
+    id: newId(),
+    action: "BOOK",
+    state: "OPEN",
+    services: card.services,
+    startsAt: new Date(card.startsAt),
+    timeZone: card.timeZone,
+    address: card.address,
+    price: { amount: BigInt(card.price.amount), currency: card.price.currency },
+    missing: ["NAME", "PHONE"],
   };
 }
