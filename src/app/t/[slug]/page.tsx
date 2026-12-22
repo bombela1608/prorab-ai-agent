@@ -54,6 +54,8 @@ import { LeadsByStage } from "./dashboard-pipeline";
 import { CashThisWeek } from "./dashboard-cash";
 import { ConversionFunnel } from "./dashboard-conversion";
 import { OrdersByStatus } from "./dashboard-orders";
+import { TeamToday } from "./dashboard-team";
+import { inviteHref } from "./team/members/member-paths";
 import { RevenueByWeek } from "./dashboard-revenue";
 import { VisitsThisWeek, type WeekDay } from "./dashboard-week";
 import { MyTasks } from "./my-tasks";
@@ -282,6 +284,16 @@ export default async function CompanyStart({ params, searchParams }: { params: P
             <OrdersBlock numbers={numbers} slug={slug} />
           </Suspense>
         )}
+        {numbers && can("employee.read") && can("schedule.read") && (
+          <Suspense fallback={loading(t("dashboard.team.title"), SLOT.team)}>
+            <TeamBlock
+              numbers={numbers}
+              slug={slug}
+              listHref={hasPage(slug, "/team/employees", can) ? `${base}/team/employees` : undefined}
+              inviteHref={hasPage(slug, "/team/members", can) && can("member.manage") ? inviteHref(slug) : null}
+            />
+          </Suspense>
+        )}
         {numbers && can("invoice.read") && (
           <Suspense fallback={loading(t("start.unpaidTitle"), SLOT.unpaid)}>
             <UnpaidBlock numbers={numbers} slug={slug} zone={zone} now={now} canCreate={hasPage(slug, "/invoices", can) && can("invoice.manage")} />
@@ -487,6 +499,11 @@ async function CashBlock({ numbers, ...rest }: { numbers: Numbers; slug: string;
 async function OrdersBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {
   const loaded = await numbers;
   return <OrdersByStatus bars={loaded ? loaded.orderStatuses : null} slug={slug} className={SLOT.orders} />;
+}
+
+async function TeamBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; listHref?: string; inviteHref: string | null }) {
+  const loaded = await numbers;
+  return <TeamToday rows={loaded ? loaded.teamToday : null} className={SLOT.team} {...rest} />;
 }
 
 async function UnpaidBlock({ numbers, ...rest }: { numbers: Numbers; slug: string; zone: string; now: number; canCreate: boolean }) {

@@ -22,6 +22,8 @@ const STATE_TONES: Record<string, Record<string, BadgeTone>> = {
   /** Whether the customer opened a sent quote, and whether it ends soon, as the dashboard shows it. */
   quoteSeen: { OPENED: "info", NOT_OPENED: "neutral" },
   quoteValidity: { ENDS_SOON: "warning" },
+  /** Where an employee is today, as the dashboard's Team today shows it (PILOT-F7.D22). */
+  teamToday: { WORKING: "success", AWAY: "warning", OFF: "neutral" },
   invoice: { DRAFT: "neutral", OPEN: "info", PARTIALLY_PAID: "warning", PAID: "success", VOID: "neutral", UNCOLLECTIBLE: "danger" },
   customer: { PERSON: "neutral", COMPANY: "neutral" },
   // The states that the knowledge page shows, not the statuses of the API: uploaded and processing are both "reading".
