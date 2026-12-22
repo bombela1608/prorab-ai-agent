@@ -2,6 +2,7 @@
 
 import { useId, useState, type DragEvent, type ReactNode } from "react";
 import { cn } from "./cn";
+import { useReadOnlyReason } from "./data/shell";
 import { t } from "./messages";
 
 export interface BoardColumn<Item> {
@@ -33,8 +34,12 @@ const DRAG_TYPE = "application/x-board-item";
 /**
  * Columns with cards that can be dragged to another column. A column that refuses a card says why while it is dragged
  * over it. Every move must also be offered in a menu of the card, for keyboard and phone. See docs/ui/components.md#board.
+ * In a read-only company or the demo, cards can still be dragged, and every column refuses them with the reason.
  */
 export function Board<Item>({ label, columns, itemId, renderItem, onMove }: BoardProps<Item>) {
+  const readOnly = useReadOnlyReason();
+  // Dragging shows why nothing moves, instead of a board that ignores the pointer (PILOT-F10).
+  const draggable = Boolean(onMove) || readOnly !== null;
   const [dragged, setDragged] = useState<{ item: Item; from: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   // Ids of the column headings are unique on the page, also with two boards on it.
@@ -49,7 +54,7 @@ export function Board<Item>({ label, columns, itemId, renderItem, onMove }: Boar
     event.preventDefault();
     const current = dragged;
     end();
-    if (!current || current.from === column.id || column.refuse?.(current.item)) return;
+    if (!current || readOnly || current.from === column.id || column.refuse?.(current.item)) return;
     onMove?.(current.item, column.id);
   };
 
@@ -57,7 +62,7 @@ export function Board<Item>({ label, columns, itemId, renderItem, onMove }: Boar
     // The board scrolls sideways on narrow screens; it takes the focus so the keyboard can scroll it.
     <section aria-label={label} tabIndex={0} className="flex gap-3 overflow-x-auto pb-4">
       {columns.map((column) => {
-        const refusal = dragged && dragged.from !== column.id ? (column.refuse?.(dragged.item) ?? null) : null;
+        const refusal = dragged && dragged.from !== column.id ? (readOnly ?? column.refuse?.(dragged.item) ?? null) : null;
         const target = dragged !== null && dragged.from !== column.id;
         const headingId = `${boardId}-column-${column.id}`;
         return (
@@ -97,10 +102,10 @@ export function Board<Item>({ label, columns, itemId, renderItem, onMove }: Boar
               {column.items.map((item) => (
                 <li
                   key={itemId(item)}
-                  draggable={Boolean(onMove)}
+                  draggable={draggable}
                   // Without onMove nothing can be dragged; a link dragged inside a card still sends dragstart here.
                   onDragStart={
-                    onMove
+                    draggable
                       ? (event) => {
                           event.dataTransfer.setData(DRAG_TYPE, itemId(item));
                           event.dataTransfer.effectAllowed = "move";
@@ -109,7 +114,7 @@ export function Board<Item>({ label, columns, itemId, renderItem, onMove }: Boar
                       : undefined
                   }
                   onDragEnd={end}
-                  className={cn(onMove ? "cursor-grab" : null, dragged && itemId(dragged.item) === itemId(item) ? "opacity-50" : null)}
+                  className={cn(draggable ? "cursor-grab" : null, dragged && itemId(dragged.item) === itemId(item) ? "opacity-50" : null)}
                 >
                   {renderItem(item)}
                 </li>
