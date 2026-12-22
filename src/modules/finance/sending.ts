@@ -9,6 +9,7 @@ import { SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { lineTotals } from "@/modules/catalog/pricing";
 import { documentBranding } from "@/modules/branding/documents";
 import { readContact, type CompanyContact } from "@/modules/company/contact";
+import { RECEIPT_EMAIL_SETTING } from "@/modules/company/settings";
 import { formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { CREDIT_NOTE_ISSUED, locationOfInvoice } from "./billing";
@@ -232,12 +233,18 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
   await withTenant(tenantId, (tx) => tx.invoice.update({ where: { id: invoiceId }, data: { sentTo: email.to, sentAt: new Date(), sendFailedAt: null } }));
 }
 
+/** Does the company email receipts to its customers? Only when it switched it on (RECEIPT_EMAIL_SETTING). */
+async function receiptsEmailed(tx: Transaction): Promise<boolean> {
+  const row = await tx.tenantSetting.findFirst({ where: { key: RECEIPT_EMAIL_SETTING }, select: { value: true } });
+  return row?.value === true;
+}
+
 /** The events of a payment that has come: recorded by a person, or taken by card. Each gets a receipt. */
 export const PAYMENT_RECEIVED_EVENTS = ["payment.recorded_offline", "payment.captured"];
 
 /**
  * Gives a received payment its receipt: the row with the next number R-n, then its PDF, then the email to the main
- * address of the customer. Each step is done once, so a repeated event sends nothing twice; a failed email throws, so
+ * address of the customer when the company has switched on emailed receipts. Each step is done once, so a repeated event sends nothing twice; a failed email throws, so
  * the event bus tries again. A company that is closing makes no receipt.
  * Cost: a lock of the payment row and one number; then four reads, one render, one write to the file store and one
  * email, each the first time only.
@@ -272,7 +279,7 @@ export async function sendReceipt(event: DomainEvent): Promise<void> {
     return {
       receipt,
       payment,
-      to: receipt.sentAt ? null : await mainEmail(tx, payment.customerId),
+      to: receipt.sentAt || !(await receiptsEmailed(tx)) ? null : await mainEmail(tx, payment.customerId),
       company: tenant.legalName,
       address: location.address as Address,
       contact,
@@ -306,7 +313,7 @@ export async function sendReceipt(event: DomainEvent): Promise<void> {
       return row;
     });
   }
-  // Without an email of the customer the receipt is kept, and nothing is sent.
+  // Without an email of the customer, or with emailed receipts off, the receipt is kept, and nothing is sent.
   if (!made.to) return;
   const amount = formatMoney(payment.amount, payment.currency);
   const values = {
