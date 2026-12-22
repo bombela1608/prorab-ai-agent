@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { addDays, dayInZone } from "@/platform/time/zones";
+import { createdWith } from "../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { teamStatusOf } from "./team-today";
 
@@ -73,7 +74,7 @@ beforeAll(async () => {
   const visit = async (startsAt: Date, locationId: string, status = "scheduled") => {
     const id = newId();
     const endsAt = new Date(startsAt.getTime() + HOUR_MS);
-    await owner.appointment.create({ data: { id, tenantId, addressId, kind: "on_site", status, startsAt, endsAt, locationId } });
+    await createdWith(owner, { tenantId, entityType: "appointment", id, status }, owner.appointment.create({ data: { id, tenantId, addressId, kind: "on_site", status, startsAt, endsAt, locationId } }));
     await owner.$executeRaw`INSERT INTO appointment_assignment (id, tenant_id, appointment_id, employee_id, period) VALUES (${newId()}::uuid, ${tenantId}::uuid, ${id}::uuid, ${ids.busy}::uuid, tstzrange(${startsAt}, ${endsAt}))`;
   };
   // Bob has 3 visits today, one of them at the annex, and one tomorrow, which does not count.

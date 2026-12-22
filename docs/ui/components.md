@@ -71,10 +71,10 @@ Side panel for quick create or edit.
 
 ### Dialog
 
-Short question or form.
+Short question or form. Long content scrolls inside the dialog, and the buttons stay on the screen.
 
 - Props: `title`, `actions`
-- States: destructive
+- States: destructive, long content
 
 ### Steps
 
