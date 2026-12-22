@@ -24,6 +24,8 @@
     "company:purge": "tsx scripts/company-purge.ts",
     "demo:build": "tsx scripts/demo-build.ts",
     "demo:purge": "tsx scripts/demo-purge.ts",
+    "pilot:report": "tsx scripts/pilot-report.ts",
+    "pilot:sample": "tsx scripts/pilot-sample.ts",
     "release": "tsx scripts/release.ts",
     "release:database": "tsx scripts/release-database.ts && tsx scripts/release-demo.ts"
   },

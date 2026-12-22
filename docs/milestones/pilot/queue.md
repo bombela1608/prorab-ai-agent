@@ -139,7 +139,7 @@ Next 3: #430, #435, #436.
 | #459 | I2 Quote to payment e2e against fakes | Free, after B5 and F5 |
 | #460 | I3 Customer side e2e against fakes | Free, after B7 and B8 |
 | #461 | I4 Safe changes: scripts, tests, docs | Free |
-| #463 | I5 First companies: scripts and docs | Free |
+| #463 | I5 First companies: scripts and docs | Серёжа, this pull request |
 | #464 | I6 Demo online e2e | Free, after B11, F10, F11 |
 
 Not split yet: B5 (#387), B7 (#389), B8 (#391), B10 leftovers (#392), F5 (#388), F6 (#390), and the tours of F11 (#395). B11, F10 and I6 are split under "Demo version first". The product manager splits them when a story before them is done.
