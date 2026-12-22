@@ -1,0 +1,25 @@
+# Keeps the queue of releases short (scripts/release-queue.ts). After each merge to main, it cancels the releases of older
+# merges that still wait for approval: otherwise such a run holds the group "release", and the release of the new main
+# waits behind it until a person rejects it. A release started by hand may be a rollback, so it is never cancelled.
+name: Release queue
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  cancel-stale:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/release-queue.ts cancel-stale
+        env:
+          GH_TOKEN: ${{ github.token }}
