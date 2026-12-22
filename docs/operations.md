@@ -16,7 +16,7 @@ How the MVP runs online, and what an operator does. The setup is in `infra/` ([M
 | Stack | Holds |
 |---|---|
 | `ProrabBase` (`infra/base.ts`) | DNS zone with all records the domain needs, email domain, image repository |
-| `Prorab` (`infra/stack.ts`) | Network, database, files, application, worker, release task, alarms |
+| `Prorab` (`infra/stack.ts`) | Network, database, files, application, worker, release task, nightly purge of old demo copies, alarms |
 | `ProrabGitHub` (`infra/github.ts`) | The role that the release workflow of GitHub takes. Deployed by hand, never by a release |
 
 ## Before the first release
@@ -249,9 +249,9 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 
 If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them.
 
-**Switching the demo off.** The demo is open only while the setting `DEMO_ENABLED` is `true` (PILOT-B11.3). It is `false` by default; then `/auth/demo` answers "not found" and open demo sessions end with their next request. Switching it on in production is the owner's decision.
+**Switching the demo off.** The demo is open only while the setting `DEMO_ENABLED` is `true` (PILOT-B11.3). The application is `false` by default; production sets it to `true` in `infra/stack.ts` (`DEMO_ENABLED`), as the owner decided on 2026-12-21. To switch the demo off, set it to `false` there and release. Then `/auth/demo` answers "not found" and open demo sessions end with their next request.
 
-**Deleting old copies.** Run `npm run demo:purge` in the release task. It deletes every `demo-old-...` copy: its files, invitation links and sessions, every row of its tables with the purge login, and then its row. Nothing of an old copy stays, and nothing of the copy at `demo` can be deleted: the purge login may delete only rows of a company in `purging` or of an old demo copy. If it stops, run it again. One copy is about 1,000 rows. A nightly task for it in production waits for the owner; until then old copies stay.
+**Deleting old copies.** Run `npm run demo:purge` in the release task. It deletes every `demo-old-...` copy: its files, invitation links and sessions, every row of its tables with the purge login, and then its row. Nothing of an old copy stays, and nothing of the copy at `demo` can be deleted: the purge login may delete only rows of a company in `purging` or of an old demo copy. If it stops, run it again. One copy is about 1,000 rows. In production the rule `DemoPurge` of EventBridge (`infra/stack.ts`) starts it in the release task every day at 12:00 UTC (`DEMO_PURGE_SCHEDULE`), after the nightly copy. Its log is in the log group of the release task.
 
 ## Deleting a company
 
