@@ -83,3 +83,20 @@ export async function mockErrorOnce(page: Page, value: string) {
 export async function scrollsSideways(page: Page) {
   return page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
 }
+
+/** What POST /mock/records answers for each kind of record (src/mocks/fresh.ts). */
+interface FreshRecords {
+  order: { id: string; number: string; visitId: string | null };
+  invoice: { id: string; number: string | null; orderId: string; orderNumber: string; paymentId: string | null };
+  notification: { id: string };
+}
+
+/**
+ * Makes a record in alpha that only this test changes, so a retry or a test running at the same time finds the seed
+ * records as they were. The fields are those of src/mocks/fresh.ts.
+ */
+export async function freshRecord<Kind extends keyof FreshRecords>(page: Page, kind: Kind, fields: Record<string, unknown> = {}): Promise<FreshRecords[Kind]> {
+  const answer = await page.request.post("/mock/records", { data: { kind, ...fields } });
+  expect(answer.ok(), await answer.text()).toBe(true);
+  return (await answer.json()) as FreshRecords[Kind];
+}

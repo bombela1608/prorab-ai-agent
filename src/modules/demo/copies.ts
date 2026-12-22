@@ -3,6 +3,7 @@ import { errorReporter } from "@/platform/error-reporter";
 import type { EventBus } from "@/platform/events";
 import { newId } from "@/platform/ids";
 import { errorFields, log } from "@/platform/log";
+import { DEMO_SLUG } from "@/platform/demo";
 import { asSystem } from "@/platform/tenancy";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { buildDemoCompany, DEMO_COMPANY } from "./build";
@@ -10,8 +11,7 @@ import { buildDemoCompany, DEMO_COMPANY } from "./build";
 // The copies of the demo company (PILOT-B11.4): a new copy is built under its own address, and one transaction gives it
 // the address `demo` when it is complete. The old copy gets an address of an old copy, which the purge deletes.
 
-/** The address of the current copy on the platform. */
-export const DEMO_SLUG = "demo";
+export { DEMO_SLUG } from "@/platform/demo";
 
 /** A copy that is being built has this address and the day, such as demo-20261221. */
 export const DEMO_NEW_PREFIX = "demo-";
@@ -55,10 +55,10 @@ export type RenewResult = { ok: true; id: string; old: string | null } | { ok: f
  * Builds a new copy of the demo company and, when it is complete, gives it the address `demo` in one transaction; the
  * old copy gets `demo-old-<yyyymmdd>`. If the build fails, the old copy stays at `demo`, the unfinished copy gets an
  * address of an old copy, and the error is reported. Copies left by a build that stopped, such as a worker that was
- * replaced, are moved to an old address first. `now` is for tests.
+ * replaced, are moved to an old address first. `now` and `withYear` are for tests.
  * Cost: the build (about 400 commands), then one transaction of three reads and two updates.
  */
-export async function renewDemoCompany(options: { bus: EventBus; now?: Date }): Promise<RenewResult> {
+export async function renewDemoCompany(options: { bus: EventBus; now?: Date; withYear?: boolean }): Promise<RenewResult> {
   const now = options.now ?? new Date();
   const id = newId();
   await asSystem(async (tx) => {
@@ -67,7 +67,7 @@ export async function renewDemoCompany(options: { bus: EventBus; now?: Date }): 
   });
   try {
     const slug = await asSystem((tx) => freeSlug(tx, `${DEMO_NEW_PREFIX}${dayStamp(now)}`));
-    await buildDemoCompany({ id, slug, bus: options.bus, now });
+    await buildDemoCompany({ id, slug, bus: options.bus, now, withYear: options.withYear });
   } catch (error) {
     await asSystem((tx) => retire(tx, id, now)).catch((cause: unknown) => log.error("The failed demo copy keeps its address", { tenantId: id, ...errorFields(cause) }));
     log.error("The demo company was not built; the old copy stays", { tenantId: id, ...errorFields(error) });
@@ -92,17 +92,33 @@ export function lastNightlyTime(now: Date): Date {
 }
 
 /**
- * True for the one caller that may build the copy of this night: the current copy is older than the last
- * DEMO_NIGHTLY_TIME, and this caller moved its `updated_at` to now. A second worker, or a check a minute later, gets
- * false, and so does a failed build, which is tried again the next night. Without a current copy it is false: the
- * release or `npm run demo:build` builds the first one.
- * Cost: one conditional update by the unique address.
+ * The key of the row of rate_limit that claims the first copy of a night, when no copy has the address `demo`. Its
+ * window starts at the last DEMO_NIGHTLY_TIME, so one caller per night gets it. The worker deletes rows of rate_limit
+ * after RATE_LIMIT_KEPT_MS, a day: after a night of 25 hours a second caller may get it in the last hour, which only
+ * builds once more.
+ */
+const FIRST_COPY_KEY = "demo:first-copy";
+
+/**
+ * True for the one caller that may build the copy of this night. With a current copy: the copy is older than the last
+ * DEMO_NIGHTLY_TIME, and this caller moved its `updated_at` to now. Without one, such as after a release whose build
+ * failed or stopped: this caller wrote the row of FIRST_COPY_KEY for this night. A second worker, or a check a minute
+ * later, gets false, and so does a failed build, which is tried again the next night.
+ * Cost: one conditional update and one read by the unique address; without a current copy one insert more.
  */
 export async function claimNightlyRenewal(now: Date): Promise<boolean> {
-  const claimed = await asSystem((tx) =>
-    tx.tenant.updateMany({ where: { slug: DEMO_SLUG, isDemo: true, updatedAt: { lt: lastNightlyTime(now) } }, data: { updatedAt: now } }),
-  );
-  return claimed.count === 1;
+  const night = lastNightlyTime(now);
+  return asSystem(async (tx) => {
+    const claimed = await tx.tenant.updateMany({ where: { slug: DEMO_SLUG, isDemo: true, updatedAt: { lt: night } }, data: { updatedAt: now } });
+    if (claimed.count === 1) return true;
+    if (await tx.tenant.findUnique({ where: { slug: DEMO_SLUG }, select: { id: true } })) return false;
+    // The unique key and window let one insert of the night through; the others change nothing.
+    const first = await tx.$queryRaw<{ id: string }[]>`
+      insert into rate_limit (id, key, window_start, attempts, created_at, updated_at) values (${newId()}::uuid, ${FIRST_COPY_KEY}, ${night}, 1, ${now}, ${now})
+      on conflict (key, window_start) do nothing
+      returning id`;
+    return first.length === 1;
+  });
 }
 
 let renewing: Promise<RenewResult> | null = null;
