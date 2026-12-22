@@ -12,6 +12,7 @@ import { asPurge } from "@/platform/tenancy";
 import { fireDueTimers } from "@/platform/transitions/timers";
 import { HOUR_MS } from "@/platform/time/units";
 import { createCompany } from "../../../test/companies";
+import { holdDemoAddress } from "../../../test/demo";
 import { claimNightlyRenewal, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
 import { purgeOldDemoCopies } from "./purge";
 
@@ -30,18 +31,22 @@ const purgeLogin = createDatabase(inject("purgeDatabaseUrl"));
 /** The two copies: the first build, and the second, which replaces it. */
 let first: string;
 let second: string;
+/** Ends the hold of the address `demo`, which the sessions of identity/demo.test.ts use too. */
+let releaseDemoAddress: () => Promise<void>;
 
 afterAll(async () => {
+  await releaseDemoAddress?.();
   await Promise.all([owner.$disconnect(), database.$disconnect(), purgeLogin.$disconnect()]);
 });
 
 beforeAll(async () => {
+  releaseDemoAddress = await holdDemoAddress(inject("ownerDatabaseUrl"));
   registerHandlers(eventBus());
   const yesterday = new Date(Date.now() - 24 * HOUR_MS);
-  const built = await renewDemoCompany({ bus: eventBus(), now: yesterday });
+  const built = await renewDemoCompany({ bus: eventBus(), now: yesterday, withYear: false });
   if (!built.ok) throw built.error;
   first = built.id;
-  const renewed = await renewDemoCompany({ bus: eventBus() });
+  const renewed = await renewDemoCompany({ bus: eventBus(), withYear: false });
   if (!renewed.ok) throw renewed.error;
   second = renewed.id;
 }, 600_000);
@@ -80,12 +85,16 @@ describe("the copies of the demo company", () => {
       },
     });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    const result = await renewDemoCompany({ bus: stopped });
+    const result = await renewDemoCompany({ bus: stopped, withYear: false });
     expect(result.ok).toBe(false);
     expect(await slugOf(second)).toBe(DEMO_SLUG);
-    const failed = await owner.tenant.findFirstOrThrow({ where: { isDemo: true, slug: { startsWith: "demo-old-" }, id: { notIn: [first] } } });
-    expect(failed.slug).toMatch(/^demo-old-\d{8}-2$/);
-    expect((errorReporter() as FakeErrorReporter).reports.at(-1)).toMatchObject({ tenantId: failed.id });
+    // The reported copy: another demo company of the test database, such as one that an earlier file left at `demo`,
+    // has an old address too.
+    const reported = (errorReporter() as FakeErrorReporter).reports.at(-1) as { tenantId: string };
+    const failed = await owner.tenant.findUniqueOrThrow({ where: { id: reported.tenantId } });
+    expect(failed.isDemo).toBe(true);
+    expect([first, second]).not.toContain(failed.id);
+    expect(failed.slug).toMatch(/^demo-old-\d{8}-\d+$/);
     vi.restoreAllMocks();
   });
 
@@ -98,6 +107,25 @@ describe("the copies of the demo company", () => {
     expect(await claimNightlyRenewal(later)).toBe(true);
     expect(await claimNightlyRenewal(later)).toBe(false);
     expect(await slugOf(second)).toBe(DEMO_SLUG);
+  });
+
+  it("lets one caller build the first copy of a night when no copy has the address demo", async () => {
+    // A release whose build failed or stopped leaves no copy at demo; then the worker builds one, once per night.
+    const now = new Date();
+    const night = lastNightlyTime(now);
+    const claims = { key: "demo:first-copy", windowStart: night };
+    await owner.rateLimit.deleteMany({ where: claims });
+    await owner.tenant.update({ where: { id: second }, data: { slug: `demo-away-${second.slice(-8)}` } });
+    try {
+      expect(await claimNightlyRenewal(now)).toBe(true);
+      expect(await claimNightlyRenewal(now)).toBe(false);
+      expect(await claimNightlyRenewal(new Date(now.getTime() + 60_000))).toBe(false);
+    } finally {
+      await owner.tenant.update({ where: { id: second }, data: { slug: DEMO_SLUG } });
+      await owner.rateLimit.deleteMany({ where: claims });
+    }
+    // With a copy at demo the row of the first copy plays no part.
+    expect(await claimNightlyRenewal(now)).toBe(false);
   });
 
   it("fires no timer of the demo company on its own; the build, limited to the copy, still fires them", async () => {

@@ -13,6 +13,7 @@ import { Callout } from "@/ui/callout";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { DataTable, type Column } from "@/ui/data-table";
 import { newKey, useRunChange } from "@/ui/data/client";
+import { useReadOnlyReason } from "@/ui/data/shell";
 import { EmptyState } from "@/ui/empty-state";
 import { FilterBar, selectFilter, useUrlFilters } from "@/ui/filter-bar";
 import { hasMessage, t, type MessageKey } from "@/ui/messages";
@@ -76,6 +77,8 @@ export function TimeOffView({
   }, [loaded, changed]);
   const [deleting, setDeleting] = useState<TimeOffRow | null>(null);
   const [pending, setPending] = useState(false);
+  // In the demo or a read-only company deleting is shown disabled, with the reason (PILOT-F10).
+  const readOnly = useReadOnlyReason();
 
   const selected = params.get(ENTRY_PARAM);
   const editing = selected && selected !== "new" ? (rows.find((row) => row.id === selected) ?? null) : null;
@@ -130,7 +133,12 @@ export function TimeOffView({
           >
             {t("timeOff.edit")}
           </Button>
-          <Button tone="quiet" aria-label={t("timeOff.deleteLabel", { name: row.employee.fullName })} onClick={(event) => (event.stopPropagation(), setDeleting(row))}>
+          <Button
+            tone="quiet"
+            aria-label={t("timeOff.deleteLabel", { name: row.employee.fullName })}
+            disabledReason={readOnly ?? undefined}
+            onClick={(event) => (event.stopPropagation(), setDeleting(row))}
+          >
             {t("timeOff.delete")}
           </Button>
         </span>

@@ -1,9 +1,11 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import type { Prisma } from "@/generated/prisma/client";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { CREATED_EVENT, INVOICE, LEAD, PAYMENT, QUOTE, SALES_ORDER } from "@/platform/transitions";
+import { CREATED_EVENT, INVOICE, LEAD, PAYMENT, QUOTE, SALES_ORDER, type Workflow } from "@/platform/transitions";
 import { countQueries } from "../../../test/count-queries";
+import { createdWith } from "../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { BOARD_LEAD_STATUSES, changeOf, DASHBOARD_WEEKS, ORDER_STATUS_BARS, periodOfDays, weekOf, weeksUpTo } from "./dashboard";
 
@@ -39,24 +41,9 @@ afterAll(async () => {
 /** When the records made here directly were created, long before the changes the activity block shows. */
 const LONG_AGO = new Date(Date.now() - 800 * DAY_MS);
 
-/**
- * Gives each lead, order, invoice, payment and quote of the company that this file made directly its one `created` entry, as
- * the modules do: the history check of src/platform/transitions runs over the whole database, alongside this file.
- */
-async function giveCreated(tenantId: string) {
-  for (const flow of [LEAD, SALES_ORDER, INVOICE, PAYMENT, QUOTE]) {
-    const rows = await owner.$queryRawUnsafe<{ id: string }[]>(
-      `select r.id from "${flow.machine}" r where r.tenant_id = $1::uuid
-       and not exists (select 1 from state_transition s where s.entity_type = $2 and s.entity_id = r.id and s.event = $3)`,
-      tenantId,
-      flow.machine,
-      CREATED_EVENT,
-    );
-    await owner.stateTransition.createMany({
-      data: rows.map((row) => ({ id: newId(), tenantId, entityType: flow.machine, entityId: row.id, event: CREATED_EVENT, toState: flow.initial, actorType: "system", eventId: newId(), occurredAt: LONG_AGO })),
-    });
-  }
-}
+/** A record made straight in the database, with its one `created` entry long ago in the same transaction (test/history.ts). */
+const direct = <T>(tenantId: string, flow: Workflow, id: string, write: Prisma.PrismaPromise<T>) =>
+  createdWith(owner, { tenantId, entityType: flow.machine, id, status: flow.initial, occurredAt: LONG_AGO }, write);
 
 beforeAll(async () => {
   founder = await createLogin(owner, "Dana Dashboard");
@@ -80,9 +67,14 @@ beforeAll(async () => {
   const order = async (status: string, locationId: string) => {
     const id = newId();
     number += 1;
-    await owner.salesOrder.create({
-      data: { id, tenantId, number: `SO-${number}`, customerId, locationId, status, holdReason: status === "on_hold" ? "parts" : null, subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" },
-    });
+    await direct(
+      tenantId,
+      SALES_ORDER,
+      id,
+      owner.salesOrder.create({
+        data: { id, tenantId, number: `SO-${number}`, customerId, locationId, status, holdReason: status === "on_hold" ? "parts" : null, subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" },
+      }),
+    );
     return id;
   };
   const activeHere = await order("confirmed", mainLocation);
@@ -91,10 +83,17 @@ beforeAll(async () => {
   await order("requested", mainLocation);
   await order("completed", mainLocation);
 
-  const payment = (amount: number, status: string, createdAt: Date, orderId: string | null = null) =>
-    owner.payment.create({
-      data: { id: newId(), tenantId, customerId, orderId, method: "cash", status, amount: BigInt(amount), currency: "USD", receivedOn: createdAt, idempotencyKey: newId(), createdAt },
-    });
+  const payment = (amount: number, status: string, createdAt: Date, orderId: string | null = null) => {
+    const id = newId();
+    return direct(
+      tenantId,
+      PAYMENT,
+      id,
+      owner.payment.create({
+        data: { id, tenantId, customerId, orderId, method: "cash", status, amount: BigInt(amount), currency: "USD", receivedOn: createdAt, idempotencyKey: newId(), createdAt },
+      }),
+    );
+  };
   await payment(10_000, "succeeded", inPeriod);
   await payment(2_500, "succeeded", inPeriod, activeHere);
   await payment(700, "cancelled", inPeriod);
@@ -102,12 +101,13 @@ beforeAll(async () => {
 
   const invoice = async (status: string, balance: number, dueAt: Date, orderId: string | null = null) => {
     number += 1;
-    await owner.invoice.create({
+    const id = newId();
+    await direct(tenantId, INVOICE, id, owner.invoice.create({
       data: {
-        id: newId(), tenantId, number: `INV-${number}`, customerId, orderId, kind: "standalone", status, issuedAt: before, dueAt,
+        id, tenantId, number: `INV-${number}`, customerId, orderId, kind: "standalone", status, issuedAt: before, dueAt,
         subtotal: BigInt(balance), taxTotal: BigInt(0), total: BigInt(balance), balance: BigInt(balance), currency: "USD",
       },
-    });
+    }));
   };
   await invoice("open", 30_000, new Date(Date.now() + 10 * DAY_MS));
   await invoice("partially_paid", 4_000, new Date(Date.now() - DAY_MS), activeHere);
@@ -116,9 +116,9 @@ beforeAll(async () => {
   const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId } });
   const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId } });
   for (const createdAt of [inPeriod, inPeriod, before]) {
-    await owner.lead.create({ data: { id: newId(), tenantId, sourceId: source.id, stageId: stage.id, contactName: "Lena Lead", currency: "USD", createdAt } });
+    const id = newId();
+    await direct(tenantId, LEAD, id, owner.lead.create({ data: { id, tenantId, sourceId: source.id, stageId: stage.id, contactName: "Lena Lead", currency: "USD", createdAt } }));
   }
-  await giveCreated(tenantId);
 });
 
 describe("the numbers of the dashboard", () => {
@@ -237,11 +237,12 @@ describe("the numbers of the dashboard", () => {
   it("give the stages of the first pipeline in order, each equal to the leads list of the stage", async () => {
     const stages = await owner.pipelineStage.findMany({ where: { tenantId: company.id }, orderBy: { position: "asc" } });
     const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId: company.id } });
-    const lead = (stageId: string, status: string) =>
-      owner.lead.create({ data: { id: newId(), tenantId: company.id, sourceId: source.id, stageId, status, contactName: "Pia Pipeline", currency: "USD", createdAt: new Date(Date.now() - 400 * DAY_MS) } });
+    const lead = (stageId: string, status: string) => {
+      const id = newId();
+      return direct(company.id, LEAD, id, owner.lead.create({ data: { id, tenantId: company.id, sourceId: source.id, stageId, status, contactName: "Pia Pipeline", currency: "USD", createdAt: new Date(Date.now() - 400 * DAY_MS) } }));
+    };
     await lead(stages[1].id, "contacted");
     await lead(stages[1].id, "disqualified");
-    await giveCreated(company.id);
     const answer = await run(founder, "query($period: DateRange!) { ownerDashboard(period: $period) { pipeline { stage { id name } count } } }", { period });
     expect(answer.errors).toBeUndefined();
     const { pipeline } = answer.data!.ownerDashboard;
@@ -294,19 +295,20 @@ describe("the conversion of the last 30 days", () => {
       const id = newId();
       // A lost lead has a reason, and a won one its customer (the checks of the table).
       const ended = { lostReason: status === "lost" ? "price" : null, customerId: status === "won" ? customerId : null };
-      await owner.lead.create({ data: { id, tenantId, sourceId: source.id, stageId: stage.id, status, ...ended, contactName: "Quinn Quoted", currency: "USD", createdAt: new Date(Date.now() - daysAgo * DAY_MS) } });
+      await direct(tenantId, LEAD, id, owner.lead.create({ data: { id, tenantId, sourceId: source.id, stageId: stage.id, status, ...ended, contactName: "Quinn Quoted", currency: "USD", createdAt: new Date(Date.now() - daysAgo * DAY_MS) } }));
       return id;
     };
-    const quote = (leadId: string, status: string, sentAt: Date | null) =>
-      owner.quote.create({
-        data: { id: newId(), tenantId, number: `Q-${newId().slice(-6)}`, leadId, customerId, locationId: mainLocation, status, validUntil: new Date(Date.now() + 30 * DAY_MS), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD", sentAt, createdByType: "member" },
-      });
+    const quote = (leadId: string, status: string, sentAt: Date | null) => {
+      const id = newId();
+      return direct(tenantId, QUOTE, id, owner.quote.create({
+        data: { id, tenantId, number: `Q-${newId().slice(-6)}`, leadId, customerId, locationId: mainLocation, status, validUntil: new Date(Date.now() + 30 * DAY_MS), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD", sentAt, createdByType: "member" },
+      }));
+    };
     // Sent and then declined still counts as quoted; a draft does not; a lead older than 30 days does not.
     await quote(await lead("lost", 2), "declined", new Date());
     await quote(await lead("qualified", 3), "draft", null);
     await quote(await lead("won", 4), "accepted", new Date());
     await quote(await lead("quoted", 40), "sent", new Date());
-    await giveCreated(tenantId);
   });
 
   const conversion = async () => {
@@ -343,12 +345,12 @@ describe("the conversion of the last 30 days", () => {
     const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId } });
     const customerId = (await owner.customer.findFirstOrThrow({ where: { tenantId } })).id;
     const leadId = newId();
-    await owner.lead.create({ data: { id: leadId, tenantId, sourceId: source.id, stageId: stage.id, status: "quoted", ownerMembershipId: membershipId, contactName: "Rita Range Lead", currency: "USD" } });
+    await direct(tenantId, LEAD, leadId, owner.lead.create({ data: { id: leadId, tenantId, sourceId: source.id, stageId: stage.id, status: "quoted", ownerMembershipId: membershipId, contactName: "Rita Range Lead", currency: "USD" } }));
     // The quote of another member: outside the range "own" of the specialist.
-    await owner.quote.create({
-      data: { id: newId(), tenantId, number: "Q-RANGE", leadId, customerId, locationId: mainLocation, status: "sent", validUntil: new Date(Date.now() + 30 * DAY_MS), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD", sentAt: new Date(), createdByType: "system" },
-    });
-    await giveCreated(tenantId);
+    const quoteId = newId();
+    await direct(tenantId, QUOTE, quoteId, owner.quote.create({
+      data: { id: quoteId, tenantId, number: "Q-RANGE", leadId, customerId, locationId: mainLocation, status: "sent", validUntil: new Date(Date.now() + 30 * DAY_MS), subtotal: BigInt(100), taxTotal: BigInt(0), total: BigInt(100), currency: "USD", sentAt: new Date(), createdByType: "system" },
+    }));
     const quotedFor = async (login: TestLogin) => (await run(login, COUNT, { filter: { quoted: true, search: "Rita Range Lead" } })).data!.leads.totalCount;
     expect(await quotedFor(founder)).toBe(1);
     expect(await quotedFor(specialist)).toBe(0);
@@ -375,15 +377,15 @@ describe("the cash expected this week", () => {
     const monday = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
     week = { from: monday, to: addDays(monday, 6) };
     const orderId = newId();
-    await owner.salesOrder.create({
+    await direct(tenantId, SALES_ORDER, orderId, owner.salesOrder.create({
       data: { id: orderId, tenantId, number: "SO-CASH", customerId: (await owner.customer.findFirstOrThrow({ where: { tenantId } })).id, locationId: otherLocation, status: "completed", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member" },
-    });
+    }));
     const invoice = async (number: string, balance: number, dueAt: Date, status = "open") => {
       const id = newId();
       const order = await owner.salesOrder.findUniqueOrThrow({ where: { id: orderId } });
-      await owner.invoice.create({
+      await direct(tenantId, INVOICE, id, owner.invoice.create({
         data: { id, tenantId, number, customerId: order.customerId, orderId, kind: "standalone", status, issuedAt: new Date(Date.now() - 20 * DAY_MS), dueAt, subtotal: BigInt(balance), taxTotal: BigInt(0), total: BigInt(balance), balance: BigInt(balance), currency: "USD" },
-      });
+      }));
       return id;
     };
     // Due at 23:30 on Monday in Chicago, which is Tuesday in UTC: it belongs to Monday.
@@ -391,7 +393,6 @@ describe("the cash expected this week", () => {
     await invoice("INV-CASH-2", 1_500, zonedToUtcOrThrow(addDays(monday, 4), "12:00", ZONE), "partially_paid");
     await invoice("INV-CASH-3", 900, zonedToUtcOrThrow(addDays(monday, 7), "00:30", ZONE));
     await invoice("INV-CASH-4", 400, zonedToUtcOrThrow(addDays(monday, 2), "09:00", ZONE), "paid");
-    await giveCreated(tenantId);
   });
 
   const cash = async (locationId: string | null) => {
@@ -533,13 +534,17 @@ describe("the orders by status of the dashboard", () => {
     const order = async (status: string, locationId: string, fields: { completedAt?: Date; heldDaysAgo?: number } = {}) => {
       const id = newId();
       number += 1;
-      await owner.salesOrder.create({
-        data: {
-          id, tenantId, number: `SO-${number}`, customerId, locationId, status, holdReason: status === "on_hold" ? "parts" : null, completedAt: fields.completedAt ?? null,
-          subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member",
-        },
-      });
-      await owner.stateTransition.create({ data: { id: newId(), tenantId, entityType: "sales_order", entityId: id, event: CREATED_EVENT, toState: "requested", actorType: "system", eventId: newId(), occurredAt: LONG_AGO } });
+      await direct(
+        tenantId,
+        SALES_ORDER,
+        id,
+        owner.salesOrder.create({
+          data: {
+            id, tenantId, number: `SO-${number}`, customerId, locationId, status, holdReason: status === "on_hold" ? "parts" : null, completedAt: fields.completedAt ?? null,
+            subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member",
+          },
+        }),
+      );
       if (fields.heldDaysAgo !== undefined) {
         const occurredAt = new Date(Date.now() - fields.heldDaysAgo * DAY_MS);
         await owner.stateTransition.create({ data: { id: newId(), tenantId, entityType: "sales_order", entityId: id, event: "hold_placed", fromState: "confirmed", toState: "on_hold", actorType: "system", eventId: newId(), occurredAt } });

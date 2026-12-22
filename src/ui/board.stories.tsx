@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, waitFor } from "storybook/test";
+import { expect, fn, waitFor } from "storybook/test";
 import { Board, type BoardColumn } from "./board";
+import { ShellProvider } from "./data/shell";
 
 interface Card {
   id: string;
@@ -36,6 +37,25 @@ export const ReadOnly: Story = {
     canvas.getByText("Maria Perez").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer: new DataTransfer() }));
     await new Promise((resolve) => setTimeout(resolve, 50));
     await expect(canvasElement.querySelectorAll("[data-drop]")).toHaveLength(0);
+  },
+};
+/** In the demo a card can be dragged, and every column says that nothing moves. Dropping it moves nothing. */
+export const InTheDemo: Story = {
+  args: { onMove: fn() },
+  render: (args) => (
+    <ShellProvider value={{ slug: "bright-home", memberId: "member-1", tenantStatus: "ACTIVE", isDemo: true, permissions: [] }}>
+      <Board {...args} />
+    </ShellProvider>
+  ),
+  play: async ({ canvas, args }) => {
+    const dataTransfer = new DataTransfer();
+    canvas.getByText("Maria Perez").dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer }));
+    const contacted = canvas.getByRole("group", { name: /Contacted/ });
+    await waitFor(() => expect(contacted).toHaveAttribute("data-drop", "refused"));
+    contacted.dispatchEvent(new DragEvent("dragover", { bubbles: true, cancelable: true, dataTransfer }));
+    await waitFor(() => expect(canvas.getByRole("status")).toHaveTextContent("Cannot go here: Changes are switched off in the demo."));
+    contacted.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+    await expect(args.onMove).not.toHaveBeenCalled();
   },
 };
 /** Two boards on one page name their columns with ids of their own. */

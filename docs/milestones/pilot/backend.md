@@ -139,7 +139,7 @@ Operations: `knowledgeDocuments`, `knowledgeUpload`, `knowledgeWithdraw`, `knowl
 
 As a visitor, I get a correct answer or a person, and can book in the chat.
 
-**Status:** In progress. Built: the interface `LanguageModel` in `src/modules/ai/model` with the fake and its contract tests; `AI_MODEL` and `AI_FALLBACK_MODEL` checked at the start (`approvedModels`, which is empty, no names that move, no fake in production); the OpenRouter request with the `provider` settings and its test (done when 5); the Bedrock Converse request. Open: sending to OpenRouter and Bedrock waits for the keys and accounts of the owner, so a set model answers `not_connected` and the conversation goes to a person (#437); the run and the tools (B3.2 to B3.7) · **Needs:** B1, B2, B10
+**Status:** In progress. Built: the interface `LanguageModel` in `src/modules/ai/model` with the fake and its contract tests; `AI_MODEL` and `AI_FALLBACK_MODEL` checked at the start (`approvedModels`, which is empty, no names that move, no fake in production); the OpenRouter request with the `provider` settings and its test (done when 5); the Bedrock Converse request; the tables of runs and the agent of each company with `aiAgents` and `aiAgentSave` (#438); the run of an answer in the worker with the tools `search_knowledge`, `find_services` and `find_times`, at most 6 steps and 30 seconds, the last 20 messages and a summary, each sentence saved after a check of `ai_turn`, the actor `ai`, and `aiAgentTry` (#439, done when 8). Open: sending to OpenRouter and Bedrock waits for the keys and accounts of the owner, so a set model answers `not_connected` and the conversation goes to a person (#437); the checks of an answer, handover, fallback and cost limit, booking and the 50 conversations (B3.4 to B3.7) · **Needs:** B1, B2, B10
 
 **Read first:** [AI rules](../../multi-tenancy.md#ai), [conversation workflow](../../state-machines.md#conversation), [path of a new visit](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -213,6 +213,8 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 - One answer may take at most 6 steps and 30 seconds. Then a person is called.
 - The daily limit of cost is 1 US dollar per company, until we know the real cost. It is the setting `AI_DAILY_COST_LIMIT`, not a field of the company.
 - AI calls the same commands as staff, with the actor `ai`.
+- AI answers when the assistant is switched on and `AI_MODEL` is set. Each sentence of an answer is a message of its own, saved in its own transaction that locks the conversation and checks `ai_turn`, so a takeover waits for the sentence being saved and no later one follows. A run whose turn is gone stores the outcome `cancelled`. After 6 steps or 30 seconds the handoff has the reason `low_confidence`, after a failed model `provider_failure` (#439, decided by team in owner's absence).
+- The summary of the older messages repeats the start of each older message of the customer, at most 200 characters each and 1,000 in all, without a second request to the model. `find_times` gives the earliest free start of each hour, at most 10, for at most 14 days at a time. `aiAgentTry` stores one `ai_run` without a conversation, without tool calls and passages (#439, decided by team in owner's absence).
 - The model gets the last 20 messages and a summary of the older ones.
 - There is no number for confidence in the pilot. The model calls `request_person` when it is unsure, and the checks of the server catch the rest. `ai_run.confidence` and `ai_agent.handoff_threshold` stay unused.
 - One assistant for customers is created with the company, switched off. For existing companies the migration creates it.
@@ -742,7 +744,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I look at a working company without signing up, and I cannot change anything.
 
-**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4); the script of the demo company and `npm run demo:build` (#582, done when 1 for the workflows on `main`, 6 and 7; `DEMO_LEFT_OUT` lists the statuses of B3, B5 and B6 until those stories add their records). the copies: a new copy under `demo-<yyyymmdd>` switched to `demo` in one transaction by each release and every night, and `npm run demo:purge` for the old copies (#584, done when 5). Open: the sessions and the refusal (#583); the nightly purge task in production waits for the owner · **Needs:** B1 to B10
+**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4); the script of the demo company and `npm run demo:build` (#582, done when 1 for the workflows on `main`, 6 and 7; `DEMO_LEFT_OUT` lists the statuses of B3, B5 and B6 until those stories add their records); the copies: a new copy under `demo-<yyyymmdd>` switched to `demo` in one transaction by each release and every night, and `npm run demo:purge` for the old copies (#584, done when 5); demo sessions through `/auth/demo`, `DEMO_ENABLED`, the refusal of every change, and no chat or portal for the demo company (#583, done when 2, 8, 9 and 10); a year of work in the demo company, so that every block of the dashboard and every list has data (#599). The worker builds the first copy when none has the address `demo`, and leaves the events of a copy in build to the build. Open: the 404 of the hooks, which come with B5 and B8; the nightly purge task and `DEMO_ENABLED=true` in production · **Needs:** B1 to B10
 
 **Read first:** [isolation](../../multi-tenancy.md#isolation), [execution rules](../../state-machines.md#execution-rules), [pilot transitions](../../state-machines.md#pilot-transitions), [MVP-B2](../mvp/backend.md#mvp-b2-companies-are-separate), [MVP-B3](../mvp/backend.md#mvp-b3-sign-up-and-sign-in), the path `/auth/demo` in [openapi.yaml](../../api/openapi.yaml), the top of [schema.sql](../../data-model/schema.sql)
 
@@ -760,18 +762,19 @@ Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
 
 *Demo company*
 - The demo company is "Bright Home Services", a home service company in Los Angeles. Its people, customers and money are invented. Its address on the platform is `demo`.
-- It holds 8 weeks of work: the 6 weeks before today and the 2 weeks after it. Today has visits.
-- It has each status of each workflow of the [pilot transitions](../../state-machines.md#pilot-transitions) at least once. It also has answers of AI with sources, handovers, a quote that waits for approval, card payments, a refund, a dispute, sent reminders, tasks and notifications.
-- Size: 1 location, 6 employees, 40 customers, 15 leads, 30 orders, 25 invoices, 8 conversations and 3 documents for AI.
-- Emails end in `@example.com`. Phone numbers are between 555-0100 and 555-0199, which are not given to real people.
+- It holds a year of work: the 12 months before today and the 2 weeks after it. Dates count from the day of the build, so each nightly copy is fresh. Today every field worker who is not away has a visit, and every block of the owner's dashboard, with its 8 weeks and 30 days, has data.
+- It has each status of each workflow of the [pilot transitions](../../state-machines.md#pilot-transitions) at least once. It also has answers of AI with sources, handovers, a quote that waits for approval, card payments, a refund, a dispute, sent reminders, tasks, notifications and time off.
+- Size: 2 locations, 11 employees, about 220 customers with more addresses and contacts, about 190 leads, about 490 orders, about 420 invoices, about 45 conversations and 3 documents for AI. A copy has about 20,000 rows and takes 2 to 3 minutes to build.
+- The random choices of the year come from a fixed seed, so two copies built on the same day are equal.
+- Emails end in `@demo.example`. Phone numbers are between 555-0100 and 555-0199, which are not given to real people.
 - The script gives fixed ids to the records that the tour of [PILOT-F11](frontend.md#pilot-f11-guided-tour) opens, such as order SO-512 of Maria Perez. `DEMO_RECORDS` in `src/modules/demo/index.ts` exports them.
 
 *Building a copy*
 - A copy is built through the same commands and event handlers as a real company, one step after another. The context of each step carries the time of the step in the past. So balances, history and numbers are the result of the real rules.
 - Facts of providers come from the fakes of the adapters: answers of AI from the fake `LanguageModel`, card payments from the fake `PaymentProvider`.
 - For a company with `is_demo`, the application and the worker use the fakes of `EmailSender`, `SmsSender`, `PaymentProvider`, `LanguageModel`, `Embedder` and `Geocoder`. Nothing reaches a customer, Stripe, Twilio, OpenRouter or Bedrock. `FileStore` stays real, because the demo shows photos and PDF files.
-- Timers of a demo company do not run. So the worker never changes a held time or an unconfirmed order of the script.
-- Every night at 03:00 in the time zone of the demo company, the worker builds a new copy under the address `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy the address `demo-old-<yyyymmdd>`. If the build fails, the old copy stays, and the error is reported.
+- Timers of a demo company do not run. So the worker never changes a held time or an unconfirmed order of the script. The worker also runs no event of a demo company outside the address `demo`: a copy in build runs its own events at the time of its steps, and the purge deletes an old copy.
+- Every night at 03:00 in the time zone of the demo company, the worker builds a new copy under the address `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy the address `demo-old-<yyyymmdd>`. If the build fails, the old copy stays, and the error is reported. If no copy has the address `demo`, the worker builds one at its next check, once per night.
 - The purge job deletes old copies, not the worker, because only the purge job has a database login for `app_purge` ([isolation](../../multi-tenancy.md#isolation)). `npm run demo:purge` runs every night at 04:00 in the time zone of the demo company, as a task of its own. It deletes the files and all rows of each `demo-old-<yyyymmdd>`, in the order that `company:purge` uses, and then the row of the company. No history stays.
 - `npm run demo:build` builds and switches at once. A release runs it after the migration, and `npm run db:reset` runs it for local work.
 
@@ -795,7 +798,7 @@ Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
 **Decided**
 - All visitors share one demo company. Nobody can change it, so a copy per visitor brings nothing.
 - The roles are owner and specialist, because they show the office and the phone. Other roles follow if visitors ask for them.
-- Addresses that start with `demo` are reserved, in addition to the list of MVP-B3. `slugAvailable` answers `false` for them.
+- The address `demo` and addresses that start with `demo-` are reserved, in addition to the list of MVP-B3. `slugAvailable` answers `false` for them. Other addresses that start with `demo`, such as `demolition-pros`, are free. Until then every address that started with `demo` was reserved (#581); the owner narrowed it on 2026-12-22.
 - The demo company is left out of `npm run pilot:report` and of the alarm about the cost of AI.
 - The pages of the demo are not listed by search engines.
 - The server writes one log line for each started demo session, with the role and without the IP.
