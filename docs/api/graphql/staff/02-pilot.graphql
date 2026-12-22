@@ -1135,6 +1135,26 @@ type DashboardOrderStatus {
   completedTo: DateTime
 }
 
+"Where an employee is today (PILOT-F7.D22)."
+enum TeamTodayStatus {
+  "The location is open today and the employee has no time off."
+  WORKING
+  "Time off that is not rejected covers part of today."
+  AWAY
+  "The location is closed today."
+  OFF
+}
+
+"One row of the dashboard's Team today: an employee of the employees list with where they are today."
+type DashboardTeamMember {
+  employee: Employee!
+  status: TeamTodayStatus!
+  "For AWAY, the last day of the time off in the zone of the location. Null otherwise."
+  awayUntil: Date
+  "The count of appointments(period: today, employeeIds: [the employee], locationId), every status."
+  visits: Int!
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1162,6 +1182,8 @@ type OwnerDashboard {
   conversion: DashboardConversion
   "Requested, confirmed, in progress, on hold and completed this week, in that order, each counted as the orders list of that status. Null without order.read."
   orderStatuses: [DashboardOrderStatus!]
+  "Today, whatever the period: up to 20 employees of the location by name, without those who left before today. Until shifts exist the opening hours of the location count; without a location those of the oldest one. Null without employee.read and schedule.read."
+  teamToday: [DashboardTeamMember!]
 }
 
 "The steps of the card Getting started of the dashboard (PILOT-F7.D19), in their order."

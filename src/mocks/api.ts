@@ -529,8 +529,18 @@ const notifications = notificationResolvers({ storeOf, connection, isOwner: (con
 const search = searchResolvers({ storeOf, lists: { customers: customers.Query.customers, leads: leads.Query.leads, orders: orders.Query.orders, invoices: invoices.Query.invoices } });
 
 const dashboard = dashboardResolvers({
-  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations, pipelines: leads.Query.pipelines },
+  lists: { orders: orders.Query.orders, invoices: invoices.Query.invoices, payments: invoices.Query.payments, leads: leads.Query.leads, conversations: conversations.Query.conversations, pipelines: leads.Query.pipelines,
+    // Read when asked: the employees list is a resolver of staffResolvers below.
+    employees: (...call) => staffResolvers.Query.employees(...call),
+    appointments: schedule.Query.appointments,
+    timeOff: schedule.Query.timeOff,
+  },
   zoneOf: (context) => tenantOf(context.session as MockSession).timeZone,
+  locationOf: (context, locationId) => {
+    const session = context.session as MockSession;
+    const all = storeOf(session.tenantId).all("Location").filter((location) => !location.archivedAt && (session.locationIds == null || session.locationIds.includes(location.id)));
+    return locationId ? all.find((location) => location.id === locationId) : all.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))[0];
+  },
 });
 
 const imports = importResolvers({
