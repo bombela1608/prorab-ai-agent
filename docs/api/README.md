@@ -99,6 +99,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `archived` | The service is archived. A new line, a new order or a price check cannot have it; a line that has it already keeps it |
 | `VALIDATION` | `not_positive`, `too_high` | A quantity is not above zero, or a discount is more than the price of its line |
 | `VALIDATION` | `more_than_left` | A refund is more than is left of its payment, or of the money of its payment on the invoice; a credit note is more than the total minus earlier credit notes |
+| `VALIDATION` | `other_order` | `paymentAllocate` names an invoice of another order than the one the money was taken for |
 | `VALIDATION` | `invoice_required` | The payment of a refund is on several invoices, and its credit is not enough. Name the invoice |
 | `VALIDATION` | `billed` | The line is on an invoice: it cannot be removed, and its quantity, price and discount cannot change until the invoice is voided |
 | `VALIDATION` | `currency_changed` | The currency of the company changed since the order was made, so it takes no new prices |

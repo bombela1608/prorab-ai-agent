@@ -286,3 +286,51 @@ describe("writing off", () => {
     expect(await invoice(invoiceId)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
   });
 });
+
+describe("credit put on invoices", () => {
+  const ALLOCATE = `mutation($id: ID!, $allocations: [PaymentAllocationInput!]!) {
+    paymentAllocate(id: $id, allocations: $allocations) { payment { ${PAYMENT} } errors { code reason field } } }`;
+  const put = async (paymentId: string, allocations: { invoiceId: string; amount: number }[]) =>
+    (await run(ALLOCATE, { id: paymentId, allocations: allocations.map((entry) => ({ invoiceId: entry.invoiceId, amount: usd(entry.amount) })) })).data!.paymentAllocate as {
+      payment: Record<string, unknown> | null;
+      errors: Errors;
+    };
+
+  it("goes on an open invoice of the same customer, never above the credit or the balance", async () => {
+    const paid = await issuedInvoice(10_000);
+    const paymentId = await pay([{ invoiceId: paid, amount: 10_000 }]);
+    // A credit note of 4,000 frees 4,000 of the payment as credit.
+    expect((await credit(paid, 4_000)).errors).toEqual([]);
+    const open = await issuedInvoice(3_000);
+    const other = await issuedInvoice(5_000);
+    expect((await put(paymentId, [{ invoiceId: open, amount: 3_001 }])).errors).toEqual([{ code: "GUARD_FAILED", reason: "amount_too_high", field: ["allocations", "0", "invoiceId"] }]);
+    expect(
+      (
+        await put(paymentId, [
+          { invoiceId: open, amount: 3_000 },
+          { invoiceId: other, amount: 1_001 },
+        ])
+      ).errors,
+    ).toEqual([{ code: "VALIDATION", reason: "more_than_left", field: ["allocations"] }]);
+    const answer = await put(paymentId, [
+      { invoiceId: open, amount: 3_000 },
+      { invoiceId: other, amount: 1_000 },
+    ]);
+    expect(answer.errors).toEqual([]);
+    expect(answer.payment).toMatchObject({ unallocated: { amount: "0" } });
+    expect(await invoice(open)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
+    expect(await invoice(other)).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "4000" } });
+  });
+
+  it("is refused for an invoice of another customer", async () => {
+    const paid = await issuedInvoice(2_000);
+    const paymentId = await pay([{ invoiceId: paid, amount: 2_000 }]);
+    expect((await credit(paid, 1_000)).errors).toEqual([]);
+    const stranger = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Sue Stranger" } })).data!
+      .customerSave.customer.id;
+    const saved = await run(SAVE, { input: { customerId: stranger, kind: "STANDALONE", lines: [{ description: "Other", quantity: "1", unitPrice: usd(1_000) }] } });
+    const theirs = saved.data!.invoiceSave.invoice.id;
+    expect((await run(ISSUE, { id: theirs })).data!.invoiceIssue.errors).toEqual([]);
+    expect((await put(paymentId, [{ invoiceId: theirs, amount: 500 }])).errors).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["allocations", "0", "invoiceId"] }]);
+  });
+});
