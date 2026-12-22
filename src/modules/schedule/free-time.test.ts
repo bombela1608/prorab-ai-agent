@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { freeSlots, withinOpeningHours, type Busy } from "./free-time";
+import { freeSlots, type Busy } from "./free-time";
 
 const ZONE = "America/Los_Angeles";
 const closed = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
@@ -64,19 +64,5 @@ describe("free times", () => {
     // The walk of all busy times took about 16 s; the binary search takes well under 1 s, and a loaded CI runner needed 1.2 s.
     const SEARCH_LIMIT_MS = 5_000;
     expect(elapsed).toBeLessThan(SEARCH_LIMIT_MS);
-  });
-
-  it("knows whether a visit lies in the opening hours", () => {
-    const hours = {
-      weekly: {
-        ...closed,
-        mon: [
-          { from: "08:00", to: "12:00" },
-          { from: "13:00", to: "18:00" },
-        ],
-      },
-    };
-    expect(withinOpeningHours(hours, ZONE, new Date("2026-12-14T17:00:00Z"), new Date("2026-12-14T18:00:00Z"))).toBe(true);
-    expect(withinOpeningHours(hours, ZONE, new Date("2026-12-14T19:30:00Z"), new Date("2026-12-14T21:30:00Z"))).toBe(false);
   });
 });

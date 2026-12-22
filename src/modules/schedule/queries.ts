@@ -9,6 +9,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { APPOINTMENT } from "@/platform/transitions";
 import { dateInZone } from "@/platform/time/zones";
+import { missingSkills, requirementsOf, shiftPlan, skillsOf, teamFor } from "./availability";
 import { afterLastDay, freeSlots, type Busy } from "./free-time";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION, visitStepRefusal } from "./rules";
 import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
@@ -264,7 +265,7 @@ export async function busyTimes(tx: Transaction, input: { employeeIds: readonly 
     select: { employeeId: true, startsAt: true, endsAt: true },
   });
   return [
-    ...visits.map((visit) => ({ employeeId: visit.employee_id, from: visit.from.getTime(), to: visit.to.getTime() })),
+    ...visits.map((visit) => ({ employeeId: visit.employee_id, from: visit.from.getTime(), to: visit.to.getTime(), visit: true })),
     ...away.map((entry) => ({ employeeId: entry.employeeId, from: entry.startsAt.getTime(), to: entry.endsAt.getTime() })),
   ];
 }
@@ -279,7 +280,9 @@ export async function durationOf(tx: Transaction, catalogItemIds: readonly strin
 
 /**
  * `slots`: at most 50 free starts in steps of 15 minutes, from now on, earliest first, with the employees who are free
- * for the whole duration. All employees can do all services in the MVP. Cost: four queries.
+ * for the whole duration. Working time is the shifts in a week with a shift, else the opening hours. With skills that
+ * the services need, a start lists those who can do it alone, or else in `team` the group that must come together
+ * (PILOT-B6). Cost: seven queries.
  */
 export async function readSlots(context: RequestContext, args: Record<string, unknown>) {
   // The free times of the employees in the reader's range of schedule.read, as `appointments` and `timeOff` show them:
@@ -328,6 +331,18 @@ export async function readSlots(context: RequestContext, args: Record<string, un
     for (const employee of employees) {
       if (employee.leftOn) busy.push({ employeeId: employee.id, from: afterLastDay(employee.leftOn, location.timeZone).getTime(), to: Number.POSITIVE_INFINITY });
     }
+    const employeeIds = employees.map((employee) => employee.id);
+    const plan = await shiftPlan(tx, { employeeIds, locationId: location.id, zone: location.timeZone, from: range.from, to: range.to });
+    const needed = await requirementsOf(tx, search.catalogItemIds);
+    const skills = await skillsOf(tx, employeeIds, [...needed.keys()]);
+    const names = new Map(employees.map((employee) => [employee.id, employee.fullName]));
+    // Visits of each employee on each day of the location, to choose the team with the fewest.
+    const visitsOn = new Map<string, number>();
+    for (const entry of busy) {
+      if (!entry.visit) continue;
+      const key = `${entry.employeeId} ${dateInZone(new Date(entry.from), location.timeZone)}`;
+      visitsOn.set(key, (visitsOn.get(key) ?? 0) + 1);
+    }
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,
       zone: location.timeZone,
@@ -335,15 +350,27 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       to: range.to,
       earliest: context.now,
       durationMinutes: minutes,
-      employeeIds: employees.map((employee) => employee.id),
+      employeeIds,
       busy,
       limit: SLOT_LIMIT,
+      plan,
+      choose: (free, startsAt) => {
+        if (needed.size === 0) return { employeeIds: free, team: [] };
+        const alone = free.filter((employeeId) => missingSkills(needed, [employeeId], skills).length === 0);
+        if (alone.length > 0) return { employeeIds: alone, team: [] };
+        const day = dateInZone(startsAt, location.timeZone);
+        const people = free.map((employeeId) => ({ id: employeeId, name: names.get(employeeId) ?? "", visits: visitsOn.get(`${employeeId} ${day}`) ?? 0 }));
+        const team = teamFor(needed, people, skills);
+        return team ? { employeeIds: [], team } : null;
+      },
     });
-    const shaped = await employeesByIds(
-      tx,
-      context,
-      employees.map((employee) => employee.id),
-    );
-    return found.map((slot) => ({ startsAt: slot.startsAt, endsAt: slot.endsAt, employees: slot.employeeIds.map((id) => shaped.get(id)), travelMinutes: null }));
+    const shaped = await employeesByIds(tx, context, employeeIds);
+    return found.map((slot) => ({
+      startsAt: slot.startsAt,
+      endsAt: slot.endsAt,
+      employees: slot.employeeIds.map((id) => shaped.get(id)),
+      team: slot.team.map((id) => shaped.get(id)),
+      travelMinutes: null,
+    }));
   });
 }

@@ -570,7 +570,7 @@ export function orderResolvers(deps: OrderDeps) {
         // Opening hours of the mock: 08:00 to 18:00.
         if (local < "08:00" || localEnd > "18:00" || localEnd < local) continue;
         const free = people.filter((employee) => !overlaps(store, employee.id, start, end, search.appointmentId ?? null));
-        if (free.length > 0) slots.push({ __typename: "Slot", startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), employees: free, travelMinutes: null });
+        if (free.length > 0) slots.push({ __typename: "Slot", startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), employees: free, team: [], travelMinutes: null });
       }
       return slots;
     },

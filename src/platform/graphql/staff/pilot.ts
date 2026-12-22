@@ -814,7 +814,7 @@ builder.mutationFields((t) => ({
 }));
 
 builder.objectFields(SlotRef, (t) => ({
-    team: t.field({ type: [EmployeeRef], nullable: { list: false, items: false }, description: "Employees who must come together. Empty if one person is enough. If it is filled, employees is empty.", resolve: notBuilt("Slot.team") }),
+    team: t.field({ type: [EmployeeRef], nullable: { list: false, items: false }, description: "Employees who must come together. Empty if one person is enough. If it is filled, employees is empty.", resolve: get("team") }),
 }));
 
 ShiftRef.implement({ interfaces: [NodeRef], fields: (t) => ({
