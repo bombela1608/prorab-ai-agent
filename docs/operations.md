@@ -122,6 +122,22 @@ CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `ma
 - The job `e2e-timings` writes the time of each spec file into the summary of the run. Use it to balance the parts: change the number of parts in `ci.yml` (`shard`).
 - A new push to a pull request cancels its older CI run.
 
+### Moving the repository to an organization
+
+GitHub's merge queue exists only for repositories of an organization. For a public repository, it is free on the free plan of an organization. The owner does these steps; each needs his account.
+
+1. Create a free organization on GitHub (Settings, Organizations, New organization, Free). Keep `bombela1608` as its owner.
+2. In `infra/cdk.json`, add the new name to `githubRepositories`, next to the old one, for example `["bombela1608/prorab-ai-agent", "<org>/prorab-ai-agent"]`. Merge that pull request, then deploy the trust from an administrator's computer: `npx cdk deploy ProrabGitHub` in `infra/`. This changes who may take the release role in AWS, so it needs the owner's approval. `infra/github.ts` accepts only `owner/name`, with no wildcards.
+3. Transfer the repository: Settings, General, Danger Zone, Transfer, to the new organization. GitHub moves issues, pull requests, the environments with their rules, secrets and variables, and redirects the old URLs.
+4. Check after the transfer:
+   - The environment `production` still allows only `main` and still asks `bombela1608` to approve.
+   - The variable `AWS_RELEASE_ROLE_ARN` and the secret `ALARM_EMAIL` are there.
+   - The GitHub App of the agents and the Vercel project `prorab-ai-agent` have access to the organization. Vercel deployments of this repository are off (`vercel.json`), so Vercel only needs to be reconnected or disconnected. The website is `bombela1608/prorab-site` and does not move.
+5. Turn on the merge queue for `main`: Settings, Branches, the rule of `main`, "Require merge queue". Keep "Require branches to be up to date" and the required checks `check`, `test` and `e2e`. The queue tests each pull request on top of the ones before it, so a branch no longer needs updating by hand. CI runs on `merge_group` (`.github/workflows/ci.yml`) and runs all end-to-end tests there.
+6. Run a release through the queue: merge one small pull request and check that CI ran on `merge_group`, that `Release` started on the push to `main`, and that the role worked.
+7. Remove the old name from `githubRepositories` and deploy `ProrabGitHub` again (owner's approval).
+8. Point local clones and agents at the new remote: `git remote set-url origin https://github.com/<org>/prorab-ai-agent.git`. Update `gh -R` in scripts and prompts. Links to `github.com/bombela1608/prorab-ai-agent` in documents keep working through the redirect.
+
 ### The release gate
 
 Before a commit is released, the main flows of an owner must pass on a production build with the strict Content-Security-Policy, the real database and the worker:

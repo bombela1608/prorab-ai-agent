@@ -1,9 +1,10 @@
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import * as cdk from "aws-cdk-lib";
 import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BaseStack, DMARC, REPOSITORY_NAME, VERCEL_ROOT_ADDRESS, VERCEL_WWW_TARGET } from "./base";
-import { GITHUB_ENVIRONMENT, GITHUB_REPOSITORY, GitHubReleaseStack, RELEASE_ROLE_NAME } from "./github";
+import { GITHUB_ENVIRONMENT, GITHUB_REPOSITORY, GitHubReleaseStack, RELEASE_ROLE_NAME, trustedSubjects } from "./github";
 import { DEMO_ENABLED, DEMO_PURGE_COMMAND, EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SIGN_UP_OPEN, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
 
 // MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
@@ -303,6 +304,34 @@ describe("the release from GitHub", () => {
     });
     template.resourceCountIs("AWS::IAM::AccessKey", 0);
     template.resourceCountIs("AWS::IAM::User", 0);
+  });
+
+  it("trusts the old and the new repository while the repository moves to an organization, and nothing else", () => {
+    const moving = Template.fromStack(
+      new GitHubReleaseStack(new cdk.App(), "GitHub", { env: { account: "111111111111", region: "us-east-1" }, repositories: [GITHUB_REPOSITORY, "prorab-org/prorab-ai-agent"] }),
+    );
+    moving.hasResourceProperties("AWS::IAM::Role", {
+      AssumeRolePolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Condition: {
+              StringEquals: {
+                "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
+                "token.actions.githubusercontent.com:sub": [`repo:${GITHUB_REPOSITORY}:environment:production`, "repo:prorab-org/prorab-ai-agent:environment:production"],
+              },
+            },
+          }),
+        ],
+      },
+    });
+    expect(() => trustedSubjects([])).toThrow(/empty/);
+    expect(() => trustedSubjects(["prorab-org/*"])).toThrow(/not owner\/name/);
+    expect(() => trustedSubjects(["*"])).toThrow(/not owner\/name/);
+  });
+
+  it("names the repositories in infra/cdk.json, today only the current one", () => {
+    const context = JSON.parse(readFileSync("infra/cdk.json", "utf8")) as { context: { githubRepositories: string[] } };
+    expect(context.context.githubRepositories).toEqual([GITHUB_REPOSITORY]);
   });
 
   it("allows only what npm run release calls, and passes only the roles of the release task to ECS", () => {
