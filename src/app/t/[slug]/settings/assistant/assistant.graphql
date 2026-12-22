@@ -6,6 +6,11 @@ query AssistantSettings {
   aiAgents { ...AssistantAgent }
 }
 
+# The time zone of the company, for the time on the card of the test chat when the card names none.
+query AssistantTimeZone {
+  tenant { timeZone }
+}
+
 # The conversations that AI answers now. They go to people when AI is turned off.
 query AssistantRunning {
   conversations(filter: { status: [AI_ACTIVE] }, first: 1) { totalCount }
@@ -29,4 +34,17 @@ query AssistantHours {
 
 query AssistantDocuments {
   knowledgeDocuments(audience: CUSTOMER, first: 100) { nodes { id current { status } } }
+}
+
+# The test chat of PILOT-F3.6: AI answers with the settings of the form, also before saving. It books nothing.
+mutation AssistantTry($id: ID!, $input: AiAgentInput!, $messages: [AiTryMessage!]!) {
+  aiAgentTry(id: $id, input: $input, messages: $messages) {
+    aiTry {
+      body
+      handoffReason
+      citations { documentTitle }
+      proposal { services startsAt timeZone address price { amount currency } missing }
+    }
+    errors { code reason message field }
+  }
 }

@@ -17,7 +17,12 @@ const NEW_COMPANY: ReadinessFacts = { services: [], openingHours: false, documen
 function answeringSaves() {
   const original = globalThis.fetch;
   globalThis.fetch = async (_input, init) => {
-    const { variables } = JSON.parse(String(init?.body)) as { variables: { input: Partial<Agent>; version: number } };
+    const { operationName, variables } = JSON.parse(String(init?.body)) as { operationName?: string; variables: { input: Partial<Agent>; version: number } };
+    if (operationName === "AssistantTry") {
+      // The test chat says which settings it got, so a story can see the unsaved form is used.
+      const aiTry = { __typename: "AiTry", body: `I am ${variables.input.name}, and my tone is ${variables.input.tone}.`, handoffReason: null, citations: [], proposal: null };
+      return new Response(JSON.stringify({ data: { aiAgentTry: { __typename: "AiTryPayload", aiTry, errors: [] } } }), { headers: { "content-type": "application/json" } });
+    }
     const aiAgent = { __typename: "AiAgent", ...AGENT, ...variables.input, version: variables.version + 1 };
     return new Response(JSON.stringify({ data: { aiAgentSave: { __typename: "AiAgentPayload", aiAgent, errors: [] } } }), { headers: { "content-type": "application/json" } });
   };
@@ -31,7 +36,7 @@ function Page({ agent, running, readiness = null, canManage }: { agent: Agent; r
     <ShellProvider value={{ slug: "alpha", memberId: "member-1", tenantStatus: "ACTIVE", permissions: ["ai.read", "ai.manage"] }}>
       <GraphQLProvider slug="alpha">
         <ToastProvider>
-          <AssistantView agent={agent} running={running} readiness={readiness} canManage={canManage} links={LINKS} />
+          <AssistantView agent={agent} running={running} readiness={readiness} canManage={canManage} links={LINKS} timeZone="America/Los_Angeles" />
         </ToastProvider>
       </GraphQLProvider>
     </ShellProvider>
@@ -162,3 +167,23 @@ export const ReadOnly: Story = {
   },
 };
 
+
+/** The test chat answers with the settings in the form, before they are saved. */
+export const TestChatUsesTheForm: Story = {
+  play: async ({ canvas }) => {
+    await userEvent.selectOptions(canvas.getByLabelText(/^Tone/), "Formal");
+    await userEvent.clear(canvas.getByLabelText(/^Name/));
+    await userEvent.type(canvas.getByLabelText(/^Name/), "Dina");
+    await userEvent.type(canvas.getByLabelText("Question of a customer"), "Hello?");
+    await userEvent.click(canvas.getByRole("button", { name: "Send" }));
+    await expect(await canvas.findByText("I am Dina, and my tone is formal.")).toBeVisible();
+  },
+};
+
+/** A person who may not change the assistant has no test chat. */
+export const ReadOnlyHasNoTestChat: Story = {
+  args: { canManage: false },
+  play: async ({ canvas }) => {
+    await expect(canvas.queryByRole("heading", { name: "Test chat" })).toBeNull();
+  },
+};

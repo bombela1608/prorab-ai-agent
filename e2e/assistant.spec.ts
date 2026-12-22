@@ -4,6 +4,7 @@ import { expectNoAxeErrors, reactStarted, signIn } from "./helpers";
 // PILOT-F3.2 with the mock API (src/mocks/ai.ts): the owner turns AI on and off in one click, and saves its name, tone,
 // hours and instructions. The agent of alpha stays in the mock between tests, so each test starts from the state it finds.
 // PILOT-F3.4: beta, a company without services or documents, sees the list before AI is switched on.
+// PILOT-F3.6: the test chat answers with the unsaved form, from the services and documents of alpha, and books nothing.
 
 const PAGE = "/t/alpha/settings/assistant";
 const BETA_PAGE = "/t/beta/settings/assistant";
@@ -99,6 +100,35 @@ for (const width of WIDTHS) {
       await expect(list).toBeVisible();
       await list.getByRole("link", { name: "Open services" }).first().click();
       await expect(page).toHaveURL(/\/t\/beta\/services$/);
+    });
+
+    test("the test chat answers with the unsaved settings, names the price of a service and shows the card with Test", async ({ page }) => {
+      await signIn(page, "Owner", PAGE);
+      await reactStarted(page);
+      const saved = await page.getByLabel(/^Name/).inputValue();
+      await page.getByLabel(/^Name/).fill("Dina");
+      await page.getByLabel(/^Tone/).selectOption("Formal");
+      const chat = page.getByRole("region", { name: "Test chat" });
+      await chat.getByLabel("Question of a customer").fill("How much is drain cleaning?");
+      await chat.getByRole("button", { name: "Send" }).click();
+      const messages = chat.getByRole("list", { name: "Messages of the test chat" });
+      await expect(messages.getByText("Good day. I am Dina. Drain cleaning costs $140.00. Please check the time below and confirm.")).toBeVisible();
+      const card = messages.getByRole("region", { name: "Booking card" });
+      await expect(card.getByText("Drain cleaning")).toBeVisible();
+      await expect(card.getByText("$140.00")).toBeVisible();
+      await expect(card.getByText("Test", { exact: true })).toBeVisible();
+      await expect(card.getByRole("button")).toHaveCount(0);
+      await expectNoAxeErrors(page);
+
+      await chat.getByLabel("Question of a customer").fill("Is there a warranty on the repair?");
+      await chat.getByRole("button", { name: "Send" }).click();
+      await expect(messages.getByText("Good day. Every repair has a warranty of 12 months on parts and work.")).toBeVisible();
+      await expect(messages.getByText("Sources: Warranty policy")).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+
+      // Nothing was saved: the form comes back as it was.
+      await openAssistant(page);
+      await expect(page.getByLabel(/^Name/)).toHaveValue(saved);
     });
   });
 }

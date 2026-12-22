@@ -3,10 +3,10 @@
 import { CircleAlert, CircleCheck } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
-import { AssistantSaveDocument, type AssistantAgentFragment } from "@/generated/graphql/staff";
+import { AssistantSaveDocument, AssistantTryDocument, type AssistantAgentFragment } from "@/generated/graphql/staff";
 import { AGENT_NAME_MAX, INSTRUCTIONS_MAX } from "@/modules/ai/rules";
 import { ActionButton } from "@/ui/action-button";
 import { Callout } from "@/ui/callout";
@@ -20,6 +20,8 @@ import { useToast } from "@/ui/toast";
 /** The longest instructions, written as people read numbers, such as 2,000. */
 const INSTRUCTIONS_MAX_TEXT = INSTRUCTIONS_MAX.toLocaleString("en-US");
 import { assistantValues, HOURS_MODES, operatingHoursOf, readinessOf, TONES, type AssistantValues, type ReadinessFacts, type ReadinessItem } from "./assistant-parts";
+import { TestChat } from "./test-chat";
+import type { TryAnswer, TrySend } from "./test-chat-parts";
 
 // The AI assistant of the company (PILOT-F3.2): on or off in one click, and its name, tone, hours and instructions.
 
@@ -46,6 +48,16 @@ function OwnHours() {
   const mode = useWatch({ control, name: "mode" });
   return mode === "own" ? <ScheduleField name="hours" label={t("assistant.ownHours")} hint={t("assistant.ownHoursHint")} /> : null;
 }
+
+/** Keeps the values of the form up to date in a ref, so the test chat outside the form uses them before saving. */
+function FormValues({ into }: { into: { current: AssistantValues } }) {
+  const { control } = useFormContext<AssistantValues>();
+  into.current = useWatch({ control }) as AssistantValues;
+  return null;
+}
+
+/** The settings as aiAgentSave and aiAgentTry take them. */
+const agentInputOf = (values: AssistantValues) => ({ name: values.name.trim(), tone: values.tone, operatingHours: operatingHoursOf(values), instructions: values.instructions.trim() || null });
 
 export type Links = { knowledge: string; website: string; services: string; locations: string };
 
@@ -164,6 +176,7 @@ export function AssistantView({
   readiness,
   canManage,
   links,
+  timeZone,
 }: {
   agent: Agent;
   running: number | null;
@@ -171,6 +184,8 @@ export function AssistantView({
   readiness: ReadinessFacts | null;
   canManage: boolean;
   links: Links;
+  /** The time zone of the company, for the card of the test chat. */
+  timeZone: string;
 }) {
   const run = useRunChange();
   const router = useRouter();
@@ -188,12 +203,20 @@ export function AssistantView({
         {
           id: agent.id,
           version: agent.version,
-          input: { name: values.name.trim(), tone: values.tone, operatingHours: operatingHoursOf(values), instructions: values.instructions.trim() || null },
+          input: agentInputOf(values),
         },
         "aiAgentSave",
         attempt.key,
       ),
     [run, agent.id, agent.version],
+  );
+  const formValues = useRef<AssistantValues>(defaults);
+  const tryChat = useCallback<TrySend>(
+    async (messages) => {
+      const outcome = await run(AssistantTryDocument, { id: agent.id, input: agentInputOf(formValues.current), messages }, "aiAgentTry", crypto.randomUUID());
+      return outcome.kind === "ok" && outcome.value ? { ok: true, answer: outcome.value as TryAnswer } : { ok: false };
+    },
+    [run, agent.id],
   );
 
   return (
@@ -223,11 +246,13 @@ export function AssistantView({
             <SelectField name="mode" label={t("assistant.hours")} hint={t("assistant.hoursHint")} options={HOURS_MODES.map((mode) => ({ value: mode, label: t(`assistant.modes.${mode}`) }))} required />
             <OwnHours />
             <TextField name="instructions" label={t("assistant.instructions")} hint={t("assistant.instructionsHint", { max: INSTRUCTIONS_MAX_TEXT })} multiline />
+            <FormValues into={formValues} />
           </Form>
         ) : (
           <p className="text-sm text-text-muted">{t("assistant.readOnly")}</p>
         )}
       </section>
+      {canManage && <TestChat send={tryChat} timeZone={timeZone} />}
       <p className="text-base text-text-muted">
         {t("assistant.more")}{" "}
         <Link href={links.knowledge} className="font-medium text-brand underline">
