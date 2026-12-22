@@ -1,4 +1,5 @@
 import { errorReporter } from "@/platform/error-reporter";
+import { DEMO_SLUG } from "@/platform/demo";
 import { errorFields, log } from "@/platform/log";
 import { asSystem, STOPPED_STATUSES } from "@/platform/tenancy";
 import { createJobGroups, JOB_GROUP_SHARED_LIMITS, type JobGroup } from "./groups";
@@ -59,7 +60,8 @@ export interface PostgresEventBus extends EventBus {
    * How long the event that has waited longest for a worker has waited, in ms, or null when none waits. An event
    * waits from when it is due: when published, or when its retry delay or a dead worker's hold ended. One in its
    * retry delay, or held by a running job, does not wait. The worker writes it to the log, and the alarm EventWaits
-   * reads it. `only` limits it to one company, for tests.
+   * reads it. `only` limits it to one company, for tests. Events of a demo company that the worker leaves to the build
+   * or the purge do not count.
    */
   oldestWaitingMs(now: Date, only?: { tenantId?: string }): Promise<number | null>;
 }
@@ -114,7 +116,9 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
    * Takes waiting events of one group with FOR UPDATE SKIP LOCKED, so several workers never take the same one, and
    * holds each for CLAIM_LEASE_MS. The default group takes every type that no other group names. Taking an event counts
    * a try, so a handler that stops the worker each time still uses up its tries. A group with a limit across workers
-   * (JOB_GROUP_SHARED_LIMITS) takes only the places that no worker uses: cost one more lock and count.
+   * (JOB_GROUP_SHARED_LIMITS) takes only the places that no worker uses: cost one more lock and count. Without a
+   * company, events of a demo company outside the address `demo` wait: cost one read of the demo companies by the
+   * subquery.
    */
   async function claim(group: JobGroup, limit: number, now: Date, tenantId: string | null): Promise<OutboxRow[]> {
     const types = groups.typesOf(group);
@@ -144,6 +148,9 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
             and (${only}::text[] is null or event_type = any(${only}::text[]))
             and not (event_type = any(${except}::text[]))
             and (${tenantId}::uuid is null or tenant_id = ${tenantId}::uuid)
+            -- Events of a demo company outside the address demo wait: a copy in build delivers its own, limited to
+            -- itself, at the time of its steps, and an old copy is deleted by the purge (PILOT-B11).
+            and (${tenantId}::uuid is not null or tenant_id not in (select id from tenant where is_demo and slug <> ${DEMO_SLUG}))
           order by created_at
           limit ${take}
           for update skip locked
@@ -253,7 +260,8 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
         (tx) => tx.$queryRaw<{ due: Date | null }[]>`
           select min(coalesce(next_attempt_at, created_at)) as due from outbox_event
           where published_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
-            and (${tenantId}::uuid is null or tenant_id = ${tenantId}::uuid)`,
+            and (${tenantId}::uuid is null or tenant_id = ${tenantId}::uuid)
+            and (${tenantId}::uuid is not null or tenant_id not in (select id from tenant where is_demo and slug <> ${DEMO_SLUG}))`,
       );
       return row?.due ? now.getTime() - row.due.getTime() : null;
     },

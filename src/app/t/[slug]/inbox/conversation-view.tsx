@@ -18,6 +18,7 @@ import {
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { goToSignIn, newKey, useRunChange } from "@/ui/data/client";
+import { useReadOnlyReason } from "@/ui/data/shell";
 import { useLive } from "@/ui/data/live";
 import type { Outcome } from "@/ui/data/outcome";
 import { t, type MessageKey } from "@/ui/messages";
@@ -61,6 +62,8 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   const router = useRouter();
   const client = useClient();
   const run = useRunChange();
+  // In the demo or a read-only company every change is shown disabled, with the reason (PILOT-F10).
+  const readOnly = useReadOnlyReason();
   const toast = useToast();
   const [ownRow, setRow] = useState<InboxRowFragment>(conversation);
   // The list hears live changes and shares them; only a newer version replaces what this page has (#164).
@@ -244,7 +247,7 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   // T takes the conversation and R resolves it, when no field has the focus.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (!inboxKeyActs(event) || pending) return;
+      if (!inboxKeyActs(event) || pending || readOnly) return;
       const key = event.key.toLowerCase();
       if (key === INBOX_KEYS.take && canReply && actions.take) {
         event.preventDefault();
@@ -257,7 +260,7 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [canReply, actions.take, actions.resolve, pending, take, resolve]);
+  }, [canReply, actions.take, actions.resolve, pending, take, resolve, readOnly]);
 
   const finished = row.status === "RESOLVED" || row.status === "CLOSED";
 
@@ -275,7 +278,7 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
         {canReply && !finished && (
           <div className="flex flex-wrap gap-2">
             {actions.take && (state.kind === "free" || state.kind === "ai") && (
-              <Button tone="primary" onClick={() => void take()} pending={pending === "take"}>
+              <Button tone="primary" onClick={() => void take()} pending={pending === "take"} disabledReason={readOnly ?? undefined}>
                 {t("inbox.take")}
               </Button>
             )}
@@ -283,18 +286,18 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
               <Button
                 onClick={() => void change("ai")}
                 pending={pending === "ai"}
-                disabledReason={blocked === "channel" ? t("inbox.returnToAiChannel") : blocked === "off" ? t("inbox.returnToAiOff") : undefined}
+                disabledReason={readOnly ?? (blocked === "channel" ? t("inbox.returnToAiChannel") : blocked === "off" ? t("inbox.returnToAiOff") : undefined)}
               >
                 {t("inbox.returnToAi")}
               </Button>
             )}
             {actions.resolve && (
-              <Button onClick={() => void resolve()} pending={pending === "resolve"}>
+              <Button onClick={() => void resolve()} pending={pending === "resolve"} disabledReason={readOnly ?? undefined}>
                 {t("inbox.resolve")}
               </Button>
             )}
             {actions.spam && (
-              <Button tone="danger" onClick={() => setAskSpam(true)} pending={pending === "spam"}>
+              <Button tone="danger" onClick={() => setAskSpam(true)} pending={pending === "spam"} disabledReason={readOnly ?? undefined}>
                 {t("inbox.spam")}
               </Button>
             )}

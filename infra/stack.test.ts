@@ -4,7 +4,7 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BaseStack, DMARC, REPOSITORY_NAME, VERCEL_ROOT_ADDRESS, VERCEL_WWW_TARGET } from "./base";
 import { GITHUB_ENVIRONMENT, GITHUB_REPOSITORY, GitHubReleaseStack, RELEASE_ROLE_NAME } from "./github";
-import { EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SIGN_UP_OPEN, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
+import { DEMO_ENABLED, DEMO_PURGE_COMMAND, EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SIGN_UP_OPEN, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
 
 // MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
 
@@ -80,6 +80,33 @@ describe("sign-up", () => {
     expect(SIGN_UP_OPEN).toBe(true);
     for (const container of containers()) expect(names(container)).not.toContain("SIGN_UP_CODE");
     template.hasResourceProperties("AWS::SecretsManager::Secret", { Description: Match.stringLikeRegexp("SIGN_UP_CODE") });
+  });
+});
+
+// PILOT-B11, decided by the owner on 2026-12-22: the demo is on, and its old copies are deleted every night.
+describe("the demo", () => {
+  it("is on in the application, the worker and the release task", () => {
+    expect(DEMO_ENABLED).toBe(true);
+    type Entry = { Name: string; Value?: string };
+    for (const container of containers()) {
+      expect((container.Environment as Entry[]).find((entry) => entry.Name === "DEMO_ENABLED")?.Value, container.Name).toBe("true");
+    }
+  });
+
+  it("deletes its old copies every night with the release task, which alone has the purge login", () => {
+    const rules = Object.values(template.findResources("AWS::Events::Rule") as Record<string, Resource>).filter((rule) =>
+      JSON.stringify(rule.Properties.Targets).includes("demo:purge"),
+    );
+    expect(rules).toHaveLength(1);
+    const [rule] = rules;
+    expect(rule.Properties.ScheduleExpression).toBe("cron(0 12 * * ? *)");
+    const [target] = rule.Properties.Targets as { EcsParameters: { TaskDefinitionArn: { Ref: string }; LaunchType: string }; Input: string }[];
+    const release = Object.entries(template.findResources("AWS::ECS::TaskDefinition") as Record<string, Resource>).find(
+      ([, task]) => (task.Properties.ContainerDefinitions as { Name: string }[])[0].Name === "release",
+    )![0];
+    expect(target.EcsParameters.TaskDefinitionArn).toEqual({ Ref: release });
+    expect(target.EcsParameters.LaunchType).toBe("FARGATE");
+    expect(JSON.parse(target.Input)).toEqual({ containerOverrides: [{ name: "release", command: DEMO_PURGE_COMMAND }] });
   });
 });
 
