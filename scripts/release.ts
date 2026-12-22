@@ -5,12 +5,14 @@
 //   4. the main stack with the new image; ECS starts it next to the old one and goes back if /health does not answer
 // The first release creates the services without tasks, prepares the database, then starts them.
 // `npm run release -- --back <commit>` starts an older image again, without migrations. docs/operations.md has the rest.
+// `npm run release -- staging|production` names the target; production is the default (scripts/release-target.ts).
 import { execFileSync, spawnSync } from "node:child_process";
 import { Resolver } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
 import { IMAGE_TAG_LENGTH, imageTagOf } from "./image-tag";
 import { imageExists as readImageExists, RELEASE_TASK_MARK, runningReleaseTasks, waitForStop, type TaskState } from "./release-task";
+import { productionRefusal, releaseTargetOf, REQUIRE_STAGING_VARIABLE, STAGING_NOT_BUILT, STAGING_STACK, STAGING_VERSION_OUTPUT, stagingRequired } from "./release-target";
 import { readStackOutputs, type Outputs } from "./stack-outputs";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
@@ -120,6 +122,7 @@ function commit(): string {
 }
 
 async function main() {
+  if (releaseTargetOf(process.argv.slice(2)) === "staging") throw new Error(STAGING_NOT_BUILT);
   const back = process.argv.indexOf("--back");
   const alarmEmail = process.env[ALARM_EMAIL_VARIABLE];
   if (!alarmEmail) throw new Error(`Set ${ALARM_EMAIL_VARIABLE} to the address that gets the alarms.`);
@@ -138,6 +141,12 @@ async function main() {
   }
 
   const tag = commit();
+  // Going back above starts a version that was released before, so only a new version needs staging.
+  const refusal = productionRefusal(tag, stagingRequired(process.env[REQUIRE_STAGING_VARIABLE]), () => {
+    const staging = stackOutputs(STAGING_STACK);
+    return staging && (staging[STAGING_VERSION_OUTPUT] ?? "");
+  });
+  if (refusal) throw new Error(refusal);
   deploy(BASE_STACK);
   const base = stackOutputs(BASE_STACK)!;
   if (!(await nameServersMoved(base))) {

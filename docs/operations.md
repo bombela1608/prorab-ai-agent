@@ -106,6 +106,17 @@ A release of a merge first waits until CI passed on the same commit (job `wait-c
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
 
+### Staging first
+
+`npm run release -- staging` and `npm run release -- production` name the target; without one the release goes to production, as the workflow calls it (`scripts/release-target.ts`). The rule of [PILOT-I4](milestones/pilot/integration.md#pilot-i4-safe-changes) is that production refuses a version that has not passed on staging.
+
+We have no staging yet: it is a paid copy of the stacks and waits for the owner (#461). So today:
+
+- `npm run release -- staging` stops and says that staging is not built.
+- The rule is off. `RELEASE_REQUIRE_STAGING=true` switches it on. Then a release to production reads the output `PassedImageTag` of the stack `ProrabStaging` and stops unless it names the image of this commit, or if that stack does not exist. Going back is not checked: it starts a version that was released before.
+
+Switch the rule on in the job `release` only after staging is built and its release writes `PassedImageTag`.
+
 ### The release gate
 
 Before a commit is released, the main flows of an owner must pass on a production build with the strict Content-Security-Policy, the real database and the worker:
@@ -167,6 +178,8 @@ When GitHub cannot run, release from a computer that is set up as in [before the
 
 A migration works with the old and the new version, so going back changes only the image.
 
+`npm run check` keeps this true: `scripts/check-old-code.ts` refuses a new migration that drops or renames what the old code uses, changes the type of a column, makes an existing column required, or adds a required column without a default. Taking something away is a later migration, once no released version uses it. That migration names the reason in a line `-- old-code-safe: <reason>`, and the review checks it.
+
 1. Find the commit of the version to go back to. The repository keeps the last 30 images.
 2. In Actions, workflow `Release`, choose Run workflow on `main` and enter the commit in "Commit to go back to": its full SHA as GitHub shows it, or at least its first 12 characters. Approve the run as above.
 
@@ -184,6 +197,65 @@ Alarms go to `ALARM_EMAIL`. A second message comes when the alarm is over.
 | `EventWaits` | An event has waited longer than 5 minutes | Worker logs. The worker is slow or stuck |
 | `WorkerStopped` | The worker has reported nothing for 5 minutes. A missing value counts as no report. Before that rule it came about 10 minutes after the stop (checked 2026-12-19) | ECS console, service `Worker`. Start a new task if it is not running |
 | `EventFailed` | An event has finally failed | Find the id in the worker log `Event failed for good`, fix the cause, then repeat the event |
+
+### Alarms of the pilot
+
+PILOT-I4 adds these alarms. They are not built yet: alarms and dashboards are paid resources in `infra/`, and they wait for the owner (#461). Until then only the alarms above are sent.
+
+| Alarm | Limit | First step |
+|---|---|---|
+| Errors of ours | More than 1% of answers in 5 minutes | Logs of `App`, lines `Error reported`. Go back if the last release caused it |
+| Slow answers | 95% take longer than 1 second, for 10 minutes | Database load in RDS, then the slowest operations in the logs |
+| A conversation without an answer | No answer of AI and no handover for 2 minutes | Worker logs of the group `ai`. Answer the customer by hand from the inbox |
+| A message of Stripe or Twilio not handled | 10 minutes | Worker logs; then [a stuck job](#a-stuck-job) |
+| The demo | The nightly build or the deletion of old copies failed | Release task logs, lines of the demo company |
+| Cost of AI | 80% of the daily limit of one company | The conversations of that company and their AI runs |
+| Comparison with Stripe | Any difference in the nightly comparison | Compare the payments named in the alarm with the Stripe dashboard |
+
+## A stuck job
+
+Background work runs as events in the worker. Each group of events has a time limit (`JOB_GROUP_TIME_LIMITS_MS` in `src/platform/events/groups.ts`): 2 minutes for AI and email, 15 for imports, 30 for documents of AI, 5 for the rest. A handler that runs longer is stopped, its place is free again, and the event is tried again after 10 seconds, 1 minute, 10 minutes, 1 hour and 6 hours. A worker that dies keeps an event for at most 2 minutes; then another worker takes it.
+
+1. `EventWaits` means events wait, not that one is stuck. Check that the service `Worker` runs, and look for `Event handler failed` in its logs.
+2. After the last try the event fails for good (`EventFailed`). Fix the cause, then [repeat the event](#repeating-a-failed-event).
+3. An import of a company that has not moved for 1 hour is closed as failed (`Import closed as stuck` in the log); the company can start it again.
+4. A release task that still migrates is shown in ECS, the cluster, tab Tasks. The next release waits until it stops.
+
+A handler that runs out of time may still finish its work. Handlers accept an event twice, so repeating it is safe.
+
+## Changing the model of AI
+
+The model of the chat is `AI_MODEL`, and `AI_FALLBACK_MODEL` answers when it fails, both as `<provider>:<model>` with a fixed version (`src/modules/ai/model/settings.ts`). Online, only models on `approvedModels` in that file start; a model gets there after it passed the 50 test conversations, attacks included. The list is empty today and `AI_MODEL` is not set online, so conversations go to people.
+
+1. Add the model to `approvedModels` in a pull request that shows its passed test run.
+2. Set `AI_MODEL` (and `AI_FALLBACK_MODEL`) in the environment of `App` and `Worker` in `infra/stack.ts`.
+3. Release. A value that is not approved stops the new version at its start, and the old version keeps running.
+
+## A stopped Stripe account
+
+Card payments are not built yet ([PILOT-B5](milestones/pilot/backend.md#pilot-b5-card-payments)). What is decided: when Stripe stops the account of a company, everyone with `payment.refund` in that company gets the notice `payment_problem`. The steps for us are written here when B5 is built.
+
+## Changing a key or a password
+
+None of these are in Git, the image or the parameters of a stack. After each change, check one of the things that the key protects.
+
+| Key | Where | How to change it |
+|---|---|---|
+| `WIDGET_TOKEN_KEYS` | Secret `prorab/widget-token-keys` | Put the new key first: `new-id:new-secret,old-id:old-secret`. The first key signs, every key checks. Restart `App` and `Worker`. After 30 days, the longest life of a visitor token, remove the old key and restart again |
+| `LINK_SIGNING_KEYS` | Secret `prorab/link-signing-keys` | As above, but keep the old key for 1 year, the longest life of a link |
+| Password of the application login | The secret of the stack `Prorab` whose name starts with `AppLogin` | At a quiet hour: put the new password in the secret, letters and digits only, as it stands in an address, run the release task with `npm run release:database` (as in [repeating a failed event](#repeating-a-failed-event), with that command), then restart `App` and `Worker` at once. Between the two steps new connections of the running tasks fail |
+| Password of the purge login | The secret whose name starts with `PurgeLogin` | Put the new password in the secret and run `npm run release:database` as above. Only the release task uses it |
+| Password of the database owner | Secret of the RDS database | Change the master password in RDS and the same value in its secret. Only the release task uses it |
+| SMTP login of SES | The secret whose name starts with `Smtp`, made from an access key of `infra/stack.ts` | A new access key is a change of `infra/stack.ts`; that is the owner's step |
+| `SIGN_UP_CODE` | The secret that the output `SignUpCodeSecret` names | Put a new value in the secret and restart `App`. Only used while sign-up is closed |
+
+A key id is letters, digits and dashes; a secret is at least 43 characters of base64url, such as the output of `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`.
+
+To restart a service with the new secret, start a new deployment: ECS, the cluster, the service, Update, Force new deployment. Or:
+
+```bash
+aws ecs update-service --region us-east-1 --cluster <ClusterName> --service <AppService> --force-new-deployment
+```
 
 ## Repeating a failed event
 
