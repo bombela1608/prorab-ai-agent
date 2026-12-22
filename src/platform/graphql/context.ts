@@ -33,3 +33,36 @@ export function onceForPage<T>(context: GraphQLContext, key: string, read: () =>
   }
   return found;
 }
+
+/**
+ * Reads a field of many records of one answer in one query: the keys that GraphQL asks for while it resolves a list
+ * are collected, and `read` runs once in the next microtask with all of them. Without it, a list of 50 records would
+ * read 50 times. `kind` keeps the batches of different fields apart.
+ */
+export function batched<Value>(context: GraphQLContext, kind: string, key: string, read: (keys: string[]) => Promise<Map<string, Value>>): Promise<Value | undefined> {
+  let batches = BATCHES.get(context);
+  if (!batches) {
+    batches = new Map();
+    BATCHES.set(context, batches);
+  }
+  let batch = batches.get(kind) as Batch<Value> | undefined;
+  if (!batch) {
+    const keys = new Set<string>();
+    const found = Promise.resolve().then(() => {
+      // Later fields, as of the next level of the answer, start a new batch.
+      batches.delete(kind);
+      return read([...keys]);
+    });
+    batch = { keys, found };
+    batches.set(kind, batch as Batch<unknown>);
+  }
+  batch.keys.add(key);
+  return batch.found.then((values) => values.get(key));
+}
+
+interface Batch<Value> {
+  keys: Set<string>;
+  found: Promise<Map<string, Value>>;
+}
+
+const BATCHES = new WeakMap<GraphQLContext, Map<string, Batch<unknown>>>();

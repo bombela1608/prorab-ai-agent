@@ -414,7 +414,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** Not started · **Needs:** B10
+**Status:** In progress. Built: the tables of shifts, skills and the skills of a service; `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employeeSkillsSet` and `requirements` in `catalogItemSave` (#444). Open: free times with shifts and skills (#445), the geocoder and travel (#446, #447), areas (#448), hold and rework (#450), late cancelling (#451) · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
