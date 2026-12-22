@@ -44,6 +44,7 @@ import {
   withdrawOpenQuotes,
   withinAuthorLimits,
 } from "@/modules/quotes/workflow";
+import { cancelsAtOnce, chargeLateFee, decisionTask, needsDecision, refundTask } from "@/modules/orders/cancel";
 import { clearHoldReason, fulfilmentStarted, holdTask, noFulfilmentStarted } from "@/modules/orders/workflow";
 import { mustTransition } from "./index";
 
@@ -352,22 +353,21 @@ export const SALES_ORDER: Workflow = {
   initial: "requested",
   rows: [
     { ...row("requested", "confirmed", "confirmed"), guard: visitHeld, effects: [confirmHeldVisits] },
-    { ...row("requested", "declined", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
-    { ...row("requested", "request_expired", "cancelled"), effects: [cancelOpenVisits] },
-    { ...row("requested", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
-    { ...row("confirmed", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
-    // Late, by the customer, under the rule `ask`: the guard comes with the rule for late cancelling (PILOT-B6.7, #451).
-    // Until then the row above always applies first.
-    row("confirmed", "customer_cancelled", "confirmed"),
+    { ...row("requested", "declined", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
+    { ...row("requested", "request_expired", "cancelled"), effects: [cancelOpenVisits, refundTask] },
+    { ...row("requested", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits, refundTask] },
+    // The rule for late cancelling (PILOT-B6): the fee is drafted before the visits that make it late are cancelled.
+    { ...row("confirmed", "customer_cancelled", "cancelled"), guard: cancelsAtOnce, effects: [chargeLateFee, cancelOpenVisits, refundTask] },
+    { ...row("confirmed", "customer_cancelled", "confirmed"), guard: needsDecision, effects: [decisionTask] },
     row("confirmed", "work_started", "in_progress"),
     { ...row("confirmed", "hold_placed", "on_hold"), effects: [cancelOpenVisits, holdTask] },
-    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
+    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
     { ...row("in_progress", "hold_placed", "on_hold"), guard: noVisitRunning, effects: [cancelOpenVisits, holdTask] },
     { ...row("in_progress", "work_completed", "completed"), effects: [billOrder] },
-    { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits] },
+    { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits, refundTask] },
     { ...row("on_hold", "hold_released", "confirmed"), guard: noFulfilmentStarted, effects: [clearHoldReason] },
     { ...row("on_hold", "hold_released", "in_progress"), guard: fulfilmentStarted, effects: [clearHoldReason] },
-    { ...row("on_hold", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
+    { ...row("on_hold", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
     // The order needs a new visit; when it is finished, the order is completed and new lines are billed (PILOT-B6).
     { ...row("completed", "rework_opened", "in_progress"), guard: reasonGiven },
     { ...row("completed", "settled", "closed"), guard: nothingToBill },

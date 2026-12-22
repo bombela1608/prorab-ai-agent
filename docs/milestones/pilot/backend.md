@@ -414,7 +414,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** In progress. Built: hold, release and rework of orders, `orderHold`, `orderRelease`, `orderRework` (#450); the order workflow follows the [pilot transitions](../../state-machines.md#pilot-transitions), and the row of late cancelling waits for its guard (#451). Open: shifts, skills, free times, travel, `Geocoder`, areas and late cancelling (#444 to #448, #451) · **Needs:** B10
+**Status:** In progress. Built: hold, release and rework of orders, `orderHold`, `orderRelease`, `orderRework` (#450); the order workflow follows the [pilot transitions](../../state-machines.md#pilot-transitions); the rule for late cancelling, the setting `orders.cancellation`, `chargeFee`, the fee invoice, the task to decide and the task to give money back (#451, done when 3). Open: shifts, skills, free times, travel, `Geocoder` and areas (#444 to #448); the rule in the portal and for a link, and moving late in the portal, which come with the operations of B7 · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -424,7 +424,7 @@ As a developer, I offer only times that can really be kept.
 - The interface `Geocoder` with the adapters `amazon-location` and `simulated`, a fake and contract tests.
 
 Tables: [`shift`](../../data-model/03-organisation-and-hr.md#shift), [`skill`](../../data-model/03-organisation-and-hr.md#skill), [`employee_skill`](../../data-model/03-organisation-and-hr.md#employee_skill), [`service_requirement`](../../data-model/05-catalog.md#service_requirement), [`service_area`](../../data-model/05-catalog.md#service_area)
-Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employeeSkillsSet`, `serviceAreas`, `serviceAreaSave`, `orderHold`, `orderRelease`, `orderRework`; more in `catalogItemSave` (`requirements`), `orderCustomerCancel` (`chargeFee`)
+Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employeeSkillsSet`, `serviceAreas`, `serviceAreaSave`, `orderHold`, `orderRelease`, `orderRework`; more in `catalogItemSave` (`requirements`), `orderCustomerCancel` (`chargeFee`); setting `orders.cancellation`
 
 **Behaviour**
 
@@ -465,6 +465,8 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 - When a position is found, the travel time of the visits at this address and of their neighbours is calculated again. No visit moves. If the time to travel does not fit before the next visit, the period ends at the start of the next visit, and the calendar marks both with `travel_time`.
 - The travel time after a visit is part of `appointment_assignment.period`, so the exclusion constraint of the database also protects it.
 - Late means less than 24 hours before the visit, unless the company changes it. The rule is the setting `orders.cancellation`, with `freeHours`, `late` and `fee`. The start value is 24 hours and `ask`.
+- Late is counted to the next visit of the order that has not started. An order without such a visit is never late. The value of `orders.cancellation` is `{ freeHours, late, fee }`: `freeHours` from 0 to 720, `late` one of `free`, `fee` and `ask`, and `fee` in cents of the company's currency, above zero under `fee` (#451, decided by team in owner's absence).
+- `chargeFee` of a member needs a late cancellation and a fee in the rule; otherwise `VALIDATION` with `not_late` or `fee_missing`. It works under every rule (#451, decided by team in owner's absence).
 - The fee is an amount, with the tax rate of the company. The invoice names the order in its text but is not linked to it, because the balance of a cancelled order is zero.
 - `certified_until` and resources such as rooms stay unused.
 - Travel fees are not charged. `travelFee` of an area returns `VALIDATION` unless it is zero.
