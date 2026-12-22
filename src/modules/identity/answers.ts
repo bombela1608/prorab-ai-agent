@@ -13,9 +13,10 @@ export interface FieldError {
 /** The answer of a call to /auth. `session.id` is the value of the cookie that the answer sets. */
 export type AuthAnswer =
   | { status: 200 | 201; body: { status: SignInStatus }; session?: { id: string } }
+  | { status: 200; body: { url: string; expires_at: string }; session: { id: string } }
   | { status: 202; body: { received: true } }
   | { status: 204; endSession?: boolean }
-  | { status: 400 | 403 | 429 | 501; code: string; reason?: string; title: string; errors?: FieldError[]; retryAfter?: number };
+  | { status: 400 | 403 | 404 | 409 | 429 | 501; code: string; reason?: string; title: string; errors?: FieldError[]; retryAfter?: number };
 
 /** What every call knows about the request. */
 export interface AuthRequest {
