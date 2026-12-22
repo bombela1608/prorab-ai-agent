@@ -52,11 +52,11 @@ function AmountSpy({ onChange }: { onChange: (cents: bigint | null) => void }) {
 /** Rows of a term and its amount, such as the totals of the invoice after a credit note. */
 function MoneyRows({ label, rows }: { label: string; rows: [string, string, boolean?][] }) {
   return (
-    <dl aria-label={label} className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 rounded-control border border-border p-3">
+    <dl aria-label={label} className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-1 rounded-control border border-border bg-surface-muted p-4">
       {rows.map(([term, value, strong]) => (
         <div key={term} className="contents">
-          <dt className={strong ? "font-semibold" : "text-text-muted"}>{term}</dt>
-          <dd className={strong ? "text-right font-semibold tabular-nums" : "text-right tabular-nums"}>{value}</dd>
+          <dt className={strong ? "font-bold text-text" : "text-text-muted"}>{term}</dt>
+          <dd className={strong ? "text-right font-bold text-text tabular-nums" : "text-right tabular-nums"}>{value}</dd>
         </div>
       ))}
     </dl>
@@ -112,12 +112,12 @@ function OwedQuestion({ currency, credit, balance }: { currency: string; credit:
   ];
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 text-base font-medium">{t("moneyBack.refund.question")}</legend>
+      <legend className="mb-1 text-base font-semibold">{t("moneyBack.refund.question")}</legend>
       {choices.map((choice) => (
-        <label key={choice.value} className="flex min-h-control cursor-pointer items-start gap-2 rounded-control border border-border p-3 has-[:checked]:border-brand">
-          <input type="radio" name={field.name} value={choice.value} checked={field.value === choice.value} onChange={() => field.onChange(choice.value)} className="mt-1 size-4" />
+        <label key={choice.value} className="flex min-h-control cursor-pointer items-start gap-2 rounded-control border border-border p-3 transition-colors duration-[var(--motion-fast)] hover:border-brand/40 has-[:checked]:border-brand has-[:checked]:bg-brand-soft">
+          <input type="radio" name={field.name} value={choice.value} checked={field.value === choice.value} onChange={() => field.onChange(choice.value)} className="mt-1 size-4 accent-brand" />
           <span className="min-w-0">
-            <span className="font-medium">{choice.title}</span>
+            <span className="font-semibold">{choice.title}</span>
             <span className="block text-sm text-text-muted">{choice.detail}</span>
           </span>
         </label>
