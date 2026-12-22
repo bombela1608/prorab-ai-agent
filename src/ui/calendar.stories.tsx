@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
-import { expect, fn, userEvent } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
 import { Calendar, type CalendarEvent } from "./calendar";
+import { ShellProvider } from "./data/shell";
+import { ToastProvider } from "./toast";
 
 const HOURS = [{ from: "08:00", to: "18:00" }];
 const event = (id: string, name: string, startsAt: string, endsAt: string): CalendarEvent => ({
@@ -59,5 +61,26 @@ export const DropInPlace: Story = {
     await userEvent.keyboard(" ");
     await userEvent.keyboard(" ");
     await expect(args.onMove).not.toHaveBeenCalled();
+  },
+};
+
+/** In the demo a visit can be picked up, but dropped elsewhere it moves nothing, and a message says why. */
+export const InTheDemo: Story = {
+  render: (args) => (
+    <ShellProvider value={{ slug: "bright-home", memberId: "member-1", tenantStatus: "ACTIVE", isDemo: true, permissions: [] }}>
+      <ToastProvider>
+        <Calendar {...args} />
+      </ToastProvider>
+    </ShellProvider>
+  ),
+  play: async ({ canvas, args }) => {
+    const visit = canvas.getByRole("button", { name: "Oak Dental" });
+    visit.focus();
+    await userEvent.keyboard(" ");
+    await userEvent.keyboard("{ArrowDown}");
+    await userEvent.keyboard(" ");
+    await expect(args.onMove).not.toHaveBeenCalled();
+    // The toast, beside the text that screen readers hear.
+    await waitFor(() => expect(screen.getAllByText("Changes are switched off in the demo.").filter((node) => node.checkVisibility()).length).toBeGreaterThan(0));
   },
 };
