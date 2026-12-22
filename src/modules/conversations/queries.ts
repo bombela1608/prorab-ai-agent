@@ -126,6 +126,13 @@ export async function readConversations(context: RequestContext, args: Record<st
   });
 }
 
+/** Customer conversations by id in the shape of the schema, for the runs of AI (PILOT-B3); ids of other audiences give nothing. */
+export async function conversationsByIds(tx: Transaction, context: RequestContext, ids: string[]) {
+  if (ids.length === 0) return new Map<string, Awaited<ReturnType<typeof conversationsOf>>[number]>();
+  const rows = await tx.conversation.findMany({ where: { id: { in: [...new Set(ids)] }, audience: "customer" }, include: CONVERSATION_INCLUDE });
+  return new Map((await conversationsOf(tx, context, rows)).map((shape) => [shape.id, shape]));
+}
+
 /** One customer conversation, or null. */
 export async function readConversation(context: RequestContext, id: string) {
   if (!isUuid(id)) return null;
