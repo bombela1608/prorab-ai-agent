@@ -15,7 +15,7 @@ import { log } from "@/platform/log";
 import { countAttempt } from "@/platform/rate-limit";
 import { asSystem } from "@/platform/tenancy";
 import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
-import { demoCompany } from "../../../test/demo";
+import { demoCompany, holdDemoAddress } from "../../../test/demo";
 import { account, addMember, APP, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { DEMO_SESSION_HOURS, DEMO_SESSION_MAX_AGE_SECONDS, DEMO_SESSIONS_PER_IP_HOUR } from "./demo";
 import { SESSION_COOKIE } from "./rules";
@@ -30,13 +30,18 @@ const owner = createDatabase(inject("ownerDatabaseUrl"));
 let demo: { id: string; slug: string };
 let real: TestLogin;
 let alpha: { id: string; slug: string };
+/** Ends the hold of the address `demo`, which src/modules/demo/copies.test.ts moves to new copies. */
+let releaseDemoAddress: () => Promise<void>;
+/** Waiting for the address `demo` can last while another file builds two copies of the demo company. */
+const DEMO_ADDRESS_WAIT_MS = 600_000;
 
 beforeAll(async () => {
+  releaseDemoAddress = await holdDemoAddress(inject("ownerDatabaseUrl"));
   demo = await demoCompany(owner);
   real = await createLogin(owner, "Real Owner");
   alpha = await createStaffCompany(owner, real);
   config().DEMO_ENABLED = true;
-});
+}, DEMO_ADDRESS_WAIT_MS);
 
 afterEach(() => {
   config().DEMO_ENABLED = true;
@@ -44,6 +49,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  await releaseDemoAddress?.();
   config().DEMO_ENABLED = false;
   await database.$disconnect();
   await owner.$disconnect();
@@ -151,10 +157,11 @@ describe("/auth/demo", () => {
 });
 
 describe("a demo session", () => {
+  // The logins of a built demo company are members of its old copies too, until the purge deletes them.
   it("reads the demo company and its account", async () => {
     const cookie = await demoSession();
     expect((await staff(demo.slug, cookie, "{ tenant { slug isDemo } }")).data?.tenant).toEqual({ slug: demo.slug, isDemo: true });
-    expect((await account(cookie, "{ account { isDemo memberships { tenantSlug } } }")).data?.account).toMatchObject({ isDemo: true, memberships: [{ tenantSlug: demo.slug }] });
+    expect((await account(cookie, "{ account { isDemo memberships { tenantSlug } } }")).data?.account).toMatchObject({ isDemo: true, memberships: expect.arrayContaining([{ tenantSlug: demo.slug }]) });
   });
 
   // Done when 8.

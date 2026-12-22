@@ -1,6 +1,6 @@
 import { createUpload } from "@/modules/files/commands";
 import { saveCatalogItem } from "@/modules/catalog/commands";
-import { saveLocation } from "@/modules/company/commands";
+import { saveLocation, setTenantSetting } from "@/modules/company/commands";
 import { acceptConversation, linkConversationCustomer, markConversationSpam, resolveConversation, saveWidget, sendMessage } from "@/modules/conversations/commands";
 import { receiveVisitorMessage, requestPerson, saveVisitorContact } from "@/modules/conversations/visitor";
 import { contactLead, disqualifyLead, loseLead, reopenLead, saveCustomer, saveLead } from "@/modules/crm/commands";
@@ -148,6 +148,8 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date): Step[] {
       const saved = await run.run(ANNA, saveEmployee, { input: { fullName: technician.fullName, position: technician.position, hiredOn: dayOf(-400) } });
       made.employees[technician.key] = (saved as { id: string }).id;
     }
+    // The demo shows a company at work: the owner closed the start steps, so the start page is the dashboard.
+    await run.run(ANNA, setTenantSetting, { key: "onboarding.closed", value: true });
     made.employees.dina = await run.read(
       async (tx) => (await tx.employee.findFirstOrThrow({ where: { membership: { userId: DEMO_LOGINS.specialist.id } }, select: { id: true } })).id,
     );
