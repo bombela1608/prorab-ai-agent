@@ -15,6 +15,8 @@ import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platfor
 import {
   allocate,
   createInvoice,
+  creditedOf,
+  holdRefundMoney,
   issueCreditNote,
   settleRefund,
   numberInvoice,
@@ -298,7 +300,8 @@ export const issueCreditNoteCommand = defineCommand({
     if (!ISSUED_STATUSES.includes(invoice.status)) return refused({ code: "INVALID_TRANSITION", message: "Only an issued invoice gets a credit note." });
     const errors = [amountProblem(amount, invoice.currency), reasonProblem(reason)].filter((error): error is UserError => error !== null);
     if (errors.length > 0) return refused(...errors);
-    const credited = (await scope.tx.creditNote.aggregate({ where: { invoiceId }, _sum: { amount: true } }))._sum.amount ?? ZERO;
+    // Refunds that wait to make a credit note count, so the credit notes never pass the total.
+    const credited = await creditedOf(scope.tx, invoiceId);
     if (amount.amount > invoice.total - credited) return refused(invalid(["amount"], "More than is left of the total after earlier credit notes.", "more_than_left"));
     return ok({ id: await issueCreditNote(scope, invoiceId, amount.amount, reason.trim()) });
   },
@@ -334,11 +337,11 @@ export const refundPayment = defineCommand({
     const given = refunds.reduce((sum, refund) => sum + refund.amount, ZERO);
     if (amount > payment.capturedAmount - given) return refusedWith(current, invalid(["amount"], "More than is left of the payment.", "more_than_left"));
 
-    // What of the payment is on each invoice, less refunds from it that wait for the provider.
+    // What of the payment is on each invoice. A refund from an invoice took its money off when it was made, also while it
+    // waits for the provider (holdRefundMoney).
     const allocations = await tx.paymentAllocation.findMany({ where: { paymentId, reversedAt: null } });
     const onInvoice = new Map<string, bigint>();
     for (const allocation of allocations) onInvoice.set(allocation.invoiceId, (onInvoice.get(allocation.invoiceId) ?? ZERO) + allocation.amount);
-    for (const refund of refunds) if (refund.invoiceId && !refund.settledAt) onInvoice.set(refund.invoiceId, (onInvoice.get(refund.invoiceId) ?? ZERO) - refund.amount);
     const credit = (await unallocated(tx, [payment])).get(payment.id)!;
     const fromCredit = amount < credit ? amount : credit;
     const rest = amount - fromCredit;
@@ -364,6 +367,11 @@ export const refundPayment = defineCommand({
       await tx.refund.create({
         data: { id: refundId, tenantId, paymentId, ...part, currency: payment.currency, reason, idempotencyKey: refundId, createdAt: now, updatedAt: now },
       });
+      if (part.invoiceId) {
+        // The payment is locked; the invoice comes second, in the same order as everywhere else.
+        await tx.$executeRaw`select 1 from invoice where id = ${part.invoiceId}::uuid for update`;
+        await holdRefundMoney(scope, refundId);
+      }
       if (throughProvider) await eventBus().publish(tx, { id: newId(), type: REFUND_REQUESTED, tenantId, occurredAt: now, entity: { type: "refund", id: refundId }, data: {} });
       else await settleRefund(scope, refundId);
     }

@@ -210,9 +210,10 @@ describe("card refunds", () => {
     const paymentId = await cardPayment(invoiceId, 8_000, `pi_${newId()}`);
     const answer = await refund(paymentId, 3_000);
     expect(answer.errors).toEqual([]);
-    // Nothing changes before the provider confirms it.
-    expect(answer.payment).toMatchObject({ status: "SUCCEEDED", refunded: { amount: "0" }, refunds: [{ settledAt: null, failedAt: null }] });
-    expect(await invoice(invoiceId)).toMatchObject({ status: "PAID" });
+    // The payment counts nothing refunded before the provider confirms it, but the money leaves the invoice at once,
+    // so nothing else can take it while the refund waits.
+    expect(answer.payment).toMatchObject({ status: "SUCCEEDED", refunded: { amount: "0" }, unallocated: { amount: "0" }, refunds: [{ settledAt: null, failedAt: null }] });
+    expect(await invoice(invoiceId)).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "3000" } });
 
     const [event] = await requested(paymentId);
     // The provider makes the refund, and its answer is lost on the way back.
@@ -247,6 +248,41 @@ describe("card refunds", () => {
     // The failed refund no longer holds the money: it can be refunded again.
     expect((await refund(paymentId, 2_000)).errors).toEqual([]);
   });
+
+  it("hold their money off the invoice, so a credit note while they wait cannot free it a second time", async () => {
+    const provider = createFakePaymentProvider();
+    setPaymentProvider(provider);
+    const invoiceId = await issuedInvoice(10_000);
+    const paymentId = await cardPayment(invoiceId, 10_000, `pi_${newId()}`);
+    expect((await refund(paymentId, 5_000)).errors).toEqual([]);
+    // A credit note of the whole invoice while the refund waits frees only the money still on the invoice.
+    expect((await credit(invoiceId, 10_000)).errors).toEqual([]);
+    expect(await invoice(invoiceId)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
+    expect(await payment(paymentId)).toMatchObject({ unallocated: { amount: "5000" }, allocations: [] });
+    expect(await customerCredit()).toBe(5_000);
+
+    await sendRefund((await requested(paymentId))[0]);
+    expect(await owner.refund.count({ where: { paymentId, settledAt: { not: null } } })).toBe(1);
+    expect(await payment(paymentId)).toMatchObject({ status: "PARTIALLY_REFUNDED", refunded: { amount: "5000" }, unallocated: { amount: "5000" } });
+    expect(await customerCredit()).toBe(5_000);
+    // Only the credit is left to give back.
+    expect((await refund(paymentId, 5_001)).errors).not.toEqual([]);
+  });
+
+  it("that fail give the money back to the invoice, up to what it still owes", async () => {
+    const provider = createFakePaymentProvider();
+    setPaymentProvider(provider);
+    const invoiceId = await issuedInvoice(6_000);
+    const paymentId = await cardPayment(invoiceId, 6_000, `pi_${newId()}`);
+    expect((await refund(paymentId, 4_000)).errors).toEqual([]);
+    // A credit note lowers what is owed while the refund waits.
+    expect((await credit(invoiceId, 1_000)).errors).toEqual([]);
+    provider.next("failed");
+    await sendRefund((await requested(paymentId))[0]);
+    expect(await invoice(invoiceId)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
+    // What the invoice no longer owes stays with the customer as credit.
+    expect(await payment(paymentId)).toMatchObject({ status: "SUCCEEDED", refunded: { amount: "0" }, unallocated: { amount: "1000" } });
+  });
 });
 
 describe("credit notes", () => {
@@ -267,6 +303,15 @@ describe("credit notes", () => {
     // The test company has no tax rate, so the invoice gets 1,000 of its 10,000 as tax here.
     await owner.invoice.update({ where: { id: invoiceId }, data: { taxTotal: BigInt(1_000) } });
     expect((await credit(invoiceId, 3_333)).creditNote).toMatchObject({ tax: { amount: "333" } });
+  });
+
+  it("of the whole total carry the whole tax, without a cent lost to rounding each note", async () => {
+    const invoiceId = await issuedInvoice(10_000);
+    await owner.invoice.update({ where: { id: invoiceId }, data: { taxTotal: BigInt(1_000) } });
+    const taxes: string[] = [];
+    for (const amount of [3_333, 3_333, 3_334]) taxes.push(((await credit(invoiceId, amount)).creditNote as { tax: { amount: string } }).tax.amount);
+    // Each note alone would round to 333, and the three would carry 999.
+    expect(taxes).toEqual(["333", "334", "333"]);
   });
 
   it("are refused for a draft invoice", async () => {
