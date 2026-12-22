@@ -25,7 +25,7 @@
     "demo:build": "tsx scripts/demo-build.ts",
     "demo:purge": "tsx scripts/demo-purge.ts",
     "release": "tsx scripts/release.ts",
-    "release:database": "tsx scripts/release-database.ts && tsx scripts/release-demo.ts"
+    "release:database": "tsx scripts/release-database.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1192.0",
