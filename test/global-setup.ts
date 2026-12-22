@@ -24,7 +24,7 @@ let postgres: StartedPostgreSqlContainer | undefined;
 let mailContainer: StartedTestContainer | undefined;
 
 const APP_LOGIN = "prorab_app";
-const APP_LOGIN_SQL = `CREATE ROLE ${APP_LOGIN} LOGIN PASSWORD '${APP_LOGIN}' NOINHERIT IN ROLE app_runtime, app_system`;
+const APP_LOGIN_SQL = `CREATE ROLE ${APP_LOGIN} LOGIN PASSWORD '${APP_LOGIN}' NOINHERIT IN ROLE app_runtime, app_system, app_demo`;
 const PURGE_LOGIN = "prorab_purge";
 const PURGE_LOGIN_SQL = `CREATE ROLE ${PURGE_LOGIN} LOGIN PASSWORD '${PURGE_LOGIN}' NOINHERIT IN ROLE app_purge`;
 

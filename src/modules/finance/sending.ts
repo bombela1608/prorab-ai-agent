@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Transaction } from "@/platform/db";
-import { emailSender } from "@/platform/email";
+import { emailSenderFor } from "@/platform/email";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
@@ -168,7 +168,7 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
   // With the name of the job of the order (MVP-B6), the customer sees which job the invoice is for.
   const texts = values.job ? ({ subject: "emails.invoice.subjectJob", body: "emails.invoice.bodyJob" } as const) : ({ subject: "emails.invoice.subject", body: "emails.invoice.body" } as const);
   try {
-    await emailSender().send({
+    await (await emailSenderFor(tenantId)).send({
       to: email.to,
       subject: t(texts.subject, values),
       text: t(texts.body, values),

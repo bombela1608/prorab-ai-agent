@@ -139,7 +139,7 @@ Operations: `knowledgeDocuments`, `knowledgeUpload`, `knowledgeWithdraw`, `knowl
 
 As a visitor, I get a correct answer or a person, and can book in the chat.
 
-**Status:** Not started · **Needs:** B1, B2, B10
+**Status:** In progress. Built: the interface `LanguageModel` in `src/modules/ai/model` with the fake and its contract tests; `AI_MODEL` and `AI_FALLBACK_MODEL` checked at the start (`approvedModels`, which is empty, no names that move, no fake in production); the OpenRouter request with the `provider` settings and its test (done when 5); the Bedrock Converse request. Open: sending to OpenRouter and Bedrock waits for the keys and accounts of the owner, so a set model answers `not_connected` and the conversation goes to a person (#437); the run and the tools (B3.2 to B3.7) · **Needs:** B1, B2, B10
 
 **Read first:** [AI rules](../../multi-tenancy.md#ai), [conversation workflow](../../state-machines.md#conversation), [path of a new visit](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -742,7 +742,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I look at a working company without signing up, and I cannot change anything.
 
-**Status:** Not started · **Needs:** B1 to B10
+**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4); the script of the demo company and `npm run demo:build` (#582, done when 1 for the workflows on `main`, 6 and 7; `DEMO_LEFT_OUT` lists the statuses of B3, B5 and B6 until those stories add their records). Open: the sessions and the refusal (#583), the nightly copy and the purge (#584) · **Needs:** B1 to B10
 
 **Read first:** [isolation](../../multi-tenancy.md#isolation), [execution rules](../../state-machines.md#execution-rules), [pilot transitions](../../state-machines.md#pilot-transitions), [MVP-B2](../mvp/backend.md#mvp-b2-companies-are-separate), [MVP-B3](../mvp/backend.md#mvp-b3-sign-up-and-sign-in), the path `/auth/demo` in [openapi.yaml](../../api/openapi.yaml), the top of [schema.sql](../../data-model/schema.sql)
 

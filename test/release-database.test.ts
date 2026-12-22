@@ -50,7 +50,7 @@ describe("the database part of a release", () => {
          from pg_roles r where r.rolname = $1`,
         [LOGIN],
       );
-      expect(rows[0]).toEqual({ rolinherit: false, roles: ["app_runtime", "app_system"] });
+      expect(rows[0]).toEqual({ rolinherit: false, roles: ["app_demo", "app_runtime", "app_system"] });
       const purge = await owner.query<{ rolinherit: boolean; roles: string[] }>(
         `select r.rolinherit, array(select g.rolname from pg_auth_members m join pg_roles g on g.oid = m.roleid where m.member = r.oid order by 1)::text[] as roles
          from pg_roles r where r.rolname = $1`,

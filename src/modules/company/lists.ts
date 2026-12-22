@@ -38,11 +38,17 @@ export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
   "undefined", "widget", "wpad", "www",
 ]);
 
+/**
+ * The demo company and its copies use `demo`, `demo-<yyyymmdd>` and `demo-old-<yyyymmdd>` (PILOT-B11). Every address
+ * that starts with it is kept, so no real company can take the address of a future copy.
+ */
+export const DEMO_SLUG_PREFIX = "demo";
+
 /** Why an address cannot be used, or null if its form is right. Whether it is free only the server knows. */
 export function slugProblem(slug: string): "required" | "invalid" | "reserved" | null {
   if (!slug) return "required";
   if (slug.length < SLUG_MIN_LENGTH || slug.length > SLUG_MAX_LENGTH || !SLUG_PATTERN.test(slug)) return "invalid";
-  if (RESERVED_SLUGS.has(slug)) return "reserved";
+  if (RESERVED_SLUGS.has(slug) || slug.startsWith(DEMO_SLUG_PREFIX)) return "reserved";
   return null;
 }
 

@@ -111,7 +111,7 @@ export function workspaceProblems(input: WorkspaceInput): WorkspaceError[] {
 }
 
 /** The six system roles with their permissions, the owner's membership and employee, the first location and the contact given. */
-async function setUpCompany(scope: CommandScope, founder: Founder, timeZone: string, address: AddressValues, contact: CompanyContact): Promise<void> {
+export async function setUpCompany(scope: CommandScope, founder: Founder, timeZone: string, address: AddressValues, contact: CompanyContact): Promise<void> {
   const { tx, tenantId, now } = scope;
   const table = systemRoles();
   let ownerRoleId = "";

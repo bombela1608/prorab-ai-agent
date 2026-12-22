@@ -116,7 +116,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
    * a try, so a handler that stops the worker each time still uses up its tries. A group with a limit across workers
    * (JOB_GROUP_SHARED_LIMITS) takes only the places that no worker uses: cost one more lock and count.
    */
-  async function claim(group: JobGroup, limit: number, now: Date): Promise<OutboxRow[]> {
+  async function claim(group: JobGroup, limit: number, now: Date, tenantId: string | null): Promise<OutboxRow[]> {
     const types = groups.typesOf(group);
     if ("only" in types && types.only.length === 0) return [];
     const only = "only" in types ? types.only : null;
@@ -143,6 +143,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
           where published_at is null and failed_at is null and (next_attempt_at is null or next_attempt_at <= ${now})
             and (${only}::text[] is null or event_type = any(${only}::text[]))
             and not (event_type = any(${except}::text[]))
+            and (${tenantId}::uuid is null or tenant_id = ${tenantId}::uuid)
           order by created_at
           limit ${take}
           for update skip locked
@@ -208,7 +209,7 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
     for (const group of options.groups ?? groups.groups) {
       const free = groups.free(group);
       if (free <= 0) continue;
-      for (const row of await claim(group, free, now)) jobs.push(groups.run(group, () => handle(row, now), onFinished));
+      for (const row of await claim(group, free, now, options.tenantId ?? null)) jobs.push(groups.run(group, () => handle(row, now), onFinished));
     }
     return jobs;
   }
@@ -241,8 +242,8 @@ export function createPostgresEventBus(options: PostgresEventBusOptions = {}): P
 
     idle: groups.idle,
 
-    async deliver(now) {
-      const results = await Promise.all(await start(now));
+    async deliver(now, only = {}) {
+      const results = await Promise.all(await start(now, only));
       return results.filter(Boolean).length;
     },
 

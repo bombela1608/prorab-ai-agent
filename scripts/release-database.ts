@@ -10,7 +10,7 @@ import pg from "pg";
  * in that release. Such a login is `optional`: it is made by the next release.
  */
 const LOGINS = [
-  { user: "DATABASE_APP_USER", password: "DATABASE_APP_PASSWORD", roles: ["app_runtime", "app_system"], optional: false },
+  { user: "DATABASE_APP_USER", password: "DATABASE_APP_PASSWORD", roles: ["app_runtime", "app_system", "app_demo"], optional: false },
   { user: "DATABASE_PURGE_USER", password: "DATABASE_PURGE_PASSWORD", roles: ["app_purge"], optional: true },
 ] as const;
 

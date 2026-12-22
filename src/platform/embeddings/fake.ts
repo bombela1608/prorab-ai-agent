@@ -41,8 +41,12 @@ function vectorOf(text: string): number[] {
   return vector.map((value) => value / length);
 }
 
-/** Embedder in memory, for tests. Its vectors come from the words of a text, not from their meaning. */
-export function createFakeEmbedder(): FakeEmbedder {
+/**
+ * Embedder in memory, for tests. Its vectors come from the words of a text, not from their meaning. With `keep: false`
+ * it keeps no text, as the embedder of the demo company, which runs for months in the worker.
+ */
+export function createFakeEmbedder(options: { keep?: boolean } = {}): FakeEmbedder {
+  const keep = options.keep ?? true;
   const embedded: string[] = [];
   let failures = 0;
   let mode: "up" | "stopped" | "hanging" = "up";
@@ -72,7 +76,7 @@ export function createFakeEmbedder(): FakeEmbedder {
         failures -= 1;
         throw new EmbedderUnavailableError();
       }
-      embedded.push(...texts);
+      if (keep) embedded.push(...texts);
       return texts.map(vectorOf);
     },
   };
