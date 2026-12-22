@@ -12,6 +12,7 @@ import { useConnection } from "@/ui/data/client";
 import { useLive } from "@/ui/data/live";
 import { useMenuCount, useSetMenuCount } from "@/ui/data/menu-counts";
 import { EmptyState } from "@/ui/empty-state";
+import { askAgainWhileOut } from "@/ui/data/ask-again";
 import { formatAge } from "@/ui/format";
 import { INBOX_MENU_KEY } from "@/ui/menu";
 import { t, type MessageKey } from "@/ui/messages";
@@ -31,9 +32,14 @@ export interface InboxViewProps {
   initial: InboxListQuery["conversations"];
   selectedId: string | null;
   detail: ReactNode;
+  /**
+   * The time the page was made on the server. Ages count from it, so the first render in the browser shows the same
+   * text: a minute that turned between the two failed the hydration, and the page lost a click made meanwhile.
+   */
+  now: number;
 }
 
-export function InboxView({ slug, view, memberId, initial, selectedId, detail }: InboxViewProps) {
+export function InboxView({ slug, view, memberId, initial, selectedId, detail, now }: InboxViewProps) {
   const router = useRouter();
   const query = useMemo(() => viewQuery(view, memberId), [view, memberId]);
   const pick = useCallback((result: InboxListQuery) => result.conversations, []);
@@ -48,6 +54,21 @@ export function InboxView({ slug, view, memberId, initial, selectedId, detail }:
     shown.current = nodes;
   }, [nodes]);
 
+  // The count from the server after a status changed. A change while a count is out asks again when it is back: the
+  // client joins a second request to the first, whose answer is from before the change (e2e/inbox.spec.ts, CI run
+  // 50980571374, kept 5 waiting after a resolve).
+  const recount = useMemo(
+    () =>
+      askAgainWhileOut(
+        () => client.query(InboxWaitingCountDocument, {}, { requestPolicy: "network-only" }).toPromise(),
+        (result) => {
+          const total = result.data?.conversations.totalCount;
+          if (typeof total === "number") setMenuCount(INBOX_MENU_KEY, total);
+        },
+      ),
+    [client, setMenuCount],
+  );
+
   // A newer version of a conversation, live or from a change on this page: its row, and the count if a status changed.
   const share = useCallback(
     (incoming: InboxRow) => {
@@ -58,17 +79,9 @@ export function InboxView({ slug, view, memberId, initial, selectedId, detail }:
       });
       const change = liveListChange(shown.current, incoming, view, memberId);
       if (change.kind === "upsert") upsert(incoming);
-      if (change.countChanged) {
-        void client
-          .query(InboxWaitingCountDocument, {}, { requestPolicy: "network-only" })
-          .toPromise()
-          .then((result) => {
-            const total = result.data?.conversations.totalCount;
-            if (typeof total === "number") setMenuCount(INBOX_MENU_KEY, total);
-          });
-      }
+      if (change.countChanged) recount();
     },
-    [client, view, memberId, upsert, setMenuCount],
+    [view, memberId, upsert, recount],
   );
   const onChange = useCallback((data: InboxConversationUpdatedSubscription) => share(data.conversationUpdated), [share]);
   const refresh = useCallback(() => router.refresh(), [router]);
@@ -112,7 +125,7 @@ export function InboxView({ slug, view, memberId, initial, selectedId, detail }:
                 <span className="block truncate text-sm text-text-muted">{row.summary ?? row.intent ?? t(`inbox.status.${row.status}` as MessageKey, { name: row.assignee?.name ?? "" })}</span>
                 <span className="block text-sm text-text-muted">
                   {t(`inbox.channel.${row.channel.kind}` as MessageKey)} ·{" "}
-                  {row.waitingSince ? t("inbox.waitingFor", { time: formatAge(row.waitingSince) }) : t(`inbox.status.${row.status}` as MessageKey, { name: row.assignee?.name ?? "" })}
+                  {row.waitingSince ? t("inbox.waitingFor", { time: formatAge(row.waitingSince, now) }) : t(`inbox.status.${row.status}` as MessageKey, { name: row.assignee?.name ?? "" })}
                 </span>
               </Link>
             </li>

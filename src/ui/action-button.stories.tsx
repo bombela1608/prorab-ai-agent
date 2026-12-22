@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent } from "storybook/test";
 import { ActionButton } from "./action-button";
 import type { Outcome } from "./data/outcome";
+import { ShellProvider } from "./data/shell";
 import { ToastProvider } from "./toast";
 
 function Demo({ answer, confirm, disabledReason }: { answer: Outcome<unknown>; confirm?: boolean; disabledReason?: string }) {
@@ -38,6 +39,19 @@ export const Refused: Story = {
 export const ApprovalNeeded: Story = { args: { answer: { kind: "refused", errors: [{ code: "APPROVAL_REQUIRED", message: "Needs approval" }], current: null } }, play: press };
 export const Conflict: Story = { args: { answer: { kind: "refused", errors: [{ code: "CONFLICT", reason: "version_old", message: "Changed" }], current: { version: 2 } } }, play: press };
 export const WithConfirmation: Story = { args: { confirm: true }, play: press };
+/** In the demo every change stays visible and is disabled, with the reason of the demo. */
+export const InTheDemo: Story = {
+  render: (args) => (
+    <ShellProvider value={{ slug: "bright-home", memberId: "member-1", tenantStatus: "ACTIVE", isDemo: true, permissions: [] }}>
+      <Demo {...args} />
+    </ShellProvider>
+  ),
+  play: async ({ canvas }) => {
+    const button = canvas.getByRole("button", { name: /Confirm order/ });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription(/Changes are switched off in the demo\./);
+  },
+};
 export const DisabledWithReason: Story = { args: { disabledReason: "The order has no held visit." } };
 
 /** A run that throws, such as an answer that is no JSON, ends the busy state and says so (#172). */

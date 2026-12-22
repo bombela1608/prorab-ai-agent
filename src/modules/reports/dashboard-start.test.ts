@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { CREATED_EVENT, INVOICE, LEAD } from "@/platform/transitions";
+import { INVOICE, LEAD, MEMBERSHIP } from "@/platform/transitions";
+import { createdWith } from "../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 
 // PILOT-F7.D19 (#529), "Done when": a new company shows 1 of 6; each step turns done when its record exists and not
@@ -21,13 +22,6 @@ const read = async (login: TestLogin = founder) => {
   return answer.data!.gettingStarted as { hidden: boolean; steps: { key: string; done: boolean; url: string }[] };
 };
 const doneKeys = async () => (await read()).steps.filter((step) => step.done).map((step) => step.key);
-
-/** The `created` entry that the modules write with each lead and invoice: the history check runs over the whole database. */
-async function giveCreated(flow: typeof LEAD, entityId: string) {
-  await owner.stateTransition.create({
-    data: { id: newId(), tenantId: company.id, entityType: flow.machine, entityId, event: CREATED_EVENT, toState: flow.initial, actorType: "system", eventId: newId(), occurredAt: new Date() },
-  });
-}
 
 beforeAll(async () => {
   founder = await createLogin(owner, "Gina Getting");
@@ -58,15 +52,16 @@ describe("the card Getting started", () => {
     expect(await doneKeys()).toContain("SERVICE");
 
     expect(await doneKeys()).not.toContain("TEAM");
-    await owner.membership.create({ data: { id: newId(), tenantId, email: `invited-${newId()}@test.example`, roleId: (await owner.role.findFirstOrThrow({ where: { tenantId, key: "admin" } })).id } });
+    const roleId = (await owner.role.findFirstOrThrow({ where: { tenantId, key: "admin" } })).id;
+    const membershipId = newId();
+    await createdWith(owner, { tenantId, entityType: MEMBERSHIP.machine, id: membershipId, status: MEMBERSHIP.initial }, owner.membership.create({ data: { id: membershipId, tenantId, email: `invited-${newId()}@test.example`, roleId } }));
     expect(await doneKeys()).toContain("TEAM");
 
     expect(await doneKeys()).not.toContain("CUSTOMER");
     const source = await owner.leadSource.findFirstOrThrow({ where: { tenantId } });
     const stage = await owner.pipelineStage.findFirstOrThrow({ where: { tenantId } });
     const leadId = newId();
-    await owner.lead.create({ data: { id: leadId, tenantId, sourceId: source.id, stageId: stage.id, contactName: "Lou Lead", currency: "USD" } });
-    await giveCreated(LEAD, leadId);
+    await createdWith(owner, { tenantId, entityType: LEAD.machine, id: leadId, status: LEAD.initial }, owner.lead.create({ data: { id: leadId, tenantId, sourceId: source.id, stageId: stage.id, contactName: "Lou Lead", currency: "USD" } }));
     expect(await doneKeys()).toContain("CUSTOMER");
 
     // A widget that is switched off does not count.
@@ -81,10 +76,13 @@ describe("the card Getting started", () => {
     const customerId = newId();
     await owner.customer.create({ data: { id: customerId, tenantId, kind: "person", displayName: "Ivy Invoice" } });
     const invoiceId = newId();
-    await owner.invoice.create({
-      data: { id: invoiceId, tenantId, number: "INV-1", customerId, kind: "standalone", status: "draft", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), balance: BigInt(0), currency: "USD" },
-    });
-    await giveCreated(INVOICE, invoiceId);
+    await createdWith(
+      owner,
+      { tenantId, entityType: INVOICE.machine, id: invoiceId, status: INVOICE.initial },
+      owner.invoice.create({
+        data: { id: invoiceId, tenantId, number: "INV-1", customerId, kind: "standalone", status: "draft", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), balance: BigInt(0), currency: "USD" },
+      }),
+    );
     expect((await read()).steps.every((step) => step.done)).toBe(true);
   });
 
