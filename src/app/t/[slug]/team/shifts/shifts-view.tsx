@@ -11,7 +11,7 @@ import { addDays, weekDates } from "@/ui/calendar-layout";
 import { Callout } from "@/ui/callout";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { newKey, useRunChange } from "@/ui/data/client";
-import { useReadOnly } from "@/ui/data/shell";
+import { useReadOnlyReason } from "@/ui/data/shell";
 import { EmptyState } from "@/ui/empty-state";
 import { hasMessage, t, type MessageKey } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
@@ -61,8 +61,7 @@ export function ShiftsView({
 }) {
   const run = useRunChange();
   const toast = useToast();
-  const readOnly = useReadOnly();
-  const disabledReason = readOnly ? t("errors.readOnly") : undefined;
+  const disabledReason = useReadOnlyReason() ?? undefined;
   const [shifts, setShifts] = useState(loaded);
   const [target, setTarget] = useState<DrawerTarget | null>(null);
   const [report, setReport] = useState<Report | null>(null);

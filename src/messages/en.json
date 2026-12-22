@@ -1668,8 +1668,7 @@
     "item": "{name} on {day}",
     "itemReason": "{name} on {day} ({reason})",
     "empty": "No employees",
-    "emptyHint": "Add employees first. Their shifts are planned here.",
-    "readOnly": "Only people who manage shifts change them."
+    "emptyHint": "Add employees first. Their shifts are planned here."
   },
   "invoicePdf": {
     "title": "Invoice {number}",

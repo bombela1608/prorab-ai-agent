@@ -68,7 +68,7 @@ describe("shifts mock", () => {
     const [dina] = await shiftsOf(monday());
     const input = { employeeId: dina.employee.id, locationId: dina.location.id };
     const errors = async (startsAt: string, endsAt: string) => (await run(SAVE, { ...input, startsAt, endsAt })).data.shiftSave.errors;
-    expect(await errors(at(monday(), "15:00"), at(monday(), "18:00"))).toEqual([{ code: "VALIDATION", reason: "overlap", field: ["startsAt"] }]);
+    expect(await errors(at(monday(), "15:00"), at(monday(), "18:00"))).toEqual([{ code: "VALIDATION", reason: "shift_overlap", field: ["startsAt"] }]);
     expect(await errors(at(monday(), "18:00"), at(monday(), "17:00"))).toEqual([{ code: "VALIDATION", reason: "invalid", field: ["endsAt"] }]);
     expect(await errors(at(addDays(monday(), 6), "06:00"), at(addDays(monday(), 7), "07:00"))).toEqual([{ code: "VALIDATION", reason: "too_long", field: ["endsAt"] }]);
   });

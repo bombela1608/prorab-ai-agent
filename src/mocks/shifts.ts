@@ -102,7 +102,7 @@ export function shiftResolvers(deps: ShiftDeps) {
       const other = store
         .all("Shift")
         .some((shift) => shift.id !== current?.id && idOf(shift.employee) === employee.id && overlaps(shift, startsAt.getTime(), endsAt.getTime()));
-      if (other) return { shift: current, errors: [error("VALIDATION", "overlap", "The employee has another shift at this time.", ["startsAt"])] };
+      if (other) return { shift: current, errors: [error("VALIDATION", "shift_overlap", "The employee has another shift at this time.", ["startsAt"])] };
       const fields = { employee: ref("Employee", employee.id), location: ref("Location", location.id), startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), updatedAt: nowIso() };
       if (current) return { shift: Object.assign(current, fields, { version: Number(current.version) + 1 }), errors: [] };
       return { shift: store.put({ __typename: "Shift", id: newId(), createdAt: nowIso(), version: 1, ...fields }), errors: [] };
