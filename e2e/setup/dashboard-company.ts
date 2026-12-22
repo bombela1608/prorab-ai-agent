@@ -57,7 +57,8 @@ async function main() {
   const full = await company("Fay Full");
   const operations = await createLogin(owner, `Otto Operations ${stamp}`);
   await addMember(owner, full.id, operations, "operations");
-  const specialistLogin = await createLogin(owner, `Sid Specialist ${stamp}`);
+  const crew = `Sid Specialist ${stamp}`;
+  const specialistLogin = await createLogin(owner, crew);
   const specialist = await addMember(owner, full.id, specialistLogin, "specialist");
 
   const serviceId = (await full.run(SERVICE, { input: { kind: "SERVICE", name: "Pipe check", unit: "visit", durationMinutes: 30, price: { amount: "10000", currency: "USD" } } }))
@@ -94,7 +95,7 @@ async function main() {
   await owner.$disconnect();
   process.stdout.write(
     `\n${JSON.stringify({
-      full: { slug: full.slug, owner: full.login.cookie, operations: operations.cookie, specialist: specialistLogin.cookie, customer, order: order.number, task },
+      full: { slug: full.slug, owner: full.login.cookie, operations: operations.cookie, specialist: specialistLogin.cookie, crew, customer, order: order.number, task },
       fresh: { slug: fresh.slug, owner: fresh.login.cookie },
       starter: { slug: starter.slug, owner: starter.login.cookie },
     })}\n`,

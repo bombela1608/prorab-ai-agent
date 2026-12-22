@@ -146,23 +146,29 @@ export function customerSearch(search: string): Prisma.CustomerWhereInput {
   };
 }
 
-/** `customers`: by name, without archived ones, in the range of customer.read. */
-export async function readCustomers(context: RequestContext, args: Record<string, unknown>) {
+/** The customers that `customers` lists with this filter: without archived or merged ones, in the range of customer.read. */
+export function customersWhere(context: RequestContext, filterArg: unknown): Prisma.CustomerWhereInput {
   const filter = scopeFilter(context, "customer.read");
-  const first = pageSize(args.first);
-  const after = pageCursor(args.after);
-  const input = (args.filter ?? {}) as { search?: string | null; ownerId?: string | null; kind?: string | null };
+  const input = (filterArg ?? {}) as { search?: string | null; ownerId?: string | null; kind?: string | null; created?: { from: Date | string; to: Date | string } | null };
   checkFilterIds(input.ownerId);
   const search = input.search?.trim() ?? "";
-  const where: Prisma.CustomerWhereInput = {
+  return {
     AND: [
       customersInRange(filter),
       { archivedAt: null, mergedIntoId: null },
       input.ownerId ? { ownerMembershipId: input.ownerId } : {},
       input.kind ? { kind: input.kind.toLowerCase() } : {},
       search ? customerSearch(search) : {},
+      input.created ? { createdAt: { gte: new Date(input.created.from), lt: new Date(input.created.to) } } : {},
     ],
   };
+}
+
+/** `customers`: by name, without archived ones, in the range of customer.read. */
+export async function readCustomers(context: RequestContext, args: Record<string, unknown>) {
+  const first = pageSize(args.first);
+  const after = pageCursor(args.after);
+  const where = customersWhere(context, args.filter);
   return withTenant(context.tenantId, async (tx) => {
     const rows = await tx.customer.findMany({ where, include: CUSTOMER_INCLUDE, orderBy: [{ displayName: "asc" }, { id: "asc" }], take: first + 1, ...(after ? { cursor: { id: after }, skip: 1 } : {}) });
     const nodes = await customersOf(tx, context, rows.slice(0, first));
