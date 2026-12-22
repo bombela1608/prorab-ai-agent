@@ -1568,6 +1568,8 @@ create table quote (
   decline_reason text,
   pdf_file_id uuid,
   pdf_checksum text,
+  emailed_at timestamptz,
+  accepted_emailed_at timestamptz,
   link_version integer not null default 1,
   created_by_type text not null check (created_by_type in ('member', 'customer', 'visitor', 'ai', 'api_key', 'workflow', 'support', 'system')),
   created_by_id uuid,

@@ -93,6 +93,11 @@ describe("an issued invoice", () => {
     expect(shown.sentAt).not.toBeNull();
     const download = await (fileStore() as FakeFileStore).fetch(shown.pdf.downloadUrl);
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(pdf.content);
+
+    // Delivered again, as after a worker that stopped before the event was marked done (#571): no second email.
+    handled.clear();
+    expect(await deliver(invoice.id, "invoice.issued")).toBe(1);
+    expect(sentTo(address)).toHaveLength(1);
   });
 
   // Issue #236 (owner's decision of 2026-12-19): the name of the job of the order is in the subject and the text.
@@ -190,6 +195,12 @@ describe("invoiceSend", () => {
     // Without an address it goes to the main email of the customer again.
     expect((await run(SEND, { id: invoice.id })).data!.invoiceSend.errors).toEqual([]);
     await deliver(invoice.id, INVOICE_SEND_REQUESTED);
+    expect(sentTo(address)).toHaveLength(2);
+
+    // The last request delivered again sends nothing more (#571).
+    const requests = await owner.outboxEvent.findMany({ where: { tenantId: company.id, entityId: invoice.id, eventType: INVOICE_SEND_REQUESTED }, orderBy: { createdAt: "asc" } });
+    handled.delete(requests.at(-1)!.id);
+    expect(await deliver(invoice.id, INVOICE_SEND_REQUESTED)).toBe(1);
     expect(sentTo(address)).toHaveLength(2);
   });
 

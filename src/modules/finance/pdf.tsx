@@ -65,6 +65,20 @@ const GREY = "#555555";
 // Shares of the width of a line: description, quantity, unit price, discount, amount.
 const COLUMNS = [4, 1, 1.5, 1.5, 1.5];
 
+/** A row of a line stays on one page up to this many lines of text: about a sixth of a page. */
+const KEPT_ROW_LINES = 10;
+/** About how many characters fit on one line of the description column. */
+const DESCRIPTION_LINE_CHARS = 40;
+
+/**
+ * Whether the row of a line stays on one page. A longer row may break across pages: a row that is kept together and is
+ * taller than the page loses the text that does not fit (#571).
+ */
+export function keepRowTogether(description: string): boolean {
+  const lines = description.split("\n").reduce((sum, part) => sum + Math.max(1, Math.ceil(part.length / DESCRIPTION_LINE_CHARS)), 0);
+  return lines <= KEPT_ROW_LINES;
+}
+
 /** The styles of the PDFs of invoices and quotes. */
 export const pdfStyles = StyleSheet.create({
   page: { padding: PAGE_MARGIN, fontSize: FONT, fontFamily: "Helvetica" },
@@ -163,7 +177,7 @@ function InvoicePdf({ invoice }: { invoice: InvoiceDocument }) {
           ))}
         </View>
         {invoice.lines.map((line, index) => (
-          <View key={index} style={styles.row} wrap={false}>
+          <View key={index} style={styles.row} wrap={!keepRowTogether(line.description)}>
             <Cell index={0}>{line.description}</Cell>
             <Cell index={1}>{line.quantity}</Cell>
             <Cell index={2}>{money(line.unitPrice)}</Cell>
