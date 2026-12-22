@@ -84,9 +84,11 @@ function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () =
         onClick={onNavigate}
         aria-current={current ? "page" : undefined}
         className={cn(
-          "flex min-h-control items-center gap-3 rounded-control px-3 text-base",
+          "relative flex min-h-control items-center gap-3 rounded-control px-3 text-base transition-colors duration-[var(--motion-fast)]",
           nested && "pl-11",
-          current ? "bg-brand-soft font-bold text-brand" : "font-medium text-text hover:bg-surface-muted hover:text-brand",
+          current
+            ? "bg-brand-soft font-bold text-brand before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-pill before:bg-brand"
+            : "font-medium text-text hover:bg-surface-muted hover:text-brand",
         )}
       >
         {Icon && <Icon aria-hidden size={20} className="shrink-0" />}
@@ -109,7 +111,7 @@ function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () =
           <li key={group.key}>
             {group.children ? (
               <>
-                <p className="flex min-h-control items-center gap-3 px-3 text-base font-medium text-text-muted">
+                <p className="mt-3 flex min-h-control items-center gap-3 border-t border-border px-3 pt-3 text-sm font-bold tracking-wide text-text-muted">
                   {(() => {
                     const Icon = ICONS[group.key];
                     return Icon ? <Icon aria-hidden size={20} /> : null;

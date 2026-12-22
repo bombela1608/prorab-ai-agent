@@ -11,6 +11,7 @@ Each component has a Storybook page with all states in light theme, in English a
 Staff frame: menu, top bar, content. The top bar starts with the mark and name of the product, as the header of the website. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`. Landmarks: the top bar is the banner, the menu the navigation "Main menu", the content the main.
 
 - Props: `nav`, `tenant`, `member`, `search`, `websiteUrl`
+- The current menu item has the brand-soft background and a brand bar at its left edge. A group with sub-items starts with a line above it.
 - States: trial and read-only banner, demo banner when `tenant.isDemo`
 
 ### DemoBanner
@@ -126,6 +127,7 @@ Workflow state in the language of the company.
 
 - Props: `machine`, `state`
 - States: one tone per meaning: neutral, info, success, warning, danger
+- A pill on the soft color of its tone, with a dot in the text color before the word. Each tone has at least 4.5:1 contrast with its background.
 - Besides the workflows, the dashboard's own states: `due`, `quoteSeen`, `quoteValidity` and `teamToday` (Working, Away, Off today)
 
 ### KpiCard
@@ -210,7 +212,7 @@ Date and time in the zone of the location, with the zone shown when it differs f
 
 ### EmptyState
 
-What this page is for and the first action.
+What this page is for and the first action. The icon sits in a brand-soft circle with an accent dot, which is decoration.
 
 - Props: `title`, `action`
 - States: first use, no results

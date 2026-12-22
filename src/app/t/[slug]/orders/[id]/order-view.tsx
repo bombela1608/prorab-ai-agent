@@ -31,7 +31,7 @@ type File = OrderFilesQuery["attachments"]["nodes"][number];
 /** Statuses in which a draft invoice can be made from the order. */
 const INVOICEABLE = ["CONFIRMED", "IN_PROGRESS", "ON_HOLD", "COMPLETED"];
 /** A link that looks like a secondary button, as "Record payment" next to it. */
-const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const LINK_BUTTON = "inline-flex min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 /** Pictures that browsers show. Others, such as HEIC from phones, are offered as files to download. */
 const SHOWN_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 

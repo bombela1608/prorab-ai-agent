@@ -126,7 +126,7 @@ export function CustomerView({
 
   const newOrderLink = can("order.manage") ? newOrderHref(slug, { customer: customer.id }) : null;
   const newOrder = newOrderLink ? (
-    <Link href={newOrderLink} className="inline-flex min-h-control items-center rounded-control bg-brand px-4 font-medium text-on-brand">
+    <Link href={newOrderLink} className="inline-flex min-h-control items-center rounded-pill bg-brand px-4 font-semibold text-on-brand">
       {t("customers.newOrder")}
     </Link>
   ) : null;
@@ -134,7 +134,7 @@ export function CustomerView({
   // A quote starts from the customer (PILOT-F4), once the quotes are in the menu.
   const newQuote =
     can("quote.manage") && pageOf("/quotes") ? (
-      <Link href={newQuoteHref(slug, customer.id)} className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted">
+      <Link href={newQuoteHref(slug, customer.id)} className="inline-flex min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted">
         {t("quotes.newQuote")}
       </Link>
     ) : null;
