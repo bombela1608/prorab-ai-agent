@@ -38,7 +38,7 @@ const invalid = (field: string[], message: string, reason = "invalid"): UserErro
 const guard = (reason: string | null, message: string): UserError => ({ code: "GUARD_FAILED", ...(reason ? { reason } : {}), message });
 const TIME_TAKEN: UserError = { code: "CONFLICT", reason: "time_taken", message: "Someone on the team is not free at this time." };
 
-/** The code of Postgres for a broken exclusion constraint. appointment_assignment_no_overlap is the only one. */
+/** The code of Postgres for a broken exclusion constraint: appointment_assignment_no_overlap or shift_no_overlap. */
 const EXCLUSION_VIOLATION = "23P01";
 
 /**

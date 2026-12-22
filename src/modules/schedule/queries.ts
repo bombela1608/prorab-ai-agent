@@ -135,13 +135,13 @@ function period(value: unknown): { from: Date; to: Date } {
 }
 
 /** A period for a list without pages: at most LIST_PERIOD_MAX_DAYS long. */
-function shortPeriod(value: unknown): { from: Date; to: Date } {
+export function shortPeriod(value: unknown): { from: Date; to: Date } {
   const range = period(value);
   if (range.to.getTime() - range.from.getTime() > LIST_PERIOD_MAX_DAYS * DAY_MS) throw new AppError("VALIDATION", `The period is longer than ${LIST_PERIOD_MAX_DAYS} days.`);
   return range;
 }
 
-function ids(value: unknown, what: string): string[] | null {
+export function ids(value: unknown, what: string): string[] | null {
   if (value == null) return null;
   const list = (value as unknown[]).map(String);
   if (!list.every(isUuid)) throw new AppError("VALIDATION", `An id of ${what} is not valid.`);

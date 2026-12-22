@@ -1507,7 +1507,8 @@ create table service_requirement (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (num_nonnulls(skill_id, resource_kind) = 1)
+  check (num_nonnulls(skill_id, resource_kind) = 1),
+  check (quantity > 0)
 );
 create index on service_requirement (tenant_id, catalog_item_id);
 select apply_tenant_policy('service_requirement');
@@ -1661,7 +1662,8 @@ create table shift (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (ends_at > starts_at)
+  check (ends_at > starts_at),
+  exclude using gist (tenant_id with =, employee_id with =, tstzrange(starts_at, ends_at) with &&)
 );
 create index on shift (tenant_id, employee_id, starts_at);
 select apply_tenant_policy('shift');
