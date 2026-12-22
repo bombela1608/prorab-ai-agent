@@ -112,6 +112,16 @@ A release of a merge waits until CI passed on the same commit (job `wait-ci`) an
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
 
+### CI
+
+CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `main`. The required checks of `main` are `check`, `test` and `e2e`.
+
+- The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
+- The job `e2e` passes when all of them passed. It is the required check.
+- A pull request that changes only documents skips them, unless code reads one of those documents (`scripts/ci-changes.ts`). On `main` they always run.
+- The job `e2e-timings` writes the time of each spec file into the summary of the run. Use it to balance the parts: change the number of parts in `ci.yml` (`shard`).
+- A new push to a pull request cancels its older CI run.
+
 ### The release gate
 
 Before a commit is released, the main flows of an owner must pass on a production build with the strict Content-Security-Policy, the real database and the worker:
