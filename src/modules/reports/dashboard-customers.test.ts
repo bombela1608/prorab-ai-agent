@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
-import { CREATED_EVENT, PAYMENT } from "@/platform/transitions";
+import { PAYMENT } from "@/platform/transitions";
+import { createdWith } from "../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { TOP_CUSTOMERS_MAX } from "./dashboard-customers";
 import { monthsToCompare } from "./rules";
@@ -50,8 +51,11 @@ beforeAll(async () => {
   const payment = async (key: string, amount: number, status = "succeeded", daysAgo = 1) => {
     const id = newId();
     const createdAt = new Date(Date.now() - daysAgo * DAY_MS);
-    await owner.payment.create({ data: { id, tenantId, customerId: ids[key], method: "cash", status, amount: BigInt(amount), currency: "USD", receivedOn: createdAt, idempotencyKey: newId(), createdAt } });
-    await owner.stateTransition.create({ data: { id: newId(), tenantId, entityType: PAYMENT.machine, entityId: id, event: CREATED_EVENT, toState: PAYMENT.initial, actorType: "system", eventId: newId(), occurredAt: createdAt } });
+    await createdWith(
+      owner,
+      { tenantId, entityType: PAYMENT.machine, id, status: PAYMENT.initial, occurredAt: createdAt },
+      owner.payment.create({ data: { id, tenantId, customerId: ids[key], method: "cash", status, amount: BigInt(amount), currency: "USD", receivedOn: createdAt, idempotencyKey: newId(), createdAt } }),
+    );
   };
   // Six who paid, so one is left out of the five; Ann paid three times, once refunded and once too long ago.
   for (const key of ["Ann", "Ben", "Cat", "Dov", "Eve", "Fay"]) await customer(key);
