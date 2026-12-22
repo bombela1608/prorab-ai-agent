@@ -1,13 +1,20 @@
 query Employees($search: String, $after: String) {
   employees(search: $search, first: 50, after: $after) {
-    nodes { id fullName position hiredOn leftOn version membership { id status role { name } } }
+    nodes { id fullName position hiredOn leftOn version membership { id status role { name } } skills { id name } }
     pageInfo { hasNextPage endCursor }
   }
 }
 
 mutation EmployeeSave($id: ID, $input: EmployeeInput!, $version: Int) {
   employeeSave(id: $id, input: $input, version: $version) {
-    employee { id fullName position hiredOn leftOn version membership { id status role { name } } }
+    employee { id fullName position hiredOn leftOn version membership { id status role { name } } skills { id name } }
+    errors { code reason message field details }
+  }
+}
+
+mutation EmployeeSkillsSet($employeeId: ID!, $skillIds: [ID!]!) {
+  employeeSkillsSet(employeeId: $employeeId, skillIds: $skillIds) {
+    employee { id fullName position hiredOn leftOn version membership { id status role { name } } skills { id name } }
     errors { code reason message field details }
   }
 }
