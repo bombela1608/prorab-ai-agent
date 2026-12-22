@@ -30,7 +30,8 @@ interface TimerRow {
  * its event and `done_at` are saved in one transaction of its company, so a timer fires at most once.
  * The id of the timer is the event id, so a repeat after a crash changes nothing.
  * Cost: one claiming update per round, one transaction per timer. Returns the number of timers handled. `only` limits
- * the round to one company, for tests that move the clock.
+ * the round to one company, for tests that move the clock and for the build of the demo company; without it, timers of
+ * the demo company wait. Cost of that: one read of the demo companies by the subquery.
  */
 export async function fireDueTimers(now: Date, only: { tenantId?: string } = {}): Promise<number> {
   const until = new Date(now.getTime() + TIMER_RETRY_MS);
@@ -46,6 +47,9 @@ export async function fireDueTimers(now: Date, only: { tenantId?: string } = {})
           -- Timers of a company that is being deleted or deleted wait; the purge deletes them. Timers of the company
           -- itself still fire, as its events still run (#325).
           and (entity_type = 'tenant' or tenant_id not in (select id from tenant where status = any(${STOPPED_STATUSES as string[]}::text[])))
+          -- Timers of the demo company never fire on their own: its held times and unconfirmed orders stay as the script
+          -- left them (PILOT-B11). The build of a copy limits the round to the copy and fires them at the time of its steps.
+          and (${tenantId}::uuid is not null or tenant_id not in (select id from tenant where is_demo))
         order by fire_at
         limit ${TIMER_BATCH}
         for update skip locked

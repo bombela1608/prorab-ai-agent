@@ -1,23 +1,24 @@
-// `npm run demo:build`: builds a copy of the demo company "Bright Home Services" and gives it the address `demo`
-// (PILOT-B11). `npm run db:reset` runs it for local work. The copy uses the fakes of the adapters that reach people.
+// `npm run demo:build`: builds a new copy of the demo company "Bright Home Services" under demo-<yyyymmdd> and gives it
+// the address `demo` when it is complete; the old copy gets demo-old-<yyyymmdd> (PILOT-B11). `npm run db:reset` and the
+// release task run it. If the build fails, the old copy stays and the command ends with code 1. The copy uses the
+// fakes of the adapters that reach people.
 import "@/platform/graphql/endpoints";
 import { registerHandlers } from "@/handlers";
-import { buildDemoCompany, DEMO_SLUG } from "@/modules/demo";
+import { renewDemoCompany } from "@/modules/demo";
 import { eventBus } from "@/platform/events";
-import { findCompany } from "@/platform/tenancy";
 import { loadLocalEnvironment } from "./local-environment";
 
 async function main() {
   loadLocalEnvironment();
-  // TODO: build under demo-<yyyymmdd> and switch the address in one transaction (B11.4, #584), so a release can run it.
-  if (await findCompany(DEMO_SLUG)) {
-    console.error(`A company with the address ${DEMO_SLUG} exists. Building a second copy and switching to it comes with #584.`);
-    process.exit(1);
-  }
   const started = Date.now();
   registerHandlers(eventBus());
-  const copy = await buildDemoCompany({ slug: DEMO_SLUG, bus: eventBus() });
-  console.log(`Demo company built at ${copy.slug} in ${Math.round((Date.now() - started) / 1000)} seconds.`);
+  const result = await renewDemoCompany({ bus: eventBus() });
+  const seconds = Math.round((Date.now() - started) / 1000);
+  if (!result.ok) {
+    console.error(`The demo company was not built (${seconds} seconds); the old copy stays at demo.`, result.error);
+    process.exit(1);
+  }
+  console.log(`Demo company built at demo in ${seconds} seconds.${result.old ? ` The old copy is ${result.old}; npm run demo:purge deletes it.` : ""}`);
   process.exit(0);
 }
 
