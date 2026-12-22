@@ -77,12 +77,15 @@ export function mvpMachines(): Map<string, Machine> {
   return cache;
 }
 
-let pilotCache: Map<string, Machine> | undefined;
+/** Read once for each list of pilot workflows: a single cache would answer a second list with the first. */
+const pilotCache = new Map<string, Map<string, Machine>>();
 
 /** The workflows of docs/state-machines.md with these from "Pilot transitions", such as `conversation` for the mock. */
 export function pilotMachines(pilot: readonly string[] = ["conversation"]): Map<string, Machine> {
-  pilotCache ??= parseMachines(readFileSync(join(process.cwd(), "docs/state-machines.md"), "utf8"), new Set(pilot));
-  return pilotCache;
+  const key = [...pilot].sort().join(",");
+  let machines = pilotCache.get(key);
+  if (!machines) pilotCache.set(key, (machines = parseMachines(readFileSync(join(process.cwd(), "docs/state-machines.md"), "utf8"), new Set(pilot))));
+  return machines;
 }
 
 /** The next status for an event, from the first matching row, or null if the event is not allowed now. */

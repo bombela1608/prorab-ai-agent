@@ -8,6 +8,12 @@ export type Visit = Order["appointments"][number];
 /** Visits that still need their employee. A held one keeps its time for 10 minutes. */
 export const OPEN_VISITS = new Set(["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS"]);
 
+/**
+ * Events of an order that waits for a step before its next visit (PILOT-B6.6): an order on hold is released first, and
+ * a completed one is opened again.
+ */
+const WAITING = ["hold_released", "rework_opened"];
+
 export type OrderAction =
   | { kind: "confirm" }
   | { kind: "planVisit" }
@@ -30,7 +36,7 @@ export function orderActions(order: Order, can: (permission: string) => boolean,
     // A request is confirmed with its held visit; without one, planning the visit confirms it.
     if (heldVisits(order, now).length > 0) main = { kind: "confirm" };
     else if (canPlan) main = { kind: "planVisit" };
-  } else if (open.length === 0 && canPlan && events.size > 0) {
+  } else if (open.length === 0 && canPlan && events.size > 0 && !WAITING.some((event) => events.has(event))) {
     // A confirmed or started order without an open visit needs one, a return visit after "return needed".
     const last = [...order.appointments].sort((a, b) => b.startsAt.localeCompare(a.startsAt))[0];
     const returned = last?.status === "INCOMPLETE" && !order.appointments.some((visit) => visit.followUpOf?.id === last.id);
