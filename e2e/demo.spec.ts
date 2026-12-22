@@ -236,7 +236,7 @@ test("the nightly switch to a new copy leaves an open page working with the data
   test.setTimeout(BUILD_MS);
   const page = await visitor(browser);
   await startFromSignIn(page, "owner");
-  await page.goto("/t/demo/orders");
+  await page.goto(TOUR_ORDER_SEARCH);
   await page.getByRole("button", { name: "SO-512", exact: true }).click();
   await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
   const before = page.url();
@@ -246,6 +246,7 @@ test("the nightly switch to a new copy leaves an open page working with the data
   // The open page goes on: its menu leads to the list of the new copy, whose order has a new id.
   await page.getByRole("link", { name: "Orders", exact: true }).first().click();
   await expect(page).toHaveURL(/\/t\/demo\/orders$/);
+  await page.getByRole("searchbox", { name: "Search orders" }).fill("SO-512");
   await page.getByRole("button", { name: "SO-512", exact: true }).click();
   await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
   expect(page.url()).not.toBe(before);
