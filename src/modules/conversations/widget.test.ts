@@ -266,6 +266,28 @@ describe("messages", () => {
   });
 });
 
+describe("asking for a person", () => {
+  // PILOT-B3.5: the visitor reads whether the office is open now, or when it opens next.
+  it("says whether the office is open, and when it opens next", async () => {
+    const office = await companyWithWidget("Otto Office");
+    const nineToFive = [{ from: "09:00", to: "17:00" }];
+    const weekly = { mon: nineToFive, tue: nineToFive, wed: nineToFive, thu: nineToFive, fri: nineToFive, sat: nineToFive, sun: nineToFive };
+    await owner.location.updateMany({ where: { tenantId: office.id }, data: { timeZone: "America/Chicago", businessHours: { weekly, exceptions: [] } } });
+    const token = await tokenOf(office);
+    await say(token, "Hello");
+    const tomorrow = new Date(Date.now() + 24 * HOUR_MS).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
+    const at = (time: string, offset: string) => new Date(`${tomorrow}T${time}:00${offset}`);
+    const ask = async (now: Date) => (await askForPerson(request("/widget/person", { token, method: "POST" }), now)).json();
+    // Chicago is at -06:00 in winter and -05:00 in summer: 15:30 UTC is open in both, 01:00 UTC of the next day is closed.
+    expect(await ask(at("15:30", "Z"))).toEqual({ is_open: true, contact_needed: true });
+    const closed = await ask(at("23:30", "-06:00"));
+    expect(closed).toMatchObject({ is_open: false, contact_needed: true });
+    const opens = new Date(closed.opens_at as string);
+    expect(opens.toLocaleString("en-US", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })).toBe("09:00");
+    expect(opens.getTime() - at("23:30", "-06:00").getTime()).toBeLessThan(10 * HOUR_MS);
+  });
+});
+
 describe("another company and another visitor", () => {
   it("never reach a conversation of this one through any widget path", async () => {
     const mine = await tokenOf(alpha);

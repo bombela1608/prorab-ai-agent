@@ -2,8 +2,7 @@ import type { CommandScope } from "@/platform/commands";
 import { createLead } from "@/modules/crm/new-lead";
 import { newId } from "@/platform/ids";
 import { eventBus } from "@/platform/events";
-import { languageModels } from "@/modules/ai/model/select";
-import { CUSTOMER_AUDIENCE } from "@/modules/ai/rules";
+import { aiOff } from "@/modules/ai/availability";
 import { CONVERSATION, startTimer, type Effect, type Guard, type RecordRow } from "@/platform/transitions";
 import { AI_RUN_REQUESTED, CHAT_SOURCE, MESSAGE_MAX, REOPEN_WINDOW_ELAPSED, REOPEN_WINDOW_HOURS } from "./rules";
 import { HOUR_MS } from "@/platform/time/units";
@@ -15,12 +14,11 @@ import { HOUR_MS } from "@/platform/time/units";
 export const QUEUED = "human_queued";
 
 /**
- * AI answers when the assistant for customers is switched on and a model is set (PILOT-B3.3). Its hours and the daily
- * limit of cost come with PILOT-B3.5. Cost: one read of the agent.
+ * AI answers when the assistant for customers is switched on, a model is set, it is within its hours and the company has
+ * not used its daily cost (PILOT-B3.5). Cost: that of `aiOff`, at most four reads.
  */
 export async function aiAvailable(scope: CommandScope): Promise<boolean> {
-  if (!languageModels().main) return false;
-  return (await scope.tx.aiAgent.count({ where: { audience: CUSTOMER_AUDIENCE, enabled: true } })) > 0;
+  return (await aiOff(scope.tx, scope.tenantId, scope.now)) === null;
 }
 
 /** The AI agent is switched on and within its hours. */
@@ -104,8 +102,14 @@ export const startReopenWindow: Effect = async ({ scope, record }) => {
 /** The reason of a handoff that a request names, or null. */
 const reasonOf = (data: { values?: Record<string, unknown> }): string | null => (typeof data.values?.handoffReason === "string" ? data.values.handoffReason : null);
 
-/** A handover to a person: the handoff with its reason and a short text of the conversation. */
-export const createHandoff: Effect = async (input) => openHandoff(input.scope, input.record, reasonOf(input.data) ?? "requested");
+/** The summary for the person that AI wrote when it handed over, or null (PILOT-B3.5). */
+const summaryOf = (data: { values?: Record<string, unknown> }): string | null => {
+  const summary = data.values?.handoffSummary;
+  return typeof summary === "string" && summary.trim() ? summary.trim().slice(0, MESSAGE_MAX) : null;
+};
+
+/** A handover to a person: the handoff with its reason, and the summary of AI or a short text of the conversation. */
+export const createHandoff: Effect = async (input) => openHandoff(input.scope, input.record, reasonOf(input.data) ?? "requested", summaryOf(input.data));
 
 /**
  * A first message routed to a person makes no handoff; a visitor who asked for a person before any message does, with
@@ -126,14 +130,14 @@ async function closeOpenHandoffs(scope: CommandScope, conversationId: string): P
   await scope.tx.handoff.updateMany({ where: { conversationId, ...OPEN_HANDOFF }, data: { closedAt: scope.now, updatedAt: scope.now, version: { increment: 1 } } });
 }
 
-async function openHandoff(scope: CommandScope, record: RecordRow, reason: string): Promise<void> {
+async function openHandoff(scope: CommandScope, record: RecordRow, reason: string, summary: string | null = null): Promise<void> {
   // Only a conversation that waits for a person has an open handoff. One left open while it did not wait, as by the
   // data step of 20261220010000_handoff_closed that saw no rows under forced row level security (#535), is closed here,
   // so the new request gets its own reason and time.
   if (record.status !== QUEUED) await closeOpenHandoffs(scope, String(record.id));
   if ((await scope.tx.handoff.count({ where: { conversationId: record.id, ...OPEN_HANDOFF } })) > 0) return;
   await scope.tx.handoff.create({
-    data: { id: newId(), tenantId: scope.tenantId, conversationId: record.id, reason, summary: await shortText(scope, record), requestedAt: scope.now, createdAt: scope.now, updatedAt: scope.now },
+    data: { id: newId(), tenantId: scope.tenantId, conversationId: record.id, reason, summary: summary ?? (await shortText(scope, record)), requestedAt: scope.now, createdAt: scope.now, updatedAt: scope.now },
   });
 }
 
@@ -155,8 +159,8 @@ export const WENT_TO_PERSON: ReadonlySet<string> = new Set(["human_queued", "hum
  */
 export const makeLead: Effect = async ({ scope, record }) => leadFromConversation(scope, String(record.id));
 
-/** The lead of a conversation with a contact, made once, through `createLead` as every lead. */
-export async function leadFromConversation(scope: CommandScope, conversationId: string): Promise<void> {
+/** The lead of a conversation with a contact, made once, through `createLead` as every lead. AI may name the need. */
+export async function leadFromConversation(scope: CommandScope, conversationId: string, need: string | null = null): Promise<void> {
   const conversation = await scope.tx.conversation.findUniqueOrThrow({ where: { id: conversationId } });
   if (!conversation.visitorPhone && !conversation.visitorEmail) return;
   if ((await scope.tx.lead.count({ where: { conversationId: conversation.id } })) > 0) return;
@@ -168,7 +172,7 @@ export async function leadFromConversation(scope: CommandScope, conversationId: 
     contactName: conversation.visitorName,
     contactPhone: conversation.visitorPhone,
     contactEmail: conversation.visitorEmail,
-    need: (await shortText(scope, conversation)) || null,
+    need: need || (await shortText(scope, conversation)) || null,
   });
 }
 

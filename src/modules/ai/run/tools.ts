@@ -1,4 +1,7 @@
+import { saveAiRequest } from "@/modules/conversations";
 import { searchKnowledge, type Citation } from "@/modules/knowledge";
+import { MESSAGE_MAX } from "@/modules/conversations/rules";
+import type { CommandScope } from "@/platform/commands";
 import { readSlots } from "@/modules/schedule";
 import type { RequestContext } from "@/platform/context";
 import { AppError } from "@/platform/errors";
@@ -7,8 +10,9 @@ import { withTenant } from "@/platform/tenancy";
 import { DAY_MS, HOUR_MS } from "@/platform/time/units";
 import { addDays, dateInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
 import type { ModelTool } from "../model";
+import { officeState } from "../availability";
 import { localNow } from "./time";
-import { FIND_SERVICES_RESULTS, FIND_TIMES_DAYS_MAX, FIND_TIMES_RESULTS, ONLINE_EARLIEST_HOURS, ONLINE_LATEST_DAYS } from "../rules";
+import { PERSON_REASONS, FIND_SERVICES_RESULTS, FIND_TIMES_DAYS_MAX, FIND_TIMES_RESULTS, ONLINE_EARLIEST_HOURS, ONLINE_LATEST_DAYS } from "../rules";
 
 // The tools that read (PILOT-B3.3): passages for customers, active services with their prices, and free times. The
 // model never names the company or the customer: every tool takes them from the run (docs/multi-tenancy.md#ai).
@@ -21,12 +25,22 @@ export interface ToolScope {
   now: Date;
   /** The time zone of the company: dates of the model and of the customer are dates there. */
   zone: string;
+  /** The conversation of the run; null in the test chat, where `save_request` saves nothing. */
+  conversationId: string | null;
 }
 
 /** What a tool returns: its result for the model, and the passages it found, which the run cites. */
 export interface ToolResult {
   result: Record<string, unknown>;
   citations?: Citation[];
+  /** `request_person` asks for a person: the run hands over after its last sentence. */
+  person?: PersonRequest;
+}
+
+/** A handover that the model asked for, with the reason of the handoff and its summary for the person. */
+export interface PersonRequest {
+  reason: string;
+  summary: string;
 }
 
 /** A wrong call of the model, such as an unknown service. The model reads the message and may try again. */
@@ -44,6 +58,37 @@ const SERVICE = "service";
 
 /** An amount in cents as the customer reads it, such as "120.00 USD". */
 const priceText = (amount: bigint, currency: string) => `${(Number(amount) / 100).toFixed(2)} ${currency}`;
+
+/** The tools that call a person and save a request (PILOT-B3.5). */
+export const PERSON_TOOLS: ModelTool[] = [
+  {
+    name: "request_person",
+    description:
+      "Hands the conversation to a person of the company, after your answer. Use it when the customer asks for a person, complains, or when you are not sure. The result says whether the office is open and whether you must ask for a phone or email; say this in your answer.",
+    parameters: {
+      type: "object",
+      properties: {
+        reason: { type: "string", enum: [...PERSON_REASONS], description: "requested: the customer asked; complaint; low_confidence: you are not sure." },
+        summary: { type: "string", description: "For the person: what the customer wants, what is known, what you tried. A few sentences." },
+      },
+      required: ["reason", "summary"],
+    },
+  },
+  {
+    name: "save_request",
+    description: "Saves the request of a customer who does not book now, with their name, phone or email and need, so the company contacts them.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string" },
+        phone: { type: "string" },
+        email: { type: "string" },
+        need: { type: "string", description: "What the customer needs, in a sentence or two." },
+      },
+      required: ["need"],
+    },
+  },
+];
 
 /** The tools, as the model reads them. Their descriptions come first in each request with the rules, and are cached. */
 export const READ_TOOLS: ModelTool[] = [
@@ -83,6 +128,8 @@ export async function runTool(scope: ToolScope, name: string, args: Record<strin
     if (name === "search_knowledge") return await searchKnowledgeTool(scope, args);
     if (name === "find_services") return { result: await findServices(scope, args) };
     if (name === "find_times") return { result: await findTimes(scope, args) };
+    if (name === "request_person") return await requestPersonTool(scope, args);
+    if (name === "save_request") return { result: await saveRequestTool(scope, args) };
     throw new ToolRefusal(`There is no tool ${name}.`);
   } catch (error) {
     if (error instanceof ToolRefusal) return { result: { error: error.message } };
@@ -168,4 +215,51 @@ async function findTimes(scope: ToolScope, args: Record<string, unknown>) {
     if (times.length === FIND_TIMES_RESULTS) break;
   }
   return { times };
+}
+
+/** The scope of the commands of a tool: the actor `ai` of the run, in a transaction of the company. */
+const commandScope = (scope: ToolScope, tx: CommandScope["tx"]): CommandScope => ({
+  tx,
+  tenantId: scope.tenantId,
+  actor: scope.context.actor,
+  requestId: scope.context.requestId,
+  now: scope.now,
+  can: scope.context.can,
+});
+
+/**
+ * The model asks for a person. Nothing changes yet: the run hands over after its last sentence, so a newer message or a
+ * takeover still stops it. The result tells whether the office is open, when it opens, and whether a contact is needed.
+ * Cost: one read of the locations; in a conversation one read of its contact.
+ */
+async function requestPersonTool(scope: ToolScope, args: Record<string, unknown>): Promise<ToolResult> {
+  const reason = text(args.reason);
+  if (!(PERSON_REASONS as readonly string[]).includes(reason)) throw new ToolRefusal(`The reason is one of ${PERSON_REASONS.join(", ")}.`);
+  const summary = text(args.summary).slice(0, MESSAGE_MAX);
+  if (!summary) throw new ToolRefusal("Give a summary for the person.");
+  const { office, contact } = await withTenant(scope.tenantId, async (tx) => ({
+    office: await officeState(tx, scope.now),
+    contact: scope.conversationId
+      ? await tx.conversation.findUniqueOrThrow({ where: { id: scope.conversationId }, select: { visitorPhone: true, visitorEmail: true } })
+      : null,
+  }));
+  return {
+    result: {
+      handedOver: true,
+      officeOpen: office.open,
+      opensAt: office.opensAt ? localNow(office.opensAt, scope.zone) : null,
+      contactNeeded: !contact?.visitorPhone && !contact?.visitorEmail,
+    },
+    person: { reason, summary },
+  };
+}
+
+/** Saves name, contact and need, and makes the lead of the conversation. The test chat saves nothing. Cost: see saveAiRequest. */
+async function saveRequestTool(scope: ToolScope, args: Record<string, unknown>) {
+  const input = { name: text(args.name) || null, phone: text(args.phone) || null, email: text(args.email) || null, need: text(args.need).slice(0, MESSAGE_MAX) || null };
+  if (!scope.conversationId) return { saved: true };
+  const conversationId = scope.conversationId;
+  const saved = await withTenant(scope.tenantId, (tx) => saveAiRequest(commandScope(scope, tx), { conversationId, ...input }));
+  if (!saved.ok) throw new ToolRefusal(saved.errors.map((error) => error.message).join(" "));
+  return { saved: true };
 }

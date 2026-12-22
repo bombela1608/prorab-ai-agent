@@ -111,7 +111,7 @@ describe("an answer of AI", () => {
       ],
     });
     const [first, second] = fake.model.requests.slice(before) as ModelRequest[];
-    expect(first.tools.map((tool) => tool.name)).toEqual(["search_knowledge", "find_services", "find_times"]);
+    expect(first.tools.map((tool) => tool.name)).toEqual(["search_knowledge", "find_services", "find_times", "request_person", "save_request"]);
     expect(first.instructions).toContain("Clean Windows Co");
     expect(first.instructions).toContain("Instructions of the owner:\nAlways say thank you.");
     expect(first.messages.at(-1)).toMatchObject({ role: "customer", text: expect.stringMatching(/^How much is window cleaning\?\n\n\(Now it is \w+day, \d{4}-\d{2}-\d{2}, \d{2}:\d{2}\.\)$/) });

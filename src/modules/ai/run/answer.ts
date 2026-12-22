@@ -8,11 +8,12 @@ import { withTenant } from "@/platform/tenancy";
 import { CONVERSATION, mustTransition } from "@/platform/transitions";
 import type { LanguageModel } from "../model";
 import { languageModels } from "../model/select";
-import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, HISTORY_MESSAGES, PROMPT_VERSION, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
+import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, HISTORY_MESSAGES, PROMPT_VERSION, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
 import { runLoop, type LoopResult } from "./loop";
 import { historyOf, instructionsOf } from "./prompt";
 import { sentencesOf } from "./sentences";
-import { aiContext, READ_TOOLS, type ToolScope } from "./tools";
+import { aiContext, PERSON_TOOLS, READ_TOOLS, type ToolScope } from "./tools";
+import { aiOff, OFF_REASONS } from "../availability";
 import { clockText, localNow } from "./time";
 import { checkAnswer, cleanText } from "../checks";
 import { platformUrl } from "@/platform/hosts";
@@ -51,6 +52,8 @@ const HISTORY_READ = HISTORY_MESSAGES + Math.ceil(SUMMARY_CHARS / SUMMARY_MESSAG
 export interface AnswerOptions {
   /** The model; by default the one of AI_MODEL. */
   model?: LanguageModel | null;
+  /** The fallback, with `model`; by default the one of AI_FALLBACK_MODEL. */
+  fallback?: LanguageModel | null;
   /** The clock, for tests. */
   clock?: () => number;
   /** Called after each sentence is saved, with its number from 0; tests take over here. */
@@ -59,6 +62,19 @@ export interface AnswerOptions {
 
 /** What `ai_run` stores of a run. */
 type Outcome = "replied" | "handed_off" | "cancelled" | "failed";
+
+/** The tools of an answer in a conversation: reading, and calling a person or saving a request (PILOT-B3.5). */
+export const ANSWER_TOOLS = [...READ_TOOLS, ...PERSON_TOOLS];
+
+/**
+ * The first model and the fallback of a run. A conversation that the fallback answered last stays with it, and the
+ * first model becomes its fallback.
+ */
+export function modelsFor(options: { model?: LanguageModel | null; fallback?: LanguageModel | null }, lastModel: string | null): [LanguageModel | null, LanguageModel | null] {
+  const set = options.model === undefined ? languageModels() : { main: options.model, fallback: options.fallback ?? null };
+  if (set.main && set.fallback && lastModel === set.fallback.id) return [set.fallback, set.main];
+  return [set.main, set.fallback];
+}
 
 /** Is the turn still the one of the run, and does AI still have the conversation? */
 async function current(tx: Transaction, conversationId: string, turn: number, lock: boolean): Promise<boolean> {
@@ -97,41 +113,53 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
       take: HISTORY_READ,
       select: { authorType: true, body: true },
     });
-    return { agent, company, origins: channel.channel?.allowedOrigins ?? [], messages: messages.reverse() };
+    // A conversation stays with the model that answered it last, unless that model fails (PILOT-B3, decided).
+    const last = await tx.aiRun.findFirst({ where: { conversationId, outcome: { not: "cancelled" } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { model: true } });
+    const off = await aiOff(tx, tenantId, now);
+    return { agent, company, origins: channel.channel?.allowedOrigins ?? [], messages: messages.reverse(), lastModel: last?.model ?? null, off };
   });
   if (!setting) return;
-  const { agent, company, origins, messages } = setting;
+  const { agent, company, origins, messages, lastModel, off } = setting;
   const scope = (tx: Transaction): CommandScope => ({ tx, tenantId, actor: { type: "ai", id: agent.id }, requestId: event.id, now: new Date(clock()), can: () => true });
-  const tools: ToolScope = { tenantId, context: aiContext(tenantId, agent.id, event.id, now), now, zone: company.timeZone };
+  const tools: ToolScope = { tenantId, context: aiContext(tenantId, agent.id, event.id, now), now, zone: company.timeZone, conversationId };
 
   const clockNow = localNow(now, company.timeZone);
-  const model = options.model === undefined ? languageModels().main : options.model;
-  const loop: LoopResult = model
+  const [model, fallback] = modelsFor(options, lastModel);
+  // Switched off, outside its hours or above the daily cost, AI hands over without asking the model (PILOT-B3.5).
+  const loop: LoopResult = model && !off
     ? await runLoop({
         model,
+        fallback,
         instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent),
-        tools: READ_TOOLS,
+        tools: ANSWER_TOOLS,
         messages: historyOf(messages, clockNow),
         scope: tools,
         deadline: started + ANSWER_TIME_MS,
         stillCurrent: () => withTenant(tenantId, (tx) => current(tx, conversationId, turn, false)),
         clock,
       })
-    : { end: { kind: "model_failed", reason: "not_set" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [] };
+    : { end: { kind: "model_failed", reason: off ?? "not_set" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null };
 
   const save = async (tx: Transaction, outcome: Outcome, error?: string) => saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, clock() - started, error);
+  const person = loop.person;
+  /** The handoff: the reason and summary of `request_person` if the model asked, else the reason of the run's end. */
+  const handingOver = async (tx: Transaction, reason: string, error?: string) => {
+    await save(tx, "handed_off", error);
+    const values = { handoffReason: person && reason === CHECK_HANDOFF_REASON ? person.reason : reason, ...(person ? { handoffSummary: person.summary } : {}) };
+    await mustTransition(scope(tx), { workflow: CONVERSATION, id: conversationId }, "handoff_required", { values });
+  };
   /** Calls a person in place of the answer, or of the rest of it. */
   const handOver = (reason: string, error?: string) =>
     withTenant(tenantId, async (tx) => {
       if (!(await current(tx, conversationId, turn, true))) return save(tx, "cancelled");
-      await save(tx, "handed_off", error);
-      await mustTransition(scope(tx), { workflow: CONVERSATION, id: conversationId }, "handoff_required", { values: { handoffReason: reason } });
+      await handingOver(tx, reason, error);
     });
 
   if (loop.end.kind !== "answer") {
     const end = loop.end;
     if (end.kind === "cancelled") await withTenant(tenantId, (tx) => save(tx, "cancelled"));
-    else await handOver(HANDOFF_REASONS[end.kind]);
+    else if (off) await handOver(OFF_REASONS[off], off);
+    else await handOver(end.kind === "limit" && person ? person.reason : HANDOFF_REASONS[end.kind]);
     return;
   }
 
@@ -141,6 +169,11 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
     customerMessages: [...messages.filter((message) => message.authorType === "customer").map((message) => message.body), clockText(clockNow)],
   });
   const sentences = sentencesOf(cleanText(loop.end.text, allowedHosts(origins)));
+  // After request_person an empty answer only hands over: the person answers.
+  if (sentences.length === 0 && person) {
+    await handOver(person.reason);
+    return;
+  }
   const whole = sentences.length === 0 ? ({ kind: "empty" } as const) : check.answer();
   if (whole) {
     await handOver(CHECK_HANDOFF_REASON, `check_${whole.kind}`);
@@ -159,7 +192,8 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
         return false;
       }
       await addMessage(scope(tx), { conversationId, authorType: "ai", authorId: agent.id, channel: WEB, body: sentence, deliveryState: "delivered" });
-      if (last) {
+      if (last && person) await handingOver(tx, person.reason);
+      else if (last) {
         await save(tx, "replied");
         await mustTransition(scope(tx), { workflow: CONVERSATION, id: conversationId }, "ai_replied");
       }
@@ -218,9 +252,6 @@ async function saveRun(tx: Transaction, tenantId: string, agentId: string, conve
   }
   return runId;
 }
-
-/** `ai_run.cost_micros` counts millionths of a US dollar. */
-const MICROS_PER_USD = 1_000_000;
 
 /** The cost of a run as `ai_run.cost_micros` stores it. */
 export const costMicrosOf = (costUsd: number) => BigInt(Math.round(costUsd * MICROS_PER_USD));

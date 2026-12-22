@@ -108,7 +108,7 @@ export const ANSWER_TOKENS_MAX = 600;
  * The version of the rules that the run gives the model, stored in `ai_run.prompt_version`. Raise it when the text of
  * the rules or of a tool changes, so results of runs can be compared by version.
  */
-export const PROMPT_VERSION = "b3.3-1";
+export const PROMPT_VERSION = "b3.5-1";
 
 /** Times offered online start at the earliest this many hours from now (PILOT-B3, booking). */
 export const ONLINE_EARLIEST_HOURS = 2;
@@ -120,3 +120,15 @@ export const FIND_TIMES_DAYS_MAX = 14;
 export const FIND_TIMES_RESULTS = 10;
 /** Services that `find_services` gives at most. */
 export const FIND_SERVICES_RESULTS = 30;
+
+// Handover, fallback and cost (PILOT-B3.5).
+
+/** `ai_run.cost_micros` counts millionths of a US dollar. */
+export const MICROS_PER_USD = 1_000_000;
+/**
+ * The first model may take this long for one step before the fallback answers it (PILOT-B3, decided): a chat that
+ * waits longer looks broken, and the fallback still has the rest of the 30 seconds.
+ */
+export const FALLBACK_AFTER_MS = 10_000;
+/** The reasons with which the model hands over through `request_person` (PILOT-B3: asked, a complaint, unsure). */
+export const PERSON_REASONS = ["requested", "complaint", "low_confidence"] as const;

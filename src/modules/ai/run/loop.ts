@@ -1,7 +1,7 @@
 import type { Citation } from "@/modules/knowledge";
 import { ModelUnavailableError, type LanguageModel, type ModelMessage, type ModelRequest, type ModelTool } from "../model";
-import { ANSWER_STEPS_MAX, ANSWER_TOKENS_MAX } from "../rules";
-import { runTool, type ToolScope } from "./tools";
+import { ANSWER_STEPS_MAX, ANSWER_TOKENS_MAX, FALLBACK_AFTER_MS } from "../rules";
+import { runTool, type PersonRequest, type ToolScope } from "./tools";
 
 // The loop of one answer (PILOT-B3.3): the model answers, the server runs the tools it asks for and gives the results
 // back, until the model writes its text. At most ANSWER_STEPS_MAX steps before the deadline; then a person is called.
@@ -21,7 +21,7 @@ export type LoopEnd =
   | { kind: "answer"; text: string }
   /** Six steps or 30 seconds were used, or the model wrote nothing: a person answers. */
   | { kind: "limit" }
-  /** The model gave no answer. The fallback model of PILOT-B3.5 comes in here; until then a person answers. */
+  /** Neither the model nor the fallback gave an answer: a person answers. */
   | { kind: "model_failed"; reason: string }
   /** `stillCurrent` said no: a newer message or a person took the turn. Nothing of the run is shown. */
   | { kind: "cancelled" };
@@ -36,10 +36,14 @@ export interface LoopResult {
   toolCalls: ToolCallRecord[];
   /** Passages that search_knowledge gave, with the position of its call. */
   citations: { position: number; citation: Citation }[];
+  /** The model called `request_person`: the run hands over after its answer. The last call counts. */
+  person: PersonRequest | null;
 }
 
 export interface LoopInput {
   model: LanguageModel;
+  /** The other model: it answers when `model` gives no answer within FALLBACK_AFTER_MS or fails on the server. */
+  fallback?: LanguageModel | null;
   instructions: string;
   tools: ModelTool[];
   messages: ModelMessage[];
@@ -52,14 +56,21 @@ export interface LoopInput {
   clock?: () => number;
 }
 
+/** Failures after which the fallback answers (PILOT-B3, decided): a slow model and an error of its server. */
+const FALLBACK_REASONS: ReadonlySet<string> = new Set(["timeout", "server"]);
+
 /**
- * Runs the loop of one answer. Cost: one call of the model per step, at most ANSWER_STEPS_MAX, and the costs of the
- * tools it calls; with `stillCurrent`, its cost once per step.
+ * Runs the loop of one answer. With a fallback, the model has FALLBACK_AFTER_MS for each step; on a timeout or a server
+ * error the fallback answers this step and the rest of the run. Cost: one call of the model per step, at most
+ * ANSWER_STEPS_MAX, one more for a step that falls back, and the costs of the tools it calls; with `stillCurrent`, its
+ * cost once per step.
  */
 export async function runLoop(input: LoopInput): Promise<LoopResult> {
   const clock = input.clock ?? Date.now;
   const messages: ModelMessage[] = [...input.messages];
-  const result: LoopResult = { end: { kind: "limit" }, model: input.model.id, steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [] };
+  const result: LoopResult = { end: { kind: "limit" }, model: input.model.id, steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null };
+  let model = input.model;
+  let fallback = input.fallback ?? null;
   while (result.steps < ANSWER_STEPS_MAX) {
     if (input.stillCurrent && !(await input.stillCurrent())) return { ...result, end: { kind: "cancelled" } };
     const left = input.deadline - clock();
@@ -67,11 +78,17 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
     const request: ModelRequest = { instructions: input.instructions, tools: input.tools, messages, maxOutputTokens: ANSWER_TOKENS_MAX };
     let answer;
     try {
-      answer = await input.model.answer(request, { timeoutMs: left });
+      answer = await model.answer(request, { timeoutMs: fallback ? Math.min(left, FALLBACK_AFTER_MS) : left });
     } catch (error) {
       if (!(error instanceof ModelUnavailableError)) throw error;
       // A timeout at the deadline is the limit of the answer, not a failure of the model.
       if (error.reason === "timeout" && clock() >= input.deadline) return result;
+      if (fallback && FALLBACK_REASONS.has(error.reason)) {
+        // The same step again, with the fallback; the visitor sees no error. There is no way back within the run.
+        model = fallback;
+        fallback = null;
+        continue;
+      }
       return { ...result, end: { kind: "model_failed", reason: error.reason } };
     }
     result.steps += 1;
@@ -88,10 +105,11 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
       const position = result.toolCalls.length;
       // Only the tools of this request run: a name the model invents is an error for it to read.
       const offered = input.tools.some((tool) => tool.name === call.name);
-      const { result: output, citations } = offered ? await runTool(input.scope, call.name, call.arguments) : { result: { error: `There is no tool ${call.name}.` }, citations: [] };
+      const { result: output, citations, person } = offered ? await runTool(input.scope, call.name, call.arguments) : { result: { error: `There is no tool ${call.name}.` }, citations: [] };
       const error = typeof output.error === "string" ? output.error : null;
       result.toolCalls.push({ position, tool: call.name, arguments: call.arguments, result: error ? null : output, error });
       for (const citation of citations ?? []) result.citations.push({ position, citation });
+      if (person) result.person = person;
       messages.push({ role: "tool", toolCallId: call.id, name: call.name, result: JSON.stringify(output) });
     }
   }
