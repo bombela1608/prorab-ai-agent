@@ -742,7 +742,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I look at a working company without signing up, and I cannot change anything.
 
-**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4); the script of the demo company and `npm run demo:build` (#582, done when 1 for the workflows on `main`, 6 and 7; `DEMO_LEFT_OUT` lists the statuses of B3, B5 and B6 until those stories add their records). the copies: a new copy under `demo-<yyyymmdd>` switched to `demo` in one transaction by each release and every night, and `npm run demo:purge` for the old copies (#584, done when 5). Open: the sessions and the refusal (#583); the nightly purge task in production waits for the owner · **Needs:** B1 to B10
+**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4); the script of the demo company and `npm run demo:build` (#582, done when 1 for the workflows on `main`, 6 and 7; `DEMO_LEFT_OUT` lists the statuses of B3, B5 and B6 until those stories add their records). The copies: a new copy under `demo-<yyyymmdd>` switched to `demo` in one transaction by each release and every night, and `npm run demo:purge` for the old copies (#584, done when 5). A year of work in the demo company, so that every block of the dashboard and every list has data (#599). Open: the sessions and the refusal (#583); the nightly purge task in production waits for the owner · **Needs:** B1 to B10
 
 **Read first:** [isolation](../../multi-tenancy.md#isolation), [execution rules](../../state-machines.md#execution-rules), [pilot transitions](../../state-machines.md#pilot-transitions), [MVP-B2](../mvp/backend.md#mvp-b2-companies-are-separate), [MVP-B3](../mvp/backend.md#mvp-b3-sign-up-and-sign-in), the path `/auth/demo` in [openapi.yaml](../../api/openapi.yaml), the top of [schema.sql](../../data-model/schema.sql)
 
@@ -760,10 +760,11 @@ Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
 
 *Demo company*
 - The demo company is "Bright Home Services", a home service company in Los Angeles. Its people, customers and money are invented. Its address on the platform is `demo`.
-- It holds 8 weeks of work: the 6 weeks before today and the 2 weeks after it. Today has visits.
-- It has each status of each workflow of the [pilot transitions](../../state-machines.md#pilot-transitions) at least once. It also has answers of AI with sources, handovers, a quote that waits for approval, card payments, a refund, a dispute, sent reminders, tasks and notifications.
-- Size: 1 location, 6 employees, 40 customers, 15 leads, 30 orders, 25 invoices, 8 conversations and 3 documents for AI.
-- Emails end in `@example.com`. Phone numbers are between 555-0100 and 555-0199, which are not given to real people.
+- It holds a year of work: the 12 months before today and the 2 weeks after it. Dates count from the day of the build, so each nightly copy is fresh. Today every field worker who is not away has a visit, and every block of the owner's dashboard, with its 8 weeks and 30 days, has data.
+- It has each status of each workflow of the [pilot transitions](../../state-machines.md#pilot-transitions) at least once. It also has answers of AI with sources, handovers, a quote that waits for approval, card payments, a refund, a dispute, sent reminders, tasks, notifications and time off.
+- Size: 2 locations, 11 employees, about 210 customers with more addresses and contacts, about 190 leads, about 480 orders, about 420 invoices, about 45 conversations and 3 documents for AI. A copy has about 20,000 rows and takes 2 to 3 minutes to build.
+- The random choices of the year come from a fixed seed, so two copies built on the same day are equal.
+- Emails end in `@demo.example`. Phone numbers are between 555-0100 and 555-0199, which are not given to real people.
 - The script gives fixed ids to the records that the tour of [PILOT-F11](frontend.md#pilot-f11-guided-tour) opens, such as order SO-512 of Maria Perez. `DEMO_RECORDS` in `src/modules/demo/index.ts` exports them.
 
 *Building a copy*
