@@ -63,6 +63,10 @@ export function aiResolvers(deps: { storeOf: (tenantId: string) => Store; curren
         const { tenantId } = allowed(context, "ai.read");
         return [agentOf(deps.storeOf(tenantId), deps.currencyOf(tenantId))];
       },
+      aiResults: (_parent, args, context) => {
+        const { tenantId } = allowed(context, "ai.read");
+        return resultsOf(deps.storeOf(tenantId), args.period as { from: string; to: string });
+      },
     },
     Mutation: {
       aiAgentTry: (_parent, args, context) => {
@@ -138,4 +142,29 @@ function tryAnswer(store: Store, agent: MockRecord, question: string, first: boo
   if (PRICE_WORDS.test(question) && services.length === 0) return answer("I cannot name a price yet. I will ask a person from the team.", null, "no_price");
   if (citations.length > 0) return answer(citations[0].excerpt);
   return answer("I do not know this yet. I will ask a person from the team.", null, "no_answer");
+}
+
+/** Statuses in which a person has the conversation: it was handed over. */
+const WITH_PERSON = new Set(["HUMAN_QUEUED", "HUMAN_ACTIVE"]);
+
+/**
+ * The conversations created in the period, and those that AI solved alone: at least one answer of AI and no handover
+ * to a person (a handoff, a person has it, or a member answered the customer).
+ */
+export function resultsOf(store: Store, period: { from: string; to: string }) {
+  const from = Date.parse(period.from);
+  const to = Date.parse(period.to);
+  const conversations = store.all("Conversation").filter((record) => {
+    const created = Date.parse(String(record.createdAt));
+    return created >= from && created < to;
+  });
+  const messages = store.all("Message");
+  const solvedAlone = conversations.filter((conversation) => {
+    const own = messages.filter((message) => message.conversationId === conversation.id && !message.isInternal);
+    const authorType = (message: MockRecord) => (message.author as { type: string }).type;
+    const answeredByAi = own.some((message) => authorType(message) === "AI");
+    const handedOver = conversation.handoff != null || WITH_PERSON.has(String(conversation.status)) || own.some((message) => authorType(message) === "MEMBER");
+    return answeredByAi && !handedOver;
+  });
+  return { __typename: "AiResults", conversations: conversations.length, solvedAlone: solvedAlone.length };
 }

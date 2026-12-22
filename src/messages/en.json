@@ -2421,6 +2421,14 @@
         "link": "Open knowledge"
       }
     },
+    "results": {
+      "title": "Last {days} days",
+      "conversations": "Conversations",
+      "solvedAlone": "Solved by AI alone",
+      "share": "{percent}% of the conversations",
+      "none": "No conversations in the last {days} days.",
+      "hint": "Solved alone: AI answered and no person had to take over."
+    },
     "try": {
       "title": "Test chat",
       "text": "Write as a customer would. AI answers with the settings above, also before you save, and with your services, prices and documents. The test books nothing.",
