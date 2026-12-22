@@ -103,7 +103,7 @@ Read the guides in `node_modules/next/dist/docs/` before writing routes. The ins
 | Not in the plan | Visible with `UpgradePrompt` |
 | Tenant is read-only, or the demo | Disabled everywhere, with the same reason |
 
-Permissions, entitlements and tenant status come once with the shell and are read through `useCan("quote.manage")` and `useFeature("ai_analytics")`.
+Permissions, entitlements and tenant status come once with the shell and are read through `useCan("quote.manage")` and `useFeature("ai_analytics")`. An action that needs the range "all" of a permission, such as merging customers, reads `useCanForAll("customer.manage")`; with the range "own" it is hidden.
 
 ## Menu of the staff app
 

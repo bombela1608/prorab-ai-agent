@@ -12,6 +12,8 @@ export interface ShellValue {
   /** The company of the public demo (PILOT-F10). It is read-only, with the reason of the demo. */
   isDemo?: boolean;
   permissions: readonly string[];
+  /** The permissions of `permissions` whose range is "all", not "own". Missing means none. */
+  permissionsForAll?: readonly string[];
 }
 
 const ShellContext = createContext<ShellValue | null>(null);
@@ -37,6 +39,14 @@ export function useOptionalShell(): ShellValue | null {
  */
 export function useCan(permission: string): boolean {
   return usePermissions()(permission);
+}
+
+/**
+ * True if the person's role has the permission with the range "all". For an action that the server refuses with the
+ * range "own", such as merging customers (PILOT-B9).
+ */
+export function useCanForAll(permission: string): boolean {
+  return (useShell().permissionsForAll ?? []).includes(permission);
 }
 
 /** useCan for permissions known only while rendering, such as those of the pages a list links to. */

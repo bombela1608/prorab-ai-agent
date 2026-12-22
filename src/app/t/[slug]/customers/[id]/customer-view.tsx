@@ -13,7 +13,7 @@ import { invoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
 import { newKey, useRunChange } from "@/ui/data/client";
 import { describeFailure } from "@/ui/data/outcome";
-import { useCan, usePermissions, useReadOnly } from "@/ui/data/shell";
+import { useCan, useCanForAll, usePermissions, useReadOnly } from "@/ui/data/shell";
 import { contactText, formatAddress, formatDay, formatMoment, formatMoney } from "@/ui/format";
 import { hasPage } from "@/ui/menu";
 import { t } from "@/ui/messages";
@@ -62,6 +62,8 @@ export function CustomerView({
   const toast = useToast();
   const readOnly = useReadOnly();
   const canManage = useCan("customer.manage") && !readOnly;
+  // Merging needs the range "all" (PILOT-B9): a person with the range "own" does not see it.
+  const canMerge = useCanForAll("customer.manage") && !readOnly;
   const can = usePermissions();
   const base = `/t/${encodeURIComponent(slug)}`;
   const pageOf = (path: string) => hasPage(slug, path, can);
@@ -173,7 +175,7 @@ export function CustomerView({
           canManage
             ? [
                 { label: t("customers.edit"), onSelect: () => setEditing(true) },
-                { label: t("customers.merge.open"), onSelect: () => setMerging(true) },
+                ...(canMerge ? [{ label: t("customers.merge.open"), onSelect: () => setMerging(true) }] : []),
                 { label: t("customers.archive"), onSelect: () => setArchiving(true) },
               ]
             : []
