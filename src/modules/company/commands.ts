@@ -2,6 +2,7 @@ import { z } from "zod";
 import { defineCommand, ok, refused, refusedWith } from "@/platform/commands";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
+import { addressSaved, sameAddress } from "./address-saved";
 import { locationInput } from "./location-input";
 import { isSettingKey, SETTINGS } from "./settings";
 
@@ -26,19 +27,24 @@ export const saveLocation = defineCommand({
   name: "location.save",
   permission: "location.manage",
   input: z.object({ id: z.uuid().nullish(), input: locationInput, version: z.number().int().nullish() }),
-  async run({ tx, tenantId, now }, { id, input, version }) {
+  async run(scope, { id, input, version }) {
+    const { tx, tenantId, now } = scope;
     if (await nameTaken(tx, input.name, id ?? undefined)) {
       return refused({ code: "VALIDATION", reason: "taken", message: "Another location has this name.", field: ["input", "name"] });
     }
     const data = { name: input.name, address: input.address, timeZone: input.timeZone, businessHours: input.businessHours };
 
     if (!id) {
-      return ok(await tx.location.create({ data: { id: newId(), tenantId, ...data, createdAt: now, updatedAt: now } }));
+      const created = await tx.location.create({ data: { id: newId(), tenantId, ...data, createdAt: now, updatedAt: now } });
+      await addressSaved(scope, { type: "location", id: created.id });
+      return ok(created);
     }
     const current = await tx.location.findUnique({ where: { id } });
     if (!current) return notFound;
     if (version != null && version !== current.version) return versionOld(current);
-    return ok(await tx.location.update({ where: { id }, data: { ...data, updatedAt: now, version: { increment: 1 } } }));
+    const saved = await tx.location.update({ where: { id }, data: { ...data, updatedAt: now, version: { increment: 1 } } });
+    if (!sameAddress(current.address, data.address)) await addressSaved(scope, { type: "location", id });
+    return ok(saved);
   },
 });
 

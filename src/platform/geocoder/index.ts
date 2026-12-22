@@ -1,8 +1,9 @@
 import { config } from "@/platform/config";
+import { isDemoCompany } from "@/platform/demo";
 import { createAmazonLocationGeocoder } from "./amazon-location";
 import { createFakeGeocoder } from "./fake";
 import { createSimulatedGeocoder } from "./simulated";
-import { GeocoderUnavailableError, type Geocoder } from "./types";
+import { GeocoderUnavailableError, type Geocoder, type Position } from "./types";
 
 export { addressLine, GeocoderUnavailableError, LOCATE_TIMEOUT_MS, type GeoAddress, type Geocoder, type Position } from "./types";
 
@@ -34,4 +35,20 @@ export function geocoder(): Geocoder {
             : createMissingGeocoder();
   }
   return current;
+}
+
+/** Downtown Los Angeles, where the addresses of the demo company are (src/modules/demo/data.ts). */
+export const DEMO_CENTRE: Position = { latitude: 34.0522, longitude: -118.2437 };
+
+let demo: Geocoder | undefined;
+
+/**
+ * The geocoder for the addresses of a company: for a copy of the demo company the simulated one around DEMO_CENTRE, so
+ * the demo makes no request to Amazon Location and still shows travel times (PILOT-B11), else the geocoder of
+ * GEOCODER_ADAPTER. Cost: isDemoCompany.
+ */
+export async function geocoderFor(tenantId: string): Promise<Geocoder> {
+  if (!(await isDemoCompany(tenantId))) return geocoder();
+  demo ??= createSimulatedGeocoder({ centre: DEMO_CENTRE });
+  return demo;
 }
