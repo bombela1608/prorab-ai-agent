@@ -10,6 +10,7 @@ import { withTenant } from "@/platform/tenancy";
 import { APPOINTMENT } from "@/platform/transitions";
 import { dateInZone } from "@/platform/time/zones";
 import { missingSkills, requirementsOf, shiftPlan, skillsOf, teamFor } from "./availability";
+import { visitFits } from "./conflicts";
 import { afterLastDay, freeSlots, type Busy } from "./free-time";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION, visitStepRefusal } from "./rules";
 import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
@@ -88,7 +89,16 @@ function allowedEvents(row: { status: string; kind: string; assignments: unknown
  * does: reading the order of each visit there again would never end.
  */
 /** A visit in the shape of the schema. */
-export type Visit = Omit<VisitRow, "kind" | "status"> & { kind: string; status: string; allowedEvents: string[]; order: unknown; assignees: unknown[]; followUpOf: Visit | null };
+export type Visit = Omit<VisitRow, "kind" | "status"> & {
+  kind: string;
+  status: string;
+  allowedEvents: string[];
+  order: unknown;
+  assignees: unknown[];
+  followUpOf: Visit | null;
+  conflicts: string[];
+  travelMinutesAfter: number | null;
+};
 
 export async function visitsOf(tx: Transaction, context: RequestContext, rows: VisitRow[], options: { orders?: Map<string, unknown> } = {}): Promise<Visit[]> {
   if (rows.length === 0) return [];
@@ -104,6 +114,8 @@ export async function visitsOf(tx: Transaction, context: RequestContext, rows: V
   const seen = followUps.length > 0 && context.can("schedule.read") ? visitsInRange(scopeFilter(context, "schedule.read")) : null;
   const earlier = seen ? await tx.appointment.findMany({ where: { AND: [{ id: { in: followUps } }, seen] }, include: VISIT_INCLUDE }) : [];
   const shapedEarlier: Map<string, Visit> = new Map((await visitsOf(tx, context, earlier, { orders })).map((visit) => [visit.id, visit]));
+  // Why each visit no longer fits, and its travel to the next one (PILOT-B6).
+  const fits = await visitFits(tx, rows);
   return rows.map((row) => ({
     ...row,
     kind: row.kind.toUpperCase(),
@@ -112,6 +124,8 @@ export async function visitsOf(tx: Transaction, context: RequestContext, rows: V
     order: row.orderId ? (orders.get(row.orderId) ?? null) : null,
     assignees: row.assignments.map((assignment) => employees.get(assignment.employeeId)).filter((employee) => employee !== undefined),
     followUpOf: row.followUpOfId ? (shapedEarlier.get(row.followUpOfId) ?? null) : null,
+    conflicts: fits.get(row.id)?.conflicts ?? [],
+    travelMinutesAfter: fits.get(row.id)?.travelMinutesAfter ?? null,
   }));
 }
 
