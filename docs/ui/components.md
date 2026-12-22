@@ -194,6 +194,8 @@ History of a record.
 
 The parts of a record page, such as an order or an invoice: cards with a title, a table head and a summary of the main numbers. The classes are in `src/ui/record-section.ts`; pages keep their own elements and landmarks. A part whose content is already framed, such as the tasks table, takes the title only.
 
+They are used on the order, invoice, customer and lead pages, and for the forms of the settings pages (locations, tax, services). A selected item in a settings list takes `bg-brand-soft` with a brand border.
+
 ### DescriptionList
 
 Names and values of a record.
