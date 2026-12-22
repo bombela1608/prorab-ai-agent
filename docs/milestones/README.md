@@ -149,7 +149,7 @@ It is read in the same way. The items [needed from the owner](v1.0/integration.m
 | Stored messages of providers | 30 days |
 | Notifications | 90 days |
 | Demo session | 4 hours; 20 per IP in an hour; 120 requests a minute |
-| New copy of the demo | Every night at 03:00 in the time zone of the demo company. Old copies are deleted at 04:00 |
+| New copy of the demo | Every night at 12:00 UTC, in the release task: the old copies are deleted first, then the new copy is built |
 
 | Value of v1.0 | Setting |
 |---|---|

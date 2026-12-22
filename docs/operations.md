@@ -243,7 +243,7 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 
 **New copies.** A copy is built under `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy `demo-old-<yyyymmdd>`. Copies are built:
 
-- by each release, after the migrations;
+- by each release, after the update of the services;
 - every night by `npm run demo:nightly` in the release task, after the old copies are deleted (below). The worker never builds a copy, so emails, timers and events of real companies never wait for a build;
 - by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
 
