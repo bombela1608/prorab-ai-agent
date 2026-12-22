@@ -117,6 +117,18 @@ test("works with the keyboard alone: J opens the next, T takes, R resolves", asy
   await expectNoAxeErrors(page);
 });
 
+// A minute that turned between the server and the browser failed the hydration of the list, and React made the page
+// again: a click made meanwhile was lost (CI run 50980571374, "New customer from this visitor").
+test("the list shows the ages of the server, so a browser whose clock is ahead keeps the page", async ({ page }) => {
+  await fresh(page, "waiting");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.clock.setSystemTime(Date.now() + 5 * 60_000);
+  await open(page, `${INBOX}?view=all`);
+  await expect(page.getByText(/waiting \d+ min/).first()).toBeVisible();
+  expect(errors.filter((message) => message.includes("Hydration failed"))).toEqual([]);
+});
+
 // Issue #109: a change takes the answer of the server into the conversation, its row and the count, without loading
 // the page again.
 test("resolving updates the row and the count without loading the page again", async ({ page }) => {
