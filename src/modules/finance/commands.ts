@@ -15,6 +15,8 @@ import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platfor
 import {
   allocate,
   createInvoice,
+  issueCreditNote,
+  settleRefund,
   numberInvoice,
   hasUnpaidInvoice,
   locationOfInvoice,
@@ -27,7 +29,8 @@ import {
   type InvoiceLineData,
 } from "./billing";
 import { invoicesInRange, oldestLocationId, ordersInRange, paymentsInRange } from "./queries";
-import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, ISSUED_STATUSES, REASON_MAX, UNPAID_STATUSES } from "./rules";
+import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, ISSUED_STATUSES, PROVIDER_METHODS, REASON_MAX, PAYABLE_STATUSES, REFUNDABLE_PAYMENT_STATUSES } from "./rules";
+import { REFUND_REQUESTED } from "./refunds";
 import { INVOICE_SEND_REQUESTED, mainEmail } from "./sending";
 
 // Commands of invoices and payments: MVP-B8 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
@@ -263,6 +266,111 @@ export const issueInvoice = invoiceEventCommand("invoice.issue", "invoice.issue"
 export const discardInvoice = invoiceEventCommand("invoice.discard", "invoice.manage", "discarded");
 /** Voids an issued invoice without payments. The number stays used. */
 export const voidInvoice = invoiceEventCommand("invoice.void", "invoice.void", "voided", { reason: z.string() });
+/** Ends an invoice that will not be paid (PILOT-B5). A later payment is still accepted. */
+export const writeOffInvoice = invoiceEventCommand("invoice.writeOff", "invoice.void", "written_off", { reason: z.string() });
+
+/** A reason of a refund or a credit note: needed, and not too long. */
+function reasonProblem(reason: string): UserError | null {
+  if (!reason.trim()) return invalid(["reason"], "Enter a reason.", "required");
+  if (reason.trim().length > REASON_MAX) return invalid(["reason"], "The reason is too long.", "too_long");
+  return null;
+}
+
+/** An amount of money of a refund or a credit note: above zero, in the currency of the record. */
+function amountProblem(amount: { amount: bigint; currency: string }, currency: string): UserError | null {
+  if (amount.currency !== currency) return invalid(["amount"], "The amount must be in the currency of the company.", "wrong_currency");
+  if (amount.amount <= ZERO) return invalid(["amount"], "The amount must be above zero.", "not_positive");
+  return null;
+}
+
+/**
+ * Lowers what is owed on an issued invoice, with a reason (PILOT-B5). It cannot be more than the total minus earlier
+ * credit notes. On a paid invoice the money above what is still owed becomes credit of the customer.
+ */
+export const issueCreditNoteCommand = defineCommand({
+  name: "creditNote.issue",
+  permission: "invoice.void",
+  input: z.object({ invoiceId: id, amount: money, reason: z.string() }),
+  async run(scope, { invoiceId, amount, reason }) {
+    const found = await invoiceFor(scope, invoiceId, null, "invoice.void");
+    if (!found.invoice) return refused(notFound("invoice", ["invoiceId"]));
+    const { invoice } = found;
+    if (!ISSUED_STATUSES.includes(invoice.status)) return refused({ code: "INVALID_TRANSITION", message: "Only an issued invoice gets a credit note." });
+    const errors = [amountProblem(amount, invoice.currency), reasonProblem(reason)].filter((error): error is UserError => error !== null);
+    if (errors.length > 0) return refused(...errors);
+    const credited = (await scope.tx.creditNote.aggregate({ where: { invoiceId }, _sum: { amount: true } }))._sum.amount ?? ZERO;
+    if (amount.amount > invoice.total - credited) return refused(invalid(["amount"], "More than is left of the total after earlier credit notes.", "more_than_left"));
+    return ok({ id: await issueCreditNote(scope, invoiceId, amount.amount, reason.trim()) });
+  },
+});
+
+/**
+ * Gives back a part or all of a payment, never more than is left of it (PILOT-B5). Credit of the customer goes back
+ * first, without an invoice; the rest comes from `invoiceId`, or from the one invoice of the payment. With `creditNote`
+ * a credit note of that rest is made when it settles, so the invoice stays paid; without one the customer owes it again.
+ * Cash, check and bank refunds are only recorded, and settle at once. A card refund goes to the payment provider through
+ * the worker, and settles when the provider confirms it. The payment row is locked, so two refunds at the same time
+ * never give back more than was taken.
+ */
+export const refundPayment = defineCommand({
+  name: "payment.refund",
+  permission: "payment.refund",
+  input: z.object({ id, amount: money, reason: z.string(), creditNote: z.boolean(), invoiceId: id.nullish(), version }),
+  async run(scope, input) {
+    const { tx, tenantId, now } = scope;
+    const paymentId = input.id;
+    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for update`;
+    const payment = await tx.payment.findFirst({ where: { AND: [{ id: paymentId }, paymentsInRange(scopeFilter(scope, "payment.refund"), await oldestLocationId(tx))] } });
+    if (!payment) return refused(notFound("payment"));
+    const current = { id: paymentId };
+    if (input.version != null && input.version !== payment.version)
+      return refusedWith(current, { code: "CONFLICT", reason: "version_old", message: "The payment was changed in the meantime." });
+    if (!REFUNDABLE_PAYMENT_STATUSES.includes(payment.status))
+      return refusedWith(current, { code: "GUARD_FAILED", reason: "not_refundable", message: "Only a received payment can be refunded." });
+    const errors = [amountProblem(input.amount, payment.currency), reasonProblem(input.reason)].filter((error): error is UserError => error !== null);
+    if (errors.length > 0) return refusedWith(current, ...errors);
+    const amount = input.amount.amount;
+    const refunds = await tx.refund.findMany({ where: { paymentId, failedAt: null } });
+    const given = refunds.reduce((sum, refund) => sum + refund.amount, ZERO);
+    if (amount > payment.capturedAmount - given) return refusedWith(current, invalid(["amount"], "More than is left of the payment.", "more_than_left"));
+
+    // What of the payment is on each invoice, less refunds from it that wait for the provider.
+    const allocations = await tx.paymentAllocation.findMany({ where: { paymentId, reversedAt: null } });
+    const onInvoice = new Map<string, bigint>();
+    for (const allocation of allocations) onInvoice.set(allocation.invoiceId, (onInvoice.get(allocation.invoiceId) ?? ZERO) + allocation.amount);
+    for (const refund of refunds) if (refund.invoiceId && !refund.settledAt) onInvoice.set(refund.invoiceId, (onInvoice.get(refund.invoiceId) ?? ZERO) - refund.amount);
+    const credit = (await unallocated(tx, [payment])).get(payment.id)!;
+    const fromCredit = amount < credit ? amount : credit;
+    const rest = amount - fromCredit;
+    const named = input.invoiceId?.toLowerCase() ?? null;
+    if (named && !onInvoice.has(named)) return refusedWith(current, invalid(["invoiceId"], "The payment is not on this invoice."));
+    let invoiceId: string | null = null;
+    if (rest > ZERO) {
+      const invoices = [...onInvoice.entries()].filter(([, left]) => left > ZERO).map(([key]) => key);
+      invoiceId = named ?? (invoices.length === 1 ? invoices[0] : null);
+      if (!invoiceId)
+        return refusedWith(current, invalid(["invoiceId"], "The payment is on several invoices. Choose the invoice that the money comes from.", "invoice_required"));
+      if (rest > (onInvoice.get(invoiceId) ?? ZERO)) return refusedWith(current, invalid(["amount"], "More than this payment has on the invoice.", "more_than_left"));
+    }
+
+    const reason = input.reason.trim();
+    const parts = [
+      { amount: fromCredit, invoiceId: null as string | null, creditNoteWanted: false },
+      { amount: rest, invoiceId, creditNoteWanted: input.creditNote },
+    ].filter((part) => part.amount > ZERO);
+    const throughProvider = PROVIDER_METHODS.includes(payment.method);
+    for (const part of parts) {
+      const refundId = newId();
+      await tx.refund.create({
+        data: { id: refundId, tenantId, paymentId, ...part, currency: payment.currency, reason, idempotencyKey: refundId, createdAt: now, updatedAt: now },
+      });
+      if (throughProvider) await eventBus().publish(tx, { id: newId(), type: REFUND_REQUESTED, tenantId, occurredAt: now, entity: { type: "refund", id: refundId }, data: {} });
+      else await settleRefund(scope, refundId);
+    }
+    await tx.payment.update({ where: { id: paymentId }, data: { version: { increment: 1 }, updatedAt: now } });
+    return ok({ id: paymentId });
+  },
+});
 
 /**
  * Sends the PDF of an issued invoice again, to the given address or to the main email of the customer. It is the same
@@ -345,7 +453,7 @@ export const recordOfflinePayment = defineCommand({
       if (!invoice || invoice.customerId !== input.customerId) errors.push(invalid(field, "The invoice is not one of this customer."));
       else if (entry.amount.currency !== currency || entry.amount.amount <= ZERO)
         errors.push(invalid(["input", "allocations", String(index), "amount"], "The amount must be above zero, in the currency of the company."));
-      else if (!UNPAID_STATUSES.includes(invoice.status)) errors.push(invalid(field, "The invoice does not wait for money."));
+      else if (!PAYABLE_STATUSES.includes(invoice.status)) errors.push(invalid(field, "The invoice does not wait for money."));
       else if (entry.amount.amount > invoice.balance) guards.push({ code: "GUARD_FAILED", reason: "amount_too_high", message: "More than the balance of the invoice.", field });
     }
     let locationId: string | null = null;

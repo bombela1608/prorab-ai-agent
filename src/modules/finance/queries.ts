@@ -11,7 +11,7 @@ import { checkFilterIds, isUuid } from "@/platform/ids";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { INVOICE, PAYMENT } from "@/platform/transitions";
-import { ORDER_LINE_BILLING, orderBalance, unbilledAmount } from "./billing";
+import { ORDER_LINE_BILLING, orderBalance, unallocated, unbilledAmount } from "./billing";
 import { COUNTING_PAYMENT_STATUSES, paidOf, UNPAID_STATUSES } from "./rules";
 import { pageCursor, pageSize } from "@/platform/paging";
 import { AppError } from "@/platform/errors";
@@ -26,7 +26,7 @@ const NONE = { id: { in: [] as string[] } };
 const ZERO = BigInt(0);
 
 /** Events of an invoice and of a payment that people send through an operation, with the permission of each. */
-const INVOICE_EVENT_PERMISSIONS: Record<string, string> = { issued: "invoice.issue", discarded: "invoice.manage", voided: "invoice.void" };
+const INVOICE_EVENT_PERMISSIONS: Record<string, string> = { issued: "invoice.issue", discarded: "invoice.manage", voided: "invoice.void", written_off: "invoice.void" };
 const PAYMENT_EVENT_PERMISSIONS: Record<string, string> = { payment_returned: "payment.refund" };
 
 type OrdersInRange = (filter: ScopeFilter) => Prisma.SalesOrderWhereInput;
@@ -87,7 +87,12 @@ export function paymentsInRange(filter: ScopeFilter, oldest: string | null): Pri
 const LINE_INCLUDE = {
   catalogItem: { include: { prices: { where: { priceList: { isDefault: true } }, orderBy: { minQuantity: "asc" }, take: 1 } } },
 } satisfies Prisma.InvoiceLineInclude;
-const INVOICE_INCLUDE = { lines: { orderBy: { position: "asc" }, include: LINE_INCLUDE }, pdfFile: true } satisfies Prisma.InvoiceInclude;
+const CREDIT_NOTE_ORDER = [{ createdAt: "asc" }, { id: "asc" }] satisfies Prisma.CreditNoteOrderByWithRelationInput[];
+const INVOICE_INCLUDE = {
+  lines: { orderBy: { position: "asc" }, include: LINE_INCLUDE },
+  pdfFile: true,
+  creditNotes: { orderBy: CREDIT_NOTE_ORDER },
+} satisfies Prisma.InvoiceInclude;
 
 /** Shows the order of a record. Orders of these records are given; others are read only when a query asks for them. */
 function setOrder(target: Record<string, unknown>, context: RequestContext, orderId: string | null, known: ReadonlyMap<string, unknown>) {
@@ -126,7 +131,9 @@ export async function financeGraph(
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         });
   const invoiceRows = invoiceIds.length ? await tx.invoice.findMany({ where: { id: { in: invoiceIds } }, include: INVOICE_INCLUDE }) : [];
-  const paymentRows = paymentIds.length ? await tx.payment.findMany({ where: { id: { in: paymentIds } } }) : [];
+  const paymentRows = paymentIds.length
+    ? await tx.payment.findMany({ where: { id: { in: paymentIds } }, include: { refunds: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { creditNote: true } } } })
+    : [];
   // The customers that the caller has already, such as that of the order of the page, are not read again (#359).
   const knownCustomers = wanted.customers ?? new Map<string, unknown>();
   const customers = new Map<string, unknown>([
@@ -152,7 +159,9 @@ export async function financeGraph(
         next,
         context,
         await reachable(next, context, {
-          invoiceIds: allocations.map((allocation) => allocation.invoiceId).filter((id) => !invoiceIds.includes(id)),
+          invoiceIds: [...allocations.map((allocation) => allocation.invoiceId), ...paymentRows.flatMap((row) => row.refunds.flatMap((refund) => (refund.invoiceId ? [refund.invoiceId] : [])))].filter(
+            (id) => !invoiceIds.includes(id),
+          ),
           paymentIds: allocations.map((allocation) => allocation.paymentId).filter((id) => !paymentIds.includes(id)),
           orders: known,
         }),
@@ -164,6 +173,7 @@ export async function financeGraph(
     const money = (amount: bigint) => moneyOf(amount, row.currency);
     const events = [...new Set(INVOICE.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event))];
     const totals = lineTotals(row.lines.map((line) => ({ total: line.total, discount: line.discount, taxRate: line.taxRate.toString() })));
+    const credited = row.creditNotes.reduce((sum, note) => sum + note.amount, ZERO);
     const invoice: Record<string, unknown> = {
       ...row,
       kind: row.kind.toUpperCase(),
@@ -186,13 +196,14 @@ export async function financeGraph(
       tax: money(row.taxTotal),
       taxes: totals.taxes.map((entry) => ({ rate: entry.rate, amount: money(entry.tax) })),
       total: money(row.total),
-      paid: money(paidOf(row.status, row.total, row.balance)),
+      paid: money(paidOf(row.status, row.total, row.balance, credited)),
       balance: money(row.balance),
       // Null until the worker has made it.
       pdf: row.pdfFile ? fileOf(row.pdfFile, context) : null,
       // Online payment comes with the pilot.
       paymentUrl: null,
     };
+    invoice.creditNotes = row.creditNotes.map((note) => creditNoteOf(note, invoice));
     setOrder(invoice, context, row.orderId, known);
     invoices.set(row.id, invoice);
   }
@@ -203,6 +214,7 @@ export async function financeGraph(
     const own = allocations.filter((allocation) => allocation.paymentId === row.id);
     const active = own.filter((allocation) => allocation.reversedAt === null);
     const used = active.reduce((sum, allocation) => sum + allocation.amount, ZERO);
+    const creditRefunded = row.refunds.filter((refund) => !refund.failedAt && (!refund.invoiceId || refund.settledAt)).reduce((sum, refund) => sum + refund.amount, ZERO);
     const events = [...new Set(PAYMENT.rows.filter((entry) => entry.from === row.status).map((entry) => entry.event))];
     const payment: Record<string, unknown> = {
       ...row,
@@ -211,9 +223,9 @@ export async function financeGraph(
       allowedEvents: events.filter((event) => PAYMENT_EVENT_PERMISSIONS[event] && context.can(PAYMENT_EVENT_PERMISSIONS[event])),
       customer: customers.get(row.customerId),
       amount: money(row.amount),
-      // Refunds come with card payments in the pilot.
-      refunded: money(ZERO),
-      unallocated: money(COUNTING_PAYMENT_STATUSES.includes(row.status) ? row.amount - used : ZERO),
+      refunded: money(row.refunds.filter((refund) => refund.settledAt).reduce((sum, refund) => sum + refund.amount, ZERO)),
+      // Credit of the customer: on no invoice, and not given back by a refund (PILOT-B5). See unallocated in billing.ts.
+      unallocated: money(COUNTING_PAYMENT_STATUSES.includes(row.status) ? row.amount - used - creditRefunded : ZERO),
       receivedOn: row.receivedOn.toISOString().slice(0, 10),
       collectedBy: row.collectedByEmployeeId ? (collectors.get(row.collectedByEmployeeId) ?? null) : null,
       receipt: null,
@@ -226,6 +238,20 @@ export async function financeGraph(
         active.every((allocation) => invoices.has(allocation.invoiceId))
           ? allocated(invoices)
           : neighbours().then((other) => allocated(new Map([...other.invoices, ...invoices]))),
+    });
+    const refundOf = (refund: (typeof row.refunds)[number], shown: Map<string, unknown>) => ({
+      ...refund,
+      amount: money(refund.amount),
+      invoice: refund.invoiceId ? (shown.get(refund.invoiceId) ?? null) : null,
+      creditNote: refund.creditNote && shown.has(refund.creditNote.invoiceId) ? creditNoteOf(refund.creditNote, shown.get(refund.creditNote.invoiceId) as Record<string, unknown>) : null,
+    });
+    // A refund shows its invoice and credit note only to those who reach the invoice.
+    Object.defineProperty(payment, "refunds", {
+      enumerable: true,
+      get: () =>
+        row.refunds.every((refund) => !refund.invoiceId || invoices.has(refund.invoiceId))
+          ? row.refunds.map((refund) => refundOf(refund, invoices))
+          : neighbours().then((other) => row.refunds.map((refund) => refundOf(refund, new Map([...other.invoices, ...invoices])))),
     });
     setOrder(payment, context, row.orderId, known);
     payments.set(row.id, payment);
@@ -464,6 +490,38 @@ export async function readInvoices(context: RequestContext, args: Record<string,
     );
     const nodes = page.map((row) => graph.invoices.get(row.id)!);
     return { nodes, pageInfo: { hasNextPage: rows.length > first, endCursor: page.at(-1)?.id ?? null }, totalCount: await tx.invoice.count({ where }) };
+  });
+}
+
+/** A credit note in the shape of the schema, with its invoice. */
+function creditNoteOf(note: { amount: bigint; taxTotal: bigint; currency: string } & Record<string, unknown>, invoice: Record<string, unknown>) {
+  return { ...note, amount: moneyOf(note.amount, note.currency), tax: moneyOf(note.taxTotal, note.currency), invoice, pdf: null };
+}
+
+/** A credit note with its invoice, when the person reaches the invoice; else null. */
+export async function readCreditNote(context: RequestContext, id: string) {
+  if (!isUuid(id)) return null;
+  const note = await withTenant(context.tenantId, (tx) => tx.creditNote.findUnique({ where: { id }, select: { invoiceId: true } }));
+  if (!note) return null;
+  const invoice = (await readInvoice(context, note.invoiceId)) as { creditNotes: { id: string }[] } | null;
+  return invoice?.creditNotes.find((entry) => entry.id === id) ?? null;
+}
+
+/**
+ * Customer.credit (PILOT-B5): money of the customer's received payments that is on no invoice and kept for no order, less
+ * refunds of it. Only payments in the person's range of payment.read count; without it the credit is zero.
+ * Cost: three reads and one per call of `unallocated`, for each customer shown.
+ */
+export async function customerCredit(context: RequestContext, customerId: string) {
+  return withTenant(context.tenantId, async (tx) => {
+    const { currency } = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { currency: true } });
+    if (!context.can("payment.read")) return moneyOf(ZERO, currency);
+    const payments = await tx.payment.findMany({
+      where: { AND: [{ customerId, orderId: null, status: { in: COUNTING_PAYMENT_STATUSES } }, paymentsInRange(scopeFilter(context, "payment.read"), await oldestLocationId(tx))] },
+      select: { id: true, amount: true },
+    });
+    const free = await unallocated(tx, payments);
+    return moneyOf([...free.values()].reduce((sum, amount) => sum + (amount > ZERO ? amount : ZERO), ZERO), currency);
   });
 }
 

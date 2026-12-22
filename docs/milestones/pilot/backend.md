@@ -319,7 +319,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As a developer, I never charge twice and never lose a payment.
 
-**Status:** Not started · **Needs:** B4, B10
+**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, `paymentAllocate`, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
 
 **Read first:** [payment](../../state-machines.md#payment), [invoice](../../state-machines.md#invoice) and [connection](../../state-machines.md#integration-connection) workflow, [finance](../../data-model/07-finance.md), [MVP-B8](../mvp/backend.md#mvp-b8-invoices-and-recorded-payments)
 
@@ -374,7 +374,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - `invoiceWriteOff` ends an invoice that will not be paid. A later payment is still accepted.
 
 *Comparison*
-- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice + settled refunds without a credit note.
+- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice. A settled refund takes its money off the invoice that it came from, so without a credit note the customer owes it again, and with one the balance stays.
 - Every night our totals are compared with Stripe's, for each connected account and for the last 3 days. A difference is reported to us, with the ids. Nothing is corrected by itself.
 
 **Decided**

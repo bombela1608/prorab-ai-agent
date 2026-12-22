@@ -8,8 +8,8 @@ import { log } from "@/platform/log";
 import { lockCurrency } from "@/platform/tenancy";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 // The workflows call these functions as guards and effects; the transitions are used only inside the functions.
-import { created, INVOICE, mustTransition, SALES_ORDER } from "@/platform/transitions";
-import { COUNTING_PAYMENT_STATUSES, INVOICE_DUE_DAYS, INVOICE_NUMBERS, ISSUED_STATUSES, PENDING_STATUSES, UNPAID_STATUSES } from "./rules";
+import { created, INVOICE, mustTransition, PAYMENT, SALES_ORDER } from "@/platform/transitions";
+import { COUNTING_PAYMENT_STATUSES, CREDIT_NOTE_NUMBERS, INVOICE_DUE_DAYS, INVOICE_NUMBERS, ISSUED_STATUSES, PENDING_STATUSES, UNPAID_STATUSES } from "./rules";
 
 // What invoices and payments do to each other and to their order, inside the transaction of the change (MVP-B8). The
 // workflows in src/platform/transitions/definitions.ts call these as guards and effects.
@@ -87,6 +87,9 @@ export const lineOfOrder = (line: Awaited<ReturnType<typeof unbilledLines>>[numb
   taxRate: line.taxRate.toString(),
 });
 
+/** Statuses of an invoice that let its order close. */
+const SETTLED_INVOICE_STATUSES = ["paid", "uncollectible"];
+
 /**
  * May the order be closed? An order with a total of zero always. Otherwise it needs a paid invoice, no invoice that is
  * still to issue or to pay, and no line that is not billed.
@@ -94,7 +97,8 @@ export const lineOfOrder = (line: Awaited<ReturnType<typeof unbilledLines>>[numb
 export async function orderSettles(tx: Transaction, orderId: string): Promise<boolean> {
   const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } });
   if (order.total === ZERO) return true;
-  const paid = await tx.invoice.count({ where: { orderId, status: "paid" } });
+  // A written-off invoice ends like a paid one: nothing more is waited for (PILOT-B5).
+  const paid = await tx.invoice.count({ where: { orderId, status: { in: SETTLED_INVOICE_STATUSES } } });
   const pending = await tx.invoice.count({ where: { orderId, status: { in: PENDING_STATUSES } } });
   const open = await unbilledLines(tx, orderId);
   return paid > 0 && pending === 0 && open.length === 0;
@@ -126,13 +130,19 @@ export async function locationOfInvoice(tx: Transaction, orderId: string | null)
   return tx.location.findFirstOrThrow({ orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
 }
 
-/** The money of each payment that is not on an invoice yet, by the id of the payment. One query for all of them. */
+/**
+ * The money of each payment that is on no invoice, by the id of the payment: its credit. Refunds of credit that did not
+ * fail are taken off, also while they wait for the provider, so the same credit is never given back twice. A settled
+ * refund from an invoice took its money off the invoice, and that money left too (PILOT-B5).
+ * Two queries for all of them.
+ */
 export async function unallocated(tx: Transaction, payments: { id: string; amount: bigint }[]): Promise<Map<string, bigint>> {
-  const sums = payments.length
-    ? await tx.paymentAllocation.groupBy({ by: ["paymentId"], where: { paymentId: { in: payments.map((payment) => payment.id) }, reversedAt: null }, _sum: { amount: true } })
-    : [];
+  const ids = payments.map((payment) => payment.id);
+  const sums = ids.length ? await tx.paymentAllocation.groupBy({ by: ["paymentId"], where: { paymentId: { in: ids }, reversedAt: null }, _sum: { amount: true } }) : [];
+  const refunds = ids.length ? await tx.refund.groupBy({ by: ["paymentId"], where: { paymentId: { in: ids }, failedAt: null, OR: [{ invoiceId: null }, { settledAt: { not: null } }] }, _sum: { amount: true } }) : [];
   const allocated = new Map(sums.map((row) => [row.paymentId, row._sum.amount ?? ZERO]));
-  return new Map(payments.map((payment) => [payment.id, payment.amount - (allocated.get(payment.id) ?? ZERO)]));
+  const returned = new Map(refunds.map((row) => [row.paymentId, row._sum.amount ?? ZERO]));
+  return new Map(payments.map((payment) => [payment.id, payment.amount - (allocated.get(payment.id) ?? ZERO) - (returned.get(payment.id) ?? ZERO)]));
 }
 
 /** Puts money of a payment on an invoice. The caller has checked the amount against the balance. */
@@ -140,18 +150,29 @@ export async function allocate(scope: CommandScope, paymentId: string, invoiceId
   await scope.tx.paymentAllocation.create({ data: { id: newId(), tenantId: scope.tenantId, paymentId, invoiceId, amount, createdAt: scope.now, updatedAt: scope.now } });
 }
 
-/**
- * Balance = total − money on the invoice from payments that are not taken back. Saves it and, for an issued invoice,
- * sends `balance_changed`, whose guards choose `paid`, `partially_paid` or `open`.
- */
-export async function refreshBalance(scope: CommandScope, invoiceId: string): Promise<void> {
-  const { tx } = scope;
-  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { total: true, status: true } });
+/** Money of payments on an invoice that is not taken back: what was paid on it, net of refunds (PILOT-B5). */
+export async function moneyOnInvoice(tx: Transaction, invoiceId: string): Promise<bigint> {
   const sum = await tx.paymentAllocation.aggregate({
     where: { invoiceId, reversedAt: null, payment: { status: { in: COUNTING_PAYMENT_STATUSES } } },
     _sum: { amount: true },
   });
-  const balance = invoice.total - (sum._sum.amount ?? ZERO);
+  return sum._sum.amount ?? ZERO;
+}
+
+/** The sum of the credit notes of an invoice. */
+export async function creditedOf(tx: Transaction, invoiceId: string): Promise<bigint> {
+  return (await tx.creditNote.aggregate({ where: { invoiceId }, _sum: { amount: true } }))._sum.amount ?? ZERO;
+}
+
+/**
+ * Balance = total − credit notes − money on the invoice from payments that are not taken back. A settled refund lowers
+ * the money on the invoice that it came from, so the customer owes it again unless a credit note of the same amount was
+ * made (PILOT-B5). Saves it and, for an issued invoice, sends `balance_changed`, whose guards choose the new status.
+ */
+export async function refreshBalance(scope: CommandScope, invoiceId: string): Promise<void> {
+  const { tx } = scope;
+  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { total: true, status: true } });
+  const balance = invoice.total - (await creditedOf(tx, invoiceId)) - (await moneyOnInvoice(tx, invoiceId));
   await tx.invoice.update({ where: { id: invoiceId }, data: { balance } });
   // More money than the total counts as paid (#137). Payments are checked against the balance, so this should not
   // happen; it is logged so it is not hidden (#337).
@@ -246,4 +267,80 @@ export function orderBalance(
 /** Does the order have an issued invoice that still waits for money? Then a payment goes on it, not on the order. */
 export async function hasUnpaidInvoice(tx: Transaction, orderId: string): Promise<boolean> {
   return (await tx.invoice.count({ where: { orderId, status: { in: UNPAID_STATUSES } } })) > 0;
+}
+
+/**
+ * Takes `amount` of money off an invoice, the newest allocations first, of one payment when it is given. An allocation
+ * that keeps a part is ended and made again with that part, so the history shows both. The caller locked the invoice and
+ * refreshes its balance. The money taken off is credit of the customer again, unless a refund gives it back.
+ */
+export async function lowerAllocations(scope: CommandScope, invoiceId: string, amount: bigint, paymentId?: string): Promise<void> {
+  const { tx, tenantId, now } = scope;
+  const allocations = await tx.paymentAllocation.findMany({
+    where: { invoiceId, reversedAt: null, ...(paymentId ? { paymentId } : { payment: { status: { in: COUNTING_PAYMENT_STATUSES } } }) },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  let left = amount;
+  for (const allocation of allocations) {
+    if (left <= ZERO) break;
+    const taken = allocation.amount < left ? allocation.amount : left;
+    await tx.paymentAllocation.update({ where: { id: allocation.id }, data: { reversedAt: now, updatedAt: now, version: { increment: 1 } } });
+    if (taken < allocation.amount)
+      await tx.paymentAllocation.create({ data: { id: newId(), tenantId, paymentId: allocation.paymentId, invoiceId, amount: allocation.amount - taken, createdAt: now, updatedAt: now } });
+    left -= taken;
+  }
+  // The callers check the amount against the money on the invoice first, so this is a defect.
+  if (left > ZERO) throw new Error(`The invoice ${invoiceId} has ${left} less money on it than is taken off.`);
+}
+
+/**
+ * Makes a credit note of an issued invoice, with the next number and the tax in the share of the invoice, rounded to the
+ * nearest minor unit. Money on the invoice above what is still owed becomes credit of the customer. Refreshes the
+ * balance. The caller locked the invoice and checked the amount. Returns its id.
+ */
+export async function issueCreditNote(scope: CommandScope, invoiceId: string, amount: bigint, reason: string): Promise<string> {
+  const { tx, tenantId, now } = scope;
+  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { total: true, taxTotal: true, currency: true } });
+  const tax = invoice.total > ZERO ? (amount * invoice.taxTotal * BigInt(2) + invoice.total) / (invoice.total * BigInt(2)) : ZERO;
+  const id = newId();
+  await tx.creditNote.create({
+    data: {
+      id,
+      tenantId,
+      number: await nextNumber(scope, CREDIT_NOTE_NUMBERS),
+      invoiceId,
+      amount,
+      taxTotal: tax,
+      currency: invoice.currency,
+      reason,
+      issuedBy: scope.actor.type === "member" ? scope.actor.id : null,
+      createdAt: now,
+      updatedAt: now,
+    },
+  });
+  const over = (await moneyOnInvoice(tx, invoiceId)) - (invoice.total - (await creditedOf(tx, invoiceId)));
+  if (over > ZERO) await lowerAllocations(scope, invoiceId, over);
+  await refreshBalance(scope, invoiceId);
+  return id;
+}
+
+/**
+ * A refund is settled: the money is back with the customer. A refund of credit changes no invoice. A refund from an
+ * invoice takes its money off it; with a credit note of the same amount the balance stays, without one the customer
+ * owes it again. Then the payment is `partially_refunded` or `refunded`. The caller locked the refund, which is neither
+ * settled nor failed.
+ */
+export async function settleRefund(scope: CommandScope, refundId: string): Promise<void> {
+  const { tx, now } = scope;
+  const refund = await tx.refund.findUniqueOrThrow({ where: { id: refundId } });
+  await tx.refund.update({ where: { id: refundId }, data: { settledAt: now, updatedAt: now, version: { increment: 1 } } });
+  if (refund.invoiceId) {
+    await tx.$executeRaw`select 1 from invoice where id = ${refund.invoiceId}::uuid for update`;
+    await lowerAllocations(scope, refund.invoiceId, refund.amount, refund.paymentId);
+    if (refund.creditNoteWanted) {
+      const creditNoteId = await issueCreditNote(scope, refund.invoiceId, refund.amount, refund.reason);
+      await tx.refund.update({ where: { id: refundId }, data: { creditNoteId } });
+    } else await refreshBalance(scope, refund.invoiceId);
+  }
+  await mustTransition(scope, { workflow: PAYMENT, id: refund.paymentId }, "refund_settled");
 }
