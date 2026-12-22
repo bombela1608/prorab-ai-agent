@@ -383,8 +383,8 @@ Asks for password, passkey or code before a sensitive action.
 
 Leads through steps on several pages. Each step points at an element with `data-tour`.
 
-- Props: `steps`, `onEnd`
-- States: step, waiting for the element, element missing, small, phone sheet
+- Props: `steps`, `name` (the key of the step in the session storage), `path`, `onNavigate`, `onEnd`
+- States: step, waiting for the element (no box, up to 5 seconds), element missing, small, phone sheet
 
 ### Toast
 

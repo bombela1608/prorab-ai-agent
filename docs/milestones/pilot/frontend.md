@@ -452,7 +452,7 @@ Operations: REST `/auth/demo`, `/auth/sign-out`; `tenant`, `account`
 
 As a visitor of the demo, I follow a short tour and understand what the product does for my company.
 
-**Status:** Not started · **Needs:** F10, F2, F4, F5, F7, F8, F9
+**Status:** In progress. Built (#587): the component Tour in `src/ui` on Radix Popover, with its stories at 320 and 1280 px. Open: the steps of both tours in `src/app/demo/tours.ts`, the `data-tour` attributes on the pages, "Show me around", "Take the phone tour" and "Take the office tour", and done when 1 and 3 · **Needs:** F10, F2, F4, F5, F7, F8, F9
 
 **Read first:** [PILOT-F10](#pilot-f10-demo), `DEMO_RECORDS` in [PILOT-B11](backend.md#pilot-b11-public-demo); wireframes [tour](../../wireframes/tour.svg), [tour on a phone](../../wireframes/tour-phone.svg)
 

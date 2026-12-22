@@ -2330,5 +2330,15 @@
     "previewText": "Your quote is ready. Check it and accept it online.",
     "previewButton": "Accept quote",
     "saved": "The brand is saved."
+  },
+  "tour": {
+    "label": "Tour",
+    "number": "{number} of {total}",
+    "announce": "Step {number} of {total}: {title}",
+    "back": "Back",
+    "next": "Next",
+    "end": "End tour",
+    "away": "The tour waits at step {number} of {total}.",
+    "continue": "Continue the tour"
   }
 }
