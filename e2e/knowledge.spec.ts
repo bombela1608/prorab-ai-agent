@@ -105,3 +105,27 @@ test("a document withdrawn in another tab is withdrawn again without an error", 
   await expect(page.getByText(`Twice ${id} was already withdrawn or changed.`, { exact: false })).toBeVisible();
   await expect(row.getByText("Withdrawn")).toBeVisible();
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("Try a question finds a customer passage with its document, and a staff one only as staff", async ({ page }) => {
+    const tryIt = page.getByRole("region", { name: "Try a question" });
+    await tryIt.scrollIntoViewIfNeeded();
+    await ask(page, "How long is the warranty on parts?", "Customer");
+    const found = page.getByRole("list", { name: "Passages found" });
+    const warranty = found.getByRole("listitem").filter({ hasText: "Warranty policy" }).first();
+    await expect(warranty.getByText("Every repair has a warranty of 12 months on parts and work.")).toBeVisible();
+    await expect(warranty.getByText(/^Match \d+%$/)).toBeVisible();
+    await expectNoAxeErrors(page);
+
+    await ask(page, "Sundays emergencies office", "Customer");
+    // The price list also names Sundays, so the answer has come before the handbook is looked for.
+    await expect(found.getByText("Price list 2026")).toBeVisible();
+    await expect(found.getByText("Staff handbook")).toHaveCount(0);
+    await ask(page, "Sundays emergencies office", "Staff");
+    await expect(found.getByText("Staff handbook")).toBeVisible();
+    // Nothing on the page is wider than the phone.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  });
+});
