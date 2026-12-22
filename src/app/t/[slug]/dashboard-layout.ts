@@ -3,10 +3,10 @@
 // week (8) and Needs attention (4); 3 today and this week (8) and My tasks (4); 4 lead pipeline, waiting conversations
 // and top unpaid invoices (4 each); 5 recent payments and activity (6 each); 6 quotes with the customer, conversion and
 // cash expected this week (4 each); 7 overdue follow-ups and AI activity (6 each); 8 orders by status and team today (6
-// each, third wave #549, #547). The crew view is part of Today.
+// each, third wave #549, #547), 9 customers (6, #548). The crew view is part of Today.
 // Below that one column, in the order a person on the phone looks first: the checklist, numbers, today, what needs
 // attention, quotes to approve, own tasks, overdue follow-ups, waiting conversations, leads, revenue, the week, unpaid invoices, payments,
-// activity, then quotes with the customer, cash this week, conversion, AI activity, orders by status and team today last.
+// activity, then quotes with the customer, cash this week, conversion, AI activity, orders by status, team today and customers last.
 // The choice of period and location (D25) sits between the checklist and the numbers, on the phone too.
 // Blocks not built yet are left out. The blocks of the left and the right column start at their own column, and the
 // grid fills a gap with the next block that fits ("dense"), so a missing block leaves no hole.
@@ -39,4 +39,6 @@ export const SLOT = {
   orders: "order-18 lg:order-16 lg:col-span-6",
   /** Team today (PILOT-F7.D22): beside the orders, last on the phone. */
   team: "order-19 lg:order-17 lg:col-span-6",
+  /** Customers (PILOT-F7.D23): new this month and who paid the most; beside the orders, last on the phone. */
+  customers: "order-20 lg:order-18 lg:col-span-6",
 } as const;

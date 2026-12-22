@@ -58,6 +58,9 @@ query Dashboard($period: DateRange!, $locationId: ID) {
     conversion { from to leads quoted won }
     # The block Team today (PILOT-F7.D22).
     teamToday { employee { id fullName } status awayUntil visits }
+    # The block Customers (PILOT-F7.D23).
+    newCustomers { count change from to }
+    topCustomers { customer { id displayName } amount { amount currency } from to }
   }
 }
 

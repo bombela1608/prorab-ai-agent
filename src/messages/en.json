@@ -2288,6 +2288,16 @@
       "awayUntil": "Away until {date}",
       "visitOne": "1 visit today",
       "visits": "{count} visits today"
+    },
+    "customers": {
+      "title": "Customers",
+      "newThisMonth": "New this month",
+      "top": "Paid the most in 90 days",
+      "customer": "Customer",
+      "paid": "Paid",
+      "noPayments": "No payments in the last 90 days",
+      "empty": "No customers yet",
+      "import": "Import customers"
     }
   },
   "import": {
@@ -2361,5 +2371,15 @@
         "notBuilt": "The demo is not built on the server yet."
       }
     }
+  },
+  "tour": {
+    "label": "Tour",
+    "number": "{number} of {total}",
+    "announce": "Step {number} of {total}: {title}",
+    "back": "Back",
+    "next": "Next",
+    "end": "End tour",
+    "away": "The tour waits at step {number} of {total}.",
+    "continue": "Continue the tour"
   }
 }

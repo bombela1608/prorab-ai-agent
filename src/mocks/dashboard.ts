@@ -1,6 +1,6 @@
 import type { GraphQLFieldResolver } from "graphql";
 import { ON_HOLD_DAYS } from "@/modules/reports/parts";
-import { BOARD_LEAD_STATUSES, changeOf, ORDER_STATUS_BARS, weekOf, weeksUpTo } from "@/modules/reports/rules";
+import { BOARD_LEAD_STATUSES, changeOf, monthsToCompare, ORDER_STATUS_BARS, weekOf, weeksUpTo } from "@/modules/reports/rules";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
@@ -43,10 +43,15 @@ export interface DashboardLists {
   employees: Resolver;
   appointments: Resolver;
   timeOff: Resolver;
+  customers: Resolver;
 }
 
 /** Rows of the block Team today, as TEAM_TODAY_MAX of the server (PILOT-F7.D22). */
 const TEAM_TODAY_MAX = 20;
+
+/** The block Customers, as TOP_CUSTOMERS_MAX and TOP_CUSTOMERS_DAYS of the server (PILOT-F7.D23). */
+const TOP_CUSTOMERS_MAX = 5;
+const TOP_CUSTOMERS_DAYS = 90;
 
 /** Rows of one page of a list, as the largest page the lists give. */
 const PAGE = 100;
@@ -190,6 +195,31 @@ export function dashboardResolvers(deps: {
           }
           return result;
         };
+        // PILOT-F7.D23: the new customers of this month against the same days of last month, and the five who paid the
+        // most in 90 days, each the sum of their payments list with the same filter; archived customers left out.
+        const spanOf = (range: { from: string; to: string }) => ({ from: zonedToUtcOrThrow(range.from, "00:00", zone).toISOString(), to: zonedToUtcOrThrow(addDays(range.to, 1), "00:00", zone).toISOString() });
+        const newCustomers = async () => {
+          if (!session.can("customer.read")) return null;
+          const months = monthsToCompare(dateInZone(new Date(), zone));
+          const count = async (range: { from: string; to: string }) => (await rows(deps.lists.customers, { filter: { created: spanOf(range) } })).length;
+          const [now, before] = [await count(months.now), await count(months.before)];
+          return { __typename: "DashboardNewCustomers", count: now, change: changeOf(BigInt(now), BigInt(before)), ...spanOf(months.now) };
+        };
+        const topCustomers = async () => {
+          if (!session.can("customer.read") || !session.can("payment.read")) return null;
+          const today = dateInZone(new Date(), zone);
+          const span = spanOf({ from: addDays(today, -(TOP_CUSTOMERS_DAYS - 1)), to: today });
+          const listed = new Map((await rows(deps.lists.customers, {})).map((customer) => [customer.id, customer]));
+          const totals = new Map<string, bigint>();
+          for (const payment of await rows(deps.lists.payments, { status: RECEIVED, period: span })) {
+            const id = (payment.customer as MockRecord | undefined)?.id;
+            if (id && listed.has(id)) totals.set(id, (totals.get(id) ?? BigInt(0)) + cents(payment.amount));
+          }
+          return [...totals]
+            .sort(([a, x], [b, y]) => (y > x ? 1 : y < x ? -1 : a.localeCompare(b)))
+            .slice(0, TOP_CUSTOMERS_MAX)
+            .map(([id, amount]) => ({ __typename: "DashboardTopCustomer", customer: listed.get(id), amount: money(amount), ...span }));
+        };
         const sum = (records: MockRecord[]) => money(records.reduce((total, invoice) => total + cents(invoice.balance), BigInt(0)));
         return {
           __typename: "OwnerDashboard",
@@ -216,6 +246,8 @@ export function dashboardResolvers(deps: {
           conversion: await conversion(),
           orderStatuses,
           teamToday: await teamToday(),
+          newCustomers: await newCustomers(),
+          topCustomers: await topCustomers(),
         };
       },
     },

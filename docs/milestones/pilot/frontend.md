@@ -288,7 +288,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 
 As an owner, I start with my existing customers and see how the month goes.
 
-**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26) and team today (D22). Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
+**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23). Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B8](backend.md#pilot-b8-sms-and-email), [PILOT-B9](backend.md#pilot-b9-import-and-clean-records); wireframes [dashboard](../../wireframes/owner-dashboard.svg), [import](../../wireframes/customer-import.svg), [merge](../../wireframes/customer-merge.svg), [channels](../../wireframes/channels.svg)
 
@@ -452,7 +452,7 @@ Operations: REST `/auth/demo`, `/auth/sign-out`; `tenant`, `account`
 
 As a visitor of the demo, I follow a short tour and understand what the product does for my company.
 
-**Status:** Not started · **Needs:** F10, F2, F4, F5, F7, F8, F9
+**Status:** In progress. Built (#587): the component Tour in `src/ui` on Radix Popover, with its stories at 320 and 1280 px. Open: the steps of both tours in `src/app/demo/tours.ts`, the `data-tour` attributes on the pages, "Show me around", "Take the phone tour" and "Take the office tour", and done when 1 and 3 · **Needs:** F10, F2, F4, F5, F7, F8, F9
 
 **Read first:** [PILOT-F10](#pilot-f10-demo), `DEMO_RECORDS` in [PILOT-B11](backend.md#pilot-b11-public-demo); wireframes [tour](../../wireframes/tour.svg), [tour on a phone](../../wireframes/tour-phone.svg)
 
