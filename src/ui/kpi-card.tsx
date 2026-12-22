@@ -35,7 +35,7 @@ export function KpiCard({ label, value, trend, detail, chart, href, className }:
     <>
       <span className="text-sm font-medium text-text-muted">{label}</span>
       <span className="flex flex-wrap items-end justify-between gap-2">
-        <span className="text-2xl font-semibold text-text tabular-nums">{value}</span>
+        <span className="text-2xl font-bold tracking-heading text-text tabular-nums">{value}</span>
         {chart}
       </span>
       {trend && Arrow && (
@@ -47,9 +47,9 @@ export function KpiCard({ label, value, trend, detail, chart, href, className }:
       {detail && <span className="text-sm text-text-muted">{detail}</span>}
     </>
   );
-  const box = "flex min-h-24 flex-col gap-1 rounded-card border border-border bg-surface p-4";
+  const box = "flex min-h-24 flex-col gap-1 rounded-card border border-border bg-surface p-5 shadow-card";
   return href ? (
-    <Link href={href} className={cn(box, "hover:bg-surface-muted focus-visible:outline-2", className)}>
+    <Link href={href} className={cn(box, "hover:border-brand focus-visible:outline-2", className)}>
       {body}
     </Link>
   ) : (

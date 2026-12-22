@@ -30,6 +30,7 @@ import { clearOffline, waitingCount } from "./data/offline-store";
 import { useMenuCounts } from "./data/menu-counts";
 import { clearRecentRecords } from "./data/recent-records";
 import { useOptionalShell } from "./data/shell";
+import { BrandMark } from "./brand-mark";
 import { cn } from "./cn";
 import { DemoBanner } from "./demo-banner";
 import { currentHref, type MenuGroup } from "./menu";
@@ -85,14 +86,14 @@ function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () =
         className={cn(
           "flex min-h-control items-center gap-3 rounded-control px-3 text-base",
           nested && "pl-11",
-          current ? "bg-brand-soft font-semibold text-brand" : "text-text hover:bg-surface-muted",
+          current ? "bg-brand-soft font-bold text-brand" : "font-medium text-text hover:bg-surface-muted hover:text-brand",
         )}
       >
         {Icon && <Icon aria-hidden size={20} className="shrink-0" />}
         {text}
         {count ? (
           <>
-            <span aria-hidden className="ml-auto rounded-full bg-brand px-2 text-sm font-semibold text-on-brand">
+            <span aria-hidden className="ml-auto rounded-pill bg-brand px-2 text-sm font-bold text-on-brand">
               {count}
             </span>
             <span className="sr-only">{t("shell.navCount", { count })}</span>
@@ -170,7 +171,7 @@ export function AppShell({ menu, tenant, member, companies, search, notification
         {t("shell.skipToContent")}
       </a>
 
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-surface px-4">
+      <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border bg-surface/95 px-4 backdrop-blur lg:px-6">
         <Radix.Root open={open} onOpenChange={setOpen}>
           <Radix.Trigger className="rounded-control p-2 text-text hover:bg-surface-muted lg:hidden" aria-label={t("shell.openMenu")}>
             <MenuIcon aria-hidden size={20} />
@@ -183,7 +184,10 @@ export function AppShell({ menu, tenant, member, companies, search, notification
               className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-surface p-4 shadow-overlay lg:hidden"
             >
               <div className="flex items-center justify-between">
-                <Radix.Title className="font-brand text-xl font-bold text-brand">{t("common.appName")}</Radix.Title>
+                <Radix.Title className="flex items-center gap-2 font-brand text-xl font-extrabold tracking-heading text-text">
+                  <BrandMark />
+                  {t("common.appName")}
+                </Radix.Title>
                 <Radix.Close className="rounded-control p-2 hover:bg-surface-muted" aria-label={t("shell.closeMenu")}>
                   <X aria-hidden size={20} />
                 </Radix.Close>
@@ -193,7 +197,10 @@ export function AppShell({ menu, tenant, member, companies, search, notification
           </Radix.Portal>
         </Radix.Root>
 
-        <span className="hidden w-52 font-brand text-xl font-bold text-brand lg:block">{t("common.appName")}</span>
+        <span className="hidden w-52 items-center gap-2 font-brand text-xl font-extrabold tracking-heading text-text lg:flex">
+          <BrandMark />
+          {t("common.appName")}
+        </span>
 
         {others.length > 0 ? (
           <Menu.Root>
@@ -267,7 +274,7 @@ export function AppShell({ menu, tenant, member, companies, search, notification
 
       <div className="flex flex-1">
         {/* The menu is a navigation landmark of its own; an aside around it would add an unnamed complementary one. */}
-        <div className="hidden w-64 shrink-0 border-r border-border bg-surface p-4 lg:block">
+        <div className="hidden w-64 shrink-0 border-r border-border bg-surface px-3 py-5 lg:block">
           <Navigation menu={menu} />
         </div>
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 p-4 focus:outline-none sm:p-6 lg:p-8">

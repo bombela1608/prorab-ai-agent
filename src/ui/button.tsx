@@ -10,7 +10,7 @@ export type ButtonTone = "primary" | "secondary" | "quiet" | "danger";
 // Hover only on an enabled button: a disabled one that changed under the pointer looked clickable (#258).
 const TONES: Record<ButtonTone, string> = {
   primary: "bg-brand text-on-brand enabled:hover:bg-brand-hover border border-transparent",
-  secondary: "bg-surface text-text border border-border-input enabled:hover:bg-surface-muted",
+  secondary: "bg-surface text-text border border-border-input enabled:hover:border-brand enabled:hover:text-brand",
   quiet: "bg-transparent text-brand border border-transparent enabled:hover:bg-brand-soft",
   danger: "bg-danger text-on-brand border border-transparent enabled:hover:opacity-90",
 };
@@ -41,7 +41,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         ref={ref}
         type={type}
         className={cn(
-          "inline-flex items-center justify-center gap-2 rounded-control px-4 text-base font-medium whitespace-nowrap",
+          "inline-flex items-center justify-center gap-2 rounded-pill px-4 text-base font-semibold whitespace-nowrap",
           "transition-colors duration-[var(--motion-fast)] disabled:cursor-not-allowed disabled:opacity-60",
           touch ? "min-h-control-touch" : "min-h-control",
           TONES[tone],

@@ -8,7 +8,7 @@ Each component has a Storybook page with all states in light theme, in English a
 
 ### AppShell
 
-Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`. Landmarks: the top bar is the banner, the menu the navigation "Main menu", the content the main.
+Staff frame: menu, top bar, content. The top bar starts with the mark and name of the product, as the header of the website. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`. Landmarks: the top bar is the banner, the menu the navigation "Main menu", the content the main.
 
 - Props: `nav`, `tenant`, `member`, `search`, `websiteUrl`
 - States: trial and read-only banner, demo banner when `tenant.isDemo`
@@ -29,7 +29,7 @@ Customer frame with the company's name, logo and color. Bottom tabs on phones.
 
 ### AuthShell
 
-Centered card for sign-in and setup. The name of the app is in the banner, the card is the main.
+Centered card for sign-in and setup, under the mark and name of the product, on a soft gradient from white to `--color-brand-soft`. The name of the app is in the banner, the card is the main.
 
 - Props: `title`, `step`
 - States: —
@@ -133,6 +133,7 @@ Workflow state in the language of the company.
 One number with its trend, an optional small chart, and a link.
 
 - Props: `label`, `value`, `trend` (direction `up`, `down` or `same`, with a text that says the word), `detail`, `chart`, `href`
+- A card with a link shows the brand color on its border on hover.
 - States: loading, no data
 - The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
 
@@ -353,7 +354,7 @@ Filters and search kept in the URL.
 
 ### Button
 
-Main, secondary, quiet, danger.
+Main, secondary, quiet, danger. Round ends (`--radius-pill`), as the buttons of the website. Secondary shows the brand color on hover.
 
 - Props: `tone`, `pending`
 - States: pending, disabled with reason
