@@ -352,7 +352,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 As an owner, I tell the system who can do what and when, so that it offers only times we can keep.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the mock of `orderHold`, `orderRelease` and `orderRework` (#450), with the pilot transitions of the order and an example order on hold in alpha; hold, release and "Open again" on the order page (#457). Open: the other pages, the rule for late cancelling and the fee question when cancelling (wait for #451) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B6](backend.md#pilot-b6-scheduling-in-real-life); wireframes [shifts](../../wireframes/shifts.svg), [hold](../../wireframes/order-hold.svg), [booking rules](../../wireframes/booking-rules.svg), [calendar](../../wireframes/calendar.svg)
 
@@ -416,7 +416,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I open the demo with one click and see what the product does.
 
-**Status:** In progress. Built (#585): `/demo` with "Look as the owner" and "Look as the specialist", the question before a real login is signed out, the page after the end of a demo session and while the demo is switched off, the link "Try the demo" on the sign-in page while the demo is on, and the demo session of the mock with the demo company `demo` and its two demo logins. A page of the demo company that asks for sign-in opens `/demo` with "The demo has ended", because only demo logins are its members. Open: the banner and the read-only staff pages (#586); `/auth/demo` on the server answers `NOT_IMPLEMENTED` until PILOT-B11.3 (#583); the data of the demo company in the mock; "Show me around" with the tour (PILOT-F11); the link on the marketing page (#589) · **Needs:** MVP-I5
+**Status:** In progress. Built (#585): `/demo` with "Look as the owner" and "Look as the specialist", the question before a real login is signed out, the page after the end of a demo session and while the demo is switched off, the link "Try the demo" on the sign-in page while the demo is on, and the demo session of the mock with the demo company `demo` and its two demo logins. A page of the demo company that asks for sign-in opens `/demo` with "The demo has ended", because only demo logins are its members. Open: the banner and the read-only staff pages (#586); the data of the demo company in the mock; "Show me around" with the tour (PILOT-F11); the link on the marketing page (#589) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B11](backend.md#pilot-b11-public-demo), [showing what is allowed](../../ui/README.md#showing-what-is-allowed); wireframes [demo start](../../wireframes/demo-start.svg), [demo](../../wireframes/demo.svg)
 

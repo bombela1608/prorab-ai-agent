@@ -744,7 +744,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I look at a working company without signing up, and I cannot change anything.
 
-**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4); the script of the demo company and `npm run demo:build` (#582, done when 1 for the workflows on `main`, 6 and 7; `DEMO_LEFT_OUT` lists the statuses of B3, B5 and B6 until those stories add their records). Open: the sessions and the refusal (#583), the nightly copy and the purge (#584) · **Needs:** B1 to B10
+**Status:** In progress. Built: `is_demo`, the role `app_demo`, `withTenant` with `readOnly`, the reserved addresses and the check of new migrations (#581, done when 3 and 4); the script of the demo company and `npm run demo:build` (#582, done when 1 for the workflows on `main`, 6 and 7; `DEMO_LEFT_OUT` lists the statuses of B3, B5 and B6 until those stories add their records); the copies: a new copy under `demo-<yyyymmdd>` switched to `demo` in one transaction by each release and every night, and `npm run demo:purge` for the old copies (#584, done when 5); demo sessions through `/auth/demo`, `DEMO_ENABLED`, the refusal of every change, and no chat or portal for the demo company (#583, done when 2, 8, 9 and 10). Open: the 404 of the hooks, which come with B5 and B8; the nightly purge task and `DEMO_ENABLED=true` in production · **Needs:** B1 to B10
 
 **Read first:** [isolation](../../multi-tenancy.md#isolation), [execution rules](../../state-machines.md#execution-rules), [pilot transitions](../../state-machines.md#pilot-transitions), [MVP-B2](../mvp/backend.md#mvp-b2-companies-are-separate), [MVP-B3](../mvp/backend.md#mvp-b3-sign-up-and-sign-in), the path `/auth/demo` in [openapi.yaml](../../api/openapi.yaml), the top of [schema.sql](../../data-model/schema.sql)
 
@@ -797,7 +797,7 @@ Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
 **Decided**
 - All visitors share one demo company. Nobody can change it, so a copy per visitor brings nothing.
 - The roles are owner and specialist, because they show the office and the phone. Other roles follow if visitors ask for them.
-- Addresses that start with `demo` are reserved, in addition to the list of MVP-B3. `slugAvailable` answers `false` for them.
+- The address `demo` and addresses that start with `demo-` are reserved, in addition to the list of MVP-B3. `slugAvailable` answers `false` for them. Other addresses that start with `demo`, such as `demolition-pros`, are free. Until then every address that started with `demo` was reserved (#581); the owner narrowed it on 2026-12-22.
 - The demo company is left out of `npm run pilot:report` and of the alarm about the cost of AI.
 - The pages of the demo are not listed by search engines.
 - The server writes one log line for each started demo session, with the role and without the IP.

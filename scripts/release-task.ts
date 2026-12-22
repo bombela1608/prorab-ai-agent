@@ -65,3 +65,18 @@ export async function waitForStop(describe: () => TaskState, sleep: (ms: number)
     await sleep(MIGRATION_POLL_SECONDS * 1000);
   }
 }
+
+/** The release task builds a fresh copy of the demo company after the migrations and the logins (PILOT-B11). */
+export const DEMO_BUILD_COMMAND = ["npm", "run", "demo:build"] as const;
+
+/**
+ * Runs the build of the demo company and returns whether it succeeded. A failed build does not stop the release: it
+ * is written to the log of the release task, demo:build has reported the error, and the old copy stays at `demo`.
+ * `run` returns the exit code of the command, or null when it did not start.
+ */
+export function buildDemoCopy(run: () => number | null, warn: (text: string) => void): boolean {
+  const status = run();
+  if (status === 0) return true;
+  warn(`The demo company was not built (exit code ${status ?? "none"}); the release goes on and the old copy stays at demo.`);
+  return false;
+}

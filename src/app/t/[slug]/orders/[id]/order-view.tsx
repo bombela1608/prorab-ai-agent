@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { OrderConfirmDocument, type OrderFilesQuery, type OrderPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
+import { OrderConfirmDocument, OrderReleaseDocument, type OrderFilesQuery, type OrderPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -23,6 +23,7 @@ import { RecordTasks } from "../../tasks/record-tasks";
 import { flowSteps, invoicedTotal, orderActions, type Order, type OrderAction } from "../order-actions";
 import { ordersHref } from "../order-paths";
 import { CancelDialog } from "./cancel-dialog";
+import { HoldDialog, holdReasonText, ReworkDialog } from "./hold-dialog";
 import { PlanVisitDrawer } from "./plan-visit-drawer";
 
 type File = OrderFilesQuery["attachments"]["nodes"][number];
@@ -83,15 +84,29 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
       <ActionButton tone="primary" run={(key) => run(OrderConfirmDocument, { id: order.id, version: order.version }, "orderConfirm", key)} successMessage={t("orders.confirmed", { number: order.number })} onDone={reload} onReload={reload}>
         {t("orders.action.confirm")}
       </ActionButton>
+    ) : main?.kind === "release" ? (
+      <ActionButton
+        tone="primary"
+        run={(key) => run(OrderReleaseDocument, { id: order.id, version: order.version }, "orderRelease", key)}
+        successMessage={t("orders.hold.released", { number: order.number })}
+        onDone={reload}
+        onReload={reload}
+      >
+        {t("orders.action.release")}
+      </ActionButton>
+    ) : main?.kind === "rework" ? (
+      <Button tone="primary" onClick={() => setDialog(main)}>
+        {t("orders.action.rework")}
+      </Button>
     ) : main ? (
       <Button tone="primary" onClick={() => setDialog(main)}>
         {t(main.kind === "planReturn" ? "orders.action.planReturn" : "orders.action.planVisit")}
       </Button>
     ) : null;
   const more = menu.map((action) => ({
-    label: t("orders.action.cancel"),
+    label: t(action.kind === "hold" ? "orders.action.hold" : "orders.action.cancel"),
     onSelect: () => setDialog(action),
-    disabledReason: action.kind === "cancel" && action.disabledReason ? t("orders.visitRunning") : undefined,
+    disabledReason: (action.kind === "cancel" || action.kind === "hold") && action.disabledReason ? t("orders.visitRunning") : undefined,
   }));
   const events = data.history.nodes;
 
@@ -108,6 +123,7 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
       </div>
       {order.status === "REQUESTED" && order.expiresAt && <Callout tone="warning" className="mb-4">{t("orders.expires", { time: formatMoment(order.expiresAt, zone) })}</Callout>}
       {order.status === "CANCELLED" && order.cancelReason && <Callout tone="info" className="mb-4">{t("orders.cancelledBecause", { reason: order.cancelReason })}</Callout>}
+      {order.status === "ON_HOLD" && order.holdReason && <Callout tone="warning" className="mb-4">{t("orders.hold.onHold", { reason: holdReasonText(order.holdReason) })}</Callout>}
       {menu.some((action) => action.kind === "cancel" && action.disabledReason) && <Callout tone="info" className="mb-4">{t("orders.visitRunning")}</Callout>}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-8">
@@ -295,6 +311,28 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);
+            reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "hold" && (
+        <HoldDialog
+          order={order}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null);
+            toast({ tone: "success", message: t("orders.hold.done", { number: order.number }) });
+            reload();
+          }}
+        />
+      )}
+      {dialog?.kind === "rework" && (
+        <ReworkDialog
+          order={order}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            setDialog(null);
+            toast({ tone: "success", message: t("orders.rework.done", { number: order.number }) });
             reload();
           }}
         />

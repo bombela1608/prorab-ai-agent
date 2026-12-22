@@ -13,7 +13,7 @@ import type { RequestContext } from "@/platform/context";
 import { newId } from "@/platform/ids";
 import { MOCK_NOW } from "./fixtures";
 import { Generator, isNodeType, isRef, mockId, type Ref } from "./generate";
-import { eventsFrom, mvpMachines, nextStatus, type Machine } from "@/platform/transitions/table";
+import { eventsFrom, mvpMachines, nextStatus, pilotMachines, type Machine } from "@/platform/transitions/table";
 
 // The records of the mock, by company and type, and the generic answers for operations without their own mock.
 // MVP-I1: no business rules; types, permissions, versions and the MVP transitions only.
@@ -35,6 +35,18 @@ export interface TransitionOperation {
   recordType: string;
 }
 
+/**
+ * The workflows whose pilot rows the mock already follows, as PILOT_WORKFLOWS of src/platform/transitions/definitions.ts
+ * for the server: an order goes on hold and is reworked (PILOT-B6.6, #450).
+ */
+const MOCK_PILOT_WORKFLOWS = ["sales_order"];
+
+/** The MVP workflows, with the pilot rows of MOCK_PILOT_WORKFLOWS in their place. */
+function mockMachines(): Map<string, Machine> {
+  const pilot = pilotMachines(MOCK_PILOT_WORKFLOWS);
+  return new Map([...mvpMachines()].map(([name, machine]) => [name, MOCK_PILOT_WORKFLOWS.includes(name) ? pilot.get(name)! : machine]));
+}
+
 /** What the schema says about records and transitions. Built once per schema. */
 export class Catalog {
   readonly machineOfType = new Map<string, Machine>();
@@ -43,7 +55,7 @@ export class Catalog {
   readonly eventPermission = new Map<string, string>();
 
   constructor(readonly schema: GraphQLSchema) {
-    const machines = mvpMachines();
+    const machines = mockMachines();
     const mutation = schema.getMutationType();
     for (const field of Object.values(mutation?.getFields() ?? {})) {
       const { transition, auth } = directivesOf(field);
