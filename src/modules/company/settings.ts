@@ -12,6 +12,19 @@ export const REMINDER_SETTINGS = { visits: "reminders.visits", invoices: "remind
 export const CUSTOMER_MESSAGES_SETTING = "messages.send";
 
 /**
+ * The permission that switches on messages to customers: only an owner decides that the customers of the company get
+ * them (PILOT-B8), not every member with tenant.manage.
+ */
+export const OWNER_SETTING_PERMISSION = "tenant.close";
+
+/** A setting: the type of its value, its default, and the permission needed to change it besides tenant.manage. */
+interface Setting {
+  value: z.ZodType;
+  default: unknown;
+  permission?: string;
+}
+
+/**
  * Settings that a company can change in the MVP, with the type of each value and its default.
  * Another key is refused with VALIDATION.
  */
@@ -24,9 +37,15 @@ export const SETTINGS = {
   [REMINDER_SETTINGS.visits]: { value: z.boolean(), default: true },
   /** Reminders of invoices to customers are sent (PILOT-B8); separately from those of visits. */
   [REMINDER_SETTINGS.invoices]: { value: z.boolean(), default: true },
-  /** Messages to customers are sent at all (PILOT-B8). Off by default until the owner agrees. */
-  [CUSTOMER_MESSAGES_SETTING]: { value: z.boolean(), default: false },
-} as const;
+  /** Messages to customers are sent at all (PILOT-B8). Off by default until the owner agrees; only an owner changes it. */
+  [CUSTOMER_MESSAGES_SETTING]: { value: z.boolean(), default: false, permission: OWNER_SETTING_PERMISSION },
+} as const satisfies Record<string, Setting>;
+
+/** The permission needed to change a setting besides tenant.manage, or null. */
+export function settingPermission(key: SettingKey): string | null {
+  const setting: Setting = SETTINGS[key];
+  return setting.permission ?? null;
+}
 
 export type SettingKey = keyof typeof SETTINGS;
 

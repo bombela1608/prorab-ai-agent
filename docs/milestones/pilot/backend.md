@@ -620,7 +620,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 - Locally, Mailpit passes received emails to `/hooks/email`. The fake for SMS shows messages in Mailpit.
 - SES stores a received email in S3 under `inbound/` before the company is known. After matching, the worker moves it under the prefix of the company, so the deletion of V1-B6 finds it. An email without a company is deleted after 30 days.
 - An SMS has at most 320 characters and names the company. Texts are in English and Spanish.
-- Messages to customers go only while the company setting `messages.send` is on. It is off by default until the owner agrees that customers get them. The switches `reminders.visits` and `reminders.invoices` count only when it is on.
+- Messages to customers go only while the company setting `messages.send` is on. It is off by default until the owner agrees that customers get them. Only an owner changes it: `tenantSettingSet` of `messages.send` also needs `tenant.close`, and answers `FORBIDDEN` with `owner_only` to an admin. The switches `reminders.visits` and `reminders.invoices` count only when it is on.
 - A signed link is long, so an SMS leaves out the link when both do not fit in 320 characters. The email of the same message keeps it.
 
 **Not here:** Marketing messages, texts changed by the company, attachments from emails, WhatsApp (later).
