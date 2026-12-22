@@ -114,6 +114,8 @@ const JOBS: Job[] = [
 export interface Made {
   locationId: string;
   secondLocationId: string;
+  /** The third location, made in ./more.ts; it serves the customers of THIRD_LOCATION.cities. */
+  thirdLocationId: string;
   widgetId: string;
   services: Partial<Record<Service, string>>;
   employees: Partial<Record<Worker, string>>;
@@ -131,7 +133,7 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date, options: { 
   const at = (day: number, time: string, plusMinutes = 0) => new Date(zonedToUtcOrThrow(addDays(today, day), time, timeZone).getTime() + plusMinutes * MINUTE_MS);
   const recent = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * MINUTE_MS);
   const dayOf = (day: number) => addDays(today, day);
-  const made: Made = { locationId: "", secondLocationId: "", widgetId: "", services: {}, employees: {}, customers: [], leads: {}, quotes: {} };
+  const made: Made = { locationId: "", secondLocationId: "", thirdLocationId: "", widgetId: "", services: {}, employees: {}, customers: [], leads: {}, quotes: {} };
   const steps: Step[] = [];
   const step = (time: Date, body: () => Promise<void>, extra: Omit<Step, "at" | "run"> = {}) => steps.push({ at: time, run: body, ...extra });
   const byWorker = (worker: Worker): Actor => (worker === "dina" ? DINA : ANNA);

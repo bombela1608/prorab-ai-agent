@@ -151,6 +151,14 @@ describe("a copy of the demo company", () => {
     expect(visits.length).toBeGreaterThan(150);
   });
 
+  it("has visits today at each location, so the calendar of any location shows work", async () => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(new Date());
+    const visits = await owner.appointment.findMany({ where: { tenantId: copy.id, status: { in: ["scheduled", "held"] } }, select: { startsAt: true, location: { select: { name: true } } } });
+    const places = new Set(visits.filter((visit) => new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(visit.startsAt) === today).map((visit) => visit.location.name));
+    const locations = await owner.location.findMany({ where: { tenantId: copy.id, archivedAt: null }, select: { name: true } });
+    expect([...places].sort()).toEqual(locations.map((location) => location.name).sort());
+  });
+
   it("has a member for each role, chats with a person now, and tasks of the specialist", async () => {
     const roles = await owner.membership.findMany({ where: { tenantId: copy.id, status: "active" }, select: { role: { select: { key: true } } } });
     expect(new Set(roles.map((row) => row.role.key))).toEqual(new Set(["owner", "admin", "operations", "finance", "hr", "specialist"]));

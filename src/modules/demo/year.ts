@@ -10,7 +10,7 @@ import { completeTask, saveTask } from "@/modules/tasks/commands";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone } from "@/platform/time/zones";
 import { MINUTE_MS } from "@/platform/time/units";
-import { CUSTOMERS, customerOfYear, DEMO_LOGINS, DEMO_PAST_DAYS, FIELD_WORKERS, MORE_CUSTOMERS, prospectOfYear, SECOND_LOCATION, SERVICES, type Service, type Worker } from "./data";
+import { CUSTOMERS, customerOfYear, DEMO_LOGINS, DEMO_PAST_DAYS, FIELD_WORKERS, MORE_CUSTOMERS, prospectOfYear, SECOND_LOCATION, SERVICES, THIRD_LOCATION, type Service, type Worker } from "./data";
 import type { Actor, DemoRun } from "./runner";
 import type { Made, Step } from "./script";
 
@@ -160,7 +160,8 @@ export function yearSteps(kit: YearKit): Step[] {
   const addresses: Record<number, string[]> = {};
   const addressesOf = (index: number) => addresses[index] ?? [made.customers[index].addressId];
   const cityOf = (index: number) => (index < FIRST_OF_YEAR ? CUSTOMERS[index].address.city : customerOfYear(index).address.city);
-  const locationOf = (index: number) => (SECOND_LOCATION.cities.includes(cityOf(index)) ? made.secondLocationId : made.locationId);
+  const locationOf = (index: number) =>
+    SECOND_LOCATION.cities.includes(cityOf(index)) ? made.secondLocationId : THIRD_LOCATION.cities.includes(cityOf(index)) ? made.thirdLocationId : made.locationId;
   for (let index = FIRST_OF_YEAR; index < FIRST_OF_YEAR + MORE_CUSTOMERS; index++) {
     const customer = customerOfYear(index);
     const day = comesOn(index);
@@ -178,9 +179,11 @@ export function yearSteps(kit: YearKit): Step[] {
       addresses[index] = [made.customers[index].addressId, ...rows.filter((row) => row.label === "Rental").map((row) => row.id)];
     });
   }
-  /** A customer that exists on `day`, not one of the tour. */
-  const customerOn = (day: number) => {
-    const known = Array.from({ length: FIRST_OF_YEAR + MORE_CUSTOMERS - 1 }, (_, index) => index).filter((index) => index >= 2 && (index < FIRST_OF_YEAR || comesOn(index) < day));
+  /** A customer that exists on `day`, not one of the tour; only of `cities` when they are given. */
+  const customerOn = (day: number, cities?: readonly string[]) => {
+    const known = Array.from({ length: FIRST_OF_YEAR + MORE_CUSTOMERS - 1 }, (_, index) => index).filter(
+      (index) => index >= 2 && (index < FIRST_OF_YEAR || comesOn(index) < day) && (!cities || cities.includes(cityOf(index))),
+    );
     return random.pick(known);
   };
 
@@ -333,11 +336,14 @@ export function yearSteps(kit: YearKit): Step[] {
       order(customer, at(madeDay, "09:00", random.int(0, 300)), services, { day, ...when }, day > lastPastDay ? "paid" : pathOf(day));
     }
   }
-  // Today: a visit for each field worker who is not away, so /work shows them.
-  for (const worker of FIELD_WORKERS) {
+  // Today: a visit for each field worker who is not away, so /work shows them. Two of them go to the customers of the
+  // third and second location, so the calendar of each location has visits today: it opens on the newest one. Not
+  // the visit of Dina, whose day the tour already fills.
+  const TODAY_CITIES: (readonly string[] | undefined)[] = [undefined, THIRD_LOCATION.cities, SECOND_LOCATION.cities];
+  for (const [place, worker] of FIELD_WORKERS.entries()) {
     for (let number = 0; number < TODAY_VISITS_PER_WORKER; number++) {
       const when = takeTime(0, worker);
-      if (when) order(customerOn(-3), at(-3, "13:00", FIELD_WORKERS.indexOf(worker) * 5), random.pick(ORDER_SERVICES), { day: 0, ...when }, "paid");
+      if (when) order(customerOn(-3, number === 0 ? TODAY_CITIES[place] : undefined), at(-3, "13:00", place * 5), random.pick(ORDER_SERVICES), { day: 0, ...when }, "paid");
     }
   }
 

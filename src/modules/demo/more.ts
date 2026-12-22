@@ -34,7 +34,10 @@ const QUOTE_VALID_DAYS = 21;
  */
 const AFTER_TOUR_DAY = -4;
 
-/** Open from 8:00 to 18:00 on weekdays and to 14:00 on Saturday; closed on Sunday. */
+/**
+ * Shorter hours than the other locations: from 8:00 to 18:00 on weekdays and to 17:00 at the weekend. Every visit of
+ * the year fits in them, the last one of a day from 14:00 for at most 150 minutes (./year.ts).
+ */
 const SHORT_WEEK = {
   weekly: {
     mon: [{ from: "08:00", to: "18:00" }],
@@ -42,8 +45,8 @@ const SHORT_WEEK = {
     wed: [{ from: "08:00", to: "18:00" }],
     thu: [{ from: "08:00", to: "18:00" }],
     fri: [{ from: "08:00", to: "18:00" }],
-    sat: [{ from: "08:00", to: "14:00" }],
-    sun: [],
+    sat: [{ from: "08:00", to: "17:00" }],
+    sun: [{ from: "08:00", to: "17:00" }],
   },
   exceptions: [],
 };
@@ -234,7 +237,7 @@ export function moreSteps(kit: YearKit, timeZone: string): Step[] {
   // The third location and the rest of the catalog, at the start of the year.
 
   step(at(-DEMO_PAST_DAYS, "08:05"), async () => {
-    await run.run(ANNA, saveLocation, { input: { name: THIRD_LOCATION.name, address: THIRD_LOCATION.address, timeZone, businessHours: SHORT_WEEK } });
+    made.thirdLocationId = (await run.run(ANNA, saveLocation, { input: { name: THIRD_LOCATION.name, address: THIRD_LOCATION.address, timeZone, businessHours: SHORT_WEEK } })).id;
     for (const service of MORE_SERVICES) {
       await run.run(ANNA, saveCatalogItem, { input: { kind: "SERVICE", name: service.name, unit: "visit", durationMinutes: service.minutes, price: kit.money(service.cents) } });
     }

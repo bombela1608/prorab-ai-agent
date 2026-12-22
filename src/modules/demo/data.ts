@@ -50,10 +50,11 @@ export const LOCATION = {
   email: "office@demo.example",
 };
 
-/** The third location, by the sea: shorter hours on Saturday and closed on Sunday (PILOT-B11). */
+/** The third location, by the sea, which serves the customers of Santa Monica, with shorter hours (PILOT-B11). */
 export const THIRD_LOCATION = {
   name: "Santa Monica",
   address: { line1: "1450 Ocean Ave", city: "Santa Monica", region: "CA", postalCode: "90401", country: "US" },
+  cities: ["Santa Monica"] as readonly string[],
 };
 
 /** The second location, which serves the customers of Pasadena and Glendale. */
