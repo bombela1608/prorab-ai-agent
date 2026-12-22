@@ -10,6 +10,8 @@ import { scopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { readRecentActivity } from "./activity";
 import { readAttention } from "./attention";
+import { readTeamToday } from "./team-today";
+import { readNewCustomers, readTopCustomers } from "./dashboard-customers";
 import { addDays, dateInZone, dayInZone, isCalendarDate, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { ACTIVE_ORDER_STATUSES, BOARD_LEAD_STATUSES, changeOf, ORDER_STATUS_BARS, RECEIVED_PAYMENT_STATUSES, UNPAID_INVOICE_STATUSES, weekOf, weeksUpTo } from "./rules";
 
@@ -54,7 +56,8 @@ function periodBefore(period: { from: string; to: string }, days: number): { fro
  * all, read a week at a time so they hold at most two connections; the pipeline costs the read of the pipelines and one
  * count per stage of the first, one at a time; cash this week costs the zone of the location, the locations and one sum of
  * balances per day, 7 in all (D17); the conversion three counts of leads (D16); the orders by status (D24) one count per status, one at a time, and the
- * orders on hold with their history for those held long.
+ * orders on hold with their history for those held long; team today (D22) five queries in one transaction; the
+ * customers (D23) two counts, one grouped sum and the read of at most five customers.
  */
 export async function readOwnerDashboard(context: RequestContext, args: Record<string, unknown>) {
   scopeFilter(context, "report.read");
@@ -177,5 +180,14 @@ export async function readOwnerDashboard(context: RequestContext, args: Record<s
   Object.defineProperty(dashboard, "cashWeek", { enumerable: true, get: cashWeek });
   Object.defineProperty(dashboard, "conversion", { enumerable: true, get: conversion });
   Object.defineProperty(dashboard, "orderStatuses", { enumerable: true, get: orderStatuses });
+  // The block Team today (D22): today, whatever the period; see ./team-today.ts for its cost.
+  Object.defineProperty(dashboard, "teamToday", { enumerable: true, get: () => readTeamToday(context, locationId) });
+  // The block Customers (D23): this month and the last 90 days, whatever the period; see ./dashboard-customers.ts.
+  const days = (range: { from: string; to: string }) => periodOfDays(range, company.timeZone);
+  Object.defineProperty(dashboard, "newCustomers", { enumerable: true, get: () => readNewCustomers(context, { zone: company.timeZone, days }) });
+  Object.defineProperty(dashboard, "topCustomers", {
+    enumerable: true,
+    get: async () => (await readTopCustomers(context, { zone: company.timeZone, days, locationId, known }))?.map((row) => ({ ...row, amount: money(row.amount) })) ?? null,
+  });
   return dashboard;
 }
