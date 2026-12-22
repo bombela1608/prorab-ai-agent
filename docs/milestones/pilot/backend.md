@@ -762,7 +762,7 @@ Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
 - The demo company is "Bright Home Services", a home service company in Los Angeles. Its people, customers and money are invented. Its address on the platform is `demo`.
 - It holds a year of work: the 12 months before today and the 2 weeks after it. Dates count from the day of the build, so each nightly copy is fresh. Today every field worker who is not away has a visit, and every block of the owner's dashboard, with its 8 weeks and 30 days, has data.
 - It has each status of each workflow of the [pilot transitions](../../state-machines.md#pilot-transitions) at least once. It also has answers of AI with sources, handovers, a quote that waits for approval, card payments, a refund, a dispute, sent reminders, tasks, notifications and time off.
-- Size: 2 locations, 11 employees, about 210 customers with more addresses and contacts, about 190 leads, about 480 orders, about 420 invoices, about 45 conversations and 3 documents for AI. A copy has about 20,000 rows and takes 2 to 3 minutes to build.
+- Size: 2 locations, 11 employees, about 220 customers with more addresses and contacts, about 190 leads, about 490 orders, about 420 invoices, about 45 conversations and 3 documents for AI. A copy has about 20,000 rows and takes 2 to 3 minutes to build.
 - The random choices of the year come from a fixed seed, so two copies built on the same day are equal.
 - Emails end in `@demo.example`. Phone numbers are between 555-0100 and 555-0199, which are not given to real people.
 - The script gives fixed ids to the records that the tour of [PILOT-F11](frontend.md#pilot-f11-guided-tour) opens, such as order SO-512 of Maria Perez. `DEMO_RECORDS` in `src/modules/demo/index.ts` exports them.

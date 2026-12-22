@@ -24,6 +24,18 @@ const SEED = 20_261_222;
 
 /** The starts of visits in a day. Three hours apart, so a visit of the year (at most 2.5 hours) never meets the next. */
 const SLOTS = ["08:00", "11:00", "14:00"] as const;
+/** The longest visit of the year, from ORDER_SERVICES. */
+const VISIT_MAX_MINUTES = 150;
+/** Time kept free around a visit of the script, for the way to the next one. */
+const GAP_MINUTES = 30;
+
+/** The slots of the year that a visit of the script from `start`, `minutes` long, takes from its employee. */
+export function slotsMet(start: string, minutes: number): string[] {
+  const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+  const from = minuteOf(start) - GAP_MINUTES;
+  const to = minuteOf(start) + minutes + GAP_MINUTES;
+  return SLOTS.filter((slot) => minuteOf(slot) < to && minuteOf(slot) + VISIT_MAX_MINUTES > from);
+}
 
 /** The services of the orders of the year, alone or in pairs, each pair at most 2.5 hours. */
 const ORDER_SERVICES: Service[][] = [["drain"], ["heater"], ["ac"], ["furnace"], ["faucet"], ["leak"], ["drain", "camera"], ["ac", "leak"], ["faucet", "leak"]];
