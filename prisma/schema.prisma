@@ -84,6 +84,7 @@ model Tenant {
   employeeSkills      EmployeeSkill[]
   serviceRequirements ServiceRequirement[]
   shifts              Shift[]
+  serviceAreas        ServiceArea[]
   knowledgeVersions   KnowledgeDocumentVersion[]
   knowledgeChunks     KnowledgeChunk[]
   importJobs          ImportJob[]
@@ -153,6 +154,7 @@ model Location {
   quotes        Quote[]
   appointments  Appointment[]
   shifts        Shift[]
+  serviceAreas  ServiceArea[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -1744,4 +1746,24 @@ model Shift {
   @@unique([tenantId, id])
   @@index([tenantId, employeeId, startsAt])
   @@map("shift")
+}
+
+/// Where a location serves. See docs/data-model/05-catalog.md#service_area.
+model ServiceArea {
+  id          String   @id @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  locationId  String   @map("location_id") @db.Uuid
+  name        String
+  postalCodes String[] @map("postal_codes")
+  travelFee   BigInt   @default(0) @map("travel_fee")
+  currency    String   @db.Char(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int      @default(1)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location    Location @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, locationId, name])
+  @@map("service_area")
 }

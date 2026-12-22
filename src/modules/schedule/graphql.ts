@@ -5,6 +5,7 @@ import { withTenant } from "@/platform/tenancy";
 import { readEmployee } from "@/modules/team";
 import { deleteShift, readShift, readShifts, saveShift } from "./shifts";
 import { readSkill, readSkills, saveSkill, setEmployeeSkills, skillsOfEmployees } from "./skills";
+import { readServiceArea, readServiceAreas, saveServiceArea } from "./areas";
 import {
   arriveAppointment,
   cancelAppointment,
@@ -94,6 +95,11 @@ export const scheduleResolvers = {
     const session = allowed(context, "employee.manage");
     const { id, errors } = await run(setEmployeeSkills as AnyCommand, context, args);
     return { employee: id ? await withTenant(session.tenantId, (tx) => readEmployee(tx, session, id)) : null, errors };
+  },
+  serviceAreas: (_parent: unknown, _args: Args, context: GraphQLContext) => readServiceAreas(allowed(context, "catalog.read")),
+  serviceAreaSave: async (_parent: unknown, args: Args, context: GraphQLContext) => {
+    const { id, errors } = await run(saveServiceArea as AnyCommand, context, args);
+    return { serviceArea: id ? await readServiceArea(allowed(context, "catalog.manage"), id) : null, errors };
   },
   /** Employee.skills: the skills of all employees of one answer are read together, once. */
   employeeSkills: async (parent: { id: string }, _args: Args, context: GraphQLContext) => {
