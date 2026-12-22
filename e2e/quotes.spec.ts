@@ -44,42 +44,70 @@ async function openDraft(page: Page) {
   await expect(page.getByRole("heading", { name: "Quote Q-1001", level: 1 })).toBeVisible();
 }
 
+/** A draft saves a second after a change; a slow mock answers within this. */
+const SAVED_MS = 15_000;
+
+/**
+ * The next save of a draft that the server takes, from this window. A save refused because the other window changed
+ * the draft does not count, and neither does the "Saved" line of an earlier save, which stays on the page.
+ */
+function saved(page: Page) {
+  return page.waitForResponse(async (response) => {
+    const request = response.request();
+    if (request.method() !== "POST" || (request.postDataJSON() as { operationName?: string } | null)?.operationName !== "QuoteSave") return false;
+    const answer = (await response.json().catch(() => null)) as { data?: { quoteSave?: { errors: unknown[] } } } | null;
+    return answer?.data?.quoteSave?.errors.length === 0;
+  }, { timeout: SAVED_MS });
+}
+
 test("a draft saves itself a second after a change, with live totals, and keeps it after a reload", async ({ page }) => {
   await openDraft(page);
   const total = page.getByRole("definition").last();
   const before = await total.textContent();
-  await page.getByLabel("Qty").first().fill("3");
+  // The mock keeps the draft between tries and tests, so the new quantity differs from the one there now.
+  const quantity = String(Number(await page.getByLabel("Qty").first().inputValue()) + 1);
+  const save = saved(page);
+  await page.getByLabel("Qty").first().fill(quantity);
   await expect(total).not.toHaveText(before ?? "");
+  await save;
   await expect(page.getByRole("status").filter({ hasText: /^Saved / })).toBeVisible();
   await expectNoAxeErrors(page);
   await page.reload();
-  await expect(page.getByLabel("Qty").first()).toHaveValue("3");
+  await expect(page.getByLabel("Qty").first()).toHaveValue(quantity);
 });
 
 test("two windows with one draft do not overwrite each other without a question", async ({ page, context }) => {
   await openDraft(page);
+  // The mock keeps the draft between tries and tests, so every value differs from what is there now.
+  const start = Number(await page.getByLabel("Qty").first().inputValue());
+  const [refused, theirs, mine] = [start + 1, start + 2, start + 3].map(String);
+  const message = `Price holds for a month (${Date.now().toString(36)}).`;
   const other = await context.newPage();
   await other.goto(page.url());
   await expect(other.getByLabel("Message to the customer")).toBeVisible();
 
-  await page.getByLabel("Message to the customer").fill("Price holds for a month.");
-  await expect(page.getByRole("status").filter({ hasText: /^Saved / })).toBeVisible();
+  let save = saved(page);
+  await page.getByLabel("Message to the customer").fill(message);
+  await save;
 
-  await other.getByLabel("Qty").first().fill("5");
+  await other.getByLabel("Qty").first().fill(refused);
   const question = other.getByRole("alert").filter({ hasText: "This draft was changed in another window." });
   await expect(question).toBeVisible();
   await question.getByRole("button", { name: "Use the other version" }).click();
-  await expect(other.getByLabel("Message to the customer")).toHaveValue("Price holds for a month.");
+  await expect(other.getByLabel("Message to the customer")).toHaveValue(message);
   await expect(question).toBeHidden();
 
-  await other.getByLabel("Qty").first().fill("4");
-  await expect(other.getByRole("status").filter({ hasText: /^Saved / })).toBeVisible();
-  await page.getByLabel("Qty").first().fill("6");
-  const mine = page.getByRole("alert").filter({ hasText: "This draft was changed in another window." });
-  await mine.getByRole("button", { name: "Keep mine" }).click();
-  await expect(page.getByRole("status").filter({ hasText: /^Saved / })).toBeVisible();
+  save = saved(other);
+  await other.getByLabel("Qty").first().fill(theirs);
+  await save;
+  await page.getByLabel("Qty").first().fill(mine);
+  const asked = page.getByRole("alert").filter({ hasText: "This draft was changed in another window." });
+  save = saved(page);
+  await asked.getByRole("button", { name: "Keep mine" }).click();
+  await save;
   await other.reload();
-  await expect(other.getByLabel("Qty").first()).toHaveValue("6");
+  await expect(other.getByLabel("Qty").first()).toHaveValue(mine);
+  await expect(other.getByLabel("Message to the customer")).toHaveValue(message);
 });
 
 /** Starts a quote from the first customer of alpha with one service at the given price, and waits until it is saved. */

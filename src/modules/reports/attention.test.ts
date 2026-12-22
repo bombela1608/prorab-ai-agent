@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
+import { createdWith } from "../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 
 // PILOT-F7, "Needs attention": waiting conversations, orders on hold over 3 days, visits that no longer fit, overdue
@@ -47,7 +48,8 @@ beforeAll(async () => {
 
   const conversation = async (key: string, status: string, waitingSince: Date | null) => {
     ids[key] = newId();
-    await owner.conversation.create({ data: { id: ids[key], tenantId, audience: "customer", status, visitorName: `Visitor ${key}`, waitingSince, lastMessageAt: waitingSince ?? new Date(now) } });
+    const record = { tenantId, entityType: "conversation", id: ids[key], status };
+    await createdWith(owner, record, owner.conversation.create({ data: { id: ids[key], tenantId, audience: "customer", status, visitorName: `Visitor ${key}`, waitingSince, lastMessageAt: waitingSince ?? new Date(now) } }));
   };
   await conversation("waiting", "human_queued", ago(2 * HOUR_MS));
   await conversation("resolved", "resolved", null);
@@ -56,12 +58,16 @@ beforeAll(async () => {
   const order = async (key: string, status: string, locationId: string, heldAt?: Date) => {
     ids[key] = newId();
     number += 1;
-    await owner.salesOrder.create({
-      data: {
-        id: ids[key], tenantId, number: `SO-${number}`, customerId, locationId, status, holdReason: status === "on_hold" ? "parts" : null,
-        subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member",
-      },
-    });
+    await createdWith(
+      owner,
+      { tenantId, entityType: "sales_order", id: ids[key], status: "requested", occurredAt: ago(30 * DAY_MS) },
+      owner.salesOrder.create({
+        data: {
+          id: ids[key], tenantId, number: `SO-${number}`, customerId, locationId, status, holdReason: status === "on_hold" ? "parts" : null,
+          subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "member",
+        },
+      }),
+    );
     if (heldAt) {
       await owner.stateTransition.create({
         data: { id: newId(), tenantId, entityType: "sales_order", entityId: ids[key], fromState: "confirmed", event: "put_on_hold", toState: "on_hold", actorType: "member", eventId: newId(), occurredAt: heldAt },
@@ -81,7 +87,8 @@ beforeAll(async () => {
     ids[key] = newId();
     const endsAt = new Date(startsAt.getTime() + HOUR_MS);
     const of = withOrder ? { orderId: ids.forVisits } : { addressId };
-    await owner.appointment.create({ data: { id: ids[key], tenantId, ...of, kind: "on_premises", status: "scheduled", startsAt, endsAt, locationId: mainLocation } });
+    const record = { tenantId, entityType: "appointment", id: ids[key], status: "scheduled" };
+    await createdWith(owner, record, owner.appointment.create({ data: { id: ids[key], tenantId, ...of, kind: "on_premises", status: "scheduled", startsAt, endsAt, locationId: mainLocation } }));
     if (assigned) {
       await owner.$executeRaw`INSERT INTO appointment_assignment (id, tenant_id, appointment_id, employee_id, period) VALUES (${newId()}::uuid, ${tenantId}::uuid, ${ids[key]}::uuid, ${employeeId}::uuid, tstzrange(${startsAt}, ${endsAt}))`;
     }
@@ -94,20 +101,28 @@ beforeAll(async () => {
   const invoice = async (key: string, status: string, dueAt: Date) => {
     ids[key] = newId();
     number += 1;
-    await owner.invoice.create({
-      data: {
-        id: ids[key], tenantId, number: `INV-${number}`, customerId, kind: "standalone", status, issuedAt: ago(30 * DAY_MS), dueAt,
-        subtotal: BigInt(1000), taxTotal: BigInt(0), total: BigInt(1000), balance: BigInt(1000), currency: "USD",
-      },
-    });
+    await createdWith(
+      owner,
+      { tenantId, entityType: "invoice", id: ids[key], status },
+      owner.invoice.create({
+        data: {
+          id: ids[key], tenantId, number: `INV-${number}`, customerId, kind: "standalone", status, issuedAt: ago(30 * DAY_MS), dueAt,
+          subtotal: BigInt(1000), taxTotal: BigInt(0), total: BigInt(1000), balance: BigInt(1000), currency: "USD",
+        },
+      }),
+    );
   };
   await invoice("overdue", "open", ago(10 * DAY_MS));
   await invoice("notDue", "open", ahead(10 * DAY_MS));
 
   ids.disputed = newId();
-  await owner.payment.create({
-    data: { id: ids.disputed, tenantId, customerId, method: "card", status: "disputed", amount: BigInt(500), currency: "USD", receivedOn: ago(20 * DAY_MS), idempotencyKey: newId() },
-  });
+  await createdWith(
+    owner,
+    { tenantId, entityType: "payment", id: ids.disputed, status: "succeeded" },
+    owner.payment.create({
+      data: { id: ids.disputed, tenantId, customerId, method: "card", status: "disputed", amount: BigInt(500), currency: "USD", receivedOn: ago(20 * DAY_MS), idempotencyKey: newId() },
+    }),
+  );
   await owner.stateTransition.create({
     data: { id: newId(), tenantId, entityType: "payment", entityId: ids.disputed, fromState: "succeeded", event: "disputed", toState: "disputed", actorType: "system", eventId: newId(), occurredAt: ago(6 * DAY_MS) },
   });
@@ -146,12 +161,18 @@ describe("needs attention", () => {
 
   it("shows at most 10", async () => {
     for (let index = 0; index < 12; index += 1) {
-      await owner.invoice.create({
-        data: {
-          id: newId(), tenantId: company.id, number: `INV-X${index}`, customerId: (await owner.customer.findFirstOrThrow({ where: { tenantId: company.id } })).id, kind: "standalone",
-          status: "open", issuedAt: ago(40 * DAY_MS), dueAt: ago((20 + index) * DAY_MS), subtotal: BigInt(1), taxTotal: BigInt(0), total: BigInt(1), balance: BigInt(1), currency: "USD",
-        },
-      });
+      const id = newId();
+      const customerId = (await owner.customer.findFirstOrThrow({ where: { tenantId: company.id } })).id;
+      await createdWith(
+        owner,
+        { tenantId: company.id, entityType: "invoice", id, status: "open" },
+        owner.invoice.create({
+          data: {
+            id, tenantId: company.id, number: `INV-X${index}`, customerId, kind: "standalone",
+            status: "open", issuedAt: ago(40 * DAY_MS), dueAt: ago((20 + index) * DAY_MS), subtotal: BigInt(1), taxTotal: BigInt(0), total: BigInt(1), balance: BigInt(1), currency: "USD",
+          },
+        }),
+      );
     }
     const found = await attention(founder);
     expect(found).toHaveLength(10);
@@ -185,12 +206,16 @@ describe("needs attention", () => {
     const customerId = newId();
     await owner.customer.create({ data: { id: customerId, tenantId, kind: "person", displayName: "Other Customer" } });
     const invoiceId = newId();
-    await owner.invoice.create({
-      data: {
-        id: invoiceId, tenantId, number: "INV-O1", customerId, kind: "standalone", status: "open", issuedAt: ago(30 * DAY_MS), dueAt: ago(9 * DAY_MS),
-        subtotal: BigInt(1), taxTotal: BigInt(0), total: BigInt(1), balance: BigInt(1), currency: "USD",
-      },
-    });
+    await createdWith(
+      owner,
+      { tenantId, entityType: "invoice", id: invoiceId, status: "open" },
+      owner.invoice.create({
+        data: {
+          id: invoiceId, tenantId, number: "INV-O1", customerId, kind: "standalone", status: "open", issuedAt: ago(30 * DAY_MS), dueAt: ago(9 * DAY_MS),
+          subtotal: BigInt(1), taxTotal: BigInt(0), total: BigInt(1), balance: BigInt(1), currency: "USD",
+        },
+      }),
+    );
     const mine = await attention(founder);
     expect(mine.map((entry) => entry.subject.id)).not.toContain(invoiceId);
     const theirs = await attention(other, null, otherCompany.slug);

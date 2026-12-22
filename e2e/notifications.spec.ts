@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, freshRecord, signIn } from "./helpers";
 
 // PILOT-F9, part notifications: the bell, the page of settings and the message for waiting conversations, with the mock
 // API (MOCK_API=1).
@@ -29,8 +29,12 @@ async function openBellUntil(page: Page, name: RegExp) {
 }
 
 test("opening a notice marks it as read and leads to its record", async ({ page }) => {
+  // Its own unread notice: a retry finds the one of the first try read.
+  const name = `Ivy Stone ${Date.now()}`;
+  await freshRecord(page, "notification", { name });
+  const title = new RegExp(`New lead from the chat: ${name}`);
   await signIn(page, "Owner", "/t/alpha");
-  const notice = await openBellUntil(page, /New lead from the chat: J\. Stone/);
+  const notice = await openBellUntil(page, title);
   await expect(notice).toContainText("new");
   await expectNoAxeErrors(page);
   await notice.click();
@@ -40,7 +44,7 @@ test("opening a notice marks it as read and leads to its record", async ({ page 
   await expect(async () => {
     if (await page.getByRole("menu").isVisible()) await page.keyboard.press("Escape");
     await lookAgain(page);
-    await expect(await openBellUntil(page, /New lead from the chat: J\. Stone/)).not.toContainText("new", { timeout: 1_000 });
+    await expect(await openBellUntil(page, title)).not.toContainText("new", { timeout: 1_000 });
   }).toPass();
 });
 
@@ -76,16 +80,18 @@ test("each switch of the notification settings saves at once, and the sound stay
   await expect(page.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
   await expectNoAxeErrors(page);
 
+  // The mock keeps the switch from a test before or a retry: it is turned to the other side, whichever it is.
   const email = page.getByRole("switch", { name: "A new lead comes from the chat: Email" });
-  await expect(email).not.toBeChecked();
-  await email.check({ force: true });
+  const wanted = !(await email.isChecked());
+  await email.setChecked(wanted, { force: true });
   await expect(page.getByText("Saved.")).toBeVisible();
+  // The sound is kept in the browser, which is new for each test.
   const sound = page.getByRole("switch", { name: "Sound for waiting conversations" });
   await expect(sound).not.toBeChecked();
   await sound.check({ force: true });
 
   await page.reload();
-  await expect(page.getByRole("switch", { name: "A new lead comes from the chat: Email" })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "A new lead comes from the chat: Email" })).toBeChecked({ checked: wanted });
   await expect(page.getByRole("switch", { name: "Sound for waiting conversations" })).toBeChecked();
 });
 
