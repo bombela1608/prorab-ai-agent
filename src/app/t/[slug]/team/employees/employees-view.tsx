@@ -20,6 +20,7 @@ import { useToast } from "@/ui/toast";
 import { AddEmployeeButton } from "./add-employee-button";
 import { EMPLOYEE_PARAM } from "./employee-paths";
 import { EmployeeDrawer, type EmployeeRow } from "./employee-drawer";
+import type { Skill } from "../../skills/skill-fields";
 import { inviteHref } from "../members/member-paths";
 import { useFromStart, useNextStep } from "../../back-to-start";
 import { invitable } from "../members/members-shared";
@@ -47,6 +48,12 @@ const columns = (inviteHref: ((row: EmployeeRow) => string) | null): Column<Empl
         </span>
       ),
   },
+  {
+    key: "skills",
+    header: t("employees.columnSkills"),
+    cell: (row) => (row.skills.length > 0 ? row.skills.map((skill) => skill.name).join(", ") : "—"),
+    isEmpty: (row) => row.skills.length === 0,
+  },
   { key: "since", header: t("employees.columnSince"), cell: (row) => (row.hiredOn ? formatCalendarDate(row.hiredOn) : "—") },
 ];
 
@@ -54,7 +61,7 @@ const columns = (inviteHref: ((row: EmployeeRow) => string) | null): Column<Empl
  * List, search, add and edit of employees. The open employee is in the URL, so a link opens it.
  * Opening and closing change only the URL, through the History API, so the page is not loaded again.
  */
-export function EmployeesView({ initial, search }: { initial: EmployeesQuery["employees"]; search: string | null }) {
+export function EmployeesView({ initial, search, skills }: { initial: EmployeesQuery["employees"]; search: string | null; skills: Skill[] }) {
   const pathname = usePathname();
   const params = useSearchParams();
   const toast = useToast();
@@ -118,6 +125,7 @@ export function EmployeesView({ initial, search }: { initial: EmployeesQuery["em
         <EmployeeDrawer
           key={selected}
           employee={editing}
+          skills={skills}
           listHref={openUrl(null)}
           onClose={() => window.history.pushState(null, "", openUrl(null))}
           onSaved={(saved, created) => {

@@ -19,9 +19,9 @@ describe("isDemoCompanyPage", () => {
 describe("demoEnabled on the server", () => {
   it("is on only with DEMO_ENABLED=true", () => {
     vi.stubEnv("MOCK_API", "0");
-    expect(demoEnabled(new Headers(), { DEMO_ENABLED: "true" })).toBe(true);
-    expect(demoEnabled(new Headers(), { DEMO_ENABLED: "false" })).toBe(false);
-    expect(demoEnabled(new Headers(), {})).toBe(false);
+    expect(demoEnabled(new Headers(), () => ({ DEMO_ENABLED: true }))).toBe(true);
+    expect(demoEnabled(new Headers(), () => ({ DEMO_ENABLED: false }))).toBe(false);
+    expect(demoEnabled(new Headers())).toBe(false);
     vi.unstubAllEnvs();
   });
 });

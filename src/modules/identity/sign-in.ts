@@ -163,7 +163,8 @@ export async function signIn(body: Record<string, unknown>, request: AuthRequest
 
   const { user, secretHash } = found;
   let correct = false;
-  if (user && secretHash && !user.disabledAt) correct = await passwordMatches(secretHash, password);
+  // A demo login opens only through /auth/demo, even if a password were stored for it (PILOT-B11).
+  if (user && secretHash && !user.disabledAt && !user.isDemo) correct = await passwordMatches(secretHash, password);
   else await spendPasswordCheck(password);
 
   if (!correct || !user) return invalid(t("authApi.wrongSignIn"), [], "wrong_sign_in");
@@ -308,7 +309,8 @@ export async function forgotPassword(body: Record<string, unknown>, request: Aut
   if (email) {
     await asSystem(async (tx) => {
       const user = await tx.appUser.findUnique({ where: { email } });
-      if (user && !user.disabledAt) await queueMessage(tx, { template: "reset-password", email, userId: user.id, payload: { fullName: user.fullName } }, now);
+      // A demo login gets no email: its address is invented, and it has no password to reset (PILOT-B11).
+      if (user && !user.disabledAt && !user.isDemo) await queueMessage(tx, { template: "reset-password", email, userId: user.id, payload: { fullName: user.fullName } }, now);
     });
   }
   return accepted();

@@ -10,15 +10,15 @@ Each component has a Storybook page with all states in light theme, in English a
 
 Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`.
 
-- Props: `nav`, `tenant`, `member`, `search`
-- States: trial and read-only banner
+- Props: `nav`, `tenant`, `member`, `search`, `websiteUrl`
+- States: trial and read-only banner, demo banner when `tenant.isDemo`
 
 ### DemoBanner
 
 Says on every page of the demo that the data is invented and changes are switched off.
 
-- Props: `onTour`, `onSignUp`, `onLeave`
-- States: tour running, session ending
+- Props: `websiteUrl`. "Create your company" and "Leave the demo" end the session, then open the sign-up or the website. "Show me around" comes with the tour (PILOT-F11)
+- States: session ending
 
 ### PortalShell
 
@@ -97,21 +97,22 @@ Table with sorting, filters, paging, row actions. Cards on phones.
 Columns with cards that can be dragged or moved by menu.
 
 - Props: `columns`, `onMove`
-- States: drop allowed, drop refused with reason
+- States: drop allowed, drop refused with reason. In a read-only company or the demo every column refuses with the reason
 
 ### Calendar
 
 Day, week and team view with drag, resize and keyboard moves.
 
 - Props: `view`, `resources`, `events`, `onMove`
-- States: held, conflict, saving, moved back
+- States: held, conflict, saving, moved back. In a read-only company or the demo a dropped visit moves back, and a toast says why
 
 ### Timeline
 
-Planning chart for shifts, workshop and tables.
+Planning chart for shifts, workshop and tables: a row per person or place, a column per day, the bars in the cells. Below 640 px each row becomes a card with a line per column.
 
-- Props: `rows`, `bars`, `onMove`
-- States: late, conflict
+- Props: `caption`, `rowHeader`, `columns`, `rows` (a row may have `span`, one cell over all columns), `cell`
+- States: empty row (`span`)
+- Moving bars (`onMove`) and the states late and conflict come with the workshop and tables, which move them. The shifts page changes a shift in a Drawer.
 
 ### StatusBadge
 
@@ -235,7 +236,7 @@ PDF or image in the page.
 Connects fields, checks and errors. Built on React Hook Form and Zod.
 
 - Props: `schema`, `onSubmit`
-- States: saving, failed, conflict
+- States: saving, failed, conflict, read-only. In the demo the fields can be filled in; saving is disabled with the reason
 
 ### TextField
 
