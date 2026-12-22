@@ -344,9 +344,25 @@ describe("a received payment", () => {
     await sendReceipt({ id: event.id, type: event.eventType, tenantId: company.id, occurredAt: event.createdAt, entity: { type: "payment", id: paymentId }, data: {} });
   }
   const receiptOf = async (paymentId: string) => (await run(PAYMENT, { id: paymentId })).data!.payment.receipt;
+  const SETTING = "mutation($value: JSON!) { tenantSettingSet(key: \"receipts.send\", value: $value) { errors { code } } }";
+  const emailReceipts = async (value: boolean) => expect((await run(SETTING, { value })).data!.tenantSettingSet.errors).toEqual([]);
+
+  // Eugene's rule: no email goes to real customers until he agrees, so a company sends receipts only once switched on.
+  it("by default is given its receipt and PDF, and no email goes to the customer", async () => {
+    const address = `quiet-${Date.now()}@customer.example`;
+    const invoice = await issued(await customer(address));
+    const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
+    const paymentId = await record(customerId, [{ invoiceId: invoice.id, amount: 25000 }], 25000);
+    await receive(paymentId);
+    expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
+    expect(sentTo(address)).toHaveLength(0);
+    expect(await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).toMatchObject({ sentTo: null, sentAt: null });
+  });
+
   const numberOf = async (paymentId: string) => (await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).number;
 
-  it("gets a receipt with the next number, its PDF, and one email to the customer", async () => {
+  it("gets a receipt with the next number, its PDF, and one email to the customer once the company sends receipts", async () => {
+    await emailReceipts(true);
     const address = `paid-${Date.now()}@customer.example`;
     const invoice = await issued(await customer(address));
     const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
@@ -378,6 +394,7 @@ describe("a received payment", () => {
   });
 
   it("without an email of the customer keeps its receipt and sends nothing; a failed email is sent when the service is back", async () => {
+    await emailReceipts(true);
     const quiet = await customer(null);
     const paymentId = await record(quiet, [{ invoiceId: (await issued(quiet)).id, amount: 5000 }], 5000);
     const before = mail().sent.length;
