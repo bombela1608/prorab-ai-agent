@@ -20,7 +20,9 @@ import { dateInZone } from "@/platform/time/zones";
 import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, landing, landingTimes, lastByKey, samePlace, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
 import { closedHours, instantOf, lanesOf, minutesInDay, openHours, shownHours, STEP_MINUTES, timeOfMinutes, MINUTES_PER_HOUR, type BusinessHours } from "./calendar-layout";
 import { cn } from "./cn";
+import { useReadOnlyReason } from "./data/shell";
 import { t } from "./messages";
+import { useToast } from "./toast";
 
 /**
  * The least width of the week table: an employee column and seven days of about 100 px, which still show a time and a
@@ -526,9 +528,14 @@ function WeekGrid({ dates, zone, hours, resources, events, blocks, caption, onOp
   );
 }
 
-/** The calendar of employees and their visits. */
+/**
+ * The calendar of employees and their visits. In a read-only company or the demo, a dragged visit shows the reason and
+ * goes back to its place when dropped; a toast says why.
+ */
 export function Calendar(props: CalendarProps) {
   const { view, zone, events, resources, onMove } = props;
+  const readOnly = useReadOnlyReason();
+  const toast = useToast();
   // The ids dnd-kit gives its descriptions must be the same on the server and in the browser.
   const id = useId();
   const dropped = useRef(0);
@@ -587,10 +594,10 @@ export function Calendar(props: CalendarProps) {
       onDragStart: ({ active }) => t("calendar.drag.picked", { name: eventById.get((active.data.current as DragKey).eventId)?.name ?? "" }),
       onDragMove: ({ active, over }) => said(active, over, "calendar.drag.moving"),
       onDragOver: ({ active, over }) => said(active, over, "calendar.drag.moving"),
-      onDragEnd: ({ active, over }) => said(active, over, "calendar.drag.dropped"),
+      onDragEnd: ({ active, over }) => readOnly ?? said(active, over, "calendar.drag.dropped"),
       onDragCancel: ({ active, over }) => said(active, over, "calendar.drag.cancelled"),
     };
-  }, [eventById, landed]);
+  }, [eventById, landed, readOnly]);
 
   const end = useCallback(
     ({ active, over, delta }: DragEndEvent) => {
@@ -601,9 +608,10 @@ export function Calendar(props: CalendarProps) {
       const move = landingOf(active, over);
       const event = move && eventById.get(move.id);
       if (!move || !event || samePlace(move, event)) return;
+      if (readOnly) return toast({ tone: "warning", message: readOnly });
       onMove?.(move);
     },
-    [eventById, landingOf, onMove, drag, preview],
+    [eventById, landingOf, onMove, drag, preview, readOnly, toast],
   );
   const justDropped = useCallback(() => Date.now() - dropped.current < CLICK_AFTER_DRAG_MS, []);
   const dragging = useCallback(() => drag.active, [drag]);
@@ -623,7 +631,7 @@ export function Calendar(props: CalendarProps) {
           const result = landed(active, over);
           if (!result) return preview.set(null);
           const { time, resource } = result.text;
-          preview.set({ key: String(active.id), text: t("calendar.drag.preview", { time, resource }) });
+          preview.set({ key: String(active.id), text: readOnly ?? t("calendar.drag.preview", { time, resource }) });
         }}
         onDragEnd={end}
         onDragCancel={() => {

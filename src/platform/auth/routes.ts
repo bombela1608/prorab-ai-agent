@@ -3,8 +3,9 @@ import { mockEnabled } from "@/mocks/api";
 import { MOCK_SESSION_COOKIE } from "@/mocks/auth";
 import { deviceOf, type AuthAnswer, type AuthRequest } from "@/modules/identity/answers";
 import { SESSION_COOKIE } from "@/modules/identity/rules";
-import { SESSION_MAX_AGE_SECONDS } from "@/modules/identity/sessions";
+import { SESSION_MAX_AGE_SECONDS, sessionOfToken } from "@/modules/identity/sessions";
 import { PROBLEM_TYPE, withRequestId } from "@/platform/request";
+import { t } from "@/ui/messages";
 import { clientIp, cookieValue, sameOrigin } from "./request";
 
 export { clientIp, sameOrigin };
@@ -19,6 +20,8 @@ const USER_AGENT_HEADER = "user-agent";
 /** Titles of the problems that the routes find themselves, before the handler runs. */
 const OTHER_SITE_TITLE = "This request comes from another site.";
 const NOT_AN_OBJECT_TITLE = "The body must be a JSON object.";
+/** The reason of the refusal of a change from a demo session (PILOT-B11), as in docs/api/README.md#reasons. */
+const DEMO_REASON = "demo";
 
 type Handler = (body: Record<string, unknown>, request: AuthRequest) => AuthAnswer | Promise<AuthAnswer>;
 
@@ -43,8 +46,8 @@ async function bodyOf(request: Request): Promise<Record<string, unknown> | null>
 const SESSION_COOKIE_OPTIONS = { httpOnly: true, secure: true, sameSite: "lax", path: "/" } as const;
 
 /** Sets the cookie of a session: HttpOnly, Secure, SameSite=Lax and for this hostname only. */
-export function setSessionCookie(response: NextResponse, token: string): void {
-  response.cookies.set(SESSION_COOKIE, token, { ...SESSION_COOKIE_OPTIONS, maxAge: SESSION_MAX_AGE_SECONDS });
+export function setSessionCookie(response: NextResponse, token: string, maxAgeSeconds: number = SESSION_MAX_AGE_SECONDS): void {
+  response.cookies.set(SESSION_COOKIE, token, { ...SESSION_COOKIE_OPTIONS, maxAge: maxAgeSeconds });
 }
 
 /** Removes the cookie of a session. Without Secure and Path=/ the browser would keep a __Host- cookie. */
@@ -56,7 +59,7 @@ function respond(answer: AuthAnswer, cookie: string): NextResponse {
   if ("code" in answer) return problem(answer);
   const response = answer.status === 204 ? new NextResponse(null, { status: 204 }) : NextResponse.json(answer.body, { status: answer.status });
   if ("session" in answer && answer.session) {
-    if (cookie === SESSION_COOKIE) setSessionCookie(response, answer.session.id);
+    if (cookie === SESSION_COOKIE) setSessionCookie(response, answer.session.id, "maxAgeSeconds" in answer.session ? answer.session.maxAgeSeconds : undefined);
     else response.cookies.set(cookie, answer.session.id, { httpOnly: true, sameSite: "lax", path: "/" });
   }
   if ("endSession" in answer && answer.endSession) {
@@ -66,11 +69,18 @@ function respond(answer: AuthAnswer, cookie: string): NextResponse {
   return response;
 }
 
-/** A POST handler of /auth: the mock with MOCK_API=1, the server otherwise. */
-export function authRoute(mock: Handler, server: Handler, options: { body?: boolean } = {}) {
+/**
+ * A POST handler of /auth: the mock with MOCK_API=1, the server otherwise. A demo session gets 403 READ_ONLY with `demo`
+ * before the handler runs, unless `demo` allows it, as /auth/demo does to switch the role. Cost of that check: none
+ * without a session cookie, otherwise one short system transaction.
+ */
+export function authRoute(mock: Handler, server: Handler, options: { body?: boolean; demo?: boolean } = {}) {
   return withRequestId(async (request: Request): Promise<Response> => {
     const useMock = mockEnabled();
     if (!useMock && !sameOrigin(request)) return problem({ status: 403, code: "FORBIDDEN", title: OTHER_SITE_TITLE });
+    if (!useMock && !options.demo && (await sessionOfToken(cookieValue(request, SESSION_COOKIE)))?.demo) {
+      return problem({ status: 403, code: "READ_ONLY", reason: DEMO_REASON, title: t("errors.demo") });
+    }
     const body = options.body === false ? {} : await bodyOf(request);
     if (!body) return problem({ status: 400, code: "VALIDATION", title: NOT_AN_OBJECT_TITLE });
     const cookie = useMock ? MOCK_SESSION_COOKIE : SESSION_COOKIE;

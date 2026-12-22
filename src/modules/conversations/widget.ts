@@ -87,10 +87,11 @@ interface Widget {
 
 async function widgetBy(where: { publicKey: string } | { id: string }): Promise<Widget | null> {
   const row = await asSystem((tx) =>
-    tx.channelAccount.findFirst({ where: { ...where, kind: WEB, active: true }, select: { id: true, tenantId: true, allowedOrigins: true, settings: true, tenant: { select: { legalName: true, status: true } } } }),
+    tx.channelAccount.findFirst({ where: { ...where, kind: WEB, active: true }, select: { id: true, tenantId: true, allowedOrigins: true, settings: true, tenant: { select: { legalName: true, status: true, isDemo: true } } } }),
   );
-  // A company that is closing, being deleted or deleted is "Not available": its button goes away (#325).
-  if (!row || row.tenant.status !== SERVING_STATUS) return null;
+  // A company that is closing, being deleted or deleted is "Not available": its button goes away (#325). The demo
+  // company has no chat (PILOT-B11).
+  if (!row || row.tenant.status !== SERVING_STATUS || row.tenant.isDemo) return null;
   return { id: row.id, tenantId: row.tenantId, allowedOrigins: row.allowedOrigins, settings: (row.settings ?? {}) as Widget["settings"], companyName: row.tenant.legalName };
 }
 

@@ -41,16 +41,18 @@ export function accessOf(membership: Prisma.MembershipGetPayload<{ select: typeo
  * Cost: one company transaction with short queries: the membership with its role and ranges, its employee, its
  * locations and the name of its login, which the shell shows (#359); and an update at most every few minutes.
  */
-export async function staffAccess(tenantId: string, userId: string, now: Date = new Date()): Promise<StaffAccess | null> {
+export async function staffAccess(tenantId: string, userId: string, now: Date = new Date(), options: { readOnly?: boolean } = {}): Promise<StaffAccess | null> {
+  const readOnly = options.readOnly === true;
   return withTenant(tenantId, async (tx) => {
     const membership = await tx.membership.findFirst({ where: { userId, status: "active" }, select: MEMBER_ACCESS_SHOWN });
     if (!membership) return null;
-    if (!membership.lastSeenAt || now.getTime() - membership.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MINUTE_MS) {
+    // A demo session reads as app_demo and writes nothing, not even the time of use (PILOT-B11).
+    if (!readOnly && (!membership.lastSeenAt || now.getTime() - membership.lastSeenAt.getTime() >= LAST_SEEN_STEP_MINUTES * MINUTE_MS)) {
       // A note of use, like the session's: no command, no version, no history.
       await tx.membership.update({ where: { id: membership.id }, data: { lastSeenAt: now } });
     }
     return { ...accessOf(membership, userId), member: memberShownOf(membership) };
-  });
+  }, { readOnly });
 }
 
 /**
@@ -132,15 +134,18 @@ export async function staffOfToken(
   const found = await asSystem(async (tx) => {
     const session = await sessionIn(tx, token, now);
     if (!session) return null;
-    const company = await tx.tenant.findUnique({ where: { slug }, select: { id: true, status: true } });
+    const company = await tx.tenant.findUnique({ where: { slug }, select: { id: true, status: true, isDemo: true } });
     return { session, company };
   });
   if (!found) return { session: null, context: null };
   const { session, company } = found;
   if (!company || (company.status !== ACTIVE && company.status !== CLOSING)) return { session, context: null };
-  const access = await staffAccess(company.id, session.userId, now);
+  // A demo session reaches only the demo company: every other address answers as an unknown one (PILOT-B11).
+  if (session.demo && !company.isDemo) return { session, context: null };
+  const access = await staffAccess(company.id, session.userId, now, { readOnly: session.demo !== undefined });
   if (!access) return { session, context: null };
-  return { session, context: staffContext(company.id, company.status === CLOSING ? readOnly(access) : access, requestId, session.id) };
+  const context = staffContext(company.id, company.status === CLOSING ? readOnly(access) : access, requestId, session.id);
+  return { session, context: session.demo ? { ...context, demo: session.demo } : context };
 }
 
 /**

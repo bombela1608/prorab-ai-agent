@@ -11,6 +11,7 @@ import { Dialog } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
 import { TextField } from "@/ui/fields";
 import type { Outcome } from "@/ui/data/outcome";
+import { useReadOnlyReason } from "@/ui/data/shell";
 import { Form } from "@/ui/form";
 import { formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
@@ -95,6 +96,8 @@ export function WorkVisitView({
   useKeptPages(slug);
   const steps = useSteps(memberId);
   const toast = useToast();
+  // In the demo or a read-only company the steps are shown disabled, with the reason (PILOT-F10).
+  const readOnly = useReadOnlyReason();
   const [dialog, setDialog] = useState<DialogStep | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   // The planned day of a visit that is started on another day: the start waits for a confirmation (#238).
@@ -139,7 +142,7 @@ export function WorkVisitView({
   const time = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
   const stepButton = (step: Step, main: boolean) => (
-    <Button key={step} tone={main ? "primary" : "secondary"} touch disabledReason={stopped ? t("work.stoppedBlocks") : undefined} onClick={() => press(step)} className={main ? "w-full text-lg" : "w-full"}>
+    <Button key={step} tone={main ? "primary" : "secondary"} touch disabledReason={readOnly ?? (stopped ? t("work.stoppedBlocks") : undefined)} onClick={() => press(step)} className={main ? "w-full text-lg" : "w-full"}>
       {t(`work.step.${step}`)}
     </Button>
   );

@@ -416,7 +416,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I open the demo with one click and see what the product does.
 
-**Status:** In progress. Built (#585): `/demo` with "Look as the owner" and "Look as the specialist", the question before a real login is signed out, the page after the end of a demo session and while the demo is switched off, the link "Try the demo" on the sign-in page while the demo is on, and the demo session of the mock with the demo company `demo` and its two demo logins. A page of the demo company that asks for sign-in opens `/demo` with "The demo has ended", because only demo logins are its members. Open: the banner and the read-only staff pages (#586); `/auth/demo` on the server answers `NOT_IMPLEMENTED` until PILOT-B11.3 (#583); the data of the demo company in the mock; "Show me around" with the tour (PILOT-F11); the link on the marketing page (#589) · **Needs:** MVP-I5
+**Status:** In progress. Built (#585): `/demo` with "Look as the owner" and "Look as the specialist", the question before a real login is signed out, the page after the end of a demo session and while the demo is switched off, the link "Try the demo" on the sign-in page while the demo is on, and the demo session of the mock with the demo company `demo` and its two demo logins. A page of the demo company that asks for sign-in opens `/demo` with "The demo has ended", because only demo logins are its members. Built (#586): DemoBanner with "Create your company" and "Leave the demo" in the shell when `Tenant.isDemo`; `useReadOnly` and its reason also for the demo, so ActionButton and Form are disabled with "Changes are switched off in the demo."; forms of the demo can be filled in; dragging on Board and Calendar moves nothing and says why; the mock refuses every change in the demo company with `READ_ONLY` and `demo`, and gives it the example records of alpha; the walk of every staff page in `e2e/demo-read-only.spec.ts`. Open: "Show me around" with the tour (PILOT-F11); the link on the marketing page (#589) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B11](backend.md#pilot-b11-public-demo), [showing what is allowed](../../ui/README.md#showing-what-is-allowed); wireframes [demo start](../../wireframes/demo-start.svg), [demo](../../wireframes/demo.svg)
 
@@ -471,7 +471,7 @@ Operations: none of its own. The pages of the steps load their data.
 | 5 | `/orders/[id]`, SO-512 | The next step as the main button, the visits and the money |
 | 6 | `/calendar` | Visits for each employee, time off and time to travel |
 | 7 | `/team/shifts` | Shifts and skills decide the free times |
-| 8 | `/invoices/[id]`, INV-104 | The issued invoice, its payment link and a card payment |
+| 8 | `/invoices/[id]`, INV-1104 | The issued invoice, its payment link and a card payment |
 | 9 | `/payments` | Cash, card, refund and dispute |
 | 10 | `/customers/[id]`, Maria Perez | One history of leads, orders, messages and payments |
 | 11 | `/settings/assistant` | Tone and hours of AI, and the test chat |
