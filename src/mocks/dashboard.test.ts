@@ -1,6 +1,7 @@
 import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
+import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { mockSession, mockStaffSchema, resetMock } from "./api";
 import type { RoleName } from "./roles";
 
@@ -140,5 +141,55 @@ describe("the orders by status of the mock (PILOT-F7.D24)", () => {
   it("are null without order.read", async () => {
     const answer = await run<{ ownerDashboard: { orderStatuses: Bar[] | null } }>(STATUSES, { period: YEAR }, "HR");
     expect(answer.ownerDashboard.orderStatuses).toBeNull();
+  });
+});
+
+describe("the team today of the mock (PILOT-F7.D22)", () => {
+  const TEAM = "query ($period: DateRange!) { ownerDashboard(period: $period) { teamToday { employee { id fullName } status awayUntil visits } } }";
+  const VISITS = "query ($period: DateTimeRange!, $employeeIds: [ID!]) { appointments(period: $period, employeeIds: $employeeIds, first: 100) { totalCount } }";
+  const TENANT = "query { tenant { timeZone } }";
+  type Row = { employee: { id: string; fullName: string }; status: string; awayUntil: string | null; visits: number };
+
+  it("counts the visits of today as the visits list of each employee", async () => {
+    const rows = (await run<{ ownerDashboard: { teamToday: Row[] } }>(TEAM, { period: YEAR })).ownerDashboard.teamToday;
+    expect(rows.length).toBeGreaterThan(1);
+    const zone = (await run<{ tenant: { timeZone: string } }>(TENANT, {})).tenant.timeZone;
+    const date = dateInZone(new Date(), zone);
+    const day = { from: zonedToUtcOrThrow(date, "00:00", zone).toISOString(), to: zonedToUtcOrThrow(addDays(date, 1), "00:00", zone).toISOString() };
+    for (const row of rows) {
+      const list = (await run<{ appointments: { totalCount: number } }>(VISITS, { period: day, employeeIds: [row.employee.id] })).appointments;
+      expect(row.visits, row.employee.fullName).toBe(list.totalCount);
+      expect(["WORKING", "AWAY", "OFF"]).toContain(row.status);
+      expect(row.awayUntil === null).toBe(row.status !== "AWAY");
+    }
+  });
+
+  it("is null without employee.read", async () => {
+    const answer = await run<{ ownerDashboard: { teamToday: Row[] | null } }>(TEAM, { period: YEAR }, "Finance");
+    expect(answer.ownerDashboard.teamToday).toBeNull();
+  });
+});
+
+describe("the customers of the mock (PILOT-F7.D23)", () => {
+  const BLOCK = "query ($period: DateRange!) { ownerDashboard(period: $period) { newCustomers { count from to } topCustomers { customer { id } amount { amount } from to } } }";
+  const CUSTOMERS = "query ($filter: CustomerFilter) { customers(filter: $filter, first: 200) { nodes { id } } }";
+  const PAYMENTS = "query ($customerId: ID, $status: [PaymentStatus!], $period: DateTimeRange) { payments(customerId: $customerId, status: $status, period: $period, first: 200) { nodes { amount { amount } } } }";
+  type Block = { newCustomers: { count: number; from: string; to: string }; topCustomers: { customer: { id: string }; amount: { amount: string }; from: string; to: string }[] };
+
+  it("equal the customers list and each customer's payments list", async () => {
+    const answer = (await run<{ ownerDashboard: Block }>(BLOCK, { period: YEAR })).ownerDashboard;
+    const created = (await run<{ customers: { nodes: unknown[] } }>(CUSTOMERS, { filter: { created: { from: answer.newCustomers.from, to: answer.newCustomers.to } } })).customers;
+    expect(answer.newCustomers.count).toBe(created.nodes.length);
+    expect(answer.topCustomers.length).toBeGreaterThan(0);
+    for (const row of answer.topCustomers) {
+      const list = (await run<{ payments: { nodes: { amount: { amount: string } }[] } }>(PAYMENTS, { customerId: row.customer.id, status: ["SUCCEEDED", "PARTIALLY_REFUNDED"], period: { from: row.from, to: row.to } })).payments;
+      expect(row.amount.amount).toBe(String(list.nodes.reduce((sum, node) => sum + BigInt(node.amount.amount), BigInt(0))));
+    }
+  });
+
+  it("are null without customer.read", async () => {
+    const answer = (await run<{ ownerDashboard: { newCustomers: unknown; topCustomers: unknown } }>(BLOCK, { period: YEAR }, "HR")).ownerDashboard;
+    expect(answer.newCustomers).toBeNull();
+    expect(answer.topCustomers).toBeNull();
   });
 });
