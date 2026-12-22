@@ -5,8 +5,9 @@ import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
 import { fileStore } from "@/platform/files";
 import type { FakeFileStore } from "@/platform/files/fake";
+import { platformUrl } from "@/platform/hosts";
 import { newId } from "@/platform/ids";
-import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { companyLines, totalRows } from "./pdf";
 import { CREDIT_NOTE_ISSUED } from "./billing";
 import { INVOICE_SEND_REQUESTED, makeCreditNotePdf, sendInvoice, sendReceipt } from "./sending";
@@ -417,5 +418,43 @@ describe("a received payment", () => {
     // The PDF of the first try is the one that was sent, under the same number.
     expect(await fileId()).toBe(first);
     expect(await owner.receipt.count({ where: { tenantId: company.id, paymentId: other } })).toBe(1);
+  });
+
+  it("are switched on only by the owner: an admin is refused", async () => {
+    const admin = await createLogin(owner, "Ada Admin");
+    await addMember(owner, company.id, admin, "admin");
+    await emailReceipts(false);
+    const asAdmin = (value: boolean) => staff(company.slug, admin.cookie, SETTING, { value });
+    expect((await asAdmin(true)).errors?.[0].extensions?.code).toBe("FORBIDDEN");
+    expect((await owner.tenantSetting.findFirstOrThrow({ where: { tenantId: company.id, key: "receipts.send" } })).value).toBe(false);
+    // Other settings stay with tenant.manage.
+    const other = await staff(company.slug, admin.cookie, 'mutation { tenantSettingSet(key: "reminders.visits", value: false) { errors { code } } }');
+    expect(other.data!.tenantSettingSet.errors).toEqual([]);
+  });
+
+  it("is sent again with the same Message-ID when the worker stopped after sending it", async () => {
+    await emailReceipts(true);
+    const address = `again-${Date.now()}@customer.example`;
+    const payer = await customer(address);
+    const paymentId = await record(payer, [{ invoiceId: (await issued(payer)).id, amount: 4000 }], 4000);
+    await receive(paymentId);
+    // The worker stopped after the email went and before it saved that: the event comes again.
+    const receipt = await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } });
+    await owner.receipt.update({ where: { id: receipt.id }, data: { sentAt: null, sentTo: null } });
+    await receive(paymentId);
+    const ids = sentTo(address).map((sent) => sent.messageId);
+    expect(ids).toEqual([`<receipt-${receipt.id}@${company.slug}.${platformUrl().host}>`, `<receipt-${receipt.id}@${company.slug}.${platformUrl().host}>`]);
+  });
+
+  it("taken back before the worker comes to it gets no receipt and no email", async () => {
+    await emailReceipts(true);
+    const address = `back-${Date.now()}@customer.example`;
+    const payer = await customer(address);
+    const paymentId = await record(payer, [{ invoiceId: (await issued(payer)).id, amount: 3000 }], 3000);
+    // The check bounced, and the office took the payment back before the worker ran.
+    await owner.payment.update({ where: { id: paymentId }, data: { status: "failed" } });
+    await receive(paymentId);
+    expect(await owner.receipt.count({ where: { tenantId: company.id, paymentId } })).toBe(0);
+    expect(sentTo(address)).toHaveLength(0);
   });
 });

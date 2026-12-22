@@ -4,6 +4,7 @@ import { emailSenderFor } from "@/platform/email";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
+import { platformUrl } from "@/platform/hosts";
 import { log } from "@/platform/log";
 import { SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { lineTotals } from "@/modules/catalog/pricing";
@@ -16,7 +17,7 @@ import { CREDIT_NOTE_ISSUED, locationOfInvoice } from "./billing";
 import type { CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import { addressLines, renderCreditNotePdf, renderInvoicePdf, renderReceiptPdf, type InvoiceDocument } from "./pdf";
-import { RECEIPT_NUMBERS } from "./rules";
+import { COUNTING_PAYMENT_STATUSES, RECEIPT_NUMBERS } from "./rules";
 import { REFUND_REQUESTED, sendRefund } from "./refunds";
 
 // The worker makes the PDF of an issued invoice once and sends it to the customer (MVP-B8). invoiceSend sends the same
@@ -254,9 +255,12 @@ export async function sendReceipt(event: DomainEvent): Promise<void> {
   const paymentId = event.entity.id;
   const now = new Date();
   const made = await withTenant(tenantId, async (tx) => {
-    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, status: true } });
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, slug: true, status: true } });
     if (tenant.status !== SERVING_STATUS) return null;
     await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for update`;
+    // A payment taken back before the worker came to it gets no receipt, and none is sent (review of #656).
+    const { status } = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { status: true } });
+    if (!COUNTING_PAYMENT_STATUSES.includes(status)) return null;
     let receipt = await tx.receipt.findFirst({ where: { paymentId }, include: { file: true } });
     if (!receipt) {
       const scope: CommandScope = { tx, tenantId, actor: { type: "system", id: null }, requestId: event.id, now, can: () => true };
@@ -284,6 +288,7 @@ export async function sendReceipt(event: DomainEvent): Promise<void> {
       address: location.address as Address,
       contact,
       brand: receipt.file ? null : await documentBranding(tx, tenantId),
+      messageId: `<receipt-${receipt.id}@${tenant.slug}.${platformUrl().host}>`,
     };
   });
   if (!made) return;
@@ -326,9 +331,11 @@ export async function sendReceipt(event: DomainEvent): Promise<void> {
     questions: questionsLine(made.contact, made.company),
   };
   // A payment has one of these events, and the bus gives an event to one worker at a time, so a receipt is not sent by
-  // two at once. A repeated event finds sentAt and sends nothing.
+  // two at once. A repeated event finds sentAt and sends nothing. A worker that stopped after sending and before saving
+  // sentAt sends it again with the same Message-ID, which mail programs show once (review of #656, as PILOT-B8 does).
   await (await emailSenderFor(tenantId)).send({
     to: made.to,
+    messageId: made.messageId,
     subject: t("emails.receipt.subject", values),
     text: t("emails.receipt.body", values),
     attachments: [{ fileName: file.name, contentType: PDF_TYPE, content }],

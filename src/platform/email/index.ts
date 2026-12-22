@@ -18,6 +18,11 @@ export interface Email {
   replyTo?: string;
   /** Files sent with the email, such as the PDF of an invoice. */
   attachments?: EmailAttachment[];
+  /**
+   * The Message-ID header, `<random@host>`, when the caller sends the same email again after a cut-off send (PILOT-B8):
+   * mail programs then show it once. Without it the service makes one.
+   */
+  messageId?: string;
 }
 
 export interface EmailAttachment {
