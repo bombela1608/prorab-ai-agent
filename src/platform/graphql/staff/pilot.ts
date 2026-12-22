@@ -187,6 +187,8 @@ export const DashboardStageRef = builder.objectRef<Record<string, unknown>>("Das
 export const DashboardDayRef = builder.objectRef<Record<string, unknown>>("DashboardDay");
 export const DashboardConversionRef = builder.objectRef<Record<string, unknown>>("DashboardConversion");
 export const DashboardOrderStatusRef = builder.objectRef<Record<string, unknown>>("DashboardOrderStatus");
+export const DashboardNewCustomersRef = builder.objectRef<Record<string, unknown>>("DashboardNewCustomers");
+export const DashboardTopCustomerRef = builder.objectRef<Record<string, unknown>>("DashboardTopCustomer");
 export const OwnerDashboardRef = builder.objectRef<Record<string, unknown>>("OwnerDashboard");
 export const GettingStartedStepKeyRef = builder.enumType("GettingStartedStepKey", { description: "The steps of the card Getting started of the dashboard (PILOT-F7.D19), in their order.", values: {
     COMPANY: { value: "COMPANY", },
@@ -1099,6 +1101,20 @@ DashboardOrderStatusRef.implement({ description: "One bar of the dashboard's ord
     completedTo: t.field({ type: "DateTime", nullable: true, resolve: get("completedTo") }),
   }) });
 
+DashboardNewCustomersRef.implement({ description: "The new customers of this month in the company's time zone, of all locations, as customers(filter: { created: { from, to } }) counts them.", fields: (t) => ({
+    count: t.field({ type: "Int", nullable: false, resolve: get("count") }),
+    change: t.field({ type: "Decimal", nullable: true, description: "Against the same days of last month, as revenueChange. Null without customers then.", resolve: get("change") }),
+    from: t.field({ type: "DateTime", nullable: false, resolve: get("from") }),
+    to: t.field({ type: "DateTime", nullable: false, resolve: get("to") }),
+  }) });
+
+DashboardTopCustomerRef.implement({ description: "A customer of the dashboard's top list with the sum of payments(customerId, status: SUCCEEDED, PARTIALLY_REFUNDED, period: { from, to }, locationId).", fields: (t) => ({
+    customer: t.field({ type: CustomerRef, nullable: false, resolve: get("customer") }),
+    amount: t.field({ type: MoneyRef, nullable: false, resolve: get("amount") }),
+    from: t.field({ type: "DateTime", nullable: false, resolve: get("from") }),
+    to: t.field({ type: "DateTime", nullable: false, resolve: get("to") }),
+  }) });
+
 OwnerDashboardRef.implement({ description: "A number is null if the person may not open its list.", fields: (t) => ({
     revenue: t.field({ type: MoneyRef, nullable: true, resolve: get("revenue") }),
     revenueChange: t.field({ type: "Decimal", nullable: true, resolve: get("revenueChange") }),
@@ -1116,6 +1132,8 @@ OwnerDashboardRef.implement({ description: "A number is null if the person may n
     cashWeek: t.field({ type: [DashboardDayRef], nullable: { list: true, items: false }, description: "Monday to Sunday of this week in the time zone of the location (of the company without one), each day the list invoices(status: OPEN, PARTIALLY_PAID, due: that day). Null without invoice.read.", resolve: get("cashWeek") }),
     conversion: t.field({ type: DashboardConversionRef, nullable: true, description: "The last 30 days, whatever the period and location. Null without lead.read.", resolve: get("conversion") }),
     orderStatuses: t.field({ type: [DashboardOrderStatusRef], nullable: { list: true, items: false }, description: "Requested, confirmed, in progress, on hold and completed this week, in that order, each counted as the orders list of that status. Null without order.read.", resolve: get("orderStatuses") }),
+    newCustomers: t.field({ type: DashboardNewCustomersRef, nullable: true, description: "This month so far, whatever the period and location. Null without customer.read.", resolve: get("newCustomers") }),
+    topCustomers: t.field({ type: [DashboardTopCustomerRef], nullable: { list: true, items: false }, description: "Up to 5 customers who paid the most in the last 90 days, most first; archived and merged customers are left out. Null without customer.read and payment.read.", resolve: get("topCustomers") }),
   }) });
 
 GettingStartedStepRef.implement({ description: "One step of the card Getting started: done once its record exists.", fields: (t) => ({

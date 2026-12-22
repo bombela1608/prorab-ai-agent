@@ -56,6 +56,9 @@ query Dashboard($period: DateRange!, $locationId: ID) {
     cashWeek { date amount { amount currency } }
     # The block Last 30 days (PILOT-F7.D16).
     conversion { from to leads quoted won }
+    # The block Customers (PILOT-F7.D23).
+    newCustomers { count change from to }
+    topCustomers { customer { id displayName } amount { amount currency } from to }
   }
 }
 

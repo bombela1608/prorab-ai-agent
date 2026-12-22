@@ -524,6 +524,8 @@ extend input CustomerInput {
 
 extend input CustomerFilter {
   tagIds: [ID!]
+  "Customers created in this period (PILOT-F7.D23)."
+  created: DateTimeRange
 }
 
 extend type Query {
@@ -1135,6 +1137,23 @@ type DashboardOrderStatus {
   completedTo: DateTime
 }
 
+"The new customers of this month in the company's time zone, of all locations, as customers(filter: { created: { from, to } }) counts them."
+type DashboardNewCustomers {
+  count: Int!
+  "Against the same days of last month, as revenueChange. Null without customers then."
+  change: Decimal
+  from: DateTime!
+  to: DateTime!
+}
+
+"A customer of the dashboard's top list with the sum of payments(customerId, status: SUCCEEDED, PARTIALLY_REFUNDED, period: { from, to }, locationId)."
+type DashboardTopCustomer {
+  customer: Customer!
+  amount: Money!
+  from: DateTime!
+  to: DateTime!
+}
+
 "A number is null if the person may not open its list."
 type OwnerDashboard {
   revenue: Money
@@ -1162,6 +1181,10 @@ type OwnerDashboard {
   conversion: DashboardConversion
   "Requested, confirmed, in progress, on hold and completed this week, in that order, each counted as the orders list of that status. Null without order.read."
   orderStatuses: [DashboardOrderStatus!]
+  "This month so far, whatever the period and location. Null without customer.read."
+  newCustomers: DashboardNewCustomers
+  "Up to 5 customers who paid the most in the last 90 days, most first; archived and merged customers are left out. Null without customer.read and payment.read."
+  topCustomers: [DashboardTopCustomer!]
 }
 
 "The steps of the card Getting started of the dashboard (PILOT-F7.D19), in their order."

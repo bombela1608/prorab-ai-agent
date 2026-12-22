@@ -142,3 +142,27 @@ describe("the orders by status of the mock (PILOT-F7.D24)", () => {
     expect(answer.ownerDashboard.orderStatuses).toBeNull();
   });
 });
+
+describe("the customers of the mock (PILOT-F7.D23)", () => {
+  const BLOCK = "query ($period: DateRange!) { ownerDashboard(period: $period) { newCustomers { count from to } topCustomers { customer { id } amount { amount } from to } } }";
+  const CUSTOMERS = "query ($filter: CustomerFilter) { customers(filter: $filter, first: 200) { nodes { id } } }";
+  const PAYMENTS = "query ($customerId: ID, $status: [PaymentStatus!], $period: DateTimeRange) { payments(customerId: $customerId, status: $status, period: $period, first: 200) { nodes { amount { amount } } } }";
+  type Block = { newCustomers: { count: number; from: string; to: string }; topCustomers: { customer: { id: string }; amount: { amount: string }; from: string; to: string }[] };
+
+  it("equal the customers list and each customer's payments list", async () => {
+    const answer = (await run<{ ownerDashboard: Block }>(BLOCK, { period: YEAR })).ownerDashboard;
+    const created = (await run<{ customers: { nodes: unknown[] } }>(CUSTOMERS, { filter: { created: { from: answer.newCustomers.from, to: answer.newCustomers.to } } })).customers;
+    expect(answer.newCustomers.count).toBe(created.nodes.length);
+    expect(answer.topCustomers.length).toBeGreaterThan(0);
+    for (const row of answer.topCustomers) {
+      const list = (await run<{ payments: { nodes: { amount: { amount: string } }[] } }>(PAYMENTS, { customerId: row.customer.id, status: ["SUCCEEDED", "PARTIALLY_REFUNDED"], period: { from: row.from, to: row.to } })).payments;
+      expect(row.amount.amount).toBe(String(list.nodes.reduce((sum, node) => sum + BigInt(node.amount.amount), BigInt(0))));
+    }
+  });
+
+  it("are null without customer.read", async () => {
+    const answer = (await run<{ ownerDashboard: { newCustomers: unknown; topCustomers: unknown } }>(BLOCK, { period: YEAR }, "HR")).ownerDashboard;
+    expect(answer.newCustomers).toBeNull();
+    expect(answer.topCustomers).toBeNull();
+  });
+});

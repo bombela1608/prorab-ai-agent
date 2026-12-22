@@ -73,6 +73,16 @@ for (const width of [1280, 390]) {
     await expect(statuses.getByRole("table", { name: "Orders" }).getByRole("row")).toHaveCount(6);
     expect(await scrollsSideways(page)).toBe(false);
 
+    // PILOT-F7.D23: the new customers of this month, and the customers who paid the most, each bar with its sum and
+    // opening the customer; rows a finger high on the phone.
+    const customers = page.getByRole("region", { name: "Customers", exact: true });
+    await expect(customers.getByText("New this month")).toBeVisible();
+    const payers = customers.getByRole("link", { name: /\$[\d,.]+/ });
+    expect(await payers.count()).toBeGreaterThan(0);
+    for (const href of await payers.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) expect(href).toMatch(/^\/t\/alpha\/customers\/[^/?]+$/);
+    if (width === 390) for (const height of await payers.evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height))) expect(height).toBeGreaterThanOrEqual(44);
+    expect(await scrollsSideways(page)).toBe(false);
+
     // PILOT-F7.D5: the visits of each day of this week, today named; a bar opens the calendar on its day.
     const week = page.getByRole("region", { name: "Visits this week" });
     await expect(week.getByRole("link", { name: /visits?$/ })).toHaveCount(7);
