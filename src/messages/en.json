@@ -349,6 +349,11 @@
       "failed": "Failed",
       "withdrawn": "Withdrawn",
       "none": "No file"
+    },
+    "teamToday": {
+      "WORKING": "Working",
+      "AWAY": "Away",
+      "OFF": "Off today"
     }
   },
   "employees": {
@@ -1157,7 +1162,6 @@
     "subtotal": "Subtotal",
     "discount": "Discount",
     "tax": "Tax",
-    "total": "Total",
     "saving": "Saving…",
     "savedAt": "Saved {time}",
     "unsaved": "Finish the lines to save.",
@@ -2276,6 +2280,24 @@
       "updated": "Updated {time}",
       "notLive": "Not live",
       "refresh": "Refresh"
+    },
+    "team": {
+      "title": "Team today",
+      "empty": "No employees yet",
+      "invite": "Invite someone",
+      "awayUntil": "Away until {date}",
+      "visitOne": "1 visit today",
+      "visits": "{count} visits today"
+    },
+    "customers": {
+      "title": "Customers",
+      "newThisMonth": "New this month",
+      "top": "Paid the most in 90 days",
+      "customer": "Customer",
+      "paid": "Paid",
+      "noPayments": "No payments in the last 90 days",
+      "empty": "No customers yet",
+      "import": "Import customers"
     }
   },
   "import": {

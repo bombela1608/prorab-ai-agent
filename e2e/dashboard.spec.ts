@@ -22,7 +22,7 @@ const CARDS = ["Revenue", "Active orders", "New leads", "Unpaid"];
 const LAYOUT_SHIFT_MAX = 0.1;
 
 type Setup = {
-  full: { slug: string; owner: string; operations: string; specialist: string; customer: string; order: string; task: string };
+  full: { slug: string; owner: string; operations: string; specialist: string; crew: string; customer: string; order: string; task: string };
   fresh: { slug: string; owner: string };
   starter: { slug: string; owner: string };
 };
@@ -116,6 +116,13 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(block(page, "Quotes with customers").getByText("No quotes are waiting")).toBeVisible();
     await expect(block(page, "Last 30 days").getByText("No leads in the last 30 days")).toBeVisible();
     await expect(block(page, "Cash this week").getByText("Nothing is due this week")).toBeVisible();
+    // PILOT-F7.D22: the specialist of the visit in Team today, with the visit and a status word.
+    const crew = block(page, "Team today").getByRole("link", { name: new RegExp(setup.full.crew) });
+    await expect(crew).toContainText("1 visit today");
+    await expect(crew).toContainText(/Working|Away until|Off today/);
+    // PILOT-F7.D23: the customer made this month counts as new; nobody has paid yet.
+    await expect(page.getByRole("region", { name: "Customers", exact: true }).getByText("New this month")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Customers", exact: true }).getByText("No payments in the last 90 days")).toBeVisible();
     expect(await scrollsSideways(page)).toBe(false);
     if (width === "phone") expect(await smallTargets(page)).toEqual([]);
     await expectNoAxeErrors(page);
@@ -148,6 +155,10 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(block(page, "Follow up").getByText("No one is waiting for a follow-up")).toBeVisible();
     await expect(block(page, "Orders").getByText("No orders yet")).toBeVisible();
     await expect(block(page, "Orders").getByRole("link", { name: "New order" })).toBeVisible();
+    // PILOT-F7.D22: the owner's own row, or the empty state with the invitation.
+    await expect(block(page, "Team today").getByRole("link", { name: /visits? today/ }).first().or(block(page, "Team today").getByText("No employees yet"))).toBeVisible();
+    // PILOT-F7.D23: no customers, with the way to import them.
+    await expect(page.getByRole("region", { name: "Customers", exact: true }).getByText("No customers yet")).toBeVisible();
     // PILOT-F7.D19: the card Getting started, with the address of the company given at sign-up done.
     const start = block(page, "Getting started");
     await expect(start.getByText("1 of 6 done")).toBeVisible();
