@@ -1,0 +1,239 @@
+# The pages of a signed-in customer on the host of their company (PILOT-F6), on the operations of PILOT-B7 part 1.
+
+fragment PortalShellCompany on Company {
+  displayName
+  logoUrl
+  primaryColor
+  phone
+  locale
+  timeZone
+}
+
+fragment PortalMoney on Money {
+  amount
+  currency
+}
+
+fragment PortalLine on Line {
+  description
+  quantity
+  unitPrice {
+    ...PortalMoney
+  }
+  total {
+    ...PortalMoney
+  }
+}
+
+fragment PortalVisit on Visit {
+  id
+  status
+  startsAt
+  endsAt
+  serviceNames
+  specialistName
+}
+
+fragment PortalOrderRow on Order {
+  id
+  number
+  status
+  createdAt
+  total {
+    ...PortalMoney
+  }
+  appointments {
+    ...PortalVisit
+  }
+}
+
+fragment PortalQuoteRow on Quote {
+  id
+  number
+  status
+  createdAt
+  validUntil
+  total {
+    ...PortalMoney
+  }
+}
+
+fragment PortalInvoiceRow on Invoice {
+  id
+  number
+  status
+  createdAt
+  isOverdue
+  dueAt
+  total {
+    ...PortalMoney
+  }
+  balance {
+    ...PortalMoney
+  }
+}
+
+# The company alone, for the sign-in page.
+query PortalSignInCompany {
+  company {
+    ...PortalShellCompany
+  }
+}
+
+# The first page: the next visit, what needs an answer, and the latest orders.
+query PortalHome {
+  company {
+    ...PortalShellCompany
+  }
+  profile {
+    displayName
+  }
+  orders(first: 10) {
+    nodes {
+      ...PortalOrderRow
+    }
+  }
+  quotes(first: 20) {
+    nodes {
+      ...PortalQuoteRow
+    }
+  }
+  invoices(unpaidOnly: true, first: 20) {
+    nodes {
+      ...PortalInvoiceRow
+    }
+  }
+}
+
+query PortalOrders($after: String) {
+  company {
+    ...PortalShellCompany
+  }
+  orders(first: 20, after: $after) {
+    nodes {
+      ...PortalOrderRow
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+query PortalOrder($id: ID!) {
+  company {
+    ...PortalShellCompany
+  }
+  order(id: $id) {
+    ...PortalOrderRow
+    lines {
+      ...PortalLine
+    }
+    balance {
+      ...PortalMoney
+    }
+    cancellation {
+      rule
+      fee {
+        ...PortalMoney
+      }
+      freeUntil
+      requestedAt
+    }
+  }
+}
+
+# The quotes, with all that the page of one quote shows: the portal schema has no quote by id for a customer.
+query PortalQuotes($first: Int, $after: String) {
+  company {
+    ...PortalShellCompany
+  }
+  quotes(first: $first, after: $after) {
+    nodes {
+      ...PortalQuoteRow
+      message
+      lines {
+        ...PortalLine
+      }
+      subtotal {
+        ...PortalMoney
+      }
+      tax {
+        ...PortalMoney
+      }
+      pdfUrl
+      acceptedName
+      acceptedAt
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+# The invoices, with all that the page of one invoice shows: the portal schema has no invoice by id for a customer.
+query PortalInvoices($first: Int, $after: String) {
+  company {
+    ...PortalShellCompany
+  }
+  invoices(first: $first, after: $after) {
+    nodes {
+      ...PortalInvoiceRow
+      lines {
+        ...PortalLine
+      }
+      pdfUrl
+      canPay
+    }
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+  }
+}
+
+query PortalProfile {
+  company {
+    ...PortalShellCompany
+  }
+  profile {
+    displayName
+    email
+    phone
+    locale
+    addresses {
+      id
+      label
+      accessNotes
+      address {
+        line1
+        line2
+        city
+        region
+        postalCode
+        country
+      }
+    }
+  }
+}
+
+mutation PortalProfileSave($displayName: String!, $phone: String, $locale: String) {
+  profileSave(displayName: $displayName, phone: $phone, locale: $locale) {
+    errors {
+      code
+      reason
+      field
+    }
+  }
+}
+
+mutation PortalAddressSave($input: SavedAddressInput!) {
+  addressSave(input: $input) {
+    errors {
+      code
+      reason
+      field
+    }
+  }
+}

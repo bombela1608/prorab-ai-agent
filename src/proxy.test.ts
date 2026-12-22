@@ -94,4 +94,30 @@ describe("proxy", () => {
     expect(proxy(new NextRequest("http://alpha.localhost:3000/q/abc.def/other")).headers.get("x-middleware-rewrite")).toBeNull();
     expect(proxy(new NextRequest("http://alpha.localhost:3000/q/abc")).headers.get("x-middleware-rewrite")).toBeNull();
   });
+  it("sends the customer's pages of a company host to the portal (PILOT-F6), and no other path", async () => {
+    const proxy = await proxyWith({});
+    const id = "01960000-0000-7000-8000-0000000c0001";
+    const pages = ["/", "/sign-in", "/orders", `/orders/${id}`, "/quotes", `/quotes/${id}`, "/invoices", `/invoices/${id}`, "/profile", "/profile/save", "/profile/address"];
+    for (const path of pages) {
+      const answer = proxy(new NextRequest(`http://alpha.localhost:3000${path}?saved=1`));
+      const rewrite = new URL(answer.headers.get("x-middleware-rewrite")!);
+      expect(`${rewrite.pathname}${rewrite.search}`, path).toBe(`/portal${path === "/" ? "/" : path}?saved=1`);
+      expect(answer.headers.get("content-security-policy"), path).toMatch(/script-src 'self' 'nonce-/);
+    }
+    for (const path of ["/orders", "/profile", "/sign-in"]) expect(proxy(new NextRequest(`http://localhost:3000${path}`)).headers.get("x-middleware-rewrite"), path).toBeNull();
+    for (const path of ["/orders/a/b", "/profile/other", "/settings", "/t/alpha/inbox"]) {
+      expect(proxy(new NextRequest(`http://alpha.localhost:3000${path}`)).headers.get("x-middleware-rewrite"), path).toBeNull();
+    }
+  });
+  it("sends the root of the application to sign-in, and keeps the root of a company host for the portal", async () => {
+    const proxy = await proxyWith({});
+    for (const url of ["http://localhost:3000/", "http://app.localhost:3000/"]) {
+      const answer = proxy(new NextRequest(url));
+      expect(answer.status, url).toBe(307);
+      expect(answer.headers.get("location"), url).toBe(`${new URL(url).origin}/account/sign-in`);
+    }
+    const portal = proxy(new NextRequest("http://alpha.localhost:3000/"));
+    expect(portal.headers.get("location")).toBeNull();
+    expect(new URL(portal.headers.get("x-middleware-rewrite")!).pathname).toBe("/portal/");
+  });
 });

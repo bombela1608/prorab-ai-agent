@@ -22,10 +22,10 @@ Says on every page of the demo that the data is invented and changes are switche
 
 ### PortalShell
 
-Customer frame with the company's name, logo and color, and its phone at the bottom. It works without JavaScript. Text on a light main color is dark. Bottom tabs on phones come with the portal sign-in (PILOT-F6).
+Customer frame with the company's name, logo and color, the tabs of a signed-in customer below the header, and the company's phone at the bottom. It works without JavaScript. Text on a light main color is dark. The tabs are a `nav` of plain links that scrolls sideways on a narrow phone; the tab of the page has `aria-current="page"`.
 
-- Props: `company`, `children`
-- States: signed out (built); signed in with tabs (PILOT-F6)
+- Props: `company`, `nav` (the tabs, from `src/app/portal/_customer/shell.tsx`), `children`
+- States: signed out, or a link page (no `nav`); signed in with tabs
 
 ### AuthShell
 

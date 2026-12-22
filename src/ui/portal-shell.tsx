@@ -14,6 +14,8 @@ export interface PortalCompany {
 
 export interface PortalShellProps {
   company: PortalCompany;
+  /** The tabs of a signed-in customer, below the header (PILOT-F6). Without it the frame is that of a link page. */
+  nav?: ReactNode;
   children: ReactNode;
 }
 
@@ -36,11 +38,10 @@ export function companyColors(primaryColor: string | null): CSSProperties {
 }
 
 /**
- * Customer frame with the company's name, logo and color, and its phone at the bottom. Signed out only: the tabs of a
- * signed-in customer come with the portal sign-in (PILOT-F6). Works without JavaScript. See
- * docs/ui/components.md#portalshell.
+ * Customer frame with the company's name, logo and color, the tabs of a signed-in customer if given, and the company's
+ * phone at the bottom. Works without JavaScript. See docs/ui/components.md#portalshell.
  */
-export function PortalShell({ company, children }: PortalShellProps) {
+export function PortalShell({ company, nav, children }: PortalShellProps) {
   return (
     <div className="flex min-h-screen flex-col bg-page font-body text-text" style={companyColors(company.primaryColor)}>
       <header className="bg-brand text-on-brand">
@@ -53,6 +54,7 @@ export function PortalShell({ company, children }: PortalShellProps) {
           <p className="text-lg font-semibold">{company.displayName}</p>
         </div>
       </header>
+      {nav}
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-4 py-6">{children}</main>
       {company.phone && (
         <footer className="mx-auto w-full max-w-2xl px-4 pb-6 text-base text-text-muted">
