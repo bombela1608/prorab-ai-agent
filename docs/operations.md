@@ -247,6 +247,8 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 - every night by `npm run demo:nightly` in the release task, after the old copies are deleted (below). The worker never builds a copy, so emails, timers and events of real companies never wait for a build;
 - by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
 
+A build in production takes about 7 minutes: the release of 2026-12-22 logged "Demo company built at demo in 403 seconds". The release task waits for it, so it adds this time to each release.
+
 If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The next night builds again. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them. While a copy is built, the worker runs none of its events: the build runs them at the time of its steps.
 
 **Switching the demo off.** The demo is open only while the setting `DEMO_ENABLED` is `true` (PILOT-B11.3). The application is `false` by default; production sets it to `true` in `infra/stack.ts` (`DEMO_ENABLED`), as the owner decided on 2026-12-21. To switch the demo off, set it to `false` there and release. Then `/auth/demo` answers "not found" and open demo sessions end with their next request.
