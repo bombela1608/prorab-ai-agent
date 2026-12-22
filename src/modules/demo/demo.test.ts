@@ -97,7 +97,7 @@ describe("a copy of the demo company", () => {
       conversations: await count("conversation"),
       documents: await count("knowledge_document"),
     };
-    expect(sizes).toMatchObject({ locations: 2, employees: 11, documents: 3 });
+    expect(sizes).toMatchObject({ locations: 3, employees: 14, documents: 7 });
     expect(sizes.customers).toBeGreaterThanOrEqual(150);
     expect(sizes.customers).toBeLessThanOrEqual(250);
     expect(sizes.orders).toBeGreaterThanOrEqual(400);
@@ -126,6 +126,42 @@ describe("a copy of the demo company", () => {
     const working = new Set(todays.filter((row) => new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(row.appointment.startsAt) === today).map((row) => row.employee.fullName));
     // Marco Ruiz is on vacation today; the dispatcher stays in the office.
     expect([...working].sort()).toEqual(["Dina Roy", "Luis Garcia", "Nina Brandt", "Omar Aziz", "Priya Shah", "Sam Lee", "Tom Becker"]);
+  });
+
+  it("has a busy calendar this week and next: two visits or more a day for each field worker who is not away", async () => {
+    const zone = DEMO_COMPANY.timeZone;
+    const dayOf = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date);
+    const visits = await owner.appointmentAssignment.findMany({
+      where: { tenantId: copy.id, appointment: { status: { in: ["scheduled", "held"] }, startsAt: { gt: new Date() } } },
+      select: { appointment: { select: { startsAt: true } }, employee: { select: { fullName: true } } },
+    });
+    const perDay = new Map<string, number>();
+    for (const visit of visits) {
+      const key = `${visit.employee.fullName}|${dayOf(visit.appointment.startsAt)}`;
+      perDay.set(key, (perDay.get(key) ?? 0) + 1);
+    }
+    // Tomorrow: every field worker who is not away has at least two visits, unless tomorrow is a Sunday.
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    if (new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(tomorrow) !== "Sun") {
+      const away = await owner.timeOff.findMany({ where: { tenantId: copy.id, startsAt: { lte: tomorrow }, endsAt: { gt: tomorrow } }, select: { employee: { select: { fullName: true } } } });
+      const awayNames = new Set(away.map((row) => row.employee.fullName));
+      const workers = ["Dina Roy", "Luis Garcia", "Sam Lee", "Omar Aziz", "Priya Shah", "Marco Ruiz", "Nina Brandt", "Tom Becker"].filter((name) => !awayNames.has(name));
+      expect(workers.filter((name) => (perDay.get(`${name}|${dayOf(tomorrow)}`) ?? 0) < 2)).toEqual([]);
+    }
+    expect(visits.length).toBeGreaterThan(150);
+  });
+
+  it("has a member for each role, chats with a person now, and tasks of the specialist", async () => {
+    const roles = await owner.membership.findMany({ where: { tenantId: copy.id, status: "active" }, select: { role: { select: { key: true } } } });
+    expect(new Set(roles.map((row) => row.role.key))).toEqual(new Set(["owner", "admin", "operations", "finance", "hr", "specialist"]));
+    expect(await owner.conversation.count({ where: { tenantId: copy.id, status: "human_active" } })).toBeGreaterThanOrEqual(3);
+    expect(await owner.conversation.count({ where: { tenantId: copy.id, status: "human_queued" } })).toBeGreaterThanOrEqual(3);
+    expect(await owner.message.count({ where: { tenantId: copy.id } })).toBeGreaterThan(130);
+    const dina = await owner.membership.findFirstOrThrow({ where: { tenantId: copy.id, userId: DEMO_LOGINS.specialist.id }, select: { id: true } });
+    expect(await owner.task.count({ where: { tenantId: copy.id, assigneeMembershipId: dina.id, doneAt: null } })).toBeGreaterThanOrEqual(4);
+    expect(await owner.quote.count({ where: { tenantId: copy.id, status: "draft" } })).toBeGreaterThanOrEqual(2);
+    expect(await owner.quote.count({ where: { tenantId: copy.id, status: { in: ["sent", "viewed"] } } })).toBeGreaterThanOrEqual(4);
+    expect(await owner.lead.count({ where: { tenantId: copy.id, status: "new" } })).toBeGreaterThanOrEqual(8);
   });
 
   it("uses only invented emails at demo.example and phones of 555-0100 to 555-0199", async () => {

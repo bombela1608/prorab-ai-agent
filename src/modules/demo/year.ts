@@ -49,6 +49,19 @@ const QUOTE_VALID_DAYS = 14;
 /** The visits of today besides those of the script: one per field worker who is not away, as far as slots are free. */
 const TODAY_VISITS_PER_WORKER = 1;
 
+/**
+ * Visits that each field worker gets on top, per day of the full calendar: the days from FULL_FROM_DAY to the end of
+ * next week, so the week and day views of the calendar are busy. Each slot holds one visit, and a day has three.
+ */
+const FULL_DAY_VISITS = 2;
+/**
+ * The first day of the full calendar. Its orders are made after SO-512 of the tour (made 3 days ago), so their
+ * numbers come after it and the tour keeps its number.
+ */
+const FULL_FROM_DAY = -2;
+/** The last day of the full calendar: the end of the two weeks that the visits of the year reach. */
+const FULL_TO_DAY = 13;
+
 /** Payments received today, and leads that came today. */
 const PAID_TODAY = 2;
 const LEADS_TODAY = 2;
@@ -63,6 +76,12 @@ const TIME_OFF: { worker: Worker; kind: "vacation" | "sick"; from: number; to: n
   { worker: "nina", kind: "vacation", from: -60, to: -56 },
   { worker: "marco", kind: "vacation", from: -1, to: 2 },
   { worker: "omar", kind: "vacation", from: 9, to: 11 },
+  // More time off of the next weeks, so the team pages and the calendar show who is away (PILOT-B11).
+  { worker: "luis", kind: "sick", from: -50, to: -49 },
+  { worker: "grace", kind: "vacation", from: 3, to: 4 },
+  { worker: "tom", kind: "vacation", from: 5, to: 7 },
+  { worker: "nina", kind: "vacation", from: 12, to: 13 },
+  { worker: "priya", kind: "vacation", from: 20, to: 24 },
 ];
 
 const QUESTIONS: [string, string][] = [
@@ -475,6 +494,26 @@ export function yearSteps(kit: YearKit): Step[] {
     });
     // Done on time, except two that are late now.
     if (dueDay <= -3 && number % 11 !== 3) step(at(dueDay - 1, "17:00", number), async () => void (await run.run(number % 2 === 0 ? BEN : ANNA, completeTask, { id: task.id })));
+  }
+
+  // -------------------------------------------------------------------------------------------------------------------
+  // A full calendar from two days ago to the end of next week: each field worker who is not away gets up to
+  // FULL_DAY_VISITS more visits a day, in the slots that are still free. Visits of the past days are done and billed.
+  // Last, so the visits above keep their times.
+
+  for (let day = FULL_FROM_DAY; day <= FULL_TO_DAY; day++) {
+    const weekday = new Date(`${addDays(today, day)}T12:00:00Z`).getUTCDay();
+    if (weekday === 0) continue;
+    FIELD_WORKERS.forEach((worker, place) => {
+      for (let number = 0; number < FULL_DAY_VISITS; number++) {
+        const when = takeTime(day, worker);
+        if (!when) return;
+        // Made on the morning two days ago, or the day before the visit, always after the order of the tour.
+        const madeDay = Math.max(FULL_FROM_DAY, Math.min(day - 1, lastPastDay));
+        const madeAt = madeDay === FULL_FROM_DAY ? at(madeDay, "06:00", place * 5 + number) : at(madeDay, "09:00", place * 5 + number);
+        order(customerOn(-3), madeAt, random.pick(ORDER_SERVICES), { day, ...when }, day > lastPastDay ? "paid" : "unpaid");
+      }
+    });
   }
 
   return steps;
