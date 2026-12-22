@@ -302,7 +302,7 @@ describe("cleaning", () => {
         }),
       );
     }
-    await clean(now);
+    await clean(now, undefined, { tenantIds: [alpha.id, beta.id] });
     for (const company of [alpha, beta]) {
       const left = await withTenant(company.id, (tx) => tx.idempotencyRecord.findMany({ select: { expiresAt: true } }));
       expect(left.filter((row) => row.expiresAt < new Date(now.getTime() - EXPIRED_KEPT_MS))).toEqual([]);
@@ -320,7 +320,7 @@ describe("cleaning", () => {
     const failing = vi.spyOn(tenancy, "withTenant").mockImplementation(((tenantId: string, run: never, options?: never) =>
       tenantId === alpha.id ? Promise.reject(new Error("lock timeout")) : original(tenantId, run, options)) as typeof tenancy.withTenant);
     try {
-      await expect(clean(now)).resolves.toMatchObject({ failedCompanies: 1 });
+      await expect(clean(now, undefined, { tenantIds: [alpha.id, beta.id] })).resolves.toMatchObject({ failedCompanies: 1 });
     } finally {
       failing.mockRestore();
     }
@@ -336,7 +336,7 @@ describe("cleaning", () => {
         data: Array.from({ length: smallBatch * 2 + 1 }, () => ({ id: newId(), tenantId: alpha.id, key: newId(), actorId: "test", requestHash: "h", expiresAt: old })),
       }),
     );
-    await clean(now, smallBatch);
+    await clean(now, smallBatch, { tenantIds: [alpha.id] });
     expect(await withTenant(alpha.id, (tx) => tx.idempotencyRecord.count({ where: { expiresAt: { lt: new Date(now.getTime() - EXPIRED_KEPT_MS) } } }))).toBe(0);
   });
 
@@ -351,9 +351,28 @@ describe("cleaning", () => {
         ],
       }),
     );
-    await clean(now);
+    await clean(now, undefined, { tenantIds: [alpha.id, beta.id] });
     const left = await asSystem((tx) => tx.rateLimit.findMany({ where: { key: { in: Object.values(keys) } }, select: { key: true } }));
     expect(left.map((row) => row.key)).toEqual([keys.recent]);
+  });
+
+  it("limited to some companies, leaves the old rows of every other company", async () => {
+    const now = new Date();
+    const old = new Date(now.getTime() - HANDLED_KEPT_MS - EXPIRED_KEPT_MS);
+    const other = await createCompany(database);
+    const ids = { record: newId(), event: newId(), timer: newId() };
+    await withTenant(other.id, async (tx) => {
+      await tx.idempotencyRecord.create({ data: { id: ids.record, tenantId: other.id, key: newId(), actorId: "test", requestHash: "h", expiresAt: old } });
+      await tx.outboxEvent.create({ data: { id: ids.event, tenantId: other.id, eventType: "test.old", entityType: WIDGET, entityId: newId(), payload: {}, publishedAt: old } });
+      await tx.timer.create({ data: { id: ids.timer, tenantId: other.id, entityType: WIDGET, entityId: newId(), event: "x", fireAt: old, doneAt: old } });
+    });
+    await clean(now, undefined, { tenantIds: [alpha.id] });
+    const left = await withTenant(other.id, async (tx) => [
+      await tx.idempotencyRecord.findUnique({ where: { id: ids.record } }),
+      await tx.outboxEvent.findUnique({ where: { id: ids.event } }),
+      await tx.timer.findUnique({ where: { id: ids.timer } }),
+    ]);
+    expect(left.map((row) => row?.id)).toEqual([ids.record, ids.event, ids.timer]);
   });
 
   it("refuses a rate limit whose window outlives the cleaning", async () => {
@@ -370,7 +389,7 @@ describe("cleaning", () => {
       await tx.outboxEvent.create({ data: { ...base, id: ids.failed, failedAt: old } });
       await tx.timer.create({ data: { id: ids.timer, tenantId: alpha.id, entityType: WIDGET, entityId: newId(), event: "x", fireAt: old, doneAt: old } });
     });
-    await clean(now);
+    await clean(now, undefined, { tenantIds: [alpha.id, beta.id] });
     const [handled, failed, timer] = await withTenant(alpha.id, async (tx) => [
       await tx.outboxEvent.findUnique({ where: { id: ids.handled } }),
       await tx.outboxEvent.findUnique({ where: { id: ids.failed } }),

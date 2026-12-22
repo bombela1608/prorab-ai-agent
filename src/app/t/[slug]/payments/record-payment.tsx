@@ -169,7 +169,8 @@ export function RecordPayment({ customer, currency, zone, invoiceId, order, onCl
           {t("payments.amount")}
           <span className="flex items-center gap-2">
             <span aria-hidden>{currencySymbol(currency)}</span>
-            <input className={FIELD} inputMode="decimal" value={amountText} onChange={(event) => setTyped(event.target.value)} />
+            {/* Until the open invoices are loaded the amount waits: the balance then put in the field would join what was typed. */}
+            <input className={FIELD} inputMode="decimal" readOnly={fetching} aria-busy={fetching || undefined} value={amountText} onChange={(event) => setTyped(event.target.value)} />
           </span>
         </label>
         <label className="flex flex-col gap-1">
