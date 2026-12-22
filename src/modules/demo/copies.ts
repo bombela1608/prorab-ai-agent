@@ -55,10 +55,10 @@ export type RenewResult = { ok: true; id: string; old: string | null } | { ok: f
  * Builds a new copy of the demo company and, when it is complete, gives it the address `demo` in one transaction; the
  * old copy gets `demo-old-<yyyymmdd>`. If the build fails, the old copy stays at `demo`, the unfinished copy gets an
  * address of an old copy, and the error is reported. Copies left by a build that stopped, such as a worker that was
- * replaced, are moved to an old address first. `now` is for tests.
+ * replaced, are moved to an old address first. `now` and `withYear` are for tests.
  * Cost: the build (about 400 commands), then one transaction of three reads and two updates.
  */
-export async function renewDemoCompany(options: { bus: EventBus; now?: Date }): Promise<RenewResult> {
+export async function renewDemoCompany(options: { bus: EventBus; now?: Date; withYear?: boolean }): Promise<RenewResult> {
   const now = options.now ?? new Date();
   const id = newId();
   await asSystem(async (tx) => {
@@ -67,7 +67,7 @@ export async function renewDemoCompany(options: { bus: EventBus; now?: Date }): 
   });
   try {
     const slug = await asSystem((tx) => freeSlug(tx, `${DEMO_NEW_PREFIX}${dayStamp(now)}`));
-    await buildDemoCompany({ id, slug, bus: options.bus, now });
+    await buildDemoCompany({ id, slug, bus: options.bus, now, withYear: options.withYear });
   } catch (error) {
     await asSystem((tx) => retire(tx, id, now)).catch((cause: unknown) => log.error("The failed demo copy keeps its address", { tenantId: id, ...errorFields(cause) }));
     log.error("The demo company was not built; the old copy stays", { tenantId: id, ...errorFields(error) });
