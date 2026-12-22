@@ -23,8 +23,9 @@
     "company:close": "tsx scripts/company-close.ts",
     "company:purge": "tsx scripts/company-purge.ts",
     "demo:build": "tsx scripts/demo-build.ts",
+    "demo:purge": "tsx scripts/demo-purge.ts",
     "release": "tsx scripts/release.ts",
-    "release:database": "tsx scripts/release-database.ts"
+    "release:database": "tsx scripts/release-database.ts && tsx scripts/release-demo.ts"
   },
   "dependencies": {
     "@aws-sdk/client-geo-places": "3.1192.0",

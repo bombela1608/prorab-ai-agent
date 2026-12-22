@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 // The staff endpoint first: it loads the modules in the order of the app, which their links to each other need.
 import "@/platform/graphql/endpoints";
 import { registerHandlers } from "@/handlers";
+import { readSettings } from "@/modules/company/queries";
+import { staffAccess } from "@/modules/team/access";
 import { createDatabase } from "@/platform/db";
 import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
@@ -119,6 +121,13 @@ describe("a copy of the demo company", () => {
     const quote = await owner.quote.findUniqueOrThrow({ where: { id: ids.quote }, include: { customer: true } });
     expect([quote.customer.displayName, quote.status]).toEqual(["Hill Cafe", "pending_approval"]);
     expect(ids.conversation).toBeTruthy();
+  });
+
+  it("opens on the dashboard for the owner, not on the start steps", async () => {
+    // The start page shows the steps to a person with tenant.manage until onboarding.closed is true (src/app/t/[slug]/page.tsx).
+    const access = await staffAccess(copy.id, DEMO_LOGINS.owner.id, new Date());
+    expect(access?.scopes.has("tenant.manage")).toBe(true);
+    expect((await readSettings(copy.id)).find((setting) => setting.key === "onboarding.closed")?.value).toBe(true);
   });
 
   it("gives the demo logins a membership, without a password", async () => {
