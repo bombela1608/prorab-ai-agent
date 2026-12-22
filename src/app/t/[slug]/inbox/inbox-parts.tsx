@@ -4,6 +4,7 @@ import { Lock, StickyNote } from "lucide-react";
 import { useId, type KeyboardEvent } from "react";
 import type { InboxMessageFragment } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
+import { useReadOnlyReason } from "@/ui/data/shell";
 import { cn } from "@/ui/cn";
 import { formatMoment } from "@/ui/format";
 import { t, type MessageKey } from "@/ui/messages";
@@ -111,13 +112,15 @@ export interface ComposerProps {
  */
 export function Composer({ state, value, onChange, onSend, onTake, pending, canReply }: ComposerProps) {
   const id = useId();
+  // In the demo or a read-only company the reply can be typed, but not sent (PILOT-F10).
+  const readOnly = useReadOnlyReason();
   if (!canReply || state.kind === "closed") return null;
   if (state.kind === "colleague") {
     return (
       <div className="flex flex-wrap items-center gap-3 rounded-card border border-border bg-surface-muted p-3">
         <Lock aria-hidden size={16} />
         <p className="flex-1">{t("inbox.takenBy", { name: state.name })}</p>
-        <Button onClick={onTake} pending={pending}>
+        <Button onClick={onTake} pending={pending} disabledReason={readOnly ?? undefined}>
           {t("inbox.takeOver", { name: state.name })}
         </Button>
       </div>
@@ -126,14 +129,14 @@ export function Composer({ state, value, onChange, onSend, onTake, pending, canR
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (enterAction({ field: "reply", key: event.key, shiftKey: event.shiftKey, composing: event.nativeEvent.isComposing, touch: touchScreen() }) !== "send") return;
     event.preventDefault();
-    if (value.trim() && !pending) onSend();
+    if (value.trim() && !pending && !readOnly) onSend();
   };
   return (
     <form
       className="space-y-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (value.trim() && !pending) onSend();
+        if (value.trim() && !pending && !readOnly) onSend();
       }}
     >
       <label htmlFor={id} className="block font-medium">
@@ -149,7 +152,7 @@ export function Composer({ state, value, onChange, onSend, onTake, pending, canR
         className="w-full rounded-control border border-border-input bg-surface p-3"
       />
       <div className="flex justify-end">
-        <Button type="submit" tone="primary" pending={pending} disabledReason={value.trim() ? undefined : t("inbox.replyPlaceholder")}>
+        <Button type="submit" tone="primary" pending={pending} disabledReason={readOnly ?? (value.trim() ? undefined : t("inbox.replyPlaceholder"))}>
           {t("inbox.send")}
         </Button>
       </div>
@@ -167,6 +170,7 @@ export interface NoteFieldProps {
 /** The internal note: another color, and Enter only adds a line, so it cannot reach the customer by a key. */
 export function NoteField({ value, onChange, onAdd, pending }: NoteFieldProps) {
   const id = useId();
+  const readOnly = useReadOnlyReason();
   return (
     <div className="space-y-2 rounded-card border border-warning bg-warning-soft p-3">
       <label htmlFor={id} className="flex items-center gap-2 font-medium">
@@ -182,7 +186,7 @@ export function NoteField({ value, onChange, onAdd, pending }: NoteFieldProps) {
         className="w-full rounded-control border border-border-input bg-surface p-3"
       />
       <div className="flex justify-end">
-        <Button onClick={() => value.trim() && !pending && onAdd()} pending={pending} disabledReason={value.trim() ? undefined : t("inbox.notePlaceholder")}>
+        <Button onClick={() => value.trim() && !pending && !readOnly && onAdd()} pending={pending} disabledReason={readOnly ?? (value.trim() ? undefined : t("inbox.notePlaceholder"))}>
           {t("inbox.addNote")}
         </Button>
       </div>
