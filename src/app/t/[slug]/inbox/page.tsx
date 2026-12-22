@@ -21,6 +21,8 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
   const memberId = context.session.actor.id ?? "";
   const { filter, sort } = viewQuery(view, memberId);
   const list = await runOperation(context, InboxListDocument, { filter, sort });
+  // The time of this page, so the ages of the list read the same on the server and in the browser.
+  const now = new Date().getTime();
   return (
     <>
       <PageHeader title={t("inbox.title")} />
@@ -29,6 +31,7 @@ export default async function InboxPage({ params, searchParams }: { params: Prom
         view={view}
         memberId={memberId}
         initial={list.conversations}
+        now={now}
         selectedId={null}
         detail={<EmptyState icon={<MessagesSquare size={32} />} title={t("inbox.choose")} />}
       />

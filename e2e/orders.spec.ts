@@ -1,13 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, freshRecord, signIn } from "./helpers";
 
 // MVP-F6, part orders: the order list and the order page, with the mock API. The orders of alpha are in
-// src/mocks/orders.ts, numbered in the order they are made there. Tests that change an order use one no other test reads.
+// src/mocks/orders.ts, numbered in the order they are made there. A test that changes an order makes its own with
+// freshRecord, so a retry finds it as it was.
 
 async function openOrder(page: Page, number: string, role = "Owner") {
   await signIn(page, role, "/t/alpha/orders?view=all");
   await page.getByRole("button", { name: number, exact: true }).click();
   await expect(page.getByRole("heading", { name: `Order ${number}`, level: 1 })).toBeVisible();
+}
+
+/** Opens an order that the test made for itself, by its id. */
+async function openFresh(page: Page, order: { id: string; number: string }) {
+  await signIn(page, "Owner", `/t/alpha/orders/${order.id}`);
+  await expect(page.getByRole("heading", { name: `Order ${order.number}`, level: 1 })).toBeVisible();
 }
 
 const main = (page: Page) => page.locator("main");
@@ -70,10 +77,11 @@ for (const [number, status, mainStep, cancel] of [
 }
 
 test("cancelling names the visits that go with it, asks who cancels, and needs a reason from the company", async ({ page }) => {
-  await openOrder(page, "SO-9");
+  const order = await freshRecord(page, "order", { customer: "Kim Moss", services: ["Camera check"], visit: { day: "weekday", time: "11:30", minutes: 30 } });
+  await openFresh(page, order);
   await main(page).getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name: /Cancel order/ }).click();
-  const dialog = page.getByRole("dialog", { name: "Cancel order SO-9" });
+  const dialog = page.getByRole("dialog", { name: `Cancel order ${order.number}` });
   await expect(dialog.getByText("This is cancelled too")).toBeVisible();
   await expectNoAxeErrors(page);
   await dialog.getByLabel("Who cancels?").selectOption({ label: "We do" });
@@ -87,9 +95,10 @@ test("cancelling names the visits that go with it, asks who cancels, and needs a
 });
 
 test("an order without a visit plans one: a chosen time is held with its minutes, then the visit is planned", async ({ page }) => {
-  await openOrder(page, "SO-11");
+  const order = await freshRecord(page, "order", { customer: "Kim Moss", services: ["Drain cleaning"] });
+  await openFresh(page, order);
   await main(page).getByRole("button", { name: "Plan visit", exact: true }).click();
-  const drawer = page.getByRole("dialog", { name: "Plan visit for order SO-11" });
+  const drawer = page.getByRole("dialog", { name: `Plan visit for order ${order.number}` });
   await expect(drawer.getByLabel("Duration")).toHaveValue("90");
   const times = drawer.getByRole("group", { name: "Free times" }).getByRole("button");
   await expect(times.first()).toBeVisible();
@@ -125,7 +134,8 @@ test("a confirmed order is billed before its visit is finished, and then offers 
   await openOrder(page, "SO-1");
   await expect(main(page).getByRole("link", { name: "Create invoice" })).toHaveCount(0);
 
-  await openOrder(page, "SO-4");
+  const order = await freshRecord(page, "order", { customer: "Jane Stone", services: ["Camera check", "Drain cleaning"], visit: { time: "13:30", minutes: 120 } });
+  await openFresh(page, order);
   await main(page).getByRole("link", { name: "Create invoice" }).click();
   await expect(page.getByRole("heading", { name: "New invoice", level: 1 })).toBeVisible();
   await expect(page.getByText(/^Camera check · 1 · /)).toBeVisible();
@@ -134,7 +144,7 @@ test("a confirmed order is billed before its visit is finished, and then offers 
   await expect(page.getByRole("heading", { name: "Draft invoice", level: 1 })).toBeVisible();
   await expectNoAxeErrors(page);
 
-  await openOrder(page, "SO-4");
+  await openFresh(page, order);
   await expect(main(page).getByText("Confirmed").first()).toBeVisible();
   await expect(main(page).getByRole("region", { name: "Invoices and payments" }).getByRole("link", { name: "Draft" })).toBeVisible();
   await expect(main(page).getByRole("link", { name: "Create invoice" })).toHaveCount(0);
