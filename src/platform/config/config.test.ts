@@ -71,6 +71,13 @@ describe("loadConfig", () => {
       expect(error.message).toContain("AI_MODEL must not be fake in production");
     });
 
+    it("refuses a file of fake answers without a fake language model (PILOT-I1)", () => {
+      expect(loadConfig({ ...example, AI_MODEL: "fake:written", AI_FAKE_ANSWERS_FILE: "/tmp/answers.json" }).AI_FAKE_ANSWERS_FILE).toBe("/tmp/answers.json");
+      const error = errorOf({ ...production, AI_MODEL: "openrouter:org/model-2026-01-01", AI_FAKE_ANSWERS_FILE: "/tmp/answers.json" });
+      expect(error.settings).toEqual(["AI_FAKE_ANSWERS_FILE"]);
+      expect(error.message).toContain("AI_FAKE_ANSWERS_FILE is needed only with a fake AI_MODEL");
+    });
+
     it("refuses an http APP_URL", () => {
       const error = errorOf({ ...production, APP_URL: "http://app.example.com" });
       expect(error.settings).toEqual(["APP_URL"]);

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSettingProblems } from "@/modules/ai/model/settings";
+import { FAKE_PROVIDER, modelSettingProblems } from "@/modules/ai/model/settings";
 
 /**
  * All settings of the application and the worker, read once at the start.
@@ -103,6 +103,11 @@ const schema = z
     AI_MODEL: z.string().min(1).optional(),
     AI_FALLBACK_MODEL: z.string().min(1).optional(),
     /**
+     * A JSON file of written answers for the fake model, which the end-to-end tests of the chat write while the worker
+     * runs (PILOT-I1): each call takes the first answer of the file. Only with AI_MODEL=fake:written, never in production.
+     */
+    AI_FAKE_ANSWERS_FILE: z.string().min(1).optional(),
+    /**
      * The cost of AI that one company may use in one day, in US dollars (PILOT-B3, decided). After it, conversations go
      * to people until midnight in the company's time zone.
      */
@@ -148,6 +153,9 @@ const schema = z
     if (config.EMBEDDINGS_ADAPTER === "tei") require("EMBEDDINGS_URL", "EMBEDDINGS_ADAPTER is tei");
     for (const { setting, problem } of modelSettingProblems(config, { online: isImage(config), production: config.NODE_ENV === PRODUCTION })) {
       issues.addIssue({ code: "custom", path: [setting], message: problem });
+    }
+    if (config.AI_FAKE_ANSWERS_FILE !== undefined && !config.AI_MODEL?.startsWith(`${FAKE_PROVIDER}:`)) {
+      issues.addIssue({ code: "custom", path: ["AI_FAKE_ANSWERS_FILE"], message: `is needed only with a ${FAKE_PROVIDER} AI_MODEL` });
     }
     for (const [name, example] of KEY_SETTINGS) {
       const pairs = (config[name] ?? "").split(",").filter(Boolean);

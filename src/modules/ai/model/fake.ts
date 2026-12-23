@@ -1,3 +1,4 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { ModelUnavailableError, type LanguageModel, type ModelAnswer, type ModelRequest, type ToolCall, type UnavailableReason } from "./index";
 
 /** The id of the fake, as AI_MODEL names it for tests and local work. */
@@ -25,10 +26,31 @@ export interface FakeLanguageModel extends LanguageModel {
 const tokensOf = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
 /**
- * A language model in memory with written answers, for tests and local work. It reads nothing of the request and
- * reports no cost. `fallback` answers when no written answer is left.
+ * Takes the first answer of a JSON file of written answers and saves the rest, or null when the file is missing or
+ * empty. The end-to-end tests of the chat write the file while the worker runs (AI_FAKE_ANSWERS_FILE, PILOT-I1). The rest
+ * is written to a file beside it and renamed over it, so a reader never sees half a file.
  */
-export function createFakeLanguageModel(options: { id?: string; fallback?: WrittenAnswer } = {}): FakeLanguageModel {
+function takeWrittenAnswer(file: string): WrittenAnswer | null {
+  let answers: WrittenAnswer[];
+  try {
+    answers = JSON.parse(readFileSync(file, "utf8")) as WrittenAnswer[];
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  const [first, ...rest] = answers;
+  if (!first) return null;
+  writeFileSync(`${file}.next`, JSON.stringify(rest));
+  renameSync(`${file}.next`, file);
+  return first;
+}
+
+/**
+ * A language model in memory with written answers, for tests and local work. It reads nothing of the request and
+ * reports no cost. `fallback` answers when no written answer is left. With `answersFile`, answers written to that file
+ * come after those of `write`.
+ */
+export function createFakeLanguageModel(options: { id?: string; fallback?: WrittenAnswer; answersFile?: string } = {}): FakeLanguageModel {
   const id = options.id ?? FAKE_MODEL_ID;
   const requests: ModelRequest[] = [];
   const queue: WrittenAnswer[] = [];
@@ -65,7 +87,7 @@ export function createFakeLanguageModel(options: { id?: string; fallback?: Writt
       }
       const failure = failures.shift();
       if (failure) throw new ModelUnavailableError(failure);
-      const written = queue.shift() ?? options.fallback ?? { text: "" };
+      const written = queue.shift() ?? (options.answersFile ? takeWrittenAnswer(options.answersFile) : null) ?? options.fallback ?? { text: "" };
       const text = written.text ?? "";
       const read = [request.instructions, ...request.messages.map((message) => ("text" in message ? message.text : message.result))].join(" ");
       return { model: id, text, toolCalls: structuredClone(written.toolCalls ?? []), inputTokens: tokensOf(read), outputTokens: tokensOf(text), costUsd: null };
