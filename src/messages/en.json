@@ -197,6 +197,7 @@
     "own_quote": "You wrote this quote, so someone else must approve it.",
     "above_limit": "This amount is above your approval limit.",
     "deposit_unpaid": "The deposit of this order is not paid yet.",
+    "deposit_billed": "The final invoice of this order already takes this deposit off, so it gets no credit note.",
     "card_payment": "A card payment cannot be taken back here. Give it back with a refund.",
     "not_refundable": "This payment cannot be refunded any more. Load the page again to see its state.",
     "other_order": "The money of this payment is kept for its order. Put it on an invoice of that order.",
