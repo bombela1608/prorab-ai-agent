@@ -5,6 +5,7 @@ import type { CommandScope } from "@/platform/commands";
 import type { Transaction } from "@/platform/db";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { newId } from "@/platform/ids";
+import { log } from "@/platform/log";
 import { withTenant } from "@/platform/tenancy";
 import { CONVERSATION, mustTransition } from "@/platform/transitions";
 import type { LanguageModel } from "../model";
@@ -233,7 +234,11 @@ async function saveRun(tx: Transaction, tenantId: string, agentId: string, conve
   // The run is saved at the time of its clock, for the timeline of a demo copy. A replayed clock puts its cost on
   // another day, which today's limit never counts, so only the written model of a demo build, whose cost is not real
   // money, may cost on one (review of #726).
-  if (!time.demo && costMicros > BigInt(0) && Math.abs(at.getTime() - Date.now()) > REPLAYED_CLOCK_MS) throw new Error(REPLAYED_COST_ERROR);
+  if (!time.demo && costMicros > BigInt(0) && Math.abs(at.getTime() - Date.now()) > REPLAYED_CLOCK_MS) {
+    // An error, so the hold of the run, which stays until it lapses, is seen (review of #726).
+    log.error(REPLAYED_COST_ERROR, { tenantId, conversationId, costMicros: String(costMicros), at: at.toISOString() });
+    throw new Error(REPLAYED_COST_ERROR);
+  }
   const runId = newId();
   await tx.aiRun.create({
     data: {

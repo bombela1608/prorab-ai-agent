@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, it, vi } from "vitest";
+import { log } from "@/platform/log";
 import { receiveVisitorMessage, visitorContext } from "@/modules/conversations/visitor";
 import { AI_RUN_REQUESTED } from "@/modules/conversations/rules";
 import { executeCommand } from "@/platform/commands";
@@ -430,7 +431,10 @@ describe("the daily cost, while runs spend", () => {
     const { conversationId } = await write("Do you clean windows?");
     const model = createFakeLanguageModel({ costUsd: STEP_COST_HOLD_USD });
     model.write({ text: "We clean windows." });
+    const error = vi.spyOn(log, "error");
     await expect(answerConversation(await requested(conversationId), { model, clock: () => Date.now() - 2 * DAY_MS })).rejects.toThrow(REPLAYED_COST_ERROR);
+    expect(error).toHaveBeenCalledWith(REPLAYED_COST_ERROR, expect.objectContaining({ conversationId }));
+    error.mockRestore();
     expect(await runsOf(conversationId)).toEqual([]);
     // The hold of the refused run stays until it lapses; it would count in the tests after this one.
     await owner.aiCostHold.deleteMany({ where: { tenantId: company.id } });
