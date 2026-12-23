@@ -65,7 +65,7 @@ export function ServicesView({
   // Through the filters, so a search typed just before is kept and the list shows that it loads (#167).
   const toggleArchived = () => filters.setParam(ARCHIVED_PARAM, showArchived ? "" : "1");
   const addButton = canManage ? (
-    <Link href={hrefOf(NEW_SERVICE)} className="inline-flex min-h-control items-center gap-2 rounded-control bg-brand px-4 font-medium text-on-brand hover:bg-brand-hover">
+    <Link href={hrefOf(NEW_SERVICE)} className="inline-flex min-h-control-touch lg:min-h-control items-center gap-2 rounded-pill bg-brand px-4 font-semibold text-on-brand hover:bg-brand-hover">
       <Plus aria-hidden size={16} />
       {t("services.add")}
     </Link>
@@ -77,7 +77,7 @@ export function ServicesView({
       <PageHeader title={t("services.title")} actions={addButton} />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
         <FilterBar state={filters} />
-        <label className="mb-4 inline-flex min-h-control items-center gap-2 text-base text-text">
+        <label className="mb-4 inline-flex min-h-control-touch lg:min-h-control items-center gap-2 text-base text-text">
           <input type="checkbox" className="size-5 accent-brand" checked={showArchived} onChange={toggleArchived} />
           {t("services.showArchived")}
         </label>

@@ -39,7 +39,7 @@ export function BrandPreview({ displayName, logoSrc, primaryColor }: BrandPrevie
         </div>
         <div className="flex flex-col gap-3 p-4">
           <p className="text-base text-text">{t("brand.previewText")}</p>
-          <span className="inline-flex min-h-control w-fit items-center rounded-control px-4 font-medium" style={colors} data-text={tone}>
+          <span className="inline-flex min-h-control-touch lg:min-h-control w-fit items-center rounded-control px-4 font-medium" style={colors} data-text={tone}>
             {t("brand.previewButton")}
           </span>
         </div>

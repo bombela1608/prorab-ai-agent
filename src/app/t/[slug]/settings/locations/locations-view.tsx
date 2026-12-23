@@ -62,8 +62,8 @@ export function LocationsView({
               href={hrefOf(location.id)}
               aria-current={selected?.id === location.id && !creating ? "page" : undefined}
               className={cn(
-                "flex flex-col rounded-control border px-3 py-2 hover:bg-surface-muted",
-                selected?.id === location.id && !creating ? "border-brand bg-brand-soft" : "border-transparent",
+                "flex flex-col rounded-control border px-3 py-2 transition-colors duration-[var(--motion-fast)] hover:bg-surface-muted",
+                selected?.id === location.id && !creating ? "border-brand/40 bg-brand-soft shadow-card" : "border-transparent",
               )}
             >
               <span className="font-medium text-text">{location.name}</span>
@@ -89,7 +89,7 @@ export function LocationsView({
       <PageHeader
         title={t("locations.title")}
         actions={
-          <Link href={hrefOf(NEW)} className="inline-flex min-h-control items-center gap-2 rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted">
+          <Link href={hrefOf(NEW)} className="inline-flex min-h-control-touch lg:min-h-control items-center gap-2 rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:border-brand hover:bg-brand-soft hover:text-brand">
             <Plus aria-hidden size={16} />
             {t("locations.add")}
           </Link>

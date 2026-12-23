@@ -130,7 +130,7 @@ export function BrandView({ initial, canUpload }: { initial: BrandLookFragment; 
               {logo ? (
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-sm break-all text-text-muted">{logo.name}</span>
-                  <button type="button" onClick={() => setLogo(null)} className="min-h-control rounded-control px-3 text-sm font-medium text-brand underline">
+                  <button type="button" onClick={() => setLogo(null)} className="min-h-control-touch lg:min-h-control rounded-control px-3 text-sm font-medium text-brand underline">
                     {t("brand.removeLogo")}
                   </button>
                 </div>
