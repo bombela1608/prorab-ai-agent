@@ -155,7 +155,7 @@ Before a commit is released, the main flows of an owner must pass on a productio
 npm run e2e:gate
 ```
 
-It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
+It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it with the worker on a free port (see [Local e2e ports](#local-e2e-ports)).
 
 The release workflow runs the gate in its job `gate`, on the commit of the release, at the same time as `wait-ci` and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
 
@@ -168,6 +168,25 @@ npx tsx scripts/release-check.ts https://app.prorabagent.com --version <commit>
 ```
 
 Without `--version`, any version counts. It prints one line per check and ends with code 1 if one fails.
+
+### Local e2e ports
+
+In CI the end-to-end servers run on ports 3000 (the mock dev server) and 3001 (the production build). On a computer, a server of another checkout or of an earlier run often holds these ports. So `npm run e2e` and `npm run e2e:gate` choose the ports themselves (`e2e/ports.ts`):
+
+- Without settings, a run takes 3000 and 3001 if they are free, or any free port if not. Then it starts its own servers from this checkout.
+- To use a server that already runs, for example your own `npm run dev`, name both ports: `E2E_MOCK_PORT=3000 E2E_REAL_PORT=3001 npm run e2e`. A server on such a port is used as it is.
+- Run the local stack first (`docker compose up --detach --wait`, or `npm run dev` once). The tests start the app, not the database, S3 or Mailpit.
+- The local S3 service lets a page on any port of `localhost` upload (`scripts/create-bucket.ts`), so photos work on every port. Run `npx tsx scripts/create-bucket.ts` once to update an existing bucket.
+
+To find who holds a port, and the folder it runs from:
+
+```bash
+lsof -nP -iTCP:3001 -sTCP:LISTEN        # the process (COMMAND, PID) that listens on 3001
+ps -o pid,etime,command -p <PID>        # how long it has run, and its command
+lsof -a -p <PID> -d cwd                 # its working folder: which checkout it belongs to
+```
+
+Stop a server only if it is yours. Leave the servers of other people and agents running, and let the run take a free port.
 
 ### Checking the Content-Security-Policy after a release
 
