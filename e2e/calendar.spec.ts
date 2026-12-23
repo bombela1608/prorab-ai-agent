@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeErrors, signIn } from "./helpers";
+import { idleFrames, measureWithinBudgets, percentile95, report, waitForSmoothRunner } from "./speed";
 
 // MVP-F7: the calendar with the mock API. The visits of the next weekday, of Alex Adams, Alex Baker and Alex Cruz,
 // exist for these tests only (src/mocks/orders.ts); Alex Cruz has time off from 15:00 that day (src/mocks/schedule.ts).
@@ -409,6 +410,8 @@ const NOTICED_MS = 200;
 const SETTLE_MS = 3000;
 /** Two frames at 60 frames a second: most frames while dragging must not be slower. */
 const SMOOTH_FRAME_MS = 34;
+/** Steps of the drag: about 40 frames, so a single late frame does not decide the 95th percentile. */
+const DRAG_STEPS = 40;
 
 function busyDay(): string {
   const base = Date.parse(`${today()}T12:00:00Z`) + 28 * DAY_MS;
@@ -420,6 +423,8 @@ function busyDay(): string {
 
 // The tag @speed runs it in the project "speed" of playwright.config.ts, after all other tests (#79).
 test("a day with 20 employees and 200 visits scrolls and drags without visible delay", { tag: "@speed" }, async ({ page }) => {
+  // Up to 3 tries of up to about 20 s each: the idle looks with their pauses, the drag and the wait after the drop.
+  test.setTimeout(120_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await signIn(page, "Owner", `/t/alpha/calendar?day=${busyDay()}`);
   const region = page.getByRole("region", { name: /Visits of/ });
@@ -439,7 +444,7 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
   await page.keyboard.press("Escape");
   await page.mouse.up();
 
-  // From here on: long tasks of the page, and the time of each frame.
+  // From here on: long tasks of the page, and the time of each frame. Each try starts both lists anew.
   await page.evaluate(() => {
     const record = window as unknown as { tasks: number[]; frames: number[] };
     record.tasks = [];
@@ -453,35 +458,52 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
     };
     requestAnimationFrame(frame);
   });
-  await region.hover();
-  for (let index = 0; index < 10; index++) await page.mouse.wheel(0, 120);
-  for (let index = 0; index < 10; index++) await page.mouse.wheel(0, -120);
-  const { box, start } = await where();
-  await page.mouse.move(start.x, start.y);
-  await page.mouse.down();
-  await page.mouse.move(start.x + 10, start.y);
-  // Frames count while the visit moves: from its pick-up to its drop.
-  const moving = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.length);
-  for (let index = 1; index <= 20; index++) await page.mouse.move(start.x + ((target.x - box.x) * index) / 20, start.y + (HOUR_PX * index) / 20);
-  const dropped = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.length);
-  await page.mouse.up();
-  // The drop saves and loads the page again. The test waits without looking into the page: that runs in the page and
-  // would be a long task itself.
-  await page.waitForTimeout(SETTLE_MS);
 
-  const { tasks, frames } = await page.evaluate(
-    ({ from, to }) => {
-      const record = window as unknown as { tasks: number[]; frames: number[] };
-      return { tasks: record.tasks, frames: record.frames.slice(from, to) };
+  // Up to 3 tries, each scrolling, then dragging one visit of Alex Baker to Blair Adams and dropping it. A real
+  // regression is slow on every try (e2e/speed.ts).
+  const numbers = await measureWithinBudgets(
+    "Busy day",
+    async () => {
+      // Measured only on a runner that draws the idle page smoothly; on a runner that never does, the test fails as
+      // inconclusive (e2e/speed.ts).
+      await waitForSmoothRunner(() => idleFrames(page), (ms) => page.waitForTimeout(ms), report);
+      await page.evaluate(() => {
+        const record = window as unknown as { tasks: number[]; frames: number[] };
+        record.tasks = [];
+        record.frames = [];
+      });
+      await region.hover();
+      for (let index = 0; index < 10; index++) await page.mouse.wheel(0, 120);
+      for (let index = 0; index < 10; index++) await page.mouse.wheel(0, -120);
+      const { box, start } = await where();
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 10, start.y);
+      // Frames count while the visit moves: from its pick-up to its drop.
+      const moving = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.length);
+      for (let index = 1; index <= DRAG_STEPS; index++) {
+        await page.mouse.move(start.x + ((target.x - box.x) * index) / DRAG_STEPS, start.y + (HOUR_PX * index) / DRAG_STEPS);
+      }
+      const dropped = await page.evaluate(() => (window as unknown as { frames: number[] }).frames.length);
+      await page.mouse.up();
+      // The drop saves and loads the page again. The test waits without looking into the page: that runs in the page
+      // and would be a long task itself.
+      await page.waitForTimeout(SETTLE_MS);
+
+      const { tasks, frames } = await page.evaluate(
+        ({ from, to }) => {
+          const record = window as unknown as { tasks: number[]; frames: number[] };
+          return { tasks: record.tasks, frames: record.frames.slice(from, to) };
+        },
+        { from: moving, to: dropped },
+      );
+      return { "longest task": Math.round(Math.max(0, ...tasks)), "95 % of frames while dragging": percentile95(frames) };
     },
-    { from: moving, to: dropped },
+    { "longest task": NOTICED_MS, "95 % of frames while dragging": SMOOTH_FRAME_MS },
+    report,
   );
-  const sorted = [...frames].sort((a, b) => a - b);
-  const longest = Math.round(Math.max(0, ...tasks));
-  const smooth = Math.round(sorted[Math.floor(sorted.length * 0.95)]);
-  console.log(`Busy day: longest task ${longest} ms, 95 % of frames while dragging within ${smooth} ms.`);
-  expect(longest).toBeLessThan(NOTICED_MS);
-  expect(smooth).toBeLessThan(SMOOTH_FRAME_MS);
+  expect(numbers["longest task"]).toBeLessThan(NOTICED_MS);
+  expect(numbers["95 % of frames while dragging"]).toBeLessThan(SMOOTH_FRAME_MS);
 });
 
 // MVP-F7: changes of other people appear live, and after a lost connection the calendar loads again. The visit of

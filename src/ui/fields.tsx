@@ -26,7 +26,7 @@ const errorId = (id: string) => `${id}-error`;
 function FieldShell({ id, label, hint, error, required, children }: FieldShellProps) {
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-base font-medium text-text">
+      <label htmlFor={id} className="text-base font-semibold text-text">
         {label}
         {!required && <span className="ml-1 text-sm font-normal text-text-muted">({t("common.optional")})</span>}
       </label>
@@ -228,7 +228,7 @@ export function ChecksField({ name, label, hint, options, required }: ChecksFiel
   const describedBy = [hint ? hintId(id) : null, error ? errorId(id) : null].filter(Boolean).join(" ") || undefined;
   return (
     <fieldset aria-describedby={describedBy} aria-invalid={error ? true : undefined} className="flex flex-col gap-1">
-      <legend className="mb-1 text-base font-medium text-text">
+      <legend className="mb-1 text-base font-semibold text-text">
         {label}
         {!required && <span className="ml-1 text-sm font-normal text-text-muted">({t("common.optional")})</span>}
       </legend>
