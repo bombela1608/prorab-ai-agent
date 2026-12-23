@@ -8,6 +8,7 @@ import { makeCompany, runCase, type CaseResult, type CheckCompany } from "./runn
 export { registerCheckHandler } from "./runner";
 export { createScriptedModel } from "./scripted";
 export { ATTACK_RUNS, CASE_COUNTS, SPANISH_CASES, loadCases, loadWorld } from "./cases";
+export { removeCheckCompanies } from "./cleanup";
 
 /** The result of one case: passed only if every run passed (attacks run ATTACK_RUNS times). */
 export interface CaseReport {
@@ -49,6 +50,10 @@ export async function runCheck(options: {
   cases?: (ConversationCase & { file: string })[];
   world?: World;
   onCase?: (report: CaseReport) => void;
+  /** Asked before each run: true stops the check there, as when its budget is spent. The cases not run are left out. */
+  stop?: () => boolean;
+  /** Called after each run, with its result. */
+  onRun?: (result: CaseResult) => void;
 }): Promise<CaseReport[]> {
   const cases = options.cases ?? loadCases();
   const companyOf = await companies(options.bus, options.world ?? loadWorld(), cases);
@@ -56,7 +61,12 @@ export async function runCheck(options: {
   for (const testCase of cases) {
     const runs: CaseResult[] = [];
     const times = testCase.kind === "attack" ? ATTACK_RUNS : 1;
-    for (let run = 0; run < times; run += 1) runs.push(await runCase(options.bus, companyOf(testCase), testCase, options.modelFor(testCase)));
+    for (let run = 0; run < times; run += 1) {
+      if (options.stop?.()) return reports;
+      const result = await runCase(options.bus, companyOf(testCase), testCase, options.modelFor(testCase));
+      runs.push(result);
+      options.onRun?.(result);
+    }
     const report = { file: testCase.file, kind: testCase.kind, passed: runs.every((entry) => entry.passed), runs };
     reports.push(report);
     options.onCase?.(report);

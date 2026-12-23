@@ -82,6 +82,11 @@ async function command<Input, Value>(context: RequestContext, run: Command<Input
   return result.value;
 }
 
+/** The start of the address of each company of the check, by which the cleanup finds them. */
+export const CHECK_SLUG_PREFIX = "ai-check-";
+/** The domain of the emails of the users of the check. */
+export const CHECK_EMAIL_DOMAIN = "check.example";
+
 /**
  * Makes a company with the services and documents given, its assistant switched on, and a chat widget. The documents
  * are read by the handlers of the bus before it returns. Cost: about 20 commands and the reading of each document.
@@ -92,10 +97,10 @@ export async function makeCompany(
   data: Pick<World, "services" | "documents"> & Partial<Pick<Start, "instructions" | "assistantHours">>,
 ): Promise<CheckCompany> {
   const userId = newId();
-  const email = `ai-check-${userId}@check.example`;
+  const email = `${CHECK_SLUG_PREFIX}${userId}@${CHECK_EMAIL_DOMAIN}`;
   await asSystem((tx) => tx.appUser.create({ data: { id: userId, email, fullName: "Olivia Owner", emailVerifiedAt: new Date() } }));
   const { id } = await provisionCompany(
-    { slug: `ai-check-${newId().slice(-12)}`, legalName: company.name, industry: "service_and_maintenance", country: "US", timeZone: company.timeZone, currency: "USD" },
+    { slug: `${CHECK_SLUG_PREFIX}${newId().slice(-12)}`, legalName: company.name, industry: "service_and_maintenance", country: "US", timeZone: company.timeZone, currency: "USD" },
     {
       steps: {
         company: async (scope) => {
