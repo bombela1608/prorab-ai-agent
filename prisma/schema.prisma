@@ -70,6 +70,7 @@ model Tenant {
   prices              Price[]
   taxRates            TaxRate[]
   customers           Customer[]
+  customerAccounts    CustomerAccount[]
   customerContacts    CustomerContact[]
   customerAddresses   CustomerAddress[]
   leadSources         LeadSource[]
@@ -109,6 +110,7 @@ model Tenant {
   aiToolCalls         AiToolCall[]
   aiCitations         AiCitation[]
   branding            TenantBranding?
+  consents            Consent[]
   creditNotes         CreditNote[]
   refunds             Refund[]
 
@@ -275,6 +277,9 @@ model AuthToken {
   attempts    Int       @default(0)
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz
   usedAt      DateTime? @map("used_at") @db.Timestamptz
+  email       String?
+  codeHash    String?   @map("code_hash")
+  browserHash String?   @map("browser_hash")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz
   version     Int       @default(1)
@@ -600,6 +605,7 @@ model Customer {
   mergedIntoId      String?                  @map("merged_into_id") @db.Uuid
   anonymisedAt      DateTime?                @map("anonymised_at") @db.Timestamptz
   archivedAt        DateTime?                @map("archived_at") @db.Timestamptz
+  linkVersion       Int                      @default(1) @map("link_version")
   createdAt         DateTime                 @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime                 @default(now()) @map("updated_at") @db.Timestamptz
   version           Int                      @default(1)
@@ -617,10 +623,34 @@ model Customer {
   quotes            Quote[]
   conversations     Conversation[]
   notificationPrefs NotificationPreference[]
+  accounts          CustomerAccount[]
+  consents          Consent[]
 
   @@unique([tenantId, id])
   @@index([tenantId, displayName])
   @@map("customer")
+}
+
+/// PILOT-B8: permission to contact a customer for a purpose on a channel. The newest row of a purpose and channel counts.
+/// See docs/data-model/04-crm.md#consent.
+model Consent {
+  id          String    @id @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  customerId  String    @map("customer_id") @db.Uuid
+  purpose     String
+  channel     String?
+  grantedAt   DateTime? @map("granted_at") @db.Timestamptz
+  withdrawnAt DateTime? @map("withdrawn_at") @db.Timestamptz
+  evidence    String
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int       @default(1)
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer    Customer  @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId, purpose, channel])
+  @@map("consent")
 }
 
 /// Ways to reach a customer. See docs/data-model/04-crm.md#customer_contact.
@@ -644,6 +674,30 @@ model CustomerContact {
   @@unique([tenantId, customerId, kind, valueNormalized])
   @@index([tenantId, kind, valueNormalized])
   @@map("customer_contact")
+}
+
+/// A sign-in of a customer to the portal of one company. See docs/data-model/02-identity-and-access.md#customer_account.
+model CustomerAccount {
+  id              String    @id @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  customerId      String    @map("customer_id") @db.Uuid
+  email           String
+  secretHash      String?   @map("secret_hash")
+  termsVersion    String    @map("terms_version")
+  termsAcceptedAt DateTime  @map("terms_accepted_at") @db.Timestamptz
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
+  disabledAt      DateTime? @map("disabled_at") @db.Timestamptz
+  sessionsEndedAt DateTime? @map("sessions_ended_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int       @default(1)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer        Customer  @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email])
+  @@index([tenantId, customerId])
+  @@map("customer_account")
 }
 
 /// Saved addresses of a customer. See docs/data-model/04-crm.md#customer_address.
@@ -1361,6 +1415,8 @@ model Conversation {
   locale               String?
   previousId           String?         @map("previous_id") @db.Uuid
   aiTurn               Int             @default(0) @map("ai_turn")
+  /// The turn of the last AI sentence shown. Set under the lock of the conversation (PILOT-B3, review of #703).
+  aiShownTurn          Int?            @map("ai_shown_turn")
   isSpam               Boolean         @default(false) @map("is_spam")
   waitingSince         DateTime?       @map("waiting_since") @db.Timestamptz
   lastMessageAt        DateTime        @map("last_message_at") @db.Timestamptz
@@ -1524,6 +1580,7 @@ model Notification {
   error         String?
   attempts      Int       @default(0)
   readAt        DateTime? @map("read_at") @db.Timestamptz
+  providerRef   String?   @map("provider_ref")
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz
   version       Int       @default(1)

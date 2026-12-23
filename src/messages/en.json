@@ -234,6 +234,7 @@
     "file_refused": "This file type is not allowed, or the file is too large.",
     "wrong_sign_in": "The email or the password is wrong.",
     "link_invalid": "This link no longer works.",
+    "code_invalid": "This code or link does not work. Ask for a new one.",
     "wrong_password": "This is not the password of this sign-up. If someone else signed up with your email, sign up again.",
     "password_short": "The password needs 12 characters or more.",
     "terms_old": "The terms have changed. Load the page again to read them.",
@@ -254,7 +255,8 @@
     "control_characters": "Remove line breaks and tabs.",
     "wrong_type": "Use a PNG or JPEG file.",
     "too_large": "The file is larger than 1 MB.",
-    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture."
+    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture.",
+    "messages_off": "Messages to customers are off. Switch them on in the settings first."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -864,6 +866,34 @@
     "quoteAccepted": {
       "subject": "You accepted quote {number}",
       "body": "Hello {name},\n\nthank you for accepting quote {number} from {company} for {total}. The quote you accepted is attached. {company} will contact you to plan the work.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "customer-sign-in": {
+      "subject": "Your code for {company}: {code}",
+      "body": "Hello,\n\nyour code to sign in to {company} is {code}.\n\nOr open this link and press \"Sign in\":\n\n{link}\n\nThe code and the link work for {minutes} minutes, once. If you did not ask for them, you can ignore this email."
+    },
+    "customer": {
+      "visit-confirmed": {
+        "subject": "Your visit with {company} on {when}",
+        "body": "Hello,\n\nyour visit with {company} is booked for {when}."
+      },
+      "visit-changed": {
+        "subject": "New time for your visit with {company}: {when}",
+        "body": "Hello,\n\nyour visit with {company} has a new time: {when}."
+      },
+      "visit-cancelled": {
+        "subject": "Your visit with {company} on {when} is cancelled",
+        "body": "Hello,\n\nyour visit with {company} on {when} is cancelled. Answer this email if you want a new time."
+      },
+      "visit-reminder": {
+        "subject": "Reminder: your visit with {company} on {when}",
+        "body": "Hello,\n\nthis is a reminder of your visit with {company} on {when}."
+      },
+      "invoice-reminder": {
+        "subject": "Reminder: invoice {number} from {company}",
+        "body": "Hello,\n\ninvoice {number} from {company} has {amount} open. It is due on {due}."
+      },
+      "linkLine": "See the details: {link}",
+      "unsubscribeLine": "To get no more reminders by email, open {link}. Confirmations and changes of your visits still come."
     }
   },
   "leads": {
@@ -1865,6 +1895,7 @@
     "date": "Date",
     "status": "Status",
     "collectedBy": "Collected by",
+    "actions": "Actions",
     "notOnInvoice": "not on an invoice yet",
     "nobody": "—",
     "takeBack": "Take back",
@@ -1978,6 +2009,8 @@
       "task_assigned": "New task: {title}"
     },
     "visitor": "A visitor",
+    "customer": "A customer",
+    "partOf": "{part} of {whole}",
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
     },
@@ -2068,7 +2101,8 @@
     "system": {
       "quoteClosed": "Follow up {name}: quote {number} has ended",
       "leadReopened": "Follow up {name}: the lead is open again",
-      "noShow": "Plan the next step for {number}: the customer was not there"
+      "noShow": "Plan the next step for {number}: the customer was not there",
+      "mergeSignedIn": "Merge {name}: they signed in with an email that several customers have"
     }
   },
   "authApi": {
@@ -2471,5 +2505,21 @@
     "takePhoneTour": "Take the phone tour",
     "takeOfficeTour": "Take the office tour",
     "switchFailed": "The other tour could not start. Try again."
+  },
+  "sms": {
+    "visit-confirmed": "{company}: your visit is booked for {when}. {link}",
+    "visit-changed": "{company}: your visit has a new time: {when}. {link}",
+    "visit-cancelled": "{company}: your visit on {when} is cancelled.",
+    "visit-reminder": "{company}: reminder of your visit on {when}. {link}",
+    "invoice-reminder": "{company}: invoice {number} has {amount} open, due {due}. {link}"
+  },
+  "unsubscribe": {
+    "title": "Stop reminders from {company}",
+    "text": "Press the button to get no more reminders by email from {company}. Confirmations and changes of your visits still come.",
+    "button": "Stop reminders by email",
+    "doneTitle": "Reminders stopped",
+    "done": "You get no more reminders by email from {company}.",
+    "notFoundTitle": "Link not found",
+    "notFound": "This link does not work."
   }
 }

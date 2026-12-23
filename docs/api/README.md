@@ -90,6 +90,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `wrong_currency` | Amount is not in the currency of the company |
 | `VALIDATION` | `wrong_sign_in` | The email or the password is wrong. The same for an unknown email |
 | `VALIDATION` | `link_invalid` | The link of an email was used, is too old, or was replaced by a newer one |
+| `VALIDATION` | `code_invalid` | The link or code of a customer's sign-in does not work: it is wrong, used, too old, or refused after 5 wrong codes |
 | `VALIDATION` | `wrong_password` | The password is not the one of the sign-up whose link was pressed |
 | `VALIDATION` | `password_short` | The password has fewer than 12 characters |
 | `VALIDATION` | `terms_old` | The accepted version of the terms is not the current one |
@@ -127,6 +128,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `INVALID_TRANSITION` | — | The event is not allowed in the current status. The payload has the current record |
 | `GUARD_FAILED` | `last_owner`, `last_location` | The last one must stay |
 | `GUARD_FAILED` | `company_closing` | The company is closing or closed, so its details do not change |
+| `GUARD_FAILED` | `messages_off` | Messages to customers are off for the company (`messages.send`), so no reminder is sent |
 | `GUARD_FAILED` | `currency_in_use`, `country_in_use` | The currency cannot change once amounts exist, nor the country once invoices are issued. The company needs a new workspace |
 | `GUARD_FAILED` | `need_missing`, `contact_missing` | The lead has no need, or no phone and email |
 | `GUARD_FAILED` | `reason_missing` | A lost lead, a declined order, an order cancelled by the company and a written-off invoice need a reason; "not a request" needs spam, duplicate or not served |

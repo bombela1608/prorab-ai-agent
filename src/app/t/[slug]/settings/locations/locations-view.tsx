@@ -89,7 +89,7 @@ export function LocationsView({
       <PageHeader
         title={t("locations.title")}
         actions={
-          <Link href={hrefOf(NEW)} className="inline-flex min-h-control items-center gap-2 rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:border-brand hover:bg-brand-soft hover:text-brand">
+          <Link href={hrefOf(NEW)} className="inline-flex min-h-control-touch lg:min-h-control items-center gap-2 rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:border-brand hover:bg-brand-soft hover:text-brand">
             <Plus aria-hidden size={16} />
             {t("locations.add")}
           </Link>

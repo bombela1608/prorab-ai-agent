@@ -35,7 +35,10 @@ interface Row {
   attempts: number;
 }
 
-/** Claims the due emails of the company: none sent, none given up, and none held by another worker. */
+/**
+ * Claims the due emails of the company to members: none sent, none given up, and none held by another worker. Messages
+ * to customers have their own worker (src/modules/messages).
+ */
 async function claim(tenantId: string, now: Date): Promise<Row[]> {
   const leaseEnded = new Date(now.getTime() - NOTIFICATION_EMAIL_LEASE_MS);
   return withTenant(
@@ -44,7 +47,7 @@ async function claim(tenantId: string, now: Date): Promise<Row[]> {
       update notification set sending_at = ${now}
       where id in (
         select id from notification
-        where channel = 'email' and sent_at is null and failed_at is null and send_after <= ${now}
+        where channel = 'email' and recipient_type = 'membership' and sent_at is null and failed_at is null and send_after <= ${now}
           and (sending_at is null or sending_at <= ${leaseEnded})
         order by send_after limit ${NOTIFICATION_EMAIL_BATCH} for update skip locked
       )
