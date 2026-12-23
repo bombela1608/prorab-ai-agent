@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { reactStarted } from "./helpers";
+import { tourCheck, tourNextMissing, tourStepMissing } from "./tour";
 import { signUpAndConfirm, uniqueEmail } from "./real";
 
 // PILOT-I6.1 (#588): the demo on the production build, with the real server and the demo copy of `npm run demo:build`.
@@ -218,9 +219,13 @@ test.describe("refused changes, with the reason on the page", () => {
 async function officeTourPages(page: Page): Promise<Record<string, string>> {
   const pages: Record<string, string> = {};
   for (const [index, target] of OFFICE_TOUR.entries()) {
-    await expect(page.locator(`[data-tour="${target}"]`).first()).toBeVisible();
+    await tourCheck(expect(page.locator(`[data-tour="${target}"]`).first()).toBeVisible(), () => tourStepMissing("office", index, OFFICE_TOUR, page.url()));
     pages[target] = new URL(page.url()).pathname;
-    if (index + 1 < OFFICE_TOUR.length) await page.getByRole("dialog").getByRole("button", { name: "Next" }).click();
+    if (index + 1 < OFFICE_TOUR.length) {
+      const next = page.getByRole("dialog").getByRole("button", { name: "Next" });
+      await tourCheck(expect(next).toBeVisible(), () => tourNextMissing("office", index, OFFICE_TOUR, page.url()));
+      await next.click();
+    }
   }
   await page.getByRole("dialog").getByRole("button", { name: "End tour" }).click();
   return pages;
@@ -251,16 +256,12 @@ test("every other page of the office tour refuses a change, with the reason", as
   // The customer: a note cannot be added.
   await page.goto(`${pages["customer-history"]}?tab=notes`);
   await expectRefused(page.getByRole("button", { name: "Add note" }));
-  expect(changes()).toBe(0);
 
-  // The quote: withdrawing it is sent and refused by the server, with the reason, and the quote still waits.
-  // Its button is not switched off as on the other pages (#691).
+  // The quote: it cannot be withdrawn, and the button says why, as on the other pages (#691).
   await page.goto(pages["quote-lines"]);
-  await page.getByRole("button", { name: "Withdraw", exact: true }).click();
-  await page.getByRole("button", { name: "Withdraw the quote" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: DEMO_REASON })).toBeVisible();
-  await page.reload();
+  await expectRefused(page.getByRole("button", { name: "Withdraw", exact: true }));
   await expect(page.getByText("To approve").first()).toBeVisible();
+  expect(changes()).toBe(0);
   await page.context().close();
 });
 

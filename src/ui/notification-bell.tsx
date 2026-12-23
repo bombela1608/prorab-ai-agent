@@ -50,7 +50,7 @@ export function NotificationBell({ unread, unreadMore = false, items, failed = f
   return (
     <Menu.Root defaultOpen={defaultOpen} onOpenChange={onOpenChange} modal={false}>
       <Menu.Trigger
-        className="relative flex min-h-control min-w-control items-center justify-center rounded-control px-2 text-text hover:bg-surface-muted"
+        className="relative flex min-h-control-touch lg:min-h-control min-w-control-touch lg:min-w-control items-center justify-center rounded-control px-2 text-text hover:bg-surface-muted"
         aria-label={unread > 0 ? t("notifications.bellUnread", { count }) : t("notifications.bell")}
       >
         <Bell aria-hidden size={20} />
