@@ -4,11 +4,12 @@
 //   3. the migrations, with the new image, before the new version starts (a migration works with the old and the new one)
 //   4. the main stack with the new image; ECS starts it next to the old one and goes back if /health does not answer
 //   5. a fresh copy of the demo company, in a release task of the new version, once the old worker is gone
+//   6. the checks of scripts/release-check.ts; if one fails, the version that ran before starts again
 // The first release creates the services without tasks, prepares the database, then starts them.
 // `npm run release -- --back <commit>` starts an older image again, without migrations. docs/operations.md has the rest.
 import { execFileSync, spawnSync } from "node:child_process";
 import { Resolver } from "node:dns/promises";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
 import { IMAGE_TAG_LENGTH, imageTagOf } from "./image-tag";
 import {
@@ -24,6 +25,7 @@ import {
   type TaskJob,
   type TaskState,
 } from "./release-task";
+import { checkHealth, checkRelease, releaseOutcome, reportLines, summary } from "./release-check";
 import { readStackOutputs, type Outputs } from "./stack-outputs";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
@@ -134,6 +136,46 @@ async function buildDemo(main: Outputs) {
   console.log(demoBuildReport(result).line);
 }
 
+/** The version that runs now: APP_VERSION of the current release task, which each update sets with the image. */
+function runningVersion(main: Outputs): string | undefined {
+  const { taskDefinition } = JSON.parse(aws(["ecs", "describe-task-definition", "--task-definition", main.ReleaseTaskDefinition])) as {
+    taskDefinition: { containerDefinitions: { environment?: { name: string; value: string }[] }[] };
+  };
+  return taskDefinition.containerDefinitions[0]?.environment?.find((entry) => entry.name === "APP_VERSION")?.value;
+}
+
+/** Adds Markdown to the summary of the job on GitHub. Elsewhere it does nothing. */
+function jobSummary(markdown: string) {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) appendFileSync(file, markdown);
+}
+
+/**
+ * Checks the pages that a person opens first (scripts/release-check.ts). If one fails, it starts `previous` again, the
+ * path of `--back`, and throws, so the job fails with the summary. Migrations stay: each works with the old version.
+ */
+async function checkOrGoBack(tag: string, previous: string | undefined, alarmEmail: string) {
+  const app = `https://app.${DOMAIN}`;
+  const results = await checkRelease(fetch, app, tag);
+  for (const line of reportLines(results)) console.log(line);
+  const outcome = releaseOutcome(results, tag, previous);
+  if (outcome.ok) {
+    jobSummary(summary(results, outcome.text));
+    console.log(outcome.text);
+    return;
+  }
+  let text = outcome.text;
+  if (outcome.rollbackTo) {
+    console.log(text);
+    deploy(MAIN_STACK, { alarmEmail, imageTag: outcome.rollbackTo });
+    // An older image may answer without a version, so only `ok` counts here.
+    const back = await checkHealth(fetch, app, undefined);
+    text += back.ok ? ` Version ${outcome.rollbackTo} runs again.` : ` After going back, /health still fails (${back.detail}). Look at ECS now.`;
+  }
+  jobSummary(summary(results, text));
+  throw new Error(`${reportLines(results).filter((line) => line.startsWith("FAIL")).join("\n")}\n${text}`);
+}
+
 /**
  * The certificate of app.<domain> is checked through the zone, so the registrar must already use its name servers.
  * Otherwise the main stack would wait up to 72 hours for the certificate and then fail.
@@ -165,6 +207,9 @@ async function main() {
       throw new Error(`Give a commit whose image is in the repository, at least ${IMAGE_TAG_LENGTH} characters of it: npm run release -- --back <commit>.`);
     }
     deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
+    // An older image may answer without a version, so only `ok` counts here. Going back never goes back again.
+    const health = await checkHealth(fetch, `https://app.${DOMAIN}`, undefined);
+    if (!health.ok) throw new Error(`Version ${tag} was started, but /health fails: ${health.detail}. Look at ECS now.`);
     console.log(`Version ${tag} runs again.`);
     return;
   }
@@ -180,6 +225,8 @@ async function main() {
   pushImage(base.Repository, tag);
 
   let main = stackOutputs(MAIN_STACK);
+  // The version to go back to if the checks after the update fail. The first release has none.
+  const previous = main ? runningVersion(main) : undefined;
   if (!main) {
     // First release: the services exist without tasks until the database has its tables and the login of the application.
     deploy(MAIN_STACK, { alarmEmail, imageTag: tag, running: "false" });
@@ -189,9 +236,11 @@ async function main() {
     await prepareDatabase(main, releaseTaskWith(main, `${base.Repository}:${tag}`, tag));
   }
   deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
-  console.log(`Version ${tag} is online. The sign-up code is in the secret ${main.SignUpCodeSecret}.`);
+  console.log(`Version ${tag} runs. The sign-up code is in the secret ${main.SignUpCodeSecret}.`);
   // The outputs again: the update made a new revision of the release task, with the new image.
   await buildDemo(stackOutputs(MAIN_STACK)!);
+  // After the demo build, so the check of /demo sees the copy of this release.
+  await checkOrGoBack(tag, previous, alarmEmail);
 }
 
 main().catch((error: unknown) => {

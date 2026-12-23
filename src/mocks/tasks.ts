@@ -84,6 +84,23 @@ export function taskRecords(records: { Lead?: MockRecord[]; Customer?: MockRecor
   return { Task: seeds.map(seedTask).filter((task): task is MockRecord => task !== null) };
 }
 
+/**
+ * More tasks of the demo company (PILOT-B11): for the owner and for the specialist, so both task lists are full. Only
+ * the demo company has them.
+ */
+export function demoTaskRecords(records: { Customer?: MockRecord[]; SalesOrder?: MockRecord[] }, owner: { id: string; name: string }, specialist: { id: string; name: string } | null): Record<string, MockRecord[]> {
+  const seeds: Seed[] = [
+    { title: "Review the quote for the dental office", subject: { type: "CUSTOMER", record: records.Customer?.[3] }, assignee: owner, dueInMs: DAY_MS },
+    { title: "Meet the new supplier of water heaters", subject: null, assignee: owner, dueInMs: 4 * DAY_MS },
+    { title: "Take the spare thermostat to the van", subject: null, assignee: specialist, dueInMs: 2 * HOUR_MS },
+    { title: "Send photos of the leak to the office", subject: { type: "CUSTOMER", record: records.Customer?.[4] }, assignee: specialist, dueInMs: 8 * HOUR_MS },
+    { title: "Check the pressure valve again", subject: { type: "SALES_ORDER", record: records.SalesOrder?.[2] }, assignee: specialist, dueInMs: DAY_MS },
+    { title: "Fill in the time sheet of last week", subject: null, assignee: specialist, dueInMs: -DAY_MS },
+    { title: "Pick up the new drain camera", subject: null, assignee: specialist, dueInMs: -2 * DAY_MS, done: true },
+  ];
+  return { Task: seeds.map(seedTask).filter((task): task is MockRecord => task !== null) };
+}
+
 export function taskResolvers(deps: TaskDeps) {
   /** The record of a subject as the person may read it, or null. */
   function readable(context: GraphQLContext, store: Store, subject: { type: string; id: string }): MockRecord | null {
