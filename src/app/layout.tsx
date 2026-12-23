@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import "./globals.css";
-import { baloo, poppins } from "@/ui/fonts";
+import { manrope } from "@/ui/fonts";
 import { StrictCsp } from "@/ui/strict-csp";
 
 export const metadata: Metadata = {
@@ -18,7 +18,7 @@ export default async function RootLayout({
 }>) {
   await connection();
   return (
-    <html lang="en" className={`${poppins.variable} ${baloo.variable} h-full antialiased`}>
+    <html lang="en" className={`${manrope.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <StrictCsp />
         {children}
