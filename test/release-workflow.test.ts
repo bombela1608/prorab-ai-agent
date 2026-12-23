@@ -63,3 +63,19 @@ describe("release workflow", () => {
     expect(queue).toContain("run: node scripts/release-queue.ts cancel-stale");
   });
 });
+
+describe("CI in the merge queue", () => {
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+
+  it("runs on merge_group, so the required checks report on the commit that the queue merges", () => {
+    expect(ci).toMatch(/\non:\n(?: {2}.*\n|\s*#.*\n)*? {2}merge_group:\n/);
+  });
+
+  it("runs every end-to-end test in the queue, never only the parts a pull request changed", () => {
+    expect(ci).toContain('if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then echo "e2e=true"');
+  });
+
+  it("never cancels a run of the queue for a newer one", () => {
+    expect(ci).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
+  });
+});
