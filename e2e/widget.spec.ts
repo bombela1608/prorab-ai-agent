@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
+import { REAL_URL, REAL_WIDGET_URL } from "./ports";
 
 // PILOT-F1 and done when 2 of PILOT-B1: the chat widget on a website of a company, with the real server, database and
 // worker. The websites of the test are served by the spec itself. Only Chrome runs here; Firefox, Safari, WordPress and
 // Lighthouse are checked by hand, as docs/operations.md#checking-the-chat-widget says.
 
-const REAL = "http://localhost:3001";
-const WIDGET = "http://widget.localhost:3001";
+const REAL = REAL_URL;
+const WIDGET = REAL_WIDGET_URL;
 /** The website that the widget allows, as in e2e/setup/widget-company.ts. */
 const ALLOWED = "http://localhost:4173";
 /** A website that the owner did not allow. */
