@@ -109,6 +109,27 @@ describe("the copies of the demo company", () => {
     expect(await slugOf(second)).toBe(DEMO_SLUG);
   });
 
+  it("lets one caller build the first copy of a night when no copy has the address demo", async () => {
+    // A release whose build failed or stopped leaves no copy at demo; then the worker builds one, once per night.
+    // An hour after the last 03:00, so `now` and a minute later are in one night: with the clock of the run, a run in the
+    // minute before 03:00 put the minute later in the next night (#732, run 51314798378).
+    const night = lastNightlyTime(new Date());
+    const now = new Date(night.getTime() + HOUR_MS);
+    const claims = { key: "demo:first-copy", windowStart: night };
+    await owner.rateLimit.deleteMany({ where: claims });
+    await owner.tenant.update({ where: { id: second }, data: { slug: `demo-away-${second.slice(-8)}` } });
+    try {
+      expect(await claimNightlyRenewal(now)).toBe(true);
+      expect(await claimNightlyRenewal(now)).toBe(false);
+      expect(await claimNightlyRenewal(new Date(now.getTime() + 60_000))).toBe(false);
+    } finally {
+      await owner.tenant.update({ where: { id: second }, data: { slug: DEMO_SLUG } });
+      await owner.rateLimit.deleteMany({ where: claims });
+    }
+    // With a copy at demo the row of the first copy plays no part.
+    expect(await claimNightlyRenewal(now)).toBe(false);
+  });
+
   it("fires no timer of the demo company on its own; the build, limited to the copy, still fires them", async () => {
     // Timers due in the year 2000, so a round until then takes no timer of another test.
     const due = new Date("2000-01-01T00:00:00Z");

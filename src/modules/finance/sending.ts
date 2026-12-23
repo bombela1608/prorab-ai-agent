@@ -13,6 +13,7 @@ import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { locationOfInvoice } from "./billing";
 import { addressLines, renderInvoicePdf, type InvoiceDocument } from "./pdf";
+import { REFUND_REQUESTED, sendRefund } from "./refunds";
 
 // The worker makes the PDF of an issued invoice once and sends it to the customer (MVP-B8). invoiceSend sends the same
 // PDF again. A failed send sets sendFailedAt and throws, so the event bus tries again; the email follows once the
@@ -195,4 +196,5 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
 export function registerFinanceHandlers(bus: EventBus): void {
   bus.on("invoice.issued", sendInvoice);
   bus.on(INVOICE_SEND_REQUESTED, sendInvoice);
+  bus.on(REFUND_REQUESTED, sendRefund);
 }
