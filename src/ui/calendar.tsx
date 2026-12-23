@@ -17,7 +17,7 @@ import {
 import { AlertTriangle } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { dateInZone } from "@/platform/time/zones";
-import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, landing, landingTimes, lastByKey, samePlace, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
+import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, KEYBOARD_SCROLL, landing, landingTimes, lastByKey, samePlace, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
 import { closedHours, instantOf, lanesOf, minutesInDay, openHours, shownHours, STEP_MINUTES, timeOfMinutes, MINUTES_PER_HOUR, type BusinessHours } from "./calendar-layout";
 import { cn } from "./cn";
 import { useReadOnlyReason } from "./data/shell";
@@ -549,7 +549,7 @@ export function Calendar(props: CalendarProps) {
   const coordinateGetter = useMemo(() => arrowMoves(view, step, (steps) => drag.addSteps(steps)), [view, step, drag]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: DRAG_DISTANCE_PX } }),
-    useSensor(KeyboardSensor, { keyboardCodes: KEYBOARD_CODES, coordinateGetter }),
+    useSensor(KeyboardSensor, { keyboardCodes: KEYBOARD_CODES, coordinateGetter, scrollBehavior: KEYBOARD_SCROLL }),
   );
   const modifiers = useMemo(() => (view === "day" ? [snapToSteps(step)] : []), [view, step]);
   const eventById = useMemo(() => new Map(events.map((event) => [event.id, event])), [events]);
