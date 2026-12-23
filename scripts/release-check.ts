@@ -4,6 +4,8 @@
 //   npx tsx scripts/release-check.ts https://app.prorabagent.com [--version <commit>]
 //
 // It prints one line per check and ends with code 1 if one fails.
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 /** How long the new version may take until /health answers with it. CDK already waited until ECS was stable. */
 export const HEALTH_WAIT_MINUTES = 5;
@@ -95,14 +97,26 @@ export async function checkSignIn(fetch: Fetch, base: string): Promise<CheckResu
   return { name, ok: true, detail: `${assets.length} files` };
 }
 
-/** The public demo answers with the copy at `demo`: the release starts its demo build after the checks. */
+/** Says whether a visitor can enter the demo: a complete copy at `demo` with a demo login per role (src/app/health/demo). */
+export const DEMO_STATE_PATH = "/health/demo";
+
+/**
+ * The public demo answers, and a visitor can enter it. The page /demo answers 200 whether a copy exists or not, so
+ * DEMO_STATE_PATH proves the copy: `ready`, or `off` while the demo is switched off. Neither signs in or changes anything.
+ * The copy is the one at `demo` before this release: the release starts its demo build after the checks.
+ */
 export async function checkDemo(fetch: Fetch, base: string): Promise<CheckResult> {
   const name = `${DEMO_PATH} answers`;
-  const answer = await call(fetch, `${base}${DEMO_PATH}`);
-  if (answer instanceof Error) return { name, ok: false, detail: answer.message };
-  // A redirect is an answer too; 404 means no copy has the address demo (#631).
-  if (answer.status < 400) return { name, ok: true, detail: `status ${answer.status}` };
-  return { name, ok: false, detail: `status ${answer.status}` };
+  const page = await call(fetch, `${base}${DEMO_PATH}`);
+  if (page instanceof Error) return { name, ok: false, detail: page.message };
+  // A redirect is an answer of the page too.
+  if (page.status >= 400) return { name, ok: false, detail: `status ${page.status}` };
+  const state = await call(fetch, `${base}${DEMO_STATE_PATH}`);
+  if (state instanceof Error) return { name, ok: false, detail: `${DEMO_STATE_PATH}: ${state.message}` };
+  const body = (await state.json().catch(() => ({}))) as { status?: string };
+  if (state.status === 200 && body.status === "ready") return { name, ok: true, detail: `status ${page.status}, a copy at demo` };
+  if (state.status === 200 && body.status === "off") return { name, ok: true, detail: `status ${page.status}, the demo is switched off` };
+  return { name, ok: false, detail: `status ${page.status}, but ${DEMO_STATE_PATH} answers ${state.status} ${JSON.stringify(body)}: no copy a visitor can enter` };
 }
 
 /** All checks after a release, in the order a person meets them. Health first: without the new version the rest says little. */
@@ -145,7 +159,9 @@ async function main() {
   if (results.some((result) => !result.ok)) process.exit(1);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Real paths, not a URL with a path: import.meta.url writes a space as %20 and follows links (/var is /private/var on
+// a Mac), and the script would do nothing there.
+if (fileURLToPath(import.meta.url) === realpathSync(process.argv[1] ?? ".")) {
   main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);

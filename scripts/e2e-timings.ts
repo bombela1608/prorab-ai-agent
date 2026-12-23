@@ -3,7 +3,8 @@
 //
 //   npx playwright merge-reports --reporter json all-blob-reports > e2e-report.json
 //   node scripts/e2e-timings.ts e2e-report.json >> "$GITHUB_STEP_SUMMARY"
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 /** Rows in the table of the slowest files. */
 export const SLOWEST_FILES = 15;
@@ -53,7 +54,9 @@ export function timingsMarkdown(rows: FileTime[]): string {
   return `${lines.join("\n")}\n`;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Real paths, not a URL with a path: import.meta.url writes a space as %20 and follows links (/var is /private/var on
+// a Mac), and the script would do nothing there.
+if (fileURLToPath(import.meta.url) === realpathSync(process.argv[1] ?? ".")) {
   const file = process.argv[2];
   if (!file) throw new Error("Give the JSON report: node scripts/e2e-timings.ts e2e-report.json");
   process.stdout.write(timingsMarkdown(fileTimes(JSON.parse(readFileSync(file, "utf8")) as { suites: Suite[] })));

@@ -141,7 +141,7 @@ export function demoBuildMode(canListTasks: boolean): DemoBuildMode {
 export function demoBuildModeLine(mode: DemoBuildMode): string {
   return mode === "background"
     ? "Demo build: in the background. The release role can list tasks, so the next release waits for this build before its migrations."
-    : "Demo build: in the release job, which waits for it. The release role may not list tasks (ecs:ListTasks), so a next release could not wait for a build in the background.";
+    : "Demo build: in the release job, which waits for it. The release role may not list tasks (ecs:ListTasks), so a next release could not wait for a build in the background. Adding ecs:ListTasks to the release role (deploy ProrabGitHub, infra/github.ts; owner's approval) switches releases to the background build, about 9 minutes shorter.";
 }
 
 /** The demo build when the release job waits for it (mode `wait`). */

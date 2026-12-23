@@ -38,6 +38,7 @@ const working = (): Record<string, Answer | Answer[]> => ({
   "/_next/static/css/app.css": { status: 200 },
   "/_next/static/chunks/main.js": { status: 200 },
   "/demo": { status: 200 },
+  "/health/demo": { status: 200, body: JSON.stringify({ status: "ready" }) },
 });
 
 function clock() {
@@ -104,6 +105,25 @@ describe("the checks after a release", () => {
   it("fail when the demo answers not found, as after the release of #598", async () => {
     const { fetch } = site({ ...working(), "/demo": { status: 404 } });
     expect((await checkRelease(fetch, APP, "abc123def456", clock()))[3]).toMatchObject({ ok: false, detail: "status 404" });
+  });
+
+  it("fail when the demo page answers but no copy a visitor can enter is at demo (review of #709)", async () => {
+    // The page /demo answers 200 without a copy, so the check asks /health/demo, which signs in to nothing.
+    const { fetch, calls } = site({ ...working(), "/health/demo": { status: 503, body: JSON.stringify({ status: "missing" }) } });
+    const demo = (await checkRelease(fetch, APP, "abc123def456", clock()))[3];
+    expect(demo).toMatchObject({ ok: false });
+    expect(demo.detail).toMatch(/^status 200, but \/health\/demo answers 503 \{"status":"missing"\}: no copy a visitor can enter$/);
+    expect(calls).toContain("/health/demo");
+    expect(calls.some((path) => path.startsWith("/auth"))).toBe(false);
+    // A version without the route answers 404: that is no proof of a copy either.
+    const { fetch: old } = site({ ...working(), "/health/demo": { status: 404 } });
+    expect((await checkRelease(old, APP, "abc123def456", clock()))[3].ok).toBe(false);
+  });
+
+  it("pass with a copy at demo, and while the demo is switched off", async () => {
+    expect((await checkRelease(site(working()).fetch, APP, "abc123def456", clock()))[3]).toMatchObject({ ok: true, detail: "status 200, a copy at demo" });
+    const { fetch } = site({ ...working(), "/health/demo": { status: 200, body: JSON.stringify({ status: "off" }) } });
+    expect((await checkRelease(fetch, APP, "abc123def456", clock()))[3]).toMatchObject({ ok: true, detail: "status 200, the demo is switched off" });
   });
 });
 
