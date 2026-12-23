@@ -463,7 +463,7 @@ function busyDay(): string {
 
 // The tag @speed runs it in the project "speed" of playwright.config.ts, after all other tests (#79).
 test("a day with 20 employees and 200 visits scrolls and drags without visible delay", { tag: "@speed" }, async ({ page }) => {
-  // Up to 3 tries of up to about 20 s each: the idle looks with their pauses, the drag and the wait after the drop.
+  // A warm-up and up to 3 tries of up to about 20 s each: the idle looks with their pauses, the drag and the wait after the drop.
   test.setTimeout(120_000);
   await page.setViewportSize({ width: 1600, height: 1000 });
   await signIn(page, "Owner", `/t/alpha/calendar?day=${busyDay()}`);
@@ -475,14 +475,6 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
     return { box, start: { x: box.x + box.width / 2, y: box.y + 10 } };
   };
   const target = (await column(page, "Blair Adams").boundingBox())!;
-
-  // A first drag, given up with Escape, runs the code of dragging once: a dev server compiles it on first use.
-  const first = await where();
-  await page.mouse.move(first.start.x, first.start.y);
-  await page.mouse.down();
-  for (let index = 1; index <= 5; index++) await page.mouse.move(first.start.x + index * 10, first.start.y + index * 10);
-  await page.keyboard.press("Escape");
-  await page.mouse.up();
 
   // From here on: long tasks of the page, and the time of each frame. Each try starts both lists anew.
   await page.evaluate(() => {
@@ -499,8 +491,11 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
     requestAnimationFrame(frame);
   });
 
-  // Up to 3 tries, each scrolling, then dragging one visit of Alex Baker to Blair Adams and dropping it. A real
-  // regression is slow on every try (e2e/speed.ts).
+  // First one whole try that is not measured, then up to 3 measured tries. Each scrolls, then drags one visit of Alex
+  // Baker to Blair Adams and drops it. On CI the first whole try was over budget on 11 of 13 runs (longest task 211 to
+  // 370 ms, against 73 to 174 ms later), with the idle page smooth before it: the first scroll, drag over another
+  // column and drop run code for the first time, which the short drag given up with Escape did not cover. A real
+  // regression is slow on every measured try (e2e/speed.ts).
   const numbers = await measureWithinBudgets(
     "Busy day",
     async () => {
@@ -543,6 +538,7 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
     report,
     // A drag with few frames has had few chances to meet a slow one: no measurement.
     { "frames while dragging": DRAG_STEPS / 2 },
+    1,
   );
   expect(numbers["longest task"]).toBeLessThan(NOTICED_MS);
   expect(numbers["95 % of frames while dragging"]).toBeLessThan(SMOOTH_FRAME_MS);

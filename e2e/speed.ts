@@ -68,7 +68,9 @@ function numbersLine(numbers: Numbers, budgets: Numbers): string {
  * OverBudgetError, with every try, when none is. A RunnerTooSlowError of a try is not a measurement and is thrown on,
  * with the tries before it in its message. `minimums` are counts that a try must reach, such as the frames between the
  * pick-up and the drop: a try with fewer has had fewer chances to meet a slow frame, so it is no measurement and never
- * within (review of #706).
+ * within (review of #706). `warmUps` runs the measurement that many times first and only logs it: the first run of
+ * a page's code is slow on its own (compiled on first use by the dev server, cold in the browser), which is no
+ * regression. The budgets and the number of measured tries stay the same, so a real regression still fails.
  */
 export async function measureWithinBudgets(
   name: string,
@@ -76,7 +78,12 @@ export async function measureWithinBudgets(
   budgets: Numbers,
   log: (line: string) => void,
   minimums: Numbers = {},
+  warmUps = 0,
 ): Promise<Numbers> {
+  for (let index = 1; index <= warmUps; index++) {
+    const numbers = await measure();
+    log(`${name}, warm-up ${index} of ${warmUps} (not measured): ${numbersLine(numbers, budgets)}.`);
+  }
   const tries: string[] = [];
   for (let index = 1; index <= MEASURE_TRIES; index++) {
     let numbers: Numbers;
