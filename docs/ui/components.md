@@ -219,7 +219,7 @@ Date and time in the zone of the location, with the zone shown when it differs f
 
 ### EmptyState
 
-What this page is for and the first action. The icon sits in a brand-soft circle with an accent dot, which is decoration.
+What this page is for and the first action. With an icon, the icon sits in a white circle on a small drawing: two blank sheets on a soft circle with the dots of the site. The drawing is inline SVG in the theme tokens, so it follows a white-label brand and passes the strict CSP; it is decoration and hidden from screen readers. Without an icon (no results) there is no drawing.
 
 - Props: `title`, `action`
 - States: first use, no results
