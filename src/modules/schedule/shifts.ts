@@ -28,9 +28,12 @@ function shiftsOfEmployees(scope: CommandScope): Prisma.ShiftWhereInput {
   return scope.can("employee.read") ? { employee: employeesInRange(scopeFilter(scope, "employee.read")) } : { id: { in: [] } };
 }
 
+/** Is the location in the range of shift.manage? `null` is every location. */
+const atLocations = (locationId: string, locationIds: readonly string[] | null) => locationIds === null || locationIds.includes(locationId);
+
 /**
- * Saves a shift. The employee must be in the range of the person and not have left by its start, the location in the
- * range of shift.manage. The employee is locked first, so two saves for one person cannot both pass the overlap check;
+ * Saves a shift. The employee must be in the range of the person and not have left by its start, the location, and on
+ * a change the location before, in the range of shift.manage. The employee is locked first, so two saves for one person cannot both pass the overlap check;
  * the exclusion constraint shift_no_overlap refuses it in any case.
  */
 export const saveShift = defineCommand({
@@ -51,7 +54,7 @@ export const saveShift = defineCommand({
     if (!employee) return refused(invalid(["employeeId"], "The employee does not exist."));
     const locations = scopeFilter(scope, "shift.manage").locationIds;
     const location = await tx.location.findUnique({ where: { id: input.locationId } });
-    if (!location || (locations !== null && !locations.includes(location.id))) return refused(invalid(["locationId"], "The location does not exist."));
+    if (!location || !atLocations(location.id, locations)) return refused(invalid(["locationId"], "The location does not exist."));
     if (employee.leftOn && employee.leftOn.getTime() < input.startsAt.getTime()) {
       return refused({ code: "GUARD_FAILED", reason: "employee_left", message: "The employee has left by then.", field: ["employeeId"] });
     }
@@ -63,8 +66,9 @@ export const saveShift = defineCommand({
     await tx.$queryRaw`select id from employee where id = any(${locked}::uuid[]) order by id for update`;
 
     const current = input.id ? await tx.shift.findFirst({ where: { AND: [{ id: input.id }, range] } }) : null;
-    // Moved out of the range or deleted while this waited for the lock.
-    if (input.id && !current) return refused(NOT_FOUND);
+    // Moved out of the range or deleted while this waited for the lock. A shift at a location outside the range of
+    // shift.manage cannot be moved away from it either: the person may read that shift, not change it.
+    if (input.id && (!current || !atLocations(current.locationId, locations))) return refused(NOT_FOUND);
     if (current && input.version != null && input.version !== current.version) {
       return refusedWith({ id: current.id }, { code: "CONFLICT", reason: "version_old", message: "The shift was changed in the meantime." });
     }
@@ -95,7 +99,7 @@ export const deleteShift = defineCommand({
   input: z.object({ id }),
   async run(scope, input) {
     const current = await scope.tx.shift.findFirst({ where: { AND: [{ id: input.id }, shiftsOfEmployees(scope)] } });
-    if (!current) return refused(NOT_FOUND);
+    if (!current || !atLocations(current.locationId, scopeFilter(scope, "shift.manage").locationIds)) return refused(NOT_FOUND);
     await scope.tx.shift.delete({ where: { id: current.id } });
     return ok({ id: current.id });
   },
