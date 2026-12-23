@@ -61,8 +61,6 @@ afterAll(async () => {
 
 beforeAll(async () => {
   founder = await createLogin(owner, "Sam Sequence");
-  provider = createFakePaymentProvider();
-  setPaymentProvider(provider);
 });
 
 /** A company with a connected account of the fake provider and one service for orders. */
@@ -266,9 +264,28 @@ async function deliver(message: FakeMessage) {
 
 const requested = (refundId: string): DomainEvent => ({ id: newId(), type: REFUND_REQUESTED, tenantId: company.id, occurredAt: new Date(), entity: { type: "refund", id: refundId }, data: {} });
 
-/** Compares the database and the credit of the customer with the model. */
-async function compare(model: Model, customerId: string) {
+/**
+ * Rules that hold whatever the model says, from the rows alone: the money of a received payment on invoices and given
+ * back never passes what was taken, and every balance stays between zero and the total of its invoice.
+ */
+async function rowChecks(customerId: string): Promise<string[]> {
   const problems: string[] = [];
+  const payments = await owner.payment.findMany({ where: { customerId }, select: { id: true, status: true, capturedAmount: true } });
+  for (const payment of payments) {
+    const allocated = (await owner.paymentAllocation.aggregate({ where: { paymentId: payment.id, reversedAt: null }, _sum: { amount: true } }))._sum.amount ?? BigInt(0);
+    const given = (await owner.refund.aggregate({ where: { paymentId: payment.id, failedAt: null }, _sum: { amount: true } }))._sum.amount ?? BigInt(0);
+    if (COUNTING.includes(payment.status) && allocated + given > payment.capturedAmount)
+      problems.push(`rows: payment ${payment.id} has ${allocated} on invoices and ${given} given back of ${payment.capturedAmount}`);
+    if (!COUNTING.includes(payment.status) && allocated > BigInt(0)) problems.push(`rows: payment ${payment.id} is ${payment.status} and still has ${allocated} on invoices`);
+  }
+  for (const invoice of await owner.invoice.findMany({ where: { customerId, status: { in: ISSUED } }, select: { id: true, balance: true, total: true } }))
+    if (invoice.balance < BigInt(0) || invoice.balance > invoice.total) problems.push(`rows: invoice ${invoice.id} has the balance ${invoice.balance} of the total ${invoice.total}`);
+  return problems;
+}
+
+/** Compares the database and the credit of the customer with the model, after the checks of the rows alone. */
+async function compare(model: Model, customerId: string) {
+  const problems: string[] = await rowChecks(customerId);
   const ids = model.invoices.map((invoice) => invoice.id);
   const invoices = await owner.invoice.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, balance: true } });
   const allocations = await owner.paymentAllocation.findMany({ where: { invoiceId: { in: ids }, reversedAt: null }, select: { invoiceId: true, paymentId: true, amount: true } });
@@ -305,6 +322,9 @@ async function compare(model: Model, customerId: string) {
 
 /** One random sequence of steps for a new customer. Each step is written to `steps` before it runs. */
 async function sequence(seed: number, steps: string[]) {
+  // A new fake for each sequence: no answer left in its queue by an earlier sequence changes this one.
+  provider = createFakePaymentProvider();
+  setPaymentProvider(provider);
   const random = generator(seed);
   const model = new Model();
   const customerId = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: `Seq ${seed}` } })).data!
@@ -466,13 +486,20 @@ async function sequence(seed: number, steps: string[]) {
     const errors = (await run(REFUND, { id: payment.id, amount: usd(amount), reason: "Customer was not happy", creditNote: wantsNote, invoiceId: name })).data!.paymentRefund.errors as Errors;
     if (rest > 0 && wantsNote && model.billed(from!)) return refusedAs(errors, "deposit_billed", "a refund with a credit note from a deposit that the final invoice subtracts");
     ok(errors, "the refund");
-    const made = (await owner.refund.findMany({ where: { paymentId: payment.id }, orderBy: { id: "asc" }, select: { id: true, amount: true } })).filter((row) => !before.has(row.id));
+    const made = (await owner.refund.findMany({ where: { paymentId: payment.id }, select: { id: true, amount: true, invoiceId: true, creditNoteWanted: true } })).filter(
+      (row) => !before.has(row.id),
+    );
     const parts = [
       { amount: Math.min(amount, credit), invoiceId: null as string | null, creditNote: false },
       { amount: rest, invoiceId: rest > 0 ? from!.id : null, creditNote: wantsNote },
     ].filter((part) => part.amount > 0);
     if (made.length !== parts.length) throw new Error(`The refund made ${made.length} refunds, the model ${parts.length}`);
-    const refunds = parts.map((part, index): ModelRefund => ({ ...part, id: made[index].id, state: "pending", providerRef: null }));
+    // Each part of the model is the stored refund with its invoice and amount, whatever order the ids have.
+    const refunds = parts.map((part): ModelRefund => {
+      const row = made.find((candidate) => candidate.invoiceId === part.invoiceId && Number(candidate.amount) === part.amount && candidate.creditNoteWanted === part.creditNote);
+      if (!row) throw new Error(`No refund of ${part.amount} ${part.invoiceId ? `from ${invoiceName(part.invoiceId)}` : "from credit"} was stored`);
+      return { ...part, id: row.id, state: "pending", providerRef: null };
+    });
     for (const part of refunds) {
       payment.refunds.push(part);
       if (part.invoiceId) model.lower(part.invoiceId, part.amount, payment.id);

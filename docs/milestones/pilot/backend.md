@@ -370,7 +370,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 *Dispute and write-off*
 - A dispute stores its reason and the last day for an answer. Finance is told at once.
-- A lost dispute opens the invoice again. The bank takes what is left of the payment: a refund that settled before or during the dispute already took its part off the invoice, so the customer never has both. When the bank takes more than was left, or a refund that waited settles after the dispute was lost, the owner gets a task on the payment. A refund that waits on a charged-back payment does not lower the balance of the invoice.
+- A lost dispute opens the invoice again. The bank takes what is left of the payment: a refund that settled before or during the dispute already took its part off the invoice, so the customer never has both. When the bank takes more than was left, or a refund that waited settles after the dispute was lost, the owner gets a task on the payment. A refund without a credit note that waits on a charged-back payment does not lower the balance of the invoice. One with a credit note still lowers it, and its credit note is made when it settles, because the credit note is a price agreed by the owner, not money on its way back (#387).
 - A refund that fails at the provider gives the owner a task on the payment.
 - `invoiceWriteOff` ends an invoice that will not be paid. A later payment is still accepted.
 
