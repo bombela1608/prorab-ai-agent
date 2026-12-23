@@ -276,6 +276,8 @@ describe("an answer of AI", () => {
       }),
     ).rejects.toThrow("worker stopped");
     expect(await aiMessages(conversationId)).toEqual(["Yes, we clean windows."]);
+    // The stopped run still holds the cost of its step.
+    expect(await owner.aiCostHold.count({ where: { id: event.id } })).toBe(1);
 
     // Given again with the model of the company (companyModels), as the worker does.
     const before = fake.model.requests.length;
@@ -286,6 +288,8 @@ describe("an answer of AI", () => {
     expect((await state(conversationId)).status).toBe("human_queued");
     const saved = await runs(conversationId);
     expect(saved.at(-1)).toMatchObject({ outcome: "handed_off", costMicros: BigInt(0), model: "fake:written", error: expect.stringContaining("redelivered") });
+    // Its hold went with the handover, so it no longer counts toward today's cost (review of #686).
+    expect(await owner.aiCostHold.count({ where: { id: event.id } })).toBe(0);
     // A third delivery finds the turn handed over and does nothing.
     await answerConversation(event, { model: again });
     expect(await runs(conversationId)).toHaveLength(saved.length);
