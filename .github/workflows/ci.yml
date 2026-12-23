@@ -150,7 +150,8 @@ jobs:
       # events of that build delay the emails of the first tests past their wait (PILOT-B11, #631).
       # The time it starts, for the demo specs: they check that copy instead of building one more, and fail when the copy
       # at the address demo is missing or older (E2E_DEMO_BUILT, e2e/demo.ts).
-      - run: echo "E2E_DEMO_BUILT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      # DIAGNOSTIC for #732, to be reverted: without E2E_DEMO_BUILT, to see whether the skipped build matters.
+      - run: echo "skipping E2E_DEMO_BUILT for this run"
       - run: npm run demo:build
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --project=integration
