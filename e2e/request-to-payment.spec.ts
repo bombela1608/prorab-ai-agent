@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { uniqueEmail } from "./real";
+import { REAL_URL } from "./ports";
 
 // MVP-I4: one request all the way to the money, with the real server, the worker and Mailpit. The company and the
 // orders that the variants start from come from e2e/setup/money-company.ts.
 
-const REAL = "http://localhost:3001";
+const REAL = REAL_URL;
 const MAILPIT = "http://localhost:8025";
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
 const SESSION_COOKIE = "__Host-session";

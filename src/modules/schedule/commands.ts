@@ -318,9 +318,13 @@ export const rescheduleAppointment = defineCommand({
     const employeeIds =
       input.employeeIds ?? (await tx.appointmentAssignment.findMany({ where: { appointmentId: visit.id }, orderBy: [{ isLead: "desc" }, { createdAt: "asc" }] })).map((entry) => entry.employeeId);
     if (employeeIds.length === 0) return refusedWith({ id: visit.id }, invalid(["employeeIds"], "Choose who comes.", "required"));
+    // A moved visit raises its link_version, so the link that was sent for the old time stops (PILOT-B4).
+    const moved = input.startsAt.getTime() !== visit.startsAt.getTime() || input.endsAt.getTime() !== visit.endsAt.getTime();
+    // The event says whether the time moved and whether the customer is told; `notify: false` keeps them from being told
+    // (PILOT-B8). Reminders follow the new time either way.
     const result = await transition(scope, { workflow: APPOINTMENT, id: visit.id }, "rescheduled", {
       version: input.version,
-      values: { startsAt: input.startsAt, endsAt: input.endsAt, employeeIds },
+      values: { startsAt: input.startsAt, endsAt: input.endsAt, employeeIds, moved, notify: input.notify !== false },
     });
     if (!result.ok) return refusedWith({ id: visit.id }, ...result.errors);
     await lockEmployees(scope, employeeIds);
@@ -328,8 +332,6 @@ export const rescheduleAppointment = defineCommand({
     const problem = await employeeProblem(scope, { employeeIds, startsAt: input.startsAt, endsAt: input.endsAt, locationId: visit.locationId, orderId: visit.orderId });
     // Refusing throws, so the status and history written above are rolled back with the rest.
     if (problem) throw new RefusedError([problem]);
-    // A moved visit raises its link_version, so the link that was sent for the old time stops (PILOT-B4).
-    const moved = input.startsAt.getTime() !== visit.startsAt.getTime() || input.endsAt.getTime() !== visit.endsAt.getTime();
     await tx.appointment.update({
       where: { id: visit.id },
       data: { startsAt: input.startsAt, endsAt: input.endsAt, departedAt: null, updatedAt: now, ...(moved ? { linkVersion: { increment: 1 } } : {}) },

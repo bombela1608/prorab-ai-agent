@@ -95,7 +95,7 @@ export function RemoveDialog({
           <label htmlFor={selectId} className="font-medium">
             {t("members.takesOver")}
           </label>
-          <select id={selectId} value={targetId} onChange={(event) => setTargetId(event.target.value)} className="min-h-control rounded-control border border-border-input bg-surface px-3">
+          <select id={selectId} value={targetId} onChange={(event) => setTargetId(event.target.value)} className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3">
             <option value="">{t("members.nobody", { name })}</option>
             {others.map((other) => (
               <option key={other.id} value={other.id}>
