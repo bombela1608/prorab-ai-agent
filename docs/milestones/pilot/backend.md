@@ -321,7 +321,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As a developer, I never charge twice and never lose a payment.
 
-**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, `paymentAllocate`, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
+**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake); `paymentAllocate` (part 2). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
 
 **Read first:** [payment](../../state-machines.md#payment), [invoice](../../state-machines.md#invoice) and [connection](../../state-machines.md#integration-connection) workflow, [finance](../../data-model/07-finance.md), [MVP-B8](../mvp/backend.md#mvp-b8-invoices-and-recorded-payments)
 
