@@ -39,7 +39,7 @@ export function runningReleaseTasks(list: () => string, warn: (text: string) => 
   }
 }
 /**
- * How long a release waits for its migrations. The release job may run 75 minutes (.github/workflows/release.yml), the
+ * How long a release waits for its migrations. The release job may run 90 minutes (.github/workflows/release.yml), the
  * demo build waits DEMO_WAIT_MINUTES, and the rest of a release takes about 20; a migration that runs longer is a fault to look at, not to wait for.
  */
 export const MIGRATION_WAIT_MINUTES = 35;
@@ -48,7 +48,7 @@ export const MIGRATION_POLL_SECONDS = 15;
 
 /**
  * How long a release waits for the build of the demo company after the update. A build with a year of data takes about
- * 3.5 minutes on a laptop; the release task has less CPU. The release job may run 75 minutes in all.
+ * 3.5 minutes on a laptop; the release task has less CPU. The release job may run 90 minutes in all.
  */
 export const DEMO_WAIT_MINUTES = 15;
 

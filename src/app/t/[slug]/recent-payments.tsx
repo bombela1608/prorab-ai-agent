@@ -10,7 +10,7 @@ import { paymentHref, type PaymentPages } from "./recent-payments-model";
 type Payment = RecentPaymentsQuery["payments"]["nodes"][number];
 
 const ROW = "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3";
-const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 
 /**
  * "Recent payments" of the dashboard (PILOT-F7.D9): the last payments that brought money, each with customer, amount,

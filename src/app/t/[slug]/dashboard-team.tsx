@@ -11,7 +11,7 @@ import { employeeHref } from "./team/employees/employee-paths";
 
 export type TeamRows = NonNullable<DashboardNumbersData["teamToday"]>;
 
-const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 const ROW = "flex min-h-control-touch flex-wrap items-center justify-between gap-2 px-4 py-2 hover:bg-surface-muted";
 
 const visitsText = (count: number) => (count === 1 ? t("dashboard.team.visitOne") : t("dashboard.team.visits", { count }));
