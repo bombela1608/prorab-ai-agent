@@ -8,7 +8,8 @@ import type { FakeFileStore } from "@/platform/files/fake";
 import { newId } from "@/platform/ids";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { companyLines, totalRows } from "./pdf";
-import { INVOICE_SEND_REQUESTED, sendInvoice } from "./sending";
+import { CREDIT_NOTE_ISSUED } from "./billing";
+import { INVOICE_SEND_REQUESTED, makeCreditNotePdf, sendInvoice } from "./sending";
 
 // MVP-B8, the PDF of an invoice and its email. The worker's handler gets the events of this company directly, as the
 // worker would; the file store and the email service are the fakes in memory.
@@ -290,5 +291,36 @@ describe("the totals of the PDF (#357)", () => {
       ["Total", "$145.00"],
       ["Paid", "$0.00"],
     ]);
+  });
+});
+
+// PILOT-B5 part 2: a credit note gets its PDF once, from the worker, and the invoice page links it.
+describe("a credit note", () => {
+  const CREDIT = `mutation($invoiceId: ID!, $amount: MoneyInput!, $reason: String!) {
+    creditNoteIssue(invoiceId: $invoiceId, amount: $amount, reason: $reason) { creditNote { id number } errors { code reason } } }`;
+  const NOTES = "query($id: ID!) { invoice(id: $id) { creditNotes { id number pdf { name mimeType scanState downloadUrl } } } }";
+  const textOf = async (bytes: Uint8Array) => (await extractText(await getDocumentProxy(new Uint8Array(bytes)), { mergePages: true })).text;
+
+  it("gets its PDF once, with its number, the invoice, the customer, the reason and the money", async () => {
+    const invoice = await issued(await customer(null));
+    const answer = await run(CREDIT, { invoiceId: invoice.id, amount: { amount: "5000", currency: "USD" }, reason: "Scratched door" });
+    expect(answer.data!.creditNoteIssue.errors).toEqual([]);
+    const note = answer.data!.creditNoteIssue.creditNote as { id: string; number: string };
+    const notes = async () => (await run(NOTES, { id: invoice.id })).data!.invoice.creditNotes;
+    expect((await notes())[0].pdf).toBeNull();
+
+    const events = await owner.outboxEvent.findMany({ where: { tenantId: company.id, entityId: note.id, eventType: CREDIT_NOTE_ISSUED } });
+    expect(events).toHaveLength(1);
+    const event = { id: events[0].id, type: CREDIT_NOTE_ISSUED, tenantId: company.id, occurredAt: events[0].createdAt, entity: { type: "credit_note", id: note.id }, data: {} };
+    // Twice at the same time, as two workers would: one file names it.
+    await Promise.all([makeCreditNotePdf(event), makeCreditNotePdf(event)]);
+    await makeCreditNotePdf(event);
+    expect(await owner.fileObject.count({ where: { tenantId: company.id, name: `${note.number}.pdf` } })).toBe(1);
+
+    const [shown] = await notes();
+    expect(shown).toMatchObject({ number: note.number, pdf: { name: `${note.number}.pdf`, mimeType: "application/pdf", scanState: "CLEAN" } });
+    const download = await (fileStore() as FakeFileStore).fetch(shown.pdf.downloadUrl);
+    const text = await textOf(new Uint8Array(await download.arrayBuffer()));
+    for (const part of [`Credit note ${note.number}`, `For invoice: ${invoice.number}`, "Carla Customer", "Scratched door", "Total credited", "$50.00", `Company ${company.slug}`]) expect(text).toContain(part);
   });
 });
