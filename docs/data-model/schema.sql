@@ -1448,9 +1448,10 @@ create table skill (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (tenant_id, id),
-  unique (tenant_id, name)
+  unique (tenant_id, id)
 );
+-- Names are unique in a company without regard to case.
+create unique index skill_tenant_id_lower_name_key on skill (tenant_id, lower(name));
 select apply_tenant_policy('skill');
 
 create table employee_skill (
