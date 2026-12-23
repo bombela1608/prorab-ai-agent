@@ -3,6 +3,7 @@ import { z } from "zod";
 import { moneyOf } from "@/modules/catalog";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
+import type { Prisma } from "@/generated/prisma/client";
 import type { Transaction } from "@/platform/db";
 import type { UserError } from "@/platform/errors";
 import { quoteLinkEnds, signLink } from "@/platform/links";
@@ -134,6 +135,11 @@ async function replacedByToken(tx: Transaction, tenantId: string, quoteId: strin
 export async function portalQuote(tx: Transaction, context: RequestContext, quoteId: string, { leadOn }: { leadOn: boolean }): Promise<Record<string, unknown> | null> {
   const row = await tx.quote.findUnique({ where: { id: quoteId }, include: { lines: { orderBy: { position: "asc" } } } });
   if (!row) return null;
+  return portalQuoteOf(row, leadOn && row.status === "superseded" ? await replacedByToken(tx, context.tenantId, row.id, context.now) : null);
+}
+
+/** A quote read with its lines in the shape of the portal schema, as `portalQuote` and the list of a signed-in customer give it. */
+export function portalQuoteOf(row: Prisma.QuoteGetPayload<{ include: { lines: true } }>, replacedBy: string | null = null): Record<string, unknown> {
   const money = (amount: bigint) => moneyOf(amount, row.currency);
   return {
     __typename: "Quote",
@@ -154,6 +160,6 @@ export async function portalQuote(tx: Transaction, context: RequestContext, quot
     pdfUrl: null,
     acceptedName: row.acceptedName,
     acceptedAt: row.acceptedAt,
-    replacedByToken: leadOn && row.status === "superseded" ? await replacedByToken(tx, context.tenantId, row.id, context.now) : null,
+    replacedByToken: replacedBy,
   };
 }

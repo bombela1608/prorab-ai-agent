@@ -416,7 +416,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** In progress. Built: the interface `Geocoder` in `src/platform/geocoder` with the adapters `amazon-location` and `simulated`, the fake and their contract tests; `GEOCODER_ADAPTER` and `GEOCODER_REGION` checked at the start (`simulated` refused online, no fake in production) (#446). A saved address of a customer or a location publishes `address.saved`; the worker looks up its position and writes `geo`, and tries again after a failure, so saving and booking work with the service switched off (done when 5). Without `GEOCODER_ADAPTER` the worker leaves the address without a position at once, with no retries and no error report; an address saved before the setting is on gets its position when it is saved again. A copy of the demo company uses the simulated positions around Los Angeles. Open: the IAM action `geo-places:Geocode` and the setting online, which wait for the owner; travel time (#447) and the rest of the story · **Needs:** B10
+**Status:** In progress. Built: the interface `Geocoder` in `src/platform/geocoder` with the adapters `amazon-location` and `simulated`, the fake and their contract tests; `GEOCODER_ADAPTER` and `GEOCODER_REGION` checked at the start (`simulated` refused online, no fake in production) (#446). Open: the IAM action `geo-places:Geocode` and the setting online, which wait for the owner; the lookup of the worker after saving an address; the rest of the story · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -484,7 +484,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 As a developer, I let customers in without opening anything else.
 
-**Status:** Not started · **Needs:** B3, B4, B5, B6
+**Status:** In progress. Built in part 1 (started before B3, B5 and B6 are done, decided on 2026-12-23 in #389): sign-in by a link or a code (`/auth/magic-link`, `/auth/magic-link/confirm` and `/auth/sign-out` on the host of the company), the session in the cookie `__Host-portal-session`, `profile`, `profileSave`, `addressSave`, and the customer's own `orders`, `order`, `quotes` and `invoices` (done when 1, 2, 3, 4 and 7). Until B6 the `cancellation` of an open order is `ASK` and `canReschedule` is false; until B5 `canPay` is false. Open: booking, free times, moving and cancelling (with B6), `quoteAccept` and `quoteDecline` with a session, the chat (with B3), done when 5 and 6 · **Needs:** B3, B4, B5, B6
 
 **Read first:** [identity](../../multi-tenancy.md#identity), [portal schema](../../api/graphql/portal.graphql), the paths `/auth/magic-link` in [openapi.yaml](../../api/openapi.yaml)
 
@@ -521,6 +521,9 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 **Decided**
 - A link for sign-in is valid for 15 minutes. The session lasts 90 days, and ends after 30 days without use.
 - Merging the customer, anonymising them, and disabling the login end all sessions of the login at once.
+- When the office removes an email from a customer, the login made with it is disabled and its sessions end (decided in #389). When the office adds the email back, the login works again with a new sign-in; its old sessions stay ended (#663).
+- The link of the email has the token in the fragment, `{slug}.<platform>/sign-in#<token>`, so it reaches no log and no `Referer`. The page posts it to `/auth/magic-link/confirm`.
+- The code and the mark of the browser are stored as an HMAC with the signing key, so a copy of the database gives no live code. `/auth/magic-link/confirm` takes 60 requests a minute per IP.
 - `POST /auth/magic-link` sends at most 3 emails per address in an hour, as for staff. Above that it still answers `202` and sends nothing.
 - If the email belongs to one known customer, the login is joined to it after the email is confirmed. Otherwise a new customer is created. If it belongs to several, a new one is created, and the office gets a task to merge them.
 - A customer can have several logins, such as two people of one firm.
@@ -775,7 +778,7 @@ Operations: `Tenant.isDemo`, `Account.isDemo`; REST `/auth/demo`
 *Building a copy*
 - A copy is built through the same commands and event handlers as a real company, one step after another. The context of each step carries the time of the step in the past. So balances, history and numbers are the result of the real rules.
 - Facts of providers come from the fakes of the adapters: answers of AI from the fake `LanguageModel`, card payments from the fake `PaymentProvider`.
-- For a company with `is_demo`, the application and the worker use the fakes of `EmailSender`, `SmsSender`, `PaymentProvider`, `LanguageModel`, `Embedder` and `Geocoder`. The `Geocoder` of the demo is the simulated one around Los Angeles, so the demo shows travel times. Nothing reaches a customer, Stripe, Twilio, OpenRouter or Bedrock. `FileStore` stays real, because the demo shows photos and PDF files.
+- For a company with `is_demo`, the application and the worker use the fakes of `EmailSender`, `SmsSender`, `PaymentProvider`, `LanguageModel`, `Embedder` and `Geocoder`. Nothing reaches a customer, Stripe, Twilio, OpenRouter or Bedrock. `FileStore` stays real, because the demo shows photos and PDF files.
 - Timers of a demo company do not run. So the worker never changes a held time or an unconfirmed order of the script. The worker also runs no event of a demo company outside the address `demo`: a copy in build runs its own events at the time of its steps, and the purge deletes an old copy.
 - Every night at 03:00 in the time zone of the demo company, the worker builds a new copy under the address `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy the address `demo-old-<yyyymmdd>`. If the build fails, the old copy stays, and the error is reported. If no copy has the address `demo`, the worker builds one at its next check, once per night. The build runs beside the rounds of the worker, on an event bus of its own: emails to logins, timers and events of real companies never wait for it.
 - The purge job deletes old copies, not the worker, because only the purge job has a database login for `app_purge` ([isolation](../../multi-tenancy.md#isolation)). `npm run demo:purge` runs every night at 04:00 in the time zone of the demo company, as a task of its own. It deletes the files and all rows of each `demo-old-<yyyymmdd>`, in the order that `company:purge` uses, and then the row of the company. No history stays.
