@@ -43,14 +43,14 @@ import { fileResolvers } from "./files";
 import { importResolvers } from "./imports";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
 import { brandingResolvers } from "./branding";
-import { knowledgeRecords, knowledgeResolvers } from "./knowledge";
+import { demoKnowledgeRecords, knowledgeRecords, knowledgeResolvers } from "./knowledge";
 import { aiRecords, aiResolvers } from "./ai";
 import { REAL_OPERATIONS } from "./real-operations";
 import { ROLE_NAMES, type RoleName } from "./roles";
 import { closeStartList, markSetupDone, setupResolvers } from "./setup";
 import { alphaOrders, orderResolvers } from "./orders";
 import { customerResolvers } from "./customers";
-import { addMockConversation, CONVERSATION_TOPIC, conversationEvents, conversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
+import { addMockConversation, CONVERSATION_TOPIC, conversationEvents, conversationRecords, demoConversationRecords, conversationResolvers, type MockConversationKind } from "./conversations";
 import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { notificationRecords, notificationResolvers, notificationSubscription } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
@@ -59,7 +59,7 @@ import { dashboardResolvers } from "./dashboard";
 import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
 import { quoteRecords, quoteResolvers } from "./quotes";
-import { taskRecords, taskResolvers } from "./tasks";
+import { demoTaskRecords, taskRecords, taskResolvers } from "./tasks";
 import { allowedEvents, applyInput, Catalog, directivesOf, payloadRecord, Store, transitionTo, type MockRecord } from "./store";
 import { slugOfAddress } from "@/platform/company-address";
 
@@ -135,7 +135,13 @@ function alphaRecords(demo = false): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  return { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices()) };
+  const records: Record<string, unknown[]> = { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices()) };
+  if (!demo) return records;
+  // The demo company has more of the pages that a visitor opens first: the inbox, the tasks and the knowledge (PILOT-B11).
+  const specialist = employees.find((entry) => entry.fullName === DEMO_LOGINS.specialist.fullName);
+  const more = [demoConversationRecords(leads.Customer), demoTaskRecords({ ...leads, ...orders }, owner, specialist ? { id: `${specialist.id}-m`, name: specialist.fullName } : null), demoKnowledgeRecords()];
+  for (const extra of more) for (const [type, rows] of Object.entries(extra)) records[type] = [...(records[type] ?? []), ...rows];
+  return records;
 }
 
 /** The owner of alpha as the example login signs in: the member of the session, for the example tasks. */

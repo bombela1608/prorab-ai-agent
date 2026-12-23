@@ -8,7 +8,7 @@ export interface DemoLogin {
   email: string;
   fullName: string;
   /** The key of the system role of the login in each copy. */
-  role: "owner" | "specialist" | "operations";
+  role: "owner" | "specialist" | "operations" | "admin" | "finance" | "hr";
   position: string;
 }
 
@@ -17,12 +17,16 @@ export const DEMO_LOGINS = {
   specialist: { id: "01960000-0000-7000-8000-00000000d002", email: "dina@demo.example", fullName: "Dina Roy", role: "specialist", position: "Plumber" },
   // Writes quotes with a discount above the limit of the role, so a quote waits for an approval of the owner.
   operations: { id: "01960000-0000-7000-8000-00000000d003", email: "ben@demo.example", fullName: "Ben Carter", role: "operations", position: "Office manager" },
+  // The rest of the office, so the team pages show each role of the company (PILOT-B11).
+  admin: { id: "01960000-0000-7000-8000-00000000d004", email: "rachel@demo.example", fullName: "Rachel Kim", role: "admin", position: "Office lead" },
+  finance: { id: "01960000-0000-7000-8000-00000000d005", email: "victor@demo.example", fullName: "Victor Ng", role: "finance", position: "Bookkeeper" },
+  hr: { id: "01960000-0000-7000-8000-00000000d006", email: "helen@demo.example", fullName: "Helen Park", role: "hr", position: "HR manager" },
 } as const satisfies Record<string, DemoLogin>;
 
 /** Days of work before today: a year. The company starts on that day, so the dashboard has 12 months of history. */
 export const DEMO_PAST_DAYS = 365;
 
-/** Employees without a login. With the three logins they make the 11 employees of the company. */
+/** Employees without a login. With the six logins they make the 14 employees of the company. */
 export const TECHNICIANS = [
   { key: "luis", fullName: "Luis Garcia", position: "HVAC technician" },
   { key: "sam", fullName: "Sam Lee", position: "Plumber" },
@@ -44,6 +48,13 @@ export const LOCATION = {
   address: { line1: "2400 Sunset Blvd", city: "Los Angeles", region: "CA", postalCode: "90026", country: "US" },
   phone: "+12135550199",
   email: "office@demo.example",
+};
+
+/** The third location, by the sea, which serves the customers of Santa Monica, with shorter hours (PILOT-B11). */
+export const THIRD_LOCATION = {
+  name: "Santa Monica",
+  address: { line1: "1450 Ocean Ave", city: "Santa Monica", region: "CA", postalCode: "90401", country: "US" },
+  cities: ["Santa Monica"] as readonly string[],
 };
 
 /** The second location, which serves the customers of Pasadena and Glendale. */
@@ -68,6 +79,18 @@ export const SERVICES = {
 } as const;
 
 export type Service = keyof typeof SERVICES;
+
+/** More services of the catalog, which no order of the script uses: the services page shows a full catalog (PILOT-B11). */
+export const MORE_SERVICES = [
+  { name: "Emergency call-out", minutes: 60, cents: 19_500 },
+  { name: "Sewer line inspection", minutes: 90, cents: 24_900 },
+  { name: "Thermostat install", minutes: 60, cents: 16_500 },
+  { name: "Garbage disposal install", minutes: 90, cents: 22_900 },
+  { name: "Toilet repair", minutes: 60, cents: 13_900 },
+  { name: "Duct cleaning", minutes: 180, cents: 39_900 },
+  { name: "Water softener service", minutes: 60, cents: 12_900 },
+  { name: "Gas line check", minutes: 45, cents: 11_500 },
+] as const;
 
 const STREETS = ["Pine St", "Oak Ave", "Maple Dr", "Elm St", "Cedar Ln", "Vine St", "Hill St", "Lake Ave", "Park Blvd", "Sunset Ave"];
 const CITIES = [
@@ -232,3 +255,23 @@ export const DOCUMENTS = {
     v1: "# Warranty\n\nWe give 90 days of warranty on our work and 1 year on the parts we install.\n",
   },
 } as const;
+
+/** More documents for AI, each published at once (PILOT-B11). */
+export const MORE_DOCUMENTS = [
+  {
+    title: "Questions customers ask",
+    text: "# Questions customers ask\n\n## Do you charge for an estimate?\n\nNo. An estimate at your home is free.\n\n## Can I be home for only part of the visit?\n\nYes. Tell us when you leave, and we lock up.\n",
+  },
+  {
+    title: "Payment terms",
+    text: "# Payment terms\n\nWe take cash, check and bank transfer. An invoice is due in 14 days. Jobs above $1,000 need a deposit of 30%.\n",
+  },
+  {
+    title: "Emergency service",
+    text: "# Emergency service\n\nFor a burst pipe or a gas smell we come within 2 hours, day and night. The call-out costs $195.\n",
+  },
+  {
+    title: "Yearly service plan",
+    text: "# Yearly service plan\n\nFor $190 a year we check your heating in the fall and your AC in the spring, and you get 10% off repairs.\n",
+  },
+] as const;
