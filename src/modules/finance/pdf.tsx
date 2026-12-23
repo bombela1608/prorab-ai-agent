@@ -1,7 +1,7 @@
 import { Document, Image, Page, renderToBuffer, StyleSheet, Text, View } from "@react-pdf/renderer";
 import type { DocumentBranding } from "@/modules/branding/documents";
 import { rateToPercent } from "@/modules/catalog/rules";
-import { formatDate, formatMoney } from "@/ui/format";
+import { formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { paidOf } from "./rules";
 
@@ -273,4 +273,76 @@ function CreditNotePdf({ note }: { note: CreditNoteDocument }) {
 /** The PDF of a credit note as bytes. */
 export async function renderCreditNotePdf(note: CreditNoteDocument): Promise<Uint8Array> {
   return new Uint8Array(await renderToBuffer(<CreditNotePdf note={note} />));
+}
+
+/** What the PDF of a receipt shows: the company, who paid, when, how, for which invoices, and how much. */
+export interface ReceiptDocument {
+  company: PdfCompany;
+  number: string;
+  /** The day the money came, as YYYY-MM-DD. */
+  receivedOn: string;
+  /** cash, check, bank, card or wallet. */
+  method: string;
+  currency: string;
+  customer: { name: string; address: Address | null };
+  /** Numbers of the invoices that the money is on when the receipt is made. */
+  invoices: string[];
+  amount: bigint;
+}
+
+/** The rows of a receipt above the amount: the day, the method, and the invoices when the money is on any. */
+export function receiptRows(receipt: Pick<ReceiptDocument, "receivedOn" | "method" | "invoices">): [string, string][] {
+  const method = (["cash", "check", "bank", "card", "wallet"] as const).find((known) => known === receipt.method);
+  return [
+    [t("receiptPdf.receivedOn"), formatCalendarDate(receipt.receivedOn)],
+    [t("receiptPdf.method"), method ? t(`receiptPdf.methods.${method}`) : receipt.method],
+    ...(receipt.invoices.length > 0 ? [[t("receiptPdf.invoices"), receipt.invoices.join(", ")] as [string, string]] : []),
+  ];
+}
+
+function ReceiptPdf({ receipt }: { receipt: ReceiptDocument }) {
+  const title = t("receiptPdf.title", { number: receipt.number });
+  return (
+    <Document title={title} author={receipt.company.brand.name}>
+      <Page size="LETTER" style={styles.page}>
+        <View style={styles.header}>
+          <View>
+            {/* eslint-disable-next-line jsx-a11y/alt-text -- an image of a PDF has no alternative text */}
+            {receipt.company.brand.logo && <Image src={logoSource(receipt.company.brand.logo)} style={styles.logo} />}
+            <Text style={styles.strong}>{receipt.company.brand.name}</Text>
+            {companyLines(receipt.company).map((line) => (
+              <Text key={line}>{line}</Text>
+            ))}
+          </View>
+          <View>
+            <Text style={styles.title}>{title}</Text>
+          </View>
+        </View>
+        <View style={styles.block}>
+          <Text style={styles.label}>{t("receiptPdf.receivedFrom")}</Text>
+          <Text style={styles.strong}>{receipt.customer.name}</Text>
+          {addressLines(receipt.customer.address).map((line) => (
+            <Text key={line}>{line}</Text>
+          ))}
+        </View>
+        <View style={styles.totals}>
+          {receiptRows(receipt).map(([term, value]) => (
+            <View key={term} style={styles.totalRow}>
+              <Text>{term}</Text>
+              <Text>{value}</Text>
+            </View>
+          ))}
+          <View style={styles.totalRow}>
+            <Text style={styles.strong}>{t("receiptPdf.amount")}</Text>
+            <Text style={styles.strong}>{formatMoney(receipt.amount, receipt.currency)}</Text>
+          </View>
+        </View>
+      </Page>
+    </Document>
+  );
+}
+
+/** The PDF of a receipt as bytes. */
+export async function renderReceiptPdf(receipt: ReceiptDocument): Promise<Uint8Array> {
+  return new Uint8Array(await renderToBuffer(<ReceiptPdf receipt={receipt} />));
 }

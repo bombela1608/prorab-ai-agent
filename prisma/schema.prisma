@@ -113,6 +113,7 @@ model Tenant {
   consents            Consent[]
   creditNotes         CreditNote[]
   refunds             Refund[]
+  receipts            Receipt[]
 
   @@map("tenant")
 }
@@ -1226,6 +1227,7 @@ model Payment {
   collectedBy           Employee?           @relation(fields: [tenantId, collectedByEmployeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   allocations           PaymentAllocation[]
   refunds               Refund[]
+  receipt               Receipt?
 
   @@unique([tenantId, id])
   @@unique([tenantId, idempotencyKey])
@@ -1257,6 +1259,28 @@ model PaymentAllocation {
 // Refunds and credit notes: PILOT-B5. docs/data-model/07-finance.md.
 
 /// Reduces an issued invoice. See docs/data-model/07-finance.md#credit_note.
+/// A receipt for every received payment (PILOT-B5): number R-n, its PDF, and the email it went to.
+model Receipt {
+  id        String      @id @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  paymentId String      @map("payment_id") @db.Uuid
+  number    String
+  fileId    String?     @map("file_id") @db.Uuid
+  sentTo    String?     @map("sent_to")
+  sentAt    DateTime?   @map("sent_at") @db.Timestamptz
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version   Int         @default(1)
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment   Payment     @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  file      FileObject? @relation(fields: [tenantId, fileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, paymentId])
+  @@map("receipt")
+}
+
 model CreditNote {
   id        String      @id @db.Uuid
   tenantId  String      @map("tenant_id") @db.Uuid
@@ -1344,6 +1368,7 @@ model FileObject {
   importReports     ImportJob[]                @relation("ImportReport")
   brandingLogos     TenantBranding[]
   creditNotes       CreditNote[]
+  receipts          Receipt[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, storageKey])
