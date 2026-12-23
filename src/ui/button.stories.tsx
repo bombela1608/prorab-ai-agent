@@ -12,6 +12,8 @@ export const Primary: Story = { args: { tone: "primary" } };
 export const Secondary: Story = { args: { tone: "secondary" } };
 export const Quiet: Story = { args: { tone: "quiet" } };
 export const Danger: Story = { args: { tone: "danger", children: "Delete location" } };
+/** A destructive action in a row or list, such as Remove: red text and border, filled only in its confirmation. */
+export const DangerQuiet: Story = { args: { tone: "dangerQuiet", children: "Remove" } };
 export const WithIcon: Story = { args: { tone: "primary", icon: <Plus aria-hidden size={16} />, children: "Add employee" } };
 export const Pending: Story = { args: { tone: "primary", pending: true, children: "Saving…" } };
 export const DisabledWithReason: Story = { args: { tone: "primary", disabledReason: "The order is already confirmed.", children: "Confirm order" } };
@@ -46,3 +48,13 @@ export const HoverSecondary: Story = {
 
 export const DisabledSecondary: Story = { args: { disabledReason: "Every company keeps one owner.", children: "Change role" }, play: staysStill };
 export const DisabledDanger: Story = { args: { tone: "danger", disabledReason: "Every company keeps one owner.", children: "Remove" }, play: staysStill };
+
+/** The quiet danger shows its hover too: the red border and the soft red background. */
+export const HoverDangerQuiet: Story = {
+  args: { tone: "dangerQuiet", children: "Remove" },
+  play: async ({ canvasElement }) => {
+    const { before, after } = await hoverLooks(canvasElement);
+    await expect(after).not.toEqual(before);
+  },
+};
+export const DisabledDangerQuiet: Story = { args: { tone: "dangerQuiet", disabledReason: "Every company keeps one owner.", children: "Remove" }, play: staysStill };

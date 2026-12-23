@@ -29,7 +29,7 @@ export function StartSteps({ steps }: { steps: { key: StepKey; done: boolean; ur
       <Steps label={t("start.title")} steps={items} />
       {current ? (
         <div className="flex flex-col items-start gap-2">
-          <Link href={href(current)} className="inline-flex min-h-control items-center rounded-pill bg-brand px-5 font-semibold text-on-brand hover:bg-brand-hover">
+          <Link href={href(current)} className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill bg-brand px-5 font-semibold text-on-brand hover:bg-brand-hover">
             {t(`start.continue.${current.key}`)}
           </Link>
           <p className="text-sm text-text-muted">{t("start.later")}</p>

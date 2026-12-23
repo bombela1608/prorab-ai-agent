@@ -9,6 +9,7 @@ import { newId } from "@/platform/ids";
 import { withRequestId } from "@/platform/request";
 import { createCompany } from "../../../test/companies";
 import { createLogin } from "../../../test/staff";
+import { systemRoles } from "@/platform/permissions/roles";
 import { TERMS_VERSION } from "@/app/terms/version";
 import { createWorkspace } from "./workspace";
 import { CLOSED_EVERY_DAY } from "./business-hours";
@@ -124,6 +125,7 @@ describe("tenant and settings", () => {
       { key: "company.contact", value: { phone: "", email: "" } },
       { key: "reminders.visits", value: true },
       { key: "reminders.invoices", value: true },
+      { key: "messages.send", value: false },
     ]);
     const set = await client('mutation { tenantSettingSet(key: "onboarding.closed", value: true) { tenantSetting { key value } errors { code } } }');
     expect(set.data?.tenantSettingSet).toEqual({ tenantSetting: { key: "onboarding.closed", value: true }, errors: [] });
@@ -139,6 +141,22 @@ describe("tenant and settings", () => {
     expect(settings).toContainEqual({ key: "reminders.visits", value: true });
     expect((await client(SET, { key: "reminders.visits", value: "off" })).data?.tenantSettingSet.errors).toEqual([{ code: "VALIDATION", field: ["value"] }]);
     await client(SET, { key: "reminders.invoices", value: true });
+  });
+
+  // PILOT-B8: only an owner decides that the customers of the company get messages; an admin has tenant.manage only.
+  it("lets only an owner switch messages to customers on or off", async () => {
+    const SET = "mutation($key: String!, $value: JSON!) { tenantSettingSet(key: $key, value: $value) { tenantSetting { key value } errors { code reason field } } }";
+    const admin = systemRoles().Admin.map((grant) => grant.permission);
+    expect(admin).toContain("tenant.manage");
+    const refused = await staffClient(alpha, admin)(SET, { key: "messages.send", value: true });
+    expect(refused.data?.tenantSettingSet).toEqual({ tenantSetting: null, errors: [{ code: "FORBIDDEN", reason: "owner_only", field: ["key"] }] });
+    const owners = systemRoles().Owner.map((grant) => grant.permission);
+    const client = staffClient(alpha, owners);
+    expect((await client("{ settings { key value } }")).data?.settings).toContainEqual({ key: "messages.send", value: false });
+    // The admin still changes the other settings.
+    expect((await staffClient(alpha, admin)(SET, { key: "reminders.visits", value: true })).data?.tenantSettingSet.errors).toEqual([]);
+    expect((await client(SET, { key: "messages.send", value: true })).data?.tenantSettingSet).toEqual({ tenantSetting: { key: "messages.send", value: true }, errors: [] });
+    await client(SET, { key: "messages.send", value: false });
   });
 
   // #243: the phone and email of the company, both optional, shown to its customers.

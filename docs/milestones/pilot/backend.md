@@ -324,7 +324,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As a developer, I never charge twice and never lose a payment.
 
-**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, `paymentAllocate`, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
+**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake); `paymentAllocate` (part 2). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
 
 **Read first:** [payment](../../state-machines.md#payment), [invoice](../../state-machines.md#invoice) and [connection](../../state-machines.md#integration-connection) workflow, [finance](../../data-model/07-finance.md), [MVP-B8](../mvp/backend.md#mvp-b8-invoices-and-recorded-payments)
 
@@ -552,7 +552,7 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 
 As a developer, I reach customers where they allowed it.
 
-**Status:** Not started · **Needs:** B1, B7, B10
+**Status:** In progress. Built in part 1 (#391): the table `consent` with `consents` and `consentSet`, `customer.link_version`, `notification.provider_ref`; the interface `SmsSender` with its fake and contract tests; Message-ID and List-Unsubscribe in `EmailSender`; `src/modules/messages` with the messages `visit-confirmed`, `visit-changed`, `visit-cancelled`, `visit-reminder` and `invoice-reminder`, the choice of SMS or email, quiet hours, reminders of visits and invoices, `invoiceRemind`, `customerMessages`, `notify: false` in `appointmentReschedule`, and `/unsubscribe/{token}` (done when 1 for what we send, 2 and 5; 3 for reminders and confirmations). All of it waits behind the company setting `messages.send`, off by default, and receipts follow it too (decided by team in owner's absence, #391). Must land before any Twilio adapter: STOP and START by SMS, and a "Reply STOP" line in reminder SMS. Open: the adapters `twilio`, `ses` and `mailpit` and the `EmailReceiver`, `/hooks/twilio/sms` and `/hooks/email`, answers by SMS and email, STOP and START, `chat-reply`, the code in the chat, `smsNumberRequest` and `emailChannelSave`, the sender address `<name>@{slug}.<platform>`, bounces, Spanish texts, SMS in Mailpit, carrier registration in `docs/operations.md`, done when 4, 6, 7, 8 and 9 · **Needs:** B1, B7, B10
 
 **Read first:** [interfaces](../../architecture.md#interfaces), [finding the company](../../multi-tenancy.md#finding-the-company), [conversation workflow](../../state-machines.md#conversation); wireframe [stop reminders](../../wireframes/portal-unsubscribe.svg)
 
@@ -604,6 +604,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 *Quiet hours*
 - Nothing is sent at night by itself. A reminder waits until 08:00. If less than 30 minutes are then left before the visit, it is dropped.
 - The hours count for automatic messages. An answer of a person, a confirmation of something the customer just did, and a sign-in code go at once.
+- The worker checks the hours again when it sends, and a retry waits for 08:00 too, so a backlog or a worker that was down never sends at night (review of #667).
 
 *Answers*
 - Answers by SMS or email arrive in the same inbox and continue the same conversation.
@@ -625,6 +626,8 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 - Locally, Mailpit passes received emails to `/hooks/email`. The fake for SMS shows messages in Mailpit.
 - SES stores a received email in S3 under `inbound/` before the company is known. After matching, the worker moves it under the prefix of the company, so the deletion of V1-B6 finds it. An email without a company is deleted after 30 days.
 - An SMS has at most 320 characters and names the company. Texts are in English and Spanish.
+- Messages to customers go only while the company setting `messages.send` is on. It is off by default until the owner agrees that customers get them. Only an owner changes it: `tenantSettingSet` of `messages.send` also needs `tenant.close`, and answers `FORBIDDEN` with `owner_only` to an admin. The switches `reminders.visits` and `reminders.invoices` count only when it is on.
+- A signed link is long, so an SMS leaves out the link when both do not fit in 320 characters. The email of the same message keeps it.
 
 **Not here:** Marketing messages, texts changed by the company, attachments from emails, WhatsApp (later).
 
@@ -693,7 +696,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 
 As a developer, I tell the right member that something waits for them.
 
-**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Tasks of the system for a lead opened again (its owner) and a visit where the customer was not there (its order). Open: the calls of `notify` and the tasks of the system of stories that are not on `main` yet: `online_booking` (B3, B7), `payment_problem` (B5), `message_failed` (B8), and the tasks of late cancelling, money to give back, holds and merging (B3, B6, B7) · **Needs:** MVP-I5
+**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Tasks of the system for a lead opened again (its owner) and a visit where the customer was not there (its order). `payment_problem` is told when the provider refuses a card refund, about its payment, once per refund, with the customer and the amount of the payment and never the card or the words of the provider (decided by team in owner's absence). `knowledge_failed` is told to the person who uploaded a version when it fails its check or cannot be read (B2), on the page only; the page opens the document from the knowledge list. Open: the calls of `notify` and the tasks of the system of stories that are not on `main` yet: `online_booking` (B3, B7), `payment_problem` for disputes and refunds that fail by a message of the provider (B5, #708), `message_failed` (B8), and the tasks of late cancelling, money to give back, holds and merging (B3, B6, B7) · **Needs:** MVP-I5
 
 **Read first:** [`task`](../../data-model/04-crm.md#task), [`notification`](../../data-model/12-automation-and-integrations.md#notification), [permissions](../../api/permissions.md)
 

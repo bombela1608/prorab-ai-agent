@@ -69,7 +69,7 @@ export function ConfirmDialog({
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
             autoComplete="off"
-            className="min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base"
+            className="min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base"
           />
         </div>
       )}
