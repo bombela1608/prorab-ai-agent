@@ -1,4 +1,4 @@
-import { defineConfig, devices } from "@playwright/test";
+import { defineConfig, devices, type ReporterDescription } from "@playwright/test";
 import { settlePorts } from "./e2e/ports";
 
 /**
@@ -67,7 +67,11 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   // In CI also a blob per job, which the job e2e merges into one report with the time of each test.
-  reporter: process.env.CI ? [["github"], ["blob"]] : "list",
+  // With E2E_SHARD (`2/3`), the runners of a CI job split the tests by their recorded time (e2e/shard.ts).
+  reporter: [
+    ...(process.env.CI ? (["github", "blob"] as const) : (["list"] as const)).map((name): ReporterDescription => [name]),
+    ...(process.env.E2E_SHARD ? [["./e2e/shard-reporter.ts"] satisfies ReporterDescription] : []),
+  ],
   use: { trace: "retain-on-failure" },
   // Brings the database of .env.local to the migrations of this checkout (e2e/setup/migrate.ts), then compiles the
   // first pages of the mock server before the first test asks for them (#44).
