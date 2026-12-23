@@ -2,7 +2,7 @@
 import { clean } from "@/platform/cleaning";
 import { loadConfig, ConfigError } from "@/platform/config";
 import { emailSender } from "@/platform/email";
-import { eventBus } from "@/platform/events";
+import { eventBus, separateEventBus, type EventBus } from "@/platform/events";
 import type { PostgresEventBus } from "@/platform/events/postgres";
 import { startRounds } from "@/platform/events/rounds";
 import { listenForEvents } from "@/platform/events/wake";
@@ -14,6 +14,7 @@ import { deleteUnkeptFiles } from "@/modules/files";
 import { closeStuckImports } from "@/modules/crm/import/job";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
 import { deleteOldNotifications, sendNotificationEmails } from "@/modules/notifications";
+import { sendCustomerMessages } from "@/modules/messages";
 import { registerHandlers } from "@/handlers";
 import { renewDemoCompanyIfDue, runningRenewal } from "@/modules/demo";
 
@@ -38,6 +39,14 @@ export const NOTIFICATION_EMAILS_MS = 30_000;
  */
 export const DEMO_CHECK_MS = 60_000;
 
+/** The event bus of a build of the demo company: one of its own with every handler, or the one fake bus in tests. */
+function demoBuildBus(): EventBus {
+  const own = separateEventBus();
+  if (!own) return eventBus();
+  registerHandlers(own);
+  return own;
+}
+
 let lastReport = 0;
 let lastDemoCheck = 0;
 let lastCleaning = 0;
@@ -55,6 +64,8 @@ async function otherWork(now: Date): Promise<boolean> {
   if (now.getTime() - lastNotificationEmails >= NOTIFICATION_EMAILS_MS) {
     lastNotificationEmails = now.getTime();
     mailed += await sendNotificationEmails(now);
+    // Messages to customers go in the same rhythm: each round reads every company too (PILOT-B8).
+    mailed += await sendCustomerMessages(now);
   }
   if (now.getTime() - lastReport >= QUEUE_REPORT_MS && "oldestWaitingMs" in bus) {
     lastReport = now.getTime();
@@ -67,8 +78,8 @@ async function otherWork(now: Date): Promise<boolean> {
   }
   if (now.getTime() - lastDemoCheck >= DEMO_CHECK_MS) {
     lastDemoCheck = now.getTime();
-    // The build runs beside the rounds; its events go through the same bus and handlers.
-    await renewDemoCompanyIfDue(now, bus);
+    // The build runs beside the rounds, on a bus of its own with the same handlers; the round does not wait for it.
+    await renewDemoCompanyIfDue(now, demoBuildBus);
   }
   return fired + mailed > 0;
 }

@@ -183,10 +183,19 @@ describe("leads", () => {
   it("are lost with a reason, open again as contacted, and leave the board when they are not a request", async () => {
     const lead = await newLead({ contactName: "Hill Cafe", need: "Grease trap" });
     expect((await run(LEAD_LOSE, { id: lead.id, reason: "  " })).data!.leadLose.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["reason"] }]);
+    // The lead belongs to a member, who is told to follow it up when it opens again.
+    const member = await owner.membership.findFirstOrThrow({ where: { tenantId: company.id }, select: { id: true } });
+    await owner.lead.update({ where: { id: lead.id }, data: { ownerMembershipId: member.id } });
     const lost = await run(LEAD_LOSE, { id: lead.id, reason: "Chose another company" });
     expect(lost.data!.leadLose.lead).toMatchObject({ status: "LOST", lostReason: "Chose another company", stage: { name: "Lost" } });
     const reopened = await run(LEAD_REOPEN, { id: lead.id });
     expect(reopened.data!.leadReopen.lead).toMatchObject({ status: "CONTACTED", lostReason: null, stage: { name: "Contacted" } });
+    // The owner of the lead gets a task of the system to follow it up, once for each opening (PILOT-B10).
+    const followUps = async () => owner.task.findMany({ where: { tenantId: company.id, subjectType: "lead", subjectId: lead.id }, orderBy: { createdAt: "asc" } });
+    expect(await followUps()).toMatchObject([{ title: "Follow up Hill Cafe: the lead is open again", assigneeMembershipId: member.id, createdByType: "system", doneAt: null }]);
+    await run(LEAD_LOSE, { id: lead.id, reason: "Chose another company again" });
+    await run(LEAD_REOPEN, { id: lead.id });
+    expect(await followUps()).toHaveLength(2);
 
     const before = (await run(BOARD)).data!.pipelines[0].stages.find((stage: { leadStatus: string }) => stage.leadStatus === "NEW").leadCount;
     const spam = await newLead({ contactPhone: phone() });

@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Browser } from "@playwright/test";
+import { REAL_URL } from "./ports";
 
 // MVP-I2, done when 2, with the real server: each role opens the pages of its permissions and no other, and is refused
 // each operation it may not use, called directly by its stored hash. The roles and their permissions come from the
 // permissions table (docs/api/permissions.md), which e2e/setup/roles-company.ts reads.
 
-const REAL = "http://localhost:3001";
+const REAL = REAL_URL;
 const NOT_FOUND = "This no longer exists, or you have no access.";
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
 const SESSION_COOKIE = "__Host-session";

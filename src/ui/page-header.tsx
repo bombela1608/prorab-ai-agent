@@ -30,7 +30,7 @@ export function PageHeader({ title, status, actions, more, description }: PageHe
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold text-text">{title}</h1>
+          <h1 className="text-2xl font-bold tracking-heading text-text">{title}</h1>
           {status}
         </div>
         {description && <p className="text-base text-text-muted">{description}</p>}
