@@ -7,7 +7,7 @@ import { t } from "@/ui/messages";
 // The block "Visits this week" of the start page (PILOT-F7.D5): one bar per day from Monday, each the count of the
 // visits list of that day in the range of the person, today marked; a bar opens the calendar on its day.
 
-const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 
 export type WeekDay = { date: string; count: number };
 
