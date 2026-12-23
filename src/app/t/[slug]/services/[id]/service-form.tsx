@@ -14,6 +14,8 @@ import { moneyText, parseMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { useToast } from "@/ui/toast";
+import { cn } from "@/ui/cn";
+import { RECORD_SECTION } from "@/ui/record-section";
 import { BackToStart, useFromStart, useNextStep } from "../../back-to-start";
 import { keptQuery } from "../service-paths";
 
@@ -102,7 +104,7 @@ export function ServiceForm({ service, currency }: { service: ServiceFieldsFragm
     <>
       <BackToStart />
       <PageHeader title={service ? service.name : t("services.newTitle")} />
-      <section className="max-w-xl rounded-card border border-border bg-surface p-4 sm:p-6">
+      <section className={cn("max-w-xl", RECORD_SECTION)}>
         {service?.archivedAt && (
           <Callout tone="warning" className="mb-4">
             {t("services.isArchived")}
@@ -138,7 +140,7 @@ export function ServiceForm({ service, currency }: { service: ServiceFieldsFragm
         >
           <TextField name="name" label={t("services.name")} required autoComplete="off" />
           <fieldset className="flex flex-col gap-2">
-            <legend className="text-base font-medium text-text">{t("services.duration")}</legend>
+            <legend className="text-base font-semibold text-text">{t("services.duration")}</legend>
             <div className="grid max-w-xs grid-cols-2 gap-4">
               <TextField name="hours" label={t("services.hours")} inputMode="numeric" autoComplete="off" required />
               <TextField name="minutes" label={t("services.minutes")} inputMode="numeric" autoComplete="off" required />
