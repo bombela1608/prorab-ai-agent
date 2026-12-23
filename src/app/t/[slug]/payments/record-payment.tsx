@@ -252,7 +252,7 @@ export function TakeBack({ payment, onDone }: { payment: { id: string; amount: {
   };
   return (
     <>
-      <Button tone="quiet" onClick={() => setOpen(true)}>
+      <Button onClick={() => setOpen(true)}>
         {t("payments.takeBack")}
       </Button>
       {open && (

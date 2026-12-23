@@ -5,7 +5,7 @@ import { forwardRef, useId, type ButtonHTMLAttributes, type ReactNode } from "re
 import { cn } from "./cn";
 import { t } from "./messages";
 
-export type ButtonTone = "primary" | "secondary" | "quiet" | "danger";
+export type ButtonTone = "primary" | "secondary" | "quiet" | "danger" | "dangerQuiet";
 
 // Hover only on an enabled button: a disabled one that changed under the pointer looked clickable (#258).
 const TONES: Record<ButtonTone, string> = {
@@ -13,10 +13,12 @@ const TONES: Record<ButtonTone, string> = {
   secondary: "bg-surface text-text border border-border-input enabled:hover:border-brand enabled:hover:bg-brand-soft enabled:hover:text-brand",
   quiet: "bg-transparent text-brand border border-transparent enabled:hover:bg-brand-soft",
   danger: "bg-danger text-on-brand border border-transparent enabled:hover:opacity-90",
+  // A destructive action in a row or list, such as Remove: red, not filled. The filled danger is for its confirmation.
+  dangerQuiet: "bg-surface text-danger border border-danger/40 enabled:hover:border-danger enabled:hover:bg-danger-soft",
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** Main, secondary, quiet or danger. A page or dialog has at most one main button. */
+  /** Main, secondary, quiet, danger, or dangerQuiet for a destructive action in a row. A page or dialog has at most one main button. */
   tone?: ButtonTone;
   /** Shows that the action runs. The button stays focusable and does not run twice. */
   pending?: boolean;
