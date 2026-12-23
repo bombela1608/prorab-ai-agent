@@ -168,3 +168,39 @@ describe("the tries of a speed test, follow-up", () => {
     expect((error as Error).message).toBe("Inconclusive: the runner was slow. Before it: try 1: frames 50 ms (budget: under 34 ms).");
   });
 });
+
+// #704 and main runs after #706: the first whole try was over budget on 11 of 13 runs with the idle page smooth, as
+// the first scroll, drag and drop run their code for the first time. A warm-up runs it once without counting it.
+describe("the warm-up of a speed test", () => {
+  const budgets = { frames: 34 };
+  const answers = (list: Numbers[]) => {
+    let index = 0;
+    return { measure: () => Promise.resolve(list[Math.min(index++, list.length - 1)]), tried: () => index };
+  };
+
+  it("runs before the tries and never counts, even when it is over budget", async () => {
+    const lines: string[] = [];
+    const { measure, tried } = answers([{ frames: 67 }, { frames: 17 }]);
+    expect(await measureWithinBudgets("Busy day", measure, budgets, (line) => lines.push(line), {}, 1)).toEqual({ frames: 17 });
+    expect(tried()).toBe(2);
+    expect(lines).toEqual([
+      "Busy day, warm-up 1 of 1 (not measured): frames 67 ms (budget: under 34 ms).",
+      "Busy day, try 1 of 3: frames 17 ms (budget: under 34 ms).",
+    ]);
+  });
+
+  it("does not pass on its own: a warm-up within budget is still followed by a measured try", async () => {
+    const { measure, tried } = answers([{ frames: 17 }, { frames: 67 }]);
+    await expect(measureWithinBudgets("Busy day", measure, budgets, () => {}, {}, 1)).rejects.toThrow(OverBudgetError);
+    expect(tried()).toBe(1 + MEASURE_TRIES);
+  });
+
+  it("keeps a real regression failing, with only the measured tries in the message", async () => {
+    const { measure } = answers([{ frames: 67 }]);
+    const error = await measureWithinBudgets("Busy day", measure, budgets, () => {}, {}, 1).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(OverBudgetError);
+    expect((error as Error).message).toBe(
+      "Busy day was over budget on all 3 tries: try 1: frames 67 ms (budget: under 34 ms); try 2: frames 67 ms (budget: under 34 ms); try 3: frames 67 ms (budget: under 34 ms).",
+    );
+  });
+});
