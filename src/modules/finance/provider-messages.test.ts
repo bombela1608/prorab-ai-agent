@@ -296,6 +296,21 @@ describe("disputes", () => {
     expect(await history(card.id)).toEqual(["created", "dispute_opened", "dispute_won"]);
   });
 
+  it("won after the whole payment was refunded while it was open leave the payment refunded", async () => {
+    // Found by the random sequences of #387: the refund was sent before the dispute and settled during it.
+    const invoiceId = await issuedInvoice(5_000);
+    const card = await cardPayment(invoiceId, 5_000);
+    const ref = await pendingRefund(card.id, 5_000);
+    const dispute = provider.openDispute({ paymentRef: card.ref, amount: BigInt(5_000), reason: "fraudulent", dueAt: DUE }, account);
+    await deliver(dispute);
+    await deliver(provider.finishRefund(ref, "succeeded", account));
+    expect(await payment(card.id)).toMatchObject({ status: "DISPUTED", refunded: { amount: "5000" } });
+
+    await deliver(provider.endDispute(dispute.ref, "won", account));
+    expect(await payment(card.id)).toMatchObject({ status: "REFUNDED", refunded: { amount: "5000" }, allocations: [] });
+    expect(await invoice(invoiceId)).toMatchObject({ status: "OPEN", balance: { amount: "5000" } });
+  });
+
   it("give the same result when the messages come twice and in any order", async () => {
     const orders = [
       ["closed", "opened"],
