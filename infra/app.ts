@@ -15,7 +15,9 @@ if (!domain) throw new Error("infra/cdk.json has no domain.");
 const websiteVerification = app.node.tryGetContext("websiteVerification") as string[] | undefined;
 const base = new BaseStack(app, BASE_STACK, { env, domain, websiteVerification });
 // Deployed by hand: npx cdk deploy ProrabGitHub (docs/operations.md). The release deploys only the other two.
-new GitHubReleaseStack(app, GITHUB_STACK, { env });
+// The repositories that may release are in infra/cdk.json (githubRepositories), so a move of the repository is a reviewed change.
+const githubRepositories = app.node.tryGetContext("githubRepositories") as string[] | undefined;
+new GitHubReleaseStack(app, GITHUB_STACK, { env, repositories: githubRepositories });
 
 // The main stack needs its values only when it is deployed or shown, not when only the base stack is deployed.
 const [alarmEmail, imageTag] = [value("alarmEmail"), value("imageTag")];

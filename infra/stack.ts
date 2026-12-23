@@ -25,12 +25,20 @@ import * as cr from "aws-cdk-lib/custom-resources";
 import type { Construct } from "constructs";
 import { fileURLToPath } from "node:url";
 import { REPOSITORY_NAME } from "./base";
+import { Embeddings } from "./embeddings";
 
 /**
  * Sign-up online without the code of MVP-I5. The owner opened it on 2026-12-19: a code the owner hands out by hand was a
  * bad start for new owners. A new owner still needs a verified email. False closes it again with the stored code.
  */
 export const SIGN_UP_OPEN = true;
+
+/**
+ * The embedding service of PILOT-B2 (infra/embeddings.ts), off until the owner approves its cost
+ * (docs/operations.md#the-embedding-service). Off, search uses words only and uploaded documents fail, as locally
+ * without the profile `embeddings`. True adds the service and sets EMBEDDINGS_ADAPTER for the application and worker.
+ */
+export const EMBEDDINGS_ONLINE = false;
 
 export interface ProrabProps extends cdk.StackProps {
   /** The domain of the platform, `<platform>` in the documents. The application is at app.<domain>. */
@@ -48,6 +56,8 @@ export interface ProrabProps extends cdk.StackProps {
    * login of the application yet. The release task makes them, then the release starts the services.
    */
   running: boolean;
+  /** The embedding service; EMBEDDINGS_ONLINE when not given. */
+  embeddings?: boolean;
 }
 
 /** Daily backups are kept for 7 days (MVP-I5). Deleted and replaced files are kept as long. */
@@ -217,6 +227,10 @@ export class ProrabStack extends cdk.Stack {
     const workerLogs = logGroup("Worker");
     const releaseLogs = logGroup("Release");
 
+    // The embedding service, only while it is on. The application, the worker and the release task use it.
+    const embeddings = (props.embeddings ?? EMBEDDINGS_ONLINE) ? new Embeddings(this, "Embeddings", { cluster, logGroup: logGroup("Embeddings") }) : undefined;
+    if (embeddings) Object.assign(environment, { EMBEDDINGS_ADAPTER: "tei", EMBEDDINGS_URL: embeddings.url });
+
     // Application: the new version starts next to the old one; without /health within START_GRACE it is stopped and
     // the deployment goes back (circuit breaker), so the old one keeps serving.
     const app = new patterns.ApplicationLoadBalancedFargateService(this, "App", {
@@ -296,6 +310,11 @@ export class ProrabStack extends cdk.Stack {
       database.connections.allowDefaultPortFrom(peer, `PostgreSQL from ${name}`);
     }
     for (const task of [app.taskDefinition, workerTask, releaseTask]) bucket.grantReadWrite(task.taskRole);
+    if (embeddings) {
+      embeddings.allowFrom(app.service, "Embeddings for the application");
+      embeddings.allowFrom(worker, "Embeddings for the worker");
+      embeddings.allowFrom(releaseGroup, "Embeddings for a release task");
+    }
 
     // The old copies of the demo company go every night, with the purge login that only the release task has. A
     // release deploys this rule with the release task of its own version.
