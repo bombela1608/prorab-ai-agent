@@ -34,6 +34,8 @@ function gitHub(answers: {
   waiting?: Run[];
   /** The merged pull request: its head, the trees of the commits, whether the head contains main before, its CI. */
   pull?: { merge: Merge | undefined | Error; trees: Record<string, string>; upToDate: boolean; ci: Run | undefined };
+  /** The run of the merge queue on the commit of main. */
+  queue?: Run | undefined | Error;
 }) {
   const cancelled: number[] = [];
   const next = <T>(list: T[] | undefined, fallback: T): T => (list && list.length > 1 ? list.shift()! : (list?.[0] ?? fallback));
@@ -50,6 +52,7 @@ function gitHub(answers: {
     tree: (sha) => Promise.resolve(answers.pull?.trees[sha] ?? `tree of ${sha}`),
     contains: () => Promise.resolve(answers.pull?.upToDate ?? false),
     pullCiRun: () => Promise.resolve(answers.pull?.ci),
+    queueCiRun: () => answer(answers.queue),
   };
   return { github, cancelled };
 }
@@ -213,6 +216,33 @@ describe("CI of the pull request", () => {
 
   it("does not hide a newer main: a superseded commit still stops", async () => {
     const { github } = gitHub({ heads: [NEWER], pull: pull() });
+    expect(await waitForCi(github, { sha: SHA, log: () => {}, ...clock() })).toBe("superseded");
+  });
+});
+
+describe("CI of the merge queue", () => {
+  const queued = (status: string, conclusion: string | null = null) => run(status, conclusion, { id: 9, event: "merge_group" });
+
+  it("lets the release go at once when the queue's CI passed on this very commit, without a pull request to compare", async () => {
+    const lines: string[] = [];
+    const { github } = gitHub({ ci: [run("queued")], queue: queued("completed", "success") });
+    const time = clock();
+    expect(await waitForCi(github, { sha: SHA, log: (line) => lines.push(line), ...time })).toBe("passed");
+    expect(time.minutes()).toBe(0);
+    expect(lines.join("\n")).toContain("CI run 9 of the merge queue passed");
+  });
+
+  it("waits for CI of main when the queue's run did not pass or GitHub fails", async () => {
+    for (const queue of [undefined, queued("in_progress"), queued("completed", "failure"), new Error("HTTP 503")]) {
+      const { github } = gitHub({ ci: [run("queued"), run("completed", "success")], queue });
+      const time = clock();
+      expect(await waitForCi(github, { sha: SHA, log: () => {}, ...time })).toBe("passed");
+      expect(time.minutes()).toBe(PAUSE_MS / 60_000);
+    }
+  });
+
+  it("still stops when main moved on", async () => {
+    const { github } = gitHub({ heads: [NEWER], queue: queued("completed", "success") });
     expect(await waitForCi(github, { sha: SHA, log: () => {}, ...clock() })).toBe("superseded");
   });
 });

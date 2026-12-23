@@ -3,8 +3,11 @@ import { config } from "@/platform/config";
 import { createBucketIfMissing } from "@/platform/files/s3";
 import { loadLocalEnvironment } from "./local-environment";
 
-/** The production build that the integration tests run against, as REAL_PORT in playwright.config.ts. */
-const INTEGRATION_ORIGIN = "http://localhost:3001";
+/**
+ * Pages on any port of localhost may upload: the e2e servers take a free port when 3000 or 3001 is held (e2e/ports.ts).
+ * Only the local S3 service gets this rule; online the bucket of infra/ allows the address of the app alone.
+ */
+export const LOCAL_ORIGINS = ["http://localhost:*"];
 
 async function main() {
   loadLocalEnvironment();
@@ -17,9 +20,9 @@ async function main() {
       accessKeyId: settings.FILES_ACCESS_KEY_ID,
       secretAccessKey: settings.FILES_SECRET_ACCESS_KEY,
       forcePathStyle: settings.FILES_FORCE_PATH_STYLE,
-    }, [new URL(settings.APP_URL).origin, INTEGRATION_ORIGIN]);
+    }, [new URL(settings.APP_URL).origin, ...LOCAL_ORIGINS]);
     console.log(`Bucket ${settings.FILES_BUCKET} is ready.`);
   }
 }
 
-void main();
+if (import.meta.url === `file://${process.argv[1]}`) void main();
