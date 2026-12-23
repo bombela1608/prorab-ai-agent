@@ -139,6 +139,8 @@ One number with its trend, an optional small chart, and a link.
 - A card with a link shows the brand color on its border on hover.
 - States: loading, no data
 - The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
+- `icon`: the icon of what the number counts, in a brand-soft tile; decoration, hidden from screen readers.
+- The arrow sits in a small soft circle of its tone (success, danger or muted). A thin brand band runs along the top of the card.
 
 ### Sparkline
 
@@ -147,6 +149,7 @@ A small line of a few values in plain SVG, such as the revenue of the last 8 wee
 - Props: `values` (the oldest first), `label`
 - The label is the text alternative, with the first and last value. The page shows the same numbers in a table.
 - Fewer than two values draw nothing.
+- The area under the line has a soft tint of the line (12 %), so the shape reads at a glance; the line keeps its contrast.
 
 ### DashboardBlock
 
