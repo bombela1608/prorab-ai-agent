@@ -1922,7 +1922,7 @@
     "takeFromAiBody": "AI stops at once. An answer it is writing is dropped, also for the visitor. Your text stays in the field.",
     "takeFromAiConfirm": "Take over and send",
     "returnToAi": "Return to AI",
-    "returnToAiOff": "AI does not answer for your company yet.",
+    "returnToAiOff": "AI does not answer for your company now: it is switched off, outside its hours, or above its daily cost.",
     "returnToAiChannel": "AI answers only in the chat, not by SMS or email.",
     "resolve": "Resolve",
     "spam": "Spam",
