@@ -4,7 +4,7 @@ import type { UserError } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
 import { withTenant } from "@/platform/tenancy";
 import type { LanguageModel } from "../model";
-import { languageModels } from "../model/select";
+import { companyModels } from "../model/company";
 import { agentChanges, ANSWER_TIME_MS, PROMPT_VERSION, type AgentInput } from "../rules";
 import { costMicrosOf, HANDOFF_REASONS } from "./answer";
 import { runLoop } from "./loop";
@@ -66,7 +66,7 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
   if (!setting) return { aiTry: null, errors: [notFound] };
   const { agent, company } = setting;
 
-  const model = options.model === undefined ? languageModels().main : options.model;
+  const model = options.model === undefined ? (await companyModels(context.tenantId)).main : options.model;
   if (!model) return { aiTry: { body: "", proposal: null, handoffReason: NO_MODEL, citations: [] }, errors: [] };
   const history: HistoryMessage[] = messages.map((message) => ({ authorType: message.fromCustomer ? "customer" : "ai", body: message.body }));
   const loop = await runLoop({

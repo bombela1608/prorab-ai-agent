@@ -7,7 +7,7 @@ import { newId } from "@/platform/ids";
 import { withTenant } from "@/platform/tenancy";
 import { CONVERSATION, mustTransition } from "@/platform/transitions";
 import type { LanguageModel } from "../model";
-import { languageModels } from "../model/select";
+import { companyModels } from "../model/company";
 import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, HISTORY_MESSAGES, PROMPT_VERSION, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
 import { runLoop, type LoopResult } from "./loop";
 import { historyOf, instructionsOf } from "./prompt";
@@ -31,7 +31,7 @@ export const HANDOFF_REASONS = { limit: "low_confidence", model_failed: "provide
 const HISTORY_READ = HISTORY_MESSAGES + Math.ceil(SUMMARY_CHARS / SUMMARY_MESSAGE_CHARS) * 2;
 
 export interface AnswerOptions {
-  /** The model; by default the one of AI_MODEL. */
+  /** The model; by default the one of AI_MODEL, and none for a copy of the demo company (companyModels). */
   model?: LanguageModel | null;
   /** The clock, for tests. */
   clock?: () => number;
@@ -94,7 +94,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   const scope = (tx: Transaction): CommandScope => ({ tx, tenantId, actor: { type: "ai", id: agent.id }, requestId: event.id, now: new Date(clock()), can: () => true });
   const tools: ToolScope = { tenantId, context: aiContext(tenantId, agent.id, event.id, now), now, zone: company.timeZone };
 
-  const model = options.model === undefined ? languageModels().main : options.model;
+  const model = options.model === undefined ? (await companyModels(tenantId)).main : options.model;
 
   // A sentence of this turn was shown, so a run of it stopped after a part of its answer and the bus delivers the
   // request again: no second answer and no second call of the model. A person goes on from it (review of #614). It is
