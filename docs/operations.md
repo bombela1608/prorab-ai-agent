@@ -130,9 +130,10 @@ CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `ma
 
 - The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
 - The job `e2e` passes when all of them passed. It is the required check.
-- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. One measurement is noisy even on a smooth runner, so the budgets are measured up to 3 times, and the test passes on the first try within all of them. A real regression is slow on every try and fails, with each try in the message. The numbers of every look and try are in the summary of the job `e2e-speed`.
+- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. One measurement is noisy even on a smooth runner, so the budgets are measured up to 3 times, and the test passes on the first try within all of them. A real regression is slow on every try and fails, with each try in the message. A try with fewer than 20 frames between the pick-up and the drop counts as no measurement. An inconclusive runner names the tries before it. The numbers of every look and try are in the summary of the job `e2e-speed`.
 - A pull request that changes only documents skips them, unless code reads one of those documents (`scripts/ci-changes.ts`). On `main` they always run.
-- The job `e2e-timings` writes the time of each spec file into the summary of the run. Use it to balance the parts: change the number of parts in `ci.yml` (`shard`).
+- The parts of a job split the tests by their recorded time, not by count (`E2E_SHARD`, `e2e/shard.ts`). A file stays whole on one part, unless its tests run in parallel mode: then they spread over the parts. The times are in `e2e/shard-times.json`. A file that is not in it counts as the median time of its project, so a new file needs no step. The split depends only on the tests and the times, so it is the same on every part, and each test runs on exactly one part.
+- The job `e2e-timings` writes the time of each spec file into the summary of the run. When the parts drift apart, refresh the times from the report of a green run of `main`: `npx playwright merge-reports --reporter json <blobs> > e2e-report.json`, then `node scripts/e2e-timings.ts e2e-report.json --shard-times > e2e/shard-times.json`. To add a part, change the number of parts in `ci.yml` (`shard` and `E2E_SHARD`).
 - A new push to a pull request cancels its older CI run.
 
 ### Moving the repository to an organization
@@ -180,7 +181,7 @@ In CI the end-to-end servers run on ports 3000 (the mock dev server) and 3001 (t
 - Without settings, a run takes 3000 and 3001 if they are free, or any free port if not. Then it starts its own servers from this checkout.
 - To use a server that already runs, for example your own `npm run dev`, name both ports: `E2E_MOCK_PORT=3000 E2E_REAL_PORT=3001 npm run e2e`. A server on such a port is used as it is.
 - Run the local stack first (`docker compose up --detach --wait`, or `npm run dev` once). The tests start the app, not the database, S3 or Mailpit.
-- The local S3 service lets a page on any port of `localhost` upload (`scripts/create-bucket.ts`), so photos work on every port. Run `npx tsx scripts/create-bucket.ts` once to update an existing bucket.
+- The local S3 service lets a page on any port of `localhost` upload (`scripts/create-bucket.ts`), so photos work on every port. Run `npx tsx scripts/create-bucket.ts` once to update an existing bucket. The script runs only against the local S3 service: it stops unless `FILES_ENDPOINT` is on `localhost` or a service of `docker-compose.yml`, so it never changes a bucket in AWS.
 
 To find who holds a port, and the folder it runs from:
 
