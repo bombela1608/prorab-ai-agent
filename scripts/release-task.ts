@@ -67,7 +67,7 @@ export const MIGRATIONS: TaskJob = {
  */
 export const DEMO_BUILD: TaskJob = {
   minutes: DEMO_WAIT_MINUTES,
-  stillRuns: `The demo build of the release before still runs after ${DEMO_WAIT_MINUTES} minutes. Nothing changed online. Wait until that release task stops (ECS, cluster, tab Tasks), then release again.`,
+  stillRuns: `The demo build of the release before still runs after ${DEMO_WAIT_MINUTES} minutes. Nothing changed online. It may have waited for the nightly build first (DEMO_BUILD_LOCK, about 9 minutes), then built its own copy (about 9 more). Wait until that release task stops (ECS, cluster, tab Tasks; its log says when it waited), then release again.`,
 };
 
 /** The last status of a task, as ECS describes it. */
@@ -141,7 +141,7 @@ export function demoBuildMode(canListTasks: boolean): DemoBuildMode {
 export function demoBuildModeLine(mode: DemoBuildMode): string {
   return mode === "background"
     ? "Demo build: in the background. The release role can list tasks, so the next release waits for this build before its migrations."
-    : "Demo build: in the release job, which waits for it. The release role may not list tasks (ecs:ListTasks), so a next release could not wait for a build in the background.";
+    : "Demo build: in the release job, which waits for it. The release role may not list tasks (ecs:ListTasks), so a next release could not wait for a build in the background. Adding ecs:ListTasks to the release role (deploy ProrabGitHub, infra/github.ts; owner's approval) switches releases to the background build, about 9 minutes shorter.";
 }
 
 /** The demo build when the release job waits for it (mode `wait`). */

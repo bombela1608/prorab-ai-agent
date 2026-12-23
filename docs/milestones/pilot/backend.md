@@ -321,7 +321,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As a developer, I never charge twice and never lose a payment.
 
-**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake); `paymentAllocate`, the PDF of a credit note, made once by the worker, and receipts `R-n` for every received payment with their PDF and the email `receipt`, which goes out only when the company setting `receipts.send` is on and messages to customers (`messages.send` of PILOT-B8) are on; it is off by default until the owner agrees that customers get it, and only the owner (`tenant.close`) switches it. A receipt email keeps one Message-ID when it is sent again, and a payment taken back before the worker runs gets no receipt (part 2). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
+**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake); `paymentAllocate` and the PDF of a credit note, made once by the worker (part 2). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
 
 **Read first:** [payment](../../state-machines.md#payment), [invoice](../../state-machines.md#invoice) and [connection](../../state-machines.md#integration-connection) workflow, [finance](../../data-model/07-finance.md), [MVP-B8](../mvp/backend.md#mvp-b8-invoices-and-recorded-payments)
 
@@ -416,7 +416,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** Not started · **Needs:** B10
+**Status:** In progress. Built: the interface `Geocoder` in `src/platform/geocoder` with the adapters `amazon-location` and `simulated`, the fake and their contract tests; `GEOCODER_ADAPTER` and `GEOCODER_REGION` checked at the start (`simulated` refused online, no fake in production) (#446). Open: the IAM action `geo-places:Geocode` and the setting online, which wait for the owner; the lookup of the worker after saving an address; the rest of the story · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -484,7 +484,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 As a developer, I let customers in without opening anything else.
 
-**Status:** Not started · **Needs:** B3, B4, B5, B6
+**Status:** In progress. Built in part 1 (started before B3, B5 and B6 are done, decided on 2026-12-23 in #389): sign-in by a link or a code (`/auth/magic-link`, `/auth/magic-link/confirm` and `/auth/sign-out` on the host of the company), the session in the cookie `__Host-portal-session`, `profile`, `profileSave`, `addressSave`, and the customer's own `orders`, `order`, `quotes` and `invoices` (done when 1, 2, 3, 4 and 7). Until B6 the `cancellation` of an open order is `ASK` and `canReschedule` is false; until B5 `canPay` is false. Open: booking, free times, moving and cancelling (with B6), `quoteAccept` and `quoteDecline` with a session, the chat (with B3), done when 5 and 6 · **Needs:** B3, B4, B5, B6
 
 **Read first:** [identity](../../multi-tenancy.md#identity), [portal schema](../../api/graphql/portal.graphql), the paths `/auth/magic-link` in [openapi.yaml](../../api/openapi.yaml)
 
@@ -521,6 +521,9 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 **Decided**
 - A link for sign-in is valid for 15 minutes. The session lasts 90 days, and ends after 30 days without use.
 - Merging the customer, anonymising them, and disabling the login end all sessions of the login at once.
+- When the office removes an email from a customer, the login made with it is disabled and its sessions end (decided in #389). When the office adds the email back, the login works again with a new sign-in; its old sessions stay ended (#663).
+- The link of the email has the token in the fragment, `{slug}.<platform>/sign-in#<token>`, so it reaches no log and no `Referer`. The page posts it to `/auth/magic-link/confirm`.
+- The code and the mark of the browser are stored as an HMAC with the signing key, so a copy of the database gives no live code. `/auth/magic-link/confirm` takes 60 requests a minute per IP.
 - `POST /auth/magic-link` sends at most 3 emails per address in an hour, as for staff. Above that it still answers `202` and sends nothing.
 - If the email belongs to one known customer, the login is joined to it after the email is confirmed. Otherwise a new customer is created. If it belongs to several, a new one is created, and the office gets a task to merge them.
 - A customer can have several logins, such as two people of one firm.
@@ -693,7 +696,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 
 As a developer, I tell the right member that something waits for them.
 
-**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Tasks of the system for a lead opened again (its owner) and a visit where the customer was not there (its order). Open: the calls of `notify` and the tasks of the system of stories that are not on `main` yet: `online_booking` (B3, B7), `payment_problem` (B5), `message_failed` (B8), and the tasks of late cancelling, money to give back, holds and merging (B3, B6, B7) · **Needs:** MVP-I5
+**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Tasks of the system for a lead opened again (its owner) and a visit where the customer was not there (its order). `payment_problem` is told when the provider refuses a card refund, about its payment, once per refund, with the customer and the amount of the payment and never the card or the words of the provider (decided by team in owner's absence). `knowledge_failed` is told to the person who uploaded a version when it fails its check or cannot be read (B2), on the page only; the page opens the document from the knowledge list. `message_failed` is told by the worker of B8 when a message to a customer is given up, with no way left or after the last refused attempt, about its visit or invoice: once per record when no way is left, and once per message when the service refused it. A customer that is gone is named "A customer". Open: the calls of `notify` and the tasks of the system of stories that are not on `main` yet: `online_booking` (B3, B7), `payment_problem` for disputes and refunds that fail by a message of the provider (B5, #708), and the tasks of late cancelling, money to give back, holds and merging (B3, B6, B7) · **Needs:** MVP-I5
 
 **Read first:** [`task`](../../data-model/04-crm.md#task), [`notification`](../../data-model/12-automation-and-integrations.md#notification), [permissions](../../api/permissions.md)
 

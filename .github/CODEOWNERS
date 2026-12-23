@@ -1,0 +1,6 @@
+# Owners of the files that decide what reaches production: CI, the release and the infrastructure in AWS. GitHub asks
+# them for a review of each pull request that changes these files; with "Require review from Code Owners" in the rule
+# of main, such a pull request merges only with their approval (docs/operations.md).
+/.github/workflows/ @bombela1608
+/.github/CODEOWNERS @bombela1608
+/infra/ @bombela1608
