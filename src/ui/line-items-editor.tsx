@@ -62,7 +62,7 @@ export function LineItemsEditor({
               <label htmlFor={`${base}-item`} className="text-sm font-medium">
                 {t("lines.service", { number: index + 1 })}
               </label>
-              <select id={`${base}-item`} value={line.itemId} onChange={(event) => set(line.key, { itemId: event.target.value })} className="min-h-control rounded-control border border-border-input bg-surface px-3">
+              <select id={`${base}-item`} value={line.itemId} onChange={(event) => set(line.key, { itemId: event.target.value })} className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3">
                 <option value="">{t("lines.choose")}</option>
                 {choices.map((entry) => (
                   <option key={entry.id} value={entry.id}>
@@ -75,7 +75,7 @@ export function LineItemsEditor({
               <label htmlFor={`${base}-quantity`} className="text-sm font-medium">
                 {t("lines.quantity")}
               </label>
-              <input id={`${base}-quantity`} inputMode="decimal" value={line.quantity} onChange={(event) => set(line.key, { quantity: event.target.value })} className="min-h-control rounded-control border border-border-input bg-surface px-3" />
+              <input id={`${base}-quantity`} inputMode="decimal" value={line.quantity} onChange={(event) => set(line.key, { quantity: event.target.value })} className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3" />
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor={`${base}-price`} className="text-sm font-medium">
@@ -87,18 +87,18 @@ export function LineItemsEditor({
                 value={line.unitPrice}
                 placeholder={choice?.price ? formatMoney(choice.price, currency) : ""}
                 onChange={(event) => set(line.key, { unitPrice: event.target.value })}
-                className="min-h-control rounded-control border border-border-input bg-surface px-3"
+                className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3"
               />
             </div>
             <div className="flex flex-col gap-1">
               <label htmlFor={`${base}-discount`} className="text-sm font-medium">
                 {t("lines.discount")}
               </label>
-              <input id={`${base}-discount`} inputMode="decimal" value={line.discount} onChange={(event) => set(line.key, { discount: event.target.value })} className="min-h-control rounded-control border border-border-input bg-surface px-3" />
+              <input id={`${base}-discount`} inputMode="decimal" value={line.discount} onChange={(event) => set(line.key, { discount: event.target.value })} className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3" />
             </div>
             {/* On a phone the total and the remove button share the cell beside the discount; wider, each has its column (#276). */}
             <div className="flex items-center justify-end gap-2 sm:contents">
-              <p className="min-h-control content-center text-right font-medium" aria-live="polite">
+              <p className="min-h-control-touch lg:min-h-control content-center text-right font-medium" aria-live="polite">
                 <span className="sr-only">{t("lines.total")} </span>
                 {/* Nothing until the line has a total: quieter than a dash on a narrow screen (#276). */}
                 {totals[line.key] ? formatMoney(totals[line.key], currency) : null}
