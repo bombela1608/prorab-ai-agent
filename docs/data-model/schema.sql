@@ -325,10 +325,14 @@ create table auth_token (
   attempts integer not null default 0,
   expires_at timestamptz not null,
   used_at timestamptz,
+  email text,
+  code_hash text,
+  browser_hash text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (token_hash)
+  unique (token_hash),
+  check (subject_type <> 'customer_account' or (tenant_id is not null and email is not null))
 );
 create index on auth_token (expires_at);
 grant select, insert, update, delete on auth_token to app_system;
@@ -1859,11 +1863,13 @@ create table customer_account (
   terms_accepted_at timestamptz not null,
   email_verified_at timestamptz,
   disabled_at timestamptz,
+  sessions_ended_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  unique (tenant_id, email)
+  unique (tenant_id, email),
+  check (email = lower(email))
 );
 create index on customer_account (tenant_id, customer_id);
 select apply_tenant_policy('customer_account');
