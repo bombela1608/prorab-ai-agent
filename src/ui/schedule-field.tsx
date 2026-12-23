@@ -118,7 +118,7 @@ function Intervals({ path, dayLabel }: { path: string; dayLabel: string }) {
               aria-label={t("fields.schedule.hoursLabel", { day: dayLabel, number: index + 1, part: t(`fields.schedule.${part}`) })}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? errorId : undefined}
-              className={cn("min-h-control w-24 rounded-control border bg-surface px-3 text-base text-text", error ? "border-danger" : "border-border-input")}
+              className={cn("min-h-control-touch lg:min-h-control w-24 rounded-control border bg-surface px-3 text-base text-text", error ? "border-danger" : "border-border-input")}
             />
           );
         };

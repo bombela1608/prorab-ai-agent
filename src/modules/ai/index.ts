@@ -1,3 +1,4 @@
-// The AI agent: its settings for now; runs, tools and checks follow in the later slices of PILOT-B3.
+// The AI agent: its settings, the run of an answer and its read tools (PILOT-B3.3); checks, handover and booking follow.
 export { aiResolvers } from "./graphql";
 export { setUpAi } from "./commands";
+export { registerAiHandlers } from "./run/answer";
