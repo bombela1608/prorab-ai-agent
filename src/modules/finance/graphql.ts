@@ -3,18 +3,24 @@ import { asksOnlyCount } from "@/platform/graphql/resolvers";
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
-import { discardInvoice, issueInvoice, recordOfflinePayment, returnPayment, saveInvoice, sendInvoiceAgain, voidInvoice } from "./commands";
-import { readInvoice, readInvoices, readPayment, readPayments } from "./queries";
+import { discardInvoice, issueCreditNoteCommand, issueInvoice, allocatePayment, recordOfflinePayment, refundPayment, returnPayment, saveInvoice, sendInvoiceAgain, voidInvoice, writeOffInvoice } from "./commands";
+import { customerCredit, readCreditNote, readInvoice, readInvoices, readPayment, readPayments } from "./queries";
 
 type Args = Record<string, unknown>;
 type AnyCommand = Command<unknown, { id: string }>;
 
 /** Runs a command and answers with its record as it is now, or the errors with the current record. */
-function mutation(command: AnyCommand, field: "invoice" | "payment") {
+function mutation(command: AnyCommand, field: "invoice" | "payment" | "creditNote") {
   return async (_parent: unknown, args: Args, context: GraphQLContext) => {
     const session = allowed(context, command.permission);
     const result = (await executeCommand(command, session, args, { idempotencyKey: context.idempotencyKey })) as CommandResult<{ id: string }>;
-    const read = (id: string) => (field === "invoice" ? readInvoice(allowed(context, "invoice.read"), id) : readPayment(allowed(context, "payment.read"), id)).catch(() => null);
+    const read = (id: string) =>
+      (field === "invoice"
+        ? readInvoice(allowed(context, "invoice.read"), id)
+        : field === "payment"
+          ? readPayment(allowed(context, "payment.read"), id)
+          : readCreditNote(allowed(context, "invoice.read"), id)
+      ).catch(() => null);
     if (result.ok) return { [field]: await read(result.value.id), errors: [] };
     const id = (result.current as { id?: string } | undefined)?.id;
     return { [field]: id ? await read(id) : null, errors: result.errors };
@@ -34,4 +40,9 @@ export const financeResolvers = {
   invoiceVoid: mutation(voidInvoice as AnyCommand, "invoice"),
   paymentRecordOffline: mutation(recordOfflinePayment as AnyCommand, "payment"),
   paymentReturned: mutation(returnPayment as AnyCommand, "payment"),
+  invoiceWriteOff: mutation(writeOffInvoice as AnyCommand, "invoice"),
+  creditNoteIssue: mutation(issueCreditNoteCommand as AnyCommand, "creditNote"),
+  paymentRefund: mutation(refundPayment as AnyCommand, "payment"),
+  paymentAllocate: mutation(allocatePayment as AnyCommand, "payment"),
+  customerCredit: (parent: { id: string }, _args: Args, context: GraphQLContext) => customerCredit(allowed(context, "customer.read"), parent.id),
 };
