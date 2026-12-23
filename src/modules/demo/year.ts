@@ -6,6 +6,8 @@ import { cancelOrder, confirmOrder, createOrder, customerCancelOrder, declineOrd
 import { saveQuote, submitQuote, withdrawQuote } from "@/modules/quotes/commands";
 import { acceptQuoteByLink, declineQuoteByLink, viewQuote } from "@/modules/quotes/portal";
 import { customerAbsentAppointment, finishAppointment, holdAppointment, saveTimeOff, startAppointment } from "@/modules/schedule/commands";
+import { TRAVEL_MIN_MINUTES, TRAVEL_SPEED_KMH, TRAVEL_UNKNOWN_MINUTES } from "@/modules/schedule/travel";
+import { SIMULATED_RADIUS_KM } from "@/platform/geocoder/simulated";
 import { completeTask, saveTask } from "@/modules/tasks/commands";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone } from "@/platform/time/zones";
@@ -22,19 +24,34 @@ import type { Made, Step } from "./script";
 /** The seed of the generator: the same seed gives the same year in every copy. */
 const SEED = 20_261_222;
 
-/** The starts of visits in a day. Three hours apart, so a visit of the year (at most 2.5 hours) never meets the next. */
-const SLOTS = ["08:00", "11:00", "14:00"] as const;
-/** The longest visit of the year, from ORDER_SERVICES. */
-const VISIT_MAX_MINUTES = 150;
-/** Time kept free around a visit of the script, for the way to the next one. */
-const GAP_MINUTES = 30;
+const MINUTES_PER_HOUR = 60;
 
-/** The slots of the year that a visit of the script from `start`, `minutes` long, takes from its employee. */
-export function slotsMet(start: string, minutes: number): string[] {
-  const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-  const from = minuteOf(start) - GAP_MINUTES;
-  const to = minuteOf(start) + minutes + GAP_MINUTES;
-  return SLOTS.filter((slot) => minuteOf(slot) < to && minuteOf(slot) + VISIT_MAX_MINUTES > from);
+/** The starts of visits in a day. Three hours apart, so most visits of the year leave the next slot free. */
+const SLOTS = ["08:00", "11:00", "14:00"] as const;
+
+/**
+ * The longest travel between two visits of the demo: across the circle of its simulated positions, at the speed of
+ * travel of the schedule. The way to an address without a position is shorter (TRAVEL_UNKNOWN_MINUTES). Visits of one
+ * employee on one day keep this much time between them, so booking never refuses them with `travel_time` (PILOT-B6),
+ * whatever addresses the data gives them.
+ */
+export const DEMO_TRAVEL_MINUTES = Math.max(TRAVEL_MIN_MINUTES, TRAVEL_UNKNOWN_MINUTES, Math.ceil(((2 * SIMULATED_RADIUS_KM) / TRAVEL_SPEED_KMH) * MINUTES_PER_HOUR));
+const minuteOf = (time: string) => Number(time.slice(0, 2)) * MINUTES_PER_HOUR + Number(time.slice(3, 5));
+
+/** The times that employees are booked, as `worker|day` with the minutes of the day from and to of each visit. */
+export type Booked = Map<string, { from: number; to: number }[]>;
+
+/** True if a visit from `start`, `minutes` long, leaves room to travel from and to every visit of the employee that day. */
+export function hasRoom(booked: Booked, worker: Worker, day: number, start: string, minutes: number): boolean {
+  const from = minuteOf(start);
+  const to = from + minutes;
+  return (booked.get(`${worker}|${day}`) ?? []).every((visit) => visit.to + DEMO_TRAVEL_MINUTES <= from || to + DEMO_TRAVEL_MINUTES <= visit.from);
+}
+
+/** Books the time of a visit of an employee. */
+export function book(booked: Booked, worker: Worker, day: number, start: string, minutes: number): void {
+  const key = `${worker}|${day}`;
+  booked.set(key, [...(booked.get(key) ?? []), { from: minuteOf(start), to: minuteOf(start) + minutes }]);
 }
 
 /** The services of the orders of the year, alone or in pairs, each pair at most 2.5 hours. */
@@ -108,8 +125,8 @@ export interface YearKit {
   invoiceOf(orderId: string): Promise<string>;
   invoiceTotal(invoiceId: string): Promise<bigint>;
   sourceId(name: string): Promise<string>;
-  /** Times of employees that the script takes already, as `worker|day|start`. */
-  busy: Set<string>;
+  /** Times of employees that the script takes already. */
+  busy: Booked;
 }
 
 /** Mulberry32: small, fast and the same on every machine. */
@@ -206,21 +223,21 @@ export function yearSteps(kit: YearKit): Step[] {
     return result;
   };
   const isAway = (worker: Worker, day: number) => TIME_OFF.some((away) => away.worker === worker && day >= away.from && day <= away.to);
-  /** A free time of a field worker on `day`, taken at once; null when the day is full. */
-  const takeTime = (day: number, only?: Worker): { worker: Worker; start: string } | null => {
+  const minutesOf = (services: Service[]) => services.reduce((sum, key) => sum + SERVICES[key].minutes, 0);
+  /** A free time of a field worker on `day` for these services, with room to travel, taken at once; null when the day is full. */
+  const takeTime = (day: number, services: Service[], only?: Worker): { worker: Worker; start: string } | null => {
     const workers = only ? [only] : shuffled(FIELD_WORKERS);
+    const minutes = minutesOf(services);
     for (const worker of workers) {
       if (isAway(worker, day)) continue;
       for (const start of SLOTS) {
-        const key = `${worker}|${day}|${start}`;
-        if (kit.busy.has(key)) continue;
-        kit.busy.add(key);
+        if (!hasRoom(kit.busy, worker, day, start, minutes)) continue;
+        book(kit.busy, worker, day, start, minutes);
         return { worker, start };
       }
     }
     return null;
   };
-  const minutesOf = (services: Service[]) => services.reduce((sum, key) => sum + SERVICES[key].minutes, 0);
   const actorOf = (worker: Worker): Actor => (worker === "dina" ? DINA : ANNA);
 
   const pay = async (customer: number, invoiceId: string, amount: bigint, day: number) =>
@@ -331,7 +348,7 @@ export function yearSteps(kit: YearKit): Step[] {
       const services = random.pick(ORDER_SERVICES);
       const madeDay = Math.min(day - random.int(1, 6), lastPastDay);
       const customer = customerOn(madeDay);
-      const when = takeTime(day);
+      const when = takeTime(day, services);
       if (!when) continue;
       order(customer, at(madeDay, "09:00", random.int(0, 300)), services, { day, ...when }, day > lastPastDay ? "paid" : pathOf(day));
     }
@@ -342,8 +359,9 @@ export function yearSteps(kit: YearKit): Step[] {
   const TODAY_CITIES: (readonly string[] | undefined)[] = [undefined, THIRD_LOCATION.cities, SECOND_LOCATION.cities];
   for (const [place, worker] of FIELD_WORKERS.entries()) {
     for (let number = 0; number < TODAY_VISITS_PER_WORKER; number++) {
-      const when = takeTime(0, worker);
-      if (when) order(customerOn(-3, number === 0 ? TODAY_CITIES[place] : undefined), at(-3, "13:00", place * 5), random.pick(ORDER_SERVICES), { day: 0, ...when }, "paid");
+      const services = random.pick(ORDER_SERVICES);
+      const when = takeTime(0, services, worker);
+      if (when) order(customerOn(-3, number === 0 ? TODAY_CITIES[place] : undefined), at(-3, "13:00", place * 5), services, { day: 0, ...when }, "paid");
     }
   }
 
@@ -410,7 +428,7 @@ export function yearSteps(kit: YearKit): Step[] {
         { takes: { sales_order: 1 } },
       );
       const visitDay = day + 2 + random.int(2, 8);
-      const when = visitDay <= 14 ? takeTime(visitDay) : null;
+      const when = visitDay <= 14 ? takeTime(visitDay, services) : null;
       if (when) visitAndMoney(state, customer, services, { day: visitDay, ...when }, visitDay > lastPastDay ? "paid" : random.chance(0.85) ? "paid" : "unpaid", at(day + 3, "09:00", customer % 60));
     }
   }
@@ -512,12 +530,13 @@ export function yearSteps(kit: YearKit): Step[] {
     if (weekday === 0) continue;
     FIELD_WORKERS.forEach((worker, place) => {
       for (let number = 0; number < FULL_DAY_VISITS; number++) {
-        const when = takeTime(day, worker);
+        const services = random.pick(ORDER_SERVICES);
+        const when = takeTime(day, services, worker);
         if (!when) return;
         // Made on the morning two days ago, or the day before the visit, always after the order of the tour.
         const madeDay = Math.max(FULL_FROM_DAY, Math.min(day - 1, lastPastDay));
         const madeAt = madeDay === FULL_FROM_DAY ? at(madeDay, "06:00", place * 5 + number) : at(madeDay, "09:00", place * 5 + number);
-        order(customerOn(-3), madeAt, random.pick(ORDER_SERVICES), { day, ...when }, day > lastPastDay ? "paid" : "unpaid");
+        order(customerOn(-3), madeAt, services, { day, ...when }, day > lastPastDay ? "paid" : "unpaid");
       }
     });
   }

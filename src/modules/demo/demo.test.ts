@@ -5,6 +5,7 @@ import "@/platform/graphql/endpoints";
 import { registerHandlers } from "@/handlers";
 import { readSettings } from "@/modules/company/queries";
 import { readOwnerDashboard } from "@/modules/reports/dashboard";
+import { visitFits } from "@/modules/schedule/conflicts";
 import { staffAccess, staffContext } from "@/modules/team/access";
 import { createDatabase } from "@/platform/db";
 import { emailSender } from "@/platform/email";
@@ -157,6 +158,15 @@ describe("a copy of the demo company", () => {
     const places = new Set(visits.filter((visit) => new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(visit.startsAt) === today).map((visit) => visit.location.name));
     const locations = await owner.location.findMany({ where: { tenantId: copy.id, archivedAt: null }, select: { name: true } });
     expect([...places].sort()).toEqual(locations.map((location) => location.name).sort());
+  });
+
+  it("leaves room to travel between the visits of each employee, so no visit of the calendar is marked with travel_time", async () => {
+    const marked = await withTenant(copy.id, async (tx) => {
+      const visits = await tx.appointment.findMany({ where: { status: { in: ["held", "scheduled", "en_route", "arrived", "in_progress"] } }, select: { id: true, kind: true, addressId: true, locationId: true, startsAt: true, endsAt: true } });
+      const fits = await visitFits(tx, visits);
+      return visits.filter((visit) => fits.get(visit.id)!.conflicts.includes("travel_time")).length;
+    });
+    expect(marked).toBe(0);
   });
 
   it("has a member for each role, chats with a person now, and tasks of the specialist", async () => {
