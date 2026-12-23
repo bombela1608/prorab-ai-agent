@@ -3,7 +3,7 @@ import { asksOnlyCount } from "@/platform/graphql/resolvers";
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
-import { discardInvoice, issueCreditNoteCommand, issueInvoice, recordOfflinePayment, refundPayment, returnPayment, saveInvoice, sendInvoiceAgain, voidInvoice, writeOffInvoice } from "./commands";
+import { discardInvoice, issueCreditNoteCommand, issueInvoice, allocatePayment, recordOfflinePayment, refundPayment, returnPayment, saveInvoice, sendInvoiceAgain, voidInvoice, writeOffInvoice } from "./commands";
 import { customerCredit, readCreditNote, readInvoice, readInvoices, readPayment, readPayments } from "./queries";
 
 type Args = Record<string, unknown>;
@@ -43,5 +43,6 @@ export const financeResolvers = {
   invoiceWriteOff: mutation(writeOffInvoice as AnyCommand, "invoice"),
   creditNoteIssue: mutation(issueCreditNoteCommand as AnyCommand, "creditNote"),
   paymentRefund: mutation(refundPayment as AnyCommand, "payment"),
+  paymentAllocate: mutation(allocatePayment as AnyCommand, "payment"),
   customerCredit: (parent: { id: string }, _args: Args, context: GraphQLContext) => customerCredit(allowed(context, "customer.read"), parent.id),
 };
