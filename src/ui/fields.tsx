@@ -122,7 +122,7 @@ export function TextField({ name, label, hint, multiline = false, touch = false,
       {multiline ? (
         <textarea {...common} rows={4} className={cn(common.className, "py-2")} {...field} />
       ) : (
-        <input {...common} {...rest} className={cn(common.className, touch ? "min-h-control-touch" : "min-h-control")} {...field} />
+        <input {...common} {...rest} className={cn(common.className, touch ? "min-h-control-touch" : "min-h-control-touch lg:min-h-control")} {...field} />
       )}
     </FieldShell>
   );
@@ -150,7 +150,7 @@ export function SelectField({ name, label, hint, options, required, emptyLabel }
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
         aria-required={required || undefined}
-        className={cn(CONTROL, "min-h-control", error ? "border-danger" : "border-border-input")}
+        className={cn(CONTROL, "min-h-control-touch lg:min-h-control", error ? "border-danger" : "border-border-input")}
         {...field}
       >
         {emptyLabel !== undefined && <option value="">{emptyLabel}</option>}
@@ -233,7 +233,7 @@ export function ChecksField({ name, label, hint, options, required }: ChecksFiel
         {!required && <span className="ml-1 text-sm font-normal text-text-muted">({t("common.optional")})</span>}
       </legend>
       {options.map((option) => (
-        <label key={option.value} className="flex min-h-control items-center gap-3 text-base text-text">
+        <label key={option.value} className="flex min-h-control-touch lg:min-h-control items-center gap-3 text-base text-text">
           <input type="checkbox" value={option.value} className="size-5 shrink-0 accent-brand" {...field} checked={chosen.includes(option.value)} onChange={() => toggle(option.value)} />
           {option.label}
         </label>
@@ -283,7 +283,7 @@ export function MoneyField({ name, label, currency, hint, required }: MoneyField
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           aria-required={required || undefined}
-          className="min-h-control w-full rounded-control bg-transparent px-2 text-base text-text outline-none disabled:cursor-not-allowed disabled:text-text-muted"
+          className="min-h-control-touch lg:min-h-control w-full rounded-control bg-transparent px-2 text-base text-text outline-none disabled:cursor-not-allowed disabled:text-text-muted"
           {...field}
         />
         <span className="pr-3 text-sm text-text-muted">{currency}</span>
