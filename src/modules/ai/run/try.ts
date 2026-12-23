@@ -87,7 +87,8 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     messages: historyOf(history, clockNow),
     scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone, conversationId: null },
     deadline: started + ANSWER_TIME_MS,
-    mayCall: () => withTenant(context.tenantId, (tx) => holdStepCost(tx, context.tenantId, holdId, new Date(clock()))),
+    // The hold takes the real clock, not the clock of the run (#714).
+    mayCall: () => withTenant(context.tenantId, (tx) => holdStepCost(tx, context.tenantId, holdId, new Date())),
     clock,
   });
   // The same checks as in a conversation (PILOT-B3.4): the answer stops before the first sentence that fails.

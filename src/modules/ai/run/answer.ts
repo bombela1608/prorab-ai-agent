@@ -147,7 +147,8 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
         deadline: started + ANSWER_TIME_MS,
         stillCurrent: () => withTenant(tenantId, (tx) => current(tx, conversationId, turn, false)),
         // The daily cost is checked again before each call, with what the other runs hold (review of #686).
-        mayCall: () => withTenant(tenantId, (tx) => holdStepCost(tx, tenantId, event.id, new Date(clock()))),
+        // The hold is a guard against spending, so it takes the real clock, also in the build of a demo copy (#714).
+        mayCall: () => withTenant(tenantId, (tx) => holdStepCost(tx, tenantId, event.id, new Date())),
         clock,
       })
     : { end: { kind: "model_failed", reason: off ?? "not_set" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null, proposal: null };

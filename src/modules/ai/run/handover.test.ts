@@ -12,7 +12,7 @@ import { withTenant } from "@/platform/tenancy";
 import { openState, spentToday } from "../availability";
 import { ModelUnavailableError, type LanguageModel, type ModelAnswer } from "../model";
 import { createFakeLanguageModel, type FakeLanguageModel } from "../model/fake";
-import { FALLBACK_AFTER_MS, HANDOFF_SUMMARY_MAX, MICROS_PER_USD, STEP_COST_HOLD_USD } from "../rules";
+import { COST_HOLD_LIFE_MS, FALLBACK_AFTER_MS, HANDOFF_SUMMARY_MAX, MICROS_PER_USD, STEP_COST_HOLD_USD } from "../rules";
 import { answerConversation } from "./answer";
 
 // PILOT-B3.5 (#441): request_person, save_request, the fallback model, the hours of the assistant and the daily cost,
@@ -386,6 +386,28 @@ describe("the daily cost, while runs spend", () => {
     expect(new Set(seen.map(String))).toEqual(new Set([String(before)]));
     // The runs of this test count as yesterday's, for the tests after it.
     await owner.aiRun.updateMany({ where: { id: { in: runIds } }, data: { createdAt: new Date(Date.now() - 2 * DAY_MS) } });
+  });
+
+  // #714: a run on a clock in the past, as in the build of a demo copy, still holds its cost on the real clock, so the
+  // hold counts until the real COST_HOLD_LIFE_MS has passed.
+  it("holds the cost of a run with a clock in the past on the real clock", async () => {
+    const { conversationId } = await write("Do you clean windows?");
+    const before = Date.now();
+    const heldAt: Date[] = [];
+    const model: LanguageModel = {
+      id: "fake:past",
+      answer: async () => {
+        const hold = await owner.aiCostHold.findFirst({ where: { tenantId: company.id }, orderBy: { createdAt: "desc" } });
+        if (hold) heldAt.push(hold.createdAt);
+        return { model: "fake:past", text: "We clean windows.", toolCalls: [], inputTokens: 1, outputTokens: 1, costUsd: STEP_COST_HOLD_USD };
+      },
+    };
+    await answerConversation(await requested(conversationId), { model, clock: () => before - 2 * DAY_MS });
+    expect(heldAt).toHaveLength(1);
+    expect(heldAt[0].getTime()).toBeGreaterThanOrEqual(before);
+    expect(heldAt[0].getTime() + COST_HOLD_LIFE_MS).toBeGreaterThan(Date.now());
+    expect(await owner.aiCostHold.count({ where: { tenantId: company.id } })).toBe(0);
+    await owner.aiRun.updateMany({ where: { conversationId }, data: { createdAt: new Date(Date.now() - 2 * DAY_MS) } });
   });
 
   it("keeps answers that run at the same time within the limit", async () => {
