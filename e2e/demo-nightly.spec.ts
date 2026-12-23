@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { expect, test } from "@playwright/test";
 import { BUILD_MS, buildDemo, prepareDemo, startFromSignIn, TOUR_ORDER_SEARCH, visitor } from "./demo";
 
@@ -6,18 +5,7 @@ import { BUILD_MS, buildDemo, prepareDemo, startFromSignIn, TOUR_ORDER_SEARCH, v
 // builds a whole copy (about 2.5 minutes on CI), so the split of the CI jobs (e2e/shard.ts) can run it on another runner
 // than the rest of the demo. It prepares its own copy (e2e/demo.ts) and needs nothing from the other file.
 
-/** Longest wait for the worker to run the events that the switch left to it. */
-const EVENTS_MS = 180_000;
-
 test.beforeAll(prepareDemo);
-
-// The switch hands the events of the new copy to the worker. A test after this file on the same runner, such as the
-// live inbox within 2 seconds, would wait behind them (#732), so the file ends only when the worker has caught up.
-test.afterAll(() => {
-  test.setTimeout(EVENTS_MS + 30_000);
-  const output = execFileSync("npx", ["tsx", "e2e/setup/wait-for-events.ts", String(EVENTS_MS)], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
-  console.log(`Events after the switch: ${output.trim().split("\n").at(-1)}`);
-});
 
 test("the nightly switch to a new copy leaves an open page working with the data of the new copy", async ({ browser }) => {
   test.setTimeout(BUILD_MS);
