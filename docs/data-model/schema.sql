@@ -1742,6 +1742,7 @@ create table refund (
   payment_id uuid not null,
   invoice_id uuid,
   credit_note_id uuid,
+  credit_note_wanted boolean not null default false,
   amount bigint not null,
   currency char(3) not null,
   reason text not null,
