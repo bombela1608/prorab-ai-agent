@@ -119,7 +119,7 @@ export function LeadView({
     createOrderLink ? (
       <Link
         href={createOrderLink}
-        className="inline-flex min-h-control items-center rounded-pill bg-brand px-4 font-semibold text-on-brand"
+        className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill bg-brand px-4 font-semibold text-on-brand"
       >
         {t("leads.createOrder")}
       </Link>

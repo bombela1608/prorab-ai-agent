@@ -1,5 +1,5 @@
 import { customersInRange, leadsInRange } from "@/modules/crm";
-import { invoicesInRange, oldestLocationId } from "@/modules/finance";
+import { invoicesInRange, oldestLocationId, paymentsInRange } from "@/modules/finance";
 import { ordersInRange } from "@/modules/orders";
 import { quotesInRange } from "@/modules/quotes";
 import { visitsInRange } from "@/modules/schedule";
@@ -24,6 +24,7 @@ export const SUBJECTS: Readonly<Record<string, Visible>> = {
   sales_order: (tx, filter, ids) => tx.salesOrder.findMany({ where: { AND: [{ id: { in: ids } }, ordersInRange(filter)] }, select }),
   appointment: (tx, filter, ids) => tx.appointment.findMany({ where: { AND: [{ id: { in: ids } }, visitsInRange(filter)] }, select }),
   invoice: async (tx, filter, ids) => tx.invoice.findMany({ where: { AND: [{ id: { in: ids } }, invoicesInRange(filter, await oldestLocationId(tx))] }, select }),
+  payment: async (tx, filter, ids) => tx.payment.findMany({ where: { AND: [{ id: { in: ids } }, paymentsInRange(filter, await oldestLocationId(tx))] }, select }),
   // A conversation has no owner or location: whoever may read conversations sees each of them.
   conversation: (tx, _filter, ids) => tx.conversation.findMany({ where: { id: { in: ids } }, select }),
   // A knowledge document has no owner or location: whoever may read knowledge sees each document.
