@@ -319,7 +319,11 @@ export async function creditedOf(tx: Transaction, invoiceId: string): Promise<bi
  * its way back (review of #646).
  */
 export async function waitingRefundsOf(tx: Transaction, invoiceId: string): Promise<bigint> {
-  const waiting = await tx.refund.aggregate({ where: { invoiceId, creditNoteWanted: false, settledAt: null, failedAt: null }, _sum: { amount: true } });
+  // A refund of a payment that the bank took back is extra money to the customer, not money on its way back (review of #708).
+  const waiting = await tx.refund.aggregate({
+    where: { invoiceId, creditNoteWanted: false, settledAt: null, failedAt: null, payment: { status: { in: COUNTING_PAYMENT_STATUSES } } },
+    _sum: { amount: true },
+  });
   return waiting._sum.amount ?? ZERO;
 }
 

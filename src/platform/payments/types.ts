@@ -67,7 +67,9 @@ export interface PaymentProvider {
   disputeState(accountRef: string | null, ref: string): Promise<DisputeState>;
   /**
    * Checks the signature of a message that the provider sent to /hooks/stripe and reads it. Returns null when the
-   * signature is missing, wrong or too old, or the body is no message: such a message is refused and not stored.
+   * signature is missing, wrong or too old, or the body is no message: such a message is refused and not stored. While a
+   * key is rotated, Stripe sends several `v1=` signatures in one header; the adapter `stripe` accepts the message when
+   * any of them is right.
    * Cost: no call; one HMAC.
    */
   readMessage(body: string, headers: Headers, now: Date): ProviderMessage | null;

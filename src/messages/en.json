@@ -2088,7 +2088,12 @@
     "dueYesterday": "Yesterday, {time}",
     "dueOn": "{day}, {time}",
     "system": {
-      "quoteClosed": "Follow up {name}: quote {number} has ended"
+      "quoteClosed": "Follow up {name}: quote {number} has ended",
+      "chargebackOverLeft": "Check the chargeback of {name}: the bank took {amount} more than was left after a refund",
+      "refundAfterChargeback": "Check the refund of {name}: {amount} went back after the bank had taken the payment back",
+      "refundFailed": "Refund of {amount} to {name} failed at the card provider: give it back another way or try again",
+      "chargebackOverLeft": "Check the chargeback of {name}: the bank took {amount} more than was left after a refund",
+      "refundAfterChargeback": "Check the refund of {name}: {amount} went back after the bank had taken the payment back"
     }
   },
   "authApi": {

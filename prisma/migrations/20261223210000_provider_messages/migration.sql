@@ -96,8 +96,9 @@ ALTER TABLE "inbound_event" ADD CONSTRAINT "inbound_event_tenant_id_connection_i
 ALTER TABLE "integration_provider" ADD CONSTRAINT "integration_provider_category" CHECK (category IN ('crm', 'finance', 'ecommerce', 'communication', 'erp', 'ads', 'banking'));
 ALTER TABLE "integration_provider" ADD CONSTRAINT "integration_provider_auth_kind" CHECK (auth_kind IN ('oauth2', 'api_key', 'connect'));
 ALTER TABLE "integration_connection" ADD CONSTRAINT "integration_connection_status" CHECK (status IN ('authorizing', 'connected', 'disconnected', 'degraded', 'needs_reauth'));
--- One live connection of a company per account at a provider; a message names the account, and so one company.
-CREATE UNIQUE INDEX integration_connection_provider_account_key ON integration_connection (tenant_id, provider_id, external_account_id) WHERE status <> 'disconnected';
+-- One live connection per account at a provider, across all companies: a message names the account, and so exactly one
+-- company (review of #708). Unique indexes are not limited by row-level security.
+CREATE UNIQUE INDEX integration_connection_provider_account_key ON integration_connection (provider_id, external_account_id) WHERE status <> 'disconnected';
 
 -- The catalog is global: everyone reads it, and app_system keeps it.
 GRANT SELECT, INSERT, UPDATE, DELETE ON integration_provider TO app_system;
@@ -107,7 +108,8 @@ GRANT SELECT ON integration_provider TO app_demo;
 INSERT INTO integration_provider (id, key, name, category, auth_kind) VALUES ('0b9d2f4e-5c1a-4e7b-9a3f-6d8e1c2b7a50', 'stripe', 'Stripe', 'finance', 'connect');
 
 SELECT apply_tenant_policy('integration_connection');
--- /hooks/stripe finds the company of a message by its account, before any company is known (docs/multi-tenancy.md).
-CREATE POLICY system_access ON integration_connection TO app_system USING (true) WITH CHECK (true);
-GRANT SELECT, UPDATE ON integration_connection TO app_system;
+-- /hooks/stripe finds the company of a message by its account, before any company is known (docs/multi-tenancy.md). It
+-- only reads; the connect flow adds what it needs to change (review of #708).
+CREATE POLICY system_read ON integration_connection FOR SELECT TO app_system USING (true);
+GRANT SELECT ON integration_connection TO app_system;
 SELECT apply_tenant_policy('inbound_event');

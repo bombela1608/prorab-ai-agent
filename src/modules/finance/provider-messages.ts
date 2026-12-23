@@ -6,6 +6,7 @@ import { PROBLEM_TYPE } from "@/platform/request";
 import { paymentProvider, paymentProviderFor, type DisputeState, type ProviderMessage } from "@/platform/payments";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { mustTransition, PAYMENT } from "@/platform/transitions";
+import { ownerTask } from "./people";
 import { applyRefundAnswer } from "./refunds";
 import { REFUNDABLE_PAYMENT_STATUSES } from "./rules";
 
@@ -33,6 +34,42 @@ const refused = (status: number, code: string, title: string) =>
 const tooLarge = () => refused(BAD_REQUEST, "VALIDATION", "The message is too large.");
 
 /**
+ * Thrown while a message names a refund that has no id of the provider yet: the answer of the provider is still on its
+ * way to sendRefund. The bus tries the message again; after REFUND_ANSWER_WAIT_MS it is kept as not applied.
+ */
+export class RefundNotYetKnownError extends Error {
+  constructor(ref: string) {
+    super(`No refund has the id ${ref} of the provider yet.`);
+    this.name = "RefundNotYetKnownError";
+  }
+}
+
+/**
+ * How long a message of an unknown refund is tried again. The bus tries after 10 seconds, 1 minute and 10 minutes
+ * (RETRY_DELAYS_MS), far longer than an answer of the provider takes to be saved.
+ */
+export const REFUND_ANSWER_WAIT_MS = 30 * 60_000;
+
+/** Reads the body, and stops past `max` bytes also when no Content-Length was sent. Returns null when it is too large. */
+async function bodyUpTo(request: Request, max: number): Promise<string | null> {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
+/**
  * POST /hooks/stripe. A message without a valid signature is refused with 401 and not stored. A message of an account
  * that no company has connected is answered with 200 and dropped, so the provider does not send it again for days. The
  * same message again is stored once and handled once.
@@ -41,8 +78,8 @@ const tooLarge = () => refused(BAD_REQUEST, "VALIDATION", "The message is too la
 export async function receiveProviderMessage(request: Request): Promise<Response> {
   const declared = Number(request.headers.get("content-length") ?? 0);
   if (declared > PROVIDER_MESSAGE_MAX_BYTES) return tooLarge();
-  const body = await request.text();
-  if (Buffer.byteLength(body) > PROVIDER_MESSAGE_MAX_BYTES) return tooLarge();
+  const body = await bodyUpTo(request, PROVIDER_MESSAGE_MAX_BYTES);
+  if (body === null) return tooLarge();
   const message = paymentProvider().readMessage(body, request.headers, new Date());
   if (!message) return refused(UNAUTHENTICATED, "UNAUTHENTICATED", "The signature is missing, wrong or too old.");
   if (message.accountRef === null) return received();
@@ -95,8 +132,10 @@ export async function handleProviderMessage(event: DomainEvent): Promise<void> {
     let error: string | null = null;
     if (state?.kind === "refund") {
       const refund = await tx.refund.findFirst({ where: { provider: provider.name, providerRef: state.answer.ref }, select: { id: true } });
-      // A refund whose answer was lost has no id of the provider yet; the worker that sends it again applies the same state.
       if (refund) await applyRefundAnswer(tx, { tenantId, requestId: event.id, refundId: refund.id, provider: provider.name, answer: state.answer });
+      // The message came before the answer of the provider was saved (review of #708): tried again until that answer
+      // is there. After REFUND_ANSWER_WAIT_MS it is no refund of ours, such as one made in the dashboard of the provider.
+      else if (now.getTime() - stored.createdAt.getTime() < REFUND_ANSWER_WAIT_MS) throw new RefundNotYetKnownError(state.answer.ref);
       else error = "unknown_refund";
     }
     if (state?.kind === "dispute") error = await applyDispute(scope, provider.name, state.dispute);
@@ -126,11 +165,15 @@ async function applyDispute(scope: CommandScope, providerName: string, dispute: 
     return null;
   }
   // The bank takes back what is left of the payment. A refund settled before or during the dispute gave part of it back
-  // already; if the bank takes more, the customer has that part twice, and only a person can ask for it (review of #646).
+  // already; if the bank takes more, the customer has that part twice, and only a person can ask for it (review of #646):
+  // the owner gets a task, once for the dispute (review of #708).
   const payment = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { capturedAmount: true } });
   const refunded = (await tx.refund.aggregate({ where: { paymentId, settledAt: { not: null } }, _sum: { amount: true } }))._sum.amount ?? BigInt(0);
-  if (dispute.amount > payment.capturedAmount - refunded)
-    log.warn("Chargeback larger than what was left of the payment", { tenantId, paymentId, chargeback: String(dispute.amount), left: String(payment.capturedAmount - refunded) });
+  const left = payment.capturedAmount - refunded;
   await mustTransition(scope, { workflow: PAYMENT, id: paymentId }, "dispute_lost");
+  if (dispute.amount > left) {
+    log.warn("Chargeback larger than what was left of the payment", { tenantId, paymentId, chargeback: String(dispute.amount), left: String(left) });
+    await ownerTask(scope, { cause: `chargeback_over_left:${dispute.ref}`, title: "tasks.system.chargebackOverLeft", paymentId, amount: dispute.amount - left });
+  }
   return null;
 }

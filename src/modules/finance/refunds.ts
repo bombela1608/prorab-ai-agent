@@ -5,6 +5,7 @@ import { log } from "@/platform/log";
 import { paymentProviderFor, type RefundAnswer } from "@/platform/payments";
 import { withTenant } from "@/platform/tenancy";
 import { releaseRefundMoney, settleRefund } from "./billing";
+import { ownerTask } from "./people";
 
 // Card refunds go to the payment provider in the worker, never inside the transaction of the command (PILOT-B5). The
 // id of our refund is the idempotency key at the provider, so a request sent again after a lost answer or a restart
@@ -67,12 +68,17 @@ export async function applyRefundAnswer(
   const scope: CommandScope = { tx, tenantId, actor: { type: "system", id: null }, requestId: input.requestId, now, can: () => true };
   if (answer.status === "succeeded") {
     await settleRefund(scope, refundId);
-    // The bank took the payment back in a lost dispute while this refund waited, so the customer got the money twice.
-    // Only a person can ask for it back (review of #646).
-    if (current.payment.status === CHARGED_BACK) log.warn("Refund settled after the payment was charged back", { tenantId, refundId, paymentId: current.paymentId });
+    // The bank took the payment back in a lost dispute while this refund waited, so the customer may have the money
+    // twice. Only a person can ask for it back (review of #646): the owner gets a task, once for the refund (review of #708).
+    if (current.payment.status === CHARGED_BACK) {
+      log.warn("Refund settled after the payment was charged back", { tenantId, refundId, paymentId: current.paymentId });
+      await ownerTask(scope, { cause: `refund_after_chargeback:${refundId}`, title: "tasks.system.refundAfterChargeback", paymentId: current.paymentId, amount: current.amount });
+    }
   }
   if (answer.status === "failed") {
     await releaseRefundMoney(scope, refundId);
     log.warn("Refund failed at the payment provider", { tenantId, refundId, reason: answer.failureReason ?? null });
+    // The customer waits for money that did not go back; the owner gives it another way or tries again (review of #708).
+    await ownerTask(scope, { cause: `refund_failed:${refundId}`, title: "tasks.system.refundFailed", paymentId: current.paymentId, amount: current.amount });
   }
 }
