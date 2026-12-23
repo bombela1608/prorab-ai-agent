@@ -2,6 +2,14 @@
 
 Slices that a helper can pick, in order. Each slice is one pull request and one issue with the label `pilot`. The stories are in [backend](backend.md), [frontend](frontend.md) and [integration](integration.md); what is on `main` is in [readiness](readiness.md). State on 2026-12-23, checked on GitHub at 12:00 UTC: the demo is online in production (#598), with the fixes of its build and release (#631, #637, #641, #648, #709), the full demo data (#607, #677) and the tours (#668, #692); B3.3 (#614), B5 part 1 (#646) and the merged-customer address (#702) are on `main` too. The pull requests still open are listed under "In flight".
 
+**Development stopped 2026-12-23 (owner):** in-flight work finishes, nothing new starts. The pull requests under "In flight" are finished and released; the slices under "Free" and the stories not split yet are not started.
+
+**Owner decisions of 2026-12-23:**
+
+- #644 (the nightly demo build in the release task on Fargate) is not done: no new cost. The nightly copy stays as it is on `main`.
+- The switch "Messages to customers" (#675) silences receipts only. Emails with invoices always go out.
+- "Require review from Code Owners" stays off in the branch protection.
+
 Rules for every slice:
 
 1. Take the first free slice of your list. Write your name on the issue, and mark it here in the pull request that changes the code.
@@ -30,7 +38,7 @@ The owner asked on 2026-12-21 for a demo version before the other work: a visito
 
 Open demo pull requests: #694 (no changes of a quote in the demo), #710 (one build at a time and a release check of the copy), #716 (name the tour step a test did not reach), #732 (one demo build in CI), #736 (a test of the nightly claim), #658 (build the copy before the release gate: likely not needed since #641; close unless its author says otherwise).
 
-**Waits for the owner:** #644, which moves the nightly demo build out of the worker into the release task, waits for the owner's OK on its Fargate cost; and staging for I6 Done when 2 to 4.
+**Waits for the owner:** staging for I6 Done when 2 to 4. #644, which moved the nightly demo build into the release task on Fargate, is not done (owner, 2026-12-23).
 
 ## Priority 1: the first screen of the company
 
@@ -62,6 +70,8 @@ Open pull requests by story, checked on GitHub on 2026-12-23 at 12:00 UTC. Draft
 | Design | #705 quiet Remove, #722 and #725 48 px targets |
 
 ## Free, by priority of the story
+
+Not started. Stopped on 2026-12-23 with the rest of new development.
 
 | Issue | Slice | State |
 |---|---|---|
