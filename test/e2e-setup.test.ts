@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // on a missing column, so Playwright migrates it before any test runs.
 
 vi.mock("node:child_process", () => ({ execFileSync: vi.fn() }));
+// Fixed ports, so reading the config asks no child process for a free one (e2e/ports.ts).
+process.env.E2E_MOCK_PORT = "3000";
+process.env.E2E_REAL_PORT = "3001";
 
 afterEach(() => {
   vi.clearAllMocks();
