@@ -210,7 +210,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   ];
   // Sending needs the draft as saved: the customer gets what the server has.
   const canReview = editable && !isNew && input !== null && input.lines.length > 0 && sameDraft(draft, savedDraft) && saving.kind !== "saving" && saving.kind !== "conflict";
-  const field = "min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base";
+  const field = "min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base";
   const time = (value: string | null | undefined) => (value ? formatMoment(value, timeZone) : t("quotes.notYet"));
 
   return (

@@ -98,17 +98,21 @@ The release does this:
 1. It updates `ProrabBase`.
 2. It stops if the name servers of the domain are not the ones of the zone. The certificate of `app.` cannot be checked before.
 3. It builds the image for ARM and pushes it, unless the repository has it.
-4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application.
+4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application. If the demo build of the release before still runs, it first waits for it, up to 15 minutes (`DEMO_WAIT_MINUTES`), so no migration runs beside a build.
 5. It updates `Prorab`. ECS starts the new version next to the old one. If the new one does not answer `/health` within 2 minutes, ECS stops it and the old one keeps running.
-6. It builds a fresh copy of the [demo company](#the-demo-company) with `npm run demo:build` in a release task of the new version. The worker of the old version is stopped by then, so it cannot run the events of the copy in build. The release waits up to 15 minutes (`DEMO_WAIT_MINUTES`). A failed or slower build does not stop the release: the run page shows it as an error `Demo company`, and the old copy stays at `demo`. While that task still runs, the next release refuses to start.
-
-7. It checks the pages that a person opens first (`scripts/release-check.ts`). It signs in to nothing and sends no form:
+6. It checks the pages that a person opens first (`scripts/release-check.ts`). It signs in to nothing and sends no form:
    - `/health` answers `ok` with the new version within 5 minutes (`HEALTH_WAIT_MINUTES`);
    - `/` answers 307 to `/account/sign-in`;
    - `/account/sign-in` answers 200, and every script and style sheet of the build on it loads;
-   - `/demo` answers, after the demo build of step 6.
+   - `/demo` answers, with the copy at `demo` and the new version.
 
    If a check fails, the release starts the version that ran before, as `--back` does, and the job fails. The job summary on GitHub lists each check and the version that runs now. Migrations stay, as each works with the old version. The first release has no earlier version, so it only fails.
+
+7. It builds a fresh copy of the [demo company](#the-demo-company) with `npm run demo:build` in a release task of the new version. The worker of the old version is stopped by then, so it cannot run the events of the copy in build. The copy at `demo` serves until the new one is complete, so `/demo` is never empty. The log and the job summary say which way the release builds it (`Demo build: ...`):
+   - **in the background**, when the release role can list tasks (`ecs:ListTasks`): the release starts the build and ends without waiting for it (about 9 minutes less). The job summary names the task. The next release waits for it before its migrations (step 4). A failed build is in the `Release` log group in CloudWatch.
+   - **in the release job**, when it may not: the release waits up to 15 minutes (`DEMO_WAIT_MINUTES`), as no next release could wait for a build in the background. A failed or slower build does not stop the release: the run page shows it as an error `Demo company`.
+
+   Either way, if the build fails, the copy at `demo` stays and the worker builds a new one the next night.
 
 The first release creates the services without tasks, runs step 4, then starts them and builds the demo. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Sign-up is open since 2026-12-19 and the app does not get the code; to close sign-up, set `SIGN_UP_OPEN` in `infra/stack.ts` to false and release, then give the code to invited owners.
 
@@ -118,7 +122,7 @@ A release of a merge waits until CI passed on the same commit (job `wait-ci`) an
 
 `wait-ci` does not wait when CI of the merged pull request already checked the same files: the head of the pull request has the same tree as the commit on `main`, it contains the commit of `main` before the merge, and its newest CI run passed. Its log then names that run. With the rule that a pull request is up to date before it merges, this is the usual case. With the merge queue, a passed CI run of the queue (`merge_group`) on the same commit is enough too, as the queue moves `main` to the commit it tested. If anything differs, or GitHub does not answer, it waits for CI of `main` as before. CI of `main` still runs and is still required for the next pull requests.
 
-The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
+The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check. The demo build in the background (step 7) needs the same permission: until then, the release builds the demo in the release job and waits for it, as before.
 
 ### CI
 

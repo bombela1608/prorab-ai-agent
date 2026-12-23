@@ -18,7 +18,7 @@ const METHODS: readonly OfflinePaymentMethod[] = ["CASH", "CHECK", "BANK"];
 /** Longest note or reason. See "Texts" in docs/milestones/README.md#values. */
 const TEXT_MAX = 2000;
 const ZERO = BigInt(0);
-const FIELD = "min-h-control w-full rounded-control border border-border-input bg-surface px-2 text-base";
+const FIELD = "min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface px-2 text-base";
 
 function problemOf(outcome: Exclude<Outcome<unknown>, { kind: "ok" }>): string {
   const failure = describeFailure(outcome);
