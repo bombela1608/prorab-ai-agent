@@ -38,7 +38,7 @@ A priced offer, one row per revision. Tenant-owned.
 | `created_by_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
 | `created_by_id` | uuid | yes | — | — |
 
-Rules: unique (`tenant_id`, `number`, `revision`); index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `valid_until`); check `total >= 0`.
+Rules: unique (`tenant_id`, `number`, `revision`); index (`tenant_id`, `customer_id`); index (`tenant_id`, `status`, `valid_until`); index (`tenant_id`, `supersedes_id`); check `total >= 0`.
 
 **Added in V1-B8.**
 

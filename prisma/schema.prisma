@@ -1076,6 +1076,7 @@ model Quote {
   @@unique([tenantId, number, revision])
   @@index([tenantId, customerId])
   @@index([tenantId, leadId])
+  @@index([tenantId, supersedesId])
   @@index([tenantId, status, validUntil])
   @@map("quote")
 }
