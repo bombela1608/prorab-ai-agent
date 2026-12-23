@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import { ACCOUNT_PATHS } from "./src/app/account/addresses";
-import { LINK_PAGES_SOURCE, LINK_REFERRER_POLICY } from "./src/platform/links/paths";
+import { LINK_PAGES_SOURCE, LINK_REFERRER_POLICY, SIGN_IN_PAGES_SOURCE } from "./src/platform/links/paths";
 import { securityHeaders } from "./src/platform/pages/security-headers";
 
 /**
@@ -34,6 +34,8 @@ const nextConfig: NextConfig = {
       { source: ALL_PATHS_BUT_FRAME, headers: securityHeaders() },
       // Link pages send no Referer, so their token never reaches another site (PILOT-B4). Later rules win.
       { source: LINK_PAGES_SOURCE, headers: [{ key: "Referrer-Policy", value: LINK_REFERRER_POLICY }] },
+      // The sign-in page of the portal neither, though its token is in the fragment (PILOT-B7, review of #662).
+      { source: SIGN_IN_PAGES_SOURCE, headers: [{ key: "Referrer-Policy", value: LINK_REFERRER_POLICY }] },
       // The service worker of the specialist's pages lives at the root but keeps only /t/{slug}/work (MVP-F8).
       { source: "/work-sw.js", headers: [{ key: "Service-Worker-Allowed", value: "/t/" }, { key: "Cache-Control", value: "no-cache" }] },
     ];

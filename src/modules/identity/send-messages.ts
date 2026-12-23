@@ -5,6 +5,7 @@ import { log } from "@/platform/log";
 import { asSystem } from "@/platform/tenancy";
 import { t, type MessageKey } from "@/ui/messages";
 import { hasLink, LINKS, type MessagePayload, type Template } from "./messages";
+import { sendSignInEmail } from "@/modules/portal/email";
 import { INVITATION_DAYS } from "@/modules/team/rules";
 import { RESET_LINK_HOURS, VERIFY_LINK_HOURS } from "./rules";
 import { hashToken, newToken } from "./secrets";
@@ -141,6 +142,14 @@ export async function sendAccountMessages(now: Date, sender: EmailSender = email
   const rows = await claim(now);
   for (const row of rows) {
     try {
+      if (row.template === "customer-sign-in") {
+        // The email of a customer of a company: its own sender, link and code (PILOT-B7). An ended link sends nothing.
+        const sent = await sendSignInEmail({ tokenId: row.id, email: row.email, tenantId: row.payload.tenantId!, slug: row.payload.slug! }, now);
+        await asSystem((tx) =>
+          tx.accountMessage.updateMany({ where: { id: row.id, sentAt: null }, data: { sentAt: new Date(), providerRef: sent?.messageId ?? null, nextAttemptAt: null, error: null, updatedAt: new Date() } }),
+        );
+        continue;
+      }
       const link = hasLink(row.template) ? await makeLink(row as Row & { template: keyof typeof LINKS }, now) : undefined;
       const hours = hasLink(row.template) ? LINK_HOURS[row.template] : undefined;
       const { messageId } = await sender.send(renderEmail(row.template, row.email, { link, hours, ...row.payload }));
