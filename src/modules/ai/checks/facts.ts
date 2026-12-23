@@ -64,8 +64,15 @@ function spelledValue(words: string): number {
   return total + current;
 }
 
+/** "once" is also English ("once you book", "at once"): alone it is 11 only after "las", as in "a las once". */
+const ONCE = "once";
+const AFTER_LAS = /(?<!\p{L})las\s+$/iu;
+
 /** The text with numbers in words written as digits. */
-const withDigits = (text: string) => text.replace(SPELLED, (words) => String(spelledValue(words)));
+const withDigits = (text: string) =>
+  text.replace(SPELLED, (words: string, offset: number) =>
+    words.toLowerCase() === ONCE && !AFTER_LAS.test(text.slice(0, offset)) ? words : String(spelledValue(words)),
+  );
 
 const NUMBER = String.raw`\d{1,3}(?:[,\s]\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?`;
 /** A number of two digits or more, as a price without a currency is: a single digit next to "costs" is a count. */
