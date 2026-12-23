@@ -102,7 +102,8 @@ export async function holdStepCost(tx: Transaction, tenantId: string, holdId: st
   await tx.aiCostHold.upsert({
     where: { id: holdId },
     create: { id: holdId, tenantId, amountMicros: STEP_HOLD_MICROS, createdAt: now },
-    update: { amountMicros: { increment: STEP_HOLD_MICROS } },
+    // The hold lives from its last step, so a long run's hold does not lapse while it still calls the model.
+    update: { amountMicros: { increment: STEP_HOLD_MICROS }, createdAt: now },
   });
   return true;
 }
