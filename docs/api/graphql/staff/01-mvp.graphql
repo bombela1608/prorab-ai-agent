@@ -921,6 +921,7 @@ type Slot {
   endsAt: DateTime!
   "Free employees. Each of them can do the visit alone."
   employees: [Employee!]!
+  "Minutes of travel from the visit before on the same day, by the employee of the slot with the longest way. Null for the first visit of the day, or when the travel is not known."
   travelMinutes: Int
 }
 

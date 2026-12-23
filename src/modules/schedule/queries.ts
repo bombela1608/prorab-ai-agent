@@ -12,6 +12,7 @@ import { dateInZone } from "@/platform/time/zones";
 import { missingSkills, requirementsOf, shiftPlan, skillsOf, teamFor } from "./availability";
 import { visitFits } from "./conflicts";
 import { afterLastDay, freeSlots, type Busy } from "./free-time";
+import { travelAt, type TravelFit } from "./travel";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION, visitStepRefusal } from "./rules";
 import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
 import { pageSize } from "@/platform/paging";
@@ -294,11 +295,18 @@ export async function durationOf(tx: Transaction, catalogItemIds: readonly strin
   return total > 0 ? total : FALLBACK_DURATION_MINUTES;
 }
 
+/** The longest travel from the visit before among these employees, as `Slot.travelMinutes` shows it; null without any. */
+function longestTravel(travel: (employeeId: string, startsAt: Date, endsAt: Date) => TravelFit, employeeIds: readonly string[], startsAt: Date, endsAt: Date): number | null {
+  const minutes = Math.max(0, ...employeeIds.map((employeeId) => travel(employeeId, startsAt, endsAt).beforeMinutes ?? 0));
+  return minutes > 0 ? minutes : null;
+}
+
 /**
  * `slots`: at most 50 free starts in steps of 15 minutes, from now on, earliest first, with the employees who are free
  * for the whole duration. Working time is the shifts in a week with a shift, else the opening hours. With skills that
  * the services need, a start lists those who can do it alone, or else in `team` the group that must come together
- * (PILOT-B6). Cost: seven queries.
+ * (PILOT-B6). An employee whose travel from the visit before or to the visit after does not fit is left out of that
+ * start, as the hold would refuse it (#707). Cost: nine queries and geocoderSetUp.
  */
 export async function readSlots(context: RequestContext, args: Record<string, unknown>) {
   // The free times of the employees in the reader's range of schedule.read, as `appointments` and `timeOff` show them:
@@ -307,6 +315,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
   const search = args.search as {
     catalogItemIds: string[];
     locationId?: string | null;
+    addressId?: string | null;
     employeeId?: string | null;
     appointmentId?: string | null;
     period: unknown;
@@ -314,7 +323,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
   };
   const range = shortPeriod(search.period);
   if (search.durationMinutes != null && search.durationMinutes <= 0) throw new AppError("VALIDATION", "The duration must be more than zero.");
-  for (const id of [...search.catalogItemIds, search.locationId, search.employeeId, search.appointmentId]) {
+  for (const id of [...search.catalogItemIds, search.locationId, search.addressId, search.employeeId, search.appointmentId]) {
     if (id != null && !isUuid(id)) throw new AppError("VALIDATION", "An id is not valid.");
   }
   return withTenant(context.tenantId, async (tx) => {
@@ -359,6 +368,9 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       const key = `${entry.employeeId} ${dateInZone(new Date(entry.from), location.timeZone)}`;
       visitsOn.set(key, (visitsOn.get(key) ?? 0) + 1);
     }
+    // Travel from the visit before on the same day to the place of the search, and on to the visit after (#707).
+    const travel = await travelAt(tx, context, { addressId: search.addressId ?? null, locationId: location.id, employeeIds, from: range.from, to: range.to, exceptId: search.appointmentId ?? null });
+    const durationMs = minutes * MINUTE_MS;
     const teams = new Map<string, string[] | null>();
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,
@@ -371,7 +383,10 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       busy,
       limit: SLOT_LIMIT,
       plan,
-      choose: (free, startsAt) => {
+      choose: (all, startsAt) => {
+        const endsAt = new Date(startsAt.getTime() + durationMs);
+        const free = all.filter((employeeId) => travel(employeeId, startsAt, endsAt).fits);
+        if (free.length === 0) return null;
         if (needed.size === 0) return { employeeIds: free, team: [] };
         const alone = free.filter((employeeId) => missingSkills(needed, [employeeId], skills).length === 0);
         if (alone.length > 0) return { employeeIds: alone, team: [] };
@@ -392,7 +407,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       endsAt: slot.endsAt,
       employees: slot.employeeIds.map((id) => shaped.get(id)),
       team: slot.team.map((id) => shaped.get(id)),
-      travelMinutes: null,
+      travelMinutes: longestTravel(travel, [...slot.employeeIds, ...slot.team], slot.startsAt, slot.endsAt),
     }));
   });
 }

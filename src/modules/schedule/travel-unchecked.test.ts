@@ -68,3 +68,21 @@ describe("travel without a geocoder", () => {
     expect((await run(ONE, { id: alone.appointment!.id })).data!.appointment).toMatchObject({ travelChecked: true });
   });
 });
+
+describe("free times without a geocoder (#707)", () => {
+  it("are the same as without travel, with no travel shown", async () => {
+    const worker = newId();
+    await owner.employee.create({ data: { id: worker, tenantId: company.id, fullName: `Vi ${worker.slice(-6)}` } });
+    expect((await hold(worker, await address(), local(6, "09:00"))).errors).toEqual([]);
+    const other = await address();
+    const answer = await run("query($search: SlotSearch!) { slots(search: $search) { startsAt travelMinutes } }", {
+      search: { catalogItemIds: [], locationId, addressId: other, employeeId: worker, durationMinutes: 60, period: { from: local(6, "08:00").toISOString(), to: local(6, "10:30").toISOString() } },
+    });
+    expect(answer.errors).toBeUndefined();
+    expect(answer.data!.slots).toEqual([
+      { startsAt: local(6, "08:00").toISOString(), travelMinutes: null },
+      { startsAt: local(6, "10:00").toISOString(), travelMinutes: null },
+      { startsAt: local(6, "10:15").toISOString(), travelMinutes: null },
+    ]);
+  });
+});

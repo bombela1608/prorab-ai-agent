@@ -307,3 +307,73 @@ export async function travelFacts(
   }
   return facts;
 }
+
+/** How a planned visit fits the travel of one employee: whether it does, and the minutes from the visit before. */
+export interface TravelFit {
+  fits: boolean;
+  /** Minutes from the visit before on the same day, null for the first visit of the day or when not known. */
+  beforeMinutes: number | null;
+}
+
+/** The last index whose value is at most `at` in an ascending list, or -1. */
+function lastAtMost(values: readonly number[], at: number): number {
+  let low = 0;
+  let high = values.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    if (values[middle] <= at) {
+      found = middle;
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  return found;
+}
+
+/** Wider than any day, so the visits of the same day as a start in the period are all read. */
+const NEIGHBOUR_MARGIN_MS = 2 * 24 * 60 * MINUTE_MS;
+
+/**
+ * Travel of a visit at one place, for many starts and employees, as `travelProblem` judges each: from the visit before
+ * on the same day to the place, and from there to the visit after. For free times, which ask this for every start
+ * (#707). The visit is at the address, or else at the location. Cost: two queries and geocoderSetUp, for the whole period.
+ */
+export async function travelAt(
+  tx: Transaction,
+  scope: TravelScope,
+  input: { addressId: string | null; locationId: string; employeeIds: readonly string[]; from: Date; to: Date; exceptId: string | null },
+): Promise<(employeeId: string, startsAt: Date, endsAt: Date) => TravelFit> {
+  const rule = await ruleOf(scope);
+  const self = await stopOf(tx, { kind: input.addressId ? "on_site" : "on_premises", addressId: input.addressId, locationId: input.locationId, startsAt: input.from, endsAt: input.from });
+  const rows = input.employeeIds.length === 0 ? [] : await tx.$queryRaw<(StopRow & { employee_id: string })[]>`
+    select a.employee_id, ap.id, ap.starts_at, ap.ends_at, ap.kind, ap.address_id, ap.location_id,
+      case when ap.kind = 'on_site' then ca.geo[0] when ap.kind = 'on_premises' then l.geo[0] end as longitude,
+      case when ap.kind = 'on_site' then ca.geo[1] when ap.kind = 'on_premises' then l.geo[1] end as latitude, l.time_zone
+    from appointment_assignment a join appointment ap on ap.id = a.appointment_id join location l on l.id = ap.location_id
+    left join customer_address ca on ca.id = ap.address_id
+    where a.employee_id = any(${[...input.employeeIds]}::uuid[]) and a.is_blocking and ap.id is distinct from ${input.exceptId}::uuid
+      and ap.ends_at > ${new Date(input.from.getTime() - NEIGHBOUR_MARGIN_MS)} and ap.starts_at < ${new Date(input.to.getTime() + NEIGHBOUR_MARGIN_MS)}
+      and not (ap.status = 'held' and ap.hold_expires_at <= ${rule.now})`;
+  // By employee: the visits by their end, for the one before, and by their start, for the one after.
+  const byEmployee = new Map<string, { byEnd: Stop[]; ends: number[]; byStart: Stop[]; starts: number[] }>();
+  for (const employeeId of input.employeeIds) {
+    const stops = rows.filter((row) => row.employee_id === employeeId).map(stopOfRow);
+    const byEnd = [...stops].sort((a, b) => a.endsAt.getTime() - b.endsAt.getTime());
+    const byStart = [...stops].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+    byEmployee.set(employeeId, { byEnd, ends: byEnd.map((stop) => stop.endsAt.getTime()), byStart, starts: byStart.map((stop) => -stop.startsAt.getTime()).reverse() });
+  }
+  return (employeeId, startsAt, endsAt) => {
+    const theirs = byEmployee.get(employeeId);
+    if (!theirs) return { fits: true, beforeMinutes: null };
+    const planned: Stop = { ...self, startsAt, endsAt };
+    const previous = theirs.byEnd[lastAtMost(theirs.ends, startsAt.getTime())];
+    // `starts` holds the starts negated and reversed, ascending: the first start at or after the end is the last
+    // negated start at most minus the end.
+    const at = lastAtMost(theirs.starts, -endsAt.getTime());
+    const next = at === -1 ? undefined : theirs.byStart[theirs.byStart.length - 1 - at];
+    const before = previous ? gap(previous, planned, rule.unknownMinutes) : null;
+    const after = next ? gap(planned, next, rule.unknownMinutes) : null;
+    const short = (between: typeof before) => between !== null && between.neededMinutes !== null && between.neededMinutes > between.freeMinutes;
+    return { fits: !short(before) && !short(after), beforeMinutes: before?.neededMinutes ?? null };
+  };
+}
