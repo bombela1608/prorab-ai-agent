@@ -1,15 +1,16 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { CustomerInvoicesDocument, CustomerOrdersDocument, CustomerPageDocument, RecordTasksDocument } from "@/generated/graphql/staff";
 import { requireStaff, runOperation } from "@/platform/pages";
 import { t } from "@/ui/messages";
-import { CUSTOMER_TABS, TAB_PARAM, type CustomerTab } from "../customer-paths";
+import { CUSTOMER_TABS, customerHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
 import { CustomerView } from "./customer-view";
 
 export const metadata: Metadata = { title: t("customers.customerTitle") };
 
 /**
- * One customer: contacts, addresses, orders, invoices, notes, open tasks and one history, newest first.
+ * One customer: contacts, addresses, orders, invoices, notes, open tasks and one history, newest first. The address of a
+ * customer that was merged into another opens that one, on the same tab (PILOT-B9), when the person may read it.
  * Cost: `CustomerPage`, and `CustomerOrders`, `CustomerInvoices` and `RecordTasks` for a person who may read them.
  */
 export default async function CustomerPage({ params, searchParams }: { params: Promise<{ slug: string; id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -27,6 +28,8 @@ export default async function CustomerPage({ params, searchParams }: { params: P
     can("task.read") ? runOperation(context, RecordTasksDocument, { subject }) : null,
   ]);
   if (!data.customer) notFound();
+  const target = data.customer.mergedInto;
+  if (target) redirect(tab === asked ? `${customerHref(slug, target.id)}?${new URLSearchParams({ [TAB_PARAM]: tab })}` : customerHref(slug, target.id));
   return (
     <CustomerView
       key={data.customer.version}

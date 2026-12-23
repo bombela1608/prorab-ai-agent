@@ -165,7 +165,7 @@ export function SearchDialog({ find, pages, recent, onOpen, minChars, defaultOpe
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-control items-center gap-2 rounded-control border border-border-input px-3 text-base text-text-muted hover:bg-surface-muted"
+        className="flex min-h-control-touch min-w-control-touch lg:min-h-control lg:min-w-0 items-center justify-center gap-2 rounded-control border border-border-input px-3 text-base text-text-muted hover:bg-surface-muted"
         aria-keyshortcuts="Control+K Meta+K"
       >
         <Search aria-hidden size={16} />
@@ -199,7 +199,7 @@ export function SearchDialog({ find, pages, recent, onOpen, minChars, defaultOpe
                 setActive(0);
               }}
               onKeyDown={keys}
-              className="min-h-control w-full rounded-control border border-border-input bg-surface pr-3 pl-9 text-base text-text"
+              className="min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface pr-3 pl-9 text-base text-text"
             />
           </div>
           <p id={`${id}-status`} role="status" className="text-sm text-text-muted">
