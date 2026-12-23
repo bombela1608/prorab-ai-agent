@@ -8,7 +8,8 @@ import { newId } from "@/platform/ids";
 import { DAY_MS } from "@/platform/time/units";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../../test/staff";
-import { openState } from "../availability";
+import { withTenant } from "@/platform/tenancy";
+import { openState, spentToday } from "../availability";
 import { ModelUnavailableError, type LanguageModel, type ModelAnswer } from "../model";
 import { createFakeLanguageModel, type FakeLanguageModel } from "../model/fake";
 import { FALLBACK_AFTER_MS, HANDOFF_SUMMARY_MAX, MICROS_PER_USD, STEP_COST_HOLD_USD } from "../rules";
@@ -359,6 +360,34 @@ describe("the daily cost, while runs spend", () => {
   });
 
   // Review of #686: the job group `ai` runs 10 answers at once per worker; together they stay within the limit.
+  it("counts a run that saves its cost and drops its hold at the same moment once, as its hold or as its run", async () => {
+    // Review of #686: two sums read one after the other could miss a run that changed in between, by both its hold and
+    // its cost, and a new hold would then pass the limit. Many reads beside many such changes all see one total.
+    const SWAPS = 40;
+    const READS = 200;
+    const at = new Date();
+    const holds = Array.from({ length: SWAPS }, () => newId());
+    await owner.aiCostHold.createMany({ data: holds.map((id) => ({ id, tenantId: company.id, amountMicros: STEP_MICROS, createdAt: at })) });
+    const total = () => withTenant(company.id, (tx) => spentToday(tx, ZONE, new Date()));
+    const before = await total();
+    const runIds: string[] = [];
+    const swaps = holds.map((holdId) =>
+      withTenant(company.id, async (tx) => {
+        const id = newId();
+        runIds.push(id);
+        await tx.aiCostHold.delete({ where: { id: holdId } });
+        await tx.aiRun.create({
+          data: { id, tenantId: company.id, aiAgentId: agentId, model: "fake:written", promptVersion: "test", outcome: "replied", inputTokens: 1, outputTokens: 1, costMicros: STEP_MICROS, latencyMs: 1 },
+        });
+      }),
+    );
+    const reads = Array.from({ length: READS }, () => total());
+    const [seen] = await Promise.all([Promise.all(reads), Promise.all(swaps)]);
+    expect(new Set(seen.map(String))).toEqual(new Set([String(before)]));
+    // The runs of this test count as yesterday's, for the tests after it.
+    await owner.aiRun.updateMany({ where: { id: { in: runIds } }, data: { createdAt: new Date(Date.now() - 2 * DAY_MS) } });
+  });
+
   it("keeps answers that run at the same time within the limit", async () => {
     const conversations = await Promise.all(Array.from({ length: 10 }, () => write("Do you clean windows?")));
     const events = await Promise.all(conversations.map(({ conversationId }) => requested(conversationId)));
