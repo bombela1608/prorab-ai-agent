@@ -51,6 +51,7 @@ One thread with a customer or staff member. Tenant-owned.
 | `locale` | text | yes | — | — |
 | `previous_id` | uuid | yes | — | → [`conversation`](11-conversations-and-ai.md#conversation) |
 | `ai_turn` | integer | no | `0` | Raised by each customer message and each takeover. An AI run with an older number saves nothing |
+| `ai_shown_turn` | integer | yes | — | The turn of the last sentence of AI shown. A request of AI delivered again for this turn makes no second answer |
 | `is_spam` | boolean | no | `false` | Later messages of this visitor are refused |
 | `waiting_since` | timestamptz | yes | — | Start of `human_queued`. Null in every other status |
 | `last_message_at` | timestamptz | no | — | — |
