@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { tourNextMissing, tourStepMissing } from "../e2e/tour";
+import { tourCheck, tourNextMissing, tourStepMissing } from "../e2e/tour";
 
 const STEPS = ["dashboard-numbers", "conversation", "lead-stages"];
 
@@ -14,5 +14,20 @@ describe("tour step messages", () => {
     expect(tourNextMissing("office", 0, STEPS, "http://localhost:3000/t/demo")).toBe(
       "office tour step 1 of 3 (dashboard-numbers): its box has no button Next on /t/demo",
     );
+  });
+
+  it("are built after the wait, so they name the page the test was on when it gave up", async () => {
+    let url = "http://localhost:3000/t/demo";
+    const check = new Promise<void>((_, reject) => setTimeout(() => {
+      url = "http://localhost:3000/t/demo/calendar";
+      reject(new Error("Timed out 10000ms waiting for expect(locator).toBeVisible()"));
+    }, 5));
+    await expect(tourCheck(check, () => tourStepMissing("office", 0, STEPS, url))).rejects.toThrow(
+      'office tour step 1 of 3: no element [data-tour="dashboard-numbers"] on /t/demo/calendar\nTimed out 10000ms',
+    );
+  });
+
+  it("let a check that passes through", async () => {
+    await expect(tourCheck(Promise.resolve(), () => "never")).resolves.toBeUndefined();
   });
 });
