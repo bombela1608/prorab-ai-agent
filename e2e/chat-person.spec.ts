@@ -95,6 +95,8 @@ test("a visitor asks for a person, the office takes the conversation, and the re
   await expect(office.getByText(AI_ANSWER)).toBeVisible();
   await office.getByRole("button", { name: "Take conversation" }).click();
   await expect(office.getByText(`With ${setup.officeName}`).first()).toBeVisible();
+  // AI answers for this company now, so the person can hand the conversation back (Tenant.aiAnswersNow, #686).
+  await expect(office.getByRole("button", { name: "Return to AI" })).toBeEnabled();
   await office.getByLabel("Reply", { exact: true }).fill(REPLY);
   await office.getByRole("button", { name: "Send" }).click();
   await expect(office.getByRole("list", { name: "Inbox" }).getByText(REPLY)).toBeVisible();
