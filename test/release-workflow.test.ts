@@ -24,10 +24,11 @@ describe("release workflow", () => {
     expect(packageJson.scripts["e2e:gate"]).toBe("RELEASE_GATE=1 playwright test --project=integration --grep @release-gate");
   });
 
-  it("runs the gate on the commit of the release, after its CI, and not when going back", () => {
+  it("runs the gate on the commit of the release, at the same time as wait-ci, and not when going back", () => {
     const gate = job("gate");
-    expect(gate).toContain("needs: wait-ci");
-    expect(gate).toContain("if: ${{ !inputs.back && needs.wait-ci.outputs.superseded != 'true' }}");
+    // Not after wait-ci: the two together took 30 to 50 minutes one after the other.
+    expect(gate).not.toContain("needs:");
+    expect(gate).toContain("if: ${{ !inputs.back }}");
     expect(gate).toContain("ref: ${{ github.sha }}");
     expect(gate).toContain("run: npm run build");
     expect(gate).toContain("run: npm run e2e:gate");
@@ -40,7 +41,7 @@ describe("release workflow", () => {
     const release = job("release");
     expect(release).toContain("needs: [wait-ci, gate]");
     expect(release).toContain(
-      "if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.gate.result == 'success' && needs.gate.outputs.superseded != 'true')) }}",
+      "if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.wait-ci.outputs.superseded != 'true' && needs.gate.result == 'success' && needs.gate.outputs.superseded != 'true')) }}",
     );
   });
 

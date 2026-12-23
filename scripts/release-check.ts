@@ -1,0 +1,153 @@
+// The checks after a release (scripts/release.ts): the pages that a person opens first must answer with the new version.
+// They only read: no sign-in, no form, no email. Run them by hand as a dry run, without any change:
+//
+//   npx tsx scripts/release-check.ts https://app.prorabagent.com [--version <commit>]
+//
+// It prints one line per check and ends with code 1 if one fails.
+
+/** How long the new version may take until /health answers with it. CDK already waited until ECS was stable. */
+export const HEALTH_WAIT_MINUTES = 5;
+/** Time between two calls of /health. */
+export const HEALTH_POLL_SECONDS = 10;
+/** The root sends a visitor without a session to sign-in with this status (src/proxy.ts). */
+export const ROOT_REDIRECT_STATUS = 307;
+export const SIGN_IN_PATH = "/account/sign-in";
+export const DEMO_PATH = "/demo";
+/** Only the files of the build are checked, not addresses of other sites. */
+const ASSET_PREFIX = "/_next/";
+
+export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
+export type CheckResult = { name: string; ok: boolean; detail: string };
+
+interface Clock {
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+}
+
+const realClock: Clock = { sleep: (ms) => new Promise((done) => setTimeout(done, ms)), now: Date.now };
+
+/** One call, with a failure of the network as a result, not as an exception. */
+async function call(fetch: Fetch, url: string): Promise<Response | Error> {
+  try {
+    return await fetch(url, { redirect: "manual" });
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+/** Waits until /health answers 200 with `ok` and, if given, the version. */
+export async function checkHealth(fetch: Fetch, base: string, version: string | undefined, clock: Clock = realClock): Promise<CheckResult> {
+  const name = version ? `/health answers ok with version ${version}` : "/health answers ok";
+  const end = clock.now() + HEALTH_WAIT_MINUTES * 60_000;
+  let last = "no answer";
+  for (;;) {
+    const answer = await call(fetch, `${base}/health`);
+    if (answer instanceof Error) last = answer.message;
+    else {
+      const body = (await answer.json().catch(() => ({}))) as { status?: string; version?: string };
+      if (answer.status === 200 && body.status === "ok" && (!version || body.version === version)) return { name, ok: true, detail: "" };
+      last = `status ${answer.status}, ${JSON.stringify(body)}`;
+    }
+    if (clock.now() >= end) return { name, ok: false, detail: `after ${HEALTH_WAIT_MINUTES} minutes: ${last}` };
+    await clock.sleep(HEALTH_POLL_SECONDS * 1000);
+  }
+}
+
+/** The root leads to sign-in. */
+export async function checkRoot(fetch: Fetch, base: string): Promise<CheckResult> {
+  const name = `/ answers ${ROOT_REDIRECT_STATUS} to ${SIGN_IN_PATH}`;
+  const answer = await call(fetch, `${base}/`);
+  if (answer instanceof Error) return { name, ok: false, detail: answer.message };
+  const location = answer.headers.get("location") ?? "";
+  const target = location ? new URL(location, base).pathname : "";
+  if (answer.status === ROOT_REDIRECT_STATUS && target === SIGN_IN_PATH) return { name, ok: true, detail: "" };
+  return { name, ok: false, detail: `status ${answer.status}, location ${location || "none"}` };
+}
+
+/** The scripts and style sheets of the build that a page loads, as paths on the same host. */
+export function pageAssets(html: string, base: string): string[] {
+  const assets = new Set<string>();
+  for (const tag of html.match(/<(script|link)\b[^>]*>/gi) ?? []) {
+    const attribute = (attributeName: string) => new RegExp(`\\s${attributeName}="([^"]+)"`, "i").exec(tag)?.[1];
+    const isStyle = /^<link/i.test(tag) && attribute("rel")?.split(/\s+/).includes("stylesheet");
+    const address = /^<script/i.test(tag) ? attribute("src") : isStyle ? attribute("href") : undefined;
+    if (!address) continue;
+    const url = new URL(address.replaceAll("&amp;", "&"), base);
+    if (url.origin === new URL(base).origin && url.pathname.startsWith(ASSET_PREFIX)) assets.add(url.pathname + url.search);
+  }
+  return [...assets];
+}
+
+/** The sign-in page answers 200, and every script and style sheet of the build on it loads. */
+export async function checkSignIn(fetch: Fetch, base: string): Promise<CheckResult> {
+  const name = `${SIGN_IN_PATH} answers 200 and its scripts and styles load`;
+  const answer = await call(fetch, `${base}${SIGN_IN_PATH}`);
+  if (answer instanceof Error) return { name, ok: false, detail: answer.message };
+  if (answer.status !== 200) return { name, ok: false, detail: `status ${answer.status}` };
+  const assets = pageAssets(await answer.text(), base);
+  if (!assets.some((asset) => asset.endsWith(".js") || asset.includes(".js?"))) return { name, ok: false, detail: "the page names no script of the build" };
+  const failed: string[] = [];
+  for (const asset of assets) {
+    const file = await call(fetch, `${base}${asset}`);
+    if (file instanceof Error || file.status !== 200) failed.push(`${asset} (${file instanceof Error ? file.message : `status ${file.status}`})`);
+  }
+  if (failed.length) return { name, ok: false, detail: `${failed.length} of ${assets.length} files did not load: ${failed.join(", ")}` };
+  return { name, ok: true, detail: `${assets.length} files` };
+}
+
+/** The public demo answers, after the demo build of the release. */
+export async function checkDemo(fetch: Fetch, base: string): Promise<CheckResult> {
+  const name = `${DEMO_PATH} answers`;
+  const answer = await call(fetch, `${base}${DEMO_PATH}`);
+  if (answer instanceof Error) return { name, ok: false, detail: answer.message };
+  // A redirect is an answer too; 404 means no copy has the address demo (#631).
+  if (answer.status < 400) return { name, ok: true, detail: `status ${answer.status}` };
+  return { name, ok: false, detail: `status ${answer.status}` };
+}
+
+/** All checks after a release, in the order a person meets them. Health first: without the new version the rest says little. */
+export async function checkRelease(fetch: Fetch, base: string, version: string | undefined, clock: Clock = realClock): Promise<CheckResult[]> {
+  const health = await checkHealth(fetch, base, version, clock);
+  if (!health.ok) return [health];
+  return [health, await checkRoot(fetch, base), await checkSignIn(fetch, base), await checkDemo(fetch, base)];
+}
+
+/** What a release does after its checks: nothing, or go back to the version that ran before it. */
+export type Outcome = { ok: boolean; rollbackTo?: string; text: string };
+
+/**
+ * The outcome of the checks of the release of `tag`. If one failed, the release goes back to `previous`, the version
+ * that ran before the update, as `npm run release -- --back <previous>` would. The first release has no previous version.
+ */
+export function releaseOutcome(results: CheckResult[], tag: string, previous: string | undefined): Outcome {
+  if (results.every((result) => result.ok)) return { ok: true, text: `Version ${tag} is online and passed the checks.` };
+  if (previous && previous !== tag) return { ok: false, rollbackTo: previous, text: `The checks of version ${tag} failed, so the release goes back to version ${previous}.` };
+  return { ok: false, text: `The checks of version ${tag} failed, and no earlier version is known, so nothing goes back. Fix the cause and release again.` };
+}
+
+/** One line per check, for the log. */
+export function reportLines(results: CheckResult[]): string[] {
+  return results.map((result) => `${result.ok ? "PASS" : "FAIL"} ${result.name}${result.detail ? `: ${result.detail}` : ""}`);
+}
+
+/** The summary of the job on GitHub (Markdown): what failed and what the release did about it. */
+export function summary(results: CheckResult[], outcome: string): string {
+  return [`### Checks after the release`, "", ...reportLines(results).map((line) => `- ${line}`), "", outcome, ""].join("\n");
+}
+
+async function main() {
+  const [url, ...rest] = process.argv.slice(2);
+  if (!url) throw new Error("Give the address of the app: npx tsx scripts/release-check.ts https://app.prorabagent.com [--version <commit>]");
+  const flag = rest.indexOf("--version");
+  const version = flag === -1 ? undefined : rest[flag + 1];
+  const results = await checkRelease(fetch, url.replace(/\/+$/, ""), version);
+  for (const line of reportLines(results)) console.log(line);
+  if (results.some((result) => !result.ok)) process.exit(1);
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
+}
