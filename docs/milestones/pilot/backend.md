@@ -81,7 +81,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 
 As a developer, I give the AI only passages it is allowed to quote.
 
-**Status:** In progress: built and tested with the fake embedder. Open: the embedding container in `infra/` and the setting `EMBEDDINGS_ADAPTER` online, which wait for the owner; done when 1, which needs the set of 40 questions and the real model · **Needs:** MVP-I5
+**Status:** In progress: built and tested with the fake embedder. The embedding container is in `infra/embeddings.ts`, off (`EMBEDDINGS_ONLINE`), with its cost in [operations](../../operations.md#the-embedding-service). Open: switching it on online, which waits for the owner's approval of the cost; done when 1, which needs the set of 40 questions and the real model · **Needs:** MVP-I5
 
 **Read first:** [knowledge document workflow](../../state-machines.md#knowledge-document-version), [interfaces](../../architecture.md#interfaces)
 
@@ -688,7 +688,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 
 As a developer, I tell the right member that something waits for them.
 
-**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Open: calls of `notify` and of tasks of the system from the stories of the other topics · **Needs:** MVP-I5
+**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Tasks of the system for a lead opened again (its owner) and a visit where the customer was not there (its order). Open: the calls of `notify` and the tasks of the system of stories that are not on `main` yet: `online_booking` (B3, B7), `payment_problem` (B5), `message_failed` (B8), and the tasks of late cancelling, money to give back, holds and merging (B3, B6, B7) · **Needs:** MVP-I5
 
 **Read first:** [`task`](../../data-model/04-crm.md#task), [`notification`](../../data-model/12-automation-and-integrations.md#notification), [permissions](../../api/permissions.md)
 

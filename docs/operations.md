@@ -116,7 +116,7 @@ If the migrations fail, the release stops and the old version keeps running. The
 
 A release of a merge waits until CI passed on the same commit (job `wait-ci`) and, at the same time, runs the release gate on it (job `gate`, below). It asks for approval only when both passed. `wait-ci` waits while CI is queued or runs, up to 120 minutes (`CI_WAIT_MINUTES`): CI of `main` runs one commit after the other. It stops the release only when CI fails, does not end in time, or GitHub fails 10 calls in a row. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
 
-`wait-ci` does not wait when CI of the merged pull request already checked the same files: the head of the pull request has the same tree as the commit on `main`, it contains the commit of `main` before the merge, and its newest CI run passed. Its log then names that run. With the rule that a pull request is up to date before it merges, this is the usual case. If anything differs, or GitHub does not answer, it waits for CI of `main` as before. CI of `main` still runs and is still required for the next pull requests.
+`wait-ci` does not wait when CI of the merged pull request already checked the same files: the head of the pull request has the same tree as the commit on `main`, it contains the commit of `main` before the merge, and its newest CI run passed. Its log then names that run. With the rule that a pull request is up to date before it merges, this is the usual case. With the merge queue, a passed CI run of the queue (`merge_group`) on the same commit is enough too, as the queue moves `main` to the commit it tested. If anything differs, or GitHub does not answer, it waits for CI of `main` as before. CI of `main` still runs and is still required for the next pull requests.
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
 
@@ -126,10 +126,26 @@ CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `ma
 
 - The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
 - The job `e2e` passes when all of them passed. It is the required check.
-- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. Its numbers are in the summary of the job `e2e-speed`.
+- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. One measurement is noisy even on a smooth runner, so the budgets are measured up to 3 times, and the test passes on the first try within all of them. A real regression is slow on every try and fails, with each try in the message. The numbers of every look and try are in the summary of the job `e2e-speed`.
 - A pull request that changes only documents skips them, unless code reads one of those documents (`scripts/ci-changes.ts`). On `main` they always run.
 - The job `e2e-timings` writes the time of each spec file into the summary of the run. Use it to balance the parts: change the number of parts in `ci.yml` (`shard`).
 - A new push to a pull request cancels its older CI run.
+
+### Moving the repository to an organization
+
+GitHub's merge queue exists only for repositories of an organization. For a public repository, it is free on the free plan of an organization. The owner does these steps; each needs his account.
+
+1. Create a free organization on GitHub (Settings, Organizations, New organization, Free). Keep `bombela1608` as its owner.
+2. In `infra/cdk.json`, add the new name to `githubRepositories`, next to the old one, for example `["bombela1608/prorab-ai-agent", "<org>/prorab-ai-agent"]`. Merge that pull request, then deploy the trust from an administrator's computer: `npx cdk deploy ProrabGitHub` in `infra/`. This changes who may take the release role in AWS, so it needs the owner's approval. `infra/github.ts` accepts only `owner/name`, with no wildcards.
+3. Transfer the repository: Settings, General, Danger Zone, Transfer, to the new organization. GitHub moves issues, pull requests, the environments with their rules, secrets and variables, and redirects the old URLs.
+4. Check after the transfer:
+   - The environment `production` still allows only `main` and still asks `bombela1608` to approve.
+   - The variable `AWS_RELEASE_ROLE_ARN` and the secret `ALARM_EMAIL` are there.
+   - The GitHub App of the agents and the Vercel project `prorab-ai-agent` have access to the organization. Vercel deployments of this repository are off (`vercel.json`), so Vercel only needs to be reconnected or disconnected. The website is `bombela1608/prorab-site` and does not move.
+5. Turn on the merge queue for `main`: Settings, Branches, the rule of `main`, "Require merge queue". Keep "Require branches to be up to date" and the required checks `check`, `test` and `e2e`. The queue tests each pull request on top of the ones before it, so a branch no longer needs updating by hand. CI runs on `merge_group` (`.github/workflows/ci.yml`) and runs all end-to-end tests there.
+6. Run a release through the queue: merge one small pull request and check that CI ran on `merge_group`, that `Release` started on the push to `main`, and that the role worked.
+7. Remove the old name from `githubRepositories` and deploy `ProrabGitHub` again (owner's approval).
+8. Point local clones and agents at the new remote: `git remote set-url origin https://github.com/<org>/prorab-ai-agent.git`. Update `gh -R` in scripts and prompts. Links to `github.com/bombela1608/prorab-ai-agent` in documents keep working through the redirect.
 
 ### The release gate
 
@@ -368,6 +384,39 @@ RDS keeps a daily backup and the changes in between for 7 days. A restore create
 | Date | Size of the database | Time to available |
 |---|---|---|
 | 2026-12-19 | 20 GB, 2.9 GB used (`db.t4g.micro`) | 9 minutes until the data was restored and the database restarted; 30 minutes until the status `available`, because RDS first backs up the new database |
+
+## The embedding service
+
+The knowledge of the assistant ([PILOT-B2](milestones/pilot/backend.md#pilot-b2-knowledge)) needs vectors of texts from BGE-M3. Online, `infra/embeddings.ts` runs this model in text-embeddings-inference as one ECS task. The application, the worker and the release task reach it at `http://embeddings.prorab.internal`; nothing else can. Its image is `docker/embeddings/Dockerfile`: the image and revision of `compose.yaml`, with the model files inside, so a start downloads nothing.
+
+It is **off** (`EMBEDDINGS_ONLINE = false` in `infra/stack.ts`). Without it, search uses words only and an uploaded document fails, as locally without the profile `embeddings`. While it is off, the templates of a release do not change.
+
+### Monthly cost (us-east-1, on-demand prices of 2026-12)
+
+| Part | Size | Per month |
+|---|---|---|
+| Fargate task, Linux x86 (the image exists for amd64 only) | 1 vCPU, 4 GB, always on: 730 h × ($0.04048 + 4 × $0.004445) | about $42.50 |
+| Public IPv4 address of the task (no NAT gateway, as for the other tasks) | 730 h × $0.005 | $3.65 |
+| Private DNS name (Cloud Map, one private hosted zone of Route 53) | 1 zone, few queries | about $0.50 |
+| Image in ECR (the CDK asset, about 5 GB with both forms of the weights) | $0.10 per GB | about $0.50 |
+| Logs | small | under $0.50 |
+| **Total** | | **about $47** |
+
+With Fargate Spot the task would cost about 70% less, about $18 in total. AWS may stop a Spot task at any time. Until ECS starts a new one, search uses words only and new documents wait; questions still get passages (done when 4 of PILOT-B2). Spot is not set; it is the owner's choice.
+
+### Switching it on (owner's approval: cost and access)
+
+1. The release role publishes the image as a CDK asset. That needs the `image-publishing` role of `cdk bootstrap` in `CDK_ROLES` of `infra/github.ts`. Merge that change, then deploy `ProrabGitHub` by hand (it changes access).
+2. Set `EMBEDDINGS_ONLINE` to true in a pull request, and merge it.
+3. The next release:
+   - builds the image (the model download takes a few minutes, once) and pushes it;
+   - starts the task;
+   - sets `EMBEDDINGS_ADAPTER=tei` and `EMBEDDINGS_URL` for the application, the worker and the release task.
+4. Check it:
+   - the task of the service `Embeddings` runs in the cluster;
+   - its log shows `Ready`;
+   - a document uploaded in `/settings/knowledge` becomes ready.
+5. To switch it off, set `EMBEDDINGS_ONLINE` back to false and release. The task, the private name and the setting go; the vectors already in the database stay.
 
 ## Checking the chat widget
 
