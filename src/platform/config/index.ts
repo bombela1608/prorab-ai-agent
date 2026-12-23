@@ -157,6 +157,17 @@ const schema = z
     if (config.AI_FAKE_ANSWERS_FILE !== undefined && !config.AI_MODEL?.startsWith(`${FAKE_PROVIDER}:`)) {
       issues.addIssue({ code: "custom", path: ["AI_FAKE_ANSWERS_FILE"], message: `is needed only with a ${FAKE_PROVIDER} AI_MODEL` });
     }
+    // The fake model writes canned answers to visitors. The e2e worker runs it without NODE_ENV=production (PILOT-I1),
+    // so this does not rest on NODE_ENV alone: online, the APP_URL and the APP_VERSION of the image refuse it too.
+    for (const setting of ["AI_MODEL", "AI_FALLBACK_MODEL"] as const) {
+      // With NODE_ENV=production modelSettingProblems has refused it already.
+      if (!config[setting]?.startsWith(`${FAKE_PROVIDER}:`) || config.NODE_ENV === PRODUCTION) continue;
+      if (config.APP_VERSION !== LOCAL_VERSION) {
+        issues.addIssue({ code: "custom", path: [setting], message: `must not be ${FAKE_PROVIDER} in a built image` });
+      } else if (!LOOPBACK_HOSTS.includes(new URL(config.APP_URL).hostname)) {
+        issues.addIssue({ code: "custom", path: [setting], message: `must not be ${FAKE_PROVIDER} unless APP_URL is on this computer` });
+      }
+    }
     for (const [name, example] of KEY_SETTINGS) {
       const pairs = (config[name] ?? "").split(",").filter(Boolean);
       // A token is checked only with the first key of its id, so a reused id would end every token of the other key.

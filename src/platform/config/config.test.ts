@@ -51,6 +51,31 @@ describe("loadConfig", () => {
     expect(errorOf({ ...example, TRUSTED_PROXIES: "many" }).settings).toEqual(["TRUSTED_PROXIES"]);
   });
 
+  describe("the fake language model, which must never answer real visitors (PILOT-I1)", () => {
+    const fake = { ...example, AI_MODEL: "fake:written", AI_FAKE_ANSWERS_FILE: "/tmp/answers.json" };
+
+    it("runs on this computer, as the e2e worker does without NODE_ENV=production", () => {
+      expect(loadConfig({ ...fake, NODE_ENV: undefined }, "worker").AI_MODEL).toBe("fake:written");
+    });
+
+    it("refuses an APP_URL online even when NODE_ENV is not production", () => {
+      const error = errorOf({ ...fake, NODE_ENV: undefined, APP_URL: "https://app.prorabagent.com" });
+      expect(error.settings).toEqual(["AI_MODEL"]);
+      expect(error.message).toContain("AI_MODEL must not be fake unless APP_URL is on this computer");
+    });
+
+    it("refuses the image even when NODE_ENV is not production and APP_URL is on this computer", () => {
+      const error = errorOf({ ...fake, NODE_ENV: undefined, APP_VERSION: "abc123" });
+      expect(error.settings).toEqual(["AI_MODEL"]);
+      expect(error.message).toContain("AI_MODEL must not be fake in a built image");
+    });
+
+    it("refuses a fake fallback in the same way", () => {
+      const error = errorOf({ ...example, NODE_ENV: undefined, APP_URL: "https://app.prorabagent.com", AI_MODEL: "openrouter:org/model-2026-01-01", AI_FALLBACK_MODEL: "fake:written" });
+      expect(error.settings).toEqual(["AI_FALLBACK_MODEL"]);
+    });
+  });
+
   describe("in production", () => {
     const production = { ...example, NODE_ENV: "production", APP_URL: "https://app.example.com" };
 
