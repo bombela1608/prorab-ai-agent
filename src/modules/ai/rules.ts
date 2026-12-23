@@ -89,3 +89,61 @@ export function agentChanges(input: AgentInput): { ok: true; changes: AgentChang
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, changes };
 }
+
+// The run of an answer (PILOT-B3.3).
+
+/** Steps of one answer: each is one answer of the model. Then a person is called (PILOT-B3, decided). */
+export const ANSWER_STEPS_MAX = 6;
+/** Time of one answer, from its start to its last sentence. Then a person is called (PILOT-B3, decided). */
+export const ANSWER_TIME_MS = 30_000;
+/** Messages of the conversation that the model reads whole; the older ones come as a summary (PILOT-B3, decided). */
+export const HISTORY_MESSAGES = 20;
+/** The longest part of one older message in the summary: the start says what the customer wanted. */
+export const SUMMARY_MESSAGE_CHARS = 200;
+/** The longest summary of the older messages, so the request stays small however long the conversation is. */
+export const SUMMARY_CHARS = 1_000;
+/** The longest answer of one step, in tokens: a few sentences of a chat, or the calls of tools. */
+export const ANSWER_TOKENS_MAX = 600;
+/**
+ * The version of the rules that the run gives the model, stored in `ai_run.prompt_version`. Raise it when the text of
+ * the rules or of a tool changes, so results of runs can be compared by version.
+ */
+export const PROMPT_VERSION = "b3.5-1";
+
+/** Times offered online start at the earliest this many hours from now (PILOT-B3, booking). */
+export const ONLINE_EARLIEST_HOURS = 2;
+/** Times offered online start at the latest this many days from now (PILOT-B3, booking). */
+export const ONLINE_LATEST_DAYS = 60;
+/** Days that one search of `find_times` covers: two weeks give a choice and keep the search short. */
+export const FIND_TIMES_DAYS_MAX = 14;
+/** Free times that `find_times` gives: enough to offer a few, few enough for the model to read. */
+export const FIND_TIMES_RESULTS = 10;
+/** Services that `find_services` gives at most. */
+export const FIND_SERVICES_RESULTS = 30;
+
+// Handover, fallback and cost (PILOT-B3.5).
+
+/** `ai_run.cost_micros` counts millionths of a US dollar. */
+export const MICROS_PER_USD = 1_000_000;
+/**
+ * The first model may take this long for one step before the fallback answers it (PILOT-B3, decided): a chat that
+ * waits longer looks broken, and the fallback still has the rest of the 30 seconds.
+ */
+export const FALLBACK_AFTER_MS = 10_000;
+/**
+ * The cost held for one call of the model before it is made, in US dollars (review of #686). A step of an open model
+ * reads a few thousand tokens and writes at most ANSWER_TOKENS_MAX, which costs well below a cent; two cents leave room
+ * for a dearer model. A call that times out before the fallback answers counts this too, because the provider may
+ * still bill it and reports nothing.
+ */
+export const STEP_COST_HOLD_USD = 0.02;
+/** A hold older than this counts no more: its run has ended long ago, as when its worker stopped. */
+export const COST_HOLD_LIFE_MS = 2 * ANSWER_TIME_MS;
+/**
+ * The longest summary of `request_person`. The model writes it from text of the customer, so it can carry words meant to
+ * mislead staff; short, it stays a few sentences, and the inbox shows it as plain text labelled as written by AI
+ * (review of #686).
+ */
+export const HANDOFF_SUMMARY_MAX = 500;
+/** The reasons with which the model hands over through `request_person` (PILOT-B3: asked, a complaint, unsure). */
+export const PERSON_REASONS = ["requested", "complaint", "low_confidence"] as const;

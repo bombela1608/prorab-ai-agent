@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useClient } from "urql";
 import { CustomerArchiveDocument, CustomerTimelineDocument, type CustomerInvoicesQuery, type CustomerOrdersQuery, type CustomerPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
+import { DetailsPanel } from "@/ui/details-panel";
 import { ActivityFeed, type ActivityItem } from "@/ui/activity-feed";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { Button } from "@/ui/button";
@@ -21,6 +22,7 @@ import { PageHeader } from "@/ui/page-header";
 import { StatusBadge } from "@/ui/status-badge";
 import { Tabs } from "@/ui/tabs";
 import { useToast } from "@/ui/toast";
+import { RECORD_SECTION, RECORD_SECTION_TITLE } from "@/ui/record-section";
 import { NotesPanel } from "../../notes/notes-panel";
 import { RecordTasks } from "../../tasks/record-tasks";
 import { newOrderHref, orderHref } from "../../orders/order-paths";
@@ -28,6 +30,7 @@ import { newQuoteHref } from "../../quotes/quote-paths";
 import { CustomerDrawer, type Customer } from "../customer-form";
 import { CustomerMerge } from "./customer-merge";
 import { customerHref, customersHref, TAB_PARAM, type CustomerTab } from "../customer-paths";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 type Timeline = CustomerPageQuery["customerTimeline"];
 type Order = CustomerOrdersQuery["orders"]["nodes"][number];
@@ -125,7 +128,7 @@ export function CustomerView({
 
   const newOrderLink = can("order.manage") ? newOrderHref(slug, { customer: customer.id }) : null;
   const newOrder = newOrderLink ? (
-    <Link href={newOrderLink} className="inline-flex min-h-control items-center rounded-control bg-brand px-4 font-medium text-on-brand">
+    <Link href={newOrderLink} className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill bg-brand px-4 font-semibold text-on-brand">
       {t("customers.newOrder")}
     </Link>
   ) : null;
@@ -133,7 +136,7 @@ export function CustomerView({
   // A quote starts from the customer (PILOT-F4), once the quotes are in the menu.
   const newQuote =
     can("quote.manage") && pageOf("/quotes") ? (
-      <Link href={newQuoteHref(slug, customer.id)} className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted">
+      <Link href={newQuoteHref(slug, customer.id)} className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted">
         {t("quotes.newQuote")}
       </Link>
     ) : null;
@@ -180,9 +183,9 @@ export function CustomerView({
         }
       />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-        <aside className="flex flex-col gap-6">
-          <section aria-labelledby="customer-contacts">
-            <h2 id="customer-contacts" className="mb-2 text-lg font-semibold">
+        <DetailsPanel>
+          <section aria-labelledby="customer-contacts" className={RECORD_SECTION}>
+            <h2 id="customer-contacts" className={RECORD_SECTION_TITLE}>
               {t("customers.contacts")}
             </h2>
             {customer.contacts.length === 0 ? (
@@ -200,8 +203,8 @@ export function CustomerView({
               </ul>
             )}
           </section>
-          <section aria-labelledby="customer-addresses">
-            <h2 id="customer-addresses" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="customer-addresses" className={RECORD_SECTION}>
+            <h2 id="customer-addresses" className={RECORD_SECTION_TITLE}>
               {t("customers.addresses")}
             </h2>
             {customer.addresses.length === 0 ? (
@@ -218,14 +221,14 @@ export function CustomerView({
             )}
           </section>
           {customer.owner && (
-            <section aria-labelledby="customer-owner">
-              <h2 id="customer-owner" className="mb-1 text-lg font-semibold">
+            <section aria-labelledby="customer-owner" className={RECORD_SECTION}>
+              <h2 id="customer-owner" className={RECORD_SECTION_TITLE}>
                 {t("customers.owner")}
               </h2>
               <p>{customer.owner.name}</p>
             </section>
           )}
-          <dl className="grid grid-cols-3 gap-3 rounded-card border border-border p-3">
+          <dl className="grid grid-cols-3 gap-3 rounded-card border border-border bg-surface p-5 shadow-card">
             {[
               [t("customers.orders"), orders ? String(orders.totalCount ?? orders.nodes.length) : "—"],
               [t("customers.spent"), formatMoney(customer.lifetimeValue.amount, customer.lifetimeValue.currency)],
@@ -233,12 +236,12 @@ export function CustomerView({
             ].map(([label, value]) => (
               <div key={label}>
                 <dt className="text-sm text-text-muted">{label}</dt>
-                <dd className="text-lg font-semibold">{value}</dd>
+                <dd className="text-xl font-bold tracking-heading tabular-nums">{value}</dd>
               </div>
             ))}
           </dl>
-        </aside>
-        <div>
+        </DetailsPanel>
+        <div data-tour={TOUR_TARGET.customerHistory}>
           <Tabs label={t("customers.views")} items={tabs} value={shown} />
           {shown === "timeline" && <ActivityFeed items={items} empty={t("customers.noHistory")} hasOlder={timeline.pageInfo.hasNextPage} loadingOlder={loadingOlder} onLoadOlder={() => void loadOlder()} />}
           {shown === "orders" && orders && <DataTable caption={t("customers.tabs.orders")} columns={orderColumns} rows={orders.nodes} empty={<p className="text-text-muted">{t("customers.noOrders")}</p>} />}

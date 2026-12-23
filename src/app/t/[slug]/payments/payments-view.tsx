@@ -10,6 +10,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { formatCalendarDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 import { TakeBack } from "./record-payment";
 
 const NO_VARIABLES = {};
@@ -50,21 +51,25 @@ export function PaymentsView({ initial, canTakeBack }: { initial: PaymentsQuery;
     { key: "collectedBy", header: t("payments.collectedBy"), cell: (payment) => payment.collectedBy?.fullName ?? t("payments.nobody") },
     {
       key: "actions",
-      header: "",
+      header: t("payments.actions"),
+      // On a phone a card without Take back shows no empty "Actions" line.
+      isEmpty: (payment) => !(canTakeBack && payment.allowedEvents.includes("payment_returned")),
       cell: (payment) => (canTakeBack && payment.allowedEvents.includes("payment_returned") ? <TakeBack payment={payment} onDone={() => router.refresh()} /> : null),
     },
   ];
 
   return (
-    <DataTable
-      caption={t("payments.title")}
-      columns={columns}
-      rows={nodes}
-      hasNextPage={hasNextPage}
-      onLoadMore={loadMore}
-      loadingMore={loadingMore}
-      error={error ? { reference: error.kind === "failed" ? error.requestId : null, onRetry: loadMore } : null}
-      empty={<EmptyState icon={<Banknote size={32} />} title={t("payments.empty")} description={t("payments.emptyHint")} />}
-    />
+    <div data-tour={TOUR_TARGET.paymentsList}>
+      <DataTable
+        caption={t("payments.title")}
+        columns={columns}
+        rows={nodes}
+        hasNextPage={hasNextPage}
+        onLoadMore={loadMore}
+        loadingMore={loadingMore}
+        error={error ? { reference: error.kind === "failed" ? error.requestId : null, onRetry: loadMore } : null}
+        empty={<EmptyState icon={<Banknote size={32} />} title={t("payments.empty")} description={t("payments.emptyHint")} />}
+      />
+    </div>
   );
 }

@@ -86,25 +86,74 @@ A person approves every release. The workflow `Release` (`.github/workflows/rele
 
 1. Merge the pull request into `main`. The workflow starts and waits. To release `main` without a merge, open Actions, workflow `Release`, and choose Run workflow on `main`.
 2. Approve it: in the GitHub app or on github.com, open the waiting run and choose Review deployments, then `production`, then Approve. GitHub also sends a notification.
-3. Watch the run. At the end, its log says `Version <commit> is online`.
+3. Watch the run. At the end, its log says `Version <commit> is online and passed the checks.`
 
-Only one release runs at a time. A release that has started always finishes; of the releases that wait, only the newest runs.
+Only one release runs at a time. A release that has started always finishes. Only the newest commit of `main` is released (`scripts/release-queue.ts`):
+
+- While a release waits for CI or runs the gate, it stops as soon as `main` moves on. Its jobs end green, and the job `release` is skipped.
+- After each merge, the workflow `Release queue` cancels the releases of older merges that wait for approval. A run started by hand may go back, so it is never cancelled.
 
 The release does this:
 
 1. It updates `ProrabBase`.
 2. It stops if the name servers of the domain are not the ones of the zone. The certificate of `app.` cannot be checked before.
 3. It builds the image for ARM and pushes it, unless the repository has it.
-4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application, then a fresh copy of the [demo company](#the-demo-company). A failed demo build does not stop the release.
+4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application. If the demo build of the release before still runs, it first waits for it, up to 15 minutes (`DEMO_WAIT_MINUTES`), so no migration runs beside a build.
 5. It updates `Prorab`. ECS starts the new version next to the old one. If the new one does not answer `/health` within 2 minutes, ECS stops it and the old one keeps running.
+6. It checks the pages that a person opens first (`scripts/release-check.ts`). It signs in to nothing and sends no form:
+   - `/health` answers `ok` with the new version within 5 minutes (`HEALTH_WAIT_MINUTES`);
+   - `/` answers 307 to `/account/sign-in`;
+   - `/account/sign-in` answers 200, and every script and style sheet of the build on it loads;
+   - `/demo` answers, and `/health/demo` says `ready`: a complete copy at `demo` with a demo login for each role (or `off` while the demo is switched off). The page `/demo` alone answers 200 without a copy. Neither signs in or changes anything. The copy is the one from before this release. If `/health/demo` says `missing`, as for the first release or a release that adds a role, the check is a warning and an error `Demo company` on the run page, never a reason to go back: the release goes on and builds a copy. When the release waits for that build, it asks `/health/demo` again afterwards and reports the answer. Only `/demo` itself not answering sends the release back.
 
-The first release creates the services without tasks, runs step 4, then starts them. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Sign-up is open since 2026-12-19 and the app does not get the code; to close sign-up, set `SIGN_UP_OPEN` in `infra/stack.ts` to false and release, then give the code to invited owners.
+   If a check fails, the release starts the version that ran before, as `--back` does, and the job fails. The job summary on GitHub lists each check and the version that runs now. Migrations stay, as each works with the old version. The first release has no earlier version, so it only fails.
+
+7. It builds a fresh copy of the [demo company](#the-demo-company) with `npm run demo:build` in a release task of the new version. The worker of the old version is stopped by then, so it cannot run the events of the copy in build. The copy at `demo` serves until the new one is complete, so `/demo` is never empty. The log and the job summary say which way the release builds it (`Demo build: ...`):
+   - **in the background**, when the release role can list tasks (`ecs:ListTasks`): the release starts the build and ends without waiting for it (about 9 minutes less). The job summary names the task. The next release waits for it before its migrations (step 4). A failed build is in the `Release` log group in CloudWatch.
+   - **in the release job**, when it may not: the release waits up to 15 minutes (`DEMO_WAIT_MINUTES`), as no next release could wait for a build in the background. A failed or slower build does not stop the release: the run page shows it as an error `Demo company`.
+
+   Either way, if the build fails, the copy at `demo` stays and the worker builds a new one the next night.
+
+The first release creates the services without tasks, runs step 4, then starts them and builds the demo. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Sign-up is open since 2026-12-19 and the app does not get the code; to close sign-up, set `SIGN_UP_OPEN` in `infra/stack.ts` to false and release, then give the code to invited owners.
 
 If the migrations fail, the release stops and the old version keeps running. The log is in the CloudWatch log group of the release task.
 
-A release of a merge first waits until CI passed on the same commit (job `wait-ci`), then runs the release gate on it (job `gate`, below), and asks for approval only then. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
+A release of a merge waits until CI passed on the same commit (job `wait-ci`) and, at the same time, runs the release gate on it (job `gate`, below). It asks for approval only when both passed. `wait-ci` waits while CI is queued or runs, up to 120 minutes (`CI_WAIT_MINUTES`): CI of `main` runs one commit after the other. It stops the release only when CI fails, does not end in time, or GitHub fails 10 calls in a row. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
 
-The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
+`wait-ci` does not wait when CI of the merged pull request already checked the same files: the head of the pull request has the same tree as the commit on `main`, it contains the commit of `main` before the merge, and its newest CI run passed. Its log then names that run. With the rule that a pull request is up to date before it merges, this is the usual case. With the merge queue, a passed CI run of the queue (`merge_group`) on the same commit is enough too, as the queue moves `main` to the commit it tested. If anything differs, or GitHub does not answer, it waits for CI of `main` as before. CI of `main` still runs and is still required for the next pull requests.
+
+The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check. The demo build in the background (step 7) needs the same permission: until then, the release builds the demo in the release job and waits for it, as before.
+
+### CI
+
+CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `main`. The required checks of `main` are `check`, `test` and `e2e`.
+
+`.github/CODEOWNERS` names `bombela1608` as the owner of `.github/workflows/` and `infra/`, so GitHub asks him to review each change of them. It blocks a merge only once the rule of `main` has "Require review from Code Owners", a setting of the owner.
+
+- The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
+- The job `e2e` passes when all of them passed. It is the required check.
+- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. One measurement is noisy even on a smooth runner, so the budgets are measured up to 3 times, and the test passes on the first try within all of them. A real regression is slow on every try and fails, with each try in the message. A try with fewer than 20 frames between the pick-up and the drop counts as no measurement. An inconclusive runner names the tries before it. The numbers of every look and try are in the summary of the job `e2e-speed`.
+- A pull request that changes only documents skips them, unless code reads one of those documents (`scripts/ci-changes.ts`). On `main` they always run.
+- The parts of a job split the tests by their recorded time, not by count (`E2E_SHARD`, `e2e/shard.ts`). A file stays whole on one part, unless its tests run in parallel mode: then they spread over the parts. The times are in `e2e/shard-times.json`. A file that is not in it counts as the median time of its project, so a new file needs no step. The split depends only on the tests and the times, so it is the same on every part, and each test runs on exactly one part.
+- The job `e2e-timings` writes the time of each spec file into the summary of the run. When the parts drift apart, refresh the times from the report of a green run of `main`: `npx playwright merge-reports --reporter json <blobs> > e2e-report.json`, then `node scripts/e2e-timings.ts e2e-report.json --shard-times > e2e/shard-times.json`. To add a part, change the number of parts in `ci.yml` (`shard` and `E2E_SHARD`).
+- A new push to a pull request cancels its older CI run.
+
+### Moving the repository to an organization
+
+GitHub's merge queue exists only for repositories of an organization. For a public repository, it is free on the free plan of an organization. The owner does these steps; each needs his account.
+
+1. Create a free organization on GitHub (Settings, Organizations, New organization, Free). Keep `bombela1608` as its owner.
+2. In `infra/cdk.json`, add the new name to `githubRepositories`, next to the old one, for example `["bombela1608/prorab-ai-agent", "<org>/prorab-ai-agent"]`. Merge that pull request, then deploy the trust from an administrator's computer: `npx cdk deploy ProrabGitHub` in `infra/`. This changes who may take the release role in AWS, so it needs the owner's approval. `infra/github.ts` accepts only `owner/name`, with no wildcards.
+3. Transfer the repository: Settings, General, Danger Zone, Transfer, to the new organization. GitHub moves issues, pull requests, the environments with their rules, secrets and variables, and redirects the old URLs.
+4. Check after the transfer:
+   - The environment `production` still allows only `main` and still asks `bombela1608` to approve.
+   - The variable `AWS_RELEASE_ROLE_ARN` and the secret `ALARM_EMAIL` are there.
+   - The GitHub App of the agents and the Vercel project `prorab-ai-agent` have access to the organization. Vercel deployments of this repository are off (`vercel.json`), so Vercel only needs to be reconnected or disconnected. The website is `bombela1608/prorab-site` and does not move.
+5. Turn on the merge queue for `main`: Settings, Branches, the rule of `main`, "Require merge queue". Keep "Require branches to be up to date" and the required checks `check`, `test` and `e2e`. The queue tests each pull request on top of the ones before it, so a branch no longer needs updating by hand. CI runs on `merge_group` (`.github/workflows/ci.yml`) and runs all end-to-end tests there.
+6. Run a release through the queue: merge one small pull request and check that CI ran on `merge_group`, that `Release` started on the push to `main`, and that the role worked.
+7. Remove the old name from `githubRepositories` and deploy `ProrabGitHub` again (owner's approval). Do it soon after step 6: after the transfer the name `bombela1608/prorab-ai-agent` is free, and a new repository under that name would pass the old trust.
+   - Later, pin the trust to the repository id instead of its name, so a rename or a new repository with the same name never passes: set the organization's OIDC subject template to include `repository_id` (GitHub API `PUT /orgs/<org>/actions/oidc/customization/sub`), then change `trustedSubjects` in `infra/github.ts` to match it and deploy `ProrabGitHub`. Both change who may take the release role, so both need the owner's approval.
+8. Point local clones and agents at the new remote: `git remote set-url origin https://github.com/<org>/prorab-ai-agent.git`. Update `gh -R` in scripts and prompts. Links to `github.com/bombela1608/prorab-ai-agent` in documents keep working through the redirect.
 
 ### The release gate
 
@@ -114,9 +163,38 @@ Before a commit is released, the main flows of an owner must pass on a productio
 npm run e2e:gate
 ```
 
-It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
+It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it with the worker on a free port (see [Local e2e ports](#local-e2e-ports)).
 
-The release workflow runs the gate in its job `gate`, on the commit of the release, after its CI and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
+The release workflow runs the gate in its job `gate`, on the commit of the release, at the same time as `wait-ci` and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
+
+### Checking a release by hand
+
+The checks of step 7 also run from any computer. They only read:
+
+```bash
+npx tsx scripts/release-check.ts https://app.prorabagent.com --version <commit>
+```
+
+Without `--version`, any version counts. It prints one line per check and ends with code 1 if one fails.
+
+### Local e2e ports
+
+In CI the end-to-end servers run on ports 3000 (the mock dev server) and 3001 (the production build). On a computer, a server of another checkout or of an earlier run often holds these ports. So `npm run e2e` and `npm run e2e:gate` choose the ports themselves (`e2e/ports.ts`):
+
+- Without settings, a run takes 3000 and 3001 if they are free, or any free port if not. Then it starts its own servers from this checkout.
+- To use a server that already runs, for example your own `npm run dev`, name both ports: `E2E_MOCK_PORT=3000 E2E_REAL_PORT=3001 npm run e2e`. A server on such a port is used as it is.
+- Run the local stack first (`docker compose up --detach --wait`, or `npm run dev` once). The tests start the app, not the database, S3 or Mailpit.
+- The local S3 service lets a page on any port of `localhost` upload (`scripts/create-bucket.ts`), so photos work on every port. Run `npx tsx scripts/create-bucket.ts` once to update an existing bucket. The script runs only against the local S3 service: it stops unless `FILES_ENDPOINT` is on `localhost` or a service of `docker-compose.yml`, so it never changes a bucket in AWS.
+
+To find who holds a port, and the folder it runs from:
+
+```bash
+lsof -nP -iTCP:3001 -sTCP:LISTEN        # the process (COMMAND, PID) that listens on 3001
+ps -o pid,etime,command -p <PID>        # how long it has run, and its command
+lsof -a -p <PID> -d cwd                 # its working folder: which checkout it belongs to
+```
+
+Stop a server only if it is yours. Leave the servers of other people and agents running, and let the run take a free port.
 
 ### Checking the Content-Security-Policy after a release
 
@@ -171,6 +249,8 @@ A migration works with the old and the new version, so going back changes only t
 2. In Actions, workflow `Release`, choose Run workflow on `main` and enter the commit in "Commit to go back to": its full SHA as GitHub shows it, or at least its first 12 characters. Approve the run as above.
 
 From a computer: `npm run release -- --back <commit>`.
+
+Going back does not wait for a demo build that still runs, and builds no copy: the copy at `demo` stays, and a build of the newer version that runs finishes and switches as usual. The data of a copy works with the older version as any other company does.
 
 Going back has its own queue in GitHub, so a merge that starts a release never cancels a waiting rollback. If a release runs at the same moment, CloudFormation refuses the second update of the stack and that run fails; run it again when the first one is done.
 
@@ -243,9 +323,13 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 
 **New copies.** A copy is built under `demo-<yyyymmdd>`. When it is complete, one transaction gives it the address `demo` and gives the old copy `demo-old-<yyyymmdd>`. Copies are built:
 
-- by each release, after the migrations;
-- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night;
+- by each release, after the update of the services;
+- by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night. The worker builds beside its rounds, on an event bus of its own, so emails, timers and events of real companies go on during the build;
 - by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
+
+**One build at a time.** Every build holds the Postgres advisory lock `DEMO_BUILD_LOCK` (`src/modules/demo/copies.ts`) on a connection of its own, from its start to its switch. While another build holds it, the build of a release waits for it, with the log line "Another build of the demo company runs; this build waits for it", and the nightly build skips that night with "... this build skips". So no build moves a copy that another one is building to an old address. The purge deletes only `demo-old-...` copies, so it never touches a copy in build. The lock ends with its connection, so a process that stops never keeps it, and a lost connection is only logged.
+
+A build of a release that waits behind the nightly build (about 9 minutes) and then builds (about 9 more) can outlast the 15 minutes of `DEMO_WAIT_MINUTES`. When the release waits for its own build, that is only an error `Demo company` on the run page. In the background, the next release stops before its migrations with "The demo build of the release before still runs", and nothing changes online: run it again when that task stops.
 
 If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them. While a copy is built, the worker runs none of its events: the build runs them at the time of its steps.
 
@@ -314,6 +398,39 @@ RDS keeps a daily backup and the changes in between for 7 days. A restore create
 | Date | Size of the database | Time to available |
 |---|---|---|
 | 2026-12-19 | 20 GB, 2.9 GB used (`db.t4g.micro`) | 9 minutes until the data was restored and the database restarted; 30 minutes until the status `available`, because RDS first backs up the new database |
+
+## The embedding service
+
+The knowledge of the assistant ([PILOT-B2](milestones/pilot/backend.md#pilot-b2-knowledge)) needs vectors of texts from BGE-M3. Online, `infra/embeddings.ts` runs this model in text-embeddings-inference as one ECS task. The application, the worker and the release task reach it at `http://embeddings.prorab.internal`; nothing else can. Its image is `docker/embeddings/Dockerfile`: the image and revision of `compose.yaml`, with the model files inside, so a start downloads nothing.
+
+It is **off** (`EMBEDDINGS_ONLINE = false` in `infra/stack.ts`). Without it, search uses words only and an uploaded document fails, as locally without the profile `embeddings`. While it is off, the templates of a release do not change.
+
+### Monthly cost (us-east-1, on-demand prices of 2026-12)
+
+| Part | Size | Per month |
+|---|---|---|
+| Fargate task, Linux x86 (the image exists for amd64 only) | 1 vCPU, 4 GB, always on: 730 h × ($0.04048 + 4 × $0.004445) | about $42.50 |
+| Public IPv4 address of the task (no NAT gateway, as for the other tasks) | 730 h × $0.005 | $3.65 |
+| Private DNS name (Cloud Map, one private hosted zone of Route 53) | 1 zone, few queries | about $0.50 |
+| Image in ECR (the CDK asset, about 5 GB with both forms of the weights) | $0.10 per GB | about $0.50 |
+| Logs | small | under $0.50 |
+| **Total** | | **about $47** |
+
+With Fargate Spot the task would cost about 70% less, about $18 in total. AWS may stop a Spot task at any time. Until ECS starts a new one, search uses words only and new documents wait; questions still get passages (done when 4 of PILOT-B2). Spot is not set; it is the owner's choice.
+
+### Switching it on (owner's approval: cost and access)
+
+1. The release role publishes the image as a CDK asset. That needs the `image-publishing` role of `cdk bootstrap` in `CDK_ROLES` of `infra/github.ts`. Merge that change, then deploy `ProrabGitHub` by hand (it changes access).
+2. Set `EMBEDDINGS_ONLINE` to true in a pull request, and merge it.
+3. The next release:
+   - builds the image (the model download takes a few minutes, once) and pushes it;
+   - starts the task;
+   - sets `EMBEDDINGS_ADAPTER=tei` and `EMBEDDINGS_URL` for the application, the worker and the release task.
+4. Check it:
+   - the task of the service `Embeddings` runs in the cluster;
+   - its log shows `Ready`;
+   - a document uploaded in `/settings/knowledge` becomes ready.
+5. To switch it off, set `EMBEDDINGS_ONLINE` back to false and release. The task, the private name and the setting go; the vectors already in the database stay.
 
 ## Checking the chat widget
 

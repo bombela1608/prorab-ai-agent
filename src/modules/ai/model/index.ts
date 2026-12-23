@@ -26,6 +26,11 @@ export interface ModelRequest {
   instructions: string;
   tools: ModelTool[];
   messages: ModelMessage[];
+  /**
+   * The time of now, from the platform. It comes after the messages, in the place of the system, so it is never in the
+   * customer's text and never in the cached instructions (decided by team in owner's absence, #685).
+   */
+  time: string;
   /** The longest answer, in tokens. */
   maxOutputTokens: number;
 }

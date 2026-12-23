@@ -11,7 +11,7 @@ import { InvoicesView } from "./invoices-view";
 
 export const metadata: Metadata = { title: t("invoices.title") };
 
-const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control bg-brand px-4 font-medium text-on-brand hover:bg-brand-hover";
+const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill bg-brand px-4 font-semibold text-on-brand hover:bg-brand-hover";
 
 /**
  * Invoices by view: Overdue, Open, Drafts, Paid and All. It opens with Overdue if there are any, otherwise with Open.

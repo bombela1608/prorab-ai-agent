@@ -23,6 +23,7 @@ import { failureText } from "../orders/slot-picker";
 import { calendarHref, EMPLOYEES_PER_PAGE, SEARCH_PARAM, type CalendarState } from "./calendar-paths";
 import { awayDuring, canMove, customerOf, sameOr, servicesOf, type TimeOffEntry, type Visit } from "./visit-model";
 import { VisitPanel } from "./visit-panel";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 /** Changes of others that come close together, such as the visits of one order, load the page once. */
 const LIVE_RELOAD_MS = 200;
@@ -272,17 +273,17 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
         <Link
           href={href({ day: addDays(state.day, -step) })}
           aria-label={state.view === "week" ? t("calendar.previousWeek") : t("calendar.previousDay")}
-          className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-2"
+          className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-2"
         >
           <ChevronLeft aria-hidden size={18} />
         </Link>
-        <Link href={href({ day: today })} className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-3 font-medium">
+        <Link href={href({ day: today })} className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-3 font-medium">
           {t("calendar.today")}
         </Link>
         <Link
           href={href({ day: addDays(state.day, step) })}
           aria-label={state.view === "week" ? t("calendar.nextWeek") : t("calendar.nextDay")}
-          className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-2"
+          className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-2"
         >
           <ChevronRight aria-hidden size={18} />
         </Link>
@@ -294,7 +295,7 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
                 key={location.id}
                 href={href({ location: location.id, page: 1 })}
                 aria-current={location.id === locationId ? "page" : undefined}
-                className="rounded-control px-2 py-1 aria-[current=page]:bg-brand-soft aria-[current=page]:font-semibold"
+                className="inline-flex min-h-control-touch items-center rounded-control px-2 py-1 aria-[current=page]:bg-brand-soft aria-[current=page]:font-semibold lg:min-h-0"
               >
                 {location.name}
               </Link>
@@ -315,7 +316,7 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
       {employees.length === 0 ? (
         <EmptyState icon={<CalendarDays size={32} />} title={t("calendar.noEmployees")} description={t("calendar.noEmployeesHint")} />
       ) : (
-        <>
+        <div data-tour={TOUR_TARGET.calendar}>
           {wide !== false && (
             <div className="hidden md:block">
               <Calendar
@@ -349,7 +350,7 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
               )}
             </nav>
           )}
-        </>
+        </div>
       )}
       {open && <VisitPanel slug={slug} visit={open} zone={zone} timeOff={timeOff} employees={employees} can={can} onClose={() => setOpenId(null)} onChanged={changed} />}
     </>

@@ -14,7 +14,7 @@ import { showsGettingStarted, type GettingStartedCard } from "./dashboard-start-
 // its record exists. The first open step is the main button to its page. Hide closes it for this person; it is gone by
 // itself once all six are done.
 
-const PRIMARY = "inline-flex min-h-control-touch shrink-0 items-center rounded-control bg-brand px-4 font-medium text-on-brand hover:bg-brand-hover lg:min-h-control";
+const PRIMARY = "inline-flex min-h-control-touch shrink-0 items-center rounded-pill bg-brand px-4 font-semibold text-on-brand hover:bg-brand-hover lg:min-h-control";
 const ROW = "flex min-h-control-touch flex-wrap items-center justify-between gap-3 px-4 py-2";
 
 /** The card on the page, with Hide sending the change. */

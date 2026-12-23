@@ -1,3 +1,5 @@
+import pg from "pg";
+import { config } from "@/platform/config";
 import type { Transaction } from "@/platform/db";
 import { errorReporter } from "@/platform/error-reporter";
 import type { EventBus } from "@/platform/events";
@@ -49,16 +51,82 @@ async function retire(tx: Transaction, id: string, now: Date): Promise<string> {
   return slug;
 }
 
-export type RenewResult = { ok: true; id: string; old: string | null } | { ok: false; error: unknown };
+/**
+ * The key of the Postgres advisory lock that every build of the demo company holds from its start to its switch: the
+ * build of a release (npm run demo:build) and the nightly build of the worker. So one build runs at a time, and no build
+ * moves a copy that another one is building to an old address, where the purge would delete it. test/demo.ts uses
+ * 7_011_011 for the address `demo` in tests.
+ */
+export const DEMO_BUILD_LOCK = 7_011_012;
+
+/** What a build does when another build holds DEMO_BUILD_LOCK: the release waits, the nightly build skips the night. */
+export type WhenBusy = "wait" | "skip";
+
+/**
+ * Takes DEMO_BUILD_LOCK on a connection of its own, as an advisory lock belongs to its session and the build runs many
+ * transactions. Returns the function that ends it, or null when `whenBusy` is skip and another build holds it. The lock
+ * ends with the connection too, so a process that stops never keeps it.
+ * Cost: one connection for the time of the build, one or two calls of the lock.
+ */
+/**
+ * The connection of DEMO_BUILD_LOCK. It stays idle for the whole build, about 9 minutes, so keepAlive notices a silent
+ * drop, and an error of the connection (a restart or failover of the database) is only logged: without a listener,
+ * Node would stop the process, in the worker with the events of real companies. The build goes on; its lock ended
+ * with the connection.
+ */
+export function buildLockClient(connectionString: string = config().DATABASE_URL): pg.Client {
+  const client = new pg.Client({ connectionString, keepAlive: true });
+  client.on("error", (error) => log.warn("The connection of the demo build lock was lost; the build goes on without it", errorFields(error)));
+  return client;
+}
+
+export async function holdBuildLock(whenBusy: WhenBusy): Promise<(() => Promise<void>) | null> {
+  const client = buildLockClient();
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ taken: boolean }>("select pg_try_advisory_lock($1) as taken", [DEMO_BUILD_LOCK]);
+    if (!rows[0].taken) {
+      if (whenBusy === "skip") {
+        log.info("Another build of the demo company runs; this build skips");
+        await client.end();
+        return null;
+      }
+      log.info("Another build of the demo company runs; this build waits for it");
+      await client.query("select pg_advisory_lock($1)", [DEMO_BUILD_LOCK]);
+    }
+  } catch (error) {
+    await client.end().catch(() => undefined);
+    throw error;
+  }
+  return async () => {
+    await client.query("select pg_advisory_unlock($1)", [DEMO_BUILD_LOCK]).catch(() => undefined);
+    // A connection that was lost (its error is logged by buildLockClient) may fail to end; the lock is gone with it.
+    await client.end().catch(() => undefined);
+  };
+}
+
+export type RenewResult = { ok: true; id: string; old: string | null } | { ok: false; error: unknown } | { ok: false; skipped: true; error?: undefined };
 
 /**
  * Builds a new copy of the demo company and, when it is complete, gives it the address `demo` in one transaction; the
  * old copy gets `demo-old-<yyyymmdd>`. If the build fails, the old copy stays at `demo`, the unfinished copy gets an
  * address of an old copy, and the error is reported. Copies left by a build that stopped, such as a worker that was
- * replaced, are moved to an old address first. `now` and `withYear` are for tests.
- * Cost: the build (about 400 commands), then one transaction of three reads and two updates.
+ * replaced, are moved to an old address first. The whole renewal holds DEMO_BUILD_LOCK: while another build holds it,
+ * `whenBusy` wait (the default, for a release) waits for it, and skip returns `skipped`. `now` and `withYear` are for tests.
+ * Cost: the lock on a connection of its own, the build (about 5,300 commands), then one transaction of three reads and two updates.
  */
-export async function renewDemoCompany(options: { bus: EventBus; now?: Date; withYear?: boolean }): Promise<RenewResult> {
+export async function renewDemoCompany(options: { bus: EventBus; now?: Date; withYear?: boolean; whenBusy?: WhenBusy }): Promise<RenewResult> {
+  const release = await holdBuildLock(options.whenBusy ?? "wait");
+  if (!release) return { ok: false, skipped: true };
+  try {
+    return await renewHoldingLock(options);
+  } finally {
+    await release();
+  }
+}
+
+/** renewDemoCompany while this process holds DEMO_BUILD_LOCK. */
+async function renewHoldingLock(options: { bus: EventBus; now?: Date; withYear?: boolean }): Promise<RenewResult> {
   const now = options.now ?? new Date();
   const id = newId();
   await asSystem(async (tx) => {
@@ -124,17 +192,22 @@ export async function claimNightlyRenewal(now: Date): Promise<boolean> {
 let renewing: Promise<RenewResult> | null = null;
 
 /**
- * The nightly job of the worker: claims the copy of this night and builds it in the background, so the rounds of the
- * worker go on. Returns the running build, or null when there is nothing to do. One build runs at a time per process.
+ * The nightly job of the worker: claims the copy of this night and starts its build in the background, on an event
+ * bus that `newBus` makes for it. It returns true at once when a build started, and never waits for the build: an
+ * async function that returned the build would wait for it, and the round of the worker with the emails of logins,
+ * the timers and the events of real companies would stop for the whole build (#631, release gate). The bus of its own
+ * keeps the places of the job groups of the worker free for the events of real companies. One build runs at a time
+ * per process; runningRenewal gives it.
  * Cost: one conditional update per call while no build runs.
  */
-export async function renewDemoCompanyIfDue(now: Date, bus: EventBus): Promise<Promise<RenewResult> | null> {
-  if (renewing || !(await claimNightlyRenewal(now))) return null;
+export async function renewDemoCompanyIfDue(now: Date, newBus: () => EventBus): Promise<boolean> {
+  if (renewing || !(await claimNightlyRenewal(now))) return false;
   log.info("Building the demo company of the night");
-  renewing = renewDemoCompany({ bus }).finally(() => {
+  // A release that builds a copy now holds the lock: then this night is skipped, as the release brings a fresh copy.
+  renewing = renewDemoCompany({ bus: newBus(), whenBusy: "skip" }).finally(() => {
     renewing = null;
   });
-  return renewing;
+  return true;
 }
 
 /** The running build of the nightly job, if any: the worker waits for it when it stops. */

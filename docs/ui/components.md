@@ -8,9 +8,10 @@ Each component has a Storybook page with all states in light theme, in English a
 
 ### AppShell
 
-Staff frame: menu, top bar, content. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`.
+Staff frame: menu, top bar, content. The top bar starts with the mark and name of the product, as the header of the website. Below 1024 px the menu becomes a drawer. The top bar holds the search, which opens with `Ctrl K` or `⌘ K`. Landmarks: the top bar is the banner, the menu the navigation "Main menu", the content the main.
 
 - Props: `nav`, `tenant`, `member`, `search`, `websiteUrl`
+- The current menu item has the brand-soft background and a brand bar at its left edge. A group with sub-items starts with a line above it.
 - States: trial and read-only banner, demo banner when `tenant.isDemo`
 
 ### DemoBanner
@@ -29,7 +30,7 @@ Customer frame with the company's name, logo and color. Bottom tabs on phones.
 
 ### AuthShell
 
-Centered card for sign-in and setup.
+Centered card for sign-in and setup, under the mark and name of the product, on a soft gradient from white to `--color-brand-soft`. The name of the app is in the banner, the card is the main.
 
 - Props: `title`, `step`
 - States: —
@@ -55,9 +56,18 @@ List on the left, details on the right. On phones one at a time.
 - Props: `list`, `detail`
 - States: nothing selected
 
+### DetailsPanel
+
+The column of facts beside the main part of a record page, such as an order, a customer or a lead. A complementary landmark named "Details". Its sections are white cards, as the parts of the main column, so the column reads as a stack of cards on the page background.
+
+- Props: `children`
+- States: —
+
 ### Tabs
 
-Views of one record, kept in the URL.
+Views of one record, kept in the URL. Sized by the width of their row, not of the screen: small text below 36 rem (a phone, or the list column of the inbox), full size above. Each view is at least 48 px high below 1024 px. If they still do not fit, they wrap; the row never scrolls.
+
+Touch height follows the screen width; text size follows the row width.
 
 - Props: `items`, `value`
 - States: with counter
@@ -104,6 +114,7 @@ Columns with cards that can be dragged or moved by menu.
 Day, week and team view with drag, resize and keyboard moves.
 
 - Props: `view`, `resources`, `events`, `onMove`
+- A visit is a brand-soft card with a brand bar at its left edge. A held visit has a dashed border, and a marked one a warning border, without the bar.
 - States: held, conflict, saving, moved back. In a read-only company or the demo a dropped visit moves back, and a toast says why
 
 ### Timeline
@@ -119,6 +130,7 @@ Workflow state in the language of the company.
 
 - Props: `machine`, `state`
 - States: one tone per meaning: neutral, info, success, warning, danger
+- A pill on the soft color of its tone, with a dot in the text color before the word. Each tone has at least 4.5:1 contrast with its background.
 - Besides the workflows, the dashboard's own states: `due`, `quoteSeen`, `quoteValidity` and `teamToday` (Working, Away, Off today)
 
 ### KpiCard
@@ -126,6 +138,7 @@ Workflow state in the language of the company.
 One number with its trend, an optional small chart, and a link.
 
 - Props: `label`, `value`, `trend` (direction `up`, `down` or `same`, with a text that says the word), `detail`, `chart`, `href`
+- A card with a link shows the brand color on its border on hover.
 - States: loading, no data
 - The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
 
@@ -179,6 +192,12 @@ History of a record.
 - Props: `items`
 - States: load older
 
+### Record sections
+
+The parts of a record page, such as an order or an invoice: cards with a title, a table head and a summary of the main numbers. The classes are in `src/ui/record-section.ts`; pages keep their own elements and landmarks. A part whose content is already framed, such as the tasks table, takes the title only.
+
+They are used on the order, invoice, customer and lead pages, and for the forms of the settings pages (locations, tax, services). A selected item in a settings list takes `bg-brand-soft` with a brand border.
+
 ### DescriptionList
 
 Names and values of a record.
@@ -202,7 +221,7 @@ Date and time in the zone of the location, with the zone shown when it differs f
 
 ### EmptyState
 
-What this page is for and the first action.
+What this page is for and the first action. The icon sits in a brand-soft circle with an accent dot, which is decoration.
 
 - Props: `title`, `action`
 - States: first use, no results
@@ -346,7 +365,7 @@ Filters and search kept in the URL.
 
 ### Button
 
-Main, secondary, quiet, danger.
+Main, secondary, quiet, danger, quiet danger. Round ends (`--radius-pill`), as the buttons of the website. Secondary shows the brand color on hover. A destructive action in a row or list, such as Remove, is the quiet danger (red text and border); the filled danger is kept for its confirmation, such as the button of the remove dialog.
 
 - Props: `tone`, `pending`
 - States: pending, disabled with reason
@@ -383,8 +402,9 @@ Asks for password, passkey or code before a sensitive action.
 
 Leads through steps on several pages. Each step points at an element with `data-tour`.
 
-- Props: `steps`, `name` (the key of the step in the session storage), `path`, `onNavigate`, `onEnd`
-- States: step, waiting for the element (no box, up to 5 seconds), element missing, small, phone sheet
+- Props: `steps` (each with an optional `action`, a button such as "Take the phone tour"), `name` (the key of the step in the session storage), `path`, `onNavigate`, `onEnd`
+- Helpers: `restartTour`, `endTour`, `isTourRunning`
+- States: step, waiting for the element (no box, up to 5 seconds), element missing, element taller than 60% of the screen (box in the corner at the bottom right), small, phone sheet
 
 ### Toast
 

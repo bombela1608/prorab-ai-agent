@@ -210,6 +210,42 @@ test("a new order can be filled in, and its create button is disabled with the r
   await expect(page.getByLabel("Job name (optional)")).toHaveValue("Invented job");
 });
 
+// #691: a sent quote has its changes in the page header, which the walk above does not reach in the mock.
+test("a sent quote shows Change and Withdraw disabled with the reason", async ({ page }) => {
+  const company = await startDemo(page, "owner");
+  await page.goto(`${company}/quotes?view=open`);
+  await reactStarted(page);
+  // A quote known to be sent: its row says Sent. The mock has sent quotes (src/mocks/quotes.ts).
+  const sent = page.getByRole("main").getByRole("row").filter({ has: page.getByRole("cell", { name: "Sent", exact: true }) }).first();
+  await sent.getByRole("rowheader").getByRole("button").click();
+  await expect(page).toHaveURL(new RegExp(`${company}/quotes/[^/?]+$`));
+  await reactStarted(page);
+  for (const name of ["Change", "Withdraw"]) {
+    const button = page.getByRole("main").getByRole("button", { name, exact: true });
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription(/Changes are switched off in the demo\./);
+  }
+});
+
+// A draft quote can be looked at in the demo, not changed or sent: it shows its preview, and Send is switched off.
+test("a draft quote shows its preview, and Send disabled with the reason", async ({ page }) => {
+  const company = await startDemo(page, "owner");
+  await page.goto(`${company}/quotes?view=open`);
+  await reactStarted(page);
+  const draft = page.getByRole("main").getByRole("row").filter({ has: page.getByRole("cell", { name: "Draft", exact: true }) }).first();
+  await draft.getByRole("rowheader").getByRole("button").click();
+  await expect(page).toHaveURL(new RegExp(`${company}/quotes/[^/?]+$`));
+  await reactStarted(page);
+  const main = page.getByRole("main");
+  // The draft is shown as the customer would get it, with the reason in place of its fields.
+  await expect(main.getByText("Changes are switched off in the demo.").first()).toBeVisible();
+  await expect(main.getByLabel("Valid until")).toHaveCount(0);
+  await expect(main.getByRole("button", { name: "Add service" })).toHaveCount(0);
+  const send = main.getByRole("button", { name: /^Send to / });
+  await expect(send).toBeDisabled();
+  await expect(send).toHaveAccessibleDescription(/Changes are switched off in the demo\./);
+});
+
 for (const [name, viewport] of [
   ["desktop", { width: 1280, height: 800 }],
   ["phone", { width: 390, height: 844 }],

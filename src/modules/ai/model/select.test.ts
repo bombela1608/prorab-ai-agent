@@ -21,7 +21,7 @@ describe("languageModels", () => {
     const { main, fallback } = await select({ AI_MODEL: "fake:written", AI_FALLBACK_MODEL: "openrouter:org/model-v1" });
     expect(main?.id).toBe("fake:written");
     expect(fallback?.id).toBe("openrouter:org/model-v1");
-    const failure = await fallback?.answer({ instructions: "", tools: [], messages: [], maxOutputTokens: 10 }, { timeoutMs: 100 }).catch((error: unknown) => error);
+    const failure = await fallback?.answer({ instructions: "", tools: [], messages: [], time: "", maxOutputTokens: 10 }, { timeoutMs: 100 }).catch((error: unknown) => error);
     // resetModules loads a second copy of the error class, so the test compares its name and reason.
     expect(failure).toMatchObject({ name: "ModelUnavailableError", reason: "not_connected" });
   });
