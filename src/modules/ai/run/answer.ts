@@ -13,7 +13,7 @@ import { runLoop, type LoopResult } from "./loop";
 import { historyOf, instructionsOf } from "./prompt";
 import { sentencesOf } from "./sentences";
 import { aiContext, PERSON_TOOLS, READ_TOOLS, type ToolScope } from "./tools";
-import { aiOff, OFF_REASONS } from "../availability";
+import { aiOff, holdStepCost, OFF_REASONS, releaseCostHold } from "../availability";
 import { clockText, localNow } from "./time";
 import { checkAnswer, cleanText } from "../checks";
 import { platformUrl } from "@/platform/hosts";
@@ -136,11 +136,16 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
         scope: tools,
         deadline: started + ANSWER_TIME_MS,
         stillCurrent: () => withTenant(tenantId, (tx) => current(tx, conversationId, turn, false)),
+        // The daily cost is checked again before each call, with what the other runs hold (review of #686).
+        mayCall: () => withTenant(tenantId, (tx) => holdStepCost(tx, tenantId, event.id, new Date(clock()))),
         clock,
       })
     : { end: { kind: "model_failed", reason: off ?? "not_set" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null };
 
-  const save = async (tx: Transaction, outcome: Outcome, error?: string) => saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, clock() - started, error);
+  const save = async (tx: Transaction, outcome: Outcome, error?: string) => {
+    await releaseCostHold(tx, event.id);
+    return saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, clock() - started, error);
+  };
   const person = loop.person;
   /** The handoff: the reason and summary of `request_person` if the model asked, else the reason of the run's end. */
   const handingOver = async (tx: Transaction, reason: string, error?: string) => {
@@ -159,6 +164,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
     const end = loop.end;
     if (end.kind === "cancelled") await withTenant(tenantId, (tx) => save(tx, "cancelled"));
     else if (off) await handOver(OFF_REASONS[off], off);
+    else if (end.kind === "cost_limit") await handOver(OFF_REASONS.cost_limit, end.kind);
     else await handOver(end.kind === "limit" && person ? person.reason : HANDOFF_REASONS[end.kind]);
     return;
   }

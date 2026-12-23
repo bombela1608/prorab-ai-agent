@@ -307,6 +307,7 @@ erDiagram
 | [`ai_run`](data-model/11-conversations-and-ai.md#ai_run) | T | One model execution |
 | [`ai_tool_call`](data-model/11-conversations-and-ai.md#ai_tool_call) | T | A command AI issued |
 | [`ai_citation`](data-model/11-conversations-and-ai.md#ai_citation) | T | Evidence behind an answer |
+| [`ai_cost_hold`](data-model/11-conversations-and-ai.md#ai_cost_hold) | T | The cost a running answer may still spend |
 | [`ai_feedback`](data-model/11-conversations-and-ai.md#ai_feedback) | T | Human rating or correction |
 | [`custom_tool`](data-model/11-conversations-and-ai.md#custom_tool) | T | Tenant's own API as an AI tool |
 | [`agent_test_case`](data-model/11-conversations-and-ai.md#agent_test_case) | T | Tenant's test for an agent |

@@ -6,7 +6,7 @@ import { withTenant } from "@/platform/tenancy";
 import type { LanguageModel } from "../model";
 import { agentChanges, ANSWER_TIME_MS, PROMPT_VERSION, type AgentInput } from "../rules";
 import { checkAnswer, cleanText } from "../checks";
-import { overCostLimit, OFF_REASONS } from "../availability";
+import { holdStepCost, overCostLimit, OFF_REASONS, releaseCostHold } from "../availability";
 import { allowedHosts, ANSWER_TOOLS, CHECK_HANDOFF_REASON, costMicrosOf, HANDOFF_REASONS, modelsFor } from "./answer";
 import { runLoop } from "./loop";
 import { historyOf, instructionsOf, type HistoryMessage } from "./prompt";
@@ -75,6 +75,8 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
   // The test chat costs as a conversation does, so it stops at the daily cost too. Its hours and switch do not count:
   // the owner tries the assistant before switching it on.
   if (spent) return { aiTry: { body: "", proposal: null, handoffReason: OFF_REASONS.cost_limit, citations: [] }, errors: [] };
+  // The test chat holds its cost like a conversation; one hold per try.
+  const holdId = newId();
   const history: HistoryMessage[] = messages.map((message) => ({ authorType: message.fromCustomer ? "customer" : "ai", body: message.body }));
   const loop = await runLoop({
     model,
@@ -84,6 +86,7 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     messages: historyOf(history, clockNow),
     scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone, conversationId: null },
     deadline: started + ANSWER_TIME_MS,
+    mayCall: () => withTenant(context.tenantId, (tx) => holdStepCost(tx, context.tenantId, holdId, new Date(clock()))),
     clock,
   });
   // The same checks as in a conversation (PILOT-B3.4): the answer stops before the first sentence that fails.
@@ -106,8 +109,9 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     }
   }
   const answered = loop.end.kind === "answer" && problem === null && !loop.person;
-  await withTenant(context.tenantId, (tx) =>
-    tx.aiRun.create({
+  await withTenant(context.tenantId, async (tx) => {
+    await releaseCostHold(tx, holdId);
+    await tx.aiRun.create({
       data: {
         id: newId(),
         tenantId: context.tenantId,
@@ -120,15 +124,15 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
         outputTokens: loop.outputTokens,
         costMicros: costMicrosOf(loop.costUsd),
         latencyMs: clock() - started,
-        error: problem ? `check_${problem}` : loop.end.kind === "model_failed" ? loop.end.reason : null,
+        error: problem ? `check_${problem}` : loop.end.kind === "model_failed" ? loop.end.reason : loop.end.kind === "cost_limit" ? loop.end.kind : null,
       },
-    }),
-  );
+    });
+  });
   return {
     aiTry: {
       body: sentences.join(" "),
       proposal: null,
-      handoffReason: loop.person ? loop.person.reason : problem ? CHECK_HANDOFF_REASON : loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : null,
+      handoffReason: loop.person ? loop.person.reason : problem ? CHECK_HANDOFF_REASON : loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : loop.end.kind === "cost_limit" ? OFF_REASONS.cost_limit : null,
       citations: loop.citations.map(({ citation }) => ({ documentTitle: citation.documentTitle, excerpt: citation.excerpt, score: citation.score })),
     },
     errors: [],
