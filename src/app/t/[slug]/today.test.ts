@@ -1,10 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { barPlace, crewLanes, visitTime } from "./today-model";
 
 const ZONE = "America/Los_Angeles";
 const DATE = "2026-12-15";
 
 describe("the time of a visit today", () => {
+  // Dates of this year are shown without the year, so the test runs in December 2026, the year of its dates.
+  beforeEach(() => vi.useFakeTimers({ now: new Date("2026-12-16T20:00:00Z"), toFake: ["Date"] }));
+  afterEach(() => vi.useRealTimers());
+
   it("shows hours for a visit within the day", () => {
     expect(visitTime({ startsAt: "2026-12-15T17:00:00.000Z", endsAt: "2026-12-15T18:30:00.000Z" }, DATE, ZONE)).toBe("09:00–10:30");
   });

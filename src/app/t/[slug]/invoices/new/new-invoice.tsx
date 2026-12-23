@@ -123,7 +123,7 @@ export function NewInvoice({ slug, setting, order, customerId }: { slug: string;
         <label className="flex flex-col gap-1">
           {t("invoices.addLine")}
           <select
-            className="min-h-control rounded-control border border-border-input bg-surface px-2 text-base"
+            className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-2 text-base"
             value={serviceId}
             onChange={(event) => setServiceId(event.target.value)}
           >

@@ -1880,6 +1880,7 @@
     "date": "Date",
     "status": "Status",
     "collectedBy": "Collected by",
+    "actions": "Actions",
     "notOnInvoice": "not on an invoice yet",
     "nobody": "—",
     "takeBack": "Take back",
@@ -1994,6 +1995,7 @@
     },
     "visitor": "A visitor",
     "customer": "A customer",
+    "partOf": "{part} of {whole}",
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
     },
