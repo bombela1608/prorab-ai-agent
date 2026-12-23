@@ -370,15 +370,18 @@ describe("a received payment", () => {
   it("with receipts switched on but messages to customers off is given its receipt and PDF, and no email goes", async () => {
     await emailReceipts(true);
     await messagesToCustomers(false);
-    const address = `master-${Date.now()}@customer.example`;
-    const invoice = await issued(await customer(address));
-    const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
-    const paymentId = await record(customerId, [{ invoiceId: invoice.id, amount: 3000 }], 3000);
-    await receive(paymentId);
-    expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
-    expect(sentTo(address)).toHaveLength(0);
-    expect(await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).toMatchObject({ sentTo: null, sentAt: null });
-    await messagesToCustomers(true);
+    try {
+      const address = `master-${Date.now()}@customer.example`;
+      const invoice = await issued(await customer(address));
+      const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
+      const paymentId = await record(customerId, [{ invoiceId: invoice.id, amount: 3000 }], 3000);
+      await receive(paymentId);
+      expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
+      expect(sentTo(address)).toHaveLength(0);
+      expect(await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).toMatchObject({ sentTo: null, sentAt: null });
+    } finally {
+      await messagesToCustomers(true);
+    }
   });
 
   const numberOf = async (paymentId: string) => (await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).number;

@@ -236,8 +236,9 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
 
 /**
  * Does the company email receipts to its customers? Only when it switched receipts on (RECEIPT_EMAIL_SETTING) and
- * messages to customers are on at all (CUSTOMER_MESSAGES_SETTING, PILOT-B8): the owner's master switch stops every
- * email to customers, receipts too (review of #667). Cost: two reads by key.
+ * messages to customers are on (CUSTOMER_MESSAGES_SETTING, PILOT-B8): with that switch off no receipt is emailed,
+ * though the receipt and its PDF are still made (review of #667). Invoice emails (sendInvoice) do not read it.
+ * Cost: two reads by key.
  */
 async function receiptsEmailed(tx: Transaction): Promise<boolean> {
   return (await switchOn(tx, CUSTOMER_MESSAGES_SETTING)) && (await switchOn(tx, RECEIPT_EMAIL_SETTING));
