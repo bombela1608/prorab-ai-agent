@@ -286,9 +286,41 @@ input AiTryMessage {
 type AiTry {
   body: String!
   "Card that the customer would see."
-  proposal: JSON
+  proposal: AiTryProposal
   handoffReason: String
   citations: [Citation!]!
+}
+
+enum AiTryProposalAction {
+  BOOK
+  MOVE
+  CANCEL
+}
+
+enum AiTryProposalState {
+  OPEN
+  BOOKED
+  EXPIRED
+}
+
+enum AiTryContactField {
+  NAME
+  PHONE
+}
+
+"The booking card of the chat on a website (WidgetProposal in openapi.yaml), without a hold and an order: the test chat books nothing."
+type AiTryProposal {
+  id: ID!
+  action: AiTryProposalAction!
+  state: AiTryProposalState!
+  "Names of the services."
+  services: [String!]!
+  startsAt: DateTime!
+  timeZone: String
+  address: String
+  price: Money!
+  "What the customer would still be asked for before the booking."
+  missing: [AiTryContactField!]!
 }
 
 type AiTryPayload {

@@ -70,3 +70,6 @@ export function allowedOrigin(value: string): string | null {
   if (url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname) && onThisComputer()) return url.origin;
   return null;
 }
+
+/** The event that asks the worker for an answer of AI, in the job group `ai` (PILOT-B3.3). */
+export const AI_RUN_REQUESTED = "ai_run.requested";
