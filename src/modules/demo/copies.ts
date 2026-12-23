@@ -68,8 +68,20 @@ export type WhenBusy = "wait" | "skip";
  * ends with the connection too, so a process that stops never keeps it.
  * Cost: one connection for the time of the build, one or two calls of the lock.
  */
+/**
+ * The connection of DEMO_BUILD_LOCK. It stays idle for the whole build, about 9 minutes, so keepAlive notices a silent
+ * drop, and an error of the connection (a restart or failover of the database) is only logged: without a listener,
+ * Node would stop the process, in the worker with the events of real companies. The build goes on; its lock ended
+ * with the connection.
+ */
+export function buildLockClient(connectionString: string = config().DATABASE_URL): pg.Client {
+  const client = new pg.Client({ connectionString, keepAlive: true });
+  client.on("error", (error) => log.warn("The connection of the demo build lock was lost; the build goes on without it", errorFields(error)));
+  return client;
+}
+
 async function holdBuildLock(whenBusy: WhenBusy): Promise<(() => Promise<void>) | null> {
-  const client = new pg.Client({ connectionString: config().DATABASE_URL });
+  const client = buildLockClient();
   await client.connect();
   try {
     const { rows } = await client.query<{ taken: boolean }>("select pg_try_advisory_lock($1) as taken", [DEMO_BUILD_LOCK]);

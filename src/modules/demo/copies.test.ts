@@ -14,7 +14,7 @@ import { fireDueTimers } from "@/platform/transitions/timers";
 import { HOUR_MS } from "@/platform/time/units";
 import { createCompany } from "../../../test/companies";
 import { holdDemoAddress } from "../../../test/demo";
-import { claimNightlyRenewal, DEMO_BUILD_LOCK, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
+import { buildLockClient, claimNightlyRenewal, DEMO_BUILD_LOCK, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
 import { purgeOldDemoCopies } from "./purge";
 
 // PILOT-B11, slice B11.4 (#584): a new copy of the demo company replaces the old one at the address `demo` in one
@@ -188,6 +188,18 @@ describe("one build of the demo company at a time", () => {
     } finally {
       vi.restoreAllMocks();
       await release();
+    }
+  });
+
+  it("only logs an error of the lock connection, so a lost connection never stops the worker", () => {
+    const client = buildLockClient("postgresql://localhost:1/none");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // Without a listener, EventEmitter throws an emitted error, and Node would end the process.
+      expect(() => client.emit("error", new Error("terminating connection due to administrator command"))).not.toThrow();
+      expect(String(logged.mock.calls[0]?.[0])).toContain("The connection of the demo build lock was lost");
+    } finally {
+      vi.restoreAllMocks();
     }
   });
 

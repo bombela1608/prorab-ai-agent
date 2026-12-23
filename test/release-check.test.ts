@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkRelease, type Fetch, HEALTH_WAIT_MINUTES, pageAssets, releaseOutcome, summary } from "../scripts/release-check";
+import { checkDemo, checkRelease, demoAfterBuildLine, type Fetch, HEALTH_WAIT_MINUTES, pageAssets, releaseOutcome, summary } from "../scripts/release-check";
 
 // The checks after a release read the pages that a person opens first, with a fake network here. They never sign in.
 
@@ -111,7 +111,7 @@ describe("the checks after a release", () => {
     // The page /demo answers 200 without a copy, so the check asks /health/demo, which signs in to nothing.
     const { fetch, calls } = site({ ...working(), "/health/demo": { status: 503, body: JSON.stringify({ status: "missing" }) } });
     const demo = (await checkRelease(fetch, APP, "abc123def456", clock()))[3];
-    expect(demo).toMatchObject({ ok: false });
+    expect(demo).toMatchObject({ ok: false, rollback: false });
     expect(demo.detail).toMatch(/^status 200, but \/health\/demo answers 503 \{"status":"missing"\}: no copy a visitor can enter$/);
     expect(calls).toContain("/health/demo");
     expect(calls.some((path) => path.startsWith("/auth"))).toBe(false);
@@ -124,6 +124,58 @@ describe("the checks after a release", () => {
     expect((await checkRelease(site(working()).fetch, APP, "abc123def456", clock()))[3]).toMatchObject({ ok: true, detail: "status 200, a copy at demo" });
     const { fetch } = site({ ...working(), "/health/demo": { status: 200, body: JSON.stringify({ status: "off" }) } });
     expect((await checkRelease(fetch, APP, "abc123def456", clock()))[3]).toMatchObject({ ok: true, detail: "status 200, the demo is switched off" });
+  });
+});
+
+// Review of #710: a problem of the demo copy never rolls back the app. Only /demo itself not answering does.
+describe("a demo copy that is missing", () => {
+  const missing = () => site({ ...working(), "/health/demo": { status: 503, body: JSON.stringify({ status: "missing" }) } });
+
+  it("never sends the release back: it is a warning, and the release goes on to build a copy", async () => {
+    const results = await checkRelease(missing().fetch, APP, "abc123def456", clock());
+    const outcome = releaseOutcome(results, "abc123def456", "fed654cba321");
+    expect(outcome.ok).toBe(true);
+    expect(outcome.rollbackTo).toBeUndefined();
+    expect(outcome.demoProblems.map((problem) => problem.name)).toEqual(["/demo answers"]);
+    expect(outcome.text).toMatch(/The demo copy is not ready, so the release builds one now; a problem of the demo never sends the release back\.$/);
+    expect(summary(results, outcome.text)).toContain("- WARN /demo answers: status 200, but /health/demo answers 503");
+  });
+
+  it("lets the first release, which has no copy and no earlier version, end well and build the copy", async () => {
+    const outcome = releaseOutcome(await checkRelease(missing().fetch, APP, "abc123def456", clock()), "abc123def456", undefined);
+    expect(outcome).toMatchObject({ ok: true });
+    // checkOrGoBack returns on ok, and every release builds the demo after it, the first one too.
+    const release = readFileSync("scripts/release.ts", "utf8");
+    const main = release.slice(release.indexOf("async function main()"));
+    expect(main.indexOf("await buildDemo(stackOutputs(MAIN_STACK)!, mode);")).toBeGreaterThan(main.indexOf("await checkOrGoBack(tag, previous, alarmEmail);"));
+    expect(main.slice(main.indexOf("await checkOrGoBack("))).not.toMatch(/if \(.*previous/);
+  });
+
+  it("lets a release that adds a role build its copy: the copy of the version before has no login for it", async () => {
+    // /health/demo answers missing when a role of DEMO_ROLES has no demo login (src/modules/identity/demo.test.ts).
+    const results = await checkRelease(missing().fetch, APP, "abc123def456", clock());
+    const outcome = releaseOutcome(results, "abc123def456", "fed654cba321");
+    expect(outcome.ok).toBe(true);
+    expect(outcome.rollbackTo).toBeUndefined();
+  });
+
+  it("still goes back when /demo itself does not answer", async () => {
+    const { fetch } = site({ ...working(), "/demo": { status: 500 } });
+    const results = await checkRelease(fetch, APP, "abc123def456", clock());
+    expect(results[3]).toMatchObject({ ok: false, detail: "status 500" });
+    expect(results[3].rollback).toBeUndefined();
+    expect(releaseOutcome(results, "abc123def456", "fed654cba321").rollbackTo).toBe("fed654cba321");
+  });
+
+  it("reports the copy again after a build the release waited for, never as a reason to go back", async () => {
+    expect(demoAfterBuildLine(await checkDemo(site(working()).fetch, APP))).toBe("After the demo build: /demo answers: status 200, a copy at demo.");
+    expect(demoAfterBuildLine(await checkDemo(missing().fetch, APP))).toMatch(/^::error title=Demo company::After the demo build, \/demo answers fails: .*The new version stays online/);
+    const release = readFileSync("scripts/release.ts", "utf8");
+    const build = release.slice(release.indexOf("async function buildDemo("), release.indexOf("/** The version that runs now:"));
+    const after = build.slice(build.indexOf("demoBuildReport(result)"));
+    expect(after).toContain("demoAfterBuildLine(await checkDemo(");
+    expect(after).not.toContain("deploy(");
+    expect(after).not.toContain("throw");
   });
 });
 
@@ -142,6 +194,7 @@ describe("the outcome of the checks", () => {
       ok: false,
       rollbackTo: "fed654cba321",
       text: "The checks of version abc123def456 failed, so the release goes back to version fed654cba321.",
+      demoProblems: [],
     });
   });
 
@@ -151,7 +204,7 @@ describe("the outcome of the checks", () => {
   });
 
   it("is online when every check passed", () => {
-    expect(releaseOutcome([{ name: "x", ok: true, detail: "" }], "abc123def456", "fed654cba321")).toEqual({ ok: true, text: "Version abc123def456 is online and passed the checks." });
+    expect(releaseOutcome([{ name: "x", ok: true, detail: "" }], "abc123def456", "fed654cba321")).toEqual({ ok: true, text: "Version abc123def456 is online and passed the checks.", demoProblems: [] });
   });
 
   it("writes a summary with each check and what the release did", () => {

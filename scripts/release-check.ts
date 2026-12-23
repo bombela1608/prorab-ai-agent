@@ -19,7 +19,11 @@ export const DEMO_PATH = "/demo";
 const ASSET_PREFIX = "/_next/";
 
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
-export type CheckResult = { name: string; ok: boolean; detail: string };
+/**
+ * One check. `rollback: false` marks a failure that never sends the release back: a problem of the demo copy, which the
+ * release repairs with its own demo build (review of #710). Every other failure goes back.
+ */
+export type CheckResult = { name: string; ok: boolean; detail: string; rollback?: false };
 
 interface Clock {
   sleep: (ms: number) => Promise<void>;
@@ -116,7 +120,15 @@ export async function checkDemo(fetch: Fetch, base: string): Promise<CheckResult
   const body = (await state.json().catch(() => ({}))) as { status?: string };
   if (state.status === 200 && body.status === "ready") return { name, ok: true, detail: `status ${page.status}, a copy at demo` };
   if (state.status === 200 && body.status === "off") return { name, ok: true, detail: `status ${page.status}, the demo is switched off` };
-  return { name, ok: false, detail: `status ${page.status}, but ${DEMO_STATE_PATH} answers ${state.status} ${JSON.stringify(body)}: no copy a visitor can enter` };
+  // The page answers, so the app works: the copy is missing or lacks a login, as for the first release or a new role.
+  // The release goes on and builds one; going back would not bring a copy either.
+  return { name, ok: false, rollback: false, detail: `status ${page.status}, but ${DEMO_STATE_PATH} answers ${state.status} ${JSON.stringify(body)}: no copy a visitor can enter` };
+}
+
+/** The line about the copy after a demo build that the release waited for. Never a reason to go back. */
+export function demoAfterBuildLine(result: CheckResult): string {
+  if (result.ok) return `After the demo build: ${result.name}: ${result.detail}.`;
+  return `::error title=Demo company::After the demo build, ${result.name} fails: ${result.detail}. The new version stays online; see the Release log group in CloudWatch.`;
 }
 
 /** All checks after a release, in the order a person meets them. Health first: without the new version the rest says little. */
@@ -126,22 +138,32 @@ export async function checkRelease(fetch: Fetch, base: string, version: string |
   return [health, await checkRoot(fetch, base), await checkSignIn(fetch, base), await checkDemo(fetch, base)];
 }
 
-/** What a release does after its checks: nothing, or go back to the version that ran before it. */
-export type Outcome = { ok: boolean; rollbackTo?: string; text: string };
+/**
+ * What a release does after its checks: nothing, or go back to the version that ran before it. `demoProblems` are the
+ * failed checks of the demo copy, which never go back: the release reports them and builds a copy.
+ */
+export type Outcome = { ok: boolean; rollbackTo?: string; text: string; demoProblems: CheckResult[] };
 
 /**
  * The outcome of the checks of the release of `tag`. If one failed, the release goes back to `previous`, the version
  * that ran before the update, as `npm run release -- --back <previous>` would. The first release has no previous version.
  */
 export function releaseOutcome(results: CheckResult[], tag: string, previous: string | undefined): Outcome {
-  if (results.every((result) => result.ok)) return { ok: true, text: `Version ${tag} is online and passed the checks.` };
-  if (previous && previous !== tag) return { ok: false, rollbackTo: previous, text: `The checks of version ${tag} failed, so the release goes back to version ${previous}.` };
-  return { ok: false, text: `The checks of version ${tag} failed, and no earlier version is known, so nothing goes back. Fix the cause and release again.` };
+  const demoProblems = results.filter((result) => !result.ok && result.rollback === false);
+  const failed = results.filter((result) => !result.ok && result.rollback !== false);
+  if (failed.length === 0) {
+    const demo = demoProblems.length ? " The demo copy is not ready, so the release builds one now; a problem of the demo never sends the release back." : "";
+    return { ok: true, text: `Version ${tag} is online and passed the checks.${demo}`, demoProblems };
+  }
+  if (previous && previous !== tag) {
+    return { ok: false, rollbackTo: previous, text: `The checks of version ${tag} failed, so the release goes back to version ${previous}.`, demoProblems };
+  }
+  return { ok: false, text: `The checks of version ${tag} failed, and no earlier version is known, so nothing goes back. Fix the cause and release again.`, demoProblems };
 }
 
 /** One line per check, for the log. */
 export function reportLines(results: CheckResult[]): string[] {
-  return results.map((result) => `${result.ok ? "PASS" : "FAIL"} ${result.name}${result.detail ? `: ${result.detail}` : ""}`);
+  return results.map((result) => `${result.ok ? "PASS" : result.rollback === false ? "WARN" : "FAIL"} ${result.name}${result.detail ? `: ${result.detail}` : ""}`);
 }
 
 /** The summary of the job on GitHub (Markdown): what failed and what the release did about it. */

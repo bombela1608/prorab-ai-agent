@@ -67,7 +67,7 @@ export const MIGRATIONS: TaskJob = {
  */
 export const DEMO_BUILD: TaskJob = {
   minutes: DEMO_WAIT_MINUTES,
-  stillRuns: `The demo build of the release before still runs after ${DEMO_WAIT_MINUTES} minutes. Nothing changed online. Wait until that release task stops (ECS, cluster, tab Tasks), then release again.`,
+  stillRuns: `The demo build of the release before still runs after ${DEMO_WAIT_MINUTES} minutes. Nothing changed online. It may have waited for the nightly build first (DEMO_BUILD_LOCK, about 9 minutes), then built its own copy (about 9 more). Wait until that release task stops (ECS, cluster, tab Tasks; its log says when it waited), then release again.`,
 };
 
 /** The last status of a task, as ECS describes it. */

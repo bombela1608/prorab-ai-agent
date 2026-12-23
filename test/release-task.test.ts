@@ -64,6 +64,8 @@ describe("waitForStop", () => {
     const error = await waitForStop(() => ({ lastStatus: "RUNNING" }), sleep, now, DEMO_BUILD).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(TaskStillRunsError);
     expect((error as Error).message).toMatch(/demo build of the release before still runs after 15 minutes. Nothing changed online/);
+    // A build of a release may first wait for the nightly build behind DEMO_BUILD_LOCK: the message says so.
+    expect((error as Error).message).toContain("It may have waited for the nightly build first (DEMO_BUILD_LOCK");
     expect(now()).toBeLessThan(DEMO_WAIT_MINUTES * 60_000 + MIGRATION_POLL_SECONDS * 1000 + 1);
   });
 });
