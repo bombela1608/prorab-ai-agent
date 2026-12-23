@@ -365,7 +365,7 @@ Filters and search kept in the URL.
 
 ### Button
 
-Main, secondary, quiet, danger. Round ends (`--radius-pill`), as the buttons of the website. Secondary shows the brand color on hover.
+Main, secondary, quiet, danger, quiet danger. Round ends (`--radius-pill`), as the buttons of the website. Secondary shows the brand color on hover. A destructive action in a row or list, such as Remove, is the quiet danger (red text and border); the filled danger is kept for its confirmation, such as the button of the remove dialog.
 
 - Props: `tone`, `pending`
 - States: pending, disabled with reason
