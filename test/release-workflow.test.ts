@@ -24,9 +24,10 @@ describe("release workflow", () => {
     expect(packageJson.scripts["e2e:gate"]).toBe("RELEASE_GATE=1 playwright test --project=integration --grep @release-gate");
   });
 
-  it("runs the gate on the commit of the release, after its CI, and not when going back", () => {
+  it("runs the gate on the commit of the release, at the same time as wait-ci, and not when going back", () => {
     const gate = job("gate");
-    expect(gate).toContain("needs: wait-ci");
+    // Not after wait-ci: the two together took 30 to 50 minutes one after the other.
+    expect(gate).not.toContain("needs:");
     expect(gate).toContain("if: ${{ !inputs.back }}");
     expect(gate).toContain("ref: ${{ github.sha }}");
     expect(gate).toContain("run: npm run build");
@@ -39,6 +40,26 @@ describe("release workflow", () => {
   it("releases only after a passed gate, and goes back without it", () => {
     const release = job("release");
     expect(release).toContain("needs: [wait-ci, gate]");
-    expect(release).toContain("if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.gate.result == 'success')) }}");
+    expect(release).toContain(
+      "if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.wait-ci.outputs.superseded != 'true' && needs.gate.result == 'success' && needs.gate.outputs.superseded != 'true')) }}",
+    );
+  });
+
+  it("waits for CI with scripts/release-queue.ts and skips the release when main moved on", () => {
+    const waitCi = job("wait-ci");
+    expect(waitCi).toContain("run: node scripts/release-queue.ts wait-ci");
+    expect(waitCi).toContain("superseded: ${{ steps.wait.outputs.superseded }}");
+    // The old loop in bash ended on the first failed call to GitHub (run 51107949648).
+    expect(waitCi).not.toContain("gh run list");
+    const gate = job("gate");
+    expect(gate).toContain("run: node scripts/release-queue.ts superseded");
+    expect(gate).toContain("superseded: ${{ steps.fresh.outputs.superseded }}");
+  });
+
+  it("cancels the releases of older merges that wait for approval after each merge", () => {
+    const queue = readFileSync(".github/workflows/release-queue.yml", "utf8");
+    expect(queue).toContain("branches: [main]");
+    expect(queue).toContain("actions: write");
+    expect(queue).toContain("run: node scripts/release-queue.ts cancel-stale");
   });
 });
