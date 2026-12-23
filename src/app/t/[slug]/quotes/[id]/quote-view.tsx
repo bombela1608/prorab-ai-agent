@@ -16,6 +16,7 @@ import {
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { newKey, useRunChange } from "@/ui/data/client";
+import { useReadOnlyReason } from "@/ui/data/shell";
 import { describeFailure, type Outcome } from "@/ui/data/outcome";
 import { DocumentPreview } from "@/ui/document-preview";
 import { formatMoment, formatMoney } from "@/ui/format";
@@ -86,6 +87,8 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
   const [reviewing, setReviewing] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  // PILOT-F10: in the demo or a read-only company the changes of a quote stay visible, disabled with the reason.
+  const readOnly = useReadOnlyReason();
   const [reason, setReason] = useState("");
   const [step, setStep] = useState<{ pending: boolean; problem: string | null }>({ pending: false, problem: null });
   const [savedDraft, setSavedDraft] = useState<QuoteDraft>(() => draftOf(initial));
@@ -104,7 +107,8 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   const counter = useRef(0);
   const newLineKey = useCallback(() => `new-${++counter.current}`, []);
   const isNew = quote.id === "";
-  const editable = canManage && quote.status === "DRAFT";
+  // In the demo a draft is shown as the customer would get it, not as an editor: its changes are switched off.
+  const editable = canManage && quote.status === "DRAFT" && readOnly === null;
   const services = data.catalogItems.nodes.filter((item) => !item.archivedAt);
   const choices = services.map((item) => ({ id: item.id, name: item.name, price: item.basePrice?.amount ?? null }));
   const input = useMemo(() => inputOf(quote, draft, currency), [quote, draft, currency]);
@@ -207,7 +211,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   ];
   // Sending needs the draft as saved: the customer gets what the server has.
   const canReview = editable && !isNew && input !== null && input.lines.length > 0 && sameDraft(draft, savedDraft) && saving.kind !== "saving" && saving.kind !== "conflict";
-  const field = "min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base";
+  const field = "min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base";
   const time = (value: string | null | undefined) => (value ? formatMoment(value, timeZone) : t("quotes.notYet"));
 
   return (
@@ -220,11 +224,15 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
           canManage && !isNew && (
             <div className="flex flex-wrap gap-2">
               {quote.status === "SENT" && (
-                <Button pending={step.pending} onClick={() => void revise()}>
+                <Button pending={step.pending} disabledReason={readOnly ?? undefined} onClick={() => void revise()}>
                   {t("quotes.change")}
                 </Button>
               )}
-              {WITHDRAWABLE.includes(quote.status) && !withdrawing && <Button onClick={() => setWithdrawing(true)}>{t("quotes.withdraw")}</Button>}
+              {WITHDRAWABLE.includes(quote.status) && !withdrawing && (
+                <Button disabledReason={readOnly ?? undefined} onClick={() => setWithdrawing(true)}>
+                  {t("quotes.withdraw")}
+                </Button>
+              )}
             </div>
           )
         }
@@ -245,7 +253,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
             </label>
             <div className="flex gap-2">
               <Button onClick={() => setWithdrawing(false)}>{t("quotes.cancel")}</Button>
-              <Button tone="danger" pending={step.pending} onClick={() => void withdraw()}>
+              <Button tone="danger" pending={step.pending} disabledReason={readOnly ?? undefined} onClick={() => void withdraw()}>
                 {t("quotes.withdrawConfirm")}
               </Button>
             </div>
@@ -328,7 +336,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
           </>
         ) : (
           <div data-tour={TOUR_TARGET.quoteLines} className="flex flex-col gap-4">
-            {quote.status === "DRAFT" && <p className="text-text-muted">{t("quotes.readOnly")}</p>}
+            {quote.status === "DRAFT" && <p className="text-text-muted">{readOnly ?? t("quotes.readOnly")}</p>}
             <DocumentPreview
               title={title}
               customer={quote.customer.displayName}
@@ -339,6 +347,13 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
               validUntil={quote.validUntil}
               message={quote.message ?? null}
             />
+            {quote.status === "DRAFT" && canManage && !isNew && readOnly && (
+              <div className="flex flex-wrap gap-2">
+                <Button tone="primary" disabledReason={readOnly}>
+                  {t("quotes.send", { customer: quote.customer.displayName })}
+                </Button>
+              </div>
+            )}
           </div>
         )}
 
