@@ -50,15 +50,11 @@ const REAL_SERVERS = [
     env: REAL_ENV,
     reuseExistingServer: PORTS.reuse,
     timeout: 600_000,
-    // DIAGNOSTIC for #732, to be removed: the log of the server in the job.
-    ...(process.env.E2E_SERVER_LOGS ? { stdout: "pipe" as const } : {}),
   },
   {
     // Sends the emails and fires the timers of the real server.
     command: "npm run worker",
     wait: { stdout: /Worker started/ },
-    // DIAGNOSTIC for #732, to be removed: the log of the worker in the job.
-    ...(process.env.E2E_SERVER_LOGS ? { stdout: "pipe" as const } : {}),
     env: REAL_ENV,
     reuseExistingServer: PORTS.reuse,
     timeout: 120_000,
