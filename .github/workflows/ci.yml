@@ -3,6 +3,9 @@ name: CI
 
 on:
   pull_request:
+  # The merge queue of main (docs/operations.md#moving-the-repository-to-an-organization) waits for the required checks
+  # of this workflow on the commit it is about to merge.
+  merge_group:
   push:
     branches: [main]
 
