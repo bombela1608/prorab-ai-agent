@@ -124,7 +124,7 @@ describe("tenant and settings", () => {
       { key: "company.contact", value: { phone: "", email: "" } },
       { key: "reminders.visits", value: true },
       { key: "reminders.invoices", value: true },
-      { key: "orders.cancellation", value: { freeHours: 24, late: "ask", fee: 0 } },
+      { key: "orders.cancellation", value: { freeHours: 24, late: "ask", fee: 0, taxed: false } },
     ]);
     const set = await client('mutation { tenantSettingSet(key: "onboarding.closed", value: true) { tenantSetting { key value } errors { code } } }');
     expect(set.data?.tenantSettingSet).toEqual({ tenantSetting: { key: "onboarding.closed", value: true }, errors: [] });

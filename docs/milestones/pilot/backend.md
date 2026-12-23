@@ -451,8 +451,8 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 *Cancelling*
 - Cancelling late follows the company's rule: free, with a fee, or decided by a person.
-- `free`: the order is cancelled. `fee`: it is cancelled, and a draft invoice with the fee is made for the customer. `ask`: the order stays, and the office gets a task.
-- The rule counts for the customer in the portal and for a link. A member of the office always cancels at once, and chooses with `chargeFee` whether the fee is charged.
+- `free`: the order is cancelled. `fee`: it is cancelled, and a draft invoice with the fee is made for the customer. `ask`: the order stays, and the office gets a task, one for each time of the next visit, however often the customer clicks.
+- The rule counts for the customer in the portal and for a link, for the visitor of the chat and for the chat agent that cancels for them. A member of the office always cancels at once, and chooses with `chargeFee` whether the fee is charged. The system and a workflow cancel at once too.
 - If money was taken for a cancelled order, the office gets a task to give it back.
 - Moving a visit late in the portal is possible only under the rule `free`.
 
@@ -464,10 +464,10 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 - In every channel, an address without a position counts 30 minutes. That includes a postal code alone and an address in the chat that is not saved yet. So the time that was offered can also be booked.
 - When a position is found, the travel time of the visits at this address and of their neighbours is calculated again. No visit moves. If the time to travel does not fit before the next visit, the period ends at the start of the next visit, and the calendar marks both with `travel_time`.
 - The travel time after a visit is part of `appointment_assignment.period`, so the exclusion constraint of the database also protects it.
-- Late means less than 24 hours before the visit, unless the company changes it. The rule is the setting `orders.cancellation`, with `freeHours`, `late` and `fee`. The start value is 24 hours and `ask`.
+- Late means less than 24 hours before the visit, unless the company changes it. The rule is the setting `orders.cancellation`, with `freeHours`, `late`, `fee` and `taxed`. The start value is 24 hours, `ask` and untaxed.
 - Late is counted to the next visit of the order that has not started. An order without such a visit is never late. The value of `orders.cancellation` is `{ freeHours, late, fee }`: `freeHours` from 0 to 720, `late` one of `free`, `fee` and `ask`, and `fee` in cents of the company's currency, above zero under `fee` (#451, decided by team in owner's absence).
 - `chargeFee` of a member needs a late cancellation and a fee in the rule; otherwise `VALIDATION` with `not_late` or `fee_missing`. It works under every rule (#451, decided by team in owner's absence).
-- The fee is an amount, with the tax rate of the company. The invoice names the order in its text but is not linked to it, because the balance of a cancelled order is zero.
+- The fee is an amount. It gets the tax rate of the company only when `taxed` is true; the start value is false, because whether a cancellation fee is taxed differs by state (decided by the owner, 2026-12-22). The invoice names the order in its text but is not linked to it, because the balance of a cancelled order is zero.
 - `certified_until` and resources such as rooms stay unused.
 - Travel fees are not charged. `travelFee` of an area returns `VALIDATION` unless it is zero.
 

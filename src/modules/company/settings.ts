@@ -12,15 +12,17 @@ const FREE_HOURS_MAX = 720;
 /**
  * The rule for late cancelling. Less than `freeHours` before the visit is late; then `late` decides: `free` cancels,
  * `fee` cancels and drafts an invoice of `fee`, in cents of the company's currency, and `ask` leaves the order for the
- * office to decide. The start value is 24 hours and `ask`.
+ * office to decide. With `taxed` the fee line gets the tax rate of the company, else none: whether a cancellation fee
+ * is taxed differs by state, so each company chooses (decided 2026-12-22). The start value is 24 hours, `ask`, untaxed.
  */
 export const cancellationRule = z.object({
   freeHours: z.number().int().min(0).max(FREE_HOURS_MAX),
   late: z.enum(["free", "fee", "ask"]),
   fee: z.number().int().min(0),
+  taxed: z.boolean().default(false),
 }).refine((rule) => rule.late !== "fee" || rule.fee > 0, { message: "The rule fee needs a fee above zero.", path: ["fee"] });
 export type CancellationRule = z.infer<typeof cancellationRule>;
-export const DEFAULT_CANCELLATION: CancellationRule = { freeHours: 24, late: "ask", fee: 0 };
+export const DEFAULT_CANCELLATION: CancellationRule = { freeHours: 24, late: "ask", fee: 0, taxed: false };
 
 /**
  * Settings that a company can change in the MVP, with the type of each value and its default.

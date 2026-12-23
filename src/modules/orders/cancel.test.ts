@@ -61,8 +61,8 @@ beforeAll(async () => {
   member = await contextOf(company.id, founder);
 });
 
-async function setRule(late: "free" | "fee" | "ask", fee = FEE) {
-  expect((await run(SETTING, { value: { freeHours: FREE_HOURS, late, fee } })).data!.tenantSettingSet.errors).toEqual([]);
+async function setRule(late: "free" | "fee" | "ask", fee = FEE, taxed?: boolean) {
+  expect((await run(SETTING, { value: { freeHours: FREE_HOURS, late, fee, ...(taxed === undefined ? {} : { taxed }) } })).data!.tenantSettingSet.errors).toEqual([]);
 }
 
 /** A confirmed order with one visit; the limit of free cancelling is FREE_HOURS before the visit. */
@@ -82,9 +82,9 @@ async function confirmedOrder() {
   return { orderId, number, inTime: new Date(limit - MINUTE_MS), late: new Date(limit + MINUTE_MS) };
 }
 
-/** Cancels as the customer, as the portal and a link will, at the given time. */
-function cancelAsCustomer(orderId: string, at: Date) {
-  const context: RequestContext = { ...member, actor: { type: "customer", id: customerId }, requestId: newId(), now: at };
+/** Cancels as the customer, as the portal and a link will, at the given time; or as another actor. */
+function cancelAsCustomer(orderId: string, at: Date, actor: RequestContext["actor"] = { type: "customer", id: customerId }) {
+  const context: RequestContext = { ...member, actor, requestId: newId(), now: at };
   return executeCommand(customerCancelOrder, context, { id: orderId }, { idempotencyKey: newId() });
 }
 
@@ -100,7 +100,7 @@ const tasksOf = async (orderId: string) => (await run(TASKS, { subject: { type: 
 describe("the rule for late cancelling, when the customer cancels", () => {
   it("starts as 24 hours and ask", async () => {
     const settings = (await run(SETTINGS)).data!.settings as { key: string; value: unknown }[];
-    expect(settings.find((setting) => setting.key === "orders.cancellation")?.value).toEqual({ freeHours: 24, late: "ask", fee: 0 });
+    expect(settings.find((setting) => setting.key === "orders.cancellation")?.value).toEqual({ freeHours: 24, late: "ask", fee: 0, taxed: false });
   });
 
   it("free: cancels 1 minute before and 1 minute after the limit, without a fee", async () => {
@@ -127,6 +127,30 @@ describe("the rule for late cancelling, when the customer cancels", () => {
     expect(more).toEqual([]);
     expect(invoice).toMatchObject({ status: "draft", customerId, orderId: null, total: BigInt(FEE) });
     expect(invoice.lines).toHaveLength(1);
+    expect(invoice.lines[0].taxRate.toString()).toBe("0");
+  });
+
+  // Decided 2026-12-22: whether the fee is taxed is a switch of the company, off at the start.
+  it("fee: puts the tax rate of the company on the fee only when the rule says taxed", async () => {
+    const rates = await owner.taxRate.findMany({ where: { tenantId: company.id } });
+    const tenth = { id: newId(), tenantId: company.id, jurisdiction: "US", taxCategory: "standard", rate: "0.1", validFrom: new Date("2020-01-01") };
+    // The rate of the workspace, or a rate of our own when the workspace has none.
+    if (rates.length > 0) await owner.taxRate.updateMany({ where: { tenantId: company.id }, data: { rate: "0.1" } });
+    else await owner.taxRate.create({ data: tenth });
+    try {
+      await setRule("fee");
+      const untaxed = await confirmedOrder();
+      expect((await cancelAsCustomer(untaxed.orderId, untaxed.late)).ok).toBe(true);
+      expect((await feeInvoices(untaxed.number))[0].lines[0].taxRate.toString()).toBe("0");
+
+      await setRule("fee", FEE, true);
+      const taxed = await confirmedOrder();
+      expect((await cancelAsCustomer(taxed.orderId, taxed.late)).ok).toBe(true);
+      expect((await feeInvoices(taxed.number))[0].lines[0].taxRate.toString()).toBe("0.1");
+    } finally {
+      if (rates.length > 0) for (const rate of rates) await owner.taxRate.update({ where: { id: rate.id }, data: { rate: rate.rate } });
+      else await owner.taxRate.delete({ where: { id: tenth.id } });
+    }
   });
 
   it("ask: cancels in time, and late keeps the order with its visit and gives the office a task", async () => {
@@ -141,6 +165,17 @@ describe("the rule for late cancelling, when the customer cancels", () => {
     expect(await owner.appointment.count({ where: { orderId: late.orderId, status: "scheduled" } })).toBe(1);
     expect(await tasksOf(late.orderId)).toEqual([expect.stringMatching(/cancels late/)]);
     expect(await feeInvoices(late.number)).toEqual([]);
+    // The customer clicks again: still one task for the office.
+    expect((await cancelAsCustomer(late.orderId, new Date(late.late.getTime() + MINUTE_MS))).ok).toBe(true);
+    expect(await tasksOf(late.orderId)).toEqual([expect.stringMatching(/cancels late/)]);
+  });
+
+  it("counts a cancellation by the system as none of the customer's: under ask it cancels at once", async () => {
+    await setRule("ask");
+    const order = await confirmedOrder();
+    expect((await cancelAsCustomer(order.orderId, order.late, { type: "system", id: null })).ok).toBe(true);
+    expect(await statusOf(order.orderId)).toBe("cancelled");
+    expect(await tasksOf(order.orderId)).toEqual([]);
   });
 });
 

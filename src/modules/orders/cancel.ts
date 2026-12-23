@@ -17,6 +17,8 @@ const tasks = () => import("@/modules/tasks/commands");
 const COMING_VISITS = ["held", "scheduled", "en_route", "arrived"];
 /** A fee invoice is no invoice of an order: its balance would count against a cancelled order, whose balance is zero. */
 const FEE_INVOICE_KIND = "standalone";
+/** The tax rate of a fee that the company does not tax. */
+const UNTAXED = "0";
 
 /** The rule of the company, or the start value. */
 export async function cancellationRuleOf(tx: Transaction): Promise<CancellationRule> {
@@ -34,7 +36,12 @@ export async function cancellationNow(tx: Transaction, orderId: string, now: Dat
   return { rule, late: now >= freeUntil, freeUntil };
 }
 
-const byCustomer = (scope: CommandScope) => scope.actor.type !== "member";
+/**
+ * Actors that cancel as the customer: the customer through the portal or a link, the visitor of the chat, and the chat
+ * agent that cancels for them. A member, the system and a workflow do not; the system cancels no order for a customer.
+ */
+const CUSTOMER_ACTORS: readonly string[] = ["customer", "visitor", "ai"];
+const byCustomer = (scope: CommandScope) => CUSTOMER_ACTORS.includes(scope.actor.type);
 
 /** The row to `cancelled`: in time, under the rule free or fee, or entered by a member of the office. */
 export const cancelsAtOnce: Guard = async ({ scope, record }) => {
@@ -57,7 +64,8 @@ export const chargeLateFee: Effect = async ({ scope, record, data }) => {
   const charge = byCustomer(scope) ? late && rule.late === "fee" : data.values?.chargeFee === true;
   if (!charge || rule.fee <= 0) return;
   const location = await scope.tx.location.findUniqueOrThrow({ where: { id: record.location_id as string }, select: { timeZone: true } });
-  const taxRate = await rateOn(scope.tx, scope.tenantId, dateInZone(scope.now, location.timeZone));
+  // Untaxed unless the company says the fee is taxed (decided 2026-12-22).
+  const taxRate = rule.taxed ? await rateOn(scope.tx, scope.tenantId, dateInZone(scope.now, location.timeZone)) : UNTAXED;
   await createInvoice(scope, { customerId: record.customer_id as string, orderId: null, kind: FEE_INVOICE_KIND }, [
     {
       orderLineId: null,
@@ -71,10 +79,14 @@ export const chargeLateFee: Effect = async ({ scope, record, data }) => {
   ]);
 };
 
-/** The office decides on a late cancellation that the customer asked for. */
-export const decisionTask: Effect = async ({ scope, record, data }) => {
+/**
+ * The office decides on a late cancellation that the customer asked for: one task for each time of the next visit, so
+ * the customer clicking again makes no second task, and a cancellation of a moved visit makes a new one.
+ */
+export const decisionTask: Effect = async ({ scope, record }) => {
+  const { freeUntil } = await cancellationNow(scope.tx, record.id, scope.now);
   await (await tasks()).makeSystemTask(scope, {
-    cause: `late_cancel:${record.id}:${data.eventId ?? String(record.version)}`,
+    cause: `late_cancel:${record.id}:${freeUntil?.toISOString() ?? "none"}`,
     title: { key: "tasks.system.lateCancel", values: { number: String(record.number) } },
     subject: { type: "sales_order", id: record.id },
   });
