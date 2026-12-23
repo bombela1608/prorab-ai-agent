@@ -1,7 +1,7 @@
 import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
-import { applyOrderMoney, billCompletedOrder, locationOfInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
+import { applyOrderMoney, billCompletedOrder, locationOfInvoice, moneyOnInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
 import {
   aiOn,
   assignMember,
@@ -18,6 +18,7 @@ import {
   unassign,
 } from "@/modules/conversations/workflow";
 import { purgeFromOf, rowsLeftToPurge } from "@/modules/company/purge";
+import { reopenedTask } from "@/modules/crm/workflow";
 import { fileStore } from "@/platform/files";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
 import {
@@ -252,7 +253,7 @@ export const LEAD: Workflow = {
     { ...row("quoted", "quote_accepted", "won"), effects: [withdrawOpenQuotes] },
     won("quoted"),
     lost("quoted"),
-    row("lost", "reopened", "contacted"),
+    { ...row("lost", "reopened", "contacted"), effects: [reopenedTask] },
   ],
 };
 
@@ -291,6 +292,24 @@ const holdEnds: Effect = async ({ scope, record }) => {
 /** A visit that is over or cancelled no longer takes the time of its employees. */
 const freeTime: Effect = async ({ scope, record }) => {
   await scope.tx.appointmentAssignment.updateMany({ where: { appointmentId: record.id, isBlocking: true }, data: { isBlocking: false, updatedAt: scope.now } });
+};
+
+/** Tasks are loaded when an effect runs: their module loads the workflows, which load this file. */
+const tasks = () => import("@/modules/tasks/commands");
+
+/**
+ * A visit where the customer was not there gives the office a task on its order to plan what comes next. The task has
+ * no person, so everyone who may read the order sees it (PILOT-B10).
+ */
+const noShowTask: Effect = async ({ scope, record }) => {
+  const orderId = record.order_id as string | null;
+  if (!orderId) return;
+  const order = await scope.tx.salesOrder.findUnique({ where: { id: orderId }, select: { number: true } });
+  await (await tasks()).makeSystemTask(scope, {
+    cause: `no_show:${record.id}`,
+    title: { key: "tasks.system.noShow", values: { number: order?.number ?? "" } },
+    subject: { type: "sales_order", id: orderId },
+  });
 };
 
 /** Visits that still take the time of their employees. */
@@ -374,15 +393,15 @@ export const APPOINTMENT: Workflow = {
     row("scheduled", "reassigned", "scheduled"),
     row("scheduled", "departed", "en_route"),
     { ...row("scheduled", "started", "in_progress"), effects: [orderWorkStarted] },
-    { ...row("scheduled", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("scheduled", "customer_absent", "no_show"), effects: [freeTime, noShowTask] },
     { ...row("scheduled", "cancelled", "cancelled"), effects: [freeTime] },
     row("en_route", "rescheduled", "scheduled"),
     row("en_route", "arrived", "arrived"),
     { ...row("en_route", "started", "in_progress"), effects: [orderWorkStarted] },
-    { ...row("en_route", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("en_route", "customer_absent", "no_show"), effects: [freeTime, noShowTask] },
     { ...row("en_route", "cancelled", "cancelled"), effects: [freeTime] },
     { ...row("arrived", "started", "in_progress"), effects: [orderWorkStarted] },
-    { ...row("arrived", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("arrived", "customer_absent", "no_show"), effects: [freeTime, noShowTask] },
     { ...row("arrived", "cancelled", "cancelled"), effects: [freeTime] },
     { ...row("in_progress", "finished", "completed"), effects: [freeTime, orderWorkCompleted] },
     { ...row("in_progress", "return_needed", "incomplete"), effects: [freeTime] },
@@ -421,9 +440,13 @@ const voidable: Guard = async (input) => {
 // A balance below zero, money on the invoice beyond its total, counts as paid. Payments are checked against the balance,
 // so it should not happen; if it does, the payment is kept rather than rolled back for want of a row (#137).
 const balanceZero: Guard = async ({ record }) => (money(record.balance) <= BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
-const partlyPaid: Guard = async ({ record }) =>
-  money(record.balance) > BigInt(0) && money(record.balance) < money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
-const nothingPaid: Guard = async ({ record }) => (money(record.balance) >= money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." });
+// Paid or not is told by the money on the invoice, not by its balance, because a credit note lowers the balance
+// without any payment (PILOT-B5).
+const partlyPaid: Guard = async ({ scope, record }) =>
+  money(record.balance) > BigInt(0) && (await moneyOnInvoice(scope.tx, record.id)) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
+const nothingPaid: Guard = async ({ scope, record }) =>
+  money(record.balance) > BigInt(0) && (await moneyOnInvoice(scope.tx, record.id)) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." };
+const balanceLeft: Guard = async ({ record }) => (money(record.balance) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is paid." });
 
 /** A paid or void invoice may let its order close. */
 const settleInvoiceOrder: Effect = async ({ scope, record }) => {
@@ -448,6 +471,12 @@ export const INVOICE: Workflow = {
     row("partially_paid", "due_date_passed", "partially_paid"),
     ...balanceRows("partially_paid"),
     ...balanceRows("paid"),
+    // Writing off ends an invoice that will not be paid (PILOT-B5). The loss is the balance at that time, in the history.
+    { ...row("open", "written_off", "uncollectible"), guard: reasonGiven, effects: [settleInvoiceOrder] },
+    { ...row("partially_paid", "written_off", "uncollectible"), guard: reasonGiven, effects: [settleInvoiceOrder] },
+    // A later payment or credit note is still accepted; paying the rest makes it paid.
+    { ...row("uncollectible", "balance_changed", "paid"), guard: balanceZero },
+    { ...row("uncollectible", "balance_changed", "uncollectible"), guard: balanceLeft },
   ],
 };
 
@@ -455,10 +484,44 @@ export const INVOICE: Workflow = {
 const returnable: Guard = async (input) => reasonGiven(input);
 const takeMoneyBack: Effect = async ({ scope, record }) => reverseAllocations(scope, record.id);
 
+/** The settled refunds of a payment, against what was taken (PILOT-B5). */
+async function refundedOf(scope: CommandScope, paymentId: string): Promise<bigint> {
+  return (await scope.tx.refund.aggregate({ where: { paymentId, settledAt: { not: null } }, _sum: { amount: true } }))._sum.amount ?? BigInt(0);
+}
+const partlyRefunded: Guard = async ({ scope, record }) =>
+  (await refundedOf(scope, record.id)) < money(record.captured_amount) ? null : { code: "GUARD_FAILED", message: "The payment is refunded in full." };
+const fullyRefunded: Guard = async ({ scope, record }) =>
+  (await refundedOf(scope, record.id)) >= money(record.captured_amount) ? null : { code: "GUARD_FAILED", message: "The payment is refunded in part." };
+const nothingRefunded: Guard = async ({ scope, record }) => ((await refundedOf(scope, record.id)) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The payment is partly refunded." });
+const somethingRefunded: Guard = async ({ scope, record }) => ((await refundedOf(scope, record.id)) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "Nothing of the payment is refunded." });
+const refundRows = (from: string): TransitionRow[] => [
+  { ...row(from, "refund_settled", "partially_refunded"), guard: partlyRefunded },
+  { ...row(from, "refund_settled", "refunded"), guard: fullyRefunded },
+];
+
 export const PAYMENT: Workflow = {
   machine: "payment",
   initial: "pending",
-  rows: [row("pending", "recorded_offline", "succeeded"), { ...row("succeeded", "payment_returned", "failed"), guard: returnable, effects: [takeMoneyBack] }],
+  rows: [
+    row("pending", "recorded_offline", "succeeded"),
+    { ...row("succeeded", "payment_returned", "failed"), guard: returnable, effects: [takeMoneyBack] },
+    ...refundRows("succeeded"),
+    ...refundRows("partially_refunded"),
+    // Rows of card payments and disputes. Only messages of the payment provider send these events, which come with the
+    // adapter `stripe` in PILOT-B5 part 2, together with their effects.
+    row("pending", "captured", "succeeded"),
+    row("pending", "declined", "failed"),
+    row("pending", "cancelled", "cancelled"),
+    row("succeeded", "dispute_opened", "disputed"),
+    row("partially_refunded", "dispute_opened", "disputed"),
+    { ...row("disputed", "dispute_won", "succeeded"), guard: nothingRefunded },
+    { ...row("disputed", "dispute_won", "partially_refunded"), guard: somethingRefunded },
+    row("disputed", "dispute_lost", "charged_back"),
+    // A card refund that was sent before the dispute opened can still settle while it is open. The payment stays
+    // disputed, and the settled refund counts when the dispute ends (`somethingRefunded`). Without this row the refund
+    // worker would fail on every delivery.
+    row("disputed", "refund_settled", "disputed"),
+  ],
 };
 
 /** Only the assignee sends: another member gets CONFLICT with taken_by_other (PILOT-B1). */
@@ -566,7 +629,7 @@ export const QUOTE: Workflow = {
  * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
  * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
  */
-export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine]);
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine, INVOICE.machine, PAYMENT.machine]);
 
 /** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
