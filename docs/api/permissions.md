@@ -27,7 +27,7 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `catalog.read` | All | `catalogItems`, `catalogItem`, `priceLists`, `taxRates`, `pricing`, `catalogCategories`, `skills`, `serviceAreas`, `checklistTemplates` |
 | `channel.manage` | Owner, Admin, Operations | `widgetSave`, `smsNumberRequest`, `emailChannelSave`, `voiceNumberConnect`, `messengerConnect`, `messageTemplateSubmit` |
 | `channel.read` | Owner, Admin, Operations | `channels`, `messageTemplates` |
-| `conversation.read` | Owner, Admin, Operations | `conversations`, `conversation`, `messages`, `conversationUpdated`, `messageAdded`, `voiceCalls` |
+| `conversation.read` | Owner, Admin, Operations | `conversations`, `conversation`, `messages`, `conversationUpdated`, `messageAdded`, `voiceCalls`, and `aiResults` with `ai.read` |
 | `conversation.reply` | Owner, Admin, Operations | `conversationAccept`, `messageSend`, `messageAddInternal`, `conversationReturnToAi`, `conversationResolve`, `conversationSpam`, `conversationLinkCustomer`, `replySuggestions`, `aiFeedback` |
 | `customer.manage` | Owner, Admin, Operations, Specialist (own) | `customerSave`, `customerArchive`, `customerMerge`, `customerImport`, `tagSave`, `consentSet`. `customerMerge` and `customerImport` need the range "all", as in [PILOT-B9](../milestones/pilot/backend.md#pilot-b9-import-and-clean-records) |
 | `customer.privacy` | Owner, Admin | `customerExport`, `customerAnonymise` |

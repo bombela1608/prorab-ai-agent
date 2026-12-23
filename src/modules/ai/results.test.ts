@@ -18,6 +18,8 @@ const RESULTS = `query($period: DateTimeRange!) { aiResults(period: $period) {
 let founder: TestLogin;
 let operations: TestLogin;
 let company: { id: string; slug: string };
+let other: { id: string; slug: string };
+let otherFounder: TestLogin;
 let customerId: string;
 let locationId: string;
 let today: string;
@@ -26,15 +28,16 @@ let today: string;
 const noonOf = (day: number) => zonedToUtcOrThrow(addDays(today, day), "12:00", ZONE);
 
 /** A conversation of a customer at noon of a day, with an answer of AI and a handover if asked. */
-async function conversation(day: number, options: { ai?: boolean; handoff?: boolean; spam?: boolean; audience?: string } = {}) {
+async function conversation(day: number, options: { ai?: boolean; handoff?: boolean; spam?: boolean; audience?: string; tenantId?: string } = {}) {
   const id = newId();
+  const tenantId = options.tenantId ?? company.id;
   const at = noonOf(day);
   await owner.conversation.create({
-    data: { id, tenantId: company.id, audience: options.audience ?? "customer", status: "ai_active", isSpam: options.spam ?? false, lastMessageAt: at, createdAt: at, updatedAt: at },
+    data: { id, tenantId, audience: options.audience ?? "customer", status: "ai_active", isSpam: options.spam ?? false, lastMessageAt: at, createdAt: at, updatedAt: at },
   });
-  await owner.message.create({ data: { id: newId(), tenantId: company.id, conversationId: id, authorType: "customer", channel: "web", body: "Hello", createdAt: at } });
-  if (options.ai) await owner.message.create({ data: { id: newId(), tenantId: company.id, conversationId: id, authorType: "ai", channel: "web", body: "Hi", createdAt: at } });
-  if (options.handoff) await owner.handoff.create({ data: { id: newId(), tenantId: company.id, conversationId: id, reason: "requested", summary: "A person, please.", requestedAt: at } });
+  await owner.message.create({ data: { id: newId(), tenantId, conversationId: id, authorType: "customer", channel: "web", body: "Hello", createdAt: at } });
+  if (options.ai) await owner.message.create({ data: { id: newId(), tenantId, conversationId: id, authorType: "ai", channel: "web", body: "Hi", createdAt: at } });
+  if (options.handoff) await owner.handoff.create({ data: { id: newId(), tenantId, conversationId: id, reason: "requested", summary: "A person, please.", requestedAt: at } });
   return id;
 }
 
@@ -77,12 +80,21 @@ beforeAll(async () => {
   await order(-9, booked);
   // Today's cost, and one of yesterday that does not count.
   const agent = await owner.aiAgent.findFirstOrThrow({ where: { tenantId: company.id } });
-  const run = (at: Date, usd: number) =>
+  const run = (at: Date, usd: number, tenantId = company.id, aiAgentId = agent.id) =>
     owner.aiRun.create({
-      data: { id: newId(), tenantId: company.id, aiAgentId: agent.id, model: "fake:written", promptVersion: "test", outcome: "replied", inputTokens: 1, outputTokens: 1, costMicros: BigInt(usd * MICROS_PER_USD), latencyMs: 1, createdAt: at },
+      data: { id: newId(), tenantId, aiAgentId, model: "fake:written", promptVersion: "test", outcome: "replied", inputTokens: 1, outputTokens: 1, costMicros: BigInt(usd * MICROS_PER_USD), latencyMs: 1, createdAt: at },
     });
   await run(new Date(), 0.25);
   await run(new Date(Date.now() - 2 * DAY_MS), 0.5);
+
+  // A second company with its own conversations and cost, which the first never counts.
+  otherFounder = await createLogin(owner, "Bo Other");
+  other = await createStaffCompany(owner, otherFounder);
+  await owner.tenant.update({ where: { id: other.id }, data: { timeZone: ZONE } });
+  await conversation(0, { ai: true, handoff: true, tenantId: other.id });
+  await conversation(-1, { ai: true, tenantId: other.id });
+  const otherAgent = await owner.aiAgent.findFirstOrThrow({ where: { tenantId: other.id } });
+  await run(new Date(), 0.5, other.id, otherAgent.id);
 });
 
 describe("aiResults", () => {
@@ -102,6 +114,13 @@ describe("aiResults", () => {
     const ops = (await staff(company.slug, operations.cookie, RESULTS, { period: week() })).data!.aiResults;
     expect(ops.costToday).toBeNull();
     expect(ops.conversations).toBe(5);
+  });
+
+  it("counts only the conversations and cost of its own company", async () => {
+    const theirs = (await staff(other.slug, otherFounder.cookie, RESULTS, { period: week() })).data!.aiResults;
+    expect(theirs).toMatchObject({ conversations: 2, solvedAlone: 1, handedOver: 1, bookings: 0, costToday: { spent: "0.5000", limit: "1.0000" } });
+    const own = (await staff(company.slug, founder.cookie, RESULTS, { period: week() })).data!.aiResults;
+    expect(own).toMatchObject({ conversations: 5, costToday: { spent: "0.2500" } });
   });
 
   it("refuses a period that is too long", async () => {

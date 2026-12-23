@@ -71,7 +71,8 @@ export function aiResolvers(deps: { storeOf: (tenantId: string) => Store; curren
         return [agentOf(deps.storeOf(tenantId), deps.currencyOf(tenantId))];
       },
       aiResults: (_parent, args, context) => {
-        const reader = allowed(context, "ai.read");
+        allowed(context, "ai.read");
+        const reader = allowed(context, "conversation.read");
         return mockResults(args.period as { from: string; to: string }, reader.can("billing.read"));
       },
     },

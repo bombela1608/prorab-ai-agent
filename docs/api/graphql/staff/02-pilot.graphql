@@ -404,6 +404,7 @@ type Handoff {
 extend type Query {
   aiAgents: [AiAgent!]! @auth(permission: "ai.read")
   aiRuns(conversationId: ID, agentId: ID, period: DateTimeRange, first: Int = 50, after: String): AiRunConnection! @auth(permission: "ai.read")
+  "Counts conversations, so it also needs conversation.read."
   aiResults(period: DateTimeRange!): AiResults! @auth(permission: "ai.read")
 }
 
