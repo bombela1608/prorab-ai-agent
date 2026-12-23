@@ -498,6 +498,10 @@ export const PAYMENT: Workflow = {
     { ...row("disputed", "dispute_won", "succeeded"), guard: nothingRefunded },
     { ...row("disputed", "dispute_won", "partially_refunded"), guard: somethingRefunded },
     row("disputed", "dispute_lost", "charged_back"),
+    // A card refund that was sent before the dispute opened can still settle while it is open. The payment stays
+    // disputed, and the settled refund counts when the dispute ends (`somethingRefunded`). Without this row the refund
+    // worker would fail on every delivery.
+    row("disputed", "refund_settled", "disputed"),
   ],
 };
 

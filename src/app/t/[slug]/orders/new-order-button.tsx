@@ -13,7 +13,7 @@ export function NewOrderButton() {
   const href = can ? newOrderHref(shell.slug) : null;
   if (!href) return null;
   return (
-    <Link href={href} className="inline-flex min-h-control items-center gap-2 rounded-control bg-brand px-4 font-medium text-on-brand">
+    <Link href={href} className="inline-flex min-h-control items-center gap-2 rounded-pill bg-brand px-4 font-semibold text-on-brand">
       <Plus aria-hidden size={16} />
       {t("newOrder.title")}
     </Link>

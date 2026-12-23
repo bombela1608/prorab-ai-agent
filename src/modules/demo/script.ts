@@ -29,6 +29,7 @@ import { newId } from "@/platform/ids";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { MINUTE_MS } from "@/platform/time/units";
 import { CUSTOMERS, DEMO_LOGINS, DEMO_PAST_DAYS, DOCUMENTS, LOCATION, PROSPECTS, SECOND_LOCATION, SERVICES, TECHNICIANS, type Service, type Worker } from "./data";
+import { moreSteps } from "./more";
 import { slotsMet, yearSteps } from "./year";
 import type { Actor, DemoRun } from "./runner";
 
@@ -41,7 +42,8 @@ import type { Actor, DemoRun } from "./runner";
 // its records here and takes its names off DEMO_LEFT_OUT in index.ts.
 
 /** The document numbers that people read: the series of document_sequence, as their commands name them. */
-export type Series = "sales_order" | "quote" | "invoice";
+export type { Series } from "./records";
+import type { Series } from "./records";
 
 export interface Step {
   at: Date;
@@ -113,6 +115,8 @@ const JOBS: Job[] = [
 export interface Made {
   locationId: string;
   secondLocationId: string;
+  /** The third location, made in ./more.ts; it serves the customers of THIRD_LOCATION.cities. */
+  thirdLocationId: string;
   widgetId: string;
   services: Partial<Record<Service, string>>;
   employees: Partial<Record<Worker, string>>;
@@ -130,7 +134,7 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date, options: { 
   const at = (day: number, time: string, plusMinutes = 0) => new Date(zonedToUtcOrThrow(addDays(today, day), time, timeZone).getTime() + plusMinutes * MINUTE_MS);
   const recent = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * MINUTE_MS);
   const dayOf = (day: number) => addDays(today, day);
-  const made: Made = { locationId: "", secondLocationId: "", widgetId: "", services: {}, employees: {}, customers: [], leads: {}, quotes: {} };
+  const made: Made = { locationId: "", secondLocationId: "", thirdLocationId: "", widgetId: "", services: {}, employees: {}, customers: [], leads: {}, quotes: {} };
   const steps: Step[] = [];
   const step = (time: Date, body: () => Promise<void>, extra: Omit<Step, "at" | "run"> = {}) => steps.push({ at: time, run: body, ...extra });
   const byWorker = (worker: Worker): Actor => (worker === "dina" ? DINA : ANNA);
@@ -563,9 +567,13 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date, options: { 
   );
 
   // -------------------------------------------------------------------------------------------------------------------
-  // The year before: hundreds of orders, quotes, leads, conversations, tasks and time off (./year.ts).
+  // The year before: hundreds of orders, quotes, leads, conversations, tasks and time off (./year.ts), and the rest of
+  // the company at work now (./more.ts).
 
-  if (options.withYear) steps.push(...yearSteps({ run, timeZone, now, at, recent, dayOf, made, money, invoiceOf, invoiceTotal, sourceId, busy: busyFromJobs() }));
+  if (options.withYear) {
+    const kit = { run, timeZone, now, at, recent, dayOf, made, money, invoiceOf, invoiceTotal, sourceId, busy: busyFromJobs() };
+    steps.push(...yearSteps(kit), ...moreSteps(kit, timeZone));
+  }
   return steps;
 }
 

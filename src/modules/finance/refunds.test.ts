@@ -269,6 +269,41 @@ describe("card refunds", () => {
     expect((await refund(paymentId, 5_001)).errors).not.toEqual([]);
   });
 
+  it("settle while a dispute of the payment is open, and the payment stays disputed", async () => {
+    const provider = createFakePaymentProvider();
+    setPaymentProvider(provider);
+    const invoiceId = await issuedInvoice(5_000);
+    const paymentId = await cardPayment(invoiceId, 5_000, `pi_${newId()}`);
+    expect((await refund(paymentId, 2_000)).errors).toEqual([]);
+    // The dispute rows come with the messages of the provider in part 2; here the payment is put into the state.
+    await owner.payment.update({ where: { id: paymentId }, data: { status: "disputed" } });
+    await sendRefund((await requested(paymentId))[0]);
+    expect(await owner.refund.count({ where: { paymentId, settledAt: { not: null } } })).toBe(1);
+    expect(await payment(paymentId)).toMatchObject({ status: "DISPUTED", refunded: { amount: "2000" } });
+  });
+
+  // Lock order payment → refund → invoice in the worker, payment → invoice in the commands (PILOT-B5): a worker that
+  // settles a refund while a person refunds and credits the same invoice never deadlocks.
+  it(
+    "settle while the same payment and invoice are refunded and credited, without a deadlock",
+    async () => {
+      const provider = createFakePaymentProvider();
+      setPaymentProvider(provider);
+      const rounds = 3;
+      for (let round = 0; round < rounds; round += 1) {
+        const invoiceId = await issuedInvoice(9_000);
+        const paymentId = await cardPayment(invoiceId, 9_000, `pi_${newId()}`);
+        expect((await refund(paymentId, 3_000, { creditNote: true })).errors).toEqual([]);
+        const [event] = await requested(paymentId);
+        const [, second, third] = await Promise.all([sendRefund(event), refund(paymentId, 1_000), credit(invoiceId, 1_000)]);
+        expect(second.errors).toEqual([]);
+        expect(third.errors).toEqual([]);
+        expect(await owner.refund.count({ where: { paymentId, settledAt: { not: null } } })).toBe(1);
+      }
+    },
+    CONCURRENT_TEST_MS,
+  );
+
   it("that fail give the money back to the invoice, up to what it still owes", async () => {
     const provider = createFakePaymentProvider();
     setPaymentProvider(provider);
