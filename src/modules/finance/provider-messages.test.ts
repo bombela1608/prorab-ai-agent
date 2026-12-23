@@ -29,8 +29,8 @@ const SAVE = "mutation($input: InvoiceInput!) { invoiceSave(input: $input) { inv
 const ISSUE = "mutation($id: ID!) { invoiceIssue(id: $id) { errors { code reason } } }";
 const INVOICE_READ = "query($id: ID!) { invoice(id: $id) { status balance { amount } } }";
 const PAYMENT_READ = "query($id: ID!) { payment(id: $id) { status refunded { amount } unallocated { amount } allocations { amount { amount } } } }";
-const REFUND = `mutation($id: ID!, $amount: MoneyInput!, $reason: String!, $creditNote: Boolean!) {
-  paymentRefund(id: $id, amount: $amount, reason: $reason, creditNote: $creditNote) { errors { code reason } } }`;
+const REFUND = `mutation($id: ID!, $amount: MoneyInput!, $reason: String!, $creditNote: Boolean!, $invoiceId: ID) {
+  paymentRefund(id: $id, amount: $amount, reason: $reason, creditNote: $creditNote, invoiceId: $invoiceId) { errors { code reason } } }`;
 
 let founder: TestLogin;
 let company: { id: string; slug: string };
@@ -101,9 +101,9 @@ async function cardPayment(invoiceId: string, amount: number): Promise<{ id: str
   return { id, ref };
 }
 
-/** A card refund without a credit note that the provider answers with `pending`. Returns its id at the provider. */
-async function pendingRefund(paymentId: string, amount: number): Promise<string> {
-  const answer = await run(REFUND, { id: paymentId, amount: usd(amount), reason: "Customer was not happy", creditNote: false });
+/** A card refund without a credit note, from the invoice when it is given, that the provider answers with `pending`. Returns its id at the provider. */
+async function pendingRefund(paymentId: string, amount: number, invoiceId: string | null = null): Promise<string> {
+  const answer = await run(REFUND, { id: paymentId, amount: usd(amount), reason: "Customer was not happy", creditNote: false, invoiceId });
   expect(answer.data!.paymentRefund.errors).toEqual([]);
   const rows = await owner.refund.findMany({ where: { paymentId, providerRef: null, failedAt: null, settledAt: null } });
   provider.next("pending");
@@ -309,6 +309,26 @@ describe("disputes", () => {
     await deliver(provider.endDispute(dispute.ref, "won", account));
     expect(await payment(card.id)).toMatchObject({ status: "REFUNDED", refunded: { amount: "5000" }, allocations: [] });
     expect(await invoice(invoiceId)).toMatchObject({ status: "OPEN", balance: { amount: "5000" } });
+  });
+
+  it("lost while a refund waits that took the whole payment off one invoice open that invoice too", async () => {
+    // Found while checking the random sequences of #387: that invoice has no money of the payment left, so taking the
+    // money back did not look at it, and it stayed paid on the waiting refund.
+    const first = await issuedInvoice(3_000);
+    const second = await issuedInvoice(2_000);
+    const card = await cardPayment(first, 3_000);
+    await owner.payment.update({ where: { id: card.id }, data: { amount: BigInt(5_000), capturedAmount: BigInt(5_000) } });
+    provider.charge(card.ref, BigInt(5_000));
+    await owner.paymentAllocation.create({ data: { id: newId(), tenantId: company.id, paymentId: card.id, invoiceId: second, amount: BigInt(2_000) } });
+    await owner.invoice.update({ where: { id: second }, data: { status: "paid", balance: BigInt(0) } });
+    await pendingRefund(card.id, 3_000, first);
+    expect(await invoice(first)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
+
+    const dispute = provider.openDispute({ paymentRef: card.ref, amount: BigInt(5_000), reason: "fraudulent", dueAt: DUE }, account);
+    await deliver(provider.endDispute(dispute.ref, "lost", account));
+    expect(await payment(card.id)).toMatchObject({ status: "CHARGED_BACK" });
+    expect(await invoice(second)).toMatchObject({ status: "OPEN", balance: { amount: "2000" } });
+    expect(await invoice(first)).toMatchObject({ status: "OPEN", balance: { amount: "3000" } });
   });
 
   it("give the same result when the messages come twice and in any order", async () => {

@@ -386,10 +386,15 @@ export async function applyOrderMoney(scope: CommandScope, invoiceId: string): P
   if (left !== invoice.total) await refreshBalance(scope, invoiceId);
 }
 
-/** Taking a payment back: its money leaves every invoice, and their balances are calculated again. */
+/**
+ * Taking a payment back: its money leaves every invoice, and their balances are calculated again. So do the balances of
+ * the invoices that its waiting refunds came from: a refund of a payment taken back is no money on its way back
+ * (waitingRefundsOf), also on an invoice that has no money of the payment left (#387).
+ */
 export async function reverseAllocations(scope: CommandScope, paymentId: string): Promise<void> {
   const allocations = await scope.tx.paymentAllocation.findMany({ where: { paymentId, reversedAt: null }, select: { id: true, invoiceId: true } });
-  const invoiceIds = [...new Set(allocations.map((allocation) => allocation.invoiceId))];
+  const waiting = await scope.tx.refund.findMany({ where: { paymentId, invoiceId: { not: null }, settledAt: null, failedAt: null }, select: { invoiceId: true } });
+  const invoiceIds = [...new Set([...allocations.map((allocation) => allocation.invoiceId), ...waiting.map((refund) => refund.invoiceId!)])].sort();
   // The invoices are locked in the order of their ids, as recordOfflinePayment does: two payments taken back at once
   // that share invoices would otherwise each hold one and wait for the other, and one would fail as a deadlock (#118).
   if (invoiceIds.length > 0) await scope.tx.$executeRaw`select 1 from invoice where id = any(${invoiceIds}::uuid[]) order by id for update`;
