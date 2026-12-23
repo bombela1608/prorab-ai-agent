@@ -34,8 +34,10 @@ export async function sendRefund(event: DomainEvent): Promise<void> {
   });
   await withTenant(tenantId, async (tx) => {
     // The payment first, then the refund and the invoice, in the order of refundPayment, so the two never wait for each
-    // other (review of #646).
-    await tx.$executeRaw`select 1 from payment where id = ${refund.paymentId}::uuid for update`;
+    // other (review of #646). `no key update`, not `update`: a credit note that holds the invoice writes allocations,
+    // whose foreign key takes a key-share lock of the payment, and `for update` would wait for it while the credit
+    // note waits for the invoice. The deadlock is a test in refunds.test.ts.
+    await tx.$executeRaw`select 1 from payment where id = ${refund.paymentId}::uuid for no key update`;
     await tx.$executeRaw`select 1 from refund where id = ${refundId}::uuid for update`;
     const current = await tx.refund.findUniqueOrThrow({ where: { id: refundId } });
     // Another worker saved the same answer first.

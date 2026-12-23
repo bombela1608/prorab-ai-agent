@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoAxeErrors, signIn } from "./helpers";
+import { idleFrames, report, waitForSmoothRunner } from "./speed";
 
 // MVP-F7: the calendar with the mock API. The visits of the next weekday, of Alex Adams, Alex Baker and Alex Cruz,
 // exist for these tests only (src/mocks/orders.ts); Alex Cruz has time off from 15:00 that day (src/mocks/schedule.ts).
@@ -439,6 +440,10 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
   await page.keyboard.press("Escape");
   await page.mouse.up();
 
+  // Measured only on a runner that draws the idle page smoothly; on a runner that never does, the test fails as
+  // inconclusive (e2e/speed.ts).
+  await waitForSmoothRunner(() => idleFrames(page), (ms) => page.waitForTimeout(ms), report);
+
   // From here on: long tasks of the page, and the time of each frame.
   await page.evaluate(() => {
     const record = window as unknown as { tasks: number[]; frames: number[] };
@@ -479,7 +484,7 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
   const sorted = [...frames].sort((a, b) => a - b);
   const longest = Math.round(Math.max(0, ...tasks));
   const smooth = Math.round(sorted[Math.floor(sorted.length * 0.95)]);
-  console.log(`Busy day: longest task ${longest} ms, 95 % of frames while dragging within ${smooth} ms.`);
+  report(`Busy day: longest task ${longest} ms, 95 % of frames while dragging within ${smooth} ms (budgets: under ${NOTICED_MS} and ${SMOOTH_FRAME_MS} ms).`);
   expect(longest).toBeLessThan(NOTICED_MS);
   expect(smooth).toBeLessThan(SMOOTH_FRAME_MS);
 });
