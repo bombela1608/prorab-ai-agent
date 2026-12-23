@@ -88,7 +88,7 @@ function Navigation({ menu, onNavigate }: { menu: MenuGroup[]; onNavigate?: () =
         onClick={onNavigate}
         aria-current={current ? "page" : undefined}
         className={cn(
-          "relative flex min-h-control items-center gap-3 rounded-control px-3 text-base transition-colors duration-[var(--motion-fast)]",
+          "relative flex min-h-control-touch lg:min-h-control items-center gap-3 rounded-control px-3 text-base transition-colors duration-[var(--motion-fast)]",
           nested && "pl-11",
           current
             ? "bg-brand-soft font-bold text-brand before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-pill before:bg-brand"
@@ -179,7 +179,7 @@ export function AppShell({ menu, tenant, member, companies, search, notification
 
       <header data-top-bar="" className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border bg-surface/95 px-4 backdrop-blur lg:px-6">
         <Radix.Root open={open} onOpenChange={setOpen}>
-          <Radix.Trigger className="rounded-control p-2 text-text hover:bg-surface-muted lg:hidden" aria-label={t("shell.openMenu")}>
+          <Radix.Trigger className="flex min-h-control-touch min-w-control-touch items-center justify-center rounded-control p-2 text-text hover:bg-surface-muted lg:hidden" aria-label={t("shell.openMenu")}>
             <MenuIcon aria-hidden size={20} />
           </Radix.Trigger>
           <Radix.Portal>
@@ -210,7 +210,7 @@ export function AppShell({ menu, tenant, member, companies, search, notification
 
         {others.length > 0 ? (
           <Menu.Root>
-            <Menu.Trigger className="flex min-h-control min-w-0 items-center gap-1 rounded-control px-2 font-semibold text-text hover:bg-surface-muted">
+            <Menu.Trigger className="flex min-h-control-touch lg:min-h-control min-w-0 items-center gap-1 rounded-control px-2 font-semibold text-text hover:bg-surface-muted">
               <span className="sr-only">{t("shell.switchCompany")}: </span>
               <span className="truncate">{tenant.name}</span>
               <ChevronDown aria-hidden size={16} className="shrink-0" />
@@ -236,7 +236,7 @@ export function AppShell({ menu, tenant, member, companies, search, notification
           {search}
           {notifications}
           <Menu.Root>
-            <Menu.Trigger className="flex min-h-control items-center gap-2 rounded-control px-2 hover:bg-surface-muted">
+            <Menu.Trigger className="flex min-h-control-touch lg:min-h-control items-center gap-2 rounded-control px-2 hover:bg-surface-muted">
               <span aria-hidden className="flex size-8 items-center justify-center rounded-full bg-brand-soft text-sm font-semibold text-brand">
                 {member.name
                   .split(" ")
