@@ -149,7 +149,7 @@ export function ids(value: unknown, what: string): string[] | null {
 }
 
 /** `appointments`: visits that overlap a period, earliest first. */
-export async function readAppointments(context: RequestContext, args: Record<string, unknown>) {
+export async function readAppointments(context: RequestContext, args: Record<string, unknown>, options: { countOnly?: boolean } = {}) {
   const filter = scopeFilter(context, "schedule.read");
   const range = period(args.period);
   const first = pageSize(args.first);
@@ -169,6 +169,8 @@ export async function readAppointments(context: RequestContext, args: Record<str
     ],
   };
   return withTenant(context.tenantId, async (tx) => {
+    // The week on the start page asks for the count of each day alone; reading the visits for it cost about 40 statements a day.
+    if (options.countOnly) return { nodes: [], pageInfo: { hasNextPage: false, endCursor: null }, totalCount: await tx.appointment.count({ where }) };
     const rows = await tx.appointment.findMany({
       where,
       include: VISIT_INCLUDE,

@@ -199,6 +199,9 @@ export function importResolvers(deps: ImportDeps): { Query: Record<string, Resol
         if (file.mimeType !== IMPORT_TYPE || Number(file.size) > IMPORT_MAX_BYTES) {
           return { importJob: null, errors: [error("GUARD_FAILED", "file_refused", "Only a CSV file of up to 5 MB can be imported.", ["fileId"])] };
         }
+        // A job runs by the clock, not by its page: one that no page reads any more still ends in its time, and then it
+        // does not block the next import.
+        for (const earlier of store.all("ImportJob")) if (!earlier.finishedAt) advance(store, earlier);
         if (store.all("ImportJob").some((job) => !job.finishedAt)) return { importJob: null, errors: [error("CONFLICT", "import_running", "Another import has not finished.")] };
         const claimed = claimMockUpload(store, context.request, fileId, IMPORT_TYPE);
         if (claimed === "not_ready") return { importJob: null, errors: [error("GUARD_FAILED", "file_not_ready", "The file is not uploaded.", ["fileId"])] };
