@@ -18,7 +18,7 @@ const OUTSIDE_SDKS = [
 ];
 
 // Folders of adapters. Each one may import the SDK that its adapter needs.
-const ADAPTER_FOLDERS = ["files", "email", "events", "live", "error-reporter"].map((name) => `src/platform/${name}/**`);
+const ADAPTER_FOLDERS = ["files", "email", "events", "live", "error-reporter", "geocoder"].map((name) => `src/platform/${name}/**`);
 
 // Components use tokens only. See "Visual rules" in docs/ui/README.md. Raw colors, pixel sizes and Tailwind's own palette are refused.
 const RAW_STYLE = String.raw`#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|\[-?\d+(\.\d+)?px\]|\b(bg|text|border|ring|outline|fill|stroke|from|to|via|divide|shadow)-(white|black|(gray|slate|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3})\b`;
