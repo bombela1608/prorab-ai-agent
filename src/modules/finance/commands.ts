@@ -322,7 +322,7 @@ export const refundPayment = defineCommand({
   async run(scope, input) {
     const { tx, tenantId, now } = scope;
     const paymentId = input.id;
-    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for update`;
+    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for no key update`;
     const payment = await tx.payment.findFirst({ where: { AND: [{ id: paymentId }, paymentsInRange(scopeFilter(scope, "payment.refund"), await oldestLocationId(tx))] } });
     if (!payment) return refused(notFound("payment"));
     const current = { id: paymentId };
@@ -538,7 +538,7 @@ export const returnPayment = defineCommand({
   input: z.object({ id, reason: z.string(), version }),
   async run(scope, { id: paymentId, reason, version: seen }) {
     const { tx } = scope;
-    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for update`;
+    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for no key update`;
     const payment = await tx.payment.findFirst({ where: { AND: [{ id: paymentId }, paymentsInRange(scopeFilter(scope, "payment.refund"), await oldestLocationId(tx))] } });
     if (!payment) return refused(notFound("payment"));
     const text = reason.trim();

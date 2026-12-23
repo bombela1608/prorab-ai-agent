@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   CI_WAIT_MINUTES,
   cancelStale,
+  checkedBeforeMerge,
   type GitHub,
+  type Merge,
   MAX_FAILED_CALLS,
   PAUSE_MS,
   ReleaseQueueError,
@@ -26,7 +28,13 @@ const run = (status: string, conclusion: string | null = null, extra: Partial<Ru
 });
 
 /** A GitHub whose answers come one after the other from the lists; the last answer repeats. */
-function gitHub(answers: { ci?: (Run | undefined | Error)[]; heads?: (string | Error)[]; waiting?: Run[] }) {
+function gitHub(answers: {
+  ci?: (Run | undefined | Error)[];
+  heads?: (string | Error)[];
+  waiting?: Run[];
+  /** The merged pull request: its head, the trees of the commits, whether the head contains main before, its CI. */
+  pull?: { merge: Merge | undefined | Error; trees: Record<string, string>; upToDate: boolean; ci: Run | undefined };
+}) {
   const cancelled: number[] = [];
   const next = <T>(list: T[] | undefined, fallback: T): T => (list && list.length > 1 ? list.shift()! : (list?.[0] ?? fallback));
   const answer = <T>(value: T | Error) => (value instanceof Error ? Promise.reject(value) : Promise.resolve(value));
@@ -38,6 +46,10 @@ function gitHub(answers: { ci?: (Run | undefined | Error)[]; heads?: (string | E
       cancelled.push(id);
       return Promise.resolve();
     },
+    merge: () => answer(answers.pull ? answers.pull.merge : undefined),
+    tree: (sha) => Promise.resolve(answers.pull?.trees[sha] ?? `tree of ${sha}`),
+    contains: () => Promise.resolve(answers.pull?.upToDate ?? false),
+    pullCiRun: () => Promise.resolve(answers.pull?.ci),
   };
   return { github, cancelled };
 }
@@ -155,5 +167,52 @@ describe("stale releases", () => {
     });
     expect(await cancelStale(github, () => {})).toEqual([7]);
     expect(cancelled).toEqual([7]);
+  });
+});
+
+describe("CI of the pull request", () => {
+  const HEAD = "c".repeat(40);
+  const BEFORE = "d".repeat(40);
+  const passed = run("completed", "success", { id: 7, head_sha: HEAD, event: "pull_request" });
+  const pull = (change: Partial<NonNullable<Parameters<typeof gitHub>[0]["pull"]>> = {}) => ({
+    merge: { head: HEAD, parent: BEFORE },
+    trees: { [SHA]: "t1", [HEAD]: "t1" },
+    upToDate: true,
+    ci: passed,
+    ...change,
+  });
+
+  it("lets the release go at once when the pull request had the same files, was up to date and passed", async () => {
+    const lines: string[] = [];
+    const { github } = gitHub({ ci: [run("queued")], pull: pull() });
+    const time = clock();
+    expect(await waitForCi(github, { sha: SHA, log: (line) => lines.push(line), ...time })).toBe("passed");
+    expect(time.minutes()).toBe(0);
+    expect(lines.join("\n")).toContain("CI run 7 of the pull request passed");
+  });
+
+  it("waits for CI of main when anything differs or is unknown", async () => {
+    const cases = [
+      pull({ merge: undefined }),
+      pull({ trees: { [SHA]: "t1", [HEAD]: "t2" } }),
+      pull({ upToDate: false }),
+      pull({ ci: undefined }),
+      pull({ ci: run("in_progress", null, { head_sha: HEAD, event: "pull_request" }) }),
+      pull({ ci: run("completed", "failure", { head_sha: HEAD, event: "pull_request" }) }),
+      pull({ merge: new Error("GET /commits/x/pulls: HTTP 503") }),
+    ];
+    for (const answers of cases) {
+      const { github } = gitHub({ pull: answers });
+      expect(await checkedBeforeMerge(github, SHA, () => {})).toBe(false);
+      const time = clock();
+      const waiting = gitHub({ ci: [run("queued"), run("completed", "success")], pull: answers });
+      expect(await waitForCi(waiting.github, { sha: SHA, log: () => {}, ...time })).toBe("passed");
+      expect(time.minutes()).toBe(PAUSE_MS / 60_000);
+    }
+  });
+
+  it("does not hide a newer main: a superseded commit still stops", async () => {
+    const { github } = gitHub({ heads: [NEWER], pull: pull() });
+    expect(await waitForCi(github, { sha: SHA, log: () => {}, ...clock() })).toBe("superseded");
   });
 });
