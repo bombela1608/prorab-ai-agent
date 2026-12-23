@@ -70,6 +70,7 @@ model Tenant {
   prices              Price[]
   taxRates            TaxRate[]
   customers           Customer[]
+  customerAccounts    CustomerAccount[]
   customerContacts    CustomerContact[]
   customerAddresses   CustomerAddress[]
   leadSources         LeadSource[]
@@ -277,6 +278,9 @@ model AuthToken {
   attempts    Int       @default(0)
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz
   usedAt      DateTime? @map("used_at") @db.Timestamptz
+  email       String?
+  codeHash    String?   @map("code_hash")
+  browserHash String?   @map("browser_hash")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz
   version     Int       @default(1)
@@ -620,6 +624,7 @@ model Customer {
   quotes            Quote[]
   conversations     Conversation[]
   notificationPrefs NotificationPreference[]
+  accounts          CustomerAccount[]
   consents          Consent[]
 
   @@unique([tenantId, id])
@@ -670,6 +675,30 @@ model CustomerContact {
   @@unique([tenantId, customerId, kind, valueNormalized])
   @@index([tenantId, kind, valueNormalized])
   @@map("customer_contact")
+}
+
+/// A sign-in of a customer to the portal of one company. See docs/data-model/02-identity-and-access.md#customer_account.
+model CustomerAccount {
+  id              String    @id @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  customerId      String    @map("customer_id") @db.Uuid
+  email           String
+  secretHash      String?   @map("secret_hash")
+  termsVersion    String    @map("terms_version")
+  termsAcceptedAt DateTime  @map("terms_accepted_at") @db.Timestamptz
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
+  disabledAt      DateTime? @map("disabled_at") @db.Timestamptz
+  sessionsEndedAt DateTime? @map("sessions_ended_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int       @default(1)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer        Customer  @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email])
+  @@index([tenantId, customerId])
+  @@map("customer_account")
 }
 
 /// Saved addresses of a customer. See docs/data-model/04-crm.md#customer_address.
