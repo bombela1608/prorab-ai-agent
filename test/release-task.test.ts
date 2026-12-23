@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   DEMO_BUILD,
+  DEMO_BUILD_IN_JOB,
   DEMO_TASK_MARK,
   DEMO_WAIT_MINUTES,
+  demoBuildMode,
+  demoBuildModeLine,
+  demoBuildReport,
   demoBuildStarted,
   imageExists,
   MIGRATION_POLL_SECONDS,
@@ -110,15 +114,53 @@ describe("the demo build of a release", () => {
     expect(back).not.toContain("buildDemo");
   });
 
-  it("is started, not waited for: about 9 of the 17.5 minutes of run 51215819201", () => {
-    const build = release.slice(release.indexOf("function buildDemo("), release.indexOf("/** The version that runs now:"));
+  it("is started, not waited for, when the release can list tasks: about 9 of the 17.5 minutes of run 51215819201", () => {
+    expect(demoBuildMode(true)).toBe("background");
+    const build = release.slice(release.indexOf("async function buildDemo("), release.indexOf("/** The version that runs now:"));
     expect(build).toContain("startReleaseTask(main, main.ReleaseTaskDefinition, DEMO_BUILD_COMMAND, DEMO_TASK_MARK)");
-    expect(build).not.toContain("waitForStop");
-    expect(build).not.toContain("runReleaseTask(");
+    // In the background mode the release returns right after the start.
+    const background = build.slice(build.indexOf('if (mode === "background") {'), build.indexOf("return;"));
+    expect(background).toContain("demoBuildStarted(task)");
+    expect(background).not.toContain("waitForStop");
     expect(DEMO_TASK_MARK).not.toBe(RELEASE_TASK_MARK);
     const line = demoBuildStarted("arn:task/demo");
     expect(line).toContain("arn:task/demo");
     expect(line).toMatch(/does not wait for it\. The copy at demo serves until the new one is complete/);
+  });
+
+  it("is waited for in the release job, as before, when the release may not list tasks: no next release could wait for it", () => {
+    expect(demoBuildMode(false)).toBe("wait");
+    const build = release.slice(release.indexOf("async function buildDemo("), release.indexOf("/** The version that runs now:"));
+    const waiting = build.slice(build.indexOf("return;"));
+    expect(waiting).toContain("waitForStop(() => describeTask(main, task), sleep, Date.now, DEMO_BUILD_IN_JOB)");
+    expect(waiting).toContain("demoBuildReport(result)");
+    // The mode comes from the list of tasks before the migrations, and goes to the build.
+    expect(release).toContain("const mode = demoBuildMode(await waitForDemoBuilds(");
+    expect(release).toContain("await buildDemo(stackOutputs(MAIN_STACK)!, mode);");
+  });
+
+  it("logs which mode the release uses", () => {
+    expect(demoBuildModeLine("background")).toMatch(/^Demo build: in the background\./);
+    expect(demoBuildModeLine("wait")).toMatch(/^Demo build: in the release job, which waits for it\. The release role may not list tasks \(ecs:ListTasks\)/);
+    const build = release.slice(release.indexOf("async function buildDemo("), release.indexOf("/** The version that runs now:"));
+    expect(build.indexOf("demoBuildModeLine(mode)")).toBeLessThan(build.indexOf("startReleaseTask("));
+  });
+
+  it("waits for a build in the release job only DEMO_WAIT_MINUTES, and says that the new version is online", async () => {
+    const { now, sleep } = clock();
+    const error = await waitForStop(() => ({ lastStatus: "RUNNING" }), sleep, now, DEMO_BUILD_IN_JOB).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(TaskStillRunsError);
+    expect((error as Error).message).toMatch(/demo build still runs after 15 minutes. The new version is online/);
+    expect(now()).toBeLessThan(DEMO_WAIT_MINUTES * 60_000 + MIGRATION_POLL_SECONDS * 1000 + 1);
+  });
+
+  it("reports a build that the release job waited for", () => {
+    expect(demoBuildReport({ lastStatus: "STOPPED", exitCode: 0 })).toEqual({ built: true, line: "The demo company is built at demo." });
+    const failed = demoBuildReport({ lastStatus: "STOPPED", exitCode: 1, stoppedReason: "Essential container in task exited" });
+    expect(failed.built).toBe(false);
+    expect(failed.line).toMatch(/^::error title=Demo company::The demo company was not built \(exit code 1: Essential container in task exited\)\. The new version is online/);
+    expect(demoBuildReport({ lastStatus: "STOPPED" }).line).toContain("exit code none");
+    expect(demoBuildReport(new TaskStillRunsError(DEMO_BUILD_IN_JOB.stillRuns)).line).toBe(`::error title=Demo company::${DEMO_BUILD_IN_JOB.stillRuns}`);
   });
 
   it("is waited for by the next release before its migrations", () => {
@@ -133,7 +175,7 @@ describe("the demo build of a release", () => {
     const { now, sleep } = clock();
     const stopsAt = 6 * 60_000;
     const described: string[] = [];
-    await waitForDemoBuilds(
+    const listed = await waitForDemoBuilds(
       () => JSON.stringify({ taskArns: ["arn:task/demo"] }),
       (task) => {
         described.push(task);
@@ -143,19 +185,21 @@ describe("the demo build of a release", () => {
       () => {},
       now,
     );
+    expect(listed).toBe(true);
     expect(now()).toBeGreaterThanOrEqual(stopsAt);
     expect(new Set(described)).toEqual(new Set(["arn:task/demo"]));
   });
 
   it("does not wait when no demo build runs, or when the role may not list tasks yet", async () => {
     const { now, sleep } = clock();
-    await waitForDemoBuilds(() => JSON.stringify({ taskArns: [] }), () => ({ lastStatus: "RUNNING" }), sleep, () => {}, now);
+    expect(await waitForDemoBuilds(() => JSON.stringify({ taskArns: [] }), () => ({ lastStatus: "RUNNING" }), sleep, () => {}, now)).toBe(true);
     expect(now()).toBe(0);
     const warnings: string[] = [];
     const denied = () => {
       throw Object.assign(new Error("Command failed"), { stderr: "An error occurred (AccessDeniedException) when calling the ListTasks operation" });
     };
-    await waitForDemoBuilds(denied, () => ({ lastStatus: "RUNNING" }), sleep, (text) => warnings.push(text), now);
+    // Not listed: the release falls back to waiting for its own build in the job.
+    expect(await waitForDemoBuilds(denied, () => ({ lastStatus: "RUNNING" }), sleep, (text) => warnings.push(text), now)).toBe(false);
     expect(now()).toBe(0);
     expect(warnings).toHaveLength(1);
   });

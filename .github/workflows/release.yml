@@ -105,7 +105,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     # Branch main only, and the approval of the owner. The role in AWS trusts only jobs of this environment.
     environment: production
-    # A release takes about 10 minutes, most of it the image and the rollout of ECS; it does not wait for the demo build.
+    # A release takes about 10 minutes, most of it the image and the rollout of ECS, plus about 9 for the demo build
+    # while the release role may not list tasks (scripts/release-task.ts, demoBuildMode).
     # At most: the waits MIGRATION_WAIT_MINUTES and DEMO_WAIT_MINUTES of scripts/release-task.ts, HEALTH_WAIT_MINUTES of
     # scripts/release-check.ts, 20 minutes for the rest, and 10 for going back when a check fails.
     timeout-minutes: 90
