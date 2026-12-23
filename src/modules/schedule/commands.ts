@@ -111,7 +111,7 @@ async function employeeProblem(scope: CommandScope, input: VisitPlan): Promise<U
   if (away > 0) return guard("time_off", "The employee has time off then.");
   const skills = input.orderId ? await skillProblem(scope, input.orderId, input.employeeIds) : null;
   if (skills) return skills;
-  return travelProblem(tx, { id: input.visitId, kind: input.kind, addressId: input.addressId, locationId: input.locationId, startsAt: input.startsAt, endsAt: input.endsAt }, input.employeeIds);
+  return travelProblem(tx, scope, { id: input.visitId, kind: input.kind, addressId: input.addressId, locationId: input.locationId, startsAt: input.startsAt, endsAt: input.endsAt }, input.employeeIds);
 }
 
 /**
@@ -139,10 +139,10 @@ async function assign(scope: CommandScope, visitId: string, employeeIds: readonl
   const { tx, tenantId, now } = scope;
   const old = await tx.$queryRaw<{ employee_id: string; starts_at: Date }[]>`
     select employee_id, lower(period) as starts_at from appointment_assignment where appointment_id = ${visitId}::uuid and is_blocking`;
-  const beforeOld = old.length > 0 ? await visitsBefore(tx, old.map((row) => row.employee_id), { startsAt: old[0].starts_at, endsAt: old[0].starts_at }, visitId) : [];
+  const beforeOld = old.length > 0 ? await visitsBefore(tx, now, old.map((row) => row.employee_id), { startsAt: old[0].starts_at, endsAt: old[0].starts_at }, visitId) : [];
   await tx.appointmentAssignment.deleteMany({ where: { appointmentId: visitId } });
   // The visits before the new time end their period with the visit for now, so the new one fits after them.
-  const beforeNew = await visitsBefore(tx, employeeIds, { startsAt, endsAt }, visitId);
+  const beforeNew = await visitsBefore(tx, now, employeeIds, { startsAt, endsAt }, visitId);
   await shortenPeriods(tx, beforeNew);
   try {
     for (const [index, employeeId] of employeeIds.entries()) {
@@ -154,7 +154,7 @@ async function assign(scope: CommandScope, visitId: string, employeeIds: readonl
     if (isDoubleBooking(error)) throw new RefusedError([TIME_TAKEN]);
     throw error;
   }
-  await settlePeriods(tx, [visitId, ...beforeOld, ...beforeNew]);
+  await settlePeriods(tx, scope, [visitId, ...beforeOld, ...beforeNew]);
 }
 
 /**
@@ -430,7 +430,7 @@ export async function handOverVisits(scope: CommandScope, fromEmployeeId: string
       select count(*)::int as busy from appointment_assignment
       where employee_id = ${toEmployeeId}::uuid and is_blocking and appointment_id <> ${visit.id}::uuid and period && tstzrange(${visit.startsAt}, ${visit.endsAt}, '[)')`;
     const away = await tx.timeOff.count({ where: { employeeId: toEmployeeId, startsAt: { lt: visit.endsAt }, endsAt: { gt: visit.startsAt }, decision: { not: "rejected" } } });
-    const travel = busy > 0 || away > 0 ? null : await travelProblem(tx, visit, [toEmployeeId]);
+    const travel = busy > 0 || away > 0 ? null : await travelProblem(tx, scope, visit, [toEmployeeId]);
     if (busy > 0 || away > 0 || travel) {
       stayed.push(visit.id);
       continue;
@@ -456,12 +456,14 @@ export const cancelAppointment = defineCommand({
     if (!found.visit) return found.refusal!;
     const { visit } = found;
     const employees = (await scope.tx.appointmentAssignment.findMany({ where: { appointmentId: visit.id, isBlocking: true }, select: { employeeId: true } })).map((row) => row.employeeId);
+    // The visit (visitFor), then its employees, then the transition that frees its assignments: a booking for the same
+    // employee locks them before it writes the assignment of the visit before, so the two cannot wait for each other.
+    await lockEmployees(scope, employees);
     const result = await transition(scope, { workflow: APPOINTMENT, id: input.id }, "cancelled", { version: input.version, reason });
     if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
     await scope.tx.appointment.update({ where: { id: input.id }, data: { cancelReason: reason } });
     // The visit before it may now travel to the next one: its period is calculated again (PILOT-B6).
-    await lockEmployees(scope, employees);
-    await settlePeriods(scope.tx, await visitsBefore(scope.tx, employees, visit, visit.id));
+    await settlePeriods(scope.tx, scope, await visitsBefore(scope.tx, scope.now, employees, visit, visit.id));
     return ok({ id: input.id });
   },
 });
