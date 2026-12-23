@@ -3,6 +3,7 @@ import type { DomainEvent } from "@/platform/events";
 import { log } from "@/platform/log";
 import { paymentProviderFor } from "@/platform/payments";
 import { withTenant } from "@/platform/tenancy";
+import { formatMoney } from "@/ui/format";
 import { releaseRefundMoney, settleRefund } from "./billing";
 
 // Card refunds go to the payment provider in the worker, never inside the transaction of the command (PILOT-B5). The
@@ -50,6 +51,23 @@ export async function sendRefund(event: DomainEvent): Promise<void> {
     const scope: CommandScope = { tx, tenantId, actor: { type: "system", id: null }, requestId: event.id, now, can: () => true };
     if (answer.status === "succeeded") await settleRefund(scope, refundId);
     if (answer.status === "failed") await releaseRefundMoney(scope, refundId);
-    if (answer.status === "failed") log.warn("Refund failed at the payment provider", { tenantId, refundId, reason: answer.failureReason ?? null });
+    if (answer.status === "failed") {
+      log.warn("Refund failed at the payment provider", { tenantId, refundId, reason: answer.failureReason ?? null });
+      await tellRefundFailed(scope, refund);
+    }
   });
+}
+
+/**
+ * Tells those who may refund that the provider refused a refund: payment_problem about its payment (PILOT-B10). The
+ * refund is the cause, so an event delivered again or a second worker tells no one twice. The notice names the
+ * customer and the amount of the payment, never the card or the words of the provider. Cost: one read; those of notify.
+ */
+async function tellRefundFailed(scope: CommandScope, refund: { id: string; payment: { id: string; customerId: string; amount: bigint; currency: string } }): Promise<void> {
+  // Notices read the ranges of finance, so notify is loaded here and not at the top, which would make a cycle.
+  const { notify } = await import("@/modules/notifications");
+  const { payment } = refund;
+  const customer = await scope.tx.customer.findUnique({ where: { id: payment.customerId }, select: { displayName: true } });
+  const number = formatMoney(payment.amount, payment.currency);
+  await notify(scope.tx, scope, { topic: "payment_problem", subject: { type: "payment", id: payment.id, label: customer?.displayName ?? number }, cause: `refund_failed:${refund.id}`, values: { number } });
 }
