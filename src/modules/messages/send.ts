@@ -178,18 +178,24 @@ const done = (tx: Transaction, row: Row, data: Record<string, unknown>) => tx.no
  * When a message may go, at or after `at`: outside the quiet hours of its zone, unless a member asked for it, which goes
  * at once (PILOT-B8).
  */
+/** Why a customer was not reached: no way to reach them is left, or the service refused the last attempt. */
+type NotReached = "no_channel" | "refused";
+
 const allowedAt = (row: Row, at: Date, zone: string): Date => (row.payload.asked ? at : afterQuietHours(at, zone));
 
 /**
  * Tells the office that a customer was not reached: message_failed to those who may change the visit, or the invoice
- * (PILOT-B10). The message is the cause, so a worker that runs again tells no one twice. Cost: those of notify.
+ * (PILOT-B10). A refused send has the message as the cause, so a worker that runs again tells no one twice. A customer
+ * with no way left has the record as the cause, so the confirmation, the change and the reminders of one visit give
+ * one notice. Cost: those of notify.
  */
-async function tellNotReached(tx: Transaction, tenantId: string, row: Row, now: Date): Promise<void> {
+async function tellNotReached(tx: Transaction, tenantId: string, row: Row, now: Date, why: NotReached): Promise<void> {
   if (!row.subject_type || !row.subject_id) return;
   const customer = await tx.customer.findUnique({ where: { id: row.recipient_id }, select: { displayName: true } });
-  const name = customer?.displayName ?? "";
+  const name = customer?.displayName || t("notifications.customer");
+  const cause = why === "no_channel" ? `${row.subject_type}:${row.subject_id}:${MESSAGE_ERRORS.noChannel}` : row.id;
   const context: RequestContext = { tenantId, actor: { type: "system", id: null }, requestId: row.id, now, can: () => true };
-  await notify(tx, context, { topic: "message_failed", subject: { type: row.subject_type, id: row.subject_id, label: name }, cause: row.id, values: { name } });
+  await notify(tx, context, { topic: "message_failed", subject: { type: row.subject_type, id: row.subject_id, label: name }, cause, values: { name } });
 }
 
 /**
@@ -207,7 +213,7 @@ async function failed(tenantId: string, row: Row, error: unknown, now: Date, zon
         ? { attempts, failedAt: now, sendingAt: null, error: MESSAGE_ERRORS.providerError }
         : { attempts, sendAfter: allowedAt(row, new Date(now.getTime() + RETRY_DELAYS_MS[attempts - 1]), zone), sendingAt: null, error: MESSAGE_ERRORS.providerError },
     );
-    if (gaveUp && changed.count > 0) await tellNotReached(tx, tenantId, row, now);
+    if (gaveUp && changed.count > 0) await tellNotReached(tx, tenantId, row, now, "refused");
   });
   log.warn(gaveUp ? "Customer message failed for good" : "Customer message failed, tried again later", { tenantId, notificationId: row.id, template: row.template, attempts, ...errorFields(error) });
 }
@@ -234,7 +240,7 @@ async function sendOne(company: Company, row: Row, now: Date, senders: Senders):
     }
     const ready = await chooseWay(tx, company, row, template, texts);
     if (!ready) {
-      if ((await done(tx, row, { failedAt: now, sendingAt: null, error: MESSAGE_ERRORS.noChannel })).count > 0) await tellNotReached(tx, company.id, row, now);
+      if ((await done(tx, row, { failedAt: now, sendingAt: null, error: MESSAGE_ERRORS.noChannel })).count > 0) await tellNotReached(tx, company.id, row, now, "no_channel");
       return null;
     }
     // The way is kept before sending, so the cut-off check below asks the right service.
