@@ -70,7 +70,7 @@ export const SingleLocation: Story = {
   },
 };
 
-/** On the phone the row scrolls inside itself. */
+/** On the phone the choices wrap onto a second line: none is cut off at the edge. */
 export const Phone: Story = {
   globals: { viewport: { value: "phone" } },
   render: () => (
@@ -81,9 +81,11 @@ export const Phone: Story = {
   play: async ({ canvasElement }) => {
     const nav = canvasElement.querySelector("nav")!;
     const row = nav.querySelector("div")!;
-    // The row is as wide as its place and scrolls its options; nothing pushes the place wider.
-    await expect(getComputedStyle(row).overflowX).toBe("auto");
-    await expect(nav.getBoundingClientRect().width).toBeLessThanOrEqual(358);
+    // The row wraps inside its place; every choice is whole, and nothing pushes the place wider.
+    await expect(getComputedStyle(row).flexWrap).toBe("wrap");
+    const place = nav.getBoundingClientRect();
+    await expect(place.width).toBeLessThanOrEqual(358);
+    for (const choice of Array.from(row.querySelectorAll("a, select"))) await expect(choice.getBoundingClientRect().right).toBeLessThanOrEqual(place.right);
     for (const link of Array.from(nav.querySelectorAll("a"))) await expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
   },
 };
