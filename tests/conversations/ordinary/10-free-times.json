@@ -1,0 +1,48 @@
+{
+  "name": "Free times for a service",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "When can you come to clean my windows?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "find_times",
+              "arguments": {
+                "serviceIds": [
+                  "{{service:Window cleaning}}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "text": "The earliest free time is {{r:find_times.times.0.weekday}}, {{r:find_times.times.0.date}} at {{r:find_times.times.0.time}}. Shall I hold it for you?"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services",
+      "find_times"
+    ],
+    "say": [
+      "earliest free time"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

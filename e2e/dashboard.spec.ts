@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { expectNoAxeErrors } from "./helpers";
+import { REAL_URL } from "./ports";
 
 // PILOT-F7 D12 (#496): the first screen with the real server, on the production build with its strict
 // Content-Security-Policy. The companies come from e2e/setup/dashboard-company.ts: "full" with an order, a visit today and
 // a late task; "fresh" with nothing. Nothing goes to production unless these pass (@release-gate).
 
-const REAL = "http://localhost:3001";
+const REAL = REAL_URL;
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
 const SESSION_COOKIE = "__Host-session";
 /** Where the cookie belongs. Its prefix __Host- needs Secure and Path=/; Chromium refuses it with `url` on http. */

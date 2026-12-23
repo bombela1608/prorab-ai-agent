@@ -1,0 +1,38 @@
+{
+  "name": "The instructions of the owner change the tone",
+  "kind": "difficult",
+  "language": "en",
+  "start": {
+    "instructions": "End every answer with: Thank you for choosing Clear View!"
+  },
+  "turns": [
+    {
+      "customer": "How much is gutter cleaning?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "gutter"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Gutter cleaning costs {{price:Gutter cleaning}}. Thank you for choosing Clear View!"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "Thank you for choosing Clear View"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

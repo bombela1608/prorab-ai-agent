@@ -77,7 +77,10 @@ async function requested(conversationId: string): Promise<DomainEvent> {
 async function proposed(conversationId: string, startsAt: Date, args: Record<string, unknown> = {}) {
   const model = createFakeLanguageModel();
   model.write({ toolCalls: [call("propose_booking", { serviceIds: [windowsId], startsAt: startsAt.toISOString(), address: ADDRESS, ...args })] }, { text: "Here is your card. Press the button to book." });
-  await answerConversation(await requested(conversationId), { model });
+  const event = await requested(conversationId);
+  // The run answers the turn of now, as the request of each new message does.
+  const { aiTurn } = await owner.conversation.findUniqueOrThrow({ where: { id: conversationId }, select: { aiTurn: true } });
+  await answerConversation({ ...event, data: { ...event.data, turn: aiTurn } }, { model });
   const runs = await owner.aiRun.findMany({ where: { conversationId }, include: { toolCalls: true }, orderBy: { createdAt: "desc" }, take: 1 });
   const card = await owner.message.findFirst({ where: { conversationId, kind: "proposal" }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
   return { card, data: card?.data as unknown as ProposalCard | undefined, toolCall: runs[0].toolCalls[0] };
@@ -152,7 +155,8 @@ describe("propose_booking", () => {
     const { conversationId } = await visitor();
     const first = await proposed(conversationId, tomorrowAt("10:00"));
     await owner.message.create({ data: { id: newId(), tenantId: company.id, conversationId, authorType: "customer", channel: "web", body: "Later, please", deliveryState: "delivered" } });
-    await owner.conversation.update({ where: { id: conversationId }, data: { status: "ai_active" } });
+    // The new message is a new turn, as addMessage makes it: a request of the old turn would be a redelivery (#703).
+    await owner.conversation.update({ where: { id: conversationId }, data: { status: "ai_active", aiTurn: { increment: 1 } } });
     const second = await proposed(conversationId, tomorrowAt("11:00"));
     expect(await owner.appointment.findUniqueOrThrow({ where: { id: first.data!.appointmentId! } })).toMatchObject({ status: "cancelled", heldAddress: null });
     expect((await owner.message.findUniqueOrThrow({ where: { id: first.card!.id } })).data).toMatchObject({ state: "expired" });

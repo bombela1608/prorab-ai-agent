@@ -85,7 +85,8 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     fallback,
     instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent),
     tools: ANSWER_TOOLS,
-    messages: historyOf(history, clockNow),
+    messages: historyOf(history),
+    time: clockText(clockNow),
     scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone, conversationId: null },
     deadline: started + ANSWER_TIME_MS,
     // The hold takes the real clock, not the clock of the run (#714).

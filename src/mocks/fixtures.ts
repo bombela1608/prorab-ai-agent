@@ -1,4 +1,6 @@
 import { DEMO_SLUG } from "@/app/demo/paths";
+import { dateInZone } from "@/platform/time/zones";
+import { DAY_MS } from "@/platform/time/units";
 import { mockRoles, type RoleName } from "./roles";
 
 // Example records of the mock for the company alpha, as in docs/milestones/mvp/integration.md#mvp-i1-one-contract.
@@ -146,6 +148,17 @@ const record = (typename: string, id: string, fields: Record<string, unknown>): 
 });
 
 const WORKDAY = [{ from: "08:00", to: "18:00" }];
+/**
+ * Days from today to the day North is closed. A fixed date, as Christmas was, became the next weekday or the day after
+ * it, on which the tests move visits, and they were refused. Two months ahead is past those days and the busy day.
+ */
+const CLOSED_IN_DAYS = 60;
+
+/** The day North is closed, in its zone: always ahead of today. */
+function closedDay(): string {
+  const today = dateInZone(new Date(), "America/Los_Angeles");
+  return new Date(Date.parse(`${today}T12:00:00Z`) + CLOSED_IN_DAYS * DAY_MS).toISOString().slice(0, 10);
+}
 /** The hours of the location of a new company, as MVP-B3 creates it. */
 const OFFICE_DAY = [{ from: "09:00", to: "17:00" }];
 
@@ -161,7 +174,7 @@ export function alphaLocations(): Fixed[] {
       timeZone: "America/Los_Angeles",
       businessHours: {
         weekly: { mon: WORKDAY, tue: WORKDAY, wed: WORKDAY, thu: WORKDAY, fri: WORKDAY, sat: [{ from: "09:00", to: "14:00" }], sun: [] },
-        exceptions: [{ date: "2026-12-25", name: "Christmas", hours: [] }],
+        exceptions: [{ date: closedDay(), name: "Company day off", hours: [] }],
       },
       archivedAt: null,
     }),
