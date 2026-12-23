@@ -70,7 +70,7 @@ Permission to contact, record or process. Tenant-owned.
 | `withdrawn_at` | timestamptz | yes | — | — |
 | `evidence` | text | no | — | How consent was given |
 
-Rules: index (`tenant_id`, `customer_id`, `purpose`, `channel`).
+Rules: index (`tenant_id`, `customer_id`, `purpose`, `channel`); check that exactly one of `granted_at` and `withdrawn_at` is set. A row is never changed: a new row gives or takes back the consent, and the newest row of a purpose and channel counts.
 
 **Added when needed.** Purpose `marketing` is used.
 

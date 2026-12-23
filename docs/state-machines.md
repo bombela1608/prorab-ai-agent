@@ -624,6 +624,7 @@ stateDiagram-v2
   disputed --> succeeded: dispute_won
   disputed --> partially_refunded: dispute_won
   disputed --> charged_back: dispute_lost
+  disputed --> disputed: refund_settled
   refunded --> [*]
   charged_back --> [*]
   failed --> [*]
@@ -652,6 +653,7 @@ Initial state: `pending`. Accepting states: `succeeded`, `partially_refunded`, `
 | `disputed` | `dispute_won` | Nothing refunded | `succeeded` | — |
 | `disputed` | `dispute_won` | Partly refunded | `partially_refunded` | — |
 | `disputed` | `dispute_lost` | — | `charged_back` | Update invoice balance; notify owner |
+| `disputed` | `refund_settled` | A refund sent before the dispute opened is settled | `disputed` | Update invoice balance |
 
 ## Purchase order
 

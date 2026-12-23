@@ -4,7 +4,7 @@ import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { addressSaved, sameAddress } from "./address-saved";
 import { locationInput } from "./location-input";
-import { isSettingKey, SETTINGS } from "./settings";
+import { isSettingKey, settingPermission, SETTINGS } from "./settings";
 
 type LocationRow = Awaited<ReturnType<Transaction["location"]["findFirstOrThrow"]>>;
 
@@ -71,15 +71,17 @@ export const archiveLocation = defineCommand({
   },
 });
 
-/** Sets one setting of the catalog in settings.ts. */
+/** Sets one setting of the catalog in settings.ts. A setting with its own permission needs that one too. */
 export const setTenantSetting = defineCommand({
   name: "tenant.setting.set",
   permission: "tenant.manage",
   input: z.object({ key: z.string(), value: z.unknown() }),
-  async run({ tx, tenantId, now }, { key, value }) {
+  async run({ tx, tenantId, now, can }, { key, value }) {
     if (!isSettingKey(key)) {
       return refused({ code: "VALIDATION", reason: "invalid", message: `The setting ${key} does not exist.`, field: ["key"] });
     }
+    const needed = settingPermission(key);
+    if (needed && !can(needed)) return refused({ code: "FORBIDDEN", reason: "owner_only", message: "Only an owner can change this setting.", field: ["key"] });
     const parsed = SETTINGS[key].value.safeParse(value);
     if (!parsed.success) {
       return refused({ code: "VALIDATION", reason: "invalid", message: `The value does not fit the setting ${key}.`, field: ["value"] });

@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-import { EmailNotSentError, oneLine, type EmailSender } from "./index";
+import { EmailNotSentError, oneLine, unsubscribeHeaders, type EmailSender } from "./index";
 
 export interface SmtpSettings {
   host: string;
@@ -52,6 +52,8 @@ export function createSmtpEmailSender(settings: SmtpSettings): EmailSender {
           text: email.text,
           html: email.html,
           attachments: email.attachments?.map((file) => ({ filename: file.fileName, contentType: file.contentType, content: Buffer.from(file.content) })),
+          ...(email.messageId ? { messageId: email.messageId } : {}),
+          headers: unsubscribeHeaders(email),
         });
         return { messageId: info.messageId };
       } catch (error) {

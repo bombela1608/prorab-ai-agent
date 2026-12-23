@@ -7,7 +7,7 @@ import { modelSettingProblems } from "@/modules/ai/model/settings";
  */
 
 /** The adapters that have a fake in memory. A fake loses files, emails and events, so production refuses it. */
-const ADAPTER_SETTINGS = ["FILES_ADAPTER", "EMAIL_ADAPTER", "EVENTS_ADAPTER", "LIVE_ADAPTER", "ERRORS_ADAPTER", "EMBEDDINGS_ADAPTER", "GEOCODER_ADAPTER"] as const;
+const ADAPTER_SETTINGS = ["FILES_ADAPTER", "EMAIL_ADAPTER", "EVENTS_ADAPTER", "LIVE_ADAPTER", "ERRORS_ADAPTER", "EMBEDDINGS_ADAPTER", "GEOCODER_ADAPTER", "PAYMENTS_ADAPTER"] as const;
 const FAKE_ADAPTER = "fake";
 const PRODUCTION = "production";
 /**
@@ -94,6 +94,11 @@ const schema = z
      */
     GEOCODER_ADAPTER: z.enum(["amazon-location", "simulated", "fake"]).optional(),
     GEOCODER_REGION: z.string().min(1).optional(),
+    /**
+     * Card payments and their refunds (PILOT-B5). Only the fake is built: the adapter `stripe` waits for the account of
+     * the owner. Without it, a card refund waits, and cash, check and bank refunds work.
+     */
+    PAYMENTS_ADAPTER: z.enum(["fake"]).optional(),
 
     /**
      * The language model of the chat and the one that answers when it fails (PILOT-B3), as `<provider>:<model>`. Without

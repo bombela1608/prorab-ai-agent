@@ -3,6 +3,7 @@ import type { StartedTestContainer } from "testcontainers";
 import { FILES_KEYS, startFiles } from "../../../test/containers";
 import { fileStoreContract } from "./contract";
 import type { FileStore } from "./index";
+import { LOCAL_ORIGINS } from "../../../scripts/create-bucket";
 import { createBucketIfMissing, createS3FileStore, type S3Settings } from "./s3";
 
 let container: StartedTestContainer;
@@ -37,6 +38,21 @@ test("a page of the app may upload to the bucket from the browser", async () => 
     headers: { Origin: PAGE, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "content-type" },
   });
   expect(asked.headers.get("access-control-allow-origin")).toBe(PAGE);
+});
+
+test("locally a page on any port of localhost may upload, and no other site", async () => {
+  const settings: S3Settings = { bucket: "local-ports", region: "us-east-1", endpoint, forcePathStyle: true, ...FILES_KEYS };
+  await createBucketIfMissing(settings, LOCAL_ORIGINS);
+  const allowed = async (origin: string) =>
+    (
+      await fetch(`${endpoint}/local-ports/photo.png`, {
+        method: "OPTIONS",
+        headers: { Origin: origin, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "content-type" },
+      })
+    ).headers.get("access-control-allow-origin");
+  expect(await allowed("http://localhost:3001")).toBe("http://localhost:3001");
+  expect(await allowed("http://localhost:41234")).toBe("http://localhost:41234");
+  expect(await allowed("https://example.com")).not.toBe("https://example.com");
 });
 
 test("a download keeps the name of the file, also with ' ( ) and letters beyond ASCII", async () => {

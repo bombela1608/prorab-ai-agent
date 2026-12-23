@@ -152,7 +152,7 @@ export function SlotPicker({
           <label htmlFor={durationId} className="font-medium">
             {t("orders.plan.duration")}
           </label>
-          <select id={durationId} value={duration} onChange={(event) => setDuration(Number(event.target.value))} className="min-h-control rounded-control border border-border-input bg-surface px-3">
+          <select id={durationId} value={duration} onChange={(event) => setDuration(Number(event.target.value))} className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3">
             {[...new Set([suggested, ...DURATIONS])]
               .sort((a, b) => a - b)
               .map((minutes) => (
@@ -166,7 +166,7 @@ export function SlotPicker({
           <label htmlFor={employeeId} className="font-medium">
             {t("orders.plan.employee")}
           </label>
-          <select id={employeeId} value={employee} onChange={(event) => setEmployee(event.target.value)} className="min-h-control rounded-control border border-border-input bg-surface px-3">
+          <select id={employeeId} value={employee} onChange={(event) => setEmployee(event.target.value)} className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3">
             <option value="">{t("orders.plan.anyone")}</option>
             {people.map((person) => (
               <option key={person.id} value={person.id}>
