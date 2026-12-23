@@ -251,16 +251,12 @@ test("every other page of the office tour refuses a change, with the reason", as
   // The customer: a note cannot be added.
   await page.goto(`${pages["customer-history"]}?tab=notes`);
   await expectRefused(page.getByRole("button", { name: "Add note" }));
-  expect(changes()).toBe(0);
 
-  // The quote: withdrawing it is sent and refused by the server, with the reason, and the quote still waits.
-  // Its button is not switched off as on the other pages (#691).
+  // The quote: it cannot be withdrawn, and the button says why, as on the other pages (#691).
   await page.goto(pages["quote-lines"]);
-  await page.getByRole("button", { name: "Withdraw", exact: true }).click();
-  await page.getByRole("button", { name: "Withdraw the quote" }).click();
-  await expect(page.getByRole("alert").filter({ hasText: DEMO_REASON })).toBeVisible();
-  await page.reload();
+  await expectRefused(page.getByRole("button", { name: "Withdraw", exact: true }));
   await expect(page.getByText("To approve").first()).toBeVisible();
+  expect(changes()).toBe(0);
   await page.context().close();
 });
 
