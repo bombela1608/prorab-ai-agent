@@ -140,6 +140,21 @@ One number with its trend, an optional small chart, and a link.
 - States: loading, no data
 - The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
 
+### Avatar
+
+The initials of a person in a soft circle, as in the account menu, at the start of a row that names a person.
+
+- Props: `name`
+- At most two letters. The same name always gets the same tone (brand, success, warning or muted), each at WCAG AA contrast.
+- Decoration, hidden from screen readers: the name is always next to it.
+
+### RowIcon
+
+The icon of a row in a list, in a soft tile of its tone, such as a quote, a late task or a record that waits.
+
+- Props: `tone` (`brand`, `warning`, `danger`, `success`), the icon as children
+- Decoration, hidden from screen readers: the text of the row says what it is.
+
 ### Sparkline
 
 A small line of a few values in plain SVG, such as the revenue of the last 8 weeks, in `src/ui/charts/`.
