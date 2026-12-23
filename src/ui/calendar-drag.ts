@@ -16,14 +16,26 @@ export const DRAG_DISTANCE_PX = 4;
 /** The keys of a keyboard drag. Enter opens the visit, so only Space picks it up. */
 export const KEYBOARD_CODES = { start: [KeyboardCode.Space], cancel: [KeyboardCode.Esc], end: [KeyboardCode.Space, KeyboardCode.Enter] };
 
+/**
+ * When an arrow would take the visit out of view, dnd-kit scrolls the page in place of moving the visit. A smooth
+ * scroll is cut short by the next arrow, so the visit showed and said another time than the one it lands on (#723).
+ * An instant scroll goes the whole step every time, so the place shown, the time said and the landing agree.
+ */
+export const KEYBOARD_SCROLL: ScrollBehavior = "instant";
+
 /** The height of one step in pixels, from the font size of the page. */
 export function stepPixels(): number {
   return Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * STEP_REM;
 }
 
-/** Moves in whole steps up and down, so the visit is always on a quarter hour. Nothing moves before a drag, also on the server. */
+/**
+ * Moves the pointer in whole steps up and down, so the visit is always on a quarter hour. The keyboard moves in whole
+ * steps already, partly by scrolling the page: rounding its part would draw the visit off the time it lands on (#723).
+ * Nothing moves before a drag, also on the server.
+ */
 export function snapToSteps(step: () => number): Modifier {
-  return ({ transform }) => (transform.y === 0 ? transform : { ...transform, y: Math.round(transform.y / step()) * step() });
+  return ({ transform, activatorEvent }) =>
+    transform.y === 0 || activatorEvent?.type === "keydown" ? transform : { ...transform, y: Math.round(transform.y / step()) * step() };
 }
 
 /** The pointer decides where a visit lands; with the keyboard, the column or cell nearest to the visit. */

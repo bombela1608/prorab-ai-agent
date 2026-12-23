@@ -51,7 +51,9 @@ export function PaymentsView({ initial, canTakeBack }: { initial: PaymentsQuery;
     { key: "collectedBy", header: t("payments.collectedBy"), cell: (payment) => payment.collectedBy?.fullName ?? t("payments.nobody") },
     {
       key: "actions",
-      header: "",
+      header: t("payments.actions"),
+      // On a phone a card without Take back shows no empty "Actions" line.
+      isEmpty: (payment) => !(canTakeBack && payment.allowedEvents.includes("payment_returned")),
       cell: (payment) => (canTakeBack && payment.allowedEvents.includes("payment_returned") ? <TakeBack payment={payment} onDone={() => router.refresh()} /> : null),
     },
   ];

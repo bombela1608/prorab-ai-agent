@@ -22,7 +22,10 @@ export interface LiveUpdates {
    * bus wakes the worker with it (#107). The fake has no transactions and sends at once.
    */
   notifyOnCommit(tx: Transaction, tenantId: string, topic: string, message: LiveMessage): Promise<void>;
-  /** Starts to listen. Returns the function that stops listening. */
+  /**
+   * Starts to listen. Returns the function that stops listening. `onMessage` runs in the context of this call, with the
+   * rights of its request (#734), so never listen inside a database transaction (withTenant, asSystem).
+   */
   listen(tenantId: string, topic: string, onMessage: (message: LiveMessage) => void): Promise<() => Promise<void>>;
   /** Ends all listening of this process. */
   close(): Promise<void>;
