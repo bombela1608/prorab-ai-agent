@@ -2,7 +2,7 @@
 import { addHistorySubject } from "@/platform/transitions/history";
 import { visitsInRange } from "./queries";
 export { scheduleResolvers } from "./graphql";
-export { linkVisitOrders, visitsOfOrders, visitsInRange, OPEN_STATUSES } from "./queries";
+export { linkVisitOrders, visitsOfOrders, visitsInRange, OPEN_STATUSES, readSlots } from "./queries";
 export { TIME_OFF_KINDS, isTimeOffKind, HOLD_MINUTES } from "./rules";
 export { registerScheduleHandlers, subscribeScheduleChanged, SCHEDULE_TOPIC } from "./live";
 

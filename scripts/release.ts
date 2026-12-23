@@ -3,8 +3,9 @@
 //   2. the image of the commit, built for ARM and pushed to the repository
 //   3. the migrations, with the new image, before the new version starts (a migration works with the old and the new one)
 //   4. the main stack with the new image; ECS starts it next to the old one and goes back if /health does not answer
-//   5. a fresh copy of the demo company, in a release task of the new version, once the old worker is gone
-//   6. the checks of scripts/release-check.ts; if one fails, the version that ran before starts again
+//   5. the checks of scripts/release-check.ts; if one fails, the version that ran before starts again
+//   6. a fresh copy of the demo company, in a release task of the new version; the release waits for it only when it
+//      may not list tasks, so the next release could not wait for it
 // The first release creates the services without tasks, prepares the database, then starts them.
 // `npm run release -- --back <commit>` starts an older image again, without migrations. docs/operations.md has the rest.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -13,14 +14,20 @@ import { appendFileSync, readFileSync } from "node:fs";
 import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
 import { IMAGE_TAG_LENGTH, imageTagOf } from "./image-tag";
 import {
-  DEMO_BUILD,
   DEMO_BUILD_COMMAND,
+  DEMO_BUILD_IN_JOB,
+  demoBuildMode,
+  demoBuildModeLine,
   demoBuildReport,
+  demoBuildStarted,
+  type DemoBuildMode,
+  DEMO_TASK_MARK,
   imageExists as readImageExists,
   MIGRATIONS,
   RELEASE_TASK_MARK,
   runningReleaseTasks,
   TaskStillRunsError,
+  waitForDemoBuilds,
   waitForStop,
   type TaskJob,
   type TaskState,
@@ -96,44 +103,75 @@ function releaseTaskWith(main: Outputs, image: string, tag: string): string {
   return registered.taskDefinition.taskDefinitionArn;
 }
 
-/** Starts the release task with a command in the network of the database and waits for its end, or for the wait of `job`. */
-async function runReleaseTask(main: Outputs, taskDefinition: string, command: readonly string[], job: TaskJob): Promise<TaskState> {
+/** Starts the release task with a command in the network of the database, marked with `mark`, and gives its ARN. */
+function startReleaseTask(main: Outputs, taskDefinition: string, command: readonly string[], mark: string): string {
   const network = { awsvpcConfiguration: { subnets: main.ReleaseSubnets.split(","), securityGroups: [main.ReleaseSecurityGroup], assignPublicIp: "ENABLED" } };
   const overrides = { containerOverrides: [{ name: RELEASE_CONTAINER, command }] };
   const started = JSON.parse(
-    aws(["ecs", "run-task", "--cluster", main.ClusterName, "--launch-type", "FARGATE", "--started-by", RELEASE_TASK_MARK, "--task-definition", taskDefinition, "--network-configuration", JSON.stringify(network), "--overrides", JSON.stringify(overrides)]),
+    aws(["ecs", "run-task", "--cluster", main.ClusterName, "--launch-type", "FARGATE", "--started-by", mark, "--task-definition", taskDefinition, "--network-configuration", JSON.stringify(network), "--overrides", JSON.stringify(overrides)]),
   ) as { tasks: { taskArn: string }[] };
   const task = started.tasks[0]?.taskArn;
   if (!task) throw new Error(`The release task for ${command.join(" ")} did not start.`);
-  const describe = (): TaskState => {
-    const { tasks } = JSON.parse(aws(["ecs", "describe-tasks", "--cluster", main.ClusterName, "--tasks", task])) as { tasks: { lastStatus: string; containers: { exitCode?: number }[]; stoppedReason?: string }[] };
-    return { lastStatus: tasks[0].lastStatus, exitCode: tasks[0].containers[0]?.exitCode, stoppedReason: tasks[0].stoppedReason };
-  };
-  return waitForStop(describe, (ms) => new Promise((resolve) => setTimeout(resolve, ms)), Date.now, job);
+  return task;
 }
 
-/** Runs the database part of a release and waits for its end. */
-async function prepareDatabase(main: Outputs, taskDefinition: string) {
+/** The state of a release task, as ECS describes it. */
+function describeTask(main: Outputs, task: string): TaskState {
+  const { tasks } = JSON.parse(aws(["ecs", "describe-tasks", "--cluster", main.ClusterName, "--tasks", task])) as { tasks: { lastStatus: string; containers: { exitCode?: number }[]; stoppedReason?: string }[] };
+  return { lastStatus: tasks[0].lastStatus, exitCode: tasks[0].containers[0]?.exitCode, stoppedReason: tasks[0].stoppedReason };
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Starts the release task with a command and waits for its end, or for the wait of `job`. */
+async function runReleaseTask(main: Outputs, taskDefinition: string, command: readonly string[], job: TaskJob): Promise<TaskState> {
+  const task = startReleaseTask(main, taskDefinition, command, RELEASE_TASK_MARK);
+  return waitForStop(() => describeTask(main, task), sleep, Date.now, job);
+}
+
+/**
+ * Runs the database part of a release and waits for its end. Returns how the release builds its demo copy: in the
+ * background only when the release role can list tasks, so the next release can wait for that build.
+ */
+async function prepareDatabase(main: Outputs, taskDefinition: string): Promise<DemoBuildMode> {
+  // The demo build of the release before may still run: no migration runs beside it.
+  const listDemo = () => aws(["ecs", "list-tasks", "--cluster", main.ClusterName, "--started-by", DEMO_TASK_MARK, "--desired-status", "RUNNING"]);
+  const mode = demoBuildMode(await waitForDemoBuilds(listDemo, (task) => describeTask(main, task), sleep, console.warn));
   // A release task that outlasted the wait of an earlier release may still be migrating: a second one beside it would not be safe.
   const taskArns = runningReleaseTasks(() => aws(["ecs", "list-tasks", "--cluster", main.ClusterName, "--started-by", RELEASE_TASK_MARK, "--desired-status", "RUNNING"]), console.warn) ?? [];
   if (taskArns.length > 0) throw new Error(`A release task still runs (${taskArns.join(", ")}). Wait until it stops, then release again.`);
   console.log("Migrations are running…");
   const stopped = await runReleaseTask(main, taskDefinition, DATABASE_COMMAND, MIGRATIONS);
   if (stopped.exitCode !== 0) throw new Error(`The migrations failed (exit code ${stopped.exitCode ?? "none"}: ${stopped.stoppedReason ?? ""}). See the Release log group in CloudWatch. The old version keeps running.`);
+  return mode;
 }
 
 /**
- * Builds a fresh copy of the demo company with the release task of the new version, after the update: the worker of the
- * old version is stopped then, so no worker runs the events of the copy in build except its own (#631). A failed or
- * slow build is reported, and the release still ends well, as the new version is online.
+ * Builds a fresh copy of the demo company in a release task of the new version, after the update and the checks: the
+ * worker of the old version is stopped then, so no worker runs the events of the copy in build except its own (#631).
+ * In mode `background` the release starts it and ends (about 9 minutes less): the copy at `demo` serves until the new
+ * one is complete, and the next release waits for it before its migrations. In mode `wait` the release waits for it,
+ * as the next release could not. A failed or slow build is reported, and the release still ends well.
  */
-async function buildDemo(main: Outputs) {
+async function buildDemo(main: Outputs, mode: DemoBuildMode) {
+  const modeLine = demoBuildModeLine(mode);
+  console.log(modeLine);
+  jobSummary(`\n${modeLine}\n`);
+  const task = startReleaseTask(main, main.ReleaseTaskDefinition, DEMO_BUILD_COMMAND, DEMO_TASK_MARK);
+  if (mode === "background") {
+    const line = demoBuildStarted(task);
+    console.log(line);
+    jobSummary(`\n${line}\n`);
+    return;
+  }
   console.log("The demo company is being built…");
-  const result = await runReleaseTask(main, main.ReleaseTaskDefinition, DEMO_BUILD_COMMAND, DEMO_BUILD).catch((error: unknown) => {
+  const result = await waitForStop(() => describeTask(main, task), sleep, Date.now, DEMO_BUILD_IN_JOB).catch((error: unknown) => {
     if (error instanceof TaskStillRunsError) return error;
     throw error;
   });
-  console.log(demoBuildReport(result).line);
+  const { line } = demoBuildReport(result);
+  console.log(line);
+  jobSummary(`\n${line.replace(/^::error title=Demo company::/, "")}\n`);
 }
 
 /** The version that runs now: APP_VERSION of the current release task, which each update sets with the image. */
@@ -227,20 +265,21 @@ async function main() {
   let main = stackOutputs(MAIN_STACK);
   // The version to go back to if the checks after the update fail. The first release has none.
   const previous = main ? runningVersion(main) : undefined;
+  let mode: DemoBuildMode;
   if (!main) {
     // First release: the services exist without tasks until the database has its tables and the login of the application.
     deploy(MAIN_STACK, { alarmEmail, imageTag: tag, running: "false" });
     main = stackOutputs(MAIN_STACK)!;
-    await prepareDatabase(main, main.ReleaseTaskDefinition);
+    mode = await prepareDatabase(main, main.ReleaseTaskDefinition);
   } else {
-    await prepareDatabase(main, releaseTaskWith(main, `${base.Repository}:${tag}`, tag));
+    mode = await prepareDatabase(main, releaseTaskWith(main, `${base.Repository}:${tag}`, tag));
   }
   deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
   console.log(`Version ${tag} runs. The sign-up code is in the secret ${main.SignUpCodeSecret}.`);
-  // The outputs again: the update made a new revision of the release task, with the new image.
-  await buildDemo(stackOutputs(MAIN_STACK)!);
-  // After the demo build, so the check of /demo sees the copy of this release.
+  // The checks see the copy at demo with the new version. A failed check goes back, and no copy is built.
   await checkOrGoBack(tag, previous, alarmEmail);
+  // The outputs again: the update made a new revision of the release task, with the new image.
+  await buildDemo(stackOutputs(MAIN_STACK)!, mode);
 }
 
 main().catch((error: unknown) => {

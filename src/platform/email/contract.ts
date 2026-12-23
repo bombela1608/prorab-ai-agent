@@ -5,7 +5,19 @@ import { EmailNotSentError, type Email, type EmailSender } from "./index";
 export interface EmailSenderHarness {
   sender: EmailSender;
   /** Returns the email that arrived for this address, or undefined. */
-  received(to: string): Promise<{ subject: string; fromName?: string; text: string; html?: string; replyTo?: string; attachments?: { fileName: string; contentType: string; size: number }[] } | undefined>;
+  received(to: string): Promise<
+    | {
+        subject: string;
+        fromName?: string;
+        text: string;
+        html?: string;
+        replyTo?: string;
+        attachments?: { fileName: string; contentType: string; size: number }[];
+        /** The headers Message-ID, List-Unsubscribe and List-Unsubscribe-Post, when the test asks for them. */
+        headers?: Record<string, string>;
+      }
+    | undefined
+  >;
   /** A sender that cannot reach its service. */
   broken(): EmailSender;
 }
@@ -49,6 +61,20 @@ export function emailSenderContract(name: string, harness: () => EmailSenderHarn
       const { sender, received } = harness();
       await sender.send({ ...email(to), subject: "Quote Q-1 from Alpha\r\nBcc: other@evil.example", fromName: "Alpha\r\nBcc: other@evil.example" });
       expect(await received(to)).toMatchObject({ subject: "Quote Q-1 from Alpha Bcc: other@evil.example", fromName: "Alpha Bcc: other@evil.example" });
+    });
+
+    // PILOT-B8: a repeated email keeps its Message-ID, and a reminder can be ended from the mail program.
+    it("sends the given Message-ID and the headers of a one-click unsubscribe", async () => {
+      const to = `${newId()}@customer.example`;
+      const { sender, received } = harness();
+      const messageId = `<${newId()}@alpha.example>`;
+      const sent = await sender.send({ ...email(to), messageId, unsubscribeUrl: "https://alpha.example/unsubscribe/abc.def" });
+      expect(sent.messageId).toBe(messageId);
+      expect((await received(to))?.headers).toMatchObject({
+        "Message-ID": messageId,
+        "List-Unsubscribe": "<https://alpha.example/unsubscribe/abc.def>",
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      });
     });
 
     it("reports a failure with EmailNotSentError, without the address", async () => {

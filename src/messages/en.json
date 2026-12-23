@@ -199,6 +199,10 @@
     "above_limit": "This amount is above your approval limit.",
     "deposit_unpaid": "The deposit of this order is not paid yet.",
     "card_payment": "A card payment cannot be taken back here. Give it back with a refund.",
+    "not_refundable": "This payment cannot be refunded any more. Load the page again to see its state.",
+    "other_order": "The money of this payment is kept for its order. Put it on an invoice of that order.",
+    "invoice_required": "The payment is on several invoices. Choose the invoice that the money comes from.",
+    "more_than_left": "The amount is more than is left to give back or to credit.",
     "not_connected": "Card payments are not set up for this company.",
     "stage_needed": "Each status needs at least one stage. Add another stage for this status first.",
     "email_missing": "Enter an email address. The customer has none.",
@@ -250,7 +254,8 @@
     "control_characters": "Remove line breaks and tabs.",
     "wrong_type": "Use a PNG or JPEG file.",
     "too_large": "The file is larger than 1 MB.",
-    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture."
+    "not_matching": "The file content does not match its type. Use a PNG or JPEG picture.",
+    "messages_off": "Messages to customers are off. Switch them on in the settings first."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -860,6 +865,30 @@
     "quoteAccepted": {
       "subject": "You accepted quote {number}",
       "body": "Hello {name},\n\nthank you for accepting quote {number} from {company} for {total}. The quote you accepted is attached. {company} will contact you to plan the work.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "customer": {
+      "visit-confirmed": {
+        "subject": "Your visit with {company} on {when}",
+        "body": "Hello,\n\nyour visit with {company} is booked for {when}."
+      },
+      "visit-changed": {
+        "subject": "New time for your visit with {company}: {when}",
+        "body": "Hello,\n\nyour visit with {company} has a new time: {when}."
+      },
+      "visit-cancelled": {
+        "subject": "Your visit with {company} on {when} is cancelled",
+        "body": "Hello,\n\nyour visit with {company} on {when} is cancelled. Answer this email if you want a new time."
+      },
+      "visit-reminder": {
+        "subject": "Reminder: your visit with {company} on {when}",
+        "body": "Hello,\n\nthis is a reminder of your visit with {company} on {when}."
+      },
+      "invoice-reminder": {
+        "subject": "Reminder: invoice {number} from {company}",
+        "body": "Hello,\n\ninvoice {number} from {company} has {amount} open. It is due on {due}."
+      },
+      "linkLine": "See the details: {link}",
+      "unsubscribeLine": "To get no more reminders by email, open {link}. Confirmations and changes of your visits still come."
     }
   },
   "leads": {
@@ -2065,7 +2094,9 @@
     "dueYesterday": "Yesterday, {time}",
     "dueOn": "{day}, {time}",
     "system": {
-      "quoteClosed": "Follow up {name}: quote {number} has ended"
+      "quoteClosed": "Follow up {name}: quote {number} has ended",
+      "leadReopened": "Follow up {name}: the lead is open again",
+      "noShow": "Plan the next step for {number}: the customer was not there"
     }
   },
   "authApi": {
@@ -2523,5 +2554,21 @@
     "takePhoneTour": "Take the phone tour",
     "takeOfficeTour": "Take the office tour",
     "switchFailed": "The other tour could not start. Try again."
+  },
+  "sms": {
+    "visit-confirmed": "{company}: your visit is booked for {when}. {link}",
+    "visit-changed": "{company}: your visit has a new time: {when}. {link}",
+    "visit-cancelled": "{company}: your visit on {when} is cancelled.",
+    "visit-reminder": "{company}: reminder of your visit on {when}. {link}",
+    "invoice-reminder": "{company}: invoice {number} has {amount} open, due {due}. {link}"
+  },
+  "unsubscribe": {
+    "title": "Stop reminders from {company}",
+    "text": "Press the button to get no more reminders by email from {company}. Confirmations and changes of your visits still come.",
+    "button": "Stop reminders by email",
+    "doneTitle": "Reminders stopped",
+    "done": "You get no more reminders by email from {company}.",
+    "notFoundTitle": "Link not found",
+    "notFound": "This link does not work."
   }
 }
