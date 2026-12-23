@@ -28,13 +28,13 @@ The owner asked on 2026-12-21 for a demo version before the other work: a visito
 | 11 | #395 | F11 Tours of the demo | On `main` (#668, #679, #692); the issue is still open |
 | Optional | #587 | F11.1 Tour component | Done, #593 |
 
-Open demo pull requests: #694 (no changes of a quote in the demo), #710 (one build at a time and a release check of the copy), #716 (name the tour step a test did not reach), #732 (one demo build in CI), #736 (a test of the nightly claim), #644 and #658 (older ways to build the copy, superseded by #709 unless their authors say otherwise).
+Open demo pull requests: #694 (no changes of a quote in the demo), #710 (one build at a time and a release check of the copy), #716 (name the tour step a test did not reach), #732 (one demo build in CI), #736 (a test of the nightly claim), #658 (build the copy before the release gate: likely not needed since #641; close unless its author says otherwise).
 
-**Waits for the owner:** staging for I6 Done when 2 to 4.
+**Waits for the owner:** #644, which moves the nightly demo build out of the worker into the release task, waits for the owner's OK on its Fargate cost; and staging for I6 Done when 2 to 4.
 
 ## Priority 1: the first screen of the company
 
-D1 to D26 are on `main`.
+D1 to D26 are on `main`. D12 (#496) is done: its work, #514, came to `main` with batch 13 (#521, #545).
 
 | Issue | Slice | State |
 |---|---|---|
@@ -49,6 +49,7 @@ Open pull requests by story, checked on GitHub on 2026-12-23 at 12:00 UTC. Draft
 
 | Story | Pull requests |
 |---|---|
+| F7 first screen | #616 revenue of the chosen days opens their payments, and the mock dashboard narrows to a location |
 | B3 AI answers | #685 B3.4 checks (#440), #686 B3.5 handover and cost limit (#441), #687 B3.6 booking (#442), #683 B3.7 the 50 conversations (#443), #703 clock and redelivered answers, #726 cost holds with the real clock |
 | F3 AI settings | #600 F3.2 assistant form (#406), #611 test chat card (#410) |
 | B4 and F4 quotes | #573 F4.5 portal page (#424), #615 F4.6 ends of a quote (#425), #618 F4.3 approval (#421), #619 portal review follow-ups (#567), #639 quote emails (#571), #713 tabs and a sent quote in the demo |
