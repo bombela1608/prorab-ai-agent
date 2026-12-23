@@ -349,6 +349,14 @@ describe("a copy of the demo company", () => {
     expect(await owner.outboxEvent.count({ where: { eventType: AI_RUN_REQUESTED, entityId: conversationId } })).toBe(0);
     expect(await aiMessages(conversationId)).toEqual([]);
 
+    // A run already in the queue, asked for while AI still had the conversation, hands it to a person without a model.
+    await owner.conversation.update({ where: { id: conversationId }, data: { status: "ai_active" } });
+    const { aiTurn } = await state(conversationId);
+    await answerConversation({ id: newId(), type: AI_RUN_REQUESTED, tenantId: demo.id, occurredAt: new Date(), entity: { type: "conversation", id: conversationId }, data: { turn: aiTurn } });
+    expect((await state(conversationId)).status).toBe("human_queued");
+    expect(await aiMessages(conversationId)).toEqual([]);
+    expect((await runs(conversationId))[0]).toMatchObject({ outcome: "handed_off", model: "", costMicros: BigInt(0) });
+
     const tried = await demoRun(TRY, { id: demoAgentId, input: {}, messages: [{ fromCustomer: true, body: "Hi" }] });
     expect(tried.data!.aiAgentTry.aiTry).toMatchObject({ body: "", handoffReason: "ai_unavailable" });
     expect(fake.model.requests.length).toBe(before);
