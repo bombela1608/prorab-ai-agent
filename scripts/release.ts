@@ -3,14 +3,29 @@
 //   2. the image of the commit, built for ARM and pushed to the repository
 //   3. the migrations, with the new image, before the new version starts (a migration works with the old and the new one)
 //   4. the main stack with the new image; ECS starts it next to the old one and goes back if /health does not answer
+//   5. a fresh copy of the demo company, in a release task of the new version, once the old worker is gone
+//   6. the checks of scripts/release-check.ts; if one fails, the version that ran before starts again
 // The first release creates the services without tasks, prepares the database, then starts them.
 // `npm run release -- --back <commit>` starts an older image again, without migrations. docs/operations.md has the rest.
 import { execFileSync, spawnSync } from "node:child_process";
 import { Resolver } from "node:dns/promises";
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { BASE_STACK, MAIN_STACK, REGION } from "../infra/names";
 import { IMAGE_TAG_LENGTH, imageTagOf } from "./image-tag";
-import { imageExists as readImageExists, RELEASE_TASK_MARK, runningReleaseTasks, waitForStop, type TaskState } from "./release-task";
+import {
+  DEMO_BUILD,
+  DEMO_BUILD_COMMAND,
+  demoBuildReport,
+  imageExists as readImageExists,
+  MIGRATIONS,
+  RELEASE_TASK_MARK,
+  runningReleaseTasks,
+  TaskStillRunsError,
+  waitForStop,
+  type TaskJob,
+  type TaskState,
+} from "./release-task";
+import { checkHealth, checkRelease, releaseOutcome, reportLines, summary } from "./release-check";
 import { readStackOutputs, type Outputs } from "./stack-outputs";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
@@ -81,25 +96,84 @@ function releaseTaskWith(main: Outputs, image: string, tag: string): string {
   return registered.taskDefinition.taskDefinitionArn;
 }
 
-/** Runs the database part of a release in the network of the database and waits for its end. */
-async function prepareDatabase(main: Outputs, taskDefinition: string) {
-  // A release task that outlasted the wait of an earlier release may still be migrating: a second one beside it would not be safe.
-  const taskArns = runningReleaseTasks(() => aws(["ecs", "list-tasks", "--cluster", main.ClusterName, "--started-by", RELEASE_TASK_MARK, "--desired-status", "RUNNING"]), console.warn) ?? [];
-  if (taskArns.length > 0) throw new Error(`A release task still runs (${taskArns.join(", ")}). Wait until it stops, then release again.`);
+/** Starts the release task with a command in the network of the database and waits for its end, or for the wait of `job`. */
+async function runReleaseTask(main: Outputs, taskDefinition: string, command: readonly string[], job: TaskJob): Promise<TaskState> {
   const network = { awsvpcConfiguration: { subnets: main.ReleaseSubnets.split(","), securityGroups: [main.ReleaseSecurityGroup], assignPublicIp: "ENABLED" } };
-  const overrides = { containerOverrides: [{ name: RELEASE_CONTAINER, command: DATABASE_COMMAND }] };
+  const overrides = { containerOverrides: [{ name: RELEASE_CONTAINER, command }] };
   const started = JSON.parse(
     aws(["ecs", "run-task", "--cluster", main.ClusterName, "--launch-type", "FARGATE", "--started-by", RELEASE_TASK_MARK, "--task-definition", taskDefinition, "--network-configuration", JSON.stringify(network), "--overrides", JSON.stringify(overrides)]),
   ) as { tasks: { taskArn: string }[] };
   const task = started.tasks[0]?.taskArn;
-  if (!task) throw new Error("The release task did not start.");
-  console.log("Migrations are running…");
+  if (!task) throw new Error(`The release task for ${command.join(" ")} did not start.`);
   const describe = (): TaskState => {
     const { tasks } = JSON.parse(aws(["ecs", "describe-tasks", "--cluster", main.ClusterName, "--tasks", task])) as { tasks: { lastStatus: string; containers: { exitCode?: number }[]; stoppedReason?: string }[] };
     return { lastStatus: tasks[0].lastStatus, exitCode: tasks[0].containers[0]?.exitCode, stoppedReason: tasks[0].stoppedReason };
   };
-  const stopped = await waitForStop(describe, (ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  return waitForStop(describe, (ms) => new Promise((resolve) => setTimeout(resolve, ms)), Date.now, job);
+}
+
+/** Runs the database part of a release and waits for its end. */
+async function prepareDatabase(main: Outputs, taskDefinition: string) {
+  // A release task that outlasted the wait of an earlier release may still be migrating: a second one beside it would not be safe.
+  const taskArns = runningReleaseTasks(() => aws(["ecs", "list-tasks", "--cluster", main.ClusterName, "--started-by", RELEASE_TASK_MARK, "--desired-status", "RUNNING"]), console.warn) ?? [];
+  if (taskArns.length > 0) throw new Error(`A release task still runs (${taskArns.join(", ")}). Wait until it stops, then release again.`);
+  console.log("Migrations are running…");
+  const stopped = await runReleaseTask(main, taskDefinition, DATABASE_COMMAND, MIGRATIONS);
   if (stopped.exitCode !== 0) throw new Error(`The migrations failed (exit code ${stopped.exitCode ?? "none"}: ${stopped.stoppedReason ?? ""}). See the Release log group in CloudWatch. The old version keeps running.`);
+}
+
+/**
+ * Builds a fresh copy of the demo company with the release task of the new version, after the update: the worker of the
+ * old version is stopped then, so no worker runs the events of the copy in build except its own (#631). A failed or
+ * slow build is reported, and the release still ends well, as the new version is online.
+ */
+async function buildDemo(main: Outputs) {
+  console.log("The demo company is being built…");
+  const result = await runReleaseTask(main, main.ReleaseTaskDefinition, DEMO_BUILD_COMMAND, DEMO_BUILD).catch((error: unknown) => {
+    if (error instanceof TaskStillRunsError) return error;
+    throw error;
+  });
+  console.log(demoBuildReport(result).line);
+}
+
+/** The version that runs now: APP_VERSION of the current release task, which each update sets with the image. */
+function runningVersion(main: Outputs): string | undefined {
+  const { taskDefinition } = JSON.parse(aws(["ecs", "describe-task-definition", "--task-definition", main.ReleaseTaskDefinition])) as {
+    taskDefinition: { containerDefinitions: { environment?: { name: string; value: string }[] }[] };
+  };
+  return taskDefinition.containerDefinitions[0]?.environment?.find((entry) => entry.name === "APP_VERSION")?.value;
+}
+
+/** Adds Markdown to the summary of the job on GitHub. Elsewhere it does nothing. */
+function jobSummary(markdown: string) {
+  const file = process.env.GITHUB_STEP_SUMMARY;
+  if (file) appendFileSync(file, markdown);
+}
+
+/**
+ * Checks the pages that a person opens first (scripts/release-check.ts). If one fails, it starts `previous` again, the
+ * path of `--back`, and throws, so the job fails with the summary. Migrations stay: each works with the old version.
+ */
+async function checkOrGoBack(tag: string, previous: string | undefined, alarmEmail: string) {
+  const app = `https://app.${DOMAIN}`;
+  const results = await checkRelease(fetch, app, tag);
+  for (const line of reportLines(results)) console.log(line);
+  const outcome = releaseOutcome(results, tag, previous);
+  if (outcome.ok) {
+    jobSummary(summary(results, outcome.text));
+    console.log(outcome.text);
+    return;
+  }
+  let text = outcome.text;
+  if (outcome.rollbackTo) {
+    console.log(text);
+    deploy(MAIN_STACK, { alarmEmail, imageTag: outcome.rollbackTo });
+    // An older image may answer without a version, so only `ok` counts here.
+    const back = await checkHealth(fetch, app, undefined);
+    text += back.ok ? ` Version ${outcome.rollbackTo} runs again.` : ` After going back, /health still fails (${back.detail}). Look at ECS now.`;
+  }
+  jobSummary(summary(results, text));
+  throw new Error(`${reportLines(results).filter((line) => line.startsWith("FAIL")).join("\n")}\n${text}`);
 }
 
 /**
@@ -133,6 +207,9 @@ async function main() {
       throw new Error(`Give a commit whose image is in the repository, at least ${IMAGE_TAG_LENGTH} characters of it: npm run release -- --back <commit>.`);
     }
     deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
+    // An older image may answer without a version, so only `ok` counts here. Going back never goes back again.
+    const health = await checkHealth(fetch, `https://app.${DOMAIN}`, undefined);
+    if (!health.ok) throw new Error(`Version ${tag} was started, but /health fails: ${health.detail}. Look at ECS now.`);
     console.log(`Version ${tag} runs again.`);
     return;
   }
@@ -148,6 +225,8 @@ async function main() {
   pushImage(base.Repository, tag);
 
   let main = stackOutputs(MAIN_STACK);
+  // The version to go back to if the checks after the update fail. The first release has none.
+  const previous = main ? runningVersion(main) : undefined;
   if (!main) {
     // First release: the services exist without tasks until the database has its tables and the login of the application.
     deploy(MAIN_STACK, { alarmEmail, imageTag: tag, running: "false" });
@@ -157,7 +236,11 @@ async function main() {
     await prepareDatabase(main, releaseTaskWith(main, `${base.Repository}:${tag}`, tag));
   }
   deploy(MAIN_STACK, { alarmEmail, imageTag: tag });
-  console.log(`Version ${tag} is online. The sign-up code is in the secret ${main.SignUpCodeSecret}.`);
+  console.log(`Version ${tag} runs. The sign-up code is in the secret ${main.SignUpCodeSecret}.`);
+  // The outputs again: the update made a new revision of the release task, with the new image.
+  await buildDemo(stackOutputs(MAIN_STACK)!);
+  // After the demo build, so the check of /demo sees the copy of this release.
+  await checkOrGoBack(tag, previous, alarmEmail);
 }
 
 main().catch((error: unknown) => {

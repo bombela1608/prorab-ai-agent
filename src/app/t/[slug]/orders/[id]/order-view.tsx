@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { OrderConfirmDocument, type OrderFilesQuery, type OrderPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
+import { DetailsPanel } from "@/ui/details-panel";
 import { ActionButton } from "@/ui/action-button";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
@@ -14,6 +15,8 @@ import { formatAddress, formatCalendarDate, formatMoment, formatMoney } from "@/
 import { hasPage } from "@/ui/menu";
 import { hasMessage, t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
+import { cn } from "@/ui/cn";
+import { RECORD_SECTION, RECORD_SECTION_TITLE, RECORD_TABLE_HEAD } from "@/ui/record-section";
 import { StatusBadge } from "@/ui/status-badge";
 import { invoiceHref, newInvoiceHref } from "../../invoices/invoice-paths";
 import { RecordPayment } from "../../payments/record-payment";
@@ -24,13 +27,14 @@ import { flowSteps, invoicedTotal, orderActions, type Order, type OrderAction } 
 import { ordersHref } from "../order-paths";
 import { CancelDialog } from "./cancel-dialog";
 import { PlanVisitDrawer } from "./plan-visit-drawer";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 type File = OrderFilesQuery["attachments"]["nodes"][number];
 
 /** Statuses in which a draft invoice can be made from the order. */
 const INVOICEABLE = ["CONFIRMED", "IN_PROGRESS", "ON_HOLD", "COMPLETED"];
 /** A link that looks like a secondary button, as "Record payment" next to it. */
-const LINK_BUTTON = "inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const LINK_BUTTON = "inline-flex min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 /** Pictures that browsers show. Others, such as HEIC from phones, are offered as files to download. */
 const SHOWN_IMAGES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 
@@ -127,21 +131,21 @@ export function OrderView({
         </Link>
       </p>
       <PageHeader title={order.name ? t("orders.headingNamed", { number: order.number, name: order.name }) : t("orders.heading", { number: order.number })} status={<StatusBadge machine="salesOrder" state={order.status} />} actions={mainButton} more={more} />
-      <div className="mb-6">
+      <div className="mb-6" data-tour={TOUR_TARGET.orderSteps}>
         <Steps label={t("orders.flow")} steps={flowSteps(order.status, events.filter((entry) => entry.subjectType === "SALES_ORDER").map((entry) => entry.to))} />
       </div>
       {order.status === "REQUESTED" && order.expiresAt && <Callout tone="warning" className="mb-4">{t("orders.expires", { time: formatMoment(order.expiresAt, zone) })}</Callout>}
       {order.status === "CANCELLED" && order.cancelReason && <Callout tone="info" className="mb-4">{t("orders.cancelledBecause", { reason: order.cancelReason })}</Callout>}
       {menu.some((action) => action.kind === "cancel" && action.disabledReason) && <Callout tone="info" className="mb-4">{t("orders.visitRunning")}</Callout>}
       <div className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="flex flex-col gap-8">
-          <section aria-labelledby="order-lines">
-            <h2 id="order-lines" className="mb-2 text-lg font-semibold">
+        <div className="flex flex-col gap-6">
+          <section aria-labelledby="order-lines" className={RECORD_SECTION}>
+            <h2 id="order-lines" className={RECORD_SECTION_TITLE}>
               {t("orders.lines")}
             </h2>
             <table className="w-full text-left">
-              <thead className="text-sm text-text-muted">
-                <tr>
+              <thead>
+                <tr className={RECORD_TABLE_HEAD}>
                   <th scope="col">{t("orders.item")}</th>
                   <th scope="col">{t("orders.quantity")}</th>
                   <th scope="col">{t("orders.done")}</th>
@@ -153,17 +157,17 @@ export function OrderView({
               <tbody>
                 {order.lines.map((line) => (
                   <tr key={line.id} className="border-t border-border">
-                    <td className="py-2">{line.description}</td>
-                    <td>{line.quantity}</td>
-                    <td>{line.fulfilledQuantity}</td>
-                    <td className="text-right">{formatMoney(line.total.amount, line.total.currency)}</td>
+                    <td className="py-3 font-medium">{line.description}</td>
+                    <td className="tabular-nums">{line.quantity}</td>
+                    <td className="tabular-nums">{line.fulfilledQuantity}</td>
+                    <td className="text-right font-semibold tabular-nums">{formatMoney(line.total.amount, line.total.currency)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </section>
-          <section aria-labelledby="order-visits">
-            <h2 id="order-visits" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-visits" className={RECORD_SECTION}>
+            <h2 id="order-visits" className={RECORD_SECTION_TITLE}>
               {t("orders.visits")}
             </h2>
             {order.appointments.length === 0 ? (
@@ -188,8 +192,8 @@ export function OrderView({
               </ul>
             )}
           </section>
-          <section aria-labelledby="order-files">
-            <h2 id="order-files" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-files" className={RECORD_SECTION}>
+            <h2 id="order-files" className={RECORD_SECTION_TITLE}>
               {t("orders.files")}
             </h2>
             {files.length === 0 ? (
@@ -202,23 +206,23 @@ export function OrderView({
               </ul>
             )}
           </section>
-          <section aria-labelledby="order-notes">
-            <h2 id="order-notes" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-notes" className={RECORD_SECTION}>
+            <h2 id="order-notes" className={RECORD_SECTION_TITLE}>
               {t("notes.title")}
             </h2>
             <NotesPanel subject={{ type: "SALES_ORDER", id: order.id }} notes={data.notes.nodes} timeZone={data.tenant.timeZone} onAdded={reload} />
           </section>
           {tasks && (
             <section aria-labelledby="order-tasks">
-              <h2 id="order-tasks" className="mb-2 text-lg font-semibold">
+              <h2 id="order-tasks" className={RECORD_SECTION_TITLE}>
                 {t("tasks.title")}
               </h2>
               <RecordTasks slug={slug} subject={{ type: "SALES_ORDER", id: order.id }} initial={tasks} zone={data.tenant.timeZone} now={now} />
             </section>
           )}
         </div>
-        <aside className="flex flex-col gap-6">
-          <dl className="grid gap-3">
+        <DetailsPanel>
+          <dl className={cn(RECORD_SECTION, "grid gap-3")}>
             <div>
               <dt className="text-sm text-text-muted">{t("orders.customer")}</dt>
               <dd className="font-medium">
@@ -237,22 +241,22 @@ export function OrderView({
             </div>
             <div>
               <dt className="text-sm text-text-muted">{t("orders.total")}</dt>
-              <dd className="text-lg font-semibold">{formatMoney(order.total.amount, order.total.currency)}</dd>
+              <dd className="text-lg font-bold tracking-heading tabular-nums">{formatMoney(order.total.amount, order.total.currency)}</dd>
             </div>
             {invoiced !== null && invoiced !== BigInt(order.total.amount) && (
               // The invoice bills what was done, which may differ from what was ordered (#252).
               <div>
                 <dt className="text-sm text-text-muted">{t("orders.invoiced")}</dt>
-                <dd className="text-lg font-semibold">{formatMoney(invoiced, order.total.currency)}</dd>
+                <dd className="text-lg font-bold tracking-heading tabular-nums">{formatMoney(invoiced, order.total.currency)}</dd>
               </div>
             )}
             <div>
               <dt className="text-sm text-text-muted">{t("orders.balance")}</dt>
-              <dd className="text-lg font-semibold">{formatMoney(order.balance.amount, order.balance.currency)}</dd>
+              <dd className="text-lg font-bold tracking-heading tabular-nums">{formatMoney(order.balance.amount, order.balance.currency)}</dd>
             </div>
           </dl>
-          <section aria-labelledby="order-money">
-            <h2 id="order-money" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-money" className={RECORD_SECTION}>
+            <h2 id="order-money" className={RECORD_SECTION_TITLE}>
               {t("orders.money")}
             </h2>
             {(canInvoice || canPay) && (
@@ -290,8 +294,8 @@ export function OrderView({
               </ul>
             )}
           </section>
-          <section aria-labelledby="order-history">
-            <h2 id="order-history" className="mb-2 text-lg font-semibold">
+          <section aria-labelledby="order-history" className={RECORD_SECTION}>
+            <h2 id="order-history" className={RECORD_SECTION_TITLE}>
               {t("orders.history")}
             </h2>
             <ol className="flex flex-col gap-2">
@@ -310,7 +314,7 @@ export function OrderView({
               })}
             </ol>
           </section>
-        </aside>
+        </DetailsPanel>
       </div>
       {dialog?.kind === "cancel" && (
         <CancelDialog

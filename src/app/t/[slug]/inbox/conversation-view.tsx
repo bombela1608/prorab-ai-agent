@@ -27,6 +27,7 @@ import { keepDraft, readDraft } from "./drafts";
 import { Composer, MessageList, NoteField, type InboxMessage } from "./inbox-parts";
 import { useLiveRow, useShareRow } from "./inbox-live";
 import { conversationActions, INBOX_KEYS, inboxFailure, inboxKeyActs, newerRow, personOf, replyState, returnToAiBlock, type InboxViewName } from "./inbox-shared";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 // One conversation of the inbox (PILOT-F2): its messages live, the reply and the internal note, and its actions.
 
@@ -265,7 +266,7 @@ export function ConversationView({ slug, view, memberId, timeZone, conversation,
   const finished = row.status === "RESOLVED" || row.status === "CLOSED";
 
   return (
-    <section aria-labelledby="conversation-title" className="flex min-h-0 flex-col gap-4">
+    <section aria-labelledby="conversation-title" data-tour={TOUR_TARGET.conversation} className="flex min-h-0 flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="conversation-title" className="text-xl font-semibold">
