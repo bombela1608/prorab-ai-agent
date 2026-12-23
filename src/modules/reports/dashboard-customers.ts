@@ -1,3 +1,4 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { customersByIds, customersWhere } from "@/modules/crm";
 import { paymentsWhere } from "@/modules/finance";
 import type { RequestContext } from "@/platform/context";
@@ -34,9 +35,9 @@ export async function readNewCustomers(context: RequestContext, input: { zone: s
 
 /**
  * The customers who paid the most in the last 90 days, most first, each with the sum of their payments list with the
- * same filter; or null without customer.read and payment.read. Payments count as revenue does: refunded ones not at all.
- * Archived and merged customers are left out, as the customers list leaves them out. Cost: one grouped sum, then the
- * read of at most five customers.
+ * same filter; or null without customer.read and payment.read. Payments count as revenue does: less their settled
+ * refunds. Archived and merged customers are left out, as the customers list leaves them out. Cost: one grouped sum over
+ * the customers who paid in the period, one read of their settled refunds, then the read of at most five customers.
  */
 export async function readTopCustomers(context: RequestContext, input: { zone: string; days: Instants; locationId: string | null; known: { oldest: string | null } }) {
   if (!context.can("customer.read") || !context.can("payment.read")) return null;
@@ -45,14 +46,18 @@ export async function readTopCustomers(context: RequestContext, input: { zone: s
   const period = { from: span.from.toISOString(), to: span.to.toISOString() };
   return withTenant(context.tenantId, async (tx) => {
     const paid = await paymentsWhere(tx, context, { status: RECEIVED_PAYMENT_STATUSES, period, locationId: input.locationId }, input.known);
-    const sums = await tx.payment.groupBy({
-      by: ["customerId"],
-      where: { AND: [paid, { customer: customersWhere(context, {}) }] },
-      _sum: { amount: true },
-      orderBy: [{ _sum: { amount: "desc" } }, { customerId: "asc" }],
-      take: TOP_CUSTOMERS_MAX,
-    });
-    const customers = await customersByIds(tx, context, sums.map((row) => row.customerId));
-    return sums.map((row) => ({ customer: customers.get(row.customerId), amount: row._sum.amount ?? BigInt(0), ...period }));
+    const where: Prisma.PaymentWhereInput = { AND: [paid, { customer: customersWhere(context, {}) }] };
+    // Each customer's payments less their settled refunds (#647). A refund can move a customer down, so every customer
+    // who paid in the period is summed before the first five are taken.
+    const sums = await tx.payment.groupBy({ by: ["customerId"], where, _sum: { amount: true } });
+    const refunds = await tx.refund.findMany({ where: { settledAt: { not: null }, payment: { is: where } }, select: { amount: true, payment: { select: { customerId: true } } } });
+    const net = new Map(sums.map((row) => [row.customerId, row._sum.amount ?? BigInt(0)]));
+    for (const refund of refunds) net.set(refund.payment.customerId, (net.get(refund.payment.customerId) ?? BigInt(0)) - refund.amount);
+    const top = [...net.entries()]
+      .filter(([, amount]) => amount > BigInt(0))
+      .sort(([a, x], [b, y]) => (x === y ? a.localeCompare(b) : x > y ? -1 : 1))
+      .slice(0, TOP_CUSTOMERS_MAX);
+    const customers = await customersByIds(tx, context, top.map(([customerId]) => customerId));
+    return top.map(([customerId, amount]) => ({ customer: customers.get(customerId), amount, ...period }));
   });
 }

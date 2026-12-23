@@ -27,7 +27,7 @@ export function createFakeEmailSender(options: { keep?: boolean } = {}): FakeEma
         failures -= 1;
         throw new EmailNotSentError();
       }
-      const messageId = `<${newId()}@fake.invalid>`;
+      const messageId = email.messageId ?? `<${newId()}@fake.invalid>`;
       // As the SMTP adapter: the subject and the sender name on one line.
       if (keep) sent.push({ ...email, subject: oneLine(email.subject), ...(email.fromName === undefined ? {} : { fromName: oneLine(email.fromName) }), messageId });
       return { messageId };
