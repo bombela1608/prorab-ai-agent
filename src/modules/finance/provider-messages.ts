@@ -45,8 +45,9 @@ export class RefundNotYetKnownError extends Error {
 }
 
 /**
- * How long a message of an unknown refund is tried again. The bus tries after 10 seconds, 1 minute and 10 minutes
- * (RETRY_DELAYS_MS), far longer than an answer of the provider takes to be saved.
+ * How long a message of an unknown refund is tried again. With the delays of the bus (RETRY_DELAYS_MS) the tries come
+ * about 10 seconds, 1 minute and 11 minutes after the first; the fourth, about 71 minutes in, is the first past this
+ * limit and keeps the message as not applied. An answer of the provider is saved in seconds.
  */
 export const REFUND_ANSWER_WAIT_MS = 30 * 60_000;
 
