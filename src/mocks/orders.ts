@@ -6,6 +6,7 @@ import { AppError } from "@/platform/errors";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { missingSkills, teamFor } from "@/modules/schedule/availability";
+import { skillRefusal, slotTravel, travelRefusal } from "./conflicts";
 import { MOCK_NOW } from "./fixtures";
 import { winLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
@@ -620,7 +621,7 @@ export function orderResolvers(deps: OrderDeps) {
       const session = allowed(context, "schedule.read");
       const store = deps.storeOf(session.tenantId);
       expireHolds(store);
-      const search = args.search as { catalogItemIds: string[]; locationId?: string | null; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
+      const search = args.search as { catalogItemIds: string[]; locationId?: string | null; addressId?: string | null; employeeId?: string | null; appointmentId?: string | null; period: { from: Date | string; to: Date | string }; durationMinutes?: number | null };
       const items = search.catalogItemIds.map((id) => store.get("CatalogItem", id)).filter((item): item is MockRecord => item !== null);
       const minutes = search.durationMinutes ?? items.reduce((sum, item) => sum + Number(item.durationMinutes ?? 0), 0);
       if (minutes <= 0) return [];
@@ -658,23 +659,30 @@ export function orderResolvers(deps: OrderDeps) {
         const localEnd = new Date(end).toLocaleTimeString("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
         // Opening hours of the mock: 08:00 to 18:00.
         if (local < "08:00" || localEnd > "18:00" || localEnd < local) continue;
-        const free = people.filter((employee) => !overlaps(store, employee.id, start, end, search.appointmentId ?? null));
+        // A person is free if no visit takes the time and the travel from their visit before and to the one after fits.
+        const around = { addressId: search.addressId ?? null, locationId: location.id, startsAt: start, endsAt: end, exceptId: search.appointmentId ?? null };
+        const free = people.filter((employee) => !overlaps(store, employee.id, start, end, search.appointmentId ?? null) && slotTravel(store, around, [employee.id]));
         if (free.length === 0) continue;
-        const slot = { __typename: "Slot", startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), travelMinutes: null };
+        // The travel before the visit of those who are held when no one is chosen: the team, or the first employee.
+        const slotOf = (held: MockRecord[]) => ({ __typename: "Slot", startsAt: new Date(start).toISOString(), endsAt: new Date(end).toISOString(), travelMinutes: slotTravel(store, around, held.map((employee) => employee.id))?.travelMinutes ?? null });
         if (needed.size === 0) {
-          slots.push({ ...slot, employees: free, team: [] });
+          slots.push({ ...slotOf(free.slice(0, 1)), employees: free, team: [] });
           continue;
         }
         const alone = free.filter((employee) => missingSkills(needed, [employee.id], skills).length === 0);
         if (alone.length > 0) {
-          slots.push({ ...slot, employees: alone, team: [] });
+          slots.push({ ...slotOf(alone.slice(0, 1)), employees: alone, team: [] });
           continue;
         }
         const day = dateInZone(new Date(start), zone);
         const visitsThatDay = (employeeId: string) =>
           store.all("Appointment").filter((visit) => OPEN_VISITS.includes(String(visit.status)) && dateInZone(new Date(String(visit.startsAt)), zone) === day && (visit.assignees as { id: string }[]).some((entry) => entry.id === employeeId)).length;
         const team = teamFor(needed, free.map((employee) => ({ id: employee.id, name: String(employee.fullName), visits: visitsThatDay(employee.id) })), skills);
-        if (team) slots.push({ ...slot, employees: [], team: team.map((id) => free.find((employee) => employee.id === id)!) });
+        if (team) {
+          const members = team.map((id) => free.find((employee) => employee.id === id)!);
+          // Each member fits alone; together their travel before is the longest of theirs.
+          slots.push({ ...slotOf(members), employees: [], team: members });
+        }
       }
       return slots;
     },
@@ -813,6 +821,11 @@ export function orderResolvers(deps: OrderDeps) {
         return { appointment: current, errors: [error("CONFLICT", "version_old", "The visit was changed in the meantime.")] };
       }
       if (input.employeeIds.length === 0) return { appointment: current, errors: [error("VALIDATION", "required", "Choose who comes.", ["input", "employeeIds"])] };
+      // As the server (PILOT-B6): the skills of the services of the order and the time to travel, then a taken time.
+      const lacking = skillRefusal(store, input.orderId ?? null, input.employeeIds);
+      if (lacking) return { appointment: current, errors: [lacking] };
+      const travel = travelRefusal(store, { id, kind: input.kind, addressId: input.addressId ?? null, locationId: input.locationId, startsAt, endsAt }, input.employeeIds);
+      if (travel) return { appointment: current, errors: [travel] };
       if (input.employeeIds.some((employeeId) => overlaps(store, employeeId, startsAt, endsAt, id))) {
         return { appointment: current, errors: [error("CONFLICT", "time_taken", "Someone on the team is not free at this time.")] };
       }

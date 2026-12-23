@@ -10,6 +10,7 @@ import { minutesInDay, openHours, type BusinessHours } from "@/ui/calendar-layou
 import { nextWeekday, OPEN_VISITS } from "./orders";
 import type { MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
+import { skillRefusal, travelRefusal } from "./conflicts";
 import { rememberVisitChange } from "./visit-history";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
@@ -102,6 +103,12 @@ export function scheduleResolvers(deps: ScheduleDeps) {
     if (store.all("TimeOff").some((entry) => isAway(entry) && employeeIds.includes(idOf(entry.employee) ?? "") && inPeriod(entry, period))) {
       return error("GUARD_FAILED", "time_off", "The employee has time off then.");
     }
+    // As the server (PILOT-B6): then the skills of the services of the order, then the time to travel.
+    const lacking = skillRefusal(store, idOf(visit.order), employeeIds);
+    if (lacking) return lacking;
+    const planned = { id: visit.id, kind: String(visit.kind), addressId: idOf(visit.address), locationId: location.id, startsAt: Date.parse(startsAt), endsAt: Date.parse(endsAt) };
+    const travel = travelRefusal(store, planned, employeeIds);
+    if (travel) return travel;
     const taken = store
       .all("Appointment")
       .some(

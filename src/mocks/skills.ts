@@ -18,12 +18,22 @@ const error = (code: string, reason: string | null, message: string, field: stri
 const skill = (name: string): MockRecord => ({ __typename: "Skill", id: newId(), createdAt: nowIso(), updatedAt: nowIso(), version: 1, name });
 
 /**
- * The skills of alpha and who has them: Dina and Lee are plumbers, Dina also fits gas, Ivan is the electrician. AC
- * repair needs an electrician and a second person who lifts, so its visits need two people.
+ * The skills of alpha and who has them: Dina, Lee, Alex Adams, Blair Adams and Blair Baker are plumbers, Dina also
+ * fits gas, Ivan is the electrician. AC repair needs an electrician and a second person who lifts, so its visits need
+ * two people.
  */
 export function alphaSkills(input: { employees: MockRecord[]; services: MockRecord[] }): MockRecord[] {
   const skills = Object.fromEntries(["Plumbing", "Gas fitting", "Electrical", "Heavy lifting"].map((name) => [name, skill(name)]));
-  const has: Record<string, string[]> = { "Dina Roy": ["Plumbing", "Gas fitting"], "Lee Chan": ["Plumbing", "Heavy lifting"], "Ivan Petrov": ["Electrical"] };
+  // Alex Adams, Blair Adams and Blair Baker clean the drains that the calendar tests move between them, which the mock
+  // refuses without the skill (PILOT-F8.5). Casey Diaz cleans one without it, which the calendar marks.
+  const has: Record<string, string[]> = {
+    "Dina Roy": ["Plumbing", "Gas fitting"],
+    "Lee Chan": ["Plumbing", "Heavy lifting"],
+    "Ivan Petrov": ["Electrical"],
+    "Alex Adams": ["Plumbing"],
+    "Blair Adams": ["Plumbing"],
+    "Blair Baker": ["Plumbing"],
+  };
   for (const employee of input.employees) employee.skills = (has[String(employee.fullName)] ?? []).sort().map((name) => ref("Skill", skills[name].id));
   const needs: Record<string, [string, number][]> = { "AC repair": [["Electrical", 1], ["Heavy lifting", 1]], "Drain cleaning": [["Plumbing", 1]] };
   for (const service of input.services) service.requirements = (needs[String(service.name)] ?? []).map(([name, quantity]) => requirement(skills[name].id, quantity));

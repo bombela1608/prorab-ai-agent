@@ -1,7 +1,9 @@
 import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
+import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { mockSession, mockStaffSchema, resetMock } from "./api";
+import { nextWeekday } from "./orders";
 
 // Issue #236: the mock keeps the name of the job of an order, finds orders by it, and refuses a long one, as MVP-B6 does.
 
@@ -110,7 +112,7 @@ describe("free times with skills in the mock", () => {
     expect(slots.length).toBeGreaterThan(0);
     for (const slot of slots) {
       expect(slot.team).toEqual([]);
-      expect(slot.employees.map((person) => person.fullName).every((name) => ["Dina Roy", "Lee Chan"].includes(name))).toBe(true);
+      expect(slot.employees.map((person) => person.fullName).every((name) => ["Alex Adams", "Blair Adams", "Blair Baker", "Dina Roy", "Lee Chan"].includes(name))).toBe(true);
     }
   });
 
@@ -118,5 +120,54 @@ describe("free times with skills in the mock", () => {
     const slots = await slotsFor("AC repair");
     expect(slots.length).toBeGreaterThan(0);
     for (const slot of slots) expect(slot).toEqual({ startsAt: slot.startsAt, employees: [], team: [{ fullName: "Ivan Petrov" }, { fullName: "Lee Chan" }] });
+  });
+});
+
+// PILOT-F8.5: free times leave room to travel and show it; a hold names the missing skill or the minutes to travel.
+describe("travel and skills when a time is held in the mock", () => {
+  beforeEach(() => resetMock());
+
+  const ZONE = "America/Los_Angeles";
+  const SLOTS = "query($search: SlotSearch!) { slots(search: $search) { startsAt employees { fullName } team { fullName } travelMinutes } }";
+  const HOLD = "mutation($input: AppointmentInput!) { appointmentHold(input: $input) { appointment { id } errors { code reason details } } }";
+  type Slot = { startsAt: string; employees: { fullName: string }[]; team: { fullName: string }[]; travelMinutes: number | null };
+  type Held = { appointmentHold: { appointment: { id: string } | null; errors: { code: string; reason: string; details: unknown }[] } };
+
+  /** The day of the example visits: Dina Roy has a drain cleaning from 10:00 to 12:00, and Lee Chan a hold from 11:00 to 11:30. */
+  async function setting() {
+    const today = dateInZone(new Date(), ZONE);
+    const date = new Date(Date.parse(`${today}T12:00:00Z`) + nextWeekday(today) * 24 * 3_600_000).toISOString().slice(0, 10);
+    const at = (time: string) => zonedToUtcOrThrow(date, time, ZONE).toISOString();
+    const found = await run<{ catalogItems: { nodes: { id: string; name: string }[] }; employees: { nodes: { id: string; fullName: string }[] }; locations: { nodes: { id: string }[] }; customers: { nodes: { id: string; addresses: { id: string }[] }[] } }>(
+      "{ catalogItems(kind: SERVICE, first: 50) { nodes { id name } } employees(first: 100) { nodes { id fullName } } locations(first: 1) { nodes { id } } customers(first: 1) { nodes { id addresses { id } } } }",
+    );
+    const service = (name: string) => found.catalogItems.nodes.find((entry) => entry.name === name)!.id;
+    const person = (name: string) => found.employees.nodes.find((entry) => entry.fullName === name)!.id;
+    const location = found.locations.nodes[0].id;
+    const address = found.customers.nodes[0].addresses[0].id;
+    return { at, service, person, location, address };
+  }
+
+  it("offers a time only with room to travel from the visit before, and shows that travel", async () => {
+    const { at, service } = await setting();
+    const { slots } = await run<{ slots: Slot[] }>(SLOTS, { search: { catalogItemIds: [service("Drain cleaning")], period: { from: at("08:00"), to: at("14:00") }, durationMinutes: 60 } });
+    const of = (time: string) => slots.find((slot) => slot.startsAt === at(time));
+    // At noon Dina Roy and Blair Adams have no time to come from their visit before; Lee Chan has 30 minutes since 11:30,
+    // as much as needed. Alex Adams and Blair Baker have a visit elsewhere at 13:00.
+    expect(of("12:00")).toEqual({ startsAt: at("12:00"), employees: [{ fullName: "Lee Chan" }], team: [], travelMinutes: 30 });
+    expect(of("12:30")?.employees).toEqual([{ fullName: "Blair Adams" }, { fullName: "Dina Roy" }, { fullName: "Lee Chan" }]);
+    expect(of("08:00")?.travelMinutes).toBeNull();
+  });
+
+  it("refuses a hold with the missing skills or the minutes to travel", async () => {
+    const { at, service, person, location, address } = await setting();
+    const hold = async (name: string, from: string, to: string, orderId: string | null = null) =>
+      (await run<Held>(HOLD, { input: { orderId, kind: "ON_SITE", startsAt: at(from), endsAt: at(to), addressId: address, locationId: location, employeeIds: [person(name)] } })).appointmentHold;
+    expect((await hold("Dina Roy", "12:00", "13:00")).errors).toEqual([{ code: "GUARD_FAILED", reason: "travel_time", details: { neededMinutes: 30, freeMinutes: 0 } }]);
+    expect((await hold("Dina Roy", "12:30", "13:30")).errors).toEqual([]);
+    const parts = await run<Parts>(PARTS);
+    const input = { customerId: parts.customers.nodes[0].id, locationId: location, lines: [{ catalogItemId: service("Drain cleaning"), quantity: "1", fulfilment: "APPOINTMENT" }] };
+    const order = (await run<{ orderCreate: { salesOrder: { id: string } } }>(CREATE.replace("salesOrder { id number name }", "salesOrder { id }"), { input })).orderCreate.salesOrder;
+    expect((await hold("Ivan Petrov", "08:00", "09:00", order.id)).errors).toEqual([{ code: "GUARD_FAILED", reason: "skill_missing", details: { skills: ["Plumbing"] } }]);
   });
 });

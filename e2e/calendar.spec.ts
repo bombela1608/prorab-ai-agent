@@ -197,6 +197,21 @@ test("a visit is given to another employee, and another is cancelled with a reas
   const day = nextWeekday();
   await signIn(page, "Owner", `/t/alpha/calendar?day=${day}&search=Alex`);
   await column(page, "Alex Baker")
+    .getByRole("button", { name: /Jane Stone · Camera check/ })
+    .click();
+  const jane = panel(page, "Jane Stone");
+  await jane.getByRole("button", { name: "Change employees" }).click();
+  await jane.getByLabel("Alex Baker").uncheck();
+  await jane.getByLabel("Alex Diaz").check();
+  await jane.getByRole("button", { name: "Change employees" }).click();
+  await expect(page.getByRole("status").getByText("The employees were changed.")).toBeVisible();
+  await expect(jane.getByText("Alex Diaz", { exact: true })).toBeVisible();
+  await jane.getByRole("button", { name: "Close" }).click();
+  await expect(column(page, "Alex Diaz").getByRole("button", { name: /Jane Stone/ })).toBeVisible();
+  await expect(column(page, "Alex Baker").getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
+
+  // PILOT-F8.5: AC repair needs an electrician who lifts, and Alex Diaz is neither, so the visit stays and the panel says why.
+  await column(page, "Alex Baker")
     .getByRole("button", { name: /Kim Moss · AC repair/ })
     .click();
   const kim = panel(page, "Kim Moss");
@@ -204,24 +219,16 @@ test("a visit is given to another employee, and another is cancelled with a reas
   await kim.getByLabel("Alex Baker").uncheck();
   await kim.getByLabel("Alex Diaz").check();
   await kim.getByRole("button", { name: "Change employees" }).click();
-  await expect(page.getByRole("status").getByText("The employees were changed.")).toBeVisible();
-  await expect(kim.getByText("Alex Diaz", { exact: true })).toBeVisible();
-  await kim.getByRole("button", { name: "Close" }).click();
-  await expect(column(page, "Alex Diaz").getByRole("button", { name: /Kim Moss/ })).toBeVisible();
-  await expect(column(page, "Alex Baker").getByRole("button", { name: /Kim Moss/ })).toHaveCount(0);
-
-  await column(page, "Alex Baker")
-    .getByRole("button", { name: /Jane Stone · Camera check/ })
-    .click();
-  const jane = panel(page, "Jane Stone");
-  await jane.getByRole("button", { name: "Cancel visit" }).click();
-  await jane.getByRole("button", { name: "Cancel visit" }).click();
-  await expect(jane.getByText("Fill this in.")).toBeVisible();
-  await jane.getByLabel("Reason").fill("The customer called to cancel.");
-  await jane.getByRole("button", { name: "Cancel visit" }).click();
+  await expect(kim.getByText("No one on this visit has these skills: Electrical, Heavy lifting.")).toBeVisible();
+  await kim.getByRole("button", { name: "Back" }).click();
+  await kim.getByRole("button", { name: "Cancel visit" }).click();
+  await kim.getByRole("button", { name: "Cancel visit" }).click();
+  await expect(kim.getByText("Fill this in.")).toBeVisible();
+  await kim.getByLabel("Reason").fill("The customer called to cancel.");
+  await kim.getByRole("button", { name: "Cancel visit" }).click();
   await expect(page.getByRole("status").getByText("The visit was cancelled.")).toBeVisible();
-  await jane.getByRole("button", { name: "Close" }).click();
-  await expect(column(page, "Alex Baker").getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
+  await kim.getByRole("button", { name: "Close" }).click();
+  await expect(column(page, "Alex Baker").getByRole("button", { name: /Kim Moss/ })).toHaveCount(0);
 });
 
 // #238: the office starting a visit on another day than its planned one sees the planned day on the form first.

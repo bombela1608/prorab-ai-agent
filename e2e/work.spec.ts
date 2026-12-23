@@ -96,10 +96,11 @@ test("skipping steps and a customer who is not there need the menu and a reason"
 
 // MVP-F8: a visit on the next weekday that the office gives to someone else meanwhile says so on the open page, without a reload.
 test("a visit given to someone else by the office says so on the open page", async ({ page, browser }) => {
-  const visitId = await freshVisit(page, "Kim Moss", "AC repair", "weekday", "16:00");
+  // A camera check needs no skill, so one other person can take it (PILOT-F8.5: AC repair needs two).
+  const visitId = await freshVisit(page, "Kim Moss", "Camera check", "weekday", "16:00");
   await signIn(page, "Specialist", "/t/alpha/work");
   await visitById(page, visitId).click();
-  await expect(page.getByRole("heading", { name: "AC repair", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Camera check", level: 1 })).toBeVisible();
 
   await giveAway(browser, visitId);
 

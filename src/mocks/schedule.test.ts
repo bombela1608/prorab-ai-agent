@@ -37,7 +37,10 @@ async function day() {
   const { appointments } = await run<{ appointments: { nodes: Visit[] } }>(VISITS, { period });
   const byName = (name: string) => appointments.nodes.flatMap((visit) => visit.assignees).find((employee) => employee.fullName === name)!.id;
   const at = (time: string) => zonedToUtcOrThrow(date, time, ZONE).toISOString();
-  return { visits: appointments.nodes, byName, at, period };
+  // Blair Adams' camera check at 09:00: its service needs no skill, so any employee may take it. Alex Adams' drain
+  // cleaning at 09:00 needs plumbing, which only Dina Roy and Lee Chan have.
+  const of = (name: string) => appointments.nodes.find((visit) => visit.startsAt === at("09:00") && visit.assignees.some((employee) => employee.fullName === name))!;
+  return { visits: appointments.nodes, byName, at, period, camera: of("Blair Adams"), drains: of("Alex Adams") };
 }
 
 describe("schedule mock", () => {
@@ -50,8 +53,7 @@ describe("schedule mock", () => {
   });
 
   it("moves a visit to a free time and another employee in one step", async () => {
-    const { visits, byName, at } = await day();
-    const visit = visits.find((entry) => entry.startsAt === at("09:00"))!;
+    const { camera: visit, byName, at } = await day();
     const moved = await run<{ appointmentReschedule: { appointment: { startsAt: string; assignees: { fullName: string }[] }; errors: unknown[] } }>(MOVE, {
       id: visit.id,
       startsAt: at("15:00"),
@@ -63,8 +65,7 @@ describe("schedule mock", () => {
   });
 
   it("refuses a taken time, time off and closed hours, and the visit stays", async () => {
-    const { visits, byName, at } = await day();
-    const visit = visits.find((entry) => entry.startsAt === at("09:00"))!;
+    const { camera: visit, byName, at } = await day();
     const move = (from: string, to: string, name: string) =>
       run<{ appointmentReschedule: { appointment: { startsAt: string }; errors: { code: string; reason: string }[] } }>(MOVE, {
         id: visit.id,
@@ -76,6 +77,21 @@ describe("schedule mock", () => {
     expect((await move("15:30", "17:00", "Alex Cruz")).appointmentReschedule.errors).toEqual([{ code: "GUARD_FAILED", reason: "time_off" }]);
     expect((await move("17:30", "19:00", "Alex Adams")).appointmentReschedule.errors).toEqual([{ code: "GUARD_FAILED", reason: "outside_hours" }]);
     expect((await move("17:30", "19:00", "Alex Adams")).appointmentReschedule.appointment.startsAt).toBe(at("09:00"));
+  });
+
+  it("refuses a move that the employees lack the skills for, or that leaves too little time to travel, and names why (PILOT-F8.5)", async () => {
+    const { camera, drains, byName, at } = await day();
+    const MOVE_DETAILS = MOVE.replace("errors { code reason }", "errors { code reason details }");
+    type Moved = { appointmentReschedule: { appointment: { startsAt: string }; errors: { code: string; reason: string; details: unknown }[] } };
+    const move = async (id: string, from: string, to: string, name: string) =>
+      (await run<Moved>(MOVE_DETAILS, { id, startsAt: at(from), endsAt: at(to), employeeIds: [byName(name)] })).appointmentReschedule;
+    // Drain cleaning needs plumbing, and Alex Baker has none.
+    expect((await move(drains.id, "15:00", "16:30", "Alex Baker")).errors).toEqual([{ code: "GUARD_FAILED", reason: "skill_missing", details: { skills: ["Plumbing"] } }]);
+    // Alex Baker ends a visit at another address at 14:30: 10 minutes are free and 30 are needed without known positions.
+    const late = await move(camera.id, "14:40", "15:40", "Alex Baker");
+    expect(late.errors).toEqual([{ code: "GUARD_FAILED", reason: "travel_time", details: { neededMinutes: 30, freeMinutes: 10 } }]);
+    expect(late.appointment.startsAt).toBe(at("09:00"));
+    expect((await move(camera.id, "15:00", "16:00", "Alex Baker")).errors).toEqual([]);
   });
 
   it("saves time off over visits, which stay, and refuses unknown kinds and an end before the start", async () => {
@@ -92,8 +108,7 @@ describe("schedule mock", () => {
   });
 
   it("tells listeners of scheduleChanged about a moved visit", async () => {
-    const { visits, byName, at } = await day();
-    const visit = visits.find((entry) => entry.startsAt === at("09:00"))!;
+    const { camera: visit, byName, at } = await day();
     const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session: mockSession("alpha", "Owner"), idempotencyKey: null };
     const stream = (await subscribe({ schema: mockStaffSchema, document: parse("subscription { scheduleChanged { id startsAt } }"), contextValue })) as AsyncGenerator<{ data?: { scheduleChanged: { id: string; startsAt: string } } }>;
     const next = stream.next();

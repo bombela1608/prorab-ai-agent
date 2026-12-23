@@ -25,11 +25,15 @@ function takesTime(visit: MockRecord, now: number): boolean {
   return !(visit.status === "HELD" && visit.holdExpiresAt && at(visit.holdExpiresAt) <= now);
 }
 
+/** Where a visit happens, as `stopOf` on the server: its address, its location, or nowhere for a remote visit. */
+function placeOf(kind: string, addressId: string | null, locationId: string | null): Place {
+  if (kind === "ON_SITE") return { key: addressId ? `address:${addressId}` : null, position: null };
+  return kind === "ON_PREMISES" ? { key: `location:${locationId}`, position: null } : { key: null, position: null };
+}
+
 function stopOf(store: Store, visit: MockRecord): Stop {
-  const kind = String(visit.kind);
-  const place: Place =
-    kind === "ON_SITE" ? { key: idOf(visit.address) ? `address:${idOf(visit.address)}` : null, position: null } : kind === "ON_PREMISES" ? { key: `location:${idOf(visit.location)}`, position: null } : { key: null, position: null };
   const location = store.get("Location", idOf(visit.location) ?? "");
+  const place = placeOf(String(visit.kind), idOf(visit.address), idOf(visit.location));
   return { id: visit.id, startsAt: new Date(at(visit.startsAt)), endsAt: new Date(at(visit.endsAt)), place, timeZone: String(location?.timeZone ?? "UTC") };
 }
 
@@ -52,9 +56,9 @@ function travelOf(store: Store, visit: MockRecord, now: number): { minutesAfter:
 }
 
 /** What the services of the order of a visit need: each skill once, with the larger number of people. */
-function neededFor(store: Store, visit: MockRecord): Map<string, number> {
+function neededFor(store: Store, orderId: string | null): Map<string, number> {
   const needed = new Map<string, number>();
-  const order = store.get("SalesOrder", idOf(visit.order) ?? "");
+  const order = store.get("SalesOrder", orderId ?? "");
   for (const line of (order?.lines as MockRecord[] | undefined) ?? []) {
     const item = store.get("CatalogItem", idOf(line.catalogItem) ?? "");
     for (const row of (item?.requirements as { skill: { id: string } | null; quantity: number }[] | undefined) ?? []) {
@@ -88,7 +92,7 @@ function staffingOf(store: Store, visit: MockRecord, now: number): string[] {
   const works = (employeeId: string) => (windows.get(employeeId) ?? []).some((window) => window.from <= startsAt && endsAt <= window.to);
   if (!people.every(works)) conflicts.push(OUTSIDE_HOURS_CONFLICT);
   if (store.all("TimeOff").some((entry) => people.includes(idOf(entry.employee) ?? "") && at(entry.startsAt) < endsAt && at(entry.endsAt) > startsAt)) conflicts.push(TIME_OFF_CONFLICT);
-  const needed = neededFor(store, visit);
+  const needed = neededFor(store, idOf(visit.order));
   if (needed.size > 0) {
     const skills = new Map(people.map((employeeId) => [employeeId, new Set(((store.get("Employee", employeeId)?.skills as { id: string }[] | undefined) ?? []).map((entry) => entry.id))]));
     if (missingSkills(needed, people, skills).length > 0) conflicts.push(SKILL_MISSING_CONFLICT);
@@ -100,4 +104,76 @@ function staffingOf(store: Store, visit: MockRecord, now: number): string[] {
 export function visitFit(store: Store, visit: MockRecord, now: number = Date.now()): { conflicts: string[]; travelMinutesAfter: number | null } {
   const travel = travelOf(store, visit, now);
   return { conflicts: [...staffingOf(store, visit, now), ...(travel.tooShort ? [TRAVEL_TIME_CONFLICT] : [])], travelMinutesAfter: travel.minutesAfter };
+}
+
+/** A visit about to be held or moved, before the store has it at that time. `id` is null for a new one. */
+export interface PlannedVisit {
+  id: string | null;
+  kind: string;
+  addressId: string | null;
+  locationId: string;
+  startsAt: number;
+  endsAt: number;
+}
+
+/** For each employee, the gaps to their visit before and after on the same day: the minutes needed and free. */
+function gapsAround(store: Store, planned: Omit<PlannedVisit, "kind" | "addressId"> & { place: Place }, employeeIds: readonly string[], now: number) {
+  const location = store.get("Location", planned.locationId);
+  const place = planned.place;
+  const self: Stop = { id: planned.id ?? "", startsAt: new Date(planned.startsAt), endsAt: new Date(planned.endsAt), place, timeZone: String(location?.timeZone ?? "UTC") };
+  const others = store.all("Appointment").filter((other) => other.id !== planned.id && takesTime(other, now));
+  return employeeIds.map((employeeId) => {
+    const theirs = others.filter((other) => employeesOf(other).includes(employeeId));
+    const previous = theirs.filter((other) => at(other.endsAt) <= planned.startsAt).sort((a, b) => at(b.endsAt) - at(a.endsAt))[0];
+    const next = theirs.filter((other) => at(other.startsAt) >= planned.endsAt).sort((a, b) => at(a.startsAt) - at(b.startsAt))[0];
+    return { before: previous ? gap(stopOf(store, previous), self) : null, after: next ? gap(self, stopOf(store, next)) : null };
+  });
+}
+
+/**
+ * Why employees at this time would have too little time to travel from their visit before or to their visit after on
+ * the same day, as `travelProblem` on the server: GUARD_FAILED `travel_time` with the minutes needed and free.
+ */
+export function travelRefusal(store: Store, planned: PlannedVisit, employeeIds: readonly string[], now: number = Date.now()) {
+  const place = placeOf(planned.kind, planned.addressId, planned.locationId);
+  for (const { before, after } of gapsAround(store, { ...planned, place }, employeeIds, now)) {
+    for (const between of [before, after]) {
+      if (between && between.neededMinutes > between.freeMinutes) {
+        return { __typename: "UserError", code: "GUARD_FAILED", reason: TRAVEL_TIME_CONFLICT, message: "There is too little time to travel.", field: null, details: between };
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The free time of a visit for these employees, as the mock offers it: null if travel does not fit, else the longest
+ * travel from their visit before, which `Slot.travelMinutes` shows. The visit is at the address, or else at the
+ * location, as the time choice holds it.
+ */
+export function slotTravel(store: Store, input: { addressId: string | null; locationId: string; startsAt: number; endsAt: number; exceptId: string | null }, employeeIds: readonly string[], now: number = Date.now()) {
+  const place = input.addressId ? placeOf("ON_SITE", input.addressId, input.locationId) : placeOf("ON_PREMISES", null, input.locationId);
+  const planned = { id: input.exceptId, place, locationId: input.locationId, startsAt: input.startsAt, endsAt: input.endsAt };
+  let minutes = 0;
+  for (const { before, after } of gapsAround(store, planned, employeeIds, now)) {
+    if ((before && before.neededMinutes > before.freeMinutes) || (after && after.neededMinutes > after.freeMinutes)) return null;
+    minutes = Math.max(minutes, before?.neededMinutes ?? 0);
+  }
+  return { travelMinutes: minutes > 0 ? minutes : null };
+}
+
+/**
+ * Whether the employees together have the skills that the services of the order need, as `skillProblem` on the
+ * server: GUARD_FAILED `skill_missing` with the names of the missing skills, sorted, in `details`.
+ */
+export function skillRefusal(store: Store, orderId: string | null, employeeIds: readonly string[]) {
+  const order = orderId ? store.get("SalesOrder", orderId) : null;
+  if (!order) return null;
+  const needed = neededFor(store, order.id);
+  if (needed.size === 0) return null;
+  const skills = new Map(employeeIds.map((employeeId) => [employeeId, new Set(((store.get("Employee", employeeId)?.skills as { id: string }[] | undefined) ?? []).map((entry) => entry.id))]));
+  const missing = missingSkills(needed, employeeIds, skills);
+  if (missing.length === 0) return null;
+  const names = missing.map((id) => String(store.get("Skill", id)?.name ?? id)).sort((a, b) => a.localeCompare(b));
+  return { __typename: "UserError", code: "GUARD_FAILED", reason: SKILL_MISSING_CONFLICT, message: "The employees of the visit do not have every skill that it needs.", field: null, details: { skills: names } };
 }
