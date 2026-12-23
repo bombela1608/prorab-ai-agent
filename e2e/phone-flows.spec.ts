@@ -16,6 +16,17 @@ async function expectFits(page: Page, where: string) {
   expect(sizes.scroll, `${where} is wider than the screen`).toBeLessThanOrEqual(sizes.screen);
 }
 
+/** The dialog lies inside the screen and does not scroll sideways itself; a wide table in it scrolls in its own box. */
+async function expectDialogFits(page: Page, name: string) {
+  const sizes = await page.getByRole("dialog", { name }).evaluate((dialog) => {
+    const box = dialog.getBoundingClientRect();
+    return { left: box.left, right: box.right, scroll: dialog.scrollWidth, client: dialog.clientWidth, screen: window.innerWidth };
+  });
+  expect(sizes.left, `${name} starts left of the screen`).toBeGreaterThanOrEqual(0);
+  expect(sizes.right, `${name} ends right of the screen`).toBeLessThanOrEqual(sizes.screen);
+  expect(sizes.scroll, `${name} scrolls sideways`).toBeLessThanOrEqual(sizes.client);
+}
+
 async function open(page: Page, path: string) {
   await page.goto(path);
   await reactStarted(page);
@@ -43,6 +54,9 @@ test("a specialist signs in on a phone, opens a visit of today and finishes it",
   await page.locator(`a[href$="/work/${visitId}"]`).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expectFits(page, "the visit");
+  // The way back is a 48 px target, as every control on the specialist pages.
+  const back = await page.getByRole("link", { name: "Back to my visits" }).boundingBox();
+  expect(back?.height).toBeGreaterThanOrEqual(48);
   for (const [name, saved] of [["On my way", "On my way: saved."], ["Arrived", "Arrived: saved."], ["Start", "Start: saved."]]) {
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByRole("status").getByText(saved).first()).toBeVisible();
@@ -51,6 +65,7 @@ test("a specialist signs in on a phone, opens a visit of today and finishes it",
   const dialog = page.getByRole("dialog", { name: "Finish the visit" });
   await expect(dialog).toBeVisible();
   await expectFits(page, "the finish dialog");
+  await expectDialogFits(page, "Finish the visit");
   await dialog.getByRole("button", { name: "Finish" }).click();
   await expect(page.getByText("Nothing is left to do on this visit.")).toBeVisible();
   await expectFits(page, "the finished visit");
@@ -94,6 +109,7 @@ test("an office person records a payment on an invoice on a phone", async ({ pag
   release();
   await expect(dialog.getByLabel("Amount")).toHaveValue(/^\d+\.\d{2}$/);
   await expectFits(page, "the payment dialog");
+  await expectDialogFits(page, "Record payment");
   await dialog.getByLabel("Amount").fill("1.00");
   await dialog.getByRole("button", { name: "Record $1.00" }).click();
   await expect(page.getByRole("status").getByText("The payment was recorded.")).toBeVisible();
@@ -114,4 +130,18 @@ test("an office person answers a customer in the inbox on a phone", async ({ pag
   await reply.press("Enter");
   await expect(page.getByRole("list", { name: "Inbox" }).getByText("We can come on Tuesday at 10.")).toBeVisible();
   await expectFits(page, "the conversation after the reply");
+});
+
+test("an owner opens the removal of a person on a phone, and the dialog with the visits fits", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha/team/members");
+  await expectFits(page, "the members");
+  await page.getByRole("main").locator("li, tr").filter({ hasText: "Dina Roy" }).getByRole("button", { name: "Remove" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Remove Dina Roy" });
+  await dialog.getByLabel("Who takes over").selectOption({ label: "Rita Gomez" });
+  await expect(dialog.getByRole("columnheader", { name: "Goes to Rita Gomez" }).or(dialog.getByText("No open visits or leads."))).toBeVisible();
+  await expectFits(page, "the remove dialog");
+  await expectDialogFits(page, "Remove Dina Roy");
+  // Nothing is removed: the walk only looks.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
 });

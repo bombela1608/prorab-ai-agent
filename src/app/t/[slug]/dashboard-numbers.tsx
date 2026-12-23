@@ -4,6 +4,7 @@ import { Sparkline } from "@/ui/charts/sparkline";
 import { formatCalendarDate, formatMoney } from "@/ui/format";
 import { KpiCard, type TrendDirection } from "@/ui/kpi-card";
 import { t } from "@/ui/messages";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 // The numbers of the start page (PILOT-F7.D2): four cards, each opening its list, with the trend and a sparkline of the
 // last 8 weeks for the flows, revenue and new leads. Active orders and Unpaid are states, so they have no line.
@@ -54,7 +55,7 @@ export function DashboardNumbers({
   const first = weeks[0];
   const last = weeks[weeks.length - 1];
   return (
-    <section aria-labelledby="numbers-title" className={className}>
+    <section aria-labelledby="numbers-title" data-tour={TOUR_TARGET.dashboardNumbers} className={className}>
       <h2 id="numbers-title" className={HEADING}>
         {title}
       </h2>

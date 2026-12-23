@@ -17,6 +17,7 @@ import { FilterBar, useUrlFilters } from "@/ui/filter-bar";
 import { formatCalendarDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { StatusBadge } from "@/ui/status-badge";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 import { FROM_DAY_PARAM, TO_DAY_PARAM } from "../list-filters";
 import { locationFilters } from "../location-filter";
 import { TakeBack } from "./record-payment";
@@ -111,16 +112,15 @@ export function PaymentsView({
     },
     {
       key: "actions",
-      header: "",
-      cell: (payment) =>
-        canTakeBack && payment.allowedEvents.includes("payment_returned") ? (
-          <TakeBack payment={payment} onDone={() => router.refresh()} />
-        ) : null,
+      header: t("payments.actions"),
+      // On a phone a card without Take back shows no empty "Actions" line.
+      isEmpty: (payment) => !(canTakeBack && payment.allowedEvents.includes("payment_returned")),
+      cell: (payment) => (canTakeBack && payment.allowedEvents.includes("payment_returned") ? <TakeBack payment={payment} onDone={() => router.refresh()} /> : null),
     },
   ];
 
   return (
-    <>
+    <div data-tour={TOUR_TARGET.paymentsList}>
       {days && (
         <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control bg-brand-soft px-4 py-2 text-sm text-text">
           <span className="font-medium">
@@ -169,7 +169,7 @@ export function PaymentsView({
           />
         }
       />
-    </>
+    </div>
   );
 }
 

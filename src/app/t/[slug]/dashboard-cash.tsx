@@ -9,7 +9,7 @@ import { invoicesDueHref, invoicesHref, invoicesViewHref, newInvoiceHref } from 
 // invoices due that day from `cashWeek` of ownerDashboard, today marked; a bar opens the invoices due that day. Under
 // it the overdue sum, which opens the overdue invoices.
 
-const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 const LINK = "inline-flex min-h-control-touch items-center self-start text-sm font-medium text-brand underline hover:text-brand-hover lg:min-h-control";
 
 export type CashDay = { date: string; amount: { amount: string; currency: string } };

@@ -17,7 +17,7 @@ import {
 import { AlertTriangle } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { dateInZone } from "@/platform/time/zones";
-import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, landing, landingTimes, lastByKey, samePlace, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
+import { arrowMoves, CLICK_AFTER_DRAG_MS, DRAG_DISTANCE_PX, KEYBOARD_CODES, KEYBOARD_SCROLL, landing, landingTimes, lastByKey, samePlace, snapToSteps, STEP_REM, stepPixels } from "./calendar-drag";
 import { closedHours, instantOf, lanesOf, minutesInDay, openHours, shownHours, STEP_MINUTES, timeOfMinutes, MINUTES_PER_HOUR, type BusinessHours } from "./calendar-layout";
 import { cn } from "./cn";
 import { useReadOnlyReason } from "./data/shell";
@@ -256,8 +256,12 @@ const EventButton = memo(function EventButton({
       onClick={() => !state.dragging() && !state.justDropped() && onOpen(event.id)}
       className={cn(
         className,
-        "rounded-control border bg-brand-soft px-1 text-left text-text",
-        event.held ? "border-dashed border-border-input opacity-70" : "border-brand",
+        "rounded-control border bg-brand-soft py-0.5 pr-1.5 pl-2.5 text-left text-text shadow-card transition-shadow duration-[var(--motion-fast)]",
+        // A plain visit has a brand bar at its left edge, as the current item of the menu. The bar is drawn inside the
+        // border, not as a wider border: a wider left border broke the keyboard moves of the day view. A held or marked
+        // visit keeps its own border without the bar.
+        event.held ? "border-dashed border-border-input opacity-70" : "border-brand/40",
+        !event.held && !event.marked && "before:absolute before:inset-y-0 before:left-0 before:w-1 before:rounded-l-control before:bg-brand before:content-['']",
         event.marked && "border-2 border-warning",
         movable && "cursor-grab touch-none",
         isDragging && "z-30 cursor-grabbing shadow-overlay",
@@ -383,11 +387,11 @@ function DayGrid({ dates, zone, hours, resources, events, blocks, caption, onOpe
   const blocksOf = useMemo(() => byResource(blocks, (block) => [block.resourceId]), [blocks]);
   const columns = `4rem repeat(${resources.length}, minmax(9rem, 1fr))`;
   return (
-    <div role="region" aria-label={caption} className="max-h-screen overflow-auto rounded-card border border-border bg-surface">
-      <div className="sticky top-0 z-20 grid border-b border-border bg-surface" style={{ gridTemplateColumns: columns }}>
-        <div className="p-2 text-sm text-text-muted">{t("calendar.time")}</div>
+    <div role="region" aria-label={caption} className="max-h-screen overflow-auto rounded-card border border-border bg-surface shadow-card">
+      <div className="sticky top-0 z-20 grid border-b border-border bg-surface-muted" style={{ gridTemplateColumns: columns }}>
+        <div className="p-3 text-sm font-bold text-text-muted">{t("calendar.time")}</div>
         {resources.map((resource) => (
-          <div key={resource.id} className="truncate border-l border-border p-2 font-semibold">
+          <div key={resource.id} className="truncate border-l border-border p-3 font-bold tracking-heading">
             {resource.name}
             {resource.detail && <span className="block truncate text-sm font-normal text-text-muted">{resource.detail}</span>}
           </div>
@@ -440,7 +444,7 @@ function WeekCell({
     <td ref={setNodeRef} className={cn("border-l border-border p-1 align-top", closed && "bg-surface-muted", isOver && "bg-brand-soft")}>
       {closed && visits.length === 0 && <span className="text-text-muted">{t("calendar.closed")}</span>}
       {away.map((block) => (
-        <p key={block.id} className="mb-1 rounded-control bg-warning-soft px-1 text-warning">
+        <p key={block.id} className="mb-1 rounded-control bg-warning-soft px-2 font-semibold text-warning">
           {block.label}
         </p>
       ))}
@@ -485,16 +489,16 @@ function WeekGrid({ dates, zone, hours, resources, events, blocks, caption, onOp
   // card scrolls sideways, and a fade at its right edge shows that more days are there.
   return (
     <div className="relative">
-      <div ref={ref} className="max-h-screen overflow-auto rounded-card border border-border bg-surface">
+      <div ref={ref} className="max-h-screen overflow-auto rounded-card border border-border bg-surface shadow-card">
         <table className="w-full min-w-[var(--week-min-width)] table-fixed border-collapse text-sm" style={{ "--week-min-width": WEEK_MIN_WIDTH } as CSSProperties}>
         <caption className="sr-only">{caption}</caption>
-        <thead className="sticky top-0 z-10 bg-surface">
+        <thead className="sticky top-0 z-10 bg-surface-muted">
           <tr>
-            <th scope="col" className="w-36 p-2 text-left text-text-muted">
+            <th scope="col" className="w-36 p-3 text-left font-bold text-text-muted">
               {t("calendar.employee")}
             </th>
             {dates.map((date) => (
-              <th key={date} scope="col" className="truncate border-l border-border p-2 text-left">
+              <th key={date} scope="col" className="truncate border-l border-border p-3 text-left font-bold">
                 {dayLabel(date)}
               </th>
             ))}
@@ -503,7 +507,7 @@ function WeekGrid({ dates, zone, hours, resources, events, blocks, caption, onOp
         <tbody>
           {resources.map((resource) => (
             <tr key={resource.id} className="border-t border-border">
-              <th scope="row" className="sticky left-0 z-10 bg-surface p-2 text-left align-top font-semibold">
+              <th scope="row" className="sticky left-0 z-10 bg-surface p-3 text-left align-top font-bold">
                 {resource.name}
                 {resource.detail && <span className="block font-normal text-text-muted">{resource.detail}</span>}
               </th>
@@ -545,7 +549,7 @@ export function Calendar(props: CalendarProps) {
   const coordinateGetter = useMemo(() => arrowMoves(view, step, (steps) => drag.addSteps(steps)), [view, step, drag]);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: DRAG_DISTANCE_PX } }),
-    useSensor(KeyboardSensor, { keyboardCodes: KEYBOARD_CODES, coordinateGetter }),
+    useSensor(KeyboardSensor, { keyboardCodes: KEYBOARD_CODES, coordinateGetter, scrollBehavior: KEYBOARD_SCROLL }),
   );
   const modifiers = useMemo(() => (view === "day" ? [snapToSteps(step)] : []), [view, step]);
   const eventById = useMemo(() => new Map(events.map((event) => [event.id, event])), [events]);
