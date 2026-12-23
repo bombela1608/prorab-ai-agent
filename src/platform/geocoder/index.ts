@@ -3,18 +3,20 @@ import { isDemoCompany } from "@/platform/demo";
 import { createAmazonLocationGeocoder } from "./amazon-location";
 import { createFakeGeocoder } from "./fake";
 import { createSimulatedGeocoder } from "./simulated";
-import { GeocoderUnavailableError, type Geocoder, type Position } from "./types";
+import type { Geocoder, Position } from "./types";
 
 export { addressLine, GeocoderUnavailableError, LOCATE_TIMEOUT_MS, type GeoAddress, type Geocoder, type Position } from "./types";
 
 /**
- * A geocoder for a process without GEOCODER_ADAPTER: it never answers. Addresses then have no position, and travel takes
- * 30 minutes (PILOT-B6). Online the setting waits for the IAM action in infra/.
+ * A geocoder for a process without GEOCODER_ADAPTER: it knows no address. Addresses then have no position, and travel
+ * to them is unknown (PILOT-B6). It answers null rather than failing, so every saved address is not tried again for
+ * hours and reported as an error: nothing is down, the service is not set up. Online the setting waits for the IAM
+ * action in infra/. Addresses saved before the setting is on get a position when they are saved again.
  */
-function createMissingGeocoder(): Geocoder {
+export function createMissingGeocoder(): Geocoder {
   return {
     async locate() {
-      throw new GeocoderUnavailableError();
+      return null;
     },
   };
 }
