@@ -44,6 +44,8 @@ emailSenderContract("smtp with Mailpit", () => ({
     const { messages } = (await search.json()) as { messages: { ID: string }[] };
     if (messages.length === 0) return undefined;
     const message = (await (await fetch(`${api}/api/v1/message/${messages[0].ID}`)).json()) as MailpitMessage;
+    const raw = (await (await fetch(`${api}/api/v1/message/${messages[0].ID}/headers`)).json()) as Record<string, string[]>;
+    const header = (name: string) => Object.entries(raw).find(([key]) => key.toLowerCase() === name.toLowerCase())?.[1][0];
     return {
       subject: message.Subject,
       fromName: message.From.Name || undefined,
@@ -51,6 +53,12 @@ emailSenderContract("smtp with Mailpit", () => ({
       html: message.HTML,
       replyTo: message.ReplyTo[0]?.Address,
       attachments: message.Attachments.length ? message.Attachments.map((file) => ({ fileName: file.FileName, contentType: file.ContentType, size: file.Size })) : undefined,
+      headers: Object.fromEntries(
+        ["Message-ID", "List-Unsubscribe", "List-Unsubscribe-Post"].flatMap((name) => {
+          const value = header(name);
+          return value === undefined ? [] : [[name, value]];
+        }),
+      ),
     };
   },
 }));
