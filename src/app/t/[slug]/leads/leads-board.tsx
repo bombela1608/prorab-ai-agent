@@ -14,6 +14,7 @@ import { useToast } from "@/ui/toast";
 import { LeadCardView, type CardMoves } from "./lead-card";
 import { DisqualifyDialog, LoseDialog, QualifyDialog } from "./lead-dialogs";
 import type { SourceChoice } from "./lead-form";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 import { NewLeadDrawer, type LeadFill } from "./new-lead-drawer";
 import { CLOSED_STATUSES, leadName, qualifyMissing, stageListHref, type LeadCard, type StageChoice } from "./lead-shared";
 
@@ -248,13 +249,15 @@ export function LeadsBoard({
 
   return (
     <>
-      <Board
-        label={t("leads.boardLabel")}
-        columns={boardColumns}
-        itemId={(lead) => lead.id}
-        renderItem={(lead) => <LeadCardView lead={lead} slug={slug} moves={moves} now={now} />}
-        onMove={canManage ? (lead, columnId) => void move(lead, stageOf(columnId)) : undefined}
-      />
+      <div data-tour={TOUR_TARGET.leadStages}>
+        <Board
+          label={t("leads.boardLabel")}
+          columns={boardColumns}
+          itemId={(lead) => lead.id}
+          renderItem={(lead) => <LeadCardView lead={lead} slug={slug} moves={moves} now={now} />}
+          onMove={canManage ? (lead, columnId) => void move(lead, stageOf(columnId)) : undefined}
+        />
+      </div>
       {dialog?.kind === "lose" && (
         <LoseDialog
           lead={dialog.lead}
