@@ -276,3 +276,29 @@ describe("aiAgentTry", () => {
     expect(missing.data!.aiAgentTry.errors).toEqual([{ code: "NOT_FOUND", reason: null, field: ["id"] }]);
   });
 });
+
+describe("a copy of the demo company", () => {
+  it("never calls a model: its conversations go to people, and the test chat answers without a model (PILOT-B11)", async () => {
+    const visitor = await createLogin(owner, "Dora Demo");
+    const demo = await createStaffCompany(owner, visitor);
+    await owner.tenant.update({ where: { id: demo.id }, data: { isDemo: true } });
+    const demoRun = (query: string, variables: Record<string, unknown> = {}) => staff(demo.slug, visitor.cookie, query, variables);
+    const channelId = (await demoRun(WIDGET_SAVE, { input: { name: "Website", allowedOrigins: ["https://www.example.com"] } })).data!.widgetSave.channelAccount.id;
+    const demoAgentId = (await demoRun("{ aiAgents { id } }")).data!.aiAgents[0].id;
+    expect((await demoRun(AGENT_SAVE, { id: demoAgentId, input: { enabled: true } })).data!.aiAgentSave.errors).toEqual([]);
+    // The model has no written answer, so a call would fail the test with a defect; the count of requests shows it too.
+    const before = fake.model.requests.length;
+
+    const written = await executeCommand(receiveVisitorMessage, visitorContext(demo.id, newId()), { channelId, visitorHash: `visitor-${newId()}`, clientId: newId(), body: "Hello?" }, { idempotencyKey: newId() });
+    if (!written.ok) throw new Error(JSON.stringify(written.errors));
+    const conversationId = (written.value as { conversationId: string }).conversationId;
+    await answerConversation(await requested(conversationId));
+    expect(await aiMessages(conversationId)).toEqual([]);
+    expect((await state(conversationId)).status).toBe("human_queued");
+    expect((await runs(conversationId))[0]).toMatchObject({ outcome: "handed_off", model: "", costMicros: BigInt(0) });
+
+    const tried = await demoRun(TRY, { id: demoAgentId, input: {}, messages: [{ fromCustomer: true, body: "Hi" }] });
+    expect(tried.data!.aiAgentTry.aiTry).toMatchObject({ body: "", handoffReason: "ai_unavailable" });
+    expect(fake.model.requests.length).toBe(before);
+  });
+});
