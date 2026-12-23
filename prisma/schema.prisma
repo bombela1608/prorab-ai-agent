@@ -110,6 +110,8 @@ model Tenant {
   aiToolCalls         AiToolCall[]
   aiCitations         AiCitation[]
   branding            TenantBranding?
+  creditNotes         CreditNote[]
+  refunds             Refund[]
 
   @@map("tenant")
 }
@@ -428,6 +430,7 @@ model Membership {
   notificationPrefs     NotificationPreference[]
   assignedTasks         Task[]
   approvalsDecided      ApprovalRequest[]
+  creditNotes           CreditNote[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -1133,6 +1136,8 @@ model Invoice {
   lines        InvoiceLine[]       @relation("InvoiceLines")
   depositLines InvoiceLine[]       @relation("DepositLines")
   allocations  PaymentAllocation[]
+  creditNotes  CreditNote[]
+  refunds      Refund[]
 
   @@unique([tenantId, id])
   @@index([tenantId, customerId])
@@ -1195,6 +1200,7 @@ model Payment {
   order                 SalesOrder?         @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   collectedBy           Employee?           @relation(fields: [tenantId, collectedByEmployeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   allocations           PaymentAllocation[]
+  refunds               Refund[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, idempotencyKey])
@@ -1223,6 +1229,69 @@ model PaymentAllocation {
   @@map("payment_allocation")
 }
 
+// Refunds and credit notes: PILOT-B5. docs/data-model/07-finance.md.
+
+/// Reduces an issued invoice. See docs/data-model/07-finance.md#credit_note.
+model CreditNote {
+  id        String      @id @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  number    String
+  invoiceId String      @map("invoice_id") @db.Uuid
+  /// Minor units, tax included.
+  amount    BigInt
+  /// Part of amount, in the share of the invoice.
+  taxTotal  BigInt      @map("tax_total")
+  currency  String      @db.Char(3)
+  reason    String
+  issuedBy  String?     @map("issued_by") @db.Uuid
+  pdfFileId String?     @map("pdf_file_id") @db.Uuid
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version   Int         @default(1)
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  invoice   Invoice     @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  issuer    Membership? @relation(fields: [tenantId, issuedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  pdfFile   FileObject? @relation(fields: [tenantId, pdfFileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  refunds   Refund[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@map("credit_note")
+}
+
+/// Money returned. See docs/data-model/07-finance.md#refund.
+model Refund {
+  id               String      @id @db.Uuid
+  tenantId         String      @map("tenant_id") @db.Uuid
+  paymentId        String      @map("payment_id") @db.Uuid
+  invoiceId        String?     @map("invoice_id") @db.Uuid
+  creditNoteId     String?     @map("credit_note_id") @db.Uuid
+  /// paymentRefund with creditNote: true. The credit note is made when the refund settles.
+  creditNoteWanted Boolean     @default(false) @map("credit_note_wanted")
+  amount           BigInt
+  currency         String      @db.Char(3)
+  reason           String
+  /// The provider of a card refund, set with provider_ref when the provider answered. Null for cash, check and bank.
+  provider         String?
+  providerRef      String?     @map("provider_ref")
+  /// The id of the refund. Sent with every request to the provider for this refund.
+  idempotencyKey   String      @map("idempotency_key") @db.Uuid
+  settledAt        DateTime?   @map("settled_at") @db.Timestamptz
+  failedAt         DateTime?   @map("failed_at") @db.Timestamptz
+  createdAt        DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version          Int         @default(1)
+  tenant           Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment          Payment     @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  invoice          Invoice?    @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  creditNote       CreditNote? @relation(fields: [tenantId, creditNoteId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, paymentId])
+  @@map("refund")
+}
+
 // Files: MVP-B8. docs/data-model/15-shared-infrastructure.md.
 
 model FileObject {
@@ -1249,6 +1318,7 @@ model FileObject {
   importSources     ImportJob[]                @relation("ImportSource")
   importReports     ImportJob[]                @relation("ImportReport")
   brandingLogos     TenantBranding[]
+  creditNotes       CreditNote[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, storageKey])

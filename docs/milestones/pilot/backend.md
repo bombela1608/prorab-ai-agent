@@ -139,7 +139,7 @@ Operations: `knowledgeDocuments`, `knowledgeUpload`, `knowledgeWithdraw`, `knowl
 
 As a visitor, I get a correct answer or a person, and can book in the chat.
 
-**Status:** In progress. Built: the interface `LanguageModel` in `src/modules/ai/model` with the fake and its contract tests; `AI_MODEL` and `AI_FALLBACK_MODEL` checked at the start (`approvedModels`, which is empty, no names that move, no fake in production); the OpenRouter request with the `provider` settings and its test (done when 5); the Bedrock Converse request. Open: sending to OpenRouter and Bedrock waits for the keys and accounts of the owner, so a set model answers `not_connected` and the conversation goes to a person (#437); the run and the tools (B3.2 to B3.7) · **Needs:** B1, B2, B10
+**Status:** In progress. Built: the interface `LanguageModel` in `src/modules/ai/model` with the fake and its contract tests; `AI_MODEL` and `AI_FALLBACK_MODEL` checked at the start (`approvedModels`, which is empty, no names that move, no fake in production); the OpenRouter request with the `provider` settings and its test (done when 5); the Bedrock Converse request; the tables of runs and the agent of each company with `aiAgents` and `aiAgentSave` (#438); the run of an answer in the worker with the tools `search_knowledge`, `find_services` and `find_times`, at most 6 steps and 30 seconds, the last 20 messages and a summary, each sentence saved after a check of `ai_turn`, the actor `ai`, and `aiAgentTry` (#439, done when 8). Open: sending to OpenRouter and Bedrock waits for the keys and accounts of the owner, so a set model answers `not_connected` and the conversation goes to a person (#437); the checks of an answer, handover, fallback and cost limit, booking and the 50 conversations (B3.4 to B3.7) · **Needs:** B1, B2, B10
 
 **Read first:** [AI rules](../../multi-tenancy.md#ai), [conversation workflow](../../state-machines.md#conversation), [path of a new visit](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -213,6 +213,8 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 - One answer may take at most 6 steps and 30 seconds. Then a person is called.
 - The daily limit of cost is 1 US dollar per company, until we know the real cost. It is the setting `AI_DAILY_COST_LIMIT`, not a field of the company.
 - AI calls the same commands as staff, with the actor `ai`.
+- AI answers when the assistant is switched on and `AI_MODEL` is set. Each sentence of an answer is a message of its own, saved in its own transaction that locks the conversation and checks `ai_turn`, so a takeover waits for the sentence being saved and no later one follows. A run whose turn is gone stores the outcome `cancelled`. After 6 steps or 30 seconds the handoff has the reason `low_confidence`, after a failed model `provider_failure` (#439, decided by team in owner's absence). A copy of the demo company has no model (`companyModels`), so AI counts as switched off there: its conversations go to people without a run, and its test chat answers `ai_unavailable`; a visitor of the demo never reaches a paid provider (PILOT-B11).
+- The summary of the older messages repeats the start of each older message of the customer, at most 200 characters each and 1,000 in all, without a second request to the model. `find_times` gives the earliest free start of each hour, at most 10, for at most 14 days at a time. `aiAgentTry` stores one `ai_run` without a conversation, without tool calls and passages (#439, decided by team in owner's absence).
 - The model gets the last 20 messages and a summary of the older ones.
 - There is no number for confidence in the pilot. The model calls `request_person` when it is unsure, and the checks of the server catch the rest. `ai_run.confidence` and `ai_agent.handoff_threshold` stay unused.
 - One assistant for customers is created with the company, switched off. For existing companies the migration creates it.
@@ -319,7 +321,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As a developer, I never charge twice and never lose a payment.
 
-**Status:** Not started · **Needs:** B4, B10
+**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, `paymentAllocate`, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
 
 **Read first:** [payment](../../state-machines.md#payment), [invoice](../../state-machines.md#invoice) and [connection](../../state-machines.md#integration-connection) workflow, [finance](../../data-model/07-finance.md), [MVP-B8](../mvp/backend.md#mvp-b8-invoices-and-recorded-payments)
 
@@ -374,7 +376,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - `invoiceWriteOff` ends an invoice that will not be paid. A later payment is still accepted.
 
 *Comparison*
-- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice + settled refunds without a credit note.
+- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice. A refund from an invoice takes its money off the invoice when it is made, even while a card refund waits for the provider, so nothing else can take that money. Without a credit note the customer owes it again; with one, the waiting refund counts as credited until it settles, so the balance stays. A refund that fails at the provider puts the money back, up to what the invoice still owes, and the rest stays as credit of the customer.
 - Every night our totals are compared with Stripe's, for each connected account and for the last 3 days. A difference is reported to us, with the ids. Nothing is corrected by itself.
 
 **Decided**
@@ -641,7 +643,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 
 As a developer, I bring in the customers a company already has.
 
-**Status:** In progress. Built in `src/modules/crm/import`: reading the file (UTF-8 or Windows-1252, the separator, 5 MB and 10,000 rows), the mapping, the checks of a row with their codes (#426); `customerImport`, `importJob`, the import in the worker (job group `import`) and its report, with done when 1 and 2 tested (#427); the file is read in a process that gets no database address and no key, tested (#429). `customerMerge` and `Customer.mergedInto`, with done when 3 tested, a test that fails when a table with `customer_id` is missing from the list, and notes copied to the target because notes cannot be changed (#430). Open: merging (#428); the merge of consents, logins and credit waits for B8, B7 and the credit of B5 · **Needs:** MVP-I5
+**Status:** In progress. Built in `src/modules/crm/import`: reading the file (UTF-8 or Windows-1252, the separator, 5 MB and 10,000 rows), the mapping, the checks of a row with their codes (#426); `customerImport`, `importJob`, the import in the worker (job group `import`) and its report, with done when 1 and 2 tested (#427); the file is read in a process that gets no database address and no key, tested (#429). `customerMerge` and `Customer.mergedInto`, with done when 3 tested, a test that fails when a table with `customer_id` is missing from the list, and notes copied to the target because notes cannot be changed (#430). The address of a merged customer opens the one that stays, on the same tab, tested in `e2e/customers.spec.ts`. Open: the merge of consents, logins and credit, and the end of the source's portal sessions, wait for B8, B7 and the credit of B5 · **Needs:** MVP-I5
 
 **Read first:** [customer rules of the MVP](../mvp/backend.md#mvp-b6-leads-customers-services-orders)
 
