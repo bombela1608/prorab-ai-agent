@@ -176,7 +176,7 @@ In CI the end-to-end servers run on ports 3000 (the mock dev server) and 3001 (t
 - Without settings, a run takes 3000 and 3001 if they are free, or any free port if not. Then it starts its own servers from this checkout.
 - To use a server that already runs, for example your own `npm run dev`, name both ports: `E2E_MOCK_PORT=3000 E2E_REAL_PORT=3001 npm run e2e`. A server on such a port is used as it is.
 - Run the local stack first (`docker compose up --detach --wait`, or `npm run dev` once). The tests start the app, not the database, S3 or Mailpit.
-- The local S3 service lets a page on any port of `localhost` upload (`scripts/create-bucket.ts`), so photos work on every port. Run `npx tsx scripts/create-bucket.ts` once to update an existing bucket.
+- The local S3 service lets a page on any port of `localhost` upload (`scripts/create-bucket.ts`), so photos work on every port. Run `npx tsx scripts/create-bucket.ts` once to update an existing bucket. The script runs only against the local S3 service: it stops unless `FILES_ENDPOINT` is on `localhost` or a service of `docker-compose.yml`, so it never changes a bucket in AWS.
 
 To find who holds a port, and the folder it runs from:
 
