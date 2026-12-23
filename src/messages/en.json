@@ -1880,6 +1880,7 @@
     "date": "Date",
     "status": "Status",
     "collectedBy": "Collected by",
+    "actions": "Actions",
     "notOnInvoice": "not on an invoice yet",
     "nobody": "—",
     "takeBack": "Take back",

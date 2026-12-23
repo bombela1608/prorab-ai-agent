@@ -123,7 +123,7 @@ export function DraftEditor({
     setProblem(failure.kind === "fields" ? failure.errors.map((error) => error.text).join(" ") : failure.kind === "message" ? failure.text : t("errors.unknown"));
   };
 
-  const field = "min-h-control w-full rounded-control border border-border-input bg-surface px-2 text-base";
+  const field = "min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface px-2 text-base";
   return (
     <section aria-labelledby={`${id}-title`} className="flex flex-col gap-3">
       <h2 id={`${id}-title`} className="text-lg font-semibold">
