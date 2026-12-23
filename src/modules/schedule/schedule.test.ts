@@ -608,6 +608,19 @@ describe("the steps of a visit", () => {
     ]);
   });
 
+  it("marked 'customer absent' give the office one task on the order to plan the next step", async () => {
+    const nora = await employee("Nora Noshow");
+    const { orderId, visits } = await scheduled([nora], [at(21, "09:00")]);
+    // The visit began an hour ago: "customer absent" needs a start in the past.
+    const began = new Date(Date.now() - 60 * MINUTE_MS);
+    await owner.appointment.update({ where: { id: visits[0] }, data: { startsAt: began, endsAt: new Date(began.getTime() + 60 * MINUTE_MS) } });
+    const absent = await run(ABSENT, { id: visits[0], occurredAt: new Date().toISOString(), reason: "Nobody home." });
+    expect(absent.data!.appointmentCustomerAbsent.errors).toEqual([]);
+    const number = (await owner.salesOrder.findUniqueOrThrow({ where: { id: orderId } })).number;
+    const tasks = await owner.task.findMany({ where: { tenantId: company.id, subjectType: "sales_order", subjectId: orderId } });
+    expect(tasks).toMatchObject([{ title: `Plan the next step for ${number}: the customer was not there`, assigneeMembershipId: null, createdByType: "system", dedupKey: `no_show:${visits[0]}` }]);
+  });
+
   it("are cancelled with their order", async () => {
     const uma = await employee("Uma Order");
     const { orderId } = await scheduled([uma], [at(20, "09:00")]);
