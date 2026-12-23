@@ -27,6 +27,14 @@ describe("old code on the new database", () => {
     ).toEqual([]);
   });
 
+  it("refuses a column it adds and then makes required without a default, as inserts of the old code leave it out", () => {
+    expect(
+      reasons(`ALTER TABLE "lead" ADD COLUMN "last_activity_at" TIMESTAMP(3);
+        UPDATE "lead" SET "last_activity_at" = "created_at";
+        ALTER TABLE "lead" ALTER COLUMN "last_activity_at" SET NOT NULL;`),
+    ).toEqual(["makes the column last_activity_at that it adds required without a default, so inserts of the old code fail"]);
+  });
+
   it("refuses what the old code cannot survive", () => {
     expect(reasons(`DROP TABLE "quote";`)).toEqual(["drops a table that the old code reads"]);
     expect(reasons(`ALTER TABLE "lead" DROP COLUMN "need";`)).toEqual(["drops a column that the old code reads"]);
