@@ -258,10 +258,31 @@ describe("an answer of AI", () => {
     expect(await aiMessages(conversationId)).toEqual(["Yes, we clean windows."]);
     expect((await state(conversationId)).status).toBe("human_queued");
     const saved = await runs(conversationId);
-    expect(saved.at(-1)).toMatchObject({ outcome: "handed_off", costMicros: BigInt(0) });
+    expect(saved.at(-1)).toMatchObject({ outcome: "handed_off", costMicros: BigInt(0), model: "fake:written", error: expect.stringContaining("redelivered") });
     // A third delivery finds the turn handed over and does nothing.
     await answerConversation(event, { model: again });
     expect(await runs(conversationId)).toHaveLength(saved.length);
+  });
+
+  it("answers a customer who wrote while the answer appeared, although the last sentence was saved later", async () => {
+    const visitor = `visitor-${newId()}`;
+    const conversationId = await write(visitor, "Can you clean my windows?");
+    const first = fresh();
+    first.write({ text: "Yes, we clean windows." });
+    await answerConversation(await requested(conversationId), { model: first });
+    await write(visitor, "And the back windows too?");
+    // The race of the review of #703: the customer's message got its time before it waited for the lock, and the
+    // sentence of the turn before was saved under the lock after it, so it is the newest message.
+    const customer = await owner.message.findFirstOrThrow({ where: { conversationId, authorType: "customer" }, orderBy: { createdAt: "desc" } });
+    await owner.message.updateMany({ where: { conversationId, authorType: "ai" }, data: { createdAt: new Date(customer.createdAt.getTime() + 1) } });
+
+    const second = fresh();
+    second.write({ text: "Yes, the back windows too." });
+    await answerConversation(await requested(conversationId), { model: second });
+    expect(second.requests).toHaveLength(1);
+    expect((await aiMessages(conversationId)).sort()).toEqual(["Yes, the back windows too.", "Yes, we clean windows."]);
+    expect((await state(conversationId)).status).toBe("waiting_customer");
+    expect((await runs(conversationId)).map((row) => row.outcome)).toEqual(["replied", "replied"]);
   });
 
   it("throws a defect of the model, so the worker tries the event again", async () => {
