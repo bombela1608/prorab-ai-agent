@@ -87,3 +87,11 @@ body {
     animation: none;
   }
 }
+
+/*
+ * The top bar of the app shell (`data-top-bar`, h-16) stays at the top while the page scrolls. Scrolling to an element,
+ * such as a step of the tour (PILOT-F11) or a field with an error, keeps it below the bar, with a little space.
+ */
+html:has([data-top-bar]) {
+  scroll-padding-top: calc(var(--spacing) * 19);
+}
