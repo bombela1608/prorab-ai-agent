@@ -24,6 +24,7 @@ import { useSteps, type Steps } from "../use-steps";
 import { addressText, customerOf, mapsHref, nextStep, otherPlannedDay, otherSteps, phoneHref, placeOf, REASON_STEPS, servicesOf, withWaiting, type Step, type WorkVisit } from "../work-model";
 import { workHref } from "../work-paths";
 import { VisitExtras } from "./visit-extras";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 /** Longest note or reason. See "Texts" in docs/milestones/README.md#values. */
 const TEXT_MAX = 2000;
@@ -184,9 +185,9 @@ export function WorkVisitView({
         )}
       </section>
 
-      <section aria-label={t("work.more")} className="flex flex-col gap-2">
+      <section aria-label={t("work.more")} data-tour={TOUR_TARGET.visitSteps} className="flex flex-col gap-2">
         {stopped && <p className="text-sm text-text-muted">{t("work.stoppedBlocks")}</p>}
-        {next ? <div className="[&>button]:w-full [&>button]:text-lg">{stepButton(next, true)}</div> : <p className="text-text-muted">{t("work.nothingLeft")}</p>}
+        {next ? <div data-tour={TOUR_TARGET.visitNextStep} className="[&>button]:w-full [&>button]:text-lg">{stepButton(next, true)}</div> : <p className="text-text-muted">{t("work.nothingLeft")}</p>}
         {others.length > 0 && (
           <>
             <Button touch icon={<MoreHorizontal aria-hidden size={20} />} aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
@@ -196,12 +197,16 @@ export function WorkVisitView({
           </>
         )}
       </section>
-      {!steps.online && visit.order ? (
-        <p className="text-sm text-text-muted">{t("work.needsConnection")}</p>
-      ) : extras && visit.order ? (
-        <VisitExtras visit={visit} extras={extras} />
-      ) : (
-        visit.order && <p className="text-sm text-text-muted">{t("work.extrasLater")}</p>
+      {visit.order && (
+        <div data-tour={TOUR_TARGET.visitExtras}>
+          {!steps.online ? (
+            <p className="text-sm text-text-muted">{t("work.needsConnection")}</p>
+          ) : extras ? (
+            <VisitExtras visit={visit} extras={extras} />
+          ) : (
+            <p className="text-sm text-text-muted">{t("work.extrasLater")}</p>
+          )}
+        </div>
       )}
       <ConfirmDialog
         open={askStart !== null}
