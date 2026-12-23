@@ -17,6 +17,7 @@ import { reportResolvers } from "@/modules/reports";
 import { subscribeNotificationReceived } from "@/modules/notifications/live";
 import { taskResolvers } from "@/modules/tasks/graphql";
 import { quoteResolvers } from "@/modules/quotes/graphql";
+import { financeResolvers } from "@/modules/finance/graphql";
 import { demoResolvers } from "@/modules/demo/graphql";
 
 export const ConversationStatusRef = builder.enumType("ConversationStatus", { values: {
@@ -601,7 +602,7 @@ CustomFieldPayloadRef.implement({ fields: (t) => ({
 
 builder.objectFields(CustomerRef, (t) => ({
     tags: t.field({ type: [TagRef], nullable: { list: false, items: false }, resolve: notBuilt("Customer.tags") }),
-    credit: t.field({ type: MoneyRef, nullable: false, description: "Money received that is on no invoice and no order.", resolve: notBuilt("Customer.credit") }),
+    credit: t.field({ type: MoneyRef, nullable: false, description: "Money received that is on no invoice and no order.", resolve: financeResolvers.customerCredit as never }),
     mergedInto: t.field({ type: CustomerRef, nullable: true, description: "Set when this customer was merged into another.", resolve: mergeResolvers.mergedInto as never }),
 }));
 
@@ -892,7 +893,7 @@ BrandingPayloadRef.implement({ fields: (t) => ({
   }) });
 
 builder.objectFields(InvoiceRef, (t) => ({
-    creditNotes: t.field({ type: [CreditNoteRef], nullable: { list: false, items: false }, resolve: notBuilt("Invoice.creditNotes") }),
+    creditNotes: t.field({ type: [CreditNoteRef], nullable: { list: false, items: false }, resolve: get("creditNotes") }),
 }));
 
 builder.queryFields((t) => ({
@@ -900,8 +901,8 @@ builder.queryFields((t) => ({
 }));
 
 builder.mutationFields((t) => ({
-    invoiceWriteOff: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), reason: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, transition: { machine: "invoice", event: "written_off" } } }, resolve: notBuilt("invoiceWriteOff") }),
-    creditNoteIssue: t.field({ type: CreditNotePayloadRef, nullable: false, args: { invoiceId: t.arg({ type: "ID", required: true, }), amount: t.arg({ type: MoneyInputRef, required: true, }), reason: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, confirm: {  }, transition: { machine: "invoice", event: "balance_changed" } } }, resolve: notBuilt("creditNoteIssue") }),
+    invoiceWriteOff: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), reason: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, transition: { machine: "invoice", event: "written_off" } } }, resolve: financeResolvers.invoiceWriteOff as never }),
+    creditNoteIssue: t.field({ type: CreditNotePayloadRef, nullable: false, args: { invoiceId: t.arg({ type: "ID", required: true, }), amount: t.arg({ type: MoneyInputRef, required: true, }), reason: t.arg({ type: "String", required: true, }) }, extensions: { directives: { auth: { permission: "invoice.void" }, confirm: {  }, transition: { machine: "invoice", event: "balance_changed" } } }, resolve: financeResolvers.creditNoteIssue as never }),
     invoiceRemind: t.field({ type: InvoicePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.manage" } } }, resolve: messageResolvers.invoiceRemind as never }),
     brandingSave: t.field({ type: BrandingPayloadRef, nullable: false, args: { input: t.arg({ type: BrandingInputRef, required: true, }) }, extensions: { directives: { auth: { permission: "tenant.manage" } } }, resolve: brandingResolvers.brandingSave as never }),
 }));
@@ -948,7 +949,7 @@ RedirectTicketPayloadRef.implement({ fields: (t) => ({
   }) });
 
 builder.objectFields(PaymentRef, (t) => ({
-    refunds: t.field({ type: [RefundRef], nullable: { list: false, items: false }, resolve: notBuilt("Payment.refunds") }),
+    refunds: t.field({ type: [RefundRef], nullable: { list: false, items: false }, resolve: get("refunds") }),
     disputeReason: t.field({ type: "String", nullable: true, resolve: notBuilt("Payment.disputeReason") }),
     disputeDueAt: t.field({ type: "DateTime", nullable: true, description: "Last day for an answer to the dispute.", resolve: notBuilt("Payment.disputeDueAt") }),
     providerUrl: t.field({ type: "URL", nullable: true, description: "Page of this payment at the provider.", resolve: notBuilt("Payment.providerUrl") }),
@@ -960,7 +961,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
     paymentAllocate: t.field({ type: PaymentPayloadRef, nullable: false, description: "Puts credit of the customer on open invoices.", args: { id: t.arg({ type: "ID", required: true, }), allocations: t.arg({ type: [PaymentAllocationInputRef], required: { list: true, items: true }, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "invoice.manage" } } }, resolve: notBuilt("paymentAllocate") }),
-    paymentRefund: t.field({ type: PaymentPayloadRef, nullable: false, description: "invoiceId is needed if the payment covers several invoices.", args: { id: t.arg({ type: "ID", required: true, }), amount: t.arg({ type: MoneyInputRef, required: true, }), reason: t.arg({ type: "String", required: true, }), creditNote: t.arg({ type: "Boolean", required: true, }), invoiceId: t.arg({ type: "ID", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "payment.refund" }, confirm: {  } } }, resolve: notBuilt("paymentRefund") }),
+    paymentRefund: t.field({ type: PaymentPayloadRef, nullable: false, description: "invoiceId is needed if the payment covers several invoices.", args: { id: t.arg({ type: "ID", required: true, }), amount: t.arg({ type: MoneyInputRef, required: true, }), reason: t.arg({ type: "String", required: true, }), creditNote: t.arg({ type: "Boolean", required: true, }), invoiceId: t.arg({ type: "ID", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "payment.refund" }, confirm: {  } } }, resolve: financeResolvers.paymentRefund as never }),
     stripeConnect: t.field({ type: RedirectTicketPayloadRef, nullable: false, extensions: { directives: { auth: { permission: "integration.manage" }, confirm: {  } } }, resolve: notBuilt("stripeConnect") }),
 }));
 
