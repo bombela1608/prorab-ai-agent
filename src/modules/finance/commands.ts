@@ -171,7 +171,7 @@ async function invoiceLines(scope: CommandScope, orderId: string | null, invoice
 }
 
 /** The invoice of a change in the person's range, locked, with its version checked. */
-async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number | null | undefined, permission: string) {
+export async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number | null | undefined, permission: string) {
   await scope.tx.$executeRaw`select 1 from invoice where id = ${invoiceId}::uuid for update`;
   const invoice = await scope.tx.invoice.findFirst({ where: { AND: [{ id: invoiceId }, invoicesInRange(scopeFilter(scope, permission), await oldestLocationId(scope.tx))] } });
   if (!invoice) return { refusal: refused(notFound("invoice")) };
