@@ -60,6 +60,13 @@ describe("factsOf", () => {
     expect(keys(factsOf("A visit takes 2h.").times)).toEqual([]);
   });
 
+  // Review of #685: "once" is Spanish 11 only after "las" or inside other number words.
+  it("reads once as 11 only in a las once or among number words", () => {
+    expect(factsOf("Once you book, we confirm at once.")).toEqual(factsOf("We confirm."));
+    expect(keys(factsOf("Llegamos a las once.").hours)).toEqual([11]);
+    expect(keys(factsOf("Cuesta ciento once dólares.").amounts)).toEqual(["11100"]);
+  });
+
   it("reads other numbers of two digits or more", () => {
     expect(keys(factsOf("The cleaning is 95.").numbers)).toEqual(["95"]);
     expect(keys(factsOf("Son noventa y cinco.").numbers)).toEqual(["95"]);
@@ -81,6 +88,7 @@ describe("checkAnswer", () => {
     expect(check.sentence("We can come at 3 on January 5.")).toBeNull();
     expect(check.sentence("Podemos ir el 5 de enero a las tres de la tarde.")).toBeNull();
     expect(check.sentence("It takes 60 minutes.")).toBeNull();
+    expect(check.sentence("Once you book, we confirm at once.")).toBeNull();
     expect(check.answer()).toBeNull();
   });
 

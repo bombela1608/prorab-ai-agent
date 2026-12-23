@@ -244,6 +244,23 @@ describe("the fallback model", () => {
   });
 });
 
+// Review of #686: the inbox asks the server whether AI answers now, for "Return to AI".
+describe("Tenant.aiAnswersNow", () => {
+  it("is true when the assistant is on, within its hours and below the daily cost, and false otherwise", async () => {
+    const answersNow = async () => (await run("{ tenant { aiAnswersNow } }")).data!.tenant.aiAnswersNow;
+    expect(await answersNow()).toBe(true);
+    await setAgent({ enabled: false });
+    expect(await answersNow()).toBe(false);
+    await setAgent({ enabled: true, operatingHours: { mode: "closed" } });
+    expect(await answersNow()).toBe(false);
+    await setAgent({ enabled: true, operatingHours: { mode: "always" } });
+    await spent(1);
+    expect(await answersNow()).toBe(false);
+    await owner.aiRun.deleteMany({ where: { tenantId: company.id, promptVersion: "test" } });
+    expect(await answersNow()).toBe(true);
+  });
+});
+
 describe("the hours of the assistant", () => {
   it("sends conversations to people when AI is switched off or outside its hours", async () => {
     await setAgent({ enabled: false });
