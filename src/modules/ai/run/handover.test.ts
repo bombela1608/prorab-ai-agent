@@ -12,7 +12,7 @@ import { withTenant } from "@/platform/tenancy";
 import { openState, spentToday } from "../availability";
 import { ModelUnavailableError, type LanguageModel, type ModelAnswer } from "../model";
 import { createFakeLanguageModel, type FakeLanguageModel } from "../model/fake";
-import { COST_HOLD_LIFE_MS, FALLBACK_AFTER_MS, HANDOFF_SUMMARY_MAX, MICROS_PER_USD, STEP_COST_HOLD_USD } from "../rules";
+import { COST_HOLD_LIFE_MS, FALLBACK_AFTER_MS, REPLAYED_COST_ERROR, HANDOFF_SUMMARY_MAX, MICROS_PER_USD, STEP_COST_HOLD_USD } from "../rules";
 import { answerConversation } from "./answer";
 
 // PILOT-B3.5 (#441): request_person, save_request, the fallback model, the hours of the assistant and the daily cost,
@@ -399,7 +399,7 @@ describe("the daily cost, while runs spend", () => {
       answer: async () => {
         const hold = await owner.aiCostHold.findFirst({ where: { tenantId: company.id }, orderBy: { createdAt: "desc" } });
         if (hold) heldAt.push(hold.createdAt);
-        return { model: "fake:past", text: "We clean windows.", toolCalls: [], inputTokens: 1, outputTokens: 1, costUsd: STEP_COST_HOLD_USD };
+        return { model: "fake:past", text: "We clean windows.", toolCalls: [], inputTokens: 1, outputTokens: 1, costUsd: 0 };
       },
     };
     await answerConversation(await requested(conversationId), { model, clock: () => before - 2 * DAY_MS });
@@ -408,6 +408,32 @@ describe("the daily cost, while runs spend", () => {
     expect(heldAt[0].getTime() + COST_HOLD_LIFE_MS).toBeGreaterThan(Date.now());
     expect(await owner.aiCostHold.count({ where: { tenantId: company.id } })).toBe(0);
     await owner.aiRun.updateMany({ where: { conversationId }, data: { createdAt: new Date(Date.now() - 2 * DAY_MS) } });
+  });
+
+  // Review of #726: the check before the run counts the cost of the real day, not of the day of the run's clock.
+  it("checks the cost of today before a run with a clock in the past", async () => {
+    const { conversationId } = await write("Do you clean windows?");
+    const past = Date.now() - 2 * DAY_MS;
+    // The day of the clock is above the limit; today is not.
+    await spent(Number(LIMIT_MICROS) / MICROS_PER_USD, new Date(past));
+    const model = createFakeLanguageModel();
+    model.write({ text: "We clean windows." });
+    await answerConversation(await requested(conversationId), { model, clock: () => past });
+    expect(await shown(conversationId)).toEqual(["We clean windows."]);
+    expect(await owner.handoff.count({ where: { conversationId } })).toBe(0);
+    await owner.aiRun.updateMany({ where: { conversationId }, data: { createdAt: new Date(past) } });
+  });
+
+  // Review of #726: a run on a clock far from the real one saves its cost on another day, which today's limit never
+  // counts. Only the build of a demo copy runs so, and it costs nothing; a run that costs on such a clock is refused.
+  it("refuses to save a cost on a clock far from the real one", async () => {
+    const { conversationId } = await write("Do you clean windows?");
+    const model = createFakeLanguageModel({ costUsd: STEP_COST_HOLD_USD });
+    model.write({ text: "We clean windows." });
+    await expect(answerConversation(await requested(conversationId), { model, clock: () => Date.now() - 2 * DAY_MS })).rejects.toThrow(REPLAYED_COST_ERROR);
+    expect(await runsOf(conversationId)).toEqual([]);
+    // The hold of the refused run stays until it lapses; it would count in the tests after this one.
+    await owner.aiCostHold.deleteMany({ where: { tenantId: company.id } });
   });
 
   it("keeps answers that run at the same time within the limit", async () => {

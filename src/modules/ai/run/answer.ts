@@ -10,7 +10,7 @@ import { CONVERSATION, mustTransition } from "@/platform/transitions";
 import type { LanguageModel } from "../model";
 import { companyModels } from "../model/company";
 import { demoModelOf } from "../model/demo";
-import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, HISTORY_MESSAGES, PROMPT_VERSION, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
+import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, HISTORY_MESSAGES, PROMPT_VERSION, REPLAYED_CLOCK_MS, REPLAYED_COST_ERROR, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
 import { runLoop, type LoopResult } from "./loop";
 import { historyOf, instructionsOf } from "./prompt";
 import { sentencesOf } from "./sentences";
@@ -155,7 +155,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
 
   const save = async (tx: Transaction, outcome: Outcome, error?: string) => {
     await releaseCostHold(tx, event.id);
-    return saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, { latencyMs: clock() - started, at: new Date(clock()) }, error);
+    return saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, { latencyMs: clock() - started, at: new Date(clock()), demo: demo !== null }, error);
   };
   const person = loop.person;
   /** The handoff: the reason and summary of `request_person` if the model asked, else the reason of the run's end. */
@@ -227,8 +227,13 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
 }
 
 /** Stores the run, its tool calls and the passages it found. Cost: three inserts. */
-async function saveRun(tx: Transaction, tenantId: string, agentId: string, conversationId: string | null, loop: LoopResult, outcome: Outcome, time: { latencyMs: number; at: Date }, error?: string) {
+async function saveRun(tx: Transaction, tenantId: string, agentId: string, conversationId: string | null, loop: LoopResult, outcome: Outcome, time: { latencyMs: number; at: Date; demo: boolean }, error?: string) {
   const { latencyMs, at } = time;
+  const costMicros = costMicrosOf(loop.costUsd);
+  // The run is saved at the time of its clock, for the timeline of a demo copy. A replayed clock puts its cost on
+  // another day, which today's limit never counts, so only the written model of a demo build, whose cost is not real
+  // money, may cost on one (review of #726).
+  if (!time.demo && costMicros > BigInt(0) && Math.abs(at.getTime() - Date.now()) > REPLAYED_CLOCK_MS) throw new Error(REPLAYED_COST_ERROR);
   const runId = newId();
   await tx.aiRun.create({
     data: {
@@ -242,7 +247,7 @@ async function saveRun(tx: Transaction, tenantId: string, agentId: string, conve
       outcome,
       inputTokens: loop.inputTokens,
       outputTokens: loop.outputTokens,
-      costMicros: costMicrosOf(loop.costUsd),
+      costMicros,
       latencyMs,
       error: error ?? (loop.end.kind === "model_failed" ? loop.end.reason : null),
     },

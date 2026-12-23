@@ -64,7 +64,8 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     if (!agent) return null;
     const company = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { legalName: true, timeZone: true } });
     const widgets = await tx.channelAccount.findMany({ where: { kind: WEB, active: true }, select: { allowedOrigins: true } });
-    const spent = await overCostLimit(tx, context.tenantId, now);
+    // The cost of the real day, whatever the clock of the run (review of #726).
+    const spent = await overCostLimit(tx, context.tenantId, new Date());
     return { agent: { ...agent, ...changes.changes }, company, origins: widgets.flatMap((widget) => widget.allowedOrigins), spent };
   });
   if (!setting) return { aiTry: null, errors: [notFound] };

@@ -138,5 +138,7 @@ export async function aiOff(tx: Transaction, tenantId: string, now: Date): Promi
     const { timeZone } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { timeZone: true } });
     if (!openState(mode.hours, timeZone, now).open) return "after_hours";
   }
-  return (await overCostLimit(tx, tenantId, now)) ? "cost_limit" : null;
+  // The hours follow the clock of the run, as in the build of a demo copy; the cost is always that of the real day
+  // (review of #726).
+  return (await overCostLimit(tx, tenantId, new Date())) ? "cost_limit" : null;
 }
