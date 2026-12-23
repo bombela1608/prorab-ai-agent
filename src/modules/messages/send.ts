@@ -1,8 +1,10 @@
 import { documentBranding } from "@/modules/branding/documents";
 import { CUSTOMER_MESSAGES_SETTING, REMINDER_SETTINGS, switchOn } from "@/modules/company/settings";
+import { notify } from "@/modules/notifications";
 import { locationOfInvoice } from "@/modules/finance/billing";
 import { mainEmail } from "@/modules/finance/sending";
 import { UNPAID_STATUSES } from "@/modules/finance/rules";
+import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
 import { EmailNotSentError, emailSender, emailSenderFor, oneLine, type EmailSender } from "@/platform/email";
 import { errorReporter } from "@/platform/error-reporter";
@@ -32,6 +34,7 @@ interface Row {
   recipient_id: string;
   template: string;
   payload: MessagePayload;
+  subject_type: string | null;
   subject_id: string | null;
   attempts: number;
   /** sending_at before this claim: set when an earlier worker was cut off. */
@@ -51,7 +54,7 @@ async function claim(tenantId: string, now: Date): Promise<Row[]> {
         order by send_after limit ${MESSAGE_BATCH} for update skip locked
       )
       update notification n set sending_at = ${now} from due where n.id = due.id
-      returning n.id, n.recipient_id, n.template, n.payload, n.subject_id, n.attempts, due.sending_at as was_sending`,
+      returning n.id, n.recipient_id, n.template, n.payload, n.subject_type, n.subject_id, n.attempts, due.sending_at as was_sending`,
   );
 }
 
@@ -178,21 +181,34 @@ const done = (tx: Transaction, row: Row, data: Record<string, unknown>) => tx.no
 const allowedAt = (row: Row, at: Date, zone: string): Date => (row.payload.asked ? at : afterQuietHours(at, zone));
 
 /**
+ * Tells the office that a customer was not reached: message_failed to those who may change the visit, or the invoice
+ * (PILOT-B10). The message is the cause, so a worker that runs again tells no one twice. Cost: those of notify.
+ */
+async function tellNotReached(tx: Transaction, tenantId: string, row: Row, now: Date): Promise<void> {
+  if (!row.subject_type || !row.subject_id) return;
+  const customer = await tx.customer.findUnique({ where: { id: row.recipient_id }, select: { displayName: true } });
+  const name = customer?.displayName ?? "";
+  const context: RequestContext = { tenantId, actor: { type: "system", id: null }, requestId: row.id, now, can: () => true };
+  await notify(tx, context, { topic: "message_failed", subject: { type: row.subject_type, id: row.subject_id, label: name }, cause: row.id, values: { name } });
+}
+
+/**
  * A failed send: tried again after RETRY_DELAYS_MS, and never in the quiet hours; then given up with provider_error. The
  * service said it did not send.
  */
 async function failed(tenantId: string, row: Row, error: unknown, now: Date, zone: string): Promise<void> {
   const attempts = row.attempts + 1;
   const gaveUp = attempts > RETRY_DELAYS_MS.length;
-  await withTenant(tenantId, (tx) =>
-    done(
+  await withTenant(tenantId, async (tx) => {
+    const changed = await done(
       tx,
       row,
       gaveUp
         ? { attempts, failedAt: now, sendingAt: null, error: MESSAGE_ERRORS.providerError }
         : { attempts, sendAfter: allowedAt(row, new Date(now.getTime() + RETRY_DELAYS_MS[attempts - 1]), zone), sendingAt: null, error: MESSAGE_ERRORS.providerError },
-    ),
-  );
+    );
+    if (gaveUp && changed.count > 0) await tellNotReached(tx, tenantId, row, now);
+  });
   log.warn(gaveUp ? "Customer message failed for good" : "Customer message failed, tried again later", { tenantId, notificationId: row.id, template: row.template, attempts, ...errorFields(error) });
 }
 
@@ -218,7 +234,7 @@ async function sendOne(company: Company, row: Row, now: Date, senders: Senders):
     }
     const ready = await chooseWay(tx, company, row, template, texts);
     if (!ready) {
-      await done(tx, row, { failedAt: now, sendingAt: null, error: MESSAGE_ERRORS.noChannel });
+      if ((await done(tx, row, { failedAt: now, sendingAt: null, error: MESSAGE_ERRORS.noChannel })).count > 0) await tellNotReached(tx, company.id, row, now);
       return null;
     }
     // The way is kept before sending, so the cut-off check below asks the right service.

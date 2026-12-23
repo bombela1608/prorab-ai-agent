@@ -279,6 +279,30 @@ describe("sending", () => {
     expect(answer.data?.customerMessages).toContainEqual({ template: "visit-reminder", channel: "EMAIL", state: "WAITING", error: null });
   });
 
+  // PILOT-B10: message_failed tells the office, once, when a customer is not reached.
+  it("tells the office once when a customer cannot be reached, or when the service refused the last attempt", async () => {
+    const now = new Date();
+    const notices = (subjectId: string) => owner.notification.findMany({ where: { tenantId: alpha.id, topic: "message_failed", subjectId, recipientType: "membership" } });
+    const nowhere = await visit(await orderOf(await customer("Nell Nowhere")), new Date(now.getTime() + 3 * DAY_MS), now);
+    const [unreachable] = await waiting(nowhere, "visit-confirmed");
+    const at = new Date(Math.max(unreachable.sendAfter!.getTime(), now.getTime()) + MINUTE_MS);
+    await send(at);
+    const [told] = await notices(nowhere);
+    expect(told).toMatchObject({ subjectType: "appointment", channel: "in_app", payload: { name: "Nell Nowhere", subjectLabel: "Nell Nowhere" } });
+    await send(new Date(at.getTime() + MINUTE_MS));
+    expect(await notices(nowhere)).toHaveLength(1);
+
+    const email = uniqueEmail("refused");
+    const refused = await visit(await orderOf(await customer("Rita Refused", { email })), new Date(now.getTime() + 3 * DAY_MS), now);
+    const [last] = await waiting(refused, "visit-confirmed");
+    // The last attempt: the service refuses it, so it is given up.
+    await owner.notification.update({ where: { id: last.id }, data: { attempts: RETRY_DELAYS_MS.length } });
+    mail.failNext();
+    await send(new Date(Math.max(last.sendAfter!.getTime(), now.getTime()) + MINUTE_MS));
+    expect(await owner.notification.findUniqueOrThrow({ where: { id: last.id } })).toMatchObject({ error: "provider_error", failedAt: expect.any(Date) });
+    expect(await notices(refused)).toHaveLength(1);
+  });
+
   it("leaves messages to customers to their own worker, not to the emails of notices", async () => {
     const now = new Date();
     const visitId = await visit(await orderOf(await customer("Will Worker", { email: uniqueEmail("worker") })), new Date(now.getTime() + 3 * DAY_MS), now);
