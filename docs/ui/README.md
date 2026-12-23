@@ -30,7 +30,8 @@
 
 - Components use tokens only. A lint rule refuses raw colors and sizes.
 - The main button is `--color-brand` with white text. A page or dialog has at most one.
-- The prototype's teal `#37a8b0` and orange `#e07c22` have a contrast with white of 2.8 and 3.0, below the required 4.5. They stay for decoration. Text and buttons use the darker tokens.
+- The look follows the website, prorabagent.com: its ink, sea and fire colors, the font Manrope, tight headings, round buttons, soft shadows.
+- The website's light teal `#3da1ad` and orange `#ff813c` have a contrast with white below the required 4.5. They are for decoration only: `--color-logo` and `--color-accent`. Text and buttons use the darker tokens.
 - White label replaces the brand tokens and the logo. When a company's color has too little contrast with white, the text on it becomes dark.
 - Color never carries meaning alone. A status always has a word.
 - Icons come from lucide, 16 px in controls and 20 px in the menu. An icon without text has a label for screen readers.

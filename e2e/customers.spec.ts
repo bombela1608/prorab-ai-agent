@@ -174,6 +174,7 @@ for (const width of [1280, 390]) {
     // A long email has no place to break, so it shows whether the comparison fits a phone.
     await addCustomer(page, other, otherPhone, `mia.perez.gonzalez.rentals.${Date.now()}@silverlake-apartments.example`);
     await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+    const otherUrl = page.url();
     await page.goto("/t/alpha/customers");
     await addCustomer(page, kept, phone());
     await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
@@ -199,6 +200,10 @@ for (const width of [1280, 390]) {
     await expect(page.getByRole("status").getByText(`${other} is merged into ${kept}.`)).toBeVisible();
     expect(page.url()).toBe(keptUrl);
     await expect(page.getByRole("heading", { name: "Contacts" }).locator("..").getByText(/\(415\) 55/)).toHaveCount(2);
+    // The address of the merged customer opens the one that stays, on the same tab (PILOT-B9).
+    await page.goto(`${otherUrl}?tab=notes`);
+    await expect(page).toHaveURL(`${keptUrl}?tab=notes`);
+    await expect(page.getByRole("heading", { level: 1, name: kept })).toBeVisible();
     await page.goto("/t/alpha/customers");
     await page.getByLabel("Search customers").fill(other);
     await expect(page.getByText("No customers match the search.")).toBeVisible();

@@ -7,8 +7,10 @@ import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { t } from "@/ui/messages";
+import { restartTour } from "@/ui/tour";
 import type { DemoRole } from "./paths";
 import { signOutAndStartDemo, startDemo, type DemoStartResult } from "./start";
+import { TOUR_OF_ROLE } from "./tours";
 
 /** What /demo shows: the choice of the role, the same after a demo has ended, or that the demo is switched off. */
 export type DemoPageState = "start" | "ended" | "off";
@@ -49,6 +51,12 @@ export function DemoStart({ state, signedInAs, open = openPage }: DemoStartProps
     setFailure(null);
     const result = await call(role);
     if (result.kind === "opened") {
+      // The tour of the role starts on the first page (PILOT-F11). Storage the browser blocks only leaves the tour out.
+      try {
+        restartTour(TOUR_OF_ROLE[role]);
+      } catch {
+        // The demo works without the tour.
+      }
       open(result.url);
       return;
     }
@@ -60,7 +68,9 @@ export function DemoStart({ state, signedInAs, open = openPage }: DemoStartProps
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-page px-4 py-8 font-body text-text sm:justify-center">
-      <p className="mb-6 font-brand text-2xl font-bold text-brand">{t("common.appName")}</p>
+      <header>
+        <p className="mb-6 font-brand text-2xl font-bold text-brand">{t("common.appName")}</p>
+      </header>
       <main className="w-full max-w-3xl rounded-card border border-border bg-surface p-6 shadow-card sm:p-8">
         <h1 className="mb-4 text-2xl font-semibold">{t("demo.start.title")}</h1>
         {off ? (
