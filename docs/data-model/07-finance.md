@@ -137,10 +137,11 @@ Money returned. Tenant-owned.
 | `payment_id` | uuid | no | — | → [`payment`](07-finance.md#payment) |
 | `invoice_id` | uuid | yes | — | → [`invoice`](07-finance.md#invoice) |
 | `credit_note_id` | uuid | yes | — | → [`credit_note`](07-finance.md#credit_note) |
+| `credit_note_wanted` | boolean | no | `false` | A credit note of the amount is made when the refund settles |
 | `amount` | money | no | — | Minor units |
 | `currency` | char(3) | no | — | — |
 | `reason` | text | no | — | — |
-| `provider` | text | yes | — | `stripe` for a card refund. Null for cash, check and bank transfer |
+| `provider` | text | yes | — | `stripe` for a card refund, set with `provider_ref` when the provider answered. Null for cash, check and bank transfer |
 | `provider_ref` | text | yes | — | — |
 | `idempotency_key` | uuid | no | — | The id of the refund. Sent with every request to the provider for this refund |
 | `settled_at` | timestamptz | yes | — | — |
