@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, signIn, toasts } from "./helpers";
 
 // MVP-F6, part new order: one page with customer, address, services and time, with the mock API.
 
@@ -41,7 +41,7 @@ test("an order with a held time is created and confirmed, with the total from pr
   await expect(page.getByText(/Held for you: .+ min left\./)).toBeVisible();
   await page.getByRole("button", { name: "Create and confirm" }).click();
   await page.waitForURL(/\/orders\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("status").getByText(/Order SO-\d+ is confirmed\./)).toBeVisible();
+  await expect(toasts(page).getByText(/Order SO-\d+ is confirmed\./)).toBeVisible();
   await expect(page.locator("main").getByText("Confirmed", { exact: true }).first()).toBeVisible();
   await expect(page.locator("main").getByText("Scheduled").first()).toBeVisible();
 });
@@ -68,7 +68,7 @@ test("a new customer is made without leaving the page, and an order without a ti
   await page.getByRole("button", { name: "Create order" }).click();
   await page.waitForURL(/\/orders\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("heading", { name: /^Order SO-\d+: Garage camera check$/, level: 1 })).toBeVisible();
-  await expect(page.getByRole("status").getByText(/Order SO-\d+ is saved\. It waits until someone plans its visit\./)).toBeVisible();
+  await expect(toasts(page).getByText(/Order SO-\d+ is saved\. It waits until someone plans its visit\./)).toBeVisible();
   await expect(page.locator("main").getByText("Requested", { exact: true }).first()).toBeVisible();
 });
 
