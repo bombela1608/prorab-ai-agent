@@ -422,6 +422,33 @@ describe("credit put on invoices", () => {
     expect(await invoice(open)).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "3000" } });
   });
 
+  // Review of #649: putting credit on an invoice while a credit note on it gives money of the same payment back never
+  // deadlocks. The credit note writes allocations, whose foreign key takes a key-share lock of the payment.
+  it(
+    "goes on an invoice while a credit note on it frees money of the same payment, without a deadlock",
+    async () => {
+      for (let round = 0; round < 3; round += 1) {
+        const target = await issuedInvoice(10_000);
+        const other = await issuedInvoice(4_000);
+        const paymentId = await pay([
+          { invoiceId: target, amount: 6_000 },
+          { invoiceId: other, amount: 4_000 },
+        ]);
+        expect((await credit(other, 4_000)).errors).toEqual([]);
+        const [allocated, credited] = await Promise.all([
+          run(ALLOCATE, { id: paymentId, allocations: [{ invoiceId: target, amount: usd(2_000) }] }),
+          run(CREDIT, { invoiceId: target, amount: usd(5_000), reason: "Price agreed again" }),
+        ]);
+        // Neither fails on the database. The credit note always goes; credit put after it finds the invoice paid.
+        expect(allocated.errors ?? []).toEqual([]);
+        expect(credited.errors ?? []).toEqual([]);
+        expect(credited.data!.creditNoteIssue.errors).toEqual([]);
+        expect([[], [{ code: "VALIDATION", reason: "invalid", field: ["allocations", "0", "invoiceId"] }]]).toContainEqual(allocated.data!.paymentAllocate.errors);
+      }
+    },
+    CONCURRENT_TEST_MS,
+  );
+
   it("is refused for an invoice of another customer", async () => {
     const paid = await issuedInvoice(2_000);
     const paymentId = await pay([{ invoiceId: paid, amount: 2_000 }]);
