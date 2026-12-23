@@ -27,6 +27,7 @@ import { useToast } from "@/ui/toast";
 import { revisionsOf, validityText, WITHDRAWABLE } from "../quote-model";
 import { quoteHref } from "../quote-paths";
 import { draftOf, inputOf, sameDraft, type QuoteDraft } from "./quote-draft";
+import { TOUR_TARGET } from "@/app/demo/tour-targets";
 
 /** A draft saves itself this long after the last change. See PILOT-F4: "1 second after a change". */
 export const AUTOSAVE_DELAY_MS = 1000;
@@ -271,7 +272,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
         )}
 
         {reviewing ? (
-          <section aria-labelledby="quote-preview" className="flex flex-col gap-3">
+          <section aria-labelledby="quote-preview" data-tour={TOUR_TARGET.quoteLines} className="flex flex-col gap-3">
             <h2 id="quote-preview" className="text-lg font-semibold">
               {t("quotes.preview")}
             </h2>
@@ -326,7 +327,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
             </div>
           </>
         ) : (
-          <>
+          <div data-tour={TOUR_TARGET.quoteLines} className="flex flex-col gap-4">
             {quote.status === "DRAFT" && <p className="text-text-muted">{t("quotes.readOnly")}</p>}
             <DocumentPreview
               title={title}
@@ -338,7 +339,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
               validUntil={quote.validUntil}
               message={quote.message ?? null}
             />
-          </>
+          </div>
         )}
 
         {!isNew && quote.status !== "DRAFT" && (

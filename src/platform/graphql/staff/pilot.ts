@@ -18,6 +18,7 @@ import { taskResolvers } from "@/modules/tasks/graphql";
 import { quoteResolvers } from "@/modules/quotes/graphql";
 import { scheduleResolvers } from "@/modules/schedule";
 import { catalogResolvers } from "@/modules/catalog";
+import { demoResolvers } from "@/modules/demo/graphql";
 
 export const ConversationStatusRef = builder.enumType("ConversationStatus", { values: {
     RECEIVED: { value: "RECEIVED", },
@@ -1185,4 +1186,18 @@ builder.mutationFields((t) => ({
 
 builder.objectFields(TenantRef, (t) => ({
     isDemo: t.field({ type: "Boolean", nullable: false, description: "The read-only demo company. Every change answers READ_ONLY with the reason demo.", resolve: get("isDemo") }),
+}));
+
+export const DemoRecordsRef = builder.objectRef<Record<string, unknown>>("DemoRecords");
+DemoRecordsRef.implement({ description: "The records that the tour of the demo opens (PILOT-F11), in the current copy of the demo company.", fields: (t) => ({
+    order: t.field({ type: "ID", nullable: false, resolve: get("order") }),
+    quote: t.field({ type: "ID", nullable: false, resolve: get("quote") }),
+    invoice: t.field({ type: "ID", nullable: false, resolve: get("invoice") }),
+    conversation: t.field({ type: "ID", nullable: false, resolve: get("conversation") }),
+    visit: t.field({ type: "ID", nullable: false, description: "The visit of the order, today, which the phone tour opens.", resolve: get("visit") }),
+    customer: t.field({ type: "ID", nullable: false, description: "Maria Perez, the customer of the order and the invoice.", resolve: get("customer") }),
+  }) });
+
+builder.queryFields((t) => ({
+    demoRecords: t.field({ type: DemoRecordsRef, nullable: true, description: "Null in every company but the current copy of the demo company.", extensions: { directives: { auth: { permission: "self.read" } } }, resolve: demoResolvers.demoRecords as never }),
 }));
