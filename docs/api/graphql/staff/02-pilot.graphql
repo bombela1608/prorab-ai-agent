@@ -817,7 +817,7 @@ extend type Appointment {
   timeEntries: [TimeEntry!]!
   "Minutes to the next visit of the same day, by employee of the visit the longest. Null without one."
   travelMinutesAfter: Int
-  "Why the visit no longer fits: outside_hours, time_off, skill_missing or travel_time. Empty if it fits."
+  "Why the visit no longer fits: employee_left, outside_hours, time_off, skill_missing or travel_time. Empty if it fits."
   conflicts: [String!]!
   "False while no service of positions is set up: travel to and from the visit is not checked, and takes no time."
   travelChecked: Boolean!

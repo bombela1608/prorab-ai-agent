@@ -1,12 +1,14 @@
 import type { BusinessHours } from "@/modules/company/business-hours";
 import type { Transaction } from "@/platform/db";
 import { missingSkills, planOf, shiftsAround } from "./availability";
-import { workWindows } from "./free-time";
+import { afterLastDay, workWindows } from "./free-time";
 import { travelFacts, type TravelScope } from "./travel";
 
 // Why visits no longer fit, as Appointment.conflicts shows them (PILOT-B6). A visit never moves because of a new shift,
 // skill or address; the calendar marks it instead. Each reason is added here, so the calendar reads them in one place.
 
+/** An employee of the visit has left the company by the end of the visit, on the day of its location. */
+export const EMPLOYEE_LEFT_CONFLICT = "employee_left";
 /** The visit leaves too little time to travel from the visit before or to the visit after, for one of its employees. */
 export const TRAVEL_TIME_CONFLICT = "travel_time";
 /** An employee of the visit does not work for the whole visit: a shift elsewhere, a free day in a week with a shift. */
@@ -46,10 +48,10 @@ export interface VisitFit {
 }
 
 /**
- * The conflicts of visits and their travel after, by visit id, in the order outside_hours, time_off, skill_missing,
- * travel_time. Cost, for all visits together: two queries for travel (travelFacts); if a planned visit has employees,
- * one for shifts and one for time off; if one of them belongs to an order, one for its services, and one each for the
- * skills needed and the skills of the employees when a service needs any. At most seven queries, whatever the number.
+ * The conflicts of visits and their travel after, by visit id, in the order employee_left, outside_hours, time_off,
+ * skill_missing, travel_time. Cost, for all visits together: two queries for travel (travelFacts); if a planned visit
+ * has employees, one for who has left, one for shifts and one for time off; if one of them belongs to an order, one for its services, and one each for the
+ * skills needed and the skills of the employees when a service needs any. At most eight queries, whatever the number.
  * Judged at the clock of the request, as the commands judge.
  */
 export async function visitFits(tx: Transaction, scope: TravelScope, visits: readonly ConflictVisit[]): Promise<Map<string, VisitFit>> {
@@ -76,6 +78,9 @@ async function staffingConflicts(tx: Transaction, visits: readonly ConflictVisit
   const from = new Date(Math.min(...visits.map((visit) => visit.startsAt.getTime())));
   const to = new Date(Math.max(...visits.map((visit) => visit.endsAt.getTime())));
   // One after the other: the queries share the connection of the transaction.
+  const left = new Map(
+    (await tx.employee.findMany({ where: { id: { in: employeeIds }, leftOn: { not: null } }, select: { id: true, leftOn: true } })).map((row) => [row.id, row.leftOn!]),
+  );
   const shifts = await shiftsAround(tx, employeeIds, from, to);
   const away = await tx.timeOff.findMany({
     where: { employeeId: { in: employeeIds }, startsAt: { lt: to }, endsAt: { gt: from }, decision: { not: "rejected" } },
@@ -93,6 +98,9 @@ async function staffingConflicts(tx: Transaction, visits: readonly ConflictVisit
       plan: planOf(shifts, visit.locationId, visit.location.timeZone),
     });
     const conflicts: string[] = [];
+    // As booking refuses it: the whole visit must end by the end of the last day, in the time zone of the location.
+    const gone = (employeeId: string) => left.has(employeeId) && visit.endsAt.getTime() > afterLastDay(left.get(employeeId)!, visit.location.timeZone).getTime();
+    if (people.some(gone)) conflicts.push(EMPLOYEE_LEFT_CONFLICT);
     const works = (employeeId: string) => (windows.get(employeeId) ?? []).some((window) => window.from <= visit.startsAt.getTime() && visit.endsAt.getTime() <= window.to);
     if (!people.every(works)) conflicts.push(OUTSIDE_HOURS_CONFLICT);
     if (away.some((entry) => people.includes(entry.employeeId) && entry.startsAt < visit.endsAt && entry.endsAt > visit.startsAt)) conflicts.push(TIME_OFF_CONFLICT);

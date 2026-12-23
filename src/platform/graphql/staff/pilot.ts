@@ -845,7 +845,7 @@ ShiftPayloadRef.implement({ fields: (t) => ({
 builder.objectFields(AppointmentRef, (t) => ({
     timeEntries: t.field({ type: [TimeEntryRef], nullable: { list: false, items: false }, resolve: notBuilt("Appointment.timeEntries") }),
     travelMinutesAfter: t.field({ type: "Int", nullable: true, description: "Minutes to the next visit of the same day, by employee of the visit the longest. Null without one.", resolve: get("travelMinutesAfter") }),
-    conflicts: t.field({ type: ["String"], nullable: { list: false, items: false }, description: "Why the visit no longer fits: outside_hours, time_off, skill_missing or travel_time. Empty if it fits.", resolve: get("conflicts") }),
+    conflicts: t.field({ type: ["String"], nullable: { list: false, items: false }, description: "Why the visit no longer fits: employee_left, outside_hours, time_off, skill_missing or travel_time. Empty if it fits.", resolve: get("conflicts") }),
     travelChecked: t.field({ type: "Boolean", nullable: false, description: "False while no service of positions is set up: travel to and from the visit is not checked, and takes no time.", resolve: get("travelChecked") }),
 }));
 

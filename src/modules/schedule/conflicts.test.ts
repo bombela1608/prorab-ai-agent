@@ -117,6 +117,15 @@ describe("conflicts of visits that exist", () => {
     expect((await read(id)).conflicts).toEqual(["skill_missing"]);
   });
 
+  it("mark employee_left when the employee leaves before the visit, and not on their last day", async () => {
+    const fay = await employee("Fay");
+    const id = await visit(fay, dayOf(2, 3));
+    await owner.employee.update({ where: { id: fay }, data: { leftOn: new Date(`${dayOf(2, 3)}T00:00:00Z`) } });
+    expect((await read(id)).conflicts).toEqual([]);
+    await owner.employee.update({ where: { id: fay }, data: { leftOn: new Date(`${dayOf(2, 2)}T00:00:00Z`) } });
+    expect((await read(id)).conflicts).toEqual(["employee_left"]);
+  });
+
   it("give several reasons together, and none for a visit that is cancelled", async () => {
     const eve = await employee("Eve", [plumber]);
     const id = await visit(eve, dayOf(2, 0), true);
