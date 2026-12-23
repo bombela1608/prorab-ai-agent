@@ -18,7 +18,7 @@ for (const width of WIDTHS) {
     test("the owner sees both switches off with their warning, turns one on and off again", async ({ page }) => {
       await signIn(page, "Owner", CHANNELS);
       const section = page.getByRole("region", { name: "Customer messages" });
-      await expect(section.getByText("Nothing is emailed or texted to your customers until you turn it on here.")).toBeVisible();
+      await expect(section.getByText("Invoices and quotes that you send always go to your customers.")).toBeVisible();
       const messages = section.getByRole("article", { name: "Emails and texts to customers" });
       const receipts = section.getByRole("article", { name: "Receipts of payments" });
       const messagesSwitch = messages.getByRole("switch", { name: "Emails and texts to customers" });
@@ -32,7 +32,7 @@ for (const width of WIDTHS) {
       }
       await expect(messagesSwitch).not.toBeChecked();
       await expect(receiptsSwitch).not.toBeChecked();
-      await expect(messages).toContainText("Off: no email or text goes to any customer.");
+      await expect(messages).toContainText("Off: no visit message or reminder goes to any customer. Invoices and quotes you send still go out.");
       await expect(receipts).toContainText("Off: receipts are made and kept, but none is emailed to a customer.");
       await expectNoAxeErrors(page);
 
