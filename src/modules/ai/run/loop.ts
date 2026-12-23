@@ -52,6 +52,8 @@ export interface LoopInput {
   instructions: string;
   tools: ModelTool[];
   messages: ModelMessage[];
+  /** The time of now as the model reads it, after the messages (#685). */
+  time: string;
   scope: ToolScope;
   /** The instant, in ms, at which the answer must be done. */
   deadline: number;
@@ -83,7 +85,7 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
     const left = input.deadline - clock();
     if (left <= 0) return result;
     if (input.mayCall && !(await input.mayCall())) return { ...result, end: { kind: "cost_limit" } };
-    const request: ModelRequest = { instructions: input.instructions, tools: input.tools, messages, maxOutputTokens: ANSWER_TOKENS_MAX };
+    const request: ModelRequest = { instructions: input.instructions, tools: input.tools, messages, time: input.time, maxOutputTokens: ANSWER_TOKENS_MAX };
     let answer;
     try {
       answer = await model.answer(request, { timeoutMs: fallback ? Math.min(left, FALLBACK_AFTER_MS) : left });

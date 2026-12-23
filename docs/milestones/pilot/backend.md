@@ -210,6 +210,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 - Names of models always contain a fixed version. Names that move, such as `latest`, are not allowed.
 - `ai_run` stores provider, model and cost. OpenRouter reports the cost of each request. For Bedrock the prices are in the code. `ai_tool_call` is deleted after 90 days, as in [retention](../../data-model.md#retention).
 - Instructions and tool descriptions come first in each request and are cached.
+- The time of now is a message of the system after the conversation (`ModelRequest.time`): never inside the customer's text, where a customer could write a time of their own, and never in the cached instructions, so they stay the same. OpenRouter sends it as a system message after the last message; Bedrock, which takes the system only before the conversation, as a system block after the cache point (decided by team in owner's absence, #685).
 - One answer may take at most 6 steps and 30 seconds. Then a person is called.
 - The daily limit of cost is 1 US dollar per company, until we know the real cost. It is the setting `AI_DAILY_COST_LIMIT`, not a field of the company.
 - AI calls the same commands as staff, with the actor `ai`.
@@ -327,7 +328,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As a developer, I never charge twice and never lose a payment.
 
-**Status:** Not started · **Needs:** B4, B10
+**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, `paymentAllocate`, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
 
 **Read first:** [payment](../../state-machines.md#payment), [invoice](../../state-machines.md#invoice) and [connection](../../state-machines.md#integration-connection) workflow, [finance](../../data-model/07-finance.md), [MVP-B8](../mvp/backend.md#mvp-b8-invoices-and-recorded-payments)
 
@@ -382,7 +383,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - `invoiceWriteOff` ends an invoice that will not be paid. A later payment is still accepted.
 
 *Comparison*
-- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice + settled refunds without a credit note.
+- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice. A refund from an invoice takes its money off the invoice when it is made, even while a card refund waits for the provider, so nothing else can take that money. Without a credit note the customer owes it again; with one, the waiting refund counts as credited until it settles, so the balance stays. A refund that fails at the provider puts the money back, up to what the invoice still owes, and the rest stays as credit of the customer.
 - Every night our totals are compared with Stripe's, for each connected account and for the last 3 days. A difference is reported to us, with the ids. Nothing is corrected by itself.
 
 **Decided**
@@ -646,7 +647,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 
 As a developer, I bring in the customers a company already has.
 
-**Status:** In progress. Built in `src/modules/crm/import`: reading the file (UTF-8 or Windows-1252, the separator, 5 MB and 10,000 rows), the mapping, the checks of a row with their codes (#426); `customerImport`, `importJob`, the import in the worker (job group `import`) and its report, with done when 1 and 2 tested (#427); the file is read in a process that gets no database address and no key, tested (#429). `customerMerge` and `Customer.mergedInto`, with done when 3 tested, a test that fails when a table with `customer_id` is missing from the list, and notes copied to the target because notes cannot be changed (#430). Open: merging (#428); the merge of consents, logins and credit waits for B8, B7 and the credit of B5 · **Needs:** MVP-I5
+**Status:** In progress. Built in `src/modules/crm/import`: reading the file (UTF-8 or Windows-1252, the separator, 5 MB and 10,000 rows), the mapping, the checks of a row with their codes (#426); `customerImport`, `importJob`, the import in the worker (job group `import`) and its report, with done when 1 and 2 tested (#427); the file is read in a process that gets no database address and no key, tested (#429). `customerMerge` and `Customer.mergedInto`, with done when 3 tested, a test that fails when a table with `customer_id` is missing from the list, and notes copied to the target because notes cannot be changed (#430). The address of a merged customer opens the one that stays, on the same tab, tested in `e2e/customers.spec.ts`. Open: the merge of consents, logins and credit, and the end of the source's portal sessions, wait for B8, B7 and the credit of B5 · **Needs:** MVP-I5
 
 **Read first:** [customer rules of the MVP](../mvp/backend.md#mvp-b6-leads-customers-services-orders)
 
