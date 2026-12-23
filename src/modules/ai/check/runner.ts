@@ -1,4 +1,5 @@
 import { saveCatalogItem } from "@/modules/catalog/commands";
+import { AI_CHECK_SLUG_PREFIX } from "@/modules/company/lists";
 import { provisionCompany } from "@/modules/company/provision";
 import { setUpCompany } from "@/modules/company/workspace";
 import { saveWidget } from "@/modules/conversations/commands";
@@ -82,8 +83,8 @@ async function command<Input, Value>(context: RequestContext, run: Command<Input
   return result.value;
 }
 
-/** The start of the address of each company of the check, by which the cleanup finds them. */
-export const CHECK_SLUG_PREFIX = "ai-check-";
+/** The start of the address of each company of the check, by which the cleanup finds them. No real company can take it. */
+export const CHECK_SLUG_PREFIX = AI_CHECK_SLUG_PREFIX;
 /** The domain of the emails of the users of the check. */
 export const CHECK_EMAIL_DOMAIN = "check.example";
 
