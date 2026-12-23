@@ -858,6 +858,10 @@
       "subjectJob": "Invoice {number} for {job} from {company}",
       "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
     },
+    "receipt": {
+      "subject": "Receipt for {amount} from {company}",
+      "body": "Hello {name},\n\nthank you for your payment of {amount}, received on {receivedOn}. Attached is receipt {number}.\n\n{questions}\n\n{company}\n{address}"
+    },
     "quote": {
       "subject": "Quote {number} from {company}",
       "body": "Hello {name},\n\nattached is quote {number} from {company} for {total}. It is valid until {validUntil}.\n\nTo accept or decline it, open {link}\n\n{questions}\n\n{company}\n{address}",
@@ -1668,6 +1672,31 @@
     "paid": "Paid",
     "balance": "Balance due"
   },
+  "creditNotePdf": {
+    "title": "Credit note {number}",
+    "issued": "Issued",
+    "invoice": "For invoice",
+    "creditTo": "Credit to",
+    "reason": "Reason",
+    "subtotal": "Amount before tax",
+    "tax": "Tax",
+    "total": "Total credited"
+  },
+  "receiptPdf": {
+    "title": "Receipt {number}",
+    "receivedFrom": "Received from",
+    "receivedOn": "Received on",
+    "method": "Paid by",
+    "methods": {
+      "cash": "Cash",
+      "check": "Check",
+      "bank": "Bank transfer",
+      "card": "Card",
+      "wallet": "Wallet"
+    },
+    "invoices": "For invoices",
+    "amount": "Amount paid"
+  },
   "quotePdf": {
     "title": "Quote {number}",
     "titleRevision": "Quote {number}, revision {revision}",
@@ -1957,7 +1986,7 @@
     "takeFromAiBody": "AI stops at once. An answer it is writing is dropped, also for the visitor. Your text stays in the field.",
     "takeFromAiConfirm": "Take over and send",
     "returnToAi": "Return to AI",
-    "returnToAiOff": "AI does not answer for your company yet.",
+    "returnToAiOff": "AI does not answer for your company now: it is switched off, outside its hours, or above its daily cost.",
     "returnToAiChannel": "AI answers only in the chat, not by SMS or email.",
     "resolve": "Resolve",
     "spam": "Spam",
@@ -1978,7 +2007,7 @@
     "orders": "Orders",
     "lead": "Lead",
     "otherConversations": "Other conversations",
-    "summary": "AI summary",
+    "summary": "Summary written by AI",
     "noSummary": "No summary yet.",
     "newOrder": "New order",
     "newLead": "New lead",

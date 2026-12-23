@@ -17,6 +17,7 @@ export const SAMPLE_REQUEST: ModelRequest = {
   instructions: "You answer the customers of Clean Windows Co. Book visits only through the tools.",
   tools: [{ name: "find_slots", description: "Free times for a service", parameters: { type: "object", properties: { service: { type: "string" } }, required: ["service"] } }],
   messages: [{ role: "customer", text: `Can you clean my windows tomorrow? ${PRIVATE_WORDS}` }],
+  time: "(Now it is Tuesday, 2027-01-05, 09:30.)",
   maxOutputTokens: 300,
 };
 
