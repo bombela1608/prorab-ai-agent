@@ -210,6 +210,24 @@ test("a new order can be filled in, and its create button is disabled with the r
   await expect(page.getByLabel("Job name (optional)")).toHaveValue("Invented job");
 });
 
+// #691: a sent quote has its changes in the page header, which the walk above does not reach in the mock.
+test("a quote shows Withdraw, and Change when sent, disabled with the reason", async ({ page }) => {
+  const company = await startDemo(page, "owner");
+  await page.goto(`${company}/quotes?view=open`);
+  await reactStarted(page);
+  const opener = page.getByRole("main").getByRole("link", { name: /^Q-/ }).or(page.getByRole("main").getByRole("button", { name: /^Q-/ })).first();
+  await opener.click();
+  await expect(page).toHaveURL(new RegExp(`${company}/quotes/[^/?]+$`));
+  await reactStarted(page);
+  const withdraw = page.getByRole("main").getByRole("button", { name: "Withdraw", exact: true });
+  await expect(withdraw).toBeVisible();
+  const change = page.getByRole("main").getByRole("button", { name: "Change", exact: true });
+  for (const button of (await change.count()) > 0 ? [withdraw, change] : [withdraw]) {
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAccessibleDescription(/Changes are switched off in the demo\./);
+  }
+});
+
 for (const [name, viewport] of [
   ["desktop", { width: 1280, height: 800 }],
   ["phone", { width: 390, height: 844 }],
