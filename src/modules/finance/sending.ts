@@ -10,7 +10,7 @@ import { SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { lineTotals } from "@/modules/catalog/pricing";
 import { documentBranding } from "@/modules/branding/documents";
 import { readContact, type CompanyContact } from "@/modules/company/contact";
-import { RECEIPT_EMAIL_SETTING } from "@/modules/company/settings";
+import { CUSTOMER_MESSAGES_SETTING, RECEIPT_EMAIL_SETTING, switchOn } from "@/modules/company/settings";
 import { formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { CREDIT_NOTE_ISSUED, locationOfInvoice } from "./billing";
@@ -235,10 +235,14 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
   await withTenant(tenantId, (tx) => tx.invoice.update({ where: { id: invoiceId }, data: { sentTo: email.to, sentAt: new Date(), sendFailedAt: null } }));
 }
 
-/** Does the company email receipts to its customers? Only when it switched it on (RECEIPT_EMAIL_SETTING). */
+/**
+ * Does the company email receipts to its customers? Only when it switched receipts on (RECEIPT_EMAIL_SETTING) and
+ * messages to customers are on (CUSTOMER_MESSAGES_SETTING, PILOT-B8): with that switch off no receipt is emailed,
+ * though the receipt and its PDF are still made (review of #667). Invoice emails (sendInvoice) do not read it.
+ * Cost: two reads by key.
+ */
 async function receiptsEmailed(tx: Transaction): Promise<boolean> {
-  const row = await tx.tenantSetting.findFirst({ where: { key: RECEIPT_EMAIL_SETTING }, select: { value: true } });
-  return row?.value === true;
+  return (await switchOn(tx, CUSTOMER_MESSAGES_SETTING)) && (await switchOn(tx, RECEIPT_EMAIL_SETTING));
 }
 
 /** The events of a payment that has come: recorded by a person, or taken by card. Each gets a receipt. */
