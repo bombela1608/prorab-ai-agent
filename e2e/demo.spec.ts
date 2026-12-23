@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { prepareDemo, ROLE_BUTTONS, startFromSignIn, TOUR_ORDER_SEARCH, visitor } from "./demo";
+import { BUILD_MS, buildDemo, prepareDemo, ROLE_BUTTONS, startFromSignIn, TOUR_ORDER_SEARCH, visitor } from "./demo";
 import { reactStarted } from "./helpers";
 import { tourCheck, tourNextMissing, tourStepMissing } from "./tour";
 import { signUpAndConfirm, uniqueEmail } from "./real";
@@ -9,8 +9,7 @@ import { signUpAndConfirm, uniqueEmail } from "./real";
 // PILOT-I6.1 (#588): the demo on the production build, with the real server and the demo copy of `npm run demo:build`.
 // The start of each role from sign-in, a refused change with its reason on each kind of page, a real login that is
 // signed out only after a question, the end of a demo session after its 4 hours, the nightly switch to a new copy
-// with a page open (e2e/demo-nightly.spec.ts, on a runner of its own when CI splits the tests), and every stored
-// mutation refused through HTTP. The start as owner and one refused change are part
+// with a page open, and every stored mutation refused through HTTP. The start as owner and one refused change are part
 // of the release gate (@release-gate).
 
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
@@ -264,6 +263,29 @@ test("a demo session ends after its 4 hours, and the next page offers to start a
   await expect(page.getByText("The demo has ended")).toBeVisible();
   await page.getByRole("button", { name: ROLE_BUTTONS.owner }).click();
   await page.waitForURL(/\/t\/demo$/);
+  await page.context().close();
+});
+
+test("the nightly switch to a new copy leaves an open page working with the data of the new copy", async ({ browser }) => {
+  test.setTimeout(BUILD_MS);
+  const page = await visitor(browser);
+  await startFromSignIn(page, "owner");
+  await page.goto(TOUR_ORDER_SEARCH);
+  await page.getByRole("button", { name: "SO-512", exact: true }).click();
+  await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
+  const before = page.url();
+
+  buildDemo();
+
+  // The open page goes on: its menu leads to the list of the new copy, whose order has a new id.
+  await page.getByRole("link", { name: "Orders", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/t\/demo\/orders$/);
+  await page.getByRole("searchbox", { name: "Search orders" }).fill("SO-512");
+  await page.getByRole("button", { name: "SO-512", exact: true }).click();
+  await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
+  expect(page.url()).not.toBe(before);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Demo" })).toBeVisible();
   await page.context().close();
 });
 

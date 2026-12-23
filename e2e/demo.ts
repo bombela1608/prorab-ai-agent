@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { reactStarted } from "./helpers";
 
-// What the demo specs share: e2e/demo.spec.ts and e2e/demo-nightly.spec.ts. Each file prepares the demo copy itself in
-// its beforeAll, so neither depends on the other or on their order.
+// The demo copy and the visitors of e2e/demo.spec.ts. Its beforeAll prepares the copy (prepareDemo), so it depends on
+// no other file.
 
 /** A build of the demo copy with its year of data takes 1 to 4 minutes, longer on a busy computer. */
 export const BUILD_MS = 480_000;
