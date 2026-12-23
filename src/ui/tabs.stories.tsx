@@ -43,14 +43,14 @@ const orderViews = [
   { key: "all", label: "All", href: "#all" },
 ];
 
-/** On a phone every view is at least 44 px high for a finger. */
+/** On a phone every view is 48 px high for a finger (min-h-control-touch). */
 export const Phone: Story = {
   args: { label: "Views of the orders", items: orderViews, value: "open" },
   globals: { viewport: { value: "phone" } },
   decorators: [(Story) => <div style={{ width: 358 }}><Story /></div>],
   play: async ({ canvas }) => {
     const links = canvas.getAllByRole("link");
-    for (const link of links) expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    for (const link of links) expect(link.getBoundingClientRect().height).toBeGreaterThanOrEqual(48);
   },
 };
 

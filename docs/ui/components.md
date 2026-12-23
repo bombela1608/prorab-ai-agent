@@ -67,6 +67,8 @@ The column of facts beside the main part of a record page, such as an order, a c
 
 Views of one record, kept in the URL. Sized by the width of their row, not of the screen: small text below 36 rem (a phone, or the list column of the inbox), full size above. Each view is at least 48 px high below 1024 px. If they still do not fit, they wrap; the row never scrolls.
 
+Touch height follows the screen width; text size follows the row width.
+
 - Props: `items`, `value`
 - States: with counter
 
