@@ -1,0 +1,73 @@
+# The quote of a link on the portal of a company host, with the look of the company (PILOT-F4.5).
+query PortalQuotePage($token: String!) {
+  company {
+    displayName
+    logoUrl
+    primaryColor
+    phone
+    locale
+    timeZone
+  }
+  quoteByToken(token: $token) {
+    number
+    status
+    lines {
+      description
+      quantity
+      unitPrice {
+        amount
+        currency
+      }
+      total {
+        amount
+        currency
+      }
+    }
+    subtotal {
+      amount
+      currency
+    }
+    tax {
+      amount
+      currency
+    }
+    total {
+      amount
+      currency
+    }
+    validUntil
+    message
+    pdfUrl
+    acceptedName
+    acceptedAt
+    replacedByToken
+  }
+}
+
+mutation PortalQuoteAccept($token: String!, $signedName: String!) {
+  quoteAcceptByToken(token: $token, signedName: $signedName) {
+    quote {
+      status
+    }
+    errors {
+      code
+      reason
+      message
+      field
+    }
+  }
+}
+
+mutation PortalQuoteDecline($token: String!, $reason: String) {
+  quoteDeclineByToken(token: $token, reason: $reason) {
+    quote {
+      status
+    }
+    errors {
+      code
+      reason
+      message
+      field
+    }
+  }
+}

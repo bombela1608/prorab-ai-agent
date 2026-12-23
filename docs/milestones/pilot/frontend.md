@@ -176,7 +176,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`, `con
 
 As an owner, I send a price offer and see the answer.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the list by view with the days left (#477), the draft editor with live totals, saving 1 second after a change with the time shown, and the question before overwriting from another window (#479, #617; done when 2), start from a customer, review, send, revise and withdraw (#501), `/settings/brand` (#423), and the portal page `/q/[token]` in the look of the company, read, accepted with the typed name or declined with a reason without JavaScript, with what happens next, and its mock (#424; done when 3). Open: approval and acceptance by phone (#618), the ends of a quote (#425), the PDF to download once quotes have one (#418), and done when 1 · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B4](backend.md#pilot-b4-quotes), [quote workflow](../../state-machines.md#quote); wireframes [quotes](../../wireframes/quotes.svg), [quote](../../wireframes/quote-editor.svg), [customer view](../../wireframes/quote-public.svg), [brand](../../wireframes/branding.svg)
 

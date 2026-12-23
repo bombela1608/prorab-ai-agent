@@ -21,6 +21,9 @@ const START = "mutation($id: ID!, $occurredAt: DateTime!) { appointmentStart(id:
 const FINISH = "mutation($id: ID!, $occurredAt: DateTime!) { appointmentFinish(id: $id, occurredAt: $occurredAt) { errors { code reason message } } }";
 const PAY = "mutation($input: OfflinePaymentInput!) { paymentRecordOffline(input: $input) { payment { id } errors { code reason message } } }";
 
+const QUOTE_SAVE = "mutation($input: QuoteInput!) { quoteSave(input: $input) { quote { id } errors { code reason message } } }";
+const QUOTE_SUBMIT = "mutation($id: ID!) { quoteSubmit(id: $id) { quote { number publicUrl } errors { code reason message } } }";
+
 async function main() {
   const { createDatabase } = await import("@/platform/db");
   const { addMember, createLogin, createStaffCompany, staff } = await import("../../test/staff");
@@ -130,9 +133,15 @@ async function main() {
     cancelAfter: await planned(customers.cancel.id, new Date(Date.now() - 5 * MINUTE_MS)),
   };
   await run(START, { id: orders.cancelAfter.visitId, occurredAt: new Date().toISOString() }, "appointmentStart");
+  // A quote sent to the customer, whose link the customer opens and accepts (PILOT-F4.5).
+  const quoteId = (
+    await run(QUOTE_SAVE, { input: { customerId: customers.full.id, locationId: location.id, lines: [{ catalogItemId: serviceId, quantity: "1" }] } }, "quoteSave")
+  ).quoteSave.quote.id as string;
+  const sent = (await run(QUOTE_SUBMIT, { id: quoteId }, "quoteSubmit")).quoteSubmit.quote as { number: string; publicUrl: string | null };
+  const quote = { id: quoteId, number: sent.number, link: sent.publicUrl };
   await owner.$disconnect();
   process.stdout.write(
-    `\n${JSON.stringify({ slug: company.slug, office: office.cookie, specialist: { cookie: specialistLogin.cookie, name: specialistLogin.fullName }, service, customers, orders })}\n`,
+    `\n${JSON.stringify({ slug: company.slug, office: office.cookie, specialist: { cookie: specialistLogin.cookie, name: specialistLogin.fullName }, service, customers, orders, quote })}\n`,
   );
   process.exit(0);
 }

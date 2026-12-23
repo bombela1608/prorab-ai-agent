@@ -79,6 +79,7 @@ type Money = {
   service: string;
   customers: Record<"cancel", { name: string }>;
   orders: Record<"noEmail", { id: string }>;
+  quote: { id: string; number: string; link: string | null };
 };
 
 test.describe("@release-gate orders and invoices", () => {
@@ -103,6 +104,24 @@ test.describe("@release-gate orders and invoices", () => {
     await page.getByRole("button", { name: "Create and confirm" }).click();
     await page.waitForURL(/\/orders\/[0-9a-f-]{36}$/);
     await expect(page.locator("main").getByText("Confirmed", { exact: true }).first()).toBeVisible();
+  });
+
+  test("@release-gate the customer accepts a quote at its link, and the office sees it accepted", async ({ browser, page }) => {
+    // The link of a sent quote is at the host of the company, {slug}.localhost, which the browser sends to this server.
+    // The setup script makes it with the address of .env.local, so it gets the port of this server.
+    expect(money.quote.link).toBeTruthy();
+    const link = new URL(money.quote.link!);
+    link.port = new URL(test.info().project.use.baseURL!).port;
+    await page.goto(link.toString());
+    await expect(page.getByRole("heading", { name: "Your quote", level: 1 })).toBeVisible();
+    await page.getByLabel("Type your name to sign").fill("Fay Full");
+    await page.getByRole("button", { name: "Accept quote" }).click();
+    await expect(page.getByText("You accepted this quote")).toBeVisible();
+    await expect(page.getByText(/^Signed by Fay Full on /)).toBeVisible();
+
+    const office = await signedIn(browser, money.office);
+    await office.goto(`/t/${money.slug}/quotes/${money.quote.id}`);
+    await expect(office.locator("main").getByText("Accepted", { exact: true }).first()).toBeVisible();
   });
 
   test("@release-gate an invoice is issued and paid on its page", async ({ browser }) => {

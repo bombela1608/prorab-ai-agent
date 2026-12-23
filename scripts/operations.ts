@@ -24,7 +24,7 @@ export function operationHash(text: string): string {
 
 async function main() {
   const manifest: Record<string, Record<string, string>> = {};
-  for (const surface of ["staff", "account"] as const) {
+  for (const surface of ["staff", "account", "portal"] as const) {
     const generated = (await import(`../src/generated/graphql/${surface}`)) as Record<string, unknown>;
     manifest[surface] = {};
     for (const [name, value] of Object.entries(generated)) {

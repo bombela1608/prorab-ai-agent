@@ -8,10 +8,13 @@ import { cookies, headers } from "next/headers";
 import { cache } from "react";
 import { notFound, redirect } from "next/navigation";
 import { MOCK_ERROR_HEADER, MOCK_SESSION_COOKIE, mockAccountSchema, mockEnabled, mockSessionOf, mockStaffSchema } from "@/mocks/api";
+import { mockPortalSchema } from "@/mocks/portal";
+import { FORWARDED_FOR_HEADER } from "@/platform/auth/request";
 import type { RequestContext } from "@/platform/context";
 import { errorReporter } from "@/platform/error-reporter";
 import { AppError, isAppError, type TopLevelCode } from "@/platform/errors";
 import { accountSchema } from "@/platform/graphql/account/schema";
+import { portalSchema } from "@/platform/graphql/portal/schema";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
@@ -169,6 +172,34 @@ export async function runPublicOperation<Result, Variables extends Record<string
   const requestId = newId();
   const contextValue: GraphQLContext = { requestId, request: new Request("http://internal/account/graphql"), session: null, idempotencyKey: null };
   const result = await execute({ schema: schemaOf(options.surface ?? "account"), document, variableValues: variables, contextValue });
+  const error = result.errors?.[0];
+  if (!error) return JSON.parse(JSON.stringify(result.data)) as Result;
+  return failed(error, requestId, undefined);
+}
+
+/** The headers of the page request that the portal operations read: the host names the company, and the address of the customer is stored with an acceptance. */
+const PORTAL_REQUEST_HEADERS = ["host", FORWARDED_FOR_HEADER];
+
+/**
+ * Runs an operation of a portal page, such as the quote of a link, as the portal endpoint of the company host would, in
+ * the same process and without a session. The company comes from the host of the page request (PILOT-F4.5). A mutation
+ * takes the idempotency key that its form sent, so sending the form twice changes nothing twice. Errors are handled as
+ * in runOperation. Cost: the operation itself.
+ */
+export async function runPortalOperation<Result, Variables extends Record<string, unknown>>(
+  document: TypedDocumentNode<Result, Variables>,
+  variables: Variables,
+  options: { idempotencyKey?: string } = {},
+): Promise<Result> {
+  const requestId = newId();
+  const incoming = await headers();
+  const forwarded = PORTAL_REQUEST_HEADERS.flatMap((name) => {
+    const value = incoming.get(name);
+    return value ? [[name, value] as [string, string]] : [];
+  });
+  const request = new Request("http://internal/portal/graphql", { headers: forwarded });
+  const contextValue: GraphQLContext = { requestId, request, session: null, idempotencyKey: options.idempotencyKey ?? null };
+  const result = await execute({ schema: mockEnabled() ? mockPortalSchema : portalSchema, document, variableValues: variables, contextValue });
   const error = result.errors?.[0];
   if (!error) return JSON.parse(JSON.stringify(result.data)) as Result;
   return failed(error, requestId, undefined);

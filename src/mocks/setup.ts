@@ -36,7 +36,7 @@ type Saved = Set<"location" | "tax">;
 export const ONBOARDING_STEPS = ["location", "services", "tax", "team"] as const;
 
 const savedOf = (store: Store) => store.singleton("setup:saved", () => new Set()) as Saved;
-const settingsOf = (store: Store) => store.singleton("setup:settings", () => new Map<string, unknown>()) as Map<string, unknown>;
+export const settingsOf = (store: Store) => store.singleton("setup:settings", () => new Map<string, unknown>()) as Map<string, unknown>;
 
 /** Marks the steps that the example company alpha has already done. */
 export function markSetupDone(store: Store): void {

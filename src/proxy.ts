@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { fileStoreOrigin } from "@/platform/config";
 import { companySlugOfHost, hostServes, requestHost } from "@/platform/hosts";
+import { LINK_PAGE_PATH } from "@/platform/links/paths";
 import { RETURN_TO_HEADER } from "@/platform/pages/return-to";
 import { contentSecurityPolicy, CSP_HEADER } from "@/platform/pages/security-headers";
 
@@ -17,6 +18,8 @@ const PORTAL_GRAPHQL = "/graphql";
 /** The portal routes, also written with encoded characters, doubled slashes or capitals (review of #564). */
 const PORTAL_ROUTE = /^\/+portal(\/|$)/i;
 const PORTAL_GRAPHQL_ROUTE = "/portal/graphql";
+/** Where the link pages of a company host are built: /q/<token> is answered by /portal/q/<token> (PILOT-F4.5). */
+const PORTAL_PAGES = "/portal";
 
 let storeOrigin: { value: string | undefined } | undefined;
 
@@ -45,7 +48,9 @@ function newNonce(): string {
  * anything else is 404 (#179). On the host of a company, /graphql is the portal endpoint (PILOT-B4); its route answers
  * no other address. Every page gets a Content-Security-Policy with a new nonce, on the request, where Next.js
  * reads it to mark its scripts, and on the answer (#50). The pages of a company and of the account learn their own
- * address, so that an ended session can lead back to it after sign-in. It checks no session: every page checks it itself.
+ * address, so that an ended session can lead back to it after sign-in. A link page of a company host, such as the quote
+ * at /q/<token>, is answered by its page under /portal, with the policy of the pages (PILOT-F4.5); on any other host
+ * it has no page. It checks no session: every page checks it itself.
  * Cost: no query and no call; a few string comparisons and one random UUID per page.
  */
 export function proxy(request: NextRequest) {
@@ -55,6 +60,7 @@ export function proxy(request: NextRequest) {
   // The portal routes are reached only through the host of a company, so the company always comes from the hostname.
   if (PORTAL_ROUTE.test(decodedPath(pathname))) return new NextResponse(null, { status: NOT_FOUND });
   if (pathname === PORTAL_GRAPHQL && companySlugOfHost(host)) return NextResponse.rewrite(new URL(PORTAL_GRAPHQL_ROUTE, request.url));
+  const portalPage = LINK_PAGE_PATH.test(pathname) && companySlugOfHost(host) ? new URL(`${PORTAL_PAGES}${pathname}${search}`, request.url) : null;
   const returns = RETURN_PATH.test(pathname);
   const policy = WITHOUT_PAGE_POLICY.test(pathname)
     ? null
@@ -63,7 +69,7 @@ export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
   if (returns) headers.set(RETURN_TO_HEADER, `${pathname}${search}`);
   if (policy) headers.set(CSP_HEADER, policy);
-  const response = NextResponse.next({ request: { headers } });
+  const response = portalPage ? NextResponse.rewrite(portalPage, { request: { headers } }) : NextResponse.next({ request: { headers } });
   if (policy) response.headers.set(CSP_HEADER, policy);
   return response;
 }

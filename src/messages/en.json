@@ -2455,5 +2455,47 @@
     "takePhoneTour": "Take the phone tour",
     "takeOfficeTour": "Take the office tour",
     "switchFailed": "The other tour could not start. Try again."
+  },
+  "portal": {
+    "logoAlt": "Logo of {name}",
+    "callUs": "Questions? Call {company} at {phone}.",
+    "quote": {
+      "title": "Your quote",
+      "heading": "{company} · {number}",
+      "linesLabel": "Work and prices",
+      "subtotal": "Subtotal",
+      "tax": "Tax",
+      "total": "Total",
+      "validUntil": "Valid until {date}.",
+      "messageLabel": "Message from {company}",
+      "acceptTitle": "Accept the quote",
+      "nameLabel": "Type your name to sign",
+      "nameMeaning": "Typing your name here is your signature. When you press Accept quote, you agree to the work and the total above, and {company} plans the visit with you.",
+      "accept": "Accept quote",
+      "decline": "Decline",
+      "declineTitle": "Decline the quote",
+      "reasonLabel": "Reason",
+      "reasonHint": "{company} reads it, so they can make you a better offer.",
+      "declineConfirm": "Decline quote",
+      "acceptedTitle": "You accepted this quote",
+      "acceptedBy": "Signed by {name} on {date}.",
+      "nextTitle": "What happens next",
+      "next": "{company} gets your answer now and contacts you to plan the visit. You don't need to do anything else.",
+      "download": "Download PDF",
+      "declinedTitle": "You declined this quote",
+      "declined": "{company} got your answer. If you change your mind, contact them.",
+      "closedTitle": "This quote is no longer open",
+      "closed": "It can't be accepted or declined anymore. Contact {company} for a new one.",
+      "notFoundTitle": "This link doesn't open a quote",
+      "notFound": "It may have ended, or it was copied with a part missing. Contact {company} for a new link.",
+      "errors": {
+        "required": "Type your name to accept the quote.",
+        "too_long": "This is too long. Shorten it and try again.",
+        "control_characters": "Write your name on one line.",
+        "quote_replaced": "A newer version replaced this quote, so it can't be answered.",
+        "quote_expired": "This quote has ended, so it can't be answered.",
+        "other": "Your answer was not saved. Try again."
+      }
+    }
   }
 }

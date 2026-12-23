@@ -28,13 +28,16 @@ const savedOf = (store: Store) => store.singleton("branding:saved", () => ({ val
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
 
+/** The look of a company as `branding` gives it: the saved one, or the legal name without logo and color. */
+export function mockBrandingOf(store: Store, legalName: string) {
+  const row = savedOf(store).value;
+  if (!row) return { displayName: legalName, logo: null, primaryColor: null, emailSender: null };
+  const logo = row.logoFileId ? (store.get("File", row.logoFileId) ?? null) : null;
+  return { displayName: row.displayName, logo, primaryColor: row.colors[PRIMARY_COLOR_KEY] ?? null, emailSender: null };
+}
+
 export function brandingResolvers({ storeOf, legalNameOf }: BrandingDeps): { Query: Record<string, Resolver>; Mutation: Record<string, Resolver> } {
-  function read(tenantId: string) {
-    const row = savedOf(storeOf(tenantId)).value;
-    if (!row) return { displayName: legalNameOf(tenantId), logo: null, primaryColor: null, emailSender: null };
-    const logo = row.logoFileId ? storeOf(tenantId).get("File", row.logoFileId) ?? null : null;
-    return { displayName: row.displayName, logo, primaryColor: row.colors[PRIMARY_COLOR_KEY] ?? null, emailSender: null };
-  }
+  const read = (tenantId: string) => mockBrandingOf(storeOf(tenantId), legalNameOf(tenantId));
 
   return {
     Query: {

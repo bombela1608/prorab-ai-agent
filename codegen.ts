@@ -1,8 +1,9 @@
 import type { CodegenConfig } from "@graphql-codegen/cli";
-import { ACCOUNT_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./scripts/schema-files";
+import { ACCOUNT_SCHEMA_FILES, PORTAL_SCHEMA_FILES, STAFF_SCHEMA_FILES } from "./scripts/schema-files";
 
 // Types and documents of our operations, from the schema files in docs/api/graphql. The output is not stored in Git.
-// Staff operations live next to their page in src/app/t, account operations in src/app/account.
+// Staff operations live next to their page in src/app/t, account operations in src/app/account, and the operations of
+// the portal pages of a company host in src/app/portal (PILOT-F4).
 
 const scalars = {
   DateTime: "string",
@@ -38,6 +39,12 @@ const codegen: CodegenConfig = {
     "src/generated/graphql/account.ts": {
       schema: ACCOUNT_SCHEMA_FILES,
       documents: ["src/app/account/**/*.graphql", "src/app/t/**/*.account.graphql"],
+      plugins,
+      config,
+    },
+    "src/generated/graphql/portal.ts": {
+      schema: PORTAL_SCHEMA_FILES,
+      documents: ["src/app/portal/**/*.graphql"],
       plugins,
       config,
     },

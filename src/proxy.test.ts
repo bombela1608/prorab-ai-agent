@@ -79,4 +79,17 @@ describe("proxy", () => {
     // The application host has no /graphql of its own: it is not sent to the portal.
     expect(proxy(new NextRequest("http://localhost:3000/graphql")).headers.get("x-middleware-rewrite")).toBeNull();
   });
+
+  it("answers the link of a quote on a company host by its page under /portal, with the policy of the pages", async () => {
+    const proxy = await proxyWith({});
+    const page = proxy(new NextRequest("http://alpha.localhost:3000/q/abc_1.def-2"));
+    expect(new URL(page.headers.get("x-middleware-rewrite")!).pathname).toBe("/portal/q/abc_1.def-2");
+    expect(policyOf(page)).toContain("script-src");
+    const answer = proxy(new NextRequest("http://alpha.localhost:3000/q/abc_1.def-2/answer", { method: "POST" }));
+    expect(new URL(answer.headers.get("x-middleware-rewrite")!).pathname).toBe("/portal/q/abc_1.def-2/answer");
+    // The page itself, the application host, the demo company and a path that is no token have no such page.
+    for (const url of ["http://alpha.localhost:3000/portal/q/abc.def", "http://localhost:3000/q/abc.def", "http://demo.localhost:3000/q/abc.def", "http://alpha.localhost:3000/q/abc", "http://alpha.localhost:3000/q/abc.def/more", "http://alpha.localhost:3000/portal/q/abc.def/answer"]) {
+      expect(proxy(new NextRequest(url)).headers.get("x-middleware-rewrite"), url).toBeNull();
+    }
+  });
 });
