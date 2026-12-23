@@ -44,10 +44,41 @@ jobs:
       # Unit, database and contract tests. Testcontainers starts PostgreSQL, RustFS and Mailpit.
       - run: npm test
 
-  e2e:
+  # Whether a pull request needs the end-to-end tests: not when it changes only documents that no code reads
+  # (scripts/ci-changes.ts). On main they always run, as a release waits for them.
+  changes:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      e2e: ${{ steps.decide.outputs.e2e }}
+    steps:
+      # The merge commit of the pull request and its first parent, the base branch.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - id: decide
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then echo "e2e=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git diff --name-only HEAD^1 HEAD | node scripts/ci-changes.ts
+
+  # The end-to-end tests in parallel jobs, each on its own runner (#ci-speed). Each job starts only the servers that
+  # its project uses (E2E_SERVERS in playwright.config.ts). Playwright splits the specs by file, so a file stays whole.
+  # The pages with the mock API: three runners of two workers each.
+  e2e-mock:
+    needs: changes
+    if: ${{ needs.changes.outputs.e2e == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       CI: "true"
+      E2E_SERVERS: mock
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -61,15 +92,144 @@ jobs:
       - run: docker compose up --detach --wait
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/create-bucket.ts
-      # The production build must succeed. The pages are then tested with the mock API, which only a dev server serves.
-      - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run e2e
-      # Every story of src/ui in Chromium, with axe.
+      - run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/3
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-mock-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blob-report-mock-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 1
+
+  # The integration stories with the production build, the database, the worker and Mailpit: two runners, each with its
+  # own Mailpit, so one test at a time per runner still holds (playwright.config.ts).
+  e2e-integration:
+    needs: changes
+    if: ${{ needs.changes.outputs.e2e == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    env:
+      CI: "true"
+      E2E_SERVERS: real
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: cp .env.example .env.local
+      # Every image from a registry without login, pulled once with retries before anything starts a container (#339).
+      - run: npx tsx scripts/pull-images.ts
+      - run: docker compose up --detach --wait
+      - run: npx prisma migrate deploy
+      - run: npx tsx scripts/create-bucket.ts
+      # The production build must succeed. The integration stories run against it.
+      - run: npm run build
+      # The copy of the demo company, as a release makes it. Without it the worker builds one first, and the hundreds of
+      # events of that build delay the emails of the first tests past their wait (PILOT-B11, #631).
+      - run: npm run demo:build
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=integration --shard=${{ matrix.shard }}/2
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-integration-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blob-report-integration-${{ matrix.shard }}
+          path: blob-report/
+          retention-days: 1
+
+  # Tests that measure time (#79), alone on their runner, then every story of src/ui in Chromium with axe.
+  e2e-speed:
+    needs: changes
+    if: ${{ needs.changes.outputs.e2e == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CI: "true"
+      E2E_SERVERS: mock
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: cp .env.example .env.local
+      # Every image from a registry without login, pulled once with retries before anything starts a container (#339).
+      - run: npx tsx scripts/pull-images.ts
+      - run: docker compose up --detach --wait
+      - run: npx prisma migrate deploy
+      - run: npx playwright install --with-deps chromium
+      # --no-deps: on its own runner, the speed test does not need the other projects to run first.
+      - run: npx playwright test --project=speed --no-deps
       - run: npm run test:stories
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces
+          name: playwright-traces-speed
           path: test-results/
           retention-days: 7
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blob-report-speed
+          path: blob-report/
+          retention-days: 1
+
+  # The required check `e2e` of main: it passes when every end-to-end job passed, or when they were skipped because
+  # only documents changed. Its name stays, so the branch rule of main needs no change.
+  e2e:
+    needs: [changes, e2e-mock, e2e-integration, e2e-speed]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          RUN: ${{ needs.changes.outputs.e2e }}
+          CHANGES: ${{ needs.changes.result }}
+          RESULTS: ${{ needs.e2e-mock.result }} ${{ needs.e2e-integration.result }} ${{ needs.e2e-speed.result }}
+        run: |
+          echo "changes: $CHANGES, end-to-end needed: $RUN, jobs: $RESULTS"
+          if [ "$CHANGES" != "success" ]; then echo "The job changes did not pass."; exit 1; fi
+          if [ "$RUN" != "true" ]; then echo "Only documents that no code reads changed: no end-to-end tests needed."; exit 0; fi
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then echo "An end-to-end job ended with $result."; exit 1; fi
+          done
+          echo "All end-to-end jobs passed."
+
+  # The time of each spec file, from the reports of all end-to-end jobs, in the summary of the run. Not a required check.
+  e2e-timings:
+    needs: [changes, e2e-mock, e2e-integration, e2e-speed]
+    if: ${{ !cancelled() && needs.changes.outputs.e2e == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+      - run: npx playwright merge-reports --reporter json all-blob-reports > e2e-report.json
+      - run: node scripts/e2e-timings.ts e2e-report.json | tee -a "$GITHUB_STEP_SUMMARY"
