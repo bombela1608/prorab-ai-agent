@@ -249,7 +249,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`; REST
 
 As a developer, I can prove what the customer agreed to.
 
-**Status:** In progress (quotes, approvals, links, acceptance by phone, PDF and emails; the portal follows) · **Needs:** B10
+**Status:** In progress (quotes, approvals, links, acceptance by phone, PDF and emails; the portal follows). The follow-ups of #571 are done: each quote email goes out once, a quote that changed before the worker came still gets its PDF, a long line goes on over the next page, a cancelled closing makes the PDFs it skipped without emails, and a display name has no `@` · **Needs:** B10
 
 **Read first:** [quote workflow](../../state-machines.md#quote), [lead workflow](../../state-machines.md#lead), [finding the company](../../multi-tenancy.md#finding-the-company)
 
@@ -302,6 +302,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 - The migration adds the stage "Quoted" before "Won" to each pipeline that has no stage for `quoted`.
 - A logo is a PNG or JPEG of at most 1 MB. SVG is refused, because it can contain code.
 - The logo and the display name are also on invoices that are issued from now on.
+- The display name has no line breaks or other control characters (`control_characters`) and no `@` (`email_sign`). It is the sender name of the emails of the company, and with `@` it could look like another email address (#571).
 
 **Not here:** Quotes written by AI (v1.0), templates, a deposit inside the quote.
 

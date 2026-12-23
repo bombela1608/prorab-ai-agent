@@ -184,8 +184,15 @@ export function questionsLine(contact: CompanyContact, company: string): string 
 
 /** The answer of the read of an invoice email when the company does not serve its customers now. */
 const NOT_SERVING = "not_serving";
+/** The answer of the read of an invoice email when this event already sent it. */
+const ALREADY_SENT = "already_sent";
 
-/** Sends the PDF of an issued invoice: to `data.recipient` when it is sent again, otherwise to the main email of the customer. */
+/**
+ * Sends the PDF of an issued invoice. A repeated event sends nothing when the last email of the invoice went to the same
+ * address after the event. The invoice keeps only its last email, so a repeat of an older request to another address,
+ * after a newer one was sent, sends again; so does a worker that stops between the email and the record. It goes to
+ * `data.recipient` when it is sent again, otherwise to the main email of the customer.
+ */
 export async function sendInvoice(event: DomainEvent): Promise<void> {
   const { tenantId } = event;
   const invoiceId = event.entity.id;
@@ -196,12 +203,14 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { customer: { select: { displayName: true } }, order: { select: { name: true } } } });
     const location = await locationOfInvoice(tx, invoice.orderId);
     const to = event.type === INVOICE_SEND_REQUESTED && typeof event.data.recipient === "string" ? event.data.recipient : await mainEmail(tx, invoice.customerId);
+    // The bus delivers an event at least once: an email to the same address after the event means it went out (#571).
+    if (to && invoice.sentTo === to && invoice.sentAt && invoice.sentAt > event.occurredAt) return ALREADY_SENT;
     const contact = await readContact(tx);
     return to && { to, invoice, company: tenant.legalName, address: addressLines(location.address as Address | null).join("\n"), contact, timeZone: location.timeZone };
   });
   // A company that is closing or deleted sends nothing to its customers, and no PDF is made: the invoice stays issued and
   // unsent. The status is read in the transaction that reads the email, so it costs no query of its own (#325).
-  if (email === NOT_SERVING) return;
+  if (email === NOT_SERVING || email === ALREADY_SENT) return;
   const { file, content } = await invoicePdf(tenantId, invoiceId, now);
   // Without an email the invoice stays issued, and nothing is sent.
   if (!email) return;

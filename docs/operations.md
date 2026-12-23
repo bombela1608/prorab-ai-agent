@@ -368,7 +368,7 @@ Run each command in the release task, as in [changing a company](#changing-a-com
 
 `--reason` goes into the audit log, which stays after the purge. Write the date and the channel of the request, not the name or address of a person.
 
-To cancel within the 30 days, run `npm run company:close -- <slug> --cancel --reason <request>`. The company is `active` again, and nothing is deleted. Emails that fell into the closing were not sent and are not sent later: tell the owner to use "Send again" on an issued invoice and "Invite again" for an invited member (#325).
+To cancel within the 30 days, run `npm run company:close -- <slug> --cancel --reason <request>`. The company is `active` again, and nothing is deleted. Emails that fell into the closing were not sent and are not sent later: tell the owner to use "Send again" on an issued invoice and "Invite again" for an invited member (#325). A quote still `sent` that got no PDF during the closing gets it now, and no email (#571). To email it, the owner revises the quote, which sends the new revision.
 
 What the purge deletes:
 
