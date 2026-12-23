@@ -120,7 +120,7 @@ If the migrations fail, the release stops and the old version keeps running. The
 
 A release of a merge waits until CI passed on the same commit (job `wait-ci`) and, at the same time, runs the release gate on it (job `gate`, below). It asks for approval only when both passed. `wait-ci` waits while CI is queued or runs, up to 120 minutes (`CI_WAIT_MINUTES`): CI of `main` runs one commit after the other. It stops the release only when CI fails, does not end in time, or GitHub fails 10 calls in a row. The image skips the type check, so CI is what checked it. CI of a commit on `main` is never cancelled by a newer merge.
 
-`wait-ci` does not wait when CI of the merged pull request already checked the same files: the head of the pull request has the same tree as the commit on `main`, it contains the commit of `main` before the merge, and its newest CI run passed. Its log then names that run. With the rule that a pull request is up to date before it merges, this is the usual case. If anything differs, or GitHub does not answer, it waits for CI of `main` as before. CI of `main` still runs and is still required for the next pull requests.
+`wait-ci` does not wait when CI of the merged pull request already checked the same files: the head of the pull request has the same tree as the commit on `main`, it contains the commit of `main` before the merge, and its newest CI run passed. Its log then names that run. With the rule that a pull request is up to date before it merges, this is the usual case. With the merge queue, a passed CI run of the queue (`merge_group`) on the same commit is enough too, as the queue moves `main` to the commit it tested. If anything differs, or GitHub does not answer, it waits for CI of `main` as before. CI of `main` still runs and is still required for the next pull requests.
 
 The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check. The demo build in the background (step 7) needs the same permission: until then, the release builds the demo in the release job and waits for it, as before.
 
@@ -130,10 +130,26 @@ CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `ma
 
 - The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
 - The job `e2e` passes when all of them passed. It is the required check.
-- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. Its numbers are in the summary of the job `e2e-speed`.
+- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. One measurement is noisy even on a smooth runner, so the budgets are measured up to 3 times, and the test passes on the first try within all of them. A real regression is slow on every try and fails, with each try in the message. The numbers of every look and try are in the summary of the job `e2e-speed`.
 - A pull request that changes only documents skips them, unless code reads one of those documents (`scripts/ci-changes.ts`). On `main` they always run.
 - The job `e2e-timings` writes the time of each spec file into the summary of the run. Use it to balance the parts: change the number of parts in `ci.yml` (`shard`).
 - A new push to a pull request cancels its older CI run.
+
+### Moving the repository to an organization
+
+GitHub's merge queue exists only for repositories of an organization. For a public repository, it is free on the free plan of an organization. The owner does these steps; each needs his account.
+
+1. Create a free organization on GitHub (Settings, Organizations, New organization, Free). Keep `bombela1608` as its owner.
+2. In `infra/cdk.json`, add the new name to `githubRepositories`, next to the old one, for example `["bombela1608/prorab-ai-agent", "<org>/prorab-ai-agent"]`. Merge that pull request, then deploy the trust from an administrator's computer: `npx cdk deploy ProrabGitHub` in `infra/`. This changes who may take the release role in AWS, so it needs the owner's approval. `infra/github.ts` accepts only `owner/name`, with no wildcards.
+3. Transfer the repository: Settings, General, Danger Zone, Transfer, to the new organization. GitHub moves issues, pull requests, the environments with their rules, secrets and variables, and redirects the old URLs.
+4. Check after the transfer:
+   - The environment `production` still allows only `main` and still asks `bombela1608` to approve.
+   - The variable `AWS_RELEASE_ROLE_ARN` and the secret `ALARM_EMAIL` are there.
+   - The GitHub App of the agents and the Vercel project `prorab-ai-agent` have access to the organization. Vercel deployments of this repository are off (`vercel.json`), so Vercel only needs to be reconnected or disconnected. The website is `bombela1608/prorab-site` and does not move.
+5. Turn on the merge queue for `main`: Settings, Branches, the rule of `main`, "Require merge queue". Keep "Require branches to be up to date" and the required checks `check`, `test` and `e2e`. The queue tests each pull request on top of the ones before it, so a branch no longer needs updating by hand. CI runs on `merge_group` (`.github/workflows/ci.yml`) and runs all end-to-end tests there.
+6. Run a release through the queue: merge one small pull request and check that CI ran on `merge_group`, that `Release` started on the push to `main`, and that the role worked.
+7. Remove the old name from `githubRepositories` and deploy `ProrabGitHub` again (owner's approval).
+8. Point local clones and agents at the new remote: `git remote set-url origin https://github.com/<org>/prorab-ai-agent.git`. Update `gh -R` in scripts and prompts. Links to `github.com/bombela1608/prorab-ai-agent` in documents keep working through the redirect.
 
 ### The release gate
 
@@ -143,7 +159,7 @@ Before a commit is released, the main flows of an owner must pass on a productio
 npm run e2e:gate
 ```
 
-It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
+It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it with the worker on a free port (see [Local e2e ports](#local-e2e-ports)).
 
 The release workflow runs the gate in its job `gate`, on the commit of the release, at the same time as `wait-ci` and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
 
@@ -156,6 +172,25 @@ npx tsx scripts/release-check.ts https://app.prorabagent.com --version <commit>
 ```
 
 Without `--version`, any version counts. It prints one line per check and ends with code 1 if one fails.
+
+### Local e2e ports
+
+In CI the end-to-end servers run on ports 3000 (the mock dev server) and 3001 (the production build). On a computer, a server of another checkout or of an earlier run often holds these ports. So `npm run e2e` and `npm run e2e:gate` choose the ports themselves (`e2e/ports.ts`):
+
+- Without settings, a run takes 3000 and 3001 if they are free, or any free port if not. Then it starts its own servers from this checkout.
+- To use a server that already runs, for example your own `npm run dev`, name both ports: `E2E_MOCK_PORT=3000 E2E_REAL_PORT=3001 npm run e2e`. A server on such a port is used as it is.
+- Run the local stack first (`docker compose up --detach --wait`, or `npm run dev` once). The tests start the app, not the database, S3 or Mailpit.
+- The local S3 service lets a page on any port of `localhost` upload (`scripts/create-bucket.ts`), so photos work on every port. Run `npx tsx scripts/create-bucket.ts` once to update an existing bucket.
+
+To find who holds a port, and the folder it runs from:
+
+```bash
+lsof -nP -iTCP:3001 -sTCP:LISTEN        # the process (COMMAND, PID) that listens on 3001
+ps -o pid,etime,command -p <PID>        # how long it has run, and its command
+lsof -a -p <PID> -d cwd                 # its working folder: which checkout it belongs to
+```
+
+Stop a server only if it is yours. Leave the servers of other people and agents running, and let the run take a free port.
 
 ### Checking the Content-Security-Policy after a release
 

@@ -106,6 +106,24 @@ test("@release-gate the office tour finds the records and the element of every s
   await page.context().close();
 });
 
+/** The `data-tour` of each step of the phone tour (PHONE_TOUR of src/app/demo/tours.ts), in order. */
+const PHONE_TOUR = ["work-visits", "visit-next-step", "visit-steps", "visit-extras", "demo-banner"];
+
+test("the phone tour finds the visit and the element of every step in the demo copy", async ({ browser }) => {
+  const page = await visitor(browser, true);
+  await startFromSignIn(page, "specialist", true);
+  for (const [index, target] of PHONE_TOUR.entries()) {
+    const number = index + 1;
+    const box = page.getByRole("dialog");
+    await expect(box, `step ${number} shows its box`).toContainText(`${number} of ${PHONE_TOUR.length}`);
+    await expect(page.locator(`[data-tour="${target}"]`).first(), `step ${number} finds its element "${target}"`).toBeVisible();
+    await expect(page.locator("[data-tour-spotlight]"), `step ${number} lights its element`).toHaveCount(1);
+    if (number < PHONE_TOUR.length) await box.getByRole("button", { name: "Next" }).click();
+  }
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Take the office tour" })).toBeVisible();
+  await page.context().close();
+});
+
 test("the specialist starts the demo from sign-in on the phone and sees the visits of today", async ({ browser }) => {
   const page = await visitor(browser, true);
   await startFromSignIn(page, "specialist");
@@ -194,6 +212,56 @@ test.describe("refused changes, with the reason on the page", () => {
     expect(changes()).toBe(0);
     await page.context().close();
   });
+});
+
+/** The pages of the office tour, by the element of their step: the walk of the tour opens the records of the demo copy. */
+async function officeTourPages(page: Page): Promise<Record<string, string>> {
+  const pages: Record<string, string> = {};
+  for (const [index, target] of OFFICE_TOUR.entries()) {
+    await expect(page.locator(`[data-tour="${target}"]`).first()).toBeVisible();
+    pages[target] = new URL(page.url()).pathname;
+    if (index + 1 < OFFICE_TOUR.length) await page.getByRole("dialog").getByRole("button", { name: "Next" }).click();
+  }
+  await page.getByRole("dialog").getByRole("button", { name: "End tour" }).click();
+  return pages;
+}
+
+// PILOT-I6 done when 1: a refused change on each page of the tours. The dashboard, the order, the calendar, the invoice
+// and the visit of /work have their own tests above; these are the other pages of the office tour.
+test("every other page of the office tour refuses a change, with the reason", async ({ browser }) => {
+  const page = await visitor(browser);
+  await startFromSignIn(page, "owner", true);
+  const pages = await officeTourPages(page);
+  const changes = countChanges(page);
+
+  // The conversation of the inbox: a reply cannot be sent.
+  await page.goto(pages["conversation"]);
+  await expectRefused(page.getByRole("button", { name: "Send", exact: true }));
+
+  // Leads: a new lead can be filled in but not saved.
+  await page.goto(pages["lead-stages"]);
+  await page.getByRole("button", { name: "New lead" }).click();
+  await expectRefused(page.getByRole("dialog", { name: "New lead" }).getByRole("button", { name: "Save" }));
+
+  // Payments: a payment cannot be taken back.
+  await page.goto(pages["payments-list"]);
+  await page.getByRole("button", { name: "Take back" }).first().click();
+  await expectRefused(page.getByRole("dialog").getByRole("button", { name: "Take back" }));
+
+  // The customer: a note cannot be added.
+  await page.goto(`${pages["customer-history"]}?tab=notes`);
+  await expectRefused(page.getByRole("button", { name: "Add note" }));
+  expect(changes()).toBe(0);
+
+  // The quote: withdrawing it is sent and refused by the server, with the reason, and the quote still waits.
+  // Its button is not switched off as on the other pages (#691).
+  await page.goto(pages["quote-lines"]);
+  await page.getByRole("button", { name: "Withdraw", exact: true }).click();
+  await page.getByRole("button", { name: "Withdraw the quote" }).click();
+  await expect(page.getByRole("alert").filter({ hasText: DEMO_REASON })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("To approve").first()).toBeVisible();
+  await page.context().close();
 });
 
 test("a real login is signed out only after the question, and stays signed in without it", async ({ page }) => {

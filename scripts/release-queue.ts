@@ -51,6 +51,8 @@ export interface GitHub {
   merge(sha: string): Promise<Merge | undefined>;
   /** The newest run of ci.yml for a pull request whose head is this commit. */
   pullCiRun(head: string): Promise<Run | undefined>;
+  /** The newest run of ci.yml in the merge queue (event merge_group) on exactly this commit. */
+  queueCiRun(sha: string): Promise<Run | undefined>;
   /** The SHA of the tree (the files) of a commit. */
   tree(sha: string): Promise<string>;
   /** Whether `ancestor` is in the history of `sha` (or is `sha`). */
@@ -79,10 +81,17 @@ export class ReleaseQueueError extends Error {}
  * Whether CI of the merged pull request already checked the files of `sha`, so the release need not wait for CI of
  * main (about 30 minutes): the head of the pull request has the same tree as `sha`, it contains the commit of main
  * before the merge (so the merge that CI of the pull request tested had these same files), and its newest CI passed.
- * Any doubt, also an error of GitHub, answers false, and the release waits for CI of main as before.
+ * With the merge queue, main moves to the very commit that the queue tested, so a passed run of the queue (event
+ * merge_group) on `sha` itself is enough. Any doubt, also an error of GitHub, answers false, and the release waits for
+ * CI of main as before.
  */
 export async function checkedBeforeMerge(github: GitHub, sha: string, log: (line: string) => void): Promise<boolean> {
   try {
+    const queued = await github.queueCiRun(sha);
+    if (queued?.status === "completed" && queued.conclusion === "success") {
+      log(`CI run ${queued.id} of the merge queue passed on ${sha} itself. The release does not wait for CI of main.`);
+      return true;
+    }
     const merge = await github.merge(sha);
     if (!merge) return false;
     const [mainTree, headTree, upToDate, run] = await Promise.all([github.tree(sha), github.tree(merge.head), github.contains(merge.head, merge.parent), github.pullCiRun(merge.head)]);
@@ -187,6 +196,7 @@ function gitHubApi(repository: string, token: string): GitHub {
       const commit = (await call(`/git/commits/${sha}`)) as { parents: { sha: string }[] };
       return commit.parents[0] ? { head: pull.head.sha, parent: commit.parents[0].sha } : undefined;
     },
+    queueCiRun: async (sha) => ((await call(`/actions/workflows/ci.yml/runs?head_sha=${sha}&event=merge_group&per_page=1`)) as { workflow_runs: Run[] }).workflow_runs[0],
     pullCiRun: async (head) => ((await call(`/actions/workflows/ci.yml/runs?head_sha=${head}&event=pull_request&per_page=1`)) as { workflow_runs: Run[] }).workflow_runs[0],
     tree: async (sha) => ((await call(`/git/commits/${sha}`)) as { tree: { sha: string } }).tree.sha,
     contains: async (sha, ancestor) => ["ahead", "identical"].includes(((await call(`/compare/${ancestor}...${sha}`)) as { status: string }).status),
