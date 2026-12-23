@@ -194,8 +194,8 @@ test("@release-gate each role sees the blocks it may open", async ({ browser }) 
   const operations = await open(browser, setup.full.operations, WIDTHS.wide);
   await operations.goto(`/t/${setup.full.slug}`);
   for (const name of ["This month", "Needs attention", "Today's visits", "My tasks", "Waiting for you", "Assistant"]) await expect(block(operations, name)).toBeVisible();
-  // PILOT-F7.D20: the cost of AI is for the owner only.
-  await expect(block(operations, "Assistant").getByText("Answered by AI")).toBeVisible();
+  // PILOT-F7.D20: the cost of AI is for the owner only. Without it and without conversations the block says so.
+  await expect(block(operations, "Assistant").getByText("No conversations in the last 7 days.")).toBeVisible();
   await expect(block(operations, "Assistant").getByRole("meter")).toHaveCount(0);
   await close(operations);
 
