@@ -1,4 +1,4 @@
-import { DEMO_SLUG, demoFirstPage, isDemoRole } from "@/app/demo/paths";
+import { DEMO_ROLES, DEMO_SLUG, demoFirstPage, isDemoRole } from "@/app/demo/paths";
 import { config } from "@/platform/config";
 import { log } from "@/platform/log";
 import { countAttempt, ipSubject, secondsLeft } from "@/platform/rate-limit";
@@ -65,4 +65,26 @@ export async function startDemo(body: Record<string, unknown>, request: AuthRequ
     body: { url: demoFirstPage(role), expires_at: new Date(now.getTime() + DEMO_SESSION_MS).toISOString() },
     session: { id: token, maxAgeSeconds: DEMO_SESSION_MAX_AGE_SECONDS },
   };
+}
+
+/** Whether a visitor can enter the demo now: `off` while DEMO_ENABLED is false, `missing` without a usable copy. */
+export type DemoCopyState = "off" | "ready" | "missing";
+
+/**
+ * The state of the copy at `demo`, for GET /health/demo and the checks after a release: `ready` when a demo company has
+ * the address and has an active demo login for each role of DEMO_ROLES, as /auth/demo needs. A copy gets the address
+ * only when its build is complete (src/modules/demo/copies.ts). It signs no one in and changes nothing.
+ * Cost: one read of the company by its unique address; one read-only company transaction for the memberships.
+ */
+export async function demoCopyState(): Promise<DemoCopyState> {
+  if (!config().DEMO_ENABLED) return "off";
+  const found = await asSystem((tx) => tx.tenant.findFirst({ where: { slug: DEMO_SLUG, isDemo: true }, select: { id: true } }));
+  if (!found) return "missing";
+  const members = await withTenant(
+    found.id,
+    (tx) => tx.membership.findMany({ where: { status: ACTIVE, role: { key: { in: [...DEMO_ROLES] } }, user: { isDemo: true } }, select: { role: { select: { key: true } } } }),
+    { readOnly: true },
+  );
+  const roles = new Set(members.map((member) => member.role.key));
+  return DEMO_ROLES.every((role) => roles.has(role)) ? "ready" : "missing";
 }
