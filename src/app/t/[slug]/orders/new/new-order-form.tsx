@@ -258,7 +258,7 @@ export function NewOrderForm({
             <label htmlFor="new-order-address" className="font-medium">
               {t("newOrder.address")}
             </label>
-            <select id="new-order-address" value={addressId} onChange={(event) => setAddressId(event.target.value)} className="min-h-control rounded-control border border-border-input bg-surface px-3">
+            <select id="new-order-address" value={addressId} onChange={(event) => setAddressId(event.target.value)} className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3">
               {customer.addresses.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {[formatAddress(entry.address), entry.label].filter(Boolean).join(" · ")}
@@ -273,7 +273,7 @@ export function NewOrderForm({
             <label htmlFor="new-order-location" className="font-medium">
               {t("newOrder.location")}
             </label>
-            <select id="new-order-location" value={locationId} onChange={(event) => setLocationId(event.target.value)} className="min-h-control rounded-control border border-border-input bg-surface px-3">
+            <select id="new-order-location" value={locationId} onChange={(event) => setLocationId(event.target.value)} className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3">
               {locations.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.name}
@@ -294,7 +294,7 @@ export function NewOrderForm({
           aria-describedby="new-order-name-hint"
           aria-invalid={errors.name ? true : undefined}
           autoComplete="off"
-          className="min-h-control rounded-control border border-border-input bg-surface px-3"
+          className="min-h-control-touch lg:min-h-control rounded-control border border-border-input bg-surface px-3"
         />
         <p id="new-order-name-hint" className={errors.name ? "text-sm text-danger" : "text-sm text-text-muted"}>
           {errors.name ?? t("newOrder.nameHint")}

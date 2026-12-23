@@ -1226,7 +1226,7 @@ InvoiceRef.implement({ interfaces: [NodeRef], fields: (t) => ({
     tax: t.field({ type: MoneyRef, nullable: false, description: "Tax of all lines.", resolve: get("tax") }),
     taxes: t.field({ type: [TaxAmountRef], nullable: { list: false, items: false }, description: "Tax of each rate, highest rate first. Their sum is tax.", resolve: get("taxes") }),
     total: t.field({ type: MoneyRef, nullable: false, description: "Subtotal and tax.", resolve: get("total") }),
-    paid: t.field({ type: MoneyRef, nullable: false, description: "Money on the invoice: total less balance once it is issued, zero for a draft or a void invoice.", resolve: get("paid") }),
+    paid: t.field({ type: MoneyRef, nullable: false, description: "Money of payments on the invoice: total less credit notes less balance once it is issued, zero for a draft or a void invoice.", resolve: get("paid") }),
     balance: t.field({ type: MoneyRef, nullable: false, resolve: get("balance") }),
     payments: t.field({ type: [PaymentRef], nullable: { list: false, items: false }, description: "Payments with a part on this invoice, also those taken back, newest first.", resolve: get("payments") }),
     issuedAt: t.field({ type: "DateTime", nullable: true, resolve: get("issuedAt") }),

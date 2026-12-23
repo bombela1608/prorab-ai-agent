@@ -1028,7 +1028,7 @@ type Invoice implements Node {
   taxes: [TaxAmount!]!
   "Subtotal and tax."
   total: Money!
-  "Money on the invoice: total less balance once it is issued, zero for a draft or a void invoice."
+  "Money of payments on the invoice: total less credit notes less balance once it is issued, zero for a draft or a void invoice."
   paid: Money!
   balance: Money!
   "Payments with a part on this invoice, also those taken back, newest first."
