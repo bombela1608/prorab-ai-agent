@@ -70,13 +70,18 @@ export async function officeState(tx: Transaction, now: Date): Promise<OfficeSta
 
 /**
  * The cost of AI that the company used today, in its time zone, in micro dollars, with what running answers hold
- * (ai_cost_hold). Cost: one sum over `ai_run` and one over `ai_cost_hold`, by their indexes.
+ * (ai_cost_hold). Cost: one statement with a sum over `ai_run` and one over `ai_cost_hold`, by their indexes.
  */
 export async function spentToday(tx: Transaction, zone: string, now: Date): Promise<bigint> {
   const { from } = dayInZone(now, zone);
-  const runs = await tx.aiRun.aggregate({ where: { createdAt: { gte: from } }, _sum: { costMicros: true } });
-  const held = await tx.aiCostHold.aggregate({ where: { createdAt: { gte: new Date(now.getTime() - COST_HOLD_LIFE_MS) } }, _sum: { amountMicros: true } });
-  return (runs._sum.costMicros ?? BigInt(0)) + (held._sum.amountMicros ?? BigInt(0));
+  const heldSince = new Date(now.getTime() - COST_HOLD_LIFE_MS);
+  // One statement, so one snapshot: a run that saves its cost and drops its hold at the same time is counted once,
+  // either as its hold or as its run. Two sums read one after the other could miss both, and a hold beside them
+  // would then pass the limit (review of #686: 1,020,000 of 1,000,000 micros, about 1 run in 6).
+  const [row] = await tx.$queryRaw<{ spent: bigint }[]>`
+    select (select coalesce(sum(cost_micros), 0) from ai_run where created_at >= ${from})
+         + (select coalesce(sum(amount_micros), 0) from ai_cost_hold where created_at >= ${heldSince}) as spent`;
+  return BigInt(row.spent);
 }
 
 export const limitMicros = () => BigInt(Math.round(config().AI_DAILY_COST_LIMIT * MICROS_PER_USD));
