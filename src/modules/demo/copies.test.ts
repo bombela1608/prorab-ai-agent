@@ -14,7 +14,7 @@ import { fireDueTimers } from "@/platform/transitions/timers";
 import { HOUR_MS } from "@/platform/time/units";
 import { createCompany } from "../../../test/companies";
 import { holdDemoAddress } from "../../../test/demo";
-import { buildLockClient, claimNightlyRenewal, DEMO_BUILD_LOCK, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
+import { buildLockClient, claimNightlyRenewal, DEMO_BUILD_LOCK, holdBuildLock as takeBuildLock, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
 import { purgeOldDemoCopies } from "./purge";
 
 // PILOT-B11, slice B11.4 (#584): a new copy of the demo company replaces the old one at the address `demo` in one
@@ -200,6 +200,24 @@ describe("one build of the demo company at a time", () => {
       expect(String(logged.mock.calls[0]?.[0])).toContain("The connection of the demo build lock was lost");
     } finally {
       vi.restoreAllMocks();
+    }
+  });
+
+  it("ends the lock without an error when its connection was lost", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const release = await takeBuildLock("skip");
+      expect(release).not.toBeNull();
+      // As a restart of the database would: end the session that holds the lock.
+      await owner.$queryRaw`select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' and objid = ${DEMO_BUILD_LOCK} and granted`;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await expect(release!()).resolves.toBeUndefined();
+      // The lock went with the connection: another build takes it at once.
+      const next = await takeBuildLock("skip");
+      expect(next).not.toBeNull();
+      await next!();
+    } finally {
+      logged.mockRestore();
     }
   });
 

@@ -3,7 +3,8 @@
 //
 //   npx tsx scripts/release-check.ts https://app.prorabagent.com [--version <commit>]
 //
-// It prints one line per check and ends with code 1 if one fails.
+// It prints one line per check and ends with code 1 if one fails, except a warning of the demo copy (WARN), which never
+// sends a release back.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -116,7 +117,8 @@ export async function checkDemo(fetch: Fetch, base: string): Promise<CheckResult
   // A redirect is an answer of the page too.
   if (page.status >= 400) return { name, ok: false, detail: `status ${page.status}` };
   const state = await call(fetch, `${base}${DEMO_STATE_PATH}`);
-  if (state instanceof Error) return { name, ok: false, detail: `${DEMO_STATE_PATH}: ${state.message}` };
+  // The page answered, so the app works: a failure of the network on this call is a problem of the demo, as `missing` is.
+  if (state instanceof Error) return { name, ok: false, rollback: false, detail: `${DEMO_STATE_PATH}: ${state.message}` };
   const body = (await state.json().catch(() => ({}))) as { status?: string };
   if (state.status === 200 && body.status === "ready") return { name, ok: true, detail: `status ${page.status}, a copy at demo` };
   if (state.status === 200 && body.status === "off") return { name, ok: true, detail: `status ${page.status}, the demo is switched off` };
@@ -161,6 +163,11 @@ export function releaseOutcome(results: CheckResult[], tag: string, previous: st
   return { ok: false, text: `The checks of version ${tag} failed, and no earlier version is known, so nothing goes back. Fix the cause and release again.`, demoProblems };
 }
 
+/** The exit code of the check by hand: 1 when a check that sends a release back failed; a warning of the demo alone is 0. */
+export function exitCodeOf(results: CheckResult[]): 0 | 1 {
+  return results.some((result) => !result.ok && result.rollback !== false) ? 1 : 0;
+}
+
 /** One line per check, for the log. */
 export function reportLines(results: CheckResult[]): string[] {
   return results.map((result) => `${result.ok ? "PASS" : result.rollback === false ? "WARN" : "FAIL"} ${result.name}${result.detail ? `: ${result.detail}` : ""}`);
@@ -178,7 +185,7 @@ async function main() {
   const version = flag === -1 ? undefined : rest[flag + 1];
   const results = await checkRelease(fetch, url.replace(/\/+$/, ""), version);
   for (const line of reportLines(results)) console.log(line);
-  if (results.some((result) => !result.ok)) process.exit(1);
+  process.exit(exitCodeOf(results));
 }
 
 // Real paths, not a URL with a path: import.meta.url writes a space as %20 and follows links (/var is /private/var on

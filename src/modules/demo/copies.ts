@@ -80,7 +80,7 @@ export function buildLockClient(connectionString: string = config().DATABASE_URL
   return client;
 }
 
-async function holdBuildLock(whenBusy: WhenBusy): Promise<(() => Promise<void>) | null> {
+export async function holdBuildLock(whenBusy: WhenBusy): Promise<(() => Promise<void>) | null> {
   const client = buildLockClient();
   await client.connect();
   try {
@@ -100,7 +100,8 @@ async function holdBuildLock(whenBusy: WhenBusy): Promise<(() => Promise<void>) 
   }
   return async () => {
     await client.query("select pg_advisory_unlock($1)", [DEMO_BUILD_LOCK]).catch(() => undefined);
-    await client.end();
+    // A connection that was lost (its error is logged by buildLockClient) may fail to end; the lock is gone with it.
+    await client.end().catch(() => undefined);
   };
 }
 

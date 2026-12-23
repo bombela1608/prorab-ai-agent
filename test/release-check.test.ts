@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkDemo, checkRelease, demoAfterBuildLine, type Fetch, HEALTH_WAIT_MINUTES, pageAssets, releaseOutcome, summary } from "../scripts/release-check";
+import { checkDemo, checkRelease, demoAfterBuildLine, exitCodeOf, type Fetch, HEALTH_WAIT_MINUTES, pageAssets, releaseOutcome, summary } from "../scripts/release-check";
 
 // The checks after a release read the pages that a person opens first, with a fake network here. They never sign in.
 
@@ -157,6 +157,22 @@ describe("a demo copy that is missing", () => {
     const outcome = releaseOutcome(results, "abc123def456", "fed654cba321");
     expect(outcome.ok).toBe(true);
     expect(outcome.rollbackTo).toBeUndefined();
+  });
+
+  it("never sends the release back when /health/demo fails on the network, as the page answered", async () => {
+    const { fetch } = site({ ...working(), "/health/demo": new Error("fetch failed") });
+    const results = await checkRelease(fetch, APP, "abc123def456", clock());
+    expect(results[3]).toMatchObject({ ok: false, rollback: false, detail: "/health/demo: fetch failed" });
+    expect(releaseOutcome(results, "abc123def456", "fed654cba321")).toMatchObject({ ok: true });
+    expect(releaseOutcome(results, "abc123def456", "fed654cba321").rollbackTo).toBeUndefined();
+  });
+
+  it("ends the check by hand with 0 on a warning of the demo alone, and with 1 when the app fails", async () => {
+    expect(exitCodeOf(await checkRelease(missing().fetch, APP, "abc123def456", clock()))).toBe(0);
+    expect(exitCodeOf(await checkRelease(site(working()).fetch, APP, "abc123def456", clock()))).toBe(0);
+    const { fetch } = site({ ...working(), "/demo": { status: 500 } });
+    expect(exitCodeOf(await checkRelease(fetch, APP, "abc123def456", clock()))).toBe(1);
+    expect(readFileSync("scripts/release-check.ts", "utf8")).toContain("process.exit(exitCodeOf(results));");
   });
 
   it("still goes back when /demo itself does not answer", async () => {
