@@ -95,7 +95,7 @@ export async function checkSignIn(fetch: Fetch, base: string): Promise<CheckResu
   return { name, ok: true, detail: `${assets.length} files` };
 }
 
-/** The public demo answers, after the demo build of the release. */
+/** The public demo answers with the copy at `demo`: the release starts its demo build after the checks. */
 export async function checkDemo(fetch: Fetch, base: string): Promise<CheckResult> {
   const name = `${DEMO_PATH} answers`;
   const answer = await call(fetch, `${base}${DEMO_PATH}`);
