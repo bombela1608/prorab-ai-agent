@@ -14,6 +14,7 @@ import { deleteUnkeptFiles } from "@/modules/files";
 import { closeStuckImports } from "@/modules/crm/import/job";
 import { sendAccountMessages } from "@/modules/identity/send-messages";
 import { deleteOldNotifications, sendNotificationEmails } from "@/modules/notifications";
+import { sendCustomerMessages } from "@/modules/messages";
 import { registerHandlers } from "@/handlers";
 import { renewDemoCompanyIfDue, runningRenewal } from "@/modules/demo";
 
@@ -63,6 +64,8 @@ async function otherWork(now: Date): Promise<boolean> {
   if (now.getTime() - lastNotificationEmails >= NOTIFICATION_EMAILS_MS) {
     lastNotificationEmails = now.getTime();
     mailed += await sendNotificationEmails(now);
+    // Messages to customers go in the same rhythm: each round reads every company too (PILOT-B8).
+    mailed += await sendCustomerMessages(now);
   }
   if (now.getTime() - lastReport >= QUEUE_REPORT_MS && "oldestWaitingMs" in bus) {
     lastReport = now.getTime();

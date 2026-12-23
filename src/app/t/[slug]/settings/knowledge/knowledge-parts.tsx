@@ -11,7 +11,7 @@ import { KNOWLEDGE_ACCEPT, KNOWLEDGE_MAX_BYTES, KNOWLEDGE_TYPES, documentType, f
 
 // The parts of the knowledge page (PILOT-F3), without data access, so Storybook shows each state.
 
-const CONTROL = "min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base text-text";
+const CONTROL = "min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base text-text";
 
 /**
  * Upload of a document. Who may read it is chosen first; the file picker appears only after the choice, because the
@@ -28,7 +28,7 @@ export function KnowledgeUpload({ upload }: { upload: (file: File, audience: Aud
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-base font-medium">{t("knowledge.audienceQuestion")}</legend>
         {(["CUSTOMER", "STAFF"] as const).map((value) => (
-          <label key={value} className="flex min-h-control cursor-pointer items-start gap-2">
+          <label key={value} className="flex min-h-control-touch lg:min-h-control cursor-pointer items-start gap-2">
             <input type="radio" name={name} value={value} checked={audience === value} onChange={() => setAudience(value)} className="mt-1 size-4" />
             <span>
               <span className="font-medium">{t(`knowledge.audience.${value}`)}</span>
