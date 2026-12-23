@@ -22,7 +22,11 @@ export const CLEANING_BATCH = 10_000;
  * Company tables with an end time. Each story that adds such a table adds it here.
  * The names come from these lists only, never from a request.
  */
-export const EXPIRING_TABLES: readonly { table: string; endColumn: string }[] = [{ table: "idempotency_record", endColumn: "expires_at" }];
+export const EXPIRING_TABLES: readonly { table: string; endColumn: string; keptMs: number }[] = [
+  { table: "idempotency_record", endColumn: "expires_at", keptMs: EXPIRED_KEPT_MS },
+  // Messages of providers stay 30 days after the worker handled them, for questions of support (PILOT-B5). Unhandled ones stay.
+  { table: "inbound_event", endColumn: "processed_at", keptMs: HANDLED_KEPT_MS },
+];
 
 /** Global tables with an end time, cleaned by app_system: links, sessions and windows of rate limits (MVP-B3). */
 export const EXPIRING_GLOBAL_TABLES: readonly { table: string; endColumn: string; keptMs: number }[] = [
@@ -70,7 +74,6 @@ async function deleteInBatches(
  * own transaction.
  */
 export async function clean(now: Date, batch: number = CLEANING_BATCH, only: { tenantIds?: readonly string[] } = {}): Promise<CleaningResult> {
-  const expiredBefore = new Date(now.getTime() - EXPIRED_KEPT_MS);
   const handledBefore = new Date(now.getTime() - HANDLED_KEPT_MS);
   // Tests limit the cleaning of company rows to their own companies: the files that run beside them, such as the check
   // that a demo session changes no row, keep theirs.
@@ -83,8 +86,8 @@ export async function clean(now: Date, batch: number = CLEANING_BATCH, only: { t
   for (const company of companies) {
     // One company that fails, as with a lock or a timeout, must not stop the others and the shared tables.
     try {
-      for (const { table, endColumn } of EXPIRING_TABLES) {
-        expired += await deleteInBatches((run) => withTenant(company.id, run), table, `"${endColumn}" < $1`, expiredBefore, batch);
+      for (const { table, endColumn, keptMs } of EXPIRING_TABLES) {
+        expired += await deleteInBatches((run) => withTenant(company.id, run), table, `"${endColumn}" < $1`, new Date(now.getTime() - keptMs), batch);
       }
     } catch (error) {
       failedCompanies += 1;

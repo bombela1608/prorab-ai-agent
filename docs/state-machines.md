@@ -625,6 +625,7 @@ stateDiagram-v2
   disputed --> partially_refunded: dispute_won
   disputed --> charged_back: dispute_lost
   disputed --> disputed: refund_settled
+  charged_back --> charged_back: refund_settled
   refunded --> [*]
   charged_back --> [*]
   failed --> [*]
@@ -652,8 +653,9 @@ Initial state: `pending`. Accepting states: `succeeded`, `partially_refunded`, `
 | `partially_refunded` | `dispute_opened` | — | `disputed` | Collect evidence; notify finance |
 | `disputed` | `dispute_won` | Nothing refunded | `succeeded` | — |
 | `disputed` | `dispute_won` | Partly refunded | `partially_refunded` | — |
-| `disputed` | `dispute_lost` | — | `charged_back` | Update invoice balance; notify owner |
+| `disputed` | `dispute_lost` | — | `charged_back` | Take what is left of the payment off its invoices; tell a person when the bank took more |
 | `disputed` | `refund_settled` | A refund sent before the dispute opened is settled | `disputed` | Update invoice balance |
+| `charged_back` | `refund_settled` | A refund that waited when the dispute was lost is settled | `charged_back` | Tell a person: the customer may have the money twice |
 
 ## Purchase order
 

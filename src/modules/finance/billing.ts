@@ -313,14 +313,30 @@ export async function creditedOf(tx: Transaction, invoiceId: string): Promise<bi
 }
 
 /**
- * Balance = total − credit notes − money on the invoice from payments that are not taken back. A settled refund lowers
- * the money on the invoice that it came from, so the customer owes it again unless a credit note of the same amount was
- * made (PILOT-B5). Saves it and, for an issued invoice, sends `balance_changed`, whose guards choose the new status.
+ * The refunds from an invoice without a credit note that wait for the provider. Their money already left the invoice
+ * (holdRefundMoney), but the customer owes it again only when the provider confirms the refund: until then it counts
+ * as if it were still on the invoice, so the invoice does not open, and no reminder asks for money that is still on
+ * its way back (review of #646).
+ */
+export async function waitingRefundsOf(tx: Transaction, invoiceId: string): Promise<bigint> {
+  const waiting = await tx.refund.aggregate({ where: { invoiceId, creditNoteWanted: false, settledAt: null, failedAt: null }, _sum: { amount: true } });
+  return waiting._sum.amount ?? ZERO;
+}
+
+/**
+ * Balance = total − credit notes − money on the invoice from payments that are not taken back, less the refunds from it
+ * that wait for the provider (waitingRefundsOf), down to zero. A settled refund lowers the money on the invoice that it came from, so the customer owes it
+ * again unless a credit note of the same amount was made (PILOT-B5). Saves it and, for an issued invoice, sends
+ * `balance_changed`, whose guards choose the new status.
  */
 export async function refreshBalance(scope: CommandScope, invoiceId: string): Promise<void> {
   const { tx } = scope;
   const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { total: true, status: true } });
-  const balance = invoice.total - (await creditedOf(tx, invoiceId)) - (await moneyOnInvoice(tx, invoiceId));
+  const owed = invoice.total - (await creditedOf(tx, invoiceId)) - (await moneyOnInvoice(tx, invoiceId));
+  // A waiting refund keeps the balance where it was before the refund, never below zero: after a credit note in between
+  // the customer may owe nothing even when it settles.
+  const waiting = owed > ZERO ? await waitingRefundsOf(tx, invoiceId) : ZERO;
+  const balance = owed > ZERO ? (owed > waiting ? owed - waiting : ZERO) : owed;
   await tx.invoice.update({ where: { id: invoiceId }, data: { balance } });
   // More money than the total counts as paid (#137). Payments are checked against the balance, so this should not
   // happen; it is logged so it is not hidden (#337).
@@ -483,9 +499,9 @@ export async function issueCreditNote(scope: CommandScope, invoiceId: string, am
 
 /**
  * Takes the money of a new refund from an invoice off that invoice at once, before the provider answers, so no credit
- * note or allocation can use it meanwhile (review of #646). With a credit note wanted the balance stays, because the
- * waiting refund counts as credited (creditedOf); without one the customer owes it again. The caller locked the payment
- * and then the invoice.
+ * note or allocation can use it meanwhile (review of #646). The balance stays while the refund waits: with a credit note
+ * wanted it counts as credited (creditedOf), without one as waiting (waitingRefundsOf), and the customer owes it again
+ * when it settles. The caller locked the payment and then the invoice.
  */
 export async function holdRefundMoney(scope: CommandScope, refundId: string): Promise<void> {
   const refund = await scope.tx.refund.findUniqueOrThrow({ where: { id: refundId } });
@@ -496,19 +512,19 @@ export async function holdRefundMoney(scope: CommandScope, refundId: string): Pr
 
 /**
  * A refund failed at the provider: the money stayed with the company. Its part from an invoice goes back on the invoice,
- * up to what the invoice still owes; the rest is credit of the customer. The caller locked the payment and marked the
- * refund failed.
+ * up to what the invoice still owes; the rest is credit of the customer. Money of a payment that the bank took back in
+ * a lost dispute counts nowhere, so none goes back. The caller locked the payment and marked the refund failed.
  */
 export async function releaseRefundMoney(scope: CommandScope, refundId: string): Promise<void> {
   const { tx } = scope;
-  const refund = await tx.refund.findUniqueOrThrow({ where: { id: refundId } });
+  const refund = await tx.refund.findUniqueOrThrow({ where: { id: refundId }, include: { payment: { select: { status: true } } } });
   if (!refund.invoiceId) return;
   await tx.$executeRaw`select 1 from invoice where id = ${refund.invoiceId}::uuid for update`;
   // Without the waiting refund, what the invoice owes now.
   await refreshBalance(scope, refund.invoiceId);
   const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: refund.invoiceId }, select: { balance: true, status: true } });
   const back = refund.amount < invoice.balance ? refund.amount : invoice.balance;
-  if (back <= ZERO || !PAYABLE_STATUSES.includes(invoice.status)) return;
+  if (back <= ZERO || !PAYABLE_STATUSES.includes(invoice.status) || !COUNTING_PAYMENT_STATUSES.includes(refund.payment.status)) return;
   await allocate(scope, refund.paymentId, refund.invoiceId, back);
   await refreshBalance(scope, refund.invoiceId);
 }

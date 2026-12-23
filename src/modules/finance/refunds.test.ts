@@ -211,9 +211,10 @@ describe("card refunds", () => {
     const answer = await refund(paymentId, 3_000);
     expect(answer.errors).toEqual([]);
     // The payment counts nothing refunded before the provider confirms it, but the money leaves the invoice at once,
-    // so nothing else can take it while the refund waits.
+    // so nothing else can take it while the refund waits. The invoice opens only when the provider confirms the refund,
+    // so no reminder asks for money that is still on its way back (review of #646).
     expect(answer.payment).toMatchObject({ status: "SUCCEEDED", refunded: { amount: "0" }, unallocated: { amount: "0" }, refunds: [{ settledAt: null, failedAt: null }] });
-    expect(await invoice(invoiceId)).toMatchObject({ status: "PARTIALLY_PAID", balance: { amount: "3000" } });
+    expect(await invoice(invoiceId)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
 
     const [event] = await requested(paymentId);
     // The provider makes the refund, and its answer is lost on the way back.

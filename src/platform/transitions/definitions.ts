@@ -515,11 +515,16 @@ export const PAYMENT: Workflow = {
     row("partially_refunded", "dispute_opened", "disputed"),
     { ...row("disputed", "dispute_won", "succeeded"), guard: nothingRefunded },
     { ...row("disputed", "dispute_won", "partially_refunded"), guard: somethingRefunded },
-    row("disputed", "dispute_lost", "charged_back"),
+    // The bank took the money back: it leaves every invoice, which owe it again. A refund that settled before or during
+    // the dispute already took its part off, so the invoices owe only what the bank took (review of #646).
+    { ...row("disputed", "dispute_lost", "charged_back"), effects: [takeMoneyBack] },
     // A card refund that was sent before the dispute opened can still settle while it is open. The payment stays
     // disputed, and the settled refund counts when the dispute ends (`somethingRefunded`). Without this row the refund
     // worker would fail on every delivery.
     row("disputed", "refund_settled", "disputed"),
+    // A refund that waited when the dispute was lost can still settle. The customer then has the money twice; the
+    // worker that settles it tells a person (src/modules/finance/refunds.ts).
+    row("charged_back", "refund_settled", "charged_back"),
   ],
 };
 

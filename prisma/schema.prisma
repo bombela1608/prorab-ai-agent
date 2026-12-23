@@ -50,68 +50,70 @@ model Tenant {
   updatedAt    DateTime  @default(now()) @map("updated_at") @db.Timestamptz
   version      Int       @default(1)
 
-  settings            TenantSetting[]
-  locations           Location[]
-  roles               Role[]
-  rolePermissions     RolePermission[]
-  memberships         Membership[]
-  employees           Employee[]
-  termsAcceptances    TermsAcceptance[]
-  authTokens          AuthToken[]
-  userSessions        UserSession[]
-  idempotencyRecords  IdempotencyRecord[]
-  stateTransitions    StateTransition[]
-  outboxEvents        OutboxEvent[]
-  timers              Timer[]
-  membershipLocations MembershipLocation[]
-  auditLogs           AuditLog[]
-  catalogItems        CatalogItem[]
-  priceLists          PriceList[]
-  prices              Price[]
-  taxRates            TaxRate[]
-  customers           Customer[]
-  customerContacts    CustomerContact[]
-  customerAddresses   CustomerAddress[]
-  leadSources         LeadSource[]
-  pipelines           Pipeline[]
-  pipelineStages      PipelineStage[]
-  channelAccounts     ChannelAccount[]
-  conversations       Conversation[]
-  messages            Message[]
-  handoffs            Handoff[]
-  knowledgeDocuments  KnowledgeDocument[]
-  knowledgeVersions   KnowledgeDocumentVersion[]
-  knowledgeChunks     KnowledgeChunk[]
-  importJobs          ImportJob[]
-  importJobRows       ImportJobRow[]
-  leads               Lead[]
-  notes               Note[]
-  salesOrders         SalesOrder[]
-  orderLines          OrderLine[]
-  documentSequences   DocumentSequence[]
-  appointments        Appointment[]
-  assignments         AppointmentAssignment[]
-  timeOff             TimeOff[]
-  invoices            Invoice[]
-  invoiceLines        InvoiceLine[]
-  payments            Payment[]
-  paymentAllocations  PaymentAllocation[]
-  fileObjects         FileObject[]
-  attachments         Attachment[]
-  notifications       Notification[]
-  notificationPrefs   NotificationPreference[]
-  tasks               Task[]
-  quotes              Quote[]
-  quoteLines          QuoteLine[]
-  approvalRequests    ApprovalRequest[]
-  aiAgents            AiAgent[]
-  aiRuns              AiRun[]
-  aiToolCalls         AiToolCall[]
-  aiCitations         AiCitation[]
-  branding            TenantBranding?
-  creditNotes         CreditNote[]
-  refunds             Refund[]
-  receipts            Receipt[]
+  settings               TenantSetting[]
+  locations              Location[]
+  roles                  Role[]
+  rolePermissions        RolePermission[]
+  memberships            Membership[]
+  employees              Employee[]
+  termsAcceptances       TermsAcceptance[]
+  authTokens             AuthToken[]
+  userSessions           UserSession[]
+  idempotencyRecords     IdempotencyRecord[]
+  stateTransitions       StateTransition[]
+  outboxEvents           OutboxEvent[]
+  timers                 Timer[]
+  membershipLocations    MembershipLocation[]
+  auditLogs              AuditLog[]
+  catalogItems           CatalogItem[]
+  priceLists             PriceList[]
+  prices                 Price[]
+  taxRates               TaxRate[]
+  customers              Customer[]
+  customerContacts       CustomerContact[]
+  customerAddresses      CustomerAddress[]
+  leadSources            LeadSource[]
+  pipelines              Pipeline[]
+  pipelineStages         PipelineStage[]
+  channelAccounts        ChannelAccount[]
+  conversations          Conversation[]
+  messages               Message[]
+  handoffs               Handoff[]
+  knowledgeDocuments     KnowledgeDocument[]
+  knowledgeVersions      KnowledgeDocumentVersion[]
+  knowledgeChunks        KnowledgeChunk[]
+  importJobs             ImportJob[]
+  importJobRows          ImportJobRow[]
+  leads                  Lead[]
+  notes                  Note[]
+  salesOrders            SalesOrder[]
+  orderLines             OrderLine[]
+  documentSequences      DocumentSequence[]
+  appointments           Appointment[]
+  assignments            AppointmentAssignment[]
+  timeOff                TimeOff[]
+  invoices               Invoice[]
+  invoiceLines           InvoiceLine[]
+  payments               Payment[]
+  paymentAllocations     PaymentAllocation[]
+  fileObjects            FileObject[]
+  attachments            Attachment[]
+  notifications          Notification[]
+  notificationPrefs      NotificationPreference[]
+  tasks                  Task[]
+  quotes                 Quote[]
+  quoteLines             QuoteLine[]
+  approvalRequests       ApprovalRequest[]
+  aiAgents               AiAgent[]
+  aiRuns                 AiRun[]
+  aiToolCalls            AiToolCall[]
+  aiCitations            AiCitation[]
+  branding               TenantBranding?
+  creditNotes            CreditNote[]
+  refunds                Refund[]
+  integrationConnections IntegrationConnection[]
+  inboundEvents          InboundEvent[]
+  receipts               Receipt[]
 
   @@map("tenant")
 }
@@ -400,34 +402,35 @@ model RolePermission {
 
 /// A login's place in one company. See docs/data-model/02-identity-and-access.md#membership.
 model Membership {
-  id                    String                     @id @db.Uuid
-  tenantId              String                     @map("tenant_id") @db.Uuid
-  userId                String?                    @map("user_id") @db.Uuid
-  email                 String
-  roleId                String                     @map("role_id") @db.Uuid
-  status                String                     @default("invited")
-  isOwner               Boolean                    @default(false) @map("is_owner")
-  allLocations          Boolean                    @default(true) @map("all_locations")
-  lastSeenAt            DateTime?                  @map("last_seen_at") @db.Timestamptz
-  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt             DateTime                   @default(now()) @map("updated_at") @db.Timestamptz
-  version               Int                        @default(1)
-  tenant                Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user                  AppUser?                   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  role                  Role                       @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  employees             Employee[]
-  locations             MembershipLocation[]
-  ownedCustomers        Customer[]
-  ownedLeads            Lead[]
-  notes                 Note[]
-  approvedTimeOff       TimeOff[]
-  assignedConversations Conversation[]
-  acceptedHandoffs      Handoff[]
-  knowledgeUploads      KnowledgeDocumentVersion[]
-  notificationPrefs     NotificationPreference[]
-  assignedTasks         Task[]
-  approvalsDecided      ApprovalRequest[]
-  creditNotes           CreditNote[]
+  id                     String                     @id @db.Uuid
+  tenantId               String                     @map("tenant_id") @db.Uuid
+  userId                 String?                    @map("user_id") @db.Uuid
+  email                  String
+  roleId                 String                     @map("role_id") @db.Uuid
+  status                 String                     @default("invited")
+  isOwner                Boolean                    @default(false) @map("is_owner")
+  allLocations           Boolean                    @default(true) @map("all_locations")
+  lastSeenAt             DateTime?                  @map("last_seen_at") @db.Timestamptz
+  createdAt              DateTime                   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime                   @default(now()) @map("updated_at") @db.Timestamptz
+  version                Int                        @default(1)
+  tenant                 Tenant                     @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user                   AppUser?                   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  role                   Role                       @relation(fields: [tenantId, roleId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  employees              Employee[]
+  locations              MembershipLocation[]
+  ownedCustomers         Customer[]
+  ownedLeads             Lead[]
+  notes                  Note[]
+  approvedTimeOff        TimeOff[]
+  assignedConversations  Conversation[]
+  acceptedHandoffs       Handoff[]
+  knowledgeUploads       KnowledgeDocumentVersion[]
+  notificationPrefs      NotificationPreference[]
+  assignedTasks          Task[]
+  approvalsDecided       ApprovalRequest[]
+  creditNotes            CreditNote[]
+  integrationConnections IntegrationConnection[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, email])
@@ -1161,6 +1164,10 @@ model Payment {
   provider              String?
   providerRef           String?             @map("provider_ref")
   providerAccountRef    String?             @map("provider_account_ref")
+  /// Why the bank of the customer disputes the payment, as a word of the provider (PILOT-B5).
+  disputeReason         String?             @map("dispute_reason")
+  /// The last moment for an answer to the dispute.
+  disputeDueAt          DateTime?           @map("dispute_due_at") @db.Timestamptz
   idempotencyKey        String              @map("idempotency_key")
   failureReason         String?             @map("failure_reason")
   note                  String?
@@ -1755,4 +1762,73 @@ model TenantBranding {
 
   @@unique([tenantId, id])
   @@map("tenant_branding")
+}
+
+// Connections to providers and their messages: PILOT-B5. docs/data-model/12-automation-and-integrations.md.
+
+/// Catalog of connectors. Global. See docs/data-model/12-automation-and-integrations.md#integration_provider.
+model IntegrationProvider {
+  id           String                  @id @db.Uuid
+  key          String                  @unique
+  name         String
+  category     String
+  authKind     String                  @map("auth_kind")
+  isNative     Boolean                 @default(true) @map("is_native")
+  capabilities Json                    @default("{}")
+  createdAt    DateTime                @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime                @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int                     @default(1)
+  connections  IntegrationConnection[]
+
+  @@map("integration_provider")
+}
+
+/// A company's link to a provider. See docs/data-model/12-automation-and-integrations.md#integration_connection.
+model IntegrationConnection {
+  id                String              @id @db.Uuid
+  tenantId          String              @map("tenant_id") @db.Uuid
+  providerId        String              @map("provider_id") @db.Uuid
+  status            String              @default("authorizing")
+  /// The account of the company at the provider. A signed message names it, and so the company (docs/multi-tenancy.md).
+  externalAccountId String?             @map("external_account_id")
+  accountName       String?             @map("account_name")
+  credentialRef     String?             @map("credential_ref")
+  scopes            String[]            @default([])
+  settings          Json                @default("{}")
+  connectedBy       String?             @map("connected_by") @db.Uuid
+  lastSyncAt        DateTime?           @map("last_sync_at") @db.Timestamptz
+  lastError         String?             @map("last_error")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime            @default(now()) @map("updated_at") @db.Timestamptz
+  version           Int                 @default(1)
+  tenant            Tenant              @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  provider          IntegrationProvider @relation(fields: [providerId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  connector         Membership?         @relation(fields: [tenantId, connectedBy], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  inboundEvents     InboundEvent[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status])
+  @@map("integration_connection")
+}
+
+/// A message of a provider, stored once per id and handled by the worker. See docs/data-model/12-automation-and-integrations.md#inbound_event.
+model InboundEvent {
+  id              String                 @id @db.Uuid
+  tenantId        String                 @map("tenant_id") @db.Uuid
+  connectionId    String?                @map("connection_id") @db.Uuid
+  source          String
+  providerEventId String                 @map("provider_event_id")
+  payload         Json
+  processedAt     DateTime?              @map("processed_at") @db.Timestamptz
+  error           String?
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime               @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int                    @default(1)
+  tenant          Tenant                 @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  connection      IntegrationConnection? @relation(fields: [tenantId, connectionId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, source, providerEventId])
+  @@index([tenantId, processedAt])
+  @@map("inbound_event")
 }
