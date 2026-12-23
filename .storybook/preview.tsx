@@ -1,6 +1,6 @@
 import type { Preview } from "@storybook/nextjs-vite";
 import "../src/app/globals.css";
-import { baloo, poppins } from "../src/ui/fonts";
+import { manrope } from "../src/ui/fonts";
 
 const preview: Preview = {
   parameters: {
@@ -17,7 +17,7 @@ const preview: Preview = {
   },
   decorators: [
     (Story) => (
-      <div className={`${poppins.variable} ${baloo.variable} font-body text-text`}>
+      <div className={`${manrope.variable} font-body text-text`}>
         <Story />
       </div>
     ),

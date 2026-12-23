@@ -50,13 +50,13 @@ export function DashboardBlock({ title, href, linkLabel, badge, state = "ready",
   if (!allowed) return null;
   return (
     <section aria-labelledby={id} aria-busy={state === "loading" || undefined} className={cn("flex flex-col rounded-card border border-border bg-surface shadow-card", className)}>
-      <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-        <h2 id={id} className="flex items-center gap-2 text-base font-semibold text-text">
+      <header className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+        <h2 id={id} className="flex items-center gap-2 text-lg font-bold tracking-heading text-text">
           {title}
           {badge}
         </h2>
         {href && (
-          <Link href={href} className="inline-flex min-h-control-touch items-center text-sm font-medium text-brand underline lg:min-h-control">
+          <Link href={href} className="inline-flex min-h-control-touch items-center text-sm font-semibold text-brand underline underline-offset-4 hover:text-brand-hover lg:min-h-control">
             {linkLabel ?? t("dashboard.seeAll")}
           </Link>
         )}
