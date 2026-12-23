@@ -18,6 +18,24 @@ export interface Email {
   replyTo?: string;
   /** Files sent with the email, such as the PDF of an invoice. */
   attachments?: EmailAttachment[];
+  /**
+   * The Message-ID header, `<random@host>`, when the caller sends the same email again after a cut-off send (PILOT-B8):
+   * mail programs then show it once. Without it the service makes one.
+   */
+  messageId?: string;
+  /**
+   * The address that ends these emails, for the headers List-Unsubscribe and List-Unsubscribe-Post (one click, RFC 8058),
+   * which the button of mail programs uses (PILOT-B8).
+   */
+  unsubscribeUrl?: string;
+}
+
+/** The value of List-Unsubscribe-Post: the mail program posts it to the address of List-Unsubscribe (RFC 8058). */
+export const ONE_CLICK_UNSUBSCRIBE = "List-Unsubscribe=One-Click";
+
+/** The headers of an email that can be ended by one click, or none. */
+export function unsubscribeHeaders(email: Email): Record<string, string> {
+  return email.unsubscribeUrl ? { "List-Unsubscribe": `<${email.unsubscribeUrl}>`, "List-Unsubscribe-Post": ONE_CLICK_UNSUBSCRIBE } : {};
 }
 
 export interface EmailAttachment {
