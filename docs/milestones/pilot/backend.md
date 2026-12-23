@@ -81,7 +81,7 @@ Operations: `channels`, `widgetSave`, `conversations`, `conversation`, `messages
 
 As a developer, I give the AI only passages it is allowed to quote.
 
-**Status:** In progress: built and tested with the fake embedder. Open: the embedding container in `infra/` and the setting `EMBEDDINGS_ADAPTER` online, which wait for the owner; done when 1, which needs the set of 40 questions and the real model · **Needs:** MVP-I5
+**Status:** In progress: built and tested with the fake embedder. The embedding container is in `infra/embeddings.ts`, off (`EMBEDDINGS_ONLINE`), with its cost in [operations](../../operations.md#the-embedding-service). Open: switching it on online, which waits for the owner's approval of the cost; done when 1, which needs the set of 40 questions and the real model · **Needs:** MVP-I5
 
 **Read first:** [knowledge document workflow](../../state-machines.md#knowledge-document-version), [interfaces](../../architecture.md#interfaces)
 
