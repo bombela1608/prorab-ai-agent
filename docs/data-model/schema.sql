@@ -1742,6 +1742,7 @@ create table refund (
   payment_id uuid not null,
   invoice_id uuid,
   credit_note_id uuid,
+  credit_note_wanted boolean not null default false,
   amount bigint not null,
   currency char(3) not null,
   reason text not null,
@@ -1880,7 +1881,8 @@ create table consent (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (tenant_id, id)
+  unique (tenant_id, id),
+  check ((granted_at is null) <> (withdrawn_at is null))
 );
 create index on consent (tenant_id, customer_id, purpose, channel);
 select apply_tenant_policy('consent');
