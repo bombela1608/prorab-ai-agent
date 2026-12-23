@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { landingTimes, lastByKey, nextInDirection, samePlace } from "./calendar-drag";
+import type { Modifier } from "@dnd-kit/core";
+import { landingTimes, lastByKey, nextInDirection, samePlace, snapToSteps } from "./calendar-drag";
 
 const rect = (left: number, top: number, width = 100, height = 100) => ({ left, top, width, height, right: left + width, bottom: top + height });
 
@@ -17,6 +18,21 @@ describe("calendar keyboard moves", () => {
   it("stays at the edge", () => {
     expect(nextInDirection(rect(210, 10, 80, 20), cells, "ArrowRight")).toBeNull();
     expect(nextInDirection(rect(10, 10, 80, 20), cells, "ArrowUp")).toBeNull();
+  });
+});
+
+describe("steps of a drag", () => {
+  const snap = snapToSteps(() => 16);
+  const moved = (y: number, type: string) => snap({ transform: { x: 0, y, scaleX: 1, scaleY: 1 }, activatorEvent: { type } as Event } as Parameters<Modifier>[0]).y;
+
+  it("puts the pointer on whole steps", () => {
+    expect(moved(23, "pointerdown")).toBe(16);
+    expect(moved(25, "pointerdown")).toBe(32);
+  });
+
+  // #723: when the page cannot scroll a whole step, dnd-kit moves the visit by the rest; rounding it drew the visit off its time.
+  it("leaves the keyboard as it moves, since its steps are whole with the scrolling", () => {
+    expect(moved(24, "keydown")).toBe(24);
   });
 });
 
