@@ -522,7 +522,7 @@ HandoffRef.implement({ fields: (t) => ({
 builder.queryFields((t) => ({
     aiAgents: t.field({ type: [AiAgentRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: aiResolvers.aiAgents as never }),
     aiRuns: t.field({ type: AiRunConnectionRef, nullable: false, args: { conversationId: t.arg({ type: "ID", required: false, }), agentId: t.arg({ type: "ID", required: false, }), period: t.arg({ type: DateTimeRangeRef, required: false, }), first: t.arg({ type: "Int", required: false, defaultValue: 50, }), after: t.arg({ type: "String", required: false, }) }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: notBuilt("aiRuns") }),
-    aiResults: t.field({ type: AiResultsRef, nullable: false, args: { period: t.arg({ type: DateTimeRangeRef, required: true, }) }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: aiResolvers.aiResults as never }),
+    aiResults: t.field({ type: AiResultsRef, nullable: false, description: "Counts conversations, so it also needs conversation.read.", args: { period: t.arg({ type: DateTimeRangeRef, required: true, }) }, extensions: { directives: { auth: { permission: "ai.read" } } }, resolve: aiResolvers.aiResults as never }),
 }));
 
 builder.mutationFields((t) => ({
