@@ -77,8 +77,11 @@ test("a service says where it is done and which skills it needs, for how many pe
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("status").getByText(`${name} is added.`)).toBeVisible();
 
+  // The search reloads the list through the URL; a click before that lands is lost when the list is replaced.
   await page.getByLabel("Search services").fill(name);
-  await page.getByRole("button", { name }).first().click();
+  await expect(page).toHaveURL(/search=/);
+  await page.getByRole("table", { name: "Services" }).getByRole("button", { name }).click();
+  await expect(page).toHaveURL(/\/services\/(?!new)[^/?]+(\?|$)/);
   await expect(page.getByLabel("Where the work is done")).toHaveValue("LOCATION");
   await expect(page.getByLabel("People with Gas fitting")).toHaveValue("2");
   await expect(page.getByLabel(skill, { exact: true })).toBeChecked();
