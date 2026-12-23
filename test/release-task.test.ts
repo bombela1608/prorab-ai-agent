@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   DEMO_BUILD,
+  DEMO_TASK_MARK,
   DEMO_WAIT_MINUTES,
-  demoBuildReport,
+  demoBuildStarted,
   imageExists,
   MIGRATION_POLL_SECONDS,
   MIGRATION_WAIT_MINUTES,
+  RELEASE_TASK_MARK,
   runningReleaseTasks,
   TaskStillRunsError,
+  waitForDemoBuilds,
   waitForStop,
   type TaskState,
 } from "../scripts/release-task";
@@ -52,11 +55,11 @@ describe("waitForStop", () => {
     expect(now()).toBeGreaterThanOrEqual(MIGRATION_WAIT_MINUTES * 60_000);
   });
 
-  it("waits for the demo build only DEMO_WAIT_MINUTES, and says that the new version is online", async () => {
+  it("waits for the demo build of the release before only DEMO_WAIT_MINUTES, and says nothing changed", async () => {
     const { now, sleep } = clock();
     const error = await waitForStop(() => ({ lastStatus: "RUNNING" }), sleep, now, DEMO_BUILD).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(TaskStillRunsError);
-    expect((error as Error).message).toMatch(/demo build still runs after 15 minutes. The new version is online/);
+    expect((error as Error).message).toMatch(/demo build of the release before still runs after 15 minutes. Nothing changed online/);
     expect(now()).toBeLessThan(DEMO_WAIT_MINUTES * 60_000 + MIGRATION_POLL_SECONDS * 1000 + 1);
   });
 });
@@ -85,13 +88,21 @@ describe("runningReleaseTasks", () => {
 });
 
 describe("the demo build of a release", () => {
-  it("runs in its own release task after the update, not with the migrations beside the old worker (#631)", () => {
+  const release = readFileSync("scripts/release.ts", "utf8");
+  const clock = () => {
+    let time = 0;
+    return { now: () => time, sleep: async (ms: number) => void (time += ms) };
+  };
+
+  it("runs in its own release task after the update and the checks, not with the migrations beside the old worker (#631)", () => {
     const scripts = (JSON.parse(readFileSync("package.json", "utf8")) as { scripts: Record<string, string> }).scripts;
     expect(scripts["release:database"]).not.toContain("demo");
-    const release = readFileSync("scripts/release.ts", "utf8");
     const update = release.lastIndexOf("deploy(MAIN_STACK, { alarmEmail, imageTag: tag });");
     expect(update).toBeGreaterThan(0);
-    expect(release.indexOf("await buildDemo(", update)).toBeGreaterThan(update);
+    // The checks come first: a failed check goes back, and no copy of the failed version is built.
+    const checks = release.indexOf("await checkOrGoBack(tag, previous, alarmEmail);", update);
+    expect(checks).toBeGreaterThan(update);
+    expect(release.indexOf("buildDemo(", checks)).toBeGreaterThan(checks);
     // Going back only starts an older image: no migrations and no demo build.
     const back = release.slice(release.indexOf("if (back !== -1) {"), release.indexOf("const tag = commit();"));
     expect(back).toContain("deploy(MAIN_STACK, { alarmEmail, imageTag: tag });");
@@ -99,15 +110,60 @@ describe("the demo build of a release", () => {
     expect(back).not.toContain("buildDemo");
   });
 
-  it("reports a built copy", () => {
-    expect(demoBuildReport({ lastStatus: "STOPPED", exitCode: 0 })).toEqual({ built: true, line: "The demo company is built at demo." });
+  it("is started, not waited for: about 9 of the 17.5 minutes of run 51215819201", () => {
+    const build = release.slice(release.indexOf("function buildDemo("), release.indexOf("/** The version that runs now:"));
+    expect(build).toContain("startReleaseTask(main, main.ReleaseTaskDefinition, DEMO_BUILD_COMMAND, DEMO_TASK_MARK)");
+    expect(build).not.toContain("waitForStop");
+    expect(build).not.toContain("runReleaseTask(");
+    expect(DEMO_TASK_MARK).not.toBe(RELEASE_TASK_MARK);
+    const line = demoBuildStarted("arn:task/demo");
+    expect(line).toContain("arn:task/demo");
+    expect(line).toMatch(/does not wait for it\. The copy at demo serves until the new one is complete/);
   });
 
-  it("reports a failed, unstarted or slow build as an error on the run page, and the release still ends well", () => {
-    const failed = demoBuildReport({ lastStatus: "STOPPED", exitCode: 1, stoppedReason: "Essential container in task exited" });
-    expect(failed.built).toBe(false);
-    expect(failed.line).toMatch(/^::error title=Demo company::The demo company was not built \(exit code 1: Essential container in task exited\)\. The new version is online/);
-    expect(demoBuildReport({ lastStatus: "STOPPED" }).line).toContain("exit code none");
-    expect(demoBuildReport(new TaskStillRunsError(DEMO_BUILD.stillRuns)).line).toBe(`::error title=Demo company::${DEMO_BUILD.stillRuns}`);
+  it("is waited for by the next release before its migrations", () => {
+    const prepare = release.slice(release.indexOf("async function prepareDatabase("), release.indexOf("function buildDemo("));
+    const wait = prepare.indexOf("await waitForDemoBuilds(");
+    expect(wait).toBeGreaterThan(0);
+    expect(prepare.indexOf("DATABASE_COMMAND")).toBeGreaterThan(wait);
+    expect(prepare).toContain('"--started-by", DEMO_TASK_MARK');
+  });
+
+  it("waits for each demo build that still runs until it stops", async () => {
+    const { now, sleep } = clock();
+    const stopsAt = 6 * 60_000;
+    const described: string[] = [];
+    await waitForDemoBuilds(
+      () => JSON.stringify({ taskArns: ["arn:task/demo"] }),
+      (task) => {
+        described.push(task);
+        return now() >= stopsAt ? { lastStatus: "STOPPED", exitCode: 0 } : { lastStatus: "RUNNING" };
+      },
+      sleep,
+      () => {},
+      now,
+    );
+    expect(now()).toBeGreaterThanOrEqual(stopsAt);
+    expect(new Set(described)).toEqual(new Set(["arn:task/demo"]));
+  });
+
+  it("does not wait when no demo build runs, or when the role may not list tasks yet", async () => {
+    const { now, sleep } = clock();
+    await waitForDemoBuilds(() => JSON.stringify({ taskArns: [] }), () => ({ lastStatus: "RUNNING" }), sleep, () => {}, now);
+    expect(now()).toBe(0);
+    const warnings: string[] = [];
+    const denied = () => {
+      throw Object.assign(new Error("Command failed"), { stderr: "An error occurred (AccessDeniedException) when calling the ListTasks operation" });
+    };
+    await waitForDemoBuilds(denied, () => ({ lastStatus: "RUNNING" }), sleep, (text) => warnings.push(text), now);
+    expect(now()).toBe(0);
+    expect(warnings).toHaveLength(1);
+  });
+
+  it("stops the next release when the demo build of the release before outlasts the wait", async () => {
+    const { now, sleep } = clock();
+    const waiting = waitForDemoBuilds(() => JSON.stringify({ taskArns: ["arn:task/demo"] }), () => ({ lastStatus: "RUNNING" }), sleep, () => {}, now);
+    await expect(waiting).rejects.toThrow(TaskStillRunsError);
+    expect(now()).toBeGreaterThanOrEqual(DEMO_WAIT_MINUTES * 60_000);
   });
 });
