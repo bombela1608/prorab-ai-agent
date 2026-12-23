@@ -7,7 +7,7 @@ import { noteCompany } from "./company-log";
 export async function createCompany(database: Database, overrides: { slug?: string } = {}) {
   const id = newId();
   const slug = overrides.slug ?? `test-${id.slice(-12)}`;
-  noteCompany(id);
+  await noteCompany(id);
   return provisionCompany(
     { id, slug, legalName: `Company ${slug}`, industry: "home_services", country: "US", timeZone: "America/Los_Angeles", currency: "USD" },
     { database },

@@ -54,7 +54,7 @@ export async function createStaffCompany(owner: Database, founder: TestLogin): P
   );
   if (errors.length > 0) throw new Error(`The test company was not made: ${JSON.stringify(errors)}`);
   const tenant = await owner.tenant.findUniqueOrThrow({ where: { slug }, select: { id: true } });
-  noteCompany(tenant.id);
+  await noteCompany(tenant.id);
   return { id: tenant.id, slug };
 }
 
