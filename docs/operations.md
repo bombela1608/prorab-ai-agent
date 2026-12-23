@@ -86,7 +86,7 @@ A person approves every release. The workflow `Release` (`.github/workflows/rele
 
 1. Merge the pull request into `main`. The workflow starts and waits. To release `main` without a merge, open Actions, workflow `Release`, and choose Run workflow on `main`.
 2. Approve it: in the GitHub app or on github.com, open the waiting run and choose Review deployments, then `production`, then Approve. GitHub also sends a notification.
-3. Watch the run. At the end, its log says `Version <commit> is online`.
+3. Watch the run. At the end, its log says `Version <commit> is online and passed the checks.`
 
 Only one release runs at a time. A release that has started always finishes. Only the newest commit of `main` is released (`scripts/release-queue.ts`):
 
@@ -101,6 +101,14 @@ The release does this:
 4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application.
 5. It updates `Prorab`. ECS starts the new version next to the old one. If the new one does not answer `/health` within 2 minutes, ECS stops it and the old one keeps running.
 6. It builds a fresh copy of the [demo company](#the-demo-company) with `npm run demo:build` in a release task of the new version. The worker of the old version is stopped by then, so it cannot run the events of the copy in build. The release waits up to 15 minutes (`DEMO_WAIT_MINUTES`). A failed or slower build does not stop the release: the run page shows it as an error `Demo company`, and the old copy stays at `demo`. While that task still runs, the next release refuses to start.
+
+7. It checks the pages that a person opens first (`scripts/release-check.ts`). It signs in to nothing and sends no form:
+   - `/health` answers `ok` with the new version within 5 minutes (`HEALTH_WAIT_MINUTES`);
+   - `/` answers 307 to `/account/sign-in`;
+   - `/account/sign-in` answers 200, and every script and style sheet of the build on it loads;
+   - `/demo` answers, after the demo build of step 6.
+
+   If a check fails, the release starts the version that ran before, as `--back` does, and the job fails. The job summary on GitHub lists each check and the version that runs now. Migrations stay, as each works with the old version. The first release has no earlier version, so it only fails.
 
 The first release creates the services without tasks, runs step 4, then starts them and builds the demo. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Sign-up is open since 2026-12-19 and the app does not get the code; to close sign-up, set `SIGN_UP_OPEN` in `infra/stack.ts` to false and release, then give the code to invited owners.
 
@@ -133,6 +141,16 @@ npm run e2e:gate
 It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
 
 The release workflow runs the gate in its job `gate`, on the commit of the release, at the same time as `wait-ci` and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
+
+### Checking a release by hand
+
+The checks of step 7 also run from any computer. They only read:
+
+```bash
+npx tsx scripts/release-check.ts https://app.prorabagent.com --version <commit>
+```
+
+Without `--version`, any version counts. It prints one line per check and ends with code 1 if one fails.
 
 ### Checking the Content-Security-Policy after a release
 
