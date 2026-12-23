@@ -1,25 +1,13 @@
 // The public demo (PILOT-B11): the invented company "Bright Home Services" and how a copy of it is built.
 import type { Transaction } from "@/platform/db";
-import { DEMO_NUMBERS } from "./build";
+import { DEMO_RECORDS } from "./records";
 
 export { buildDemoCompany, DEMO_COMPANY, DEMO_NUMBERS, type BuildOptions } from "./build";
 export { claimNightlyRenewal, DEMO_OLD_PREFIX, DEMO_SLUG, renewDemoCompany, renewDemoCompanyIfDue, runningRenewal, type RenewResult } from "./copies";
 export { DEMO_LOGINS } from "./data";
 export { purgeOldDemoCopies, type DemoPurgeReport } from "./purge";
 
-const numberOf = (series: keyof typeof DEMO_NUMBERS) => `${DEMO_NUMBERS[series].prefix}${DEMO_NUMBERS[series].value}`;
-
-/**
- * The records that the tour opens (PILOT-F11). Each copy has its own ids, so the tour finds them by these fixed values
- * with demoRecordIds.
- */
-export const DEMO_RECORDS = {
-  order: { number: numberOf("sales_order"), customer: "Maria Perez" },
-  quote: { number: numberOf("quote"), customer: "Hill Cafe" },
-  invoice: { number: numberOf("invoice"), customer: "Maria Perez" },
-  /** The conversation of Maria Perez about her visit. */
-  conversation: { customer: "Maria Perez" },
-} as const;
+export { DEMO_RECORDS } from "./records";
 
 /** The ids of DEMO_RECORDS in one copy. Runs in the transaction of the copy. Cost: four reads by index. */
 export async function demoRecordIds(tx: Transaction): Promise<{ order: string; quote: string; invoice: string; conversation: string }> {

@@ -1293,3 +1293,20 @@ extend type Tenant {
   "The read-only demo company. Every change answers READ_ONLY with the reason demo."
   isDemo: Boolean!
 }
+
+"The records that the tour of the demo opens (PILOT-F11), in the current copy of the demo company."
+type DemoRecords {
+  order: ID!
+  quote: ID!
+  invoice: ID!
+  conversation: ID!
+  "The visit of the order, today, which the phone tour opens."
+  visit: ID!
+  "Maria Perez, the customer of the order and the invoice."
+  customer: ID!
+}
+
+extend type Query {
+  "Null in every company but the current copy of the demo company."
+  demoRecords: DemoRecords @auth(permission: "self.read")
+}
