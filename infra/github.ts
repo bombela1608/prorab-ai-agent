@@ -8,8 +8,28 @@ import type { Construct } from "constructs";
 import { REPOSITORY_NAME } from "./base";
 import { BASE_STACK, MAIN_STACK } from "./names";
 
-/** The repository whose workflow may release. */
+/**
+ * The repository whose workflow may release, unless infra/cdk.json names others in `githubRepositories`. While the
+ * repository moves to an organization (docs/operations.md#moving-the-repository-to-an-organization), the list holds the
+ * old and the new name; after the move, only the new one.
+ */
 export const GITHUB_REPOSITORY = "bombela1608/prorab-ai-agent";
+/** owner/name, as GitHub writes it in the `sub` of its tokens. */
+const REPOSITORY_FORMAT = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
+
+export interface GitHubReleaseProps extends cdk.StackProps {
+  /** The repositories whose environment production may take the role. */
+  repositories?: string[];
+}
+
+/** The `sub` values of the tokens that may take the role: one per repository. */
+export function trustedSubjects(repositories: string[]): string[] {
+  if (repositories.length === 0) throw new Error("githubRepositories in infra/cdk.json is empty: no workflow could release.");
+  for (const repository of repositories) {
+    if (!REPOSITORY_FORMAT.test(repository)) throw new Error(`githubRepositories in infra/cdk.json: "${repository}" is not owner/name.`);
+  }
+  return [...new Set(repositories)].map((repository) => `repo:${repository}:environment:${GITHUB_ENVIRONMENT}`);
+}
 /** The GitHub environment of the release job; its rules (branch main, approval) are set in the repository settings. */
 export const GITHUB_ENVIRONMENT = "production";
 /** The name the workflow uses in the repository variable AWS_RELEASE_ROLE_ARN. */
@@ -30,15 +50,16 @@ const CLUSTER = `${MAIN_STACK}-Cluster*`;
 export class GitHubReleaseStack extends cdk.Stack {
   readonly role: iam.Role;
 
-  constructor(scope: Construct, id: string, props: cdk.StackProps) {
+  constructor(scope: Construct, id: string, props: GitHubReleaseProps) {
     super(scope, id, props);
+    const subjects = trustedSubjects(props.repositories ?? [GITHUB_REPOSITORY]);
     const provider = new iam.OidcProviderNative(this, "GitHub", { url: `https://${GITHUB_ISSUER}`, clientIds: [AUDIENCE] });
 
     this.role = new iam.Role(this, "Release", {
       roleName: RELEASE_ROLE_NAME,
       maxSessionDuration: SESSION,
       assumedBy: new iam.WebIdentityPrincipal(provider.oidcProviderArn, {
-        StringEquals: { [`${GITHUB_ISSUER}:aud`]: AUDIENCE, [`${GITHUB_ISSUER}:sub`]: `repo:${GITHUB_REPOSITORY}:environment:${GITHUB_ENVIRONMENT}` },
+        StringEquals: { [`${GITHUB_ISSUER}:aud`]: AUDIENCE, [`${GITHUB_ISSUER}:sub`]: subjects.length === 1 ? subjects[0] : subjects },
       }),
     });
     const allow = (actions: string[], resources: string[]) => this.role.addToPolicy(new iam.PolicyStatement({ actions, resources }));
