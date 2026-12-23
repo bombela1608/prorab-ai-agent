@@ -104,7 +104,7 @@ The release does this:
    - `/health` answers `ok` with the new version within 5 minutes (`HEALTH_WAIT_MINUTES`);
    - `/` answers 307 to `/account/sign-in`;
    - `/account/sign-in` answers 200, and every script and style sheet of the build on it loads;
-   - `/demo` answers, with the copy at `demo` and the new version.
+   - `/demo` answers, and `/health/demo` says `ready`: a complete copy at `demo` with a demo login for each role (or `off` while the demo is switched off). The page `/demo` alone answers 200 without a copy. Neither signs in or changes anything. The copy is the one from before this release. If `/health/demo` says `missing`, as for the first release or a release that adds a role, the check is a warning and an error `Demo company` on the run page, never a reason to go back: the release goes on and builds a copy. When the release waits for that build, it asks `/health/demo` again afterwards and reports the answer. Only `/demo` itself not answering sends the release back.
 
    If a check fails, the release starts the version that ran before, as `--back` does, and the job fails. The job summary on GitHub lists each check and the version that runs now. Migrations stay, as each works with the old version. The first release has no earlier version, so it only fails.
 
@@ -128,6 +128,8 @@ The release waits up to 35 minutes for the migrations. If they still run after t
 
 CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `main`. The required checks of `main` are `check`, `test` and `e2e`.
 
+`.github/CODEOWNERS` names `bombela1608` as the owner of `.github/workflows/` and `infra/`, so GitHub asks him to review each change of them. It blocks a merge only once the rule of `main` has "Require review from Code Owners", a setting of the owner.
+
 - The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
 - The job `e2e` passes when all of them passed. It is the required check.
 - A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. One measurement is noisy even on a smooth runner, so the budgets are measured up to 3 times, and the test passes on the first try within all of them. A real regression is slow on every try and fails, with each try in the message. A try with fewer than 20 frames between the pick-up and the drop counts as no measurement. An inconclusive runner names the tries before it. The numbers of every look and try are in the summary of the job `e2e-speed`.
@@ -149,7 +151,8 @@ GitHub's merge queue exists only for repositories of an organization. For a publ
    - The GitHub App of the agents and the Vercel project `prorab-ai-agent` have access to the organization. Vercel deployments of this repository are off (`vercel.json`), so Vercel only needs to be reconnected or disconnected. The website is `bombela1608/prorab-site` and does not move.
 5. Turn on the merge queue for `main`: Settings, Branches, the rule of `main`, "Require merge queue". Keep "Require branches to be up to date" and the required checks `check`, `test` and `e2e`. The queue tests each pull request on top of the ones before it, so a branch no longer needs updating by hand. CI runs on `merge_group` (`.github/workflows/ci.yml`) and runs all end-to-end tests there.
 6. Run a release through the queue: merge one small pull request and check that CI ran on `merge_group`, that `Release` started on the push to `main`, and that the role worked.
-7. Remove the old name from `githubRepositories` and deploy `ProrabGitHub` again (owner's approval).
+7. Remove the old name from `githubRepositories` and deploy `ProrabGitHub` again (owner's approval). Do it soon after step 6: after the transfer the name `bombela1608/prorab-ai-agent` is free, and a new repository under that name would pass the old trust.
+   - Later, pin the trust to the repository id instead of its name, so a rename or a new repository with the same name never passes: set the organization's OIDC subject template to include `repository_id` (GitHub API `PUT /orgs/<org>/actions/oidc/customization/sub`), then change `trustedSubjects` in `infra/github.ts` to match it and deploy `ProrabGitHub`. Both change who may take the release role, so both need the owner's approval.
 8. Point local clones and agents at the new remote: `git remote set-url origin https://github.com/<org>/prorab-ai-agent.git`. Update `gh -R` in scripts and prompts. Links to `github.com/bombela1608/prorab-ai-agent` in documents keep working through the redirect.
 
 ### The release gate
@@ -247,6 +250,8 @@ A migration works with the old and the new version, so going back changes only t
 
 From a computer: `npm run release -- --back <commit>`.
 
+Going back does not wait for a demo build that still runs, and builds no copy: the copy at `demo` stays, and a build of the newer version that runs finishes and switches as usual. The data of a copy works with the older version as any other company does.
+
 Going back has its own queue in GitHub, so a merge that starts a release never cancels a waiting rollback. If a release runs at the same moment, CloudFormation refuses the second update of the stack and that run fails; run it again when the first one is done.
 
 ## When an alarm comes
@@ -321,6 +326,10 @@ The public demo (PILOT-B11) shows the invented company "Bright Home Services" at
 - by each release, after the update of the services;
 - by the worker every night after 03:00 in Los Angeles, once the current copy is older than that time. If no copy has the address `demo`, as after a release whose build failed or stopped, the worker builds one at its next check, once per night. The worker builds beside its rounds, on an event bus of its own, so emails, timers and events of real companies go on during the build;
 - by hand, in the release task as in [changing a company](#changing-a-company): `npm run demo:build`. Locally `npm run db:reset` runs it.
+
+**One build at a time.** Every build holds the Postgres advisory lock `DEMO_BUILD_LOCK` (`src/modules/demo/copies.ts`) on a connection of its own, from its start to its switch. While another build holds it, the build of a release waits for it, with the log line "Another build of the demo company runs; this build waits for it", and the nightly build skips that night with "... this build skips". So no build moves a copy that another one is building to an old address. The purge deletes only `demo-old-...` copies, so it never touches a copy in build. The lock ends with its connection, so a process that stops never keeps it, and a lost connection is only logged.
+
+A build of a release that waits behind the nightly build (about 9 minutes) and then builds (about 9 more) can outlast the 15 minutes of `DEMO_WAIT_MINUTES`. When the release waits for its own build, that is only an error `Demo company` on the run page. In the background, the next release stops before its migrations with "The demo build of the release before still runs", and nothing changes online: run it again when that task stops.
 
 If a build fails, the copy at `demo` stays, the unfinished copy gets an address `demo-old-...`, and the error goes to the error log of the process. The worker tries again the next night. Timers of the demo company never fire on their own, so its held times and unconfirmed orders stay as the script left them. While a copy is built, the worker runs none of its events: the build runs them at the time of its steps.
 

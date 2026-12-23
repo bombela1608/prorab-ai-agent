@@ -4,20 +4,26 @@ import { emailSenderFor } from "@/platform/email";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
+import { platformUrl } from "@/platform/hosts";
 import { log } from "@/platform/log";
 import { SERVING_STATUS, withTenant } from "@/platform/tenancy";
 import { lineTotals } from "@/modules/catalog/pricing";
 import { documentBranding } from "@/modules/branding/documents";
 import { readContact, type CompanyContact } from "@/modules/company/contact";
-import { formatDate, formatMoney } from "@/ui/format";
+import { CUSTOMER_MESSAGES_SETTING, RECEIPT_EMAIL_SETTING, switchOn } from "@/modules/company/settings";
+import { formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
-import { locationOfInvoice } from "./billing";
-import { addressLines, renderInvoicePdf, type InvoiceDocument } from "./pdf";
+import { CREDIT_NOTE_ISSUED, locationOfInvoice } from "./billing";
+import type { CommandScope } from "@/platform/commands";
+import { nextNumber } from "@/platform/commands/numbers";
+import { addressLines, renderCreditNotePdf, renderInvoicePdf, renderReceiptPdf, type InvoiceDocument } from "./pdf";
+import { COUNTING_PAYMENT_STATUSES, RECEIPT_NUMBERS } from "./rules";
 import { REFUND_REQUESTED, sendRefund } from "./refunds";
 
 // The worker makes the PDF of an issued invoice once and sends it to the customer (MVP-B8). invoiceSend sends the same
 // PDF again. A failed send sets sendFailedAt and throws, so the event bus tries again; the email follows once the
-// service is back.
+// service is back. The PDF of a credit note is made the same way, once (PILOT-B5); it is not emailed. Every received
+// payment gets a receipt R-n with its PDF, sent once to the main email of the customer when there is one (PILOT-B5).
 
 /** Asks the worker to send an issued invoice again, to `data.recipient`. */
 export const INVOICE_SEND_REQUESTED = "invoice.send_requested";
@@ -100,26 +106,71 @@ export async function invoicePdf(tenantId: string, invoiceId: string, now: Date)
     await tx.$executeRaw`select 1 from invoice where id = ${invoiceId}::uuid for update`;
     const current = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { pdfFile: true } });
     if (current.pdfFile) return current.pdfFile;
-    const row = await tx.fileObject.create({
-      data: {
-        id: newId(),
-        tenantId,
-        storageKey,
-        name: `${invoice.number}.pdf`,
-        mimeType: PDF_TYPE,
-        sizeBytes: BigInt(content.length),
-        checksum: createHash("sha256").update(content).digest("hex"),
-        // The server made it, so it is checked.
-        scanState: "clean",
-        uploadedByType: "system",
-        createdAt: now,
-        updatedAt: now,
-      },
-    });
+    const row = await pdfFileRow(tx, { tenantId, storageKey, name: `${invoice.number}.pdf`, content, now });
     await tx.invoice.update({ where: { id: invoiceId }, data: { pdfFileId: row.id } });
     return row;
   });
   return { file, content };
+}
+
+/** The row of a PDF that the server made. */
+function pdfFileRow(tx: Transaction, file: { tenantId: string; storageKey: string; name: string; content: Uint8Array; now: Date }) {
+  return tx.fileObject.create({
+    data: {
+      id: newId(),
+      tenantId: file.tenantId,
+      storageKey: file.storageKey,
+      name: file.name,
+      mimeType: PDF_TYPE,
+      sizeBytes: BigInt(file.content.length),
+      checksum: createHash("sha256").update(file.content).digest("hex"),
+      // The server made it, so it is checked.
+      scanState: "clean",
+      uploadedByType: "system",
+      createdAt: file.now,
+      updatedAt: file.now,
+    },
+  });
+}
+
+/**
+ * Makes the PDF of a credit note once, like the PDF of an invoice: the key is fixed per credit note, and only one row
+ * names it. The company and the customer are those of its invoice. A company that is closing gets no PDF.
+ * Cost: three reads, one render and one write to the file store; nothing when the PDF exists.
+ */
+export async function makeCreditNotePdf(event: DomainEvent): Promise<void> {
+  const { tenantId } = event;
+  const creditNoteId = event.entity.id;
+  const now = new Date();
+  const note = await withTenant(tenantId, async (tx) => {
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { status: true } });
+    const row = await tx.creditNote.findUniqueOrThrow({ where: { id: creditNoteId } });
+    if (tenant.status !== SERVING_STATUS || row.pdfFileId) return null;
+    return { row, document: (await documentOf(tx, row.invoiceId)).document };
+  });
+  if (!note) return;
+  const { row, document } = note;
+  const content = await renderCreditNotePdf({
+    company: document.company,
+    number: row.number,
+    invoiceNumber: document.number,
+    issuedAt: row.createdAt,
+    timeZone: document.timeZone,
+    currency: row.currency,
+    customer: document.customer,
+    reason: row.reason,
+    amount: row.amount,
+    tax: row.taxTotal,
+  });
+  const storageKey = `${tenantId}/credit-notes/${creditNoteId}.pdf`;
+  await fileStore().write({ key: storageKey, content, contentType: PDF_TYPE });
+  await withTenant(tenantId, async (tx) => {
+    await tx.$executeRaw`select 1 from credit_note where id = ${creditNoteId}::uuid for update`;
+    const current = await tx.creditNote.findUniqueOrThrow({ where: { id: creditNoteId }, select: { pdfFileId: true } });
+    if (current.pdfFileId) return;
+    const file = await pdfFileRow(tx, { tenantId, storageKey, name: `${row.number}.pdf`, content, now });
+    await tx.creditNote.update({ where: { id: creditNoteId }, data: { pdfFileId: file.id } });
+  });
 }
 
 /** How the customer reaches the company: by its phone and email when it gave them (#243), otherwise by its address. */
@@ -192,9 +243,124 @@ export async function sendInvoice(event: DomainEvent): Promise<void> {
   await withTenant(tenantId, (tx) => tx.invoice.update({ where: { id: invoiceId }, data: { sentTo: email.to, sentAt: new Date(), sendFailedAt: null } }));
 }
 
+/**
+ * Does the company email receipts to its customers? Only when it switched receipts on (RECEIPT_EMAIL_SETTING) and
+ * messages to customers are on (CUSTOMER_MESSAGES_SETTING, PILOT-B8): with that switch off no receipt is emailed,
+ * though the receipt and its PDF are still made (review of #667). Invoice emails (sendInvoice) do not read it.
+ * Cost: two reads by key.
+ */
+async function receiptsEmailed(tx: Transaction): Promise<boolean> {
+  return (await switchOn(tx, CUSTOMER_MESSAGES_SETTING)) && (await switchOn(tx, RECEIPT_EMAIL_SETTING));
+}
+
+/** The events of a payment that has come: recorded by a person, or taken by card. Each gets a receipt. */
+export const PAYMENT_RECEIVED_EVENTS = ["payment.recorded_offline", "payment.captured"];
+
+/**
+ * Gives a received payment its receipt: the row with the next number R-n, then its PDF, then the email to the main
+ * address of the customer when the company has switched on emailed receipts. Each step is done once, so a repeated event sends nothing twice; a failed email throws, so
+ * the event bus tries again. A company that is closing makes no receipt.
+ * Cost: a lock of the payment row and one number; then four reads, one render, one write to the file store and one
+ * email, each the first time only.
+ */
+export async function sendReceipt(event: DomainEvent): Promise<void> {
+  const { tenantId } = event;
+  const paymentId = event.entity.id;
+  const now = new Date();
+  const made = await withTenant(tenantId, async (tx) => {
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, slug: true, status: true } });
+    if (tenant.status !== SERVING_STATUS) return null;
+    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for no key update`;
+    // A payment taken back before the worker came to it gets no receipt, and none is sent (review of #656).
+    const { status } = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { status: true } });
+    if (!COUNTING_PAYMENT_STATUSES.includes(status)) return null;
+    let receipt = await tx.receipt.findFirst({ where: { paymentId }, include: { file: true } });
+    if (!receipt) {
+      const scope: CommandScope = { tx, tenantId, actor: { type: "system", id: null }, requestId: event.id, now, can: () => true };
+      receipt = await tx.receipt.create({
+        data: { id: newId(), tenantId, paymentId, number: await nextNumber(scope, RECEIPT_NUMBERS), createdAt: now, updatedAt: now },
+        include: { file: true },
+      });
+    }
+    if (receipt.file && receipt.sentAt) return null;
+    const payment = await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      include: {
+        customer: { include: { addresses: { where: { archivedAt: null }, orderBy: { createdAt: "asc" }, take: 1 } } },
+        order: { include: { address: true } },
+        allocations: { where: { reversedAt: null }, include: { invoice: { select: { number: true } } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+      },
+    });
+    const location = await locationOfInvoice(tx, payment.orderId);
+    const contact = await readContact(tx);
+    return {
+      receipt,
+      payment,
+      to: receipt.sentAt || !(await receiptsEmailed(tx)) ? null : await mainEmail(tx, payment.customerId),
+      company: tenant.legalName,
+      address: location.address as Address,
+      contact,
+      brand: receipt.file ? null : await documentBranding(tx, tenantId),
+      messageId: `<receipt-${receipt.id}@${tenant.slug}.${platformUrl().host}>`,
+    };
+  });
+  if (!made) return;
+  const { receipt, payment } = made;
+  let file = receipt.file;
+  let content: Uint8Array;
+  if (file) content = await fileStore().read(file.storageKey);
+  else {
+    content = await renderReceiptPdf({
+      company: { brand: made.brand!, address: made.address, ...made.contact },
+      number: receipt.number,
+      receivedOn: payment.receivedOn.toISOString().slice(0, 10),
+      method: payment.method,
+      currency: payment.currency,
+      customer: { name: payment.customer.displayName, address: (payment.order?.address?.address ?? payment.customer.addresses[0]?.address ?? null) as Address },
+      invoices: [...new Set(payment.allocations.map((allocation) => allocation.invoice.number).filter((number): number is string => Boolean(number)))],
+      amount: payment.amount,
+    });
+    const storageKey = `${tenantId}/receipts/${receipt.id}.pdf`;
+    await fileStore().write({ key: storageKey, content, contentType: PDF_TYPE });
+    file = await withTenant(tenantId, async (tx) => {
+      await tx.$executeRaw`select 1 from receipt where id = ${receipt.id}::uuid for update`;
+      const current = await tx.receipt.findUniqueOrThrow({ where: { id: receipt.id }, include: { file: true } });
+      if (current.file) return current.file;
+      const row = await pdfFileRow(tx, { tenantId, storageKey, name: `${receipt.number}.pdf`, content, now });
+      await tx.receipt.update({ where: { id: receipt.id }, data: { fileId: row.id, updatedAt: now, version: { increment: 1 } } });
+      return row;
+    });
+  }
+  // Without an email of the customer, or with emailed receipts off, the receipt is kept, and nothing is sent.
+  if (!made.to) return;
+  const amount = formatMoney(payment.amount, payment.currency);
+  const values = {
+    name: payment.customer.displayName,
+    number: receipt.number,
+    amount,
+    company: made.company,
+    receivedOn: formatCalendarDate(payment.receivedOn.toISOString().slice(0, 10)),
+    address: addressLines(made.address).join("\n"),
+    questions: questionsLine(made.contact, made.company),
+  };
+  // A payment has one of these events, and the bus gives an event to one worker at a time, so a receipt is not sent by
+  // two at once. A repeated event finds sentAt and sends nothing. A worker that stopped after sending and before saving
+  // sentAt sends it again with the same Message-ID, which mail programs show once (review of #656, as PILOT-B8 does).
+  await (await emailSenderFor(tenantId)).send({
+    to: made.to,
+    messageId: made.messageId,
+    subject: t("emails.receipt.subject", values),
+    text: t("emails.receipt.body", values),
+    attachments: [{ fileName: file.name, contentType: PDF_TYPE, content }],
+  });
+  await withTenant(tenantId, (tx) => tx.receipt.update({ where: { id: receipt.id }, data: { sentTo: made.to, sentAt: new Date(), updatedAt: now, version: { increment: 1 } } }));
+}
+
 /** Adds the handlers of this module to the event bus. The worker calls it once. */
 export function registerFinanceHandlers(bus: EventBus): void {
   bus.on("invoice.issued", sendInvoice);
   bus.on(INVOICE_SEND_REQUESTED, sendInvoice);
   bus.on(REFUND_REQUESTED, sendRefund);
+  bus.on(CREDIT_NOTE_ISSUED, makeCreditNotePdf);
+  for (const type of PAYMENT_RECEIVED_EVENTS) bus.on(type, sendReceipt);
 }

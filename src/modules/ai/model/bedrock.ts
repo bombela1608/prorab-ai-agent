@@ -32,7 +32,9 @@ function messagesOf(messages: ModelMessage[]): { role: "user" | "assistant"; con
 /** The body of one Converse request. The model goes in the address, not in the body. */
 export function buildBedrockRequest(request: ModelRequest) {
   return {
-    system: [{ text: request.instructions }, CACHE_POINT],
+    // Converse takes the system only before the conversation: the time of now goes after the cache point, so the cached
+    // part stays the same, and never inside a message of the customer (#685).
+    system: [{ text: request.instructions }, CACHE_POINT, { text: request.time }],
     messages: messagesOf(request.messages),
     toolConfig: { tools: [...request.tools.map((tool) => ({ toolSpec: { name: tool.name, description: tool.description, inputSchema: { json: tool.parameters } } })), CACHE_POINT] },
     inferenceConfig: { maxTokens: request.maxOutputTokens },
