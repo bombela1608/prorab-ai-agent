@@ -15,16 +15,16 @@ export interface TabItem {
  */
 export function Tabs({ label, items, value }: { label: string; items: TabItem[]; value: string }) {
   return (
-    <nav aria-label={label} className="mb-4 flex flex-wrap gap-x-1 border-b border-border">
+    <nav aria-label={label} className="mb-4 flex flex-wrap gap-x-0.5 border-b border-border sm:gap-x-1">
       {items.map((item) => (
         <Link
           key={item.key}
           href={item.href}
           aria-current={item.key === value ? "page" : undefined}
-          className={cn("-mb-px shrink-0 border-b-2 px-3 py-2 font-medium", item.key === value ? "border-brand text-text" : "border-transparent text-text-muted hover:text-text")}
+          className={cn("-mb-px shrink-0 border-b-2 px-2 py-2 text-sm font-semibold transition-colors duration-[var(--motion-fast)] sm:px-3 sm:text-base", item.key === value ? "border-brand text-text" : "border-transparent text-text-muted hover:border-border-input hover:text-text")}
         >
           {item.label}
-          {item.count != null && <span className="ml-2 rounded-full bg-surface-muted px-2 text-sm text-text-muted">{item.count}</span>}
+          {item.count != null && <span className="ml-1.5 rounded-pill bg-surface-muted px-1.5 text-sm text-text-muted sm:ml-2 sm:px-2">{item.count}</span>}
         </Link>
       ))}
     </nav>
