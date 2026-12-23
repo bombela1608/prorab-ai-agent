@@ -7,6 +7,7 @@ import { asSystem } from "@/platform/tenancy";
 import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { DEMO_LOGINS, DEMO_PAST_DAYS, LOCATION, type DemoLogin } from "./data";
+import { DEMO_NUMBERS } from "./records";
 import { DemoRun } from "./runner";
 import { demoSteps, type Series, type Step } from "./script";
 
@@ -21,13 +22,7 @@ export const DEMO_COMPANY = {
 
 export { DEMO_PAST_DAYS } from "./data";
 
-/** The numbers that the tour opens, per series of document_sequence: SO-512, Q-208, INV-1104 (PILOT-F11). */
-export const DEMO_NUMBERS: Record<Series, { prefix: string; value: number }> = {
-  sales_order: { prefix: "SO-", value: 512 },
-  quote: { prefix: "Q-", value: 208 },
-  // A year of invoices comes before the one of the tour, so it is past 1,000.
-  invoice: { prefix: "INV-", value: 1104 },
-};
+export { DEMO_NUMBERS } from "./records";
 
 /**
  * The first number of each series, so that the step that `marks` it gets the number of DEMO_NUMBERS: the steps run
@@ -91,11 +86,11 @@ export interface BuildOptions {
 }
 
 /**
- * Builds a new copy of the demo company: the company with `is_demo`, its owner Anna Lopez and the members Dina Roy and
- * Ben Carter, and then every step of the script, through the commands and event handlers of a real company. If a step
+ * Builds a new copy of the demo company: the company with `is_demo`, its owner Anna Lopez and the other members of
+ * DEMO_LOGINS, and then every step of the script, through the commands and event handlers of a real company. If a step
  * fails, it throws, and the copy stays unfinished under its own address. Returns the id and address of the copy.
- * Cost: about 4,500 commands, each one transaction, plus the timers and events of the copy after each step: 2 to 3
- * minutes and about 21,000 rows.
+ * Cost: about 5,300 commands, each one transaction, plus the timers and events of the copy after each step: about 3
+ * minutes on a laptop, 7 to 8 in production, and about 23,000 rows.
  */
 export async function buildDemoCompany(options: BuildOptions): Promise<{ id: string; slug: string }> {
   const now = options.now ?? new Date();
@@ -120,6 +115,9 @@ export async function buildDemoCompany(options: BuildOptions): Promise<{ id: str
           await setUpCompany(scope, { userId: owner.id, email: owner.email, fullName: owner.fullName, ip: null }, DEMO_COMPANY.timeZone, LOCATION.address, { phone: LOCATION.phone, email: LOCATION.email });
           await addMember(scope, DEMO_LOGINS.specialist);
           await addMember(scope, DEMO_LOGINS.operations);
+          await addMember(scope, DEMO_LOGINS.admin);
+          await addMember(scope, DEMO_LOGINS.finance);
+          await addMember(scope, DEMO_LOGINS.hr);
           for (const series of Object.keys(numbers) as Series[]) {
             await scope.tx.documentSequence.create({
               data: { id: newId(), tenantId: id, kind: series, prefix: DEMO_NUMBERS[series].prefix, nextValue: BigInt(numbers[series]), createdAt: start, updatedAt: start },
