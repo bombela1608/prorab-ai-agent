@@ -1,6 +1,7 @@
 import type { GraphQLFieldResolver } from "graphql";
 import { ON_HOLD_DAYS } from "@/modules/reports/parts";
-import { BOARD_LEAD_STATUSES, changeOf, monthsToCompare, ORDER_STATUS_BARS, weekOf, weeksUpTo } from "@/modules/reports/rules";
+import { BOARD_LEAD_STATUSES, changeOf, monthsToCompare, ORDER_STATUS_BARS, RECEIVED_PAYMENT_STATUSES, weekOf, weeksUpTo } from "@/modules/reports/rules";
+import { AppError } from "@/platform/errors";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
@@ -16,7 +17,8 @@ import type { MockRecord } from "./store";
 type Args = Record<string, unknown>;
 type Resolver = GraphQLFieldResolver<unknown, GraphQLContext, Args>;
 
-const RECEIVED = ["SUCCEEDED", "PARTIALLY_REFUNDED"];
+/** The payments Revenue counts, as the server's RECEIVED_PAYMENT_STATUSES; each less what was refunded of it. */
+const RECEIVED = RECEIVED_PAYMENT_STATUSES;
 const ACTIVE_ORDERS = ["CONFIRMED", "IN_PROGRESS", "ON_HOLD"];
 const UNPAID = ["OPEN", "PARTIALLY_PAID"];
 /** Entries of "Needs attention", as ATTENTION_MAX of the server. */
@@ -61,6 +63,8 @@ export function dashboardResolvers(deps: {
   zoneOf: (context: GraphQLContext) => string;
   /** The chosen location, or the first one of the person; its opening hours stand for the shifts (D22). */
   locationOf: (context: GraphQLContext, locationId: string | null) => MockRecord | undefined;
+  /** The locations the person is limited to, null for all, as StaffAccess.locationIds of the server. */
+  locationIdsOf: (context: GraphQLContext) => readonly string[] | null;
 }): { Query: Record<string, Resolver> } {
   return {
     Query: {
@@ -82,6 +86,9 @@ export function dashboardResolvers(deps: {
         const before = { from: new Date(Date.parse(period.from) - days * DAY_MS).toISOString().slice(0, 10), to: new Date(Date.parse(period.from) - DAY_MS).toISOString().slice(0, 10) };
         const within = (value: unknown, range: { from: string; to: string }) => dayOf(value) >= range.from && dayOf(value) <= range.to;
         // The numbers and the lists they open take the same location (#433).
+        // As the server, a location outside the person's locations is refused (#616).
+        const reach = deps.locationIdsOf(context);
+        if (args.locationId && reach !== null && !reach.includes(String(args.locationId))) throw new AppError("FORBIDDEN", "The location is outside the locations of the person.");
         const at = args.locationId ? { locationId: String(args.locationId) } : {};
         const payments = session.can("payment.read") ? await rows(deps.lists.payments, { status: RECEIVED, ...at }) : null;
         const received = (range: { from: string; to: string }) =>
@@ -106,12 +113,12 @@ export function dashboardResolvers(deps: {
         // present status when it last changed, worded as the timeline of the server words it.
         const activityOf = async () => {
           if (!session.can("history.read")) return [];
-          const all = async (permission: string, list: Resolver) => (session.can(permission) ? await rows(list, {}) : []);
+          const all = async (permission: string, list: Resolver, listArgs: Args = {}) => (session.can(permission) ? await rows(list, listArgs) : []);
           const [leadRows, orderRows, invoiceRows, paymentRows] = await Promise.all([
             all("lead.read", deps.lists.leads),
-            all("order.read", deps.lists.orders),
-            all("invoice.read", deps.lists.invoices),
-            all("payment.read", deps.lists.payments),
+            all("order.read", deps.lists.orders, { filter: { ...at } }),
+            all("invoice.read", deps.lists.invoices, at),
+            all("payment.read", deps.lists.payments, at),
           ]);
           return [
             ...leadRows.map((lead) => activity(lead, "LEAD", String(lead.contactName ?? "—"), t("timeline.leadStatus", { status: word("lead", lead.status) }))),

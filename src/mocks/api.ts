@@ -565,6 +565,7 @@ const dashboard = dashboardResolvers({
     customers: customers.Query.customers,
   },
   zoneOf: (context) => tenantOf(context.session as MockSession).timeZone,
+  locationIdsOf: (context) => (context.session as MockSession).locationIds,
   locationOf: (context, locationId) => {
     const session = context.session as MockSession;
     const all = storeOf(session.tenantId).all("Location").filter((location) => !location.archivedAt && (session.locationIds == null || session.locationIds.includes(location.id)));

@@ -2,13 +2,14 @@ import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { mockSession, mockStaffSchema, resetMock } from "./api";
+import { alphaLocationIdsOf, mockSession, mockStaffSchema, resetMock, storeOf } from "./api";
 import type { RoleName } from "./roles";
 
 // PILOT-F7: the mock of ownerDashboard, for the first screen with the mock API. Each number is that of its list.
 
-async function run<Data>(query: string, variables: Record<string, unknown> = {}, role: RoleName = "Owner") {
-  const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session: mockSession("alpha", role), idempotencyKey: null };
+async function run<Data>(query: string, variables: Record<string, unknown> = {}, role: RoleName = "Owner", locationIds: string[] | null = null) {
+  const session = { ...mockSession("alpha", role)!, locationIds };
+  const contextValue: GraphQLContext = { requestId: "test", request: new Request("http://test/"), session, idempotencyKey: null };
   const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue });
   if (result.errors) throw result.errors[0];
   return JSON.parse(JSON.stringify(result.data)) as Data;
@@ -67,6 +68,42 @@ describe("the numbers of one location (#433)", () => {
       differs ||= numbers.activeOrders !== all.activeOrders || numbers.unpaid?.amount !== all.unpaid?.amount || numbers.revenue?.amount !== all.revenue?.amount;
     }
     expect(differs).toBe(true);
+  });
+});
+
+describe("ownerDashboard mock at one location (#616)", () => {
+  const AT = `query($period: DateRange!, $locationId: ID) { ownerDashboard(period: $period, locationId: $locationId) { activeOrders } }`;
+
+  it("refuses a location outside the locations of the person", async () => {
+    const [north] = alphaLocationIdsOf(["North"])!;
+    const [south] = alphaLocationIdsOf(["South"])!;
+    await expect(run(AT, { period: YEAR, locationId: north }, "Owner", [south])).rejects.toThrow("The location is outside the locations of the person.");
+    await expect(run(AT, { period: YEAR, locationId: south }, "Owner", [south])).resolves.toBeDefined();
+  });
+});
+
+describe("Revenue of the mock with a partly refunded payment (#616)", () => {
+  const REVENUE = `query($period: DateRange!) { ownerDashboard(period: $period) { revenue { amount } } }`;
+  const RECEIVED = `query($period: DateTimeRange!) { payments(status: [SUCCEEDED, PARTIALLY_REFUNDED, DISPUTED], period: $period, first: 200) { nodes { amount { amount } refunded { amount } } } }`;
+  type Received = { payments: { nodes: { amount: { amount: string }; refunded: { amount: string } }[] } };
+
+  it("counts what the company kept: the payments of the list less what was refunded of them", async () => {
+    const store = storeOf(mockSession("alpha", "Owner")!.tenantId);
+    const payment = store.all("Payment").find((record) => record.status === "SUCCEEDED")!;
+    const day = "2026-01-15";
+    Object.assign(payment, { createdAt: `${day}T12:00:00.000Z`, status: "PARTIALLY_REFUNDED", amount: { __typename: "Money", amount: "10000", currency: "USD" }, refunded: { __typename: "Money", amount: "2500", currency: "USD" } });
+    const period = { from: day, to: day };
+    const revenue = (await run<{ ownerDashboard: { revenue: { amount: string } } }>(REVENUE, { period })).ownerDashboard.revenue.amount;
+    const listed = (await run<Received>(RECEIVED, { period: { from: `${day}T00:00:00.000Z`, to: "2026-01-16T00:00:00.000Z" } })).payments.nodes;
+    expect(listed).toEqual([{ amount: { amount: "10000" }, refunded: { amount: "2500" } }]);
+    expect(revenue).toBe("7500");
+  });
+
+  it("counts a disputed payment, as the server does", async () => {
+    const store = storeOf(mockSession("alpha", "Owner")!.tenantId);
+    const payment = store.all("Payment").find((record) => record.status === "SUCCEEDED")!;
+    Object.assign(payment, { createdAt: "2026-01-20T12:00:00.000Z", status: "DISPUTED", amount: { __typename: "Money", amount: "4000", currency: "USD" }, refunded: { __typename: "Money", amount: "0", currency: "USD" } });
+    expect((await run<{ ownerDashboard: { revenue: { amount: string } } }>(REVENUE, { period: { from: "2026-01-20", to: "2026-01-20" } })).ownerDashboard.revenue.amount).toBe("4000");
   });
 });
 
