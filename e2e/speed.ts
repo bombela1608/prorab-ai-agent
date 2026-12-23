@@ -65,16 +65,34 @@ function numbersLine(numbers: Numbers, budgets: Numbers): string {
 
 /**
  * Measures up to MEASURE_TRIES times and returns the numbers of the first try that is under every budget. Throws
- * OverBudgetError, with every try, when none is. A RunnerTooSlowError of a try is not a measurement and is thrown on.
+ * OverBudgetError, with every try, when none is. A RunnerTooSlowError of a try is not a measurement and is thrown on,
+ * with the tries before it in its message. `minimums` are counts that a try must reach, such as the frames between the
+ * pick-up and the drop: a try with fewer has had fewer chances to meet a slow frame, so it is no measurement and never
+ * within (review of #706).
  */
-export async function measureWithinBudgets(name: string, measure: () => Promise<Numbers>, budgets: Numbers, log: (line: string) => void): Promise<Numbers> {
+export async function measureWithinBudgets(
+  name: string,
+  measure: () => Promise<Numbers>,
+  budgets: Numbers,
+  log: (line: string) => void,
+  minimums: Numbers = {},
+): Promise<Numbers> {
   const tries: string[] = [];
   for (let index = 1; index <= MEASURE_TRIES; index++) {
-    const numbers = await measure();
-    const line = numbersLine(numbers, budgets);
+    let numbers: Numbers;
+    try {
+      numbers = await measure();
+    } catch (error) {
+      if (error instanceof RunnerTooSlowError && tries.length > 0) throw new RunnerTooSlowError(`${error.message} Before it: ${tries.join("; ")}.`);
+      throw error;
+    }
+    const short = Object.entries(minimums).filter(([key, minimum]) => !(numbers[key] >= minimum));
+    const counts = Object.entries(minimums).map(([key, minimum]) => `${key} ${numbers[key]} (at least ${minimum})`);
+    const line = [numbersLine(numbers, budgets), ...counts].join(", ");
     tries.push(`try ${index}: ${line}`);
-    const within = Object.entries(budgets).every(([key, budget]) => numbers[key] < budget);
-    log(`${name}, try ${index} of ${MEASURE_TRIES}: ${line}${within ? "." : ": over budget."}`);
+    const within = short.length === 0 && Object.entries(budgets).every(([key, budget]) => numbers[key] < budget);
+    const verdict = short.length > 0 ? ": too few to measure." : within ? "." : ": over budget.";
+    log(`${name}, try ${index} of ${MEASURE_TRIES}: ${line}${verdict}`);
     if (within) return numbers;
   }
   throw new OverBudgetError(`${name} was over budget on all ${MEASURE_TRIES} tries: ${tries.join("; ")}.`);
