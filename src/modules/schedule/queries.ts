@@ -357,6 +357,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       const key = `${entry.employeeId} ${dateInZone(new Date(entry.from), location.timeZone)}`;
       visitsOn.set(key, (visitsOn.get(key) ?? 0) + 1);
     }
+    const teams = new Map<string, string[] | null>();
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,
       zone: location.timeZone,
@@ -373,8 +374,13 @@ export async function readSlots(context: RequestContext, args: Record<string, un
         const alone = free.filter((employeeId) => missingSkills(needed, [employeeId], skills).length === 0);
         if (alone.length > 0) return { employeeIds: alone, team: [] };
         const day = dateInZone(startsAt, location.timeZone);
-        const people = free.map((employeeId) => ({ id: employeeId, name: names.get(employeeId) ?? "", visits: visitsOn.get(`${employeeId} ${day}`) ?? 0 }));
-        const team = teamFor(needed, people, skills);
+        // The same free people on the same day choose the same team: most starts of a day ask the same question.
+        const key = `${day} ${free.join(",")}`;
+        if (!teams.has(key)) {
+          const people = free.map((employeeId) => ({ id: employeeId, name: names.get(employeeId) ?? "", visits: visitsOn.get(`${employeeId} ${day}`) ?? 0 }));
+          teams.set(key, teamFor(needed, people, skills));
+        }
+        const team = teams.get(key)!;
         return team ? { employeeIds: [], team } : null;
       },
     });

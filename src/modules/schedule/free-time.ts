@@ -116,6 +116,21 @@ function openingWindows(hours: Hours, zone: string, first: string, last: string)
 type Hours = Pick<BusinessHours, "weekly"> & { exceptions?: BusinessHours["exceptions"] };
 
 /**
+ * Windows sorted by start, where windows that touch or overlap are one: shifts of 08-12 and 12-16 are a day of work,
+ * and a visit of 11-13 fits in it. Between opening hours a break is usual and stays.
+ */
+function joined(windows: Window[]): Window[] {
+  const sorted = [...windows].sort((a, b) => a.from - b.from);
+  const result: Window[] = [];
+  for (const window of sorted) {
+    const last = result.at(-1);
+    if (last && window.from <= last.to) last.to = Math.max(last.to, window.to);
+    else result.push({ ...window });
+  }
+  return result;
+}
+
+/**
  * When each employee can work in a period: the shifts at the location in a week with a shift, the opening hours in a
  * week without one (PILOT-B6). Without a plan of shifts, everyone works the opening hours.
  */
@@ -129,8 +144,7 @@ export function workWindows(input: { hours: Hours; zone: string; from: Date; to:
     const windows: Window[] = [];
     for (const [date, open] of opening) if (!weeks?.has(mondayOf(date))) windows.push(...open);
     for (const shift of input.plan?.windows.get(employeeId) ?? []) windows.push(shift);
-    windows.sort((a, b) => a.from - b.from);
-    result.set(employeeId, windows);
+    result.set(employeeId, joined(windows));
   }
   return result;
 }
