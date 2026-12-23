@@ -3,6 +3,7 @@ import type { DomainEvent, EventBus } from "@/platform/events";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { liveUpdates, type LiveMessage } from "@/platform/live";
+import { errorFields, log } from "@/platform/log";
 import { CONVERSATION, CREATED_EVENT } from "@/platform/transitions";
 import { MESSAGE_CREATED } from "./commands";
 import { readConversation, readMessage } from "./queries";
@@ -57,7 +58,8 @@ function subscribe<Value>(
         .then((value) => {
           if (value && keep(value)) void push(value);
         })
-        .catch(() => undefined);
+        // Logged, not swallowed, so a subscription that goes silent says why (#734). Ids only, never the content.
+        .catch((error: unknown) => log.warn("A live update of the inbox could not be read", { tenantId: session.tenantId, type, id: message.id, ...errorFields(error) }));
     });
     await stop;
     await stopListening();

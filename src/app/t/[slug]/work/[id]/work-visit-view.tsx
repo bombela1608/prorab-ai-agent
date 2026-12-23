@@ -150,7 +150,7 @@ export function WorkVisitView({
 
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-4">
-      <Link href={workHref(slug)} className="self-start text-link underline">
+      <Link href={workHref(slug)} className="inline-flex min-h-control-touch items-center self-start text-link underline">
         {t("work.back")}
       </Link>
       <PageHeader title={servicesOf(visit) || customerOf(visit)} status={<StatusBadge machine="appointment" state={visit.status} />} />

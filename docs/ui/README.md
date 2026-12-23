@@ -146,7 +146,7 @@ An item appears when its module is on and the role can read it. Each module adds
 | 640–1023 px | Menu in a drawer. Split view shows one side |
 | 1024 px and wider | Full layout as in the wireframes |
 
-Controls are 48 px high on the portal, the specialist pages and shared tablets, and 36 px elsewhere. Content works from 320 px without sideways scrolling, except large tables and the calendar.
+Controls are 48 px high below 1024 px (phones and tablets), and on the portal, the specialist pages and shared tablets at every width; 36 px elsewhere. On a phone a small text control, such as the name that opens a card, keeps its size and gets an invisible 48 px tap area. Inline text links follow WCAG 2.5.8 (inline exception). Content works from 320 px without sideways scrolling, except large tables and the calendar.
 
 ## Accessibility
 

@@ -3,6 +3,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { saveAiAgent } from "./commands";
 import { agentById, readAgents } from "./queries";
+import { tryAgent, type TryInput } from "./run/try";
 
 type Args = Record<string, unknown>;
 
@@ -17,4 +18,6 @@ export const aiResolvers = {
     const id = (result.current as { id?: string } | undefined)?.id;
     return { aiAgent: id ? await read(id) : null, errors: result.errors };
   },
+  /** Answers with unsaved settings; stores only the cost. A query in effect, so it needs no idempotency key. */
+  aiAgentTry: (_parent: unknown, args: Args, context: GraphQLContext) => tryAgent(allowed(context, "ai.manage"), args as unknown as TryInput),
 };
