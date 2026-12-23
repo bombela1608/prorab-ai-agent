@@ -4,17 +4,17 @@ import { CHAT_SPIKE_EVENT } from "@/modules/conversations/widget";
 import { QUEUED } from "@/modules/conversations/workflow";
 import type { RequestContext } from "@/platform/context";
 import { createDatabase } from "@/platform/db";
-import type { DomainEvent } from "@/platform/events";
+import type { DomainEvent, EventBus } from "@/platform/events";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { staffSchema } from "@/platform/graphql/staff/schema";
 import { newId } from "@/platform/ids";
 import { liveUpdates } from "@/platform/live";
 import { ROLE_NAMES, roleKey, systemRoles, type RoleName } from "@/platform/permissions/roles";
 import { withTenant } from "@/platform/tenancy";
-import { CONVERSATION, CREATED_EVENT } from "@/platform/transitions";
+import { CONVERSATION, CREATED_EVENT, KNOWLEDGE_DOCUMENT_VERSION } from "@/platform/transitions";
 import { t } from "@/ui/messages";
 import { addMember, contextOf, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
-import { announceNotifications, LEAD_CREATED, tellChatSpike, tellConversationWaiting, tellLeadNew } from "./handlers";
+import { announceNotifications, KNOWLEDGE_FAILED_EVENTS, registerNotificationHandlers, LEAD_CREATED, tellChatSpike, tellConversationWaiting, tellKnowledgeFailed, tellLeadNew } from "./handlers";
 import { NOTIFICATION_CREATED, notify, WITHDRAWN } from "./notify";
 import { titleOf } from "./queries";
 import { TOPICS, type Topic, type TopicName } from "./topics";
@@ -160,6 +160,68 @@ describe("chat_spike", () => {
     await tellChatSpike(spike);
     const title = titleOf("chat_spike", {});
     for (const role of ROLE_NAMES) expect({ role, told: await count(logins[role], title) }).toEqual({ role, told: role === "Owner" ? 1 : 0 });
+  });
+});
+
+describe("knowledge_failed", () => {
+  /** A document with one version uploaded by a member, in a status, straight in the database. */
+  async function version(title: string, uploader: string, status: string) {
+    const fileId = newId();
+    const documentId = newId();
+    const id = newId();
+    await owner.$transaction([
+      owner.fileObject.create({
+        data: { id: fileId, tenantId: company.id, storageKey: `${company.id}/knowledge/${fileId}`, name: `${title}.pdf`, mimeType: "application/pdf", sizeBytes: BigInt(1), uploadedByType: "member", uploadedById: uploader },
+      }),
+      owner.knowledgeDocument.create({ data: { id: documentId, tenantId: company.id, title, audience: "customer" } }),
+      owner.knowledgeDocumentVersion.create({ data: { id, tenantId: company.id, documentId, versionNo: 1, fileId, status, checksum: "", error: "damaged", uploadedBy: uploader } }),
+    ]);
+    return { id, documentId };
+  }
+  const failed = (id: string, name = "indexing_failed") =>
+    event(`${KNOWLEDGE_DOCUMENT_VERSION.machine}.${name}`, { type: KNOWLEDGE_DOCUMENT_VERSION.machine, id }, { from: "processing", to: "failed", eventId: newId(), error: "damaged" });
+
+  it("is handled for both events after which a version fails", () => {
+    expect(KNOWLEDGE_FAILED_EVENTS).toEqual([`${KNOWLEDGE_DOCUMENT_VERSION.machine}.scan_failed`, `${KNOWLEDGE_DOCUMENT_VERSION.machine}.indexing_failed`]);
+    const handled = new Map<string, unknown[]>();
+    registerNotificationHandlers({ on: (type: string, handler: unknown) => handled.set(type, [...(handled.get(type) ?? []), handler]) } as unknown as EventBus);
+    for (const type of KNOWLEDGE_FAILED_EVENTS) expect(handled.get(type)).toEqual([tellKnowledgeFailed]);
+  });
+
+  it("tells only the person who uploaded the version, once for the same event, by the document name", async () => {
+    const { id, documentId } = await version("Price list", memberships.Admin, "failed");
+    const failure = failed(id);
+    await tellKnowledgeFailed(failure);
+    await tellKnowledgeFailed(failure);
+    const title = titleOf("knowledge_failed", { name: "Price list" });
+    for (const role of ROLE_NAMES) expect({ role, told: await count(logins[role], title) }).toEqual({ role, told: role === "Admin" ? 1 : 0 });
+    // The page has no Subject for a knowledge document; it opens it from the knowledge list.
+    const answer = await staff(company.slug, logins.Admin.cookie, NOTIFICATIONS);
+    expect(answer.errors).toBeUndefined();
+    expect((answer.data!.notifications.nodes as Shown[]).find((entry) => entry.title === title)!.subject).toBeNull();
+    const rows = await owner.notification.findMany({ where: { tenantId: company.id, topic: "knowledge_failed", subjectId: documentId } });
+    expect(rows.map((row) => [row.recipientId, row.channel])).toEqual([[memberships.Admin, "in_app"]]);
+  });
+
+  it("tells again when the version fails again after it was read again", async () => {
+    const { id } = await version("Warranty", memberships.Admin, "failed");
+    await tellKnowledgeFailed(failed(id, "scan_failed"));
+    await tellKnowledgeFailed(failed(id));
+    expect(await count(logins.Admin, titleOf("knowledge_failed", { name: "Warranty" }))).toBe(2);
+  });
+
+  it("tells no one when the version is no longer failed as the event is handled", async () => {
+    const { id } = await version("Retried", memberships.Admin, "processing");
+    await tellKnowledgeFailed(failed(id));
+    expect(await count(logins.Admin, titleOf("knowledge_failed", { name: "Retried" }))).toBe(0);
+  });
+
+  it("tells no one when the uploader can no longer read knowledge", async () => {
+    const reads = (role: RoleName) => systemRoles()[role].some((row) => row.permission === TOPICS.knowledge_failed.permission);
+    const role = ROLE_NAMES.find((name) => !reads(name))!;
+    const { id } = await version("Lost access", memberships[role], "failed");
+    await tellKnowledgeFailed(failed(id));
+    expect(await count(logins[role], titleOf("knowledge_failed", { name: "Lost access" }))).toBe(0);
   });
 });
 
