@@ -2,7 +2,8 @@ import { hoursForForm, openIntervalsOn, type BusinessHours } from "@/modules/com
 import { config } from "@/platform/config";
 import type { Transaction } from "@/platform/db";
 import { addDays, dateInZone, dayInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
-import { languageModels } from "./model/select";
+import { isDemoCompany } from "@/platform/demo";
+import { companyModels } from "./model/company";
 import { COST_HOLD_LIFE_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, operatingHoursSchema, STEP_COST_HOLD_USD } from "./rules";
 
 // When AI answers (PILOT-B3.5): the assistant is switched on, a model is set, it is within its hours, and the company
@@ -113,12 +114,13 @@ export async function releaseCostHold(tx: Transaction, holdId: string): Promise<
 }
 
 /**
- * Why AI does not answer for the company now, or null if it does. Runs in withTenant. Cost: one read of the agent; for
+ * Why AI does not answer for the company now, or null if it does. Runs in withTenant. Cost: isDemoCompany; one read of the agent; for
  * hours other than "always" one read of the company or of the locations; one read of the company and one sum of today's
  * runs for the cost.
  */
 export async function aiOff(tx: Transaction, tenantId: string, now: Date): Promise<AiOff | null> {
-  if (!languageModels().main) return "no_model";
+  // A copy of the demo company has no model, so AI counts as switched off there (PILOT-B11).
+  if (!(await companyModels(tenantId)).main) return (await isDemoCompany(tenantId)) ? "switched_off" : "no_model";
   const agent = await tx.aiAgent.findFirst({ where: { audience: CUSTOMER_AUDIENCE, enabled: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { operatingHours: true } });
   if (!agent) return "switched_off";
   const hours = operatingHoursSchema.safeParse(agent.operatingHours);

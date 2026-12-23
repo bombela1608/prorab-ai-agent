@@ -71,7 +71,7 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
   const { agent, company, origins, spent } = setting;
   const clockNow = localNow(now, company.timeZone);
 
-  const [model, fallback] = modelsFor(options, null);
+  const [model, fallback] = await modelsFor(context.tenantId, options, null);
   if (!model) return { aiTry: { body: "", proposal: null, handoffReason: NO_MODEL, citations: [] }, errors: [] };
   // The test chat costs as a conversation does, so it stops at the daily cost too. Its hours and switch do not count:
   // the owner tries the assistant before switching it on.
