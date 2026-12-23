@@ -1,6 +1,7 @@
 import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
+import { addDays, dateInZone } from "@/platform/time/zones";
 import { mockSession, mockStaffSchema, resetMock } from "./api";
 import type { RoleName } from "./roles";
 
@@ -130,10 +131,12 @@ describe("services", () => {
 
 describe("tax", () => {
   it("keeps earlier rates, newest first, and replaces a rate of the same first day", async () => {
-    await run(SAVE_TAX, { rate: "0.08875", validFrom: "2027-01-01" });
-    await run(SAVE_TAX, { rate: "0.0875", validFrom: "2027-01-01" });
+    // A first day after today, as a fixed 2027-01-01 was until that day: the rate of a new company starts today.
+    const later = addDays(dateInZone(new Date(), "UTC"), 30);
+    await run(SAVE_TAX, { rate: "0.08875", validFrom: later });
+    await run(SAVE_TAX, { rate: "0.0875", validFrom: later });
     const rates = (await run("{ taxRates { rate validFrom } }")).taxRates as { rate: string; validFrom: string }[];
-    expect(rates[0]).toEqual({ rate: "0.0875", validFrom: "2027-01-01" });
+    expect(rates[0]).toEqual({ rate: "0.0875", validFrom: later });
     expect(rates).toHaveLength(2);
   });
 
