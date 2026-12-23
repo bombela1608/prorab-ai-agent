@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatMoment } from "@/ui/format";
 import { filterEmployees, isWholeDays, listPeriods, shownSpan, spanOf, valuesOf, visitsInside, type TimeOffRow } from "./time-off-model";
 
@@ -6,6 +6,10 @@ const ZONE = "America/Los_Angeles";
 const entry = (startsAt: string, endsAt: string): TimeOffRow => ({ id: "t", version: 1, kind: "sick", startsAt, endsAt, employee: { id: "e", fullName: "Lee Chan" } });
 
 describe("time off", () => {
+  // Dates of this year are shown without the year, so the test runs in December 2026, the year of its dates.
+  beforeEach(() => vi.useFakeTimers({ now: new Date("2026-12-16T20:00:00Z"), toFake: ["Date"] }));
+  afterEach(() => vi.useRealTimers());
+
   it("stores whole days from the first midnight to the midnight after the last day", () => {
     const span = spanOf({ fromDate: "2026-12-18", toDate: "2026-12-19", allDay: true, fromTime: "", toTime: "" }, ZONE)!;
     expect(span).toEqual({ startsAt: "2026-12-18T08:00:00.000Z", endsAt: "2026-12-20T08:00:00.000Z" });

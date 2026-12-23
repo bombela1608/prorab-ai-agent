@@ -15,6 +15,8 @@ import { created, INVOICE, mustTransition, PAYMENT, transition } from "@/platfor
 import {
   allocate,
   createInvoice,
+  creditedOf,
+  holdRefundMoney,
   issueCreditNote,
   settleRefund,
   numberInvoice,
@@ -169,7 +171,7 @@ async function invoiceLines(scope: CommandScope, orderId: string | null, invoice
 }
 
 /** The invoice of a change in the person's range, locked, with its version checked. */
-async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number | null | undefined, permission: string) {
+export async function invoiceFor(scope: CommandScope, invoiceId: string, seen: number | null | undefined, permission: string) {
   await scope.tx.$executeRaw`select 1 from invoice where id = ${invoiceId}::uuid for update`;
   const invoice = await scope.tx.invoice.findFirst({ where: { AND: [{ id: invoiceId }, invoicesInRange(scopeFilter(scope, permission), await oldestLocationId(scope.tx))] } });
   if (!invoice) return { refusal: refused(notFound("invoice")) };
@@ -298,7 +300,8 @@ export const issueCreditNoteCommand = defineCommand({
     if (!ISSUED_STATUSES.includes(invoice.status)) return refused({ code: "INVALID_TRANSITION", message: "Only an issued invoice gets a credit note." });
     const errors = [amountProblem(amount, invoice.currency), reasonProblem(reason)].filter((error): error is UserError => error !== null);
     if (errors.length > 0) return refused(...errors);
-    const credited = (await scope.tx.creditNote.aggregate({ where: { invoiceId }, _sum: { amount: true } }))._sum.amount ?? ZERO;
+    // Refunds that wait to make a credit note count, so the credit notes never pass the total.
+    const credited = await creditedOf(scope.tx, invoiceId);
     if (amount.amount > invoice.total - credited) return refused(invalid(["amount"], "More than is left of the total after earlier credit notes.", "more_than_left"));
     return ok({ id: await issueCreditNote(scope, invoiceId, amount.amount, reason.trim()) });
   },
@@ -319,7 +322,7 @@ export const refundPayment = defineCommand({
   async run(scope, input) {
     const { tx, tenantId, now } = scope;
     const paymentId = input.id;
-    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for update`;
+    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for no key update`;
     const payment = await tx.payment.findFirst({ where: { AND: [{ id: paymentId }, paymentsInRange(scopeFilter(scope, "payment.refund"), await oldestLocationId(tx))] } });
     if (!payment) return refused(notFound("payment"));
     const current = { id: paymentId };
@@ -334,11 +337,11 @@ export const refundPayment = defineCommand({
     const given = refunds.reduce((sum, refund) => sum + refund.amount, ZERO);
     if (amount > payment.capturedAmount - given) return refusedWith(current, invalid(["amount"], "More than is left of the payment.", "more_than_left"));
 
-    // What of the payment is on each invoice, less refunds from it that wait for the provider.
+    // What of the payment is on each invoice. A refund from an invoice took its money off when it was made, also while it
+    // waits for the provider (holdRefundMoney).
     const allocations = await tx.paymentAllocation.findMany({ where: { paymentId, reversedAt: null } });
     const onInvoice = new Map<string, bigint>();
     for (const allocation of allocations) onInvoice.set(allocation.invoiceId, (onInvoice.get(allocation.invoiceId) ?? ZERO) + allocation.amount);
-    for (const refund of refunds) if (refund.invoiceId && !refund.settledAt) onInvoice.set(refund.invoiceId, (onInvoice.get(refund.invoiceId) ?? ZERO) - refund.amount);
     const credit = (await unallocated(tx, [payment])).get(payment.id)!;
     const fromCredit = amount < credit ? amount : credit;
     const rest = amount - fromCredit;
@@ -364,6 +367,11 @@ export const refundPayment = defineCommand({
       await tx.refund.create({
         data: { id: refundId, tenantId, paymentId, ...part, currency: payment.currency, reason, idempotencyKey: refundId, createdAt: now, updatedAt: now },
       });
+      if (part.invoiceId) {
+        // The payment is locked; the invoice comes second, in the same order as everywhere else.
+        await tx.$executeRaw`select 1 from invoice where id = ${part.invoiceId}::uuid for update`;
+        await holdRefundMoney(scope, refundId);
+      }
       if (throughProvider) await eventBus().publish(tx, { id: newId(), type: REFUND_REQUESTED, tenantId, occurredAt: now, entity: { type: "refund", id: refundId }, data: {} });
       else await settleRefund(scope, refundId);
     }
@@ -530,7 +538,7 @@ export const returnPayment = defineCommand({
   input: z.object({ id, reason: z.string(), version }),
   async run(scope, { id: paymentId, reason, version: seen }) {
     const { tx } = scope;
-    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for update`;
+    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for no key update`;
     const payment = await tx.payment.findFirst({ where: { AND: [{ id: paymentId }, paymentsInRange(scopeFilter(scope, "payment.refund"), await oldestLocationId(tx))] } });
     if (!payment) return refused(notFound("payment"));
     const text = reason.trim();
@@ -542,5 +550,58 @@ export const returnPayment = defineCommand({
     if (!result.ok) return refusedWith({ id: paymentId }, ...result.errors);
     await tx.payment.update({ where: { id: paymentId }, data: { failureReason: text } });
     return ok({ id: paymentId });
+  },
+});
+
+/**
+ * Puts credit of a payment on issued invoices of the same customer that wait for money (PILOT-B5), or that were written
+ * off. Money of a payment taken for an order goes only on invoices of that order. Nothing moves by itself. No invoice
+ * gets more than its balance, and the amounts cannot add up to more than the credit. The payment and the invoices are
+ * locked, the invoices in the order of their ids, as recordOfflinePayment does.
+ */
+export const allocatePayment = defineCommand({
+  name: "payment.allocate",
+  permission: "invoice.manage",
+  input: z.object({ id, allocations: z.array(z.object({ invoiceId: id, amount: money })), version }),
+  async run(scope, input) {
+    const { tx } = scope;
+    await tx.$executeRaw`select 1 from payment where id = ${input.id}::uuid for no key update`;
+    const payment = await tx.payment.findFirst({ where: { AND: [{ id: input.id }, paymentsInRange(scopeFilter(scope, "invoice.manage"), await oldestLocationId(tx))] } });
+    if (!payment) return refused(notFound("payment"));
+    const current = { id: payment.id };
+    if (input.version != null && input.version !== payment.version)
+      return refusedWith(current, { code: "CONFLICT", reason: "version_old", message: "The payment was changed in the meantime." });
+    if (!COUNTING_PAYMENT_STATUSES.includes(payment.status)) return refusedWith(current, { code: "INVALID_TRANSITION", message: "Only a received payment has credit." });
+    const errors: UserError[] = [];
+    if (input.allocations.length === 0) errors.push(invalid(["allocations"], "Choose the invoices that get the credit.", "required"));
+    if (new Set(input.allocations.map((entry) => entry.invoiceId.toLowerCase())).size !== input.allocations.length) errors.push(invalid(["allocations"], "An invoice is named twice."));
+    if (errors.length > 0) return refusedWith(current, ...errors);
+
+    const invoiceIds = input.allocations.map((entry) => entry.invoiceId.toLowerCase()).sort();
+    await tx.$executeRaw`select 1 from invoice where id = any(${invoiceIds}::uuid[]) order by id for update`;
+    const named = await tx.invoice.findMany({ where: { AND: [{ id: { in: invoiceIds } }, invoicesInRange(scopeFilter(scope, "invoice.manage"), await oldestLocationId(tx))] } });
+    const byId = new Map(named.map((invoice) => [invoice.id, invoice]));
+    const guards: UserError[] = [];
+    for (const [index, entry] of input.allocations.entries()) {
+      const invoice = byId.get(entry.invoiceId.toLowerCase());
+      const field = ["allocations", String(index), "invoiceId"];
+      if (!invoice || invoice.customerId !== payment.customerId) errors.push(invalid(field, "The invoice is not one of this customer."));
+      // Money taken for an order is kept for that order: it goes only on its invoices (Customer.credit leaves it out).
+      else if (payment.orderId && invoice.orderId !== payment.orderId) errors.push(invalid(field, "The money of this payment is kept for its order.", "other_order"));
+      else if (entry.amount.currency !== payment.currency || entry.amount.amount <= ZERO)
+        errors.push(invalid(["allocations", String(index), "amount"], "The amount must be above zero, in the currency of the company."));
+      else if (!PAYABLE_STATUSES.includes(invoice.status)) errors.push(invalid(field, "The invoice does not wait for money."));
+      else if (entry.amount.amount > invoice.balance) guards.push({ code: "GUARD_FAILED", reason: "amount_too_high", message: "More than the balance of the invoice.", field });
+    }
+    if (errors.length > 0) return refusedWith(current, ...errors);
+    if (guards.length > 0) return refusedWith(current, ...guards);
+    const sum = input.allocations.reduce((all, entry) => all + entry.amount.amount, ZERO);
+    if (sum > (await unallocated(tx, [payment])).get(payment.id)!) return refusedWith(current, invalid(["allocations"], "More than the credit of the payment.", "more_than_left"));
+    for (const entry of input.allocations) {
+      await allocate(scope, payment.id, entry.invoiceId.toLowerCase(), entry.amount.amount);
+      await refreshBalance(scope, entry.invoiceId.toLowerCase());
+    }
+    await tx.payment.update({ where: { id: payment.id }, data: { version: { increment: 1 }, updatedAt: scope.now } });
+    return ok({ id: payment.id });
   },
 });

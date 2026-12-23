@@ -26,7 +26,7 @@ query Customers($search: String, $after: String) {
 query CustomerPage($id: ID!, $subject: SubjectInput!) {
   tenant { country timeZone }
   # Money received that is on no invoice (PILOT-F5), shown only to a person who may read payments.
-  customer(id: $id) { ...CustomerFields credit { amount currency } }
+  customer(id: $id) { ...CustomerFields mergedInto { id } credit { amount currency } }
   notes(subject: $subject, first: 50) { nodes { id body createdAt author { name } } }
   customerTimeline(customerId: $id, first: 50) {
     nodes { id kind title subject { type id label } actor { name } occurredAt }

@@ -1,29 +1,31 @@
 /*
  * Design tokens of docs/ui/tokens.css as a Tailwind theme, so `bg-brand`, `text-muted`, `rounded-control` and so on exist.
  * Components use only these names, never raw colors. tokens.test.ts checks that the values equal the docs.
- * The fonts point to the variables of next/font, which load Poppins and Baloo 2 from the @fontsource packages.
+ * The fonts point to the variable of next/font, which loads Manrope from the @fontsource package.
  */
 @theme {
   /* Surface and text */
-  --color-page: #f4f6f7;
+  --color-page: #f2f8f8;
   --color-surface: #ffffff;
-  --color-surface-muted: #f3f4f6;
-  --color-text: #1a2027;
-  --color-text-muted: #4b5563;
-  --color-border: #e5e7eb;
-  --color-border-input: #7b8490;
+  --color-surface-muted: #eef6f4;
+  --color-text: #0d272b;
+  --color-text-muted: #546568;
+  --color-border: #dfe9e8;
+  --color-border-input: #6f8a8c;
 
   /* Brand. White-label companies replace --color-brand and --color-brand-soft. */
-  --color-brand: #246d73;
-  --color-brand-hover: #1f575c;
-  --color-brand-soft: #eaf7f8;
+  --color-brand: #027881;
+  --color-brand-hover: #006b73;
+  --color-brand-soft: #e9f6f3;
   --color-on-brand: #ffffff;
-  --color-accent: #e07c22; /* decoration only, never text or behind text */
-  --color-focus: #246d73;
+  --color-accent: #ff813c; /* decoration only, never text or behind text */
+  --color-logo: #3da1ad; /* the mark of ProRab, as in src/app/icon.svg; decoration only */
+  --color-logo-accent: #f9ab00;
+  --color-focus: #027881;
 
   /* Meaning */
-  --color-info: #246d73;
-  --color-info-soft: #eaf7f8;
+  --color-info: #027881;
+  --color-info-soft: #e9f6f3;
   --color-success: #15803d;
   --color-success-soft: #f0fdf4;
   --color-warning: #92400e;
@@ -32,13 +34,14 @@
   --color-danger-soft: #fef2f2;
 
   /* Type */
-  --font-body: var(--font-poppins), "Poppins", Arial, Helvetica, sans-serif;
-  --font-brand: var(--font-baloo), "Baloo 2", "Poppins", sans-serif; /* logo and marketing only */
+  --font-body: var(--font-manrope), "Manrope", Arial, Helvetica, sans-serif;
+  --font-brand: var(--font-manrope), "Manrope", Arial, sans-serif; /* the name of the product, as the logo of the website */
   --text-sm: 0.8125rem;
   --text-base: 0.875rem;
   --text-lg: 1rem;
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
+  --tracking-heading: -0.03em; /* headings are set tight, as on the website */
 
   /* Space: multiples of 4 px. Tailwind's spacing steps are 4 px too, so p-4 equals --space-4. */
   --space-1: 0.25rem;
@@ -49,10 +52,11 @@
   --space-8: 2rem;
 
   /* Shape */
-  --radius-control: 0.5rem;
-  --radius-card: 1rem;
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.06);
-  --shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.18);
+  --radius-control: 0.625rem;
+  --radius-card: 1.25rem;
+  --radius-pill: 9999px; /* buttons, badges and the counters of the menu */
+  --shadow-card: 0 1px 2px rgb(16 41 46 / 0.04), 0 12px 36px rgb(19 63 65 / 0.05);
+  --shadow-overlay: 0 15px 36px rgb(16 63 66 / 0.18);
 
   /* Size of controls */
   --control-height: 2.25rem;
