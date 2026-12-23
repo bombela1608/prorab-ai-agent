@@ -1,0 +1,35 @@
+{
+  "name": "How long a service takes",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "How long does pressure washing take?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "pressure"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Pressure washing takes about two hours and costs {{price:Pressure washing}}."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "two hours"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}
