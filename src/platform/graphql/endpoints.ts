@@ -3,6 +3,7 @@ import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockSt
 import { withRequestId, currentRequestId } from "@/platform/request";
 import type { RequestContext } from "@/platform/context";
 import { authenticateAccount } from "@/modules/identity/graphql";
+import { authenticatePortal } from "@/modules/portal/sessions";
 import { authenticateStaff } from "@/modules/team/access";
 import { accountSchema } from "./account/schema";
 import { portalSchema } from "./portal/schema";
@@ -19,7 +20,7 @@ export const PORTAL_GRAPHQL_PATH = "/portal/graphql";
 /**
  * The company of a request to `/t/{slug}/graphql`. authenticateStaff already found it: a member's context belongs to the
  * company of the slug, and a login without access to it gets a context without company. So the slug is not looked up
- * twice (#142).
+ * twice (#142). The portal uses it too: authenticatePortal takes only a session of the company of the host.
  */
 export async function companyOfStaffSession(_request: Request, session: RequestContext): Promise<string | null> {
   return session.tenantId || null;
@@ -46,12 +47,13 @@ const account = createGraphQLServer({
   onlyStoredOperations,
 });
 
-// Customers have no sessions before PILOT-B7, so the portal answers only its public operations; the others answer
-// UNAUTHENTICATED. Its pages add their stored operations with PILOT-F6.
+// A customer signs in on the host of the company (PILOT-B7). authenticatePortal takes only a session of that company,
+// so the company of a signed-in request is the company of the host. Its pages add their stored operations with PILOT-F6.
 const portal = createGraphQLServer({
   schema: portalSchema,
   endpoint: PORTAL_GRAPHQL_PATH,
-  authenticate: async () => null,
+  authenticate: (request) => authenticatePortal(request),
+  companyOf: companyOfStaffSession,
   storedOperations: (storedOperations as Record<string, Record<string, string>>).portal ?? {},
   onlyStoredOperations,
   publicLimit: portalLimit,
