@@ -8,7 +8,7 @@ import { funnelHref, leadsHref, type FunnelStep } from "./leads/lead-shared";
 // The block "Last 30 days" of the start page (PILOT-F7.D16): a funnel of leads created, leads with a sent quote and
 // leads won, each the count of its leads list with its share of the first; a bar opens that list.
 
-const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 
 /** The sign of a share that has no base: no leads, so no share. */
 export const NO_SHARE = "-";
