@@ -3,8 +3,8 @@ import { WITHDRAWN_FILE_DAYS } from "./rules";
 import { DAY_MS } from "@/platform/time/units";
 
 // Guards and effects of the workflow of a knowledge document version (docs/state-machines.md#knowledge-document-version),
-// PILOT-B2. The rows are in src/platform/transitions/definitions.ts. Notices to the uploader follow with the
-// notifications of PILOT-B10.
+// PILOT-B2. The rows are in src/platform/transitions/definitions.ts. The uploader is told of a failed version by
+// tellKnowledgeFailed in src/modules/notifications/handlers.ts (PILOT-B10).
 
 /** A version can be read again only while its file is stored. */
 export const fileStillStored: Guard = async ({ scope, record }) => {

@@ -2,8 +2,8 @@ import { expect, test, type Browser, type Locator, type Page } from "@playwright
 import { expectNoAxeErrors, freshRecord, mockErrorOnce, scrollsSideways, signIn } from "./helpers";
 
 // MVP-F8, the page of a specialist, on the mock. Dina Roy is the specialist of alpha. A test that reports a visit makes
-// its own with freshRecord, so a retry finds it as it was; her seed visits of today at 00:10 and 11:30 are for the
-// tests whose steps never reach the mock (src/mocks/orders.ts).
+// its own with freshRecord, so a retry finds it as it was; her seed visit of today at 11:30 is for the tests
+// whose steps never reach the mock (src/mocks/orders.ts).
 
 /** The smallest phone that the story names, and a large finger: 48 px. */
 const PHONE = { width: 360, height: 740 };
@@ -325,8 +325,10 @@ test("My visits opens again without a connection, with the time of its data", as
 });
 
 test("signing out with waiting steps asks first and then deletes them", async ({ page }) => {
+  // A fresh visit: if a step reaches the mock after all, the retry still finds a visit with its steps (#665).
+  const visitId = await freshVisit(page, "Kim Moss", "Drain cleaning", "today", "00:10");
   await signIn(page, "Specialist", "/t/alpha/work");
-  await visitLink(page, /00:10 · Drain cleaning.*Kim Moss/).click();
+  await visitById(page, visitId).click();
   await expect(page.getByRole("heading", { name: "Drain cleaning", level: 1 })).toBeVisible();
   await page.context().setOffline(true);
   await page.getByRole("button", { name: "More steps" }).click();

@@ -2,6 +2,7 @@ import { Repeater } from "graphql-yoga";
 import type { EventBus, DomainEvent } from "@/platform/events";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
+import { errorFields, log } from "@/platform/log";
 import { liveUpdates } from "@/platform/live";
 import { APPOINTMENT, CREATED_EVENT } from "@/platform/transitions";
 import { readAppointment, type Visit } from "./queries";
@@ -38,7 +39,8 @@ export function subscribeScheduleChanged(_parent: unknown, args: { locationId?: 
         .then((visit) => {
           if (visit && (!args.locationId || visit.locationId === args.locationId)) void push(visit);
         })
-        .catch(() => undefined);
+        // Logged, not swallowed, so a subscription that goes silent says why (#734). Ids only.
+        .catch((error: unknown) => log.warn("A live update of the schedule could not be read", { tenantId: session.tenantId, id: message.id, ...errorFields(error) }));
     });
     await stop;
     await stopListening();
