@@ -5,7 +5,8 @@ import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, describe, expect, it } from "vitest";
 import { BaseStack, DMARC, REPOSITORY_NAME, VERCEL_ROOT_ADDRESS, VERCEL_WWW_TARGET } from "./base";
 import { GITHUB_ENVIRONMENT, GITHUB_REPOSITORY, GitHubReleaseStack, RELEASE_ROLE_NAME, trustedSubjects } from "./github";
-import { DEMO_ENABLED, DEMO_PURGE_COMMAND, EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SIGN_UP_OPEN, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
+import { EMBEDDINGS_CPU, EMBEDDINGS_MEMORY_MB, EMBEDDINGS_NAMESPACE, EMBEDDINGS_PORT } from "./embeddings";
+import { DEMO_ENABLED, EMBEDDINGS_ONLINE, DEMO_PURGE_COMMAND, EVENT_WAIT_MS, KEEP_DAYS, NOT_IN_ADDRESS, ProrabStack, SIGN_UP_OPEN, SITE_DOWN_MINUTES, START_GRACE } from "./stack";
 
 // MVP-I5: the rules of "Behaviour" as the template states them. No AWS account is needed.
 
@@ -17,10 +18,10 @@ beforeAll(() => {
 });
 
 const env = { region: "us-east-1" };
-function stackWith(running: boolean) {
+function stackWith(running: boolean, embeddings?: boolean) {
   const app = new cdk.App();
   const base = new BaseStack(app, "Base", { env, domain: "example.com" });
-  return new ProrabStack(app, "Test", { env, domain: "example.com", zone: base.zone, alarmEmail: "alarms@example.com", imageTag: "abc123", running });
+  return new ProrabStack(app, "Test", { env, domain: "example.com", zone: base.zone, alarmEmail: "alarms@example.com", imageTag: "abc123", running, embeddings });
 }
 
 type Resource = { Properties: Record<string, unknown> };
@@ -370,5 +371,54 @@ describe("the chat widget host (#177, #179)", () => {
   it("is in the certificate of the load balancer and points at it", () => {
     template.hasResourceProperties("AWS::CertificateManager::Certificate", { DomainName: "app.example.com", SubjectAlternativeNames: ["widget.example.com"] });
     template.hasResourceProperties("AWS::Route53::RecordSet", { Name: "widget.example.com.", Type: "A" });
+  });
+});
+
+describe("the embedding service (PILOT-B2)", () => {
+  type Ingress = { IpProtocol: string; FromPort: number; ToPort: number; Description: string; SourceSecurityGroupId?: unknown; CidrIp?: string };
+  const environmentOf = (synth: Template, name: string) => {
+    const tasks = Object.values(synth.findResources("AWS::ECS::TaskDefinition") as Record<string, Resource>);
+    const container = tasks
+      .map((task) => (task.Properties.ContainerDefinitions as { Name: string; Environment?: { Name: string; Value: unknown }[] }[])[0])
+      .find((one) => one.Name === name)!;
+    return Object.fromEntries((container.Environment ?? []).map((entry) => [entry.Name, entry.Value]));
+  };
+
+  it("is off until the owner approves its cost: no task, no private name, and no EMBEDDINGS_ADAPTER", () => {
+    expect(EMBEDDINGS_ONLINE).toBe(false);
+    template.resourceCountIs("AWS::ServiceDiscovery::PrivateDnsNamespace", 0);
+    template.resourcePropertiesCountIs("AWS::ECS::TaskDefinition", { RuntimePlatform: { CpuArchitecture: "X86_64" } }, 0);
+    for (const name of ["web", "worker", "release"]) {
+      const environment = environmentOf(template, name);
+      expect(environment).not.toHaveProperty("EMBEDDINGS_ADAPTER");
+      expect(environment).not.toHaveProperty("EMBEDDINGS_URL");
+    }
+  });
+
+  it("switched on, runs BGE-M3 in one amd64 task that the application, the worker and a release task reach by name", () => {
+    const on = Template.fromStack(stackWith(true, true));
+    on.hasResourceProperties("AWS::ECS::TaskDefinition", {
+      Cpu: String(EMBEDDINGS_CPU),
+      Memory: String(EMBEDDINGS_MEMORY_MB),
+      RuntimePlatform: { CpuArchitecture: "X86_64", OperatingSystemFamily: "LINUX" },
+      ContainerDefinitions: [Match.objectLike({ Name: "embeddings", PortMappings: [Match.objectLike({ ContainerPort: EMBEDDINGS_PORT })] })],
+    });
+    on.hasResourceProperties("AWS::ServiceDiscovery::PrivateDnsNamespace", { Name: EMBEDDINGS_NAMESPACE });
+    on.hasResourceProperties("AWS::ECS::Service", { DesiredCount: 1, ServiceRegistries: Match.anyValue() });
+    for (const name of ["web", "worker", "release"]) {
+      expect(environmentOf(on, name)).toMatchObject({ EMBEDDINGS_ADAPTER: "tei", EMBEDDINGS_URL: `http://embeddings.${EMBEDDINGS_NAMESPACE}` });
+    }
+    // Only these three groups may ask it, only on its port, and nothing from the internet.
+    const ingress = Object.values(on.findResources("AWS::EC2::SecurityGroupIngress") as Record<string, Resource>)
+      .map((rule) => rule.Properties as Ingress)
+      .filter((rule) => rule.Description.startsWith("Embeddings for"));
+    expect(ingress.map((rule) => rule.Description).sort()).toEqual(["Embeddings for a release task", "Embeddings for the application", "Embeddings for the worker"]);
+    for (const rule of ingress) expect(rule).toMatchObject({ IpProtocol: "tcp", FromPort: EMBEDDINGS_PORT, ToPort: EMBEDDINGS_PORT });
+    const groups = Object.values(on.findResources("AWS::EC2::SecurityGroup") as Record<string, Resource>).map((group) => group.Properties);
+    for (const group of groups) {
+      for (const rule of (group.SecurityGroupIngress as Ingress[] | undefined) ?? []) {
+        if (rule.FromPort === EMBEDDINGS_PORT && rule.CidrIp === "0.0.0.0/0") expect(String(group.GroupDescription)).toMatch(/LB/);
+      }
+    }
   });
 });
