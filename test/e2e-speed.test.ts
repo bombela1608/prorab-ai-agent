@@ -127,3 +127,44 @@ describe("the tries of a speed test", () => {
     expect(check.tried()).toBe(1);
   });
 });
+
+// Review of #706: a try with too few frames is no measurement, and an inconclusive runner names the tries before it.
+describe("the tries of a speed test, follow-up", () => {
+  const budgets = { frames: 34 };
+  const answers = (list: (Numbers | Error)[]) => {
+    let index = 0;
+    return {
+      measure: () => {
+        const answer = list[Math.min(index++, list.length - 1)];
+        return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+      },
+      tried: () => index,
+    };
+  };
+
+  it("never counts a try with fewer frames than the minimum as within, and logs the count", async () => {
+    const lines: string[] = [];
+    const { measure, tried } = answers([
+      { frames: 17, "frames while dragging": 5 },
+      { frames: 17, "frames while dragging": 40 },
+    ]);
+    expect(await measureWithinBudgets("Busy day", measure, budgets, (line) => lines.push(line), { "frames while dragging": 20 })).toEqual({ frames: 17, "frames while dragging": 40 });
+    expect(tried()).toBe(2);
+    expect(lines[0]).toBe("Busy day, try 1 of 3: frames 17 ms (budget: under 34 ms), frames while dragging 5 (at least 20): too few to measure.");
+    expect(lines[1]).toBe("Busy day, try 2 of 3: frames 17 ms (budget: under 34 ms), frames while dragging 40 (at least 20).");
+  });
+
+  it("fails when every try is too short, so a measurement that silently got shorter is seen", async () => {
+    const { measure } = answers([{ frames: 17, "frames while dragging": 3 }]);
+    await expect(measureWithinBudgets("Busy day", measure, budgets, () => {}, { "frames while dragging": 20 })).rejects.toThrow(OverBudgetError);
+    const missing = answers([{ frames: 17 }]);
+    await expect(measureWithinBudgets("Busy day", missing.measure, budgets, () => {}, { "frames while dragging": 20 })).rejects.toThrow(OverBudgetError);
+  });
+
+  it("names the tries before an inconclusive runner in its message", async () => {
+    const { measure } = answers([{ frames: 50 }, new RunnerTooSlowError("Inconclusive: the runner was slow.")]);
+    const error = await measureWithinBudgets("Busy day", measure, budgets, () => {}).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(RunnerTooSlowError);
+    expect((error as Error).message).toBe("Inconclusive: the runner was slow. Before it: try 1: frames 50 ms (budget: under 34 ms).");
+  });
+});
