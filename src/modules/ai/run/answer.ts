@@ -7,7 +7,7 @@ import { newId } from "@/platform/ids";
 import { withTenant } from "@/platform/tenancy";
 import { CONVERSATION, mustTransition } from "@/platform/transitions";
 import type { LanguageModel } from "../model";
-import { languageModels } from "../model/select";
+import { companyModels } from "../model/company";
 import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, HISTORY_MESSAGES, PROMPT_VERSION, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
 import { runLoop, type LoopResult } from "./loop";
 import { historyOf, instructionsOf } from "./prompt";
@@ -50,7 +50,7 @@ export function allowedHosts(origins: readonly string[]): string[] {
 const HISTORY_READ = HISTORY_MESSAGES + Math.ceil(SUMMARY_CHARS / SUMMARY_MESSAGE_CHARS) * 2;
 
 export interface AnswerOptions {
-  /** The model; by default the one of AI_MODEL. */
+  /** The model; by default the one of AI_MODEL, and none for a copy of the demo company (companyModels). */
   model?: LanguageModel | null;
   /** The fallback, with `model`; by default the one of AI_FALLBACK_MODEL. */
   fallback?: LanguageModel | null;
@@ -70,8 +70,13 @@ export const ANSWER_TOOLS = [...READ_TOOLS, ...PERSON_TOOLS];
  * The first model and the fallback of a run. A conversation that the fallback answered last stays with it, and the
  * first model becomes its fallback.
  */
-export function modelsFor(options: { model?: LanguageModel | null; fallback?: LanguageModel | null }, lastModel: string | null): [LanguageModel | null, LanguageModel | null] {
-  const set = options.model === undefined ? languageModels() : { main: options.model, fallback: options.fallback ?? null };
+export async function modelsFor(
+  tenantId: string,
+  options: { model?: LanguageModel | null; fallback?: LanguageModel | null },
+  lastModel: string | null,
+): Promise<[LanguageModel | null, LanguageModel | null]> {
+  // A copy of the demo company has none (companyModels, PILOT-B11).
+  const set = options.model === undefined ? await companyModels(tenantId) : { main: options.model, fallback: options.fallback ?? null };
   if (set.main && set.fallback && lastModel === set.fallback.id) return [set.fallback, set.main];
   return [set.main, set.fallback];
 }
@@ -124,7 +129,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   const tools: ToolScope = { tenantId, context: aiContext(tenantId, agent.id, event.id, now), now, zone: company.timeZone, conversationId };
 
   const clockNow = localNow(now, company.timeZone);
-  const [model, fallback] = modelsFor(options, lastModel);
+  const [model, fallback] = await modelsFor(tenantId, options, lastModel);
   // Switched off, outside its hours or above the daily cost, AI hands over without asking the model (PILOT-B3.5).
   const loop: LoopResult = model && !off
     ? await runLoop({
