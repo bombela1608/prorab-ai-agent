@@ -1,7 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { BUILD_MS, buildDemo, prepareDemo, ROLE_BUTTONS, startFromSignIn, TOUR_ORDER_SEARCH, visitor } from "./demo";
 import { reactStarted } from "./helpers";
+import { tourCheck, tourNextMissing, tourStepMissing } from "./tour";
 import { signUpAndConfirm, uniqueEmail } from "./real";
 
 // PILOT-I6.1 (#588): the demo on the production build, with the real server and the demo copy of `npm run demo:build`.
@@ -20,48 +22,8 @@ const REFUSAL = { code: "READ_ONLY", reason: "demo" };
 const STORED_OPERATIONS = "src/generated/graphql/operations.json";
 /** The header that marks a change sent by our pages (IDEMPOTENCY_KEY_HEADER). */
 const IDEMPOTENCY_KEY = "idempotency-key";
-/** A build of the demo copy with its year of data takes 1 to 4 minutes, longer on a busy computer. */
-const BUILD_MS = 480_000;
-const PHONE = { width: 390, height: 844 };
-/** The orders found by the number of the order of the tour, SO-512 (SEARCH_PARAM of the orders list). */
-const TOUR_ORDER_SEARCH = "/t/demo/orders?search=SO-512";
 
-type Role = "owner" | "specialist";
-const ROLE_BUTTONS: Record<Role, string> = { owner: "Look as the owner", specialist: "Look as the specialist" };
-
-/** Builds a new copy of the demo company and gives it the address `demo`, as the release and each night do. */
-function buildDemo() {
-  execFileSync("npm", ["run", "demo:build"], { stdio: ["ignore", "ignore", "inherit"], timeout: BUILD_MS });
-}
-
-test.beforeAll(() => {
-  test.setTimeout(BUILD_MS);
-  buildDemo();
-  // About a dozen starts below, and each run locally comes from the same address as the last.
-  execFileSync("npx", ["tsx", "e2e/setup/forget-demo-starts.ts"], { stdio: ["ignore", "ignore", "inherit"] });
-});
-
-/** A browser of its own, so each visitor has a session of their own. */
-async function visitor(browser: Browser, phone = false): Promise<Page> {
-  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, ...(phone ? { viewport: PHONE } : {}) });
-  return context.newPage();
-}
-
-/** Opens the demo as a visitor does: from sign-in, through "Try the demo", to the first page of the role. The tour of the
- * role starts there (PILOT-F11); it is ended unless the test is about it, so its box covers nothing. */
-async function startFromSignIn(page: Page, role: Role, keepTour = false) {
-  await page.goto("/account/sign-in");
-  await page.getByRole("link", { name: "Try the demo" }).click();
-  await expect(page).toHaveURL(/\/demo$/);
-  await reactStarted(page);
-  await page.getByRole("button", { name: ROLE_BUTTONS[role] }).click();
-  await page.waitForURL(role === "owner" ? /\/t\/demo$/ : /\/t\/demo\/work$/);
-  await expect(page.getByRole("region", { name: "Demo" })).toContainText("Demo of an invented company. Changes are switched off.");
-  if (!keepTour) {
-    await page.getByRole("dialog").getByRole("button", { name: "End tour" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-  }
-}
+test.beforeAll(prepareDemo);
 
 /** Counts the changes the page sends: our pages mark each with the idempotency key. */
 function countChanges(page: Page): () => number {
@@ -103,6 +65,24 @@ test("@release-gate the office tour finds the records and the element of every s
     if (number < OFFICE_TOUR.length) await box.getByRole("button", { name: "Next" }).click();
   }
   await expect(page.getByRole("dialog").getByRole("button", { name: "Take the phone tour" })).toBeVisible();
+  await page.context().close();
+});
+
+/** The `data-tour` of each step of the phone tour (PHONE_TOUR of src/app/demo/tours.ts), in order. */
+const PHONE_TOUR = ["work-visits", "visit-next-step", "visit-steps", "visit-extras", "demo-banner"];
+
+test("the phone tour finds the visit and the element of every step in the demo copy", async ({ browser }) => {
+  const page = await visitor(browser, true);
+  await startFromSignIn(page, "specialist", true);
+  for (const [index, target] of PHONE_TOUR.entries()) {
+    const number = index + 1;
+    const box = page.getByRole("dialog");
+    await expect(box, `step ${number} shows its box`).toContainText(`${number} of ${PHONE_TOUR.length}`);
+    await expect(page.locator(`[data-tour="${target}"]`).first(), `step ${number} finds its element "${target}"`).toBeVisible();
+    await expect(page.locator("[data-tour-spotlight]"), `step ${number} lights its element`).toHaveCount(1);
+    if (number < PHONE_TOUR.length) await box.getByRole("button", { name: "Next" }).click();
+  }
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Take the office tour" })).toBeVisible();
   await page.context().close();
 });
 
@@ -194,6 +174,56 @@ test.describe("refused changes, with the reason on the page", () => {
     expect(changes()).toBe(0);
     await page.context().close();
   });
+});
+
+/** The pages of the office tour, by the element of their step: the walk of the tour opens the records of the demo copy. */
+async function officeTourPages(page: Page): Promise<Record<string, string>> {
+  const pages: Record<string, string> = {};
+  for (const [index, target] of OFFICE_TOUR.entries()) {
+    await tourCheck(expect(page.locator(`[data-tour="${target}"]`).first()).toBeVisible(), () => tourStepMissing("office", index, OFFICE_TOUR, page.url()));
+    pages[target] = new URL(page.url()).pathname;
+    if (index + 1 < OFFICE_TOUR.length) {
+      const next = page.getByRole("dialog").getByRole("button", { name: "Next" });
+      await tourCheck(expect(next).toBeVisible(), () => tourNextMissing("office", index, OFFICE_TOUR, page.url()));
+      await next.click();
+    }
+  }
+  await page.getByRole("dialog").getByRole("button", { name: "End tour" }).click();
+  return pages;
+}
+
+// PILOT-I6 done when 1: a refused change on each page of the tours. The dashboard, the order, the calendar, the invoice
+// and the visit of /work have their own tests above; these are the other pages of the office tour.
+test("every other page of the office tour refuses a change, with the reason", async ({ browser }) => {
+  const page = await visitor(browser);
+  await startFromSignIn(page, "owner", true);
+  const pages = await officeTourPages(page);
+  const changes = countChanges(page);
+
+  // The conversation of the inbox: a reply cannot be sent.
+  await page.goto(pages["conversation"]);
+  await expectRefused(page.getByRole("button", { name: "Send", exact: true }));
+
+  // Leads: a new lead can be filled in but not saved.
+  await page.goto(pages["lead-stages"]);
+  await page.getByRole("button", { name: "New lead" }).click();
+  await expectRefused(page.getByRole("dialog", { name: "New lead" }).getByRole("button", { name: "Save" }));
+
+  // Payments: a payment cannot be taken back.
+  await page.goto(pages["payments-list"]);
+  await page.getByRole("button", { name: "Take back" }).first().click();
+  await expectRefused(page.getByRole("dialog").getByRole("button", { name: "Take back" }));
+
+  // The customer: a note cannot be added.
+  await page.goto(`${pages["customer-history"]}?tab=notes`);
+  await expectRefused(page.getByRole("button", { name: "Add note" }));
+
+  // The quote: it cannot be withdrawn, and the button says why, as on the other pages (#691).
+  await page.goto(pages["quote-lines"]);
+  await expectRefused(page.getByRole("button", { name: "Withdraw", exact: true }));
+  await expect(page.getByText("To approve").first()).toBeVisible();
+  expect(changes()).toBe(0);
+  await page.context().close();
 });
 
 test("a real login is signed out only after the question, and stays signed in without it", async ({ page }) => {

@@ -245,7 +245,7 @@ function ColumnTable({ loaded, targets, onPick }: { loaded: Loaded; targets: (Ta
                     aria-label={t("customers.import.fieldOf", { column: name })}
                     value={targets[index] ?? SKIP}
                     onChange={(event) => onPick(index, event.target.value)}
-                    className="min-h-control w-48 rounded-control border border-border-input bg-surface px-3 text-base text-text sm:w-56"
+                    className="min-h-control-touch lg:min-h-control w-48 rounded-control border border-border-input bg-surface px-3 text-base text-text sm:w-56"
                   >
                     <option value={SKIP}>{t("customers.import.skip")}</option>
                     {TARGETS.map((target) => (
