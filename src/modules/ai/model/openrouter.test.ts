@@ -62,7 +62,9 @@ describe("OpenRouter requests (PILOT-B3, done when 5)", () => {
       "test-org/test-model-v1",
     );
     expect(body.messages[0]).toEqual({ role: "system", content: [{ type: "text", text: SAMPLE_REQUEST.instructions, cache_control: { type: "ephemeral" } }] });
-    expect(body.messages.slice(1).map((message) => message.role)).toEqual(["user", "assistant", "tool"]);
+    // The time of now is a message of the system after the conversation, without the mark of the cache (#685).
+    expect(body.messages.slice(1).map((message) => message.role)).toEqual(["user", "assistant", "tool", "system"]);
+    expect(body.messages.at(-1)).toEqual({ role: "system", content: [{ type: "text", text: SAMPLE_REQUEST.time }] });
     expect(body.messages[2]).toMatchObject({ tool_calls: [{ id: "c1", function: { name: "find_slots", arguments: '{"service":"Windows"}' } }] });
     expect(body.tools[0]).toEqual({ type: "function", function: SAMPLE_REQUEST.tools[0] });
     expect(body).toMatchObject({ max_tokens: 300, usage: { include: true } });

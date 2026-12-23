@@ -64,6 +64,8 @@ describe("waitForStop", () => {
     const error = await waitForStop(() => ({ lastStatus: "RUNNING" }), sleep, now, DEMO_BUILD).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(TaskStillRunsError);
     expect((error as Error).message).toMatch(/demo build of the release before still runs after 15 minutes. Nothing changed online/);
+    // A build of a release may first wait for the nightly build behind DEMO_BUILD_LOCK: the message says so.
+    expect((error as Error).message).toContain("It may have waited for the nightly build first (DEMO_BUILD_LOCK");
     expect(now()).toBeLessThan(DEMO_WAIT_MINUTES * 60_000 + MIGRATION_POLL_SECONDS * 1000 + 1);
   });
 });
@@ -142,6 +144,7 @@ describe("the demo build of a release", () => {
   it("logs which mode the release uses", () => {
     expect(demoBuildModeLine("background")).toMatch(/^Demo build: in the background\./);
     expect(demoBuildModeLine("wait")).toMatch(/^Demo build: in the release job, which waits for it\. The release role may not list tasks \(ecs:ListTasks\)/);
+    expect(demoBuildModeLine("wait")).toContain("Adding ecs:ListTasks to the release role (deploy ProrabGitHub, infra/github.ts; owner's approval) switches releases to the background build");
     const build = release.slice(release.indexOf("async function buildDemo("), release.indexOf("/** The version that runs now:"));
     expect(build.indexOf("demoBuildModeLine(mode)")).toBeLessThan(build.indexOf("startReleaseTask("));
   });

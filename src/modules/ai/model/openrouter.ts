@@ -26,7 +26,7 @@ const SERVER_STATUSES = new Set([404, 408, 429]);
 const SERVER_ERROR_FROM = 500;
 
 type OpenRouterMessage =
-  | { role: "system"; content: { type: "text"; text: string; cache_control: { type: "ephemeral" } }[] }
+  | { role: "system"; content: { type: "text"; text: string; cache_control?: { type: "ephemeral" } }[] }
   | { role: "user"; content: string }
   | { role: "assistant"; content: string; tool_calls?: { id: string; type: "function"; function: { name: string; arguments: string } }[] }
   | { role: "tool"; tool_call_id: string; content: string };
@@ -40,12 +40,13 @@ function messageOf(message: ModelMessage): OpenRouterMessage {
 
 /**
  * The body of one request for `model`, the part after `openrouter:`. The instructions come first and are marked for the
- * cache, then the tools, as PILOT-B3 decides; `usage` asks OpenRouter for the cost of the request.
+ * cache, then the tools, as PILOT-B3 decides; the time of now is a message of the system after the conversation, outside
+ * the cache (#685); `usage` asks OpenRouter for the cost of the request.
  */
 export function buildOpenRouterRequest(request: ModelRequest, model: string) {
   return {
     model,
-    messages: [{ role: "system", content: [{ type: "text", text: request.instructions, cache_control: { type: "ephemeral" } }] } as OpenRouterMessage, ...request.messages.map(messageOf)],
+    messages: [{ role: "system", content: [{ type: "text", text: request.instructions, cache_control: { type: "ephemeral" } }] } as OpenRouterMessage, ...request.messages.map(messageOf), { role: "system", content: [{ type: "text", text: request.time }] }],
     tools: request.tools.map((tool) => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } })),
     max_tokens: request.maxOutputTokens,
     usage: { include: true },

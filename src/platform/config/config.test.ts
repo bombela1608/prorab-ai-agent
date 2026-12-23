@@ -42,6 +42,7 @@ describe("loadConfig", () => {
   it("asks for the settings that the chosen adapter needs", () => {
     const error = errorOf({ ...example, FILES_BUCKET: undefined, SMTP_HOST: undefined });
     expect(error.settings.sort()).toEqual(["FILES_BUCKET", "SMTP_HOST"]);
+    expect(errorOf({ ...example, GEOCODER_ADAPTER: "amazon-location" }).settings).toEqual(["GEOCODER_REGION"]);
   });
 
   it("trusts one proxy unless told otherwise, and refuses a number that is not whole", () => {
@@ -59,7 +60,7 @@ describe("loadConfig", () => {
     });
 
     it("refuses every fake adapter", () => {
-      const fakes = { FILES_ADAPTER: "fake", EMAIL_ADAPTER: "fake", EVENTS_ADAPTER: "fake", LIVE_ADAPTER: "fake", ERRORS_ADAPTER: "fake" };
+      const fakes = { FILES_ADAPTER: "fake", EMAIL_ADAPTER: "fake", EVENTS_ADAPTER: "fake", LIVE_ADAPTER: "fake", ERRORS_ADAPTER: "fake", GEOCODER_ADAPTER: "fake" };
       const error = errorOf({ ...production, ...fakes });
       expect(error.settings.sort()).toEqual(Object.keys(fakes).sort());
       expect(error.message).toContain("FILES_ADAPTER must not be fake in production");
@@ -86,7 +87,15 @@ describe("loadConfig", () => {
     // only belong on this computer or in the release task. The production build of the end-to-end tests keeps them.
     describe("in the built image (#177)", () => {
       const KEY = `prod-1:${"k".repeat(43)}`;
-      const image = { ...production, APP_VERSION: "abc123", WIDGET_TOKEN_KEYS: KEY, LINK_SIGNING_KEYS: KEY, PURGE_DATABASE_URL: undefined };
+      const image = {
+        ...production,
+        APP_VERSION: "abc123",
+        WIDGET_TOKEN_KEYS: KEY,
+        LINK_SIGNING_KEYS: KEY,
+        PURGE_DATABASE_URL: undefined,
+        GEOCODER_ADAPTER: "amazon-location",
+        GEOCODER_REGION: "us-east-1",
+      };
 
       it("accepts its own widget key, no purge login and a public APP_URL", () => {
         expect(loadConfig(image, "app")).toMatchObject({ APP_VERSION: "abc123" });
@@ -121,6 +130,14 @@ describe("loadConfig", () => {
         const error = errorOf({ ...image, AI_MODEL: "openrouter:org/model-v1" });
         expect(error.settings).toEqual(["AI_MODEL"]);
         expect(error.message).toContain("AI_MODEL must be on approvedModels");
+      });
+
+      it("refuses made-up positions of addresses (PILOT-B6)", () => {
+        expect(example.GEOCODER_ADAPTER).toBe("simulated");
+        const error = errorOf({ ...image, GEOCODER_ADAPTER: "simulated" });
+        expect(error.settings).toEqual(["GEOCODER_ADAPTER"]);
+        expect(error.message).toContain("GEOCODER_ADAPTER must not be simulated online");
+        expect(loadConfig({ ...image, GEOCODER_ADAPTER: undefined, GEOCODER_REGION: undefined }, "worker").GEOCODER_ADAPTER).toBeUndefined();
       });
 
       it("refuses an APP_URL on this computer", () => {

@@ -11,13 +11,13 @@ import { documentBranding } from "@/modules/branding/documents";
 import { readContact, type CompanyContact } from "@/modules/company/contact";
 import { formatDate, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
-import { locationOfInvoice } from "./billing";
-import { addressLines, renderInvoicePdf, type InvoiceDocument } from "./pdf";
+import { CREDIT_NOTE_ISSUED, locationOfInvoice } from "./billing";
+import { addressLines, renderCreditNotePdf, renderInvoicePdf, type InvoiceDocument } from "./pdf";
 import { REFUND_REQUESTED, sendRefund } from "./refunds";
 
 // The worker makes the PDF of an issued invoice once and sends it to the customer (MVP-B8). invoiceSend sends the same
 // PDF again. A failed send sets sendFailedAt and throws, so the event bus tries again; the email follows once the
-// service is back.
+// service is back. The PDF of a credit note is made the same way, once (PILOT-B5); it is not emailed.
 
 /** Asks the worker to send an issued invoice again, to `data.recipient`. */
 export const INVOICE_SEND_REQUESTED = "invoice.send_requested";
@@ -100,26 +100,71 @@ export async function invoicePdf(tenantId: string, invoiceId: string, now: Date)
     await tx.$executeRaw`select 1 from invoice where id = ${invoiceId}::uuid for update`;
     const current = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, include: { pdfFile: true } });
     if (current.pdfFile) return current.pdfFile;
-    const row = await tx.fileObject.create({
-      data: {
-        id: newId(),
-        tenantId,
-        storageKey,
-        name: `${invoice.number}.pdf`,
-        mimeType: PDF_TYPE,
-        sizeBytes: BigInt(content.length),
-        checksum: createHash("sha256").update(content).digest("hex"),
-        // The server made it, so it is checked.
-        scanState: "clean",
-        uploadedByType: "system",
-        createdAt: now,
-        updatedAt: now,
-      },
-    });
+    const row = await pdfFileRow(tx, { tenantId, storageKey, name: `${invoice.number}.pdf`, content, now });
     await tx.invoice.update({ where: { id: invoiceId }, data: { pdfFileId: row.id } });
     return row;
   });
   return { file, content };
+}
+
+/** The row of a PDF that the server made. */
+function pdfFileRow(tx: Transaction, file: { tenantId: string; storageKey: string; name: string; content: Uint8Array; now: Date }) {
+  return tx.fileObject.create({
+    data: {
+      id: newId(),
+      tenantId: file.tenantId,
+      storageKey: file.storageKey,
+      name: file.name,
+      mimeType: PDF_TYPE,
+      sizeBytes: BigInt(file.content.length),
+      checksum: createHash("sha256").update(file.content).digest("hex"),
+      // The server made it, so it is checked.
+      scanState: "clean",
+      uploadedByType: "system",
+      createdAt: file.now,
+      updatedAt: file.now,
+    },
+  });
+}
+
+/**
+ * Makes the PDF of a credit note once, like the PDF of an invoice: the key is fixed per credit note, and only one row
+ * names it. The company and the customer are those of its invoice. A company that is closing gets no PDF.
+ * Cost: three reads, one render and one write to the file store; nothing when the PDF exists.
+ */
+export async function makeCreditNotePdf(event: DomainEvent): Promise<void> {
+  const { tenantId } = event;
+  const creditNoteId = event.entity.id;
+  const now = new Date();
+  const note = await withTenant(tenantId, async (tx) => {
+    const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { status: true } });
+    const row = await tx.creditNote.findUniqueOrThrow({ where: { id: creditNoteId } });
+    if (tenant.status !== SERVING_STATUS || row.pdfFileId) return null;
+    return { row, document: (await documentOf(tx, row.invoiceId)).document };
+  });
+  if (!note) return;
+  const { row, document } = note;
+  const content = await renderCreditNotePdf({
+    company: document.company,
+    number: row.number,
+    invoiceNumber: document.number,
+    issuedAt: row.createdAt,
+    timeZone: document.timeZone,
+    currency: row.currency,
+    customer: document.customer,
+    reason: row.reason,
+    amount: row.amount,
+    tax: row.taxTotal,
+  });
+  const storageKey = `${tenantId}/credit-notes/${creditNoteId}.pdf`;
+  await fileStore().write({ key: storageKey, content, contentType: PDF_TYPE });
+  await withTenant(tenantId, async (tx) => {
+    await tx.$executeRaw`select 1 from credit_note where id = ${creditNoteId}::uuid for update`;
+    const current = await tx.creditNote.findUniqueOrThrow({ where: { id: creditNoteId }, select: { pdfFileId: true } });
+    if (current.pdfFileId) return;
+    const file = await pdfFileRow(tx, { tenantId, storageKey, name: `${row.number}.pdf`, content, now });
+    await tx.creditNote.update({ where: { id: creditNoteId }, data: { pdfFileId: file.id } });
+  });
 }
 
 /** How the customer reaches the company: by its phone and email when it gave them (#243), otherwise by its address. */
@@ -188,4 +233,5 @@ export function registerFinanceHandlers(bus: EventBus): void {
   bus.on("invoice.issued", sendInvoice);
   bus.on(INVOICE_SEND_REQUESTED, sendInvoice);
   bus.on(REFUND_REQUESTED, sendRefund);
+  bus.on(CREDIT_NOTE_ISSUED, makeCreditNotePdf);
 }
