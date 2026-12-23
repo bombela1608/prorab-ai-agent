@@ -106,7 +106,7 @@ export function FilterBar({ state }: { state: UrlFilters }) {
               id={`${id}-${filter.name}`}
               value={state.draft[filter.name] ?? ""}
               onChange={(event) => state.set(filter.name, event.target.value)}
-              className="min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base text-text"
+              className="min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface px-3 text-base text-text"
             >
               <option value="">{filter.allLabel}</option>
               {filter.options.map((option) => (
@@ -130,7 +130,7 @@ export function FilterBar({ state }: { state: UrlFilters }) {
               onChange={(event) => state.set(filter.name, event.target.value)}
               placeholder={filter.placeholder}
               autoComplete="off"
-              className="min-h-control w-full rounded-control border border-border-input bg-surface pr-3 pl-9 text-base text-text"
+              className="min-h-control-touch lg:min-h-control w-full rounded-control border border-border-input bg-surface pr-3 pl-9 text-base text-text"
             />
           </div>
         </div>

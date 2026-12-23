@@ -444,4 +444,20 @@ describe("payment_problem", () => {
     expect(told).toHaveLength(1);
     expect(told[0]).toMatchObject({ recipientId: ownerId, dedupKey: expect.stringContaining("refund_failed:"), payload: { number: "$10.00 of $30.00", subjectLabel: "Dee Spute" } });
   });
+
+  it("is told once when the provider refuses a refund in its answer, and its message comes after", async () => {
+    const invoiceId = await issuedInvoice(3_000);
+    const card = await cardPayment(invoiceId, 3_000);
+    expect((await run(REFUND, { id: card.id, amount: usd(1_200), reason: "Customer was not happy", creditNote: false, invoiceId: null })).data!.paymentRefund.errors).toEqual([]);
+    const refund = await owner.refund.findFirstOrThrow({ where: { paymentId: card.id } });
+    const event: DomainEvent = { id: newId(), type: REFUND_REQUESTED, tenantId: company.id, occurredAt: new Date(), entity: { type: "refund", id: refund.id }, data: {} };
+    provider.next("failed");
+    await sendRefund(event);
+    await sendRefund(event);
+    const { providerRef } = await owner.refund.findUniqueOrThrow({ where: { id: refund.id } });
+    await deliver(provider.finishRefund(providerRef!, "failed", account));
+    const told = await problems(card.id);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ recipientId: ownerId, dedupKey: expect.stringContaining(`refund_failed:${refund.id}`), payload: { number: "$12.00 of $30.00", subjectLabel: "Dee Spute" } });
+  });
 });

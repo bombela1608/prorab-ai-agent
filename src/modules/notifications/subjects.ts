@@ -14,6 +14,9 @@ type Visible = (tx: Transaction, filter: ScopeFilter, ids: string[]) => Promise<
 
 const select = { id: true } as const;
 
+/** The table that a knowledge_failed notice names: the document, which keeps its name over its versions. */
+export const KNOWLEDGE_SUBJECT = "knowledge_document";
+
 /** The tables a notice can name. A story that tells about a record of another table adds it here. */
 export const SUBJECTS: Readonly<Record<string, Visible>> = {
   customer: (tx, filter, ids) => tx.customer.findMany({ where: { AND: [{ id: { in: ids } }, customersInRange(filter)] }, select }),
@@ -24,6 +27,8 @@ export const SUBJECTS: Readonly<Record<string, Visible>> = {
   payment: async (tx, filter, ids) => tx.payment.findMany({ where: { AND: [{ id: { in: ids } }, paymentsInRange(filter, await oldestLocationId(tx))] }, select }),
   // A conversation has no owner or location: whoever may read conversations sees each of them.
   conversation: (tx, _filter, ids) => tx.conversation.findMany({ where: { id: { in: ids } }, select }),
+  // A knowledge document has no owner or location: whoever may read knowledge sees each document.
+  [KNOWLEDGE_SUBJECT]: (tx, _filter, ids) => tx.knowledgeDocument.findMany({ where: { id: { in: ids } }, select }),
   task: (tx, filter, ids) => tx.task.findMany({ where: { AND: [{ id: { in: ids } }, tasksInRange(filter)] }, select }),
   quote: (tx, filter, ids) => tx.quote.findMany({ where: { AND: [{ id: { in: ids } }, quotesInRange(filter)] }, select }),
 };
