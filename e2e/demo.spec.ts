@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { prepareDemo, ROLE_BUTTONS, startFromSignIn, TOUR_ORDER_SEARCH, visitor } from "./demo";
 import { reactStarted } from "./helpers";
 import { tourCheck, tourNextMissing, tourStepMissing } from "./tour";
 import { signUpAndConfirm, uniqueEmail } from "./real";
@@ -8,7 +9,8 @@ import { signUpAndConfirm, uniqueEmail } from "./real";
 // PILOT-I6.1 (#588): the demo on the production build, with the real server and the demo copy of `npm run demo:build`.
 // The start of each role from sign-in, a refused change with its reason on each kind of page, a real login that is
 // signed out only after a question, the end of a demo session after its 4 hours, the nightly switch to a new copy
-// with a page open, and every stored mutation refused through HTTP. The start as owner and one refused change are part
+// with a page open (e2e/demo-nightly.spec.ts, on a runner of its own when CI splits the tests), and every stored
+// mutation refused through HTTP. The start as owner and one refused change are part
 // of the release gate (@release-gate).
 
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
@@ -21,48 +23,8 @@ const REFUSAL = { code: "READ_ONLY", reason: "demo" };
 const STORED_OPERATIONS = "src/generated/graphql/operations.json";
 /** The header that marks a change sent by our pages (IDEMPOTENCY_KEY_HEADER). */
 const IDEMPOTENCY_KEY = "idempotency-key";
-/** A build of the demo copy with its year of data takes 1 to 4 minutes, longer on a busy computer. */
-const BUILD_MS = 480_000;
-const PHONE = { width: 390, height: 844 };
-/** The orders found by the number of the order of the tour, SO-512 (SEARCH_PARAM of the orders list). */
-const TOUR_ORDER_SEARCH = "/t/demo/orders?search=SO-512";
 
-type Role = "owner" | "specialist";
-const ROLE_BUTTONS: Record<Role, string> = { owner: "Look as the owner", specialist: "Look as the specialist" };
-
-/** Builds a new copy of the demo company and gives it the address `demo`, as the release and each night do. */
-function buildDemo() {
-  execFileSync("npm", ["run", "demo:build"], { stdio: ["ignore", "ignore", "inherit"], timeout: BUILD_MS });
-}
-
-test.beforeAll(() => {
-  test.setTimeout(BUILD_MS);
-  buildDemo();
-  // About a dozen starts below, and each run locally comes from the same address as the last.
-  execFileSync("npx", ["tsx", "e2e/setup/forget-demo-starts.ts"], { stdio: ["ignore", "ignore", "inherit"] });
-});
-
-/** A browser of its own, so each visitor has a session of their own. */
-async function visitor(browser: Browser, phone = false): Promise<Page> {
-  const context = await browser.newContext({ baseURL: test.info().project.use.baseURL, ...(phone ? { viewport: PHONE } : {}) });
-  return context.newPage();
-}
-
-/** Opens the demo as a visitor does: from sign-in, through "Try the demo", to the first page of the role. The tour of the
- * role starts there (PILOT-F11); it is ended unless the test is about it, so its box covers nothing. */
-async function startFromSignIn(page: Page, role: Role, keepTour = false) {
-  await page.goto("/account/sign-in");
-  await page.getByRole("link", { name: "Try the demo" }).click();
-  await expect(page).toHaveURL(/\/demo$/);
-  await reactStarted(page);
-  await page.getByRole("button", { name: ROLE_BUTTONS[role] }).click();
-  await page.waitForURL(role === "owner" ? /\/t\/demo$/ : /\/t\/demo\/work$/);
-  await expect(page.getByRole("region", { name: "Demo" })).toContainText("Demo of an invented company. Changes are switched off.");
-  if (!keepTour) {
-    await page.getByRole("dialog").getByRole("button", { name: "End tour" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-  }
-}
+test.beforeAll(prepareDemo);
 
 /** Counts the changes the page sends: our pages mark each with the idempotency key. */
 function countChanges(page: Page): () => number {
@@ -302,29 +264,6 @@ test("a demo session ends after its 4 hours, and the next page offers to start a
   await expect(page.getByText("The demo has ended")).toBeVisible();
   await page.getByRole("button", { name: ROLE_BUTTONS.owner }).click();
   await page.waitForURL(/\/t\/demo$/);
-  await page.context().close();
-});
-
-test("the nightly switch to a new copy leaves an open page working with the data of the new copy", async ({ browser }) => {
-  test.setTimeout(BUILD_MS);
-  const page = await visitor(browser);
-  await startFromSignIn(page, "owner");
-  await page.goto(TOUR_ORDER_SEARCH);
-  await page.getByRole("button", { name: "SO-512", exact: true }).click();
-  await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
-  const before = page.url();
-
-  buildDemo();
-
-  // The open page goes on: its menu leads to the list of the new copy, whose order has a new id.
-  await page.getByRole("link", { name: "Orders", exact: true }).first().click();
-  await expect(page).toHaveURL(/\/t\/demo\/orders$/);
-  await page.getByRole("searchbox", { name: "Search orders" }).fill("SO-512");
-  await page.getByRole("button", { name: "SO-512", exact: true }).click();
-  await expect(page).toHaveURL(/\/t\/demo\/orders\/[^/]+$/);
-  expect(page.url()).not.toBe(before);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Demo" })).toBeVisible();
   await page.context().close();
 });
 

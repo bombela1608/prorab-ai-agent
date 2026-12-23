@@ -11,7 +11,7 @@ const REAL_PORT = PORTS.real;
 const MOCK_URL = `http://localhost:${MOCK_PORT}`;
 const REAL_URL = `http://localhost:${REAL_PORT}`;
 /** The specs of the integration stories (MVP-I2 onwards). They use only the real server. */
-const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|widget|inbox-live|security|session|locations|release-gate|demo)\.spec\.ts$/;
+const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|widget|inbox-live|security|session|locations|release-gate|demo|demo-nightly)\.spec\.ts$/;
 /**
  * Tests that measure time. They run alone, after all other tests, so the other projects, the real server and its worker
  * take no processor time from their frames (#79).

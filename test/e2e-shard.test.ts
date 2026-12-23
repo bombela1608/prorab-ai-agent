@@ -89,3 +89,17 @@ describe("the recorded times", () => {
     expect(times["integration|demo.spec.ts"]).toBeGreaterThan(0);
   });
 });
+
+// The nightly switch of the demo builds a whole copy, about 2.5 minutes: in a file of its own, the split can run it on
+// another runner than the rest of the demo, and e2e-integration no longer waits for both on one runner.
+describe("the integration runners with the recorded times", () => {
+  it("run the nightly switch of the demo on another runner than the rest of the demo", () => {
+    const times = JSON.parse(readFileSync("e2e/shard-times.json", "utf8")) as Record<string, number>;
+    const tests: ShardTest[] = Object.keys(times)
+      .filter((key) => key.startsWith("integration|"))
+      .map((key) => ({ id: key, project: "integration", file: key.slice("integration|".length), group: key }));
+    const plan = planShards(tests, times, 2);
+    expect(plan.shardOf.get("integration|demo-nightly.spec.ts")).toBeDefined();
+    expect(plan.shardOf.get("integration|demo-nightly.spec.ts")).not.toBe(plan.shardOf.get("integration|demo.spec.ts"));
+  });
+});
