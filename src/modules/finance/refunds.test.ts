@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { createFakePaymentProvider, setPaymentProvider } from "@/platform/payments";
-import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { REFUND_REQUESTED, sendRefund } from "./refunds";
 
 // PILOT-B5 part 1: refunds, credit notes and write-offs, through the staff GraphQL endpoint as the pages use them.
@@ -29,6 +29,7 @@ const WRITE_OFF = `mutation($id: ID!, $reason: String!) { invoiceWriteOff(id: $i
 let founder: TestLogin;
 let company: { id: string; slug: string };
 let customerId: string;
+let founderMembership: string;
 const run = (query: string, variables: Record<string, unknown> = {}) => staff(company.slug, founder.cookie, query, variables);
 const usd = (amount: number) => ({ amount: String(amount), currency: "USD" });
 type Errors = { code: string; reason: string | null; field?: string[] | null }[];
@@ -42,6 +43,7 @@ beforeAll(async () => {
   founder = await createLogin(owner, "Rita Refund");
   company = await createStaffCompany(owner, founder);
   await owner.location.updateMany({ where: { tenantId: company.id }, data: { address: ADDRESS } });
+  founderMembership = (await owner.membership.findFirstOrThrow({ where: { tenantId: company.id, userId: founder.userId } })).id;
   customerId = (await run("mutation($input: CustomerInput!) { customerSave(input: $input) { customer { id } } }", { input: { kind: "PERSON", displayName: "Rob Buyer" } })).data!
     .customerSave.customer.id;
 });
@@ -247,6 +249,30 @@ describe("card refunds", () => {
     expect(await invoice(invoiceId)).toMatchObject({ status: "PAID", balance: { amount: "0" } });
     // The failed refund no longer holds the money: it can be refunded again.
     expect((await refund(paymentId, 2_000)).errors).toEqual([]);
+  });
+
+  it("that fail tell those who may refund once, as each chose, without the words of the provider", async () => {
+    const provider = createFakePaymentProvider();
+    setPaymentProvider(provider);
+    // A member of finance who wants no notices of payments on the page.
+    const finance = await createLogin(owner, "Fay Finance");
+    const { membershipId } = await addMember(owner, company.id, finance, "finance");
+    await owner.notificationPreference.create({ data: { id: newId(), tenantId: company.id, membershipId, topic: "payment_problem", channels: [] } });
+    const invoiceId = await issuedInvoice(2_500);
+    const paymentId = await cardPayment(invoiceId, 2_500, `pi_${newId()}`);
+    expect((await refund(paymentId, 1_000)).errors).toEqual([]);
+    const [event] = await requested(paymentId);
+    provider.next("failed");
+    await sendRefund(event);
+    // Delivered again, here to two workers at once: the refund has its answer, and no one is told twice.
+    await Promise.all([sendRefund(event), sendRefund(event)]);
+    const notices = await owner.notification.findMany({ where: { tenantId: company.id, topic: "payment_problem", subjectId: paymentId } });
+    expect(notices.map((row) => [row.recipientId, row.channel]).sort()).toEqual([
+      [founderMembership, "email"],
+      [founderMembership, "in_app"],
+    ].sort());
+    expect(notices[0]).toMatchObject({ subjectType: "payment", recipientType: "membership", payload: { number: "$10.00 of $25.00", subjectLabel: "Rob Buyer" } });
+    expect(JSON.stringify(notices.map((row) => row.payload))).not.toContain("charge_exceeded");
   });
 
   it("hold their money off the invoice, so a credit note while they wait cannot free it a second time", async () => {
