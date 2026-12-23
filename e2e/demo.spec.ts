@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 import { reactStarted } from "./helpers";
+import { tourCheck, tourNextMissing, tourStepMissing } from "./tour";
 import { signUpAndConfirm, uniqueEmail } from "./real";
 
 // PILOT-I6.1 (#588): the demo on the production build, with the real server and the demo copy of `npm run demo:build`.
@@ -218,9 +219,13 @@ test.describe("refused changes, with the reason on the page", () => {
 async function officeTourPages(page: Page): Promise<Record<string, string>> {
   const pages: Record<string, string> = {};
   for (const [index, target] of OFFICE_TOUR.entries()) {
-    await expect(page.locator(`[data-tour="${target}"]`).first()).toBeVisible();
+    await tourCheck(expect(page.locator(`[data-tour="${target}"]`).first()).toBeVisible(), () => tourStepMissing("office", index, OFFICE_TOUR, page.url()));
     pages[target] = new URL(page.url()).pathname;
-    if (index + 1 < OFFICE_TOUR.length) await page.getByRole("dialog").getByRole("button", { name: "Next" }).click();
+    if (index + 1 < OFFICE_TOUR.length) {
+      const next = page.getByRole("dialog").getByRole("button", { name: "Next" });
+      await tourCheck(expect(next).toBeVisible(), () => tourNextMissing("office", index, OFFICE_TOUR, page.url()));
+      await next.click();
+    }
   }
   await page.getByRole("dialog").getByRole("button", { name: "End tour" }).click();
   return pages;

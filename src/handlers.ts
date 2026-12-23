@@ -1,5 +1,6 @@
 // The event handlers of every module. The worker adds them to its event bus, and so does the build of the demo company.
 import type { EventBus } from "@/platform/events";
+import { registerAiHandlers } from "@/modules/ai";
 import { registerConversationHandlers } from "@/modules/conversations";
 import { registerFileHandlers } from "@/modules/files";
 import { registerFinanceHandlers } from "@/modules/finance";
@@ -18,6 +19,7 @@ export function registerHandlers(bus: EventBus): void {
   registerQuoteHandlers(bus);
   registerFileHandlers(bus);
   registerConversationHandlers(bus);
+  registerAiHandlers(bus);
   registerKnowledgeHandlers(bus);
   registerImportHandlers(bus);
   registerNotificationHandlers(bus);

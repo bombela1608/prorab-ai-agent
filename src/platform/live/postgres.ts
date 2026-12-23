@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks";
 import { Client, Pool } from "pg";
 import { log } from "@/platform/log";
 import type { LiveMessage, LiveUpdates } from "./index";
@@ -127,10 +128,13 @@ export function createPostgresLiveUpdates(databaseUrl: string, options: { applic
       await connect();
       const key = keyOf(tenantId, topic);
       const set = listeners.get(key) ?? new Set();
-      set.add(onMessage);
+      // Each listener runs in the context of its own listen, so it reads with the rights of its own request, not of
+      // the request that opened the connection or of the sender (#734).
+      const bound = AsyncResource.bind(onMessage);
+      set.add(bound);
       listeners.set(key, set);
       return async () => {
-        set.delete(onMessage);
+        set.delete(bound);
         if (set.size === 0) listeners.delete(key);
       };
     },

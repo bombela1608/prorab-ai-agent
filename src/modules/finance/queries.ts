@@ -562,9 +562,21 @@ export async function paymentsWhere(tx: Transaction, context: RequestContext, ar
   };
 }
 
-/** The sum of the amounts of the payments that `payments` lists with these arguments (PILOT-F7). See sumOfInvoiceBalances. */
+/**
+ * The money kept of the payments that `payments` lists with these arguments (PILOT-F7): their amounts less their settled
+ * refunds (#647). A refund that waits or failed gave nothing back. See sumOfInvoiceBalances. Cost: two sums.
+ */
 export async function sumOfPayments(context: RequestContext, args: Record<string, unknown>, known?: { oldest: string | null }): Promise<bigint> {
-  return withTenant(context.tenantId, async (tx) => (await tx.payment.aggregate({ where: await paymentsWhere(tx, context, args, known), _sum: { amount: true } }))._sum.amount ?? ZERO);
+  return withTenant(context.tenantId, async (tx) => {
+    const where = await paymentsWhere(tx, context, args, known);
+    const received = (await tx.payment.aggregate({ where, _sum: { amount: true } }))._sum.amount ?? ZERO;
+    return received - (await refundedOfPayments(tx, where));
+  });
+}
+
+/** The settled refunds of the payments that match `where`. One sum. */
+export async function refundedOfPayments(tx: Transaction, where: Prisma.PaymentWhereInput): Promise<bigint> {
+  return (await tx.refund.aggregate({ where: { settledAt: { not: null }, payment: { is: where } }, _sum: { amount: true } }))._sum.amount ?? ZERO;
 }
 
 /** `payments`: newest first, in the range of payment.read. `period` is the time the payment was recorded. */
