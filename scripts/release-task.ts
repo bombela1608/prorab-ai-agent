@@ -39,7 +39,7 @@ export function runningReleaseTasks(list: () => string, warn: (text: string) => 
   }
 }
 /**
- * How long a release waits for its migrations. The release job may run 75 minutes (.github/workflows/release.yml), the
+ * How long a release waits for its migrations. The release job may run 90 minutes (.github/workflows/release.yml), the
  * demo build waits DEMO_WAIT_MINUTES, and the rest of a release takes about 20; a migration that runs longer is a fault to look at, not to wait for.
  */
 export const MIGRATION_WAIT_MINUTES = 35;
@@ -47,8 +47,8 @@ export const MIGRATION_WAIT_MINUTES = 35;
 export const MIGRATION_POLL_SECONDS = 15;
 
 /**
- * How long a release waits for the build of the demo company after the update. A build with a year of data takes about
- * 3.5 minutes on a laptop; the release task has less CPU. The release job may run 75 minutes in all.
+ * How long a release waits, before its migrations, for the demo build of the release before it. A build with a year of
+ * data takes about 3.5 minutes on a laptop and about 9 in the release task (run 51215819201).
  */
 export const DEMO_WAIT_MINUTES = 15;
 
@@ -61,10 +61,13 @@ export const MIGRATIONS: TaskJob = {
   stillRuns: `The migrations still run after ${MIGRATION_WAIT_MINUTES} minutes. The old version keeps running. Wait until the release task stops (ECS, cluster, tab Tasks) before a new release.`,
 };
 
-/** The build of the demo company, after the new version is online. */
+/**
+ * The demo build of the release before: the release does not wait for its own build, so the next one waits for it
+ * before its migrations. Then no migration runs beside a build, and no build of an older version runs beside a newer worker.
+ */
 export const DEMO_BUILD: TaskJob = {
   minutes: DEMO_WAIT_MINUTES,
-  stillRuns: `The demo build still runs after ${DEMO_WAIT_MINUTES} minutes. The new version is online; the build goes on in the release task.`,
+  stillRuns: `The demo build of the release before still runs after ${DEMO_WAIT_MINUTES} minutes. Nothing changed online. Wait until that release task stops (ECS, cluster, tab Tasks), then release again.`,
 };
 
 /** The last status of a task, as ECS describes it. */
@@ -95,9 +98,62 @@ export async function waitForStop(describe: () => TaskState, sleep: (ms: number)
 export const DEMO_BUILD_COMMAND = ["npm", "run", "demo:build"] as const;
 
 /**
- * The line that a release writes about the demo build. A failed build does not stop the release, as the new version is
- * already online and the old copy stays at `demo`. On GitHub the line is an error annotation, so the run page shows
- * the failure (`::error` is the syntax of GitHub Actions; elsewhere it is plain text).
+ * The release task of a demo build carries this mark instead of RELEASE_TASK_MARK: the next release waits for it
+ * (waitForDemoBuilds) instead of refusing to start.
+ */
+export const DEMO_TASK_MARK = "prorab-demo";
+
+/**
+ * Waits until the demo builds that still run have stopped: the release does not wait for its own build, so a release
+ * soon after another one waits here, before its migrations. Throws TaskStillRunsError after DEMO_WAIT_MINUTES. Returns
+ * whether the release role could list the tasks: when it may not (ecs:ListTasks, infra/github.ts), it cannot wait for
+ * a build either, so the release builds its demo the old way (demoBuildMode).
+ */
+export async function waitForDemoBuilds(
+  list: () => string,
+  describe: (task: string) => TaskState,
+  sleep: (ms: number) => Promise<void>,
+  warn: (text: string) => void,
+  now: () => number = Date.now,
+): Promise<boolean> {
+  const tasks = runningReleaseTasks(list, warn);
+  if (tasks === null) return false;
+  for (const task of tasks) {
+    console.log(`The demo build of the release before still runs (${task}); waiting for it before the migrations…`);
+    await waitForStop(() => describe(task), sleep, now, DEMO_BUILD);
+  }
+  return true;
+}
+
+/**
+ * How the release builds its demo copy. `background`: it starts the build and ends, and the next release waits for it
+ * before its migrations. `wait`: it waits for the build in the release job, as before #709. Only a release that can
+ * list tasks can be waited for, so without ecs:ListTasks it is always `wait`: then no migration of a quick next release
+ * can run beside a build.
+ */
+export type DemoBuildMode = "background" | "wait";
+
+export function demoBuildMode(canListTasks: boolean): DemoBuildMode {
+  return canListTasks ? "background" : "wait";
+}
+
+/** The line in the log and the summary that says which mode the release uses. */
+export function demoBuildModeLine(mode: DemoBuildMode): string {
+  return mode === "background"
+    ? "Demo build: in the background. The release role can list tasks, so the next release waits for this build before its migrations."
+    : "Demo build: in the release job, which waits for it. The release role may not list tasks (ecs:ListTasks), so a next release could not wait for a build in the background.";
+}
+
+/** The demo build when the release job waits for it (mode `wait`). */
+export const DEMO_BUILD_IN_JOB: TaskJob = {
+  minutes: DEMO_WAIT_MINUTES,
+  stillRuns: `The demo build still runs after ${DEMO_WAIT_MINUTES} minutes. The new version is online; the build goes on in the release task.`,
+};
+
+/**
+ * The line that a release writes about a demo build that it waited for. A failed build does not stop the release, as
+ * the new version is already online and the old copy stays at `demo`. On GitHub the line is an error annotation, so the
+ * run page shows the failure (`::error` is the syntax of GitHub Actions; elsewhere it is plain text).
  */
 export function demoBuildReport(result: TaskState | TaskStillRunsError): { built: boolean; line: string } {
   if (result instanceof TaskStillRunsError) return { built: false, line: `::error title=Demo company::${result.message}` };
@@ -106,4 +162,12 @@ export function demoBuildReport(result: TaskState | TaskStillRunsError): { built
     built: false,
     line: `::error title=Demo company::The demo company was not built (exit code ${result.exitCode ?? "none"}${result.stoppedReason ? `: ${result.stoppedReason}` : ""}). The new version is online and the old copy stays at demo. See the Release log group in CloudWatch, then run npm run demo:build in the release task (docs/operations.md).`,
   };
+}
+
+/**
+ * The line that a release writes when it has started the demo build. The release does not wait for it: the new version
+ * is online and checked, and the copy at `demo` serves until the new copy is complete (src/modules/demo/copies.ts).
+ */
+export function demoBuildStarted(task: string): string {
+  return `The demo company is being built in the release task ${task}; the release does not wait for it. The copy at demo serves until the new one is complete. A failed build is in the Release log group in CloudWatch, the copy at demo stays, and the worker builds a new one the next night.`;
 }

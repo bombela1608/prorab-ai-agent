@@ -16,6 +16,8 @@ export interface TourStep {
   body: string;
   /** The page of the step, such as `/t/demo/orders/1`. Without it the step is on any page. */
   path?: string;
+  /** A button of the step besides Back, Next and End tour, such as "Take the phone tour" on the last step. */
+  action?: { label: string; onClick: () => void };
 }
 
 export interface TourProps {
@@ -39,6 +41,8 @@ const PHONE_QUERY = "(max-width: 639px)";
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 /** Space between the element and the box, and between the box and the edge of the screen. */
 const BOX_OFFSET = 12;
+/** An element taller than this share of the screen leaves no room for the box above or below it: the box goes to a corner. */
+const TALL_SHARE = 0.6;
 
 const storageKey = (name: string) => `tour:${name}`;
 
@@ -46,6 +50,16 @@ const storageKey = (name: string) => `tour:${name}`;
 export function savedStep(storage: Pick<Storage, "getItem"> | null, name: string, count: number): number {
   const value = Number(storage?.getItem(storageKey(name)) ?? 0);
   return Number.isInteger(value) && value >= 0 && value < count ? value : 0;
+}
+
+/** True while a tour is started and not ended: its step is kept in the session storage. */
+export function isTourRunning(storage: Pick<Storage, "getItem"> | null, name: string): boolean {
+  return storage?.getItem(storageKey(name)) != null;
+}
+
+/** Ends a tour: nothing of it stays in the session storage. */
+export function endTour(name: string, storage: Pick<Storage, "removeItem"> = sessionStorage): void {
+  storage.removeItem(storageKey(name));
 }
 
 /** Starts a tour at step 1 on the next mount, as "Show me around" does. */
@@ -102,6 +116,24 @@ function useTarget(target: string, key: string, active: boolean): Place {
   }, [target, key, active]);
   if (!active) return { kind: "away" };
   return found?.key === key ? found.place : { kind: "waiting" };
+}
+
+/** True when the element is too tall for a box next to it, such as a whole conversation. Measured again on resize. */
+function useTall(element: HTMLElement | null): boolean {
+  const [tall, setTall] = useState<{ element: HTMLElement; tall: boolean } | null>(null);
+  useEffect(() => {
+    if (!element) return;
+    const measure = () => setTall({ element, tall: element.getBoundingClientRect().height > window.innerHeight * TALL_SHARE });
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(element);
+    window.addEventListener("resize", measure);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [element]);
+  return tall?.element === element ? tall.tall : false;
 }
 
 const subscribeNothing = () => () => {};
@@ -176,6 +208,11 @@ function StepContent({ titleId, bodyId, step, number, total, onBack, onNext, onE
           {t("tour.end")}
         </Button>
         {onBack && <Button onClick={onBack}>{t("tour.back")}</Button>}
+        {step.action && (
+          <Button tone={onNext ? "secondary" : "primary"} onClick={step.action.onClick}>
+            {step.action.label}
+          </Button>
+        )}
         {onNext && (
           <Button tone="primary" onClick={onNext}>
             {t("tour.next")}
@@ -211,7 +248,7 @@ export function Tour({ steps, name, path, onNavigate, onEnd }: TourProps) {
   const place = useTarget(step?.target ?? "", String(index), loaded && onPage);
 
   const end = useCallback(() => {
-    sessionStorage.removeItem(storageKey(name));
+    endTour(name);
     onEnd();
   }, [name, onEnd]);
 
@@ -237,14 +274,16 @@ export function Tour({ steps, name, path, onNavigate, onEnd }: TourProps) {
   }, [end]);
 
   const element = place.kind === "found" ? place.element : null;
+  const tall = useTall(element);
   const shown = loaded && !away && (place.kind === "found" || place.kind === "missing");
 
   useEffect(() => {
     if (!shown) return;
     element?.scrollIntoView({ block: phone ? "start" : "nearest", behavior: reducedMotion ? "auto" : "smooth" });
-    // Focus moves into the box with each step, so the keyboard and screen readers follow the tour.
+    // Focus moves into the box with each step, so the keyboard and screen readers follow the tour. A tall element moves
+    // the box to a corner, which is another element, so focus moves again.
     box.current?.focus({ preventScroll: true });
-  }, [shown, element, index, phone, reducedMotion]);
+  }, [shown, element, index, phone, reducedMotion, tall]);
 
   if (!loaded || !step) return null;
   const number = index + 1;
@@ -294,7 +333,7 @@ export function Tour({ steps, name, path, onNavigate, onEnd }: TourProps) {
     <>
       {announce}
       <Spotlight element={element} />
-      {element && !phone ? (
+      {element && !phone && !tall ? (
         <Popover.Root open>
           <Popover.Anchor virtualRef={{ current: element }} />
           <Popover.Portal>
@@ -323,7 +362,11 @@ export function Tour({ steps, name, path, onNavigate, onEnd }: TourProps) {
             BOX,
             motion,
             "fixed",
-            phone ? "inset-x-0 bottom-0 rounded-b-none" : "top-1/2 left-1/2 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
+            phone
+              ? "inset-x-0 bottom-0 rounded-b-none"
+              : element
+                ? "right-4 bottom-4 w-[min(24rem,calc(100vw-2rem))]"
+                : "top-1/2 left-1/2 w-[min(24rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2",
           )}
         >
           {content}
