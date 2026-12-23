@@ -17,10 +17,14 @@ const SPEED = /@speed/;
  */
 const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL, DEMO_ENABLED: "true" };
 /**
- * Set by `npm run e2e:gate`, which runs only the release gate in the integration project (#462): the mock server and
- * the warm-up of its pages are then not needed, and are left out.
+ * The servers that a run starts: `mock` (the dev server with the mock API, and the warm-up of its pages), `real` (the
+ * production build and its worker), or both. CI runs the projects in separate jobs (.github/workflows/ci.yml), and each
+ * job starts only what its project uses. `npm run e2e:gate` (RELEASE_GATE, #462) runs only the release gate in the
+ * integration project, so it starts only `real`.
  */
-const GATE_ONLY = Boolean(process.env.RELEASE_GATE);
+export const SERVERS = process.env.RELEASE_GATE ? "real" : (process.env.E2E_SERVERS ?? "all");
+const MOCK = SERVERS !== "real";
+const REAL = SERVERS !== "mock";
 const MOCK_SERVER = {
   command: process.env.CI ? `npx next dev --port ${MOCK_PORT}` : "npm run dev",
   url: `http://localhost:${MOCK_PORT}/health`,
@@ -28,15 +32,36 @@ const MOCK_SERVER = {
   timeout: 180_000,
 };
 
+/** The production build and its worker, for the integration stories. */
+const REAL_SERVERS = [
+  {
+    // CI builds before the tests; locally the build runs here.
+    command: process.env.CI ? `npx next start --port ${REAL_PORT}` : `npm run build && npx next start --port ${REAL_PORT}`,
+    url: `${REAL_URL}/health`,
+    env: REAL_ENV,
+    reuseExistingServer: !process.env.CI,
+    timeout: 600_000,
+  },
+  {
+    // Sends the emails and fires the timers of the real server.
+    command: "npm run worker",
+    wait: { stdout: /Worker started/ },
+    env: REAL_ENV,
+    reuseExistingServer: !process.env.CI,
+    timeout: 120_000,
+  },
+];
+
 export default defineConfig({
   testDir: "e2e",
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? "github" : "list",
+  // In CI also a blob per job, which the job e2e merges into one report with the time of each test.
+  reporter: process.env.CI ? [["github"], ["blob"]] : "list",
   use: { trace: "retain-on-failure" },
   // Brings the database of .env.local to the migrations of this checkout (e2e/setup/migrate.ts), then compiles the
   // first pages of the mock server before the first test asks for them (#44).
-  globalSetup: GATE_ONLY ? ["./e2e/setup/migrate.ts"] : ["./e2e/setup/migrate.ts", "./e2e/setup/warm-up.ts"],
+  globalSetup: MOCK ? ["./e2e/setup/migrate.ts", "./e2e/setup/warm-up.ts"] : ["./e2e/setup/migrate.ts"],
   // The first request to each page of a dev server compiles it.
   expect: { timeout: 10_000 },
   projects: [
@@ -55,23 +80,5 @@ export default defineConfig({
     },
   ],
   // Locally a running `npm run dev` is used for the mock; the real server is built once, as in CI.
-  webServer: [
-    ...(GATE_ONLY ? [] : [MOCK_SERVER]),
-    {
-      // CI builds before the tests; locally the build runs here.
-      command: process.env.CI ? `npx next start --port ${REAL_PORT}` : `npm run build && npx next start --port ${REAL_PORT}`,
-      url: `${REAL_URL}/health`,
-      env: REAL_ENV,
-      reuseExistingServer: !process.env.CI,
-      timeout: 600_000,
-    },
-    {
-      // Sends the emails and fires the timers of the real server.
-      command: "npm run worker",
-      wait: { stdout: /Worker started/ },
-      env: REAL_ENV,
-      reuseExistingServer: !process.env.CI,
-      timeout: 120_000,
-    },
-  ],
+  webServer: [...(MOCK ? [MOCK_SERVER] : []), ...(REAL ? REAL_SERVERS : [])],
 });

@@ -4,11 +4,11 @@ import { hasMessage, t } from "./messages";
 export type BadgeTone = "neutral" | "info" | "success" | "warning" | "danger";
 
 const TONES: Record<BadgeTone, string> = {
-  neutral: "bg-surface-muted text-text-muted border-border",
-  info: "bg-info-soft text-info border-info",
-  success: "bg-success-soft text-success border-success",
-  warning: "bg-warning-soft text-warning border-warning",
-  danger: "bg-danger-soft text-danger border-danger",
+  neutral: "bg-surface-muted text-text-muted",
+  info: "bg-info-soft text-info",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-danger-soft text-danger",
 };
 
 /** One tone per state and meaning. Each workflow adds its states here. */
@@ -56,7 +56,7 @@ export function StatusBadge({ machine, state, label, className }: StatusBadgePro
   const key = `status.${machine}.${state}`;
   const tone = STATE_TONES[machine]?.[state] ?? "neutral";
   return (
-    <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-sm font-medium whitespace-nowrap", TONES[tone], className)}>
+    <span className={cn("inline-flex items-center gap-1.5 rounded-pill px-2.5 py-0.5 text-sm font-semibold whitespace-nowrap before:size-1.5 before:shrink-0 before:rounded-full before:bg-current before:content-['']", TONES[tone], className)}>
       {label ?? (hasMessage(key) ? t(key) : state)}
     </span>
   );
