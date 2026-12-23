@@ -44,6 +44,11 @@ export function markSetupDone(store: Store): void {
   savedOf(store).add("location").add("tax");
 }
 
+/** Closes the list Getting started, as the script of the demo company does, so its start page shows the numbers. */
+export function closeStartList(store: Store): void {
+  settingsOf(store).set("onboarding.closed", true);
+}
+
 const error = (code: string, reason: string | null, message: string, field: string[] | null) => ({ code, reason, message, field, details: null });
 
 function validation(issues: z.core.$ZodIssue[], prefix: string[]) {

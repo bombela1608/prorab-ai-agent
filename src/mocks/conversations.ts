@@ -190,6 +190,16 @@ export function conversationRecords(customers: MockRecord[]): Record<string, Moc
   };
 }
 
+/**
+ * More conversations of the demo company (PILOT-B11), so its inbox is full: answered ones of other customers, and one
+ * more that waits for a person. Only the demo company has them, so the specs of alpha keep their four.
+ */
+export function demoConversationRecords(customers: MockRecord[]): Record<string, MockRecord[]> {
+  const kinds: MockConversationKind[] = ["resolved", "resolved", "colleague", "resolved", "waiting", "withAi", "resolved"];
+  const examples = kinds.map((kind, index) => example(kind, newId(), customers[index + 2]?.id ?? null));
+  return { Conversation: examples.map((entry) => entry.conversation), Message: examples.flatMap((entry) => entry.messages) };
+}
+
 /** A new conversation of a kind, for an e2e spec that changes it, so specs never share one. Returns its id. */
 export function addMockConversation(store: Store, kind: MockConversationKind): string {
   const { conversation: record, messages } = example(kind, newId(), null);
