@@ -1,3 +1,4 @@
+import { AsyncResource } from "node:async_hooks";
 import type { LiveMessage, LiveUpdates } from "./index";
 
 /** Live updates in memory, for tests. */
@@ -14,9 +15,11 @@ export function createFakeLiveUpdates(): LiveUpdates {
     async listen(tenantId, topic, onMessage) {
       const key = keyOf(tenantId, topic);
       const set = listeners.get(key) ?? new Set();
-      set.add(onMessage);
+      // As in the adapter of PostgreSQL: each listener runs in the context of its own listen (#734).
+      const bound = AsyncResource.bind(onMessage);
+      set.add(bound);
       listeners.set(key, set);
-      return async () => void set.delete(onMessage);
+      return async () => void set.delete(bound);
     },
     async close() {
       listeners.clear();

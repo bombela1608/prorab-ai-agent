@@ -95,6 +95,12 @@ describe("customer import mock", () => {
     expect((await start(await uploaded(CSV), MAPPING)).errors).toEqual([]);
   });
 
+  it("ends a job in its time when no page reads it, so it does not block the next import", async () => {
+    await start(await uploaded(CSV), MAPPING);
+    vi.setSystemTime(Date.now() + 1000);
+    expect((await start(await uploaded(CSV), MAPPING)).errors).toEqual([]);
+  });
+
   it("needs a column for the name, and an upload of a CSV file", async () => {
     const fileId = await uploaded(CSV);
     expect((await start(fileId, { phone: "Mobile" })).errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["mapping", "name"] }]);
