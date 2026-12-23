@@ -57,8 +57,9 @@ CREATE TABLE "shift" (
 -- CreateIndex
 CREATE UNIQUE INDEX "skill_tenant_id_id_key" ON "skill"("tenant_id", "id");
 
--- CreateIndex
-CREATE UNIQUE INDEX "skill_tenant_id_name_key" ON "skill"("tenant_id", "name");
+-- Names are unique in a company without regard to case, so two saves of "Gas" and "gas" at once cannot both pass.
+-- An index on an expression is not part of the Prisma schema.
+CREATE UNIQUE INDEX "skill_tenant_id_lower_name_key" ON "skill"("tenant_id", lower("name"));
 
 -- CreateIndex
 CREATE UNIQUE INDEX "employee_skill_tenant_id_id_key" ON "employee_skill"("tenant_id", "id");

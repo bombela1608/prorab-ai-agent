@@ -47,6 +47,24 @@ describe("free times", () => {
     expect(slots("2026-12-14", [{ from: "09:00", to: "10:00" }], 60, busy)).toEqual([]);
   });
 
+  // PILOT-B6: shifts of 08-12 and 12-16 are one working day, so a visit across noon fits; a break between shifts does not.
+  it("join shifts that touch, and keep a break between shifts", () => {
+    const date = "2026-12-14";
+    const at = (time: string) => new Date(`${date}T${time}:00-08:00`).getTime();
+    const plan = (second: string) => ({
+      weeks: new Map([["a", new Set([date])]]),
+      windows: new Map([["a", [{ from: at("08:00"), to: at("12:00") }, { from: at(second), to: at("16:00") }]]]),
+    });
+    const starts = (second: string) =>
+      freeSlots({ hours: { weekly: closed }, zone: ZONE, ...day(date), earliest: new Date(0), durationMinutes: 120, employeeIds: ["a"], busy: [], limit: 50, plan: plan(second) }).map((slot) =>
+        local(slot.startsAt),
+      );
+    expect(starts("12:00")).toContain("11:00");
+    expect(starts("12:00")).toHaveLength(25);
+    expect(starts("12:30")).not.toContain("11:00");
+    expect(starts("12:30")).toEqual(["08:00", "08:15", "08:30", "08:45", "09:00", "09:15", "09:30", "09:45", "10:00", "12:30", "12:45", "13:00", "13:15", "13:30", "13:45", "14:00"]);
+  });
+
   // Issue #121: a long search of a busy team costs a binary search per employee and start, not a walk of all busy times.
   it("search 62 busy days of a team quickly", () => {
     const team = Array.from({ length: 12 }, (_, index) => `e${index}`);
