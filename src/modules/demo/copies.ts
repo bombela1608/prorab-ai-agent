@@ -124,17 +124,21 @@ export async function claimNightlyRenewal(now: Date): Promise<boolean> {
 let renewing: Promise<RenewResult> | null = null;
 
 /**
- * The nightly job of the worker: claims the copy of this night and builds it in the background, so the rounds of the
- * worker go on. Returns the running build, or null when there is nothing to do. One build runs at a time per process.
+ * The nightly job of the worker: claims the copy of this night and starts its build in the background, on an event
+ * bus that `newBus` makes for it. It returns true at once when a build started, and never waits for the build: an
+ * async function that returned the build would wait for it, and the round of the worker with the emails of logins,
+ * the timers and the events of real companies would stop for the whole build (#631, release gate). The bus of its own
+ * keeps the places of the job groups of the worker free for the events of real companies. One build runs at a time
+ * per process; runningRenewal gives it.
  * Cost: one conditional update per call while no build runs.
  */
-export async function renewDemoCompanyIfDue(now: Date, bus: EventBus): Promise<Promise<RenewResult> | null> {
-  if (renewing || !(await claimNightlyRenewal(now))) return null;
+export async function renewDemoCompanyIfDue(now: Date, newBus: () => EventBus): Promise<boolean> {
+  if (renewing || !(await claimNightlyRenewal(now))) return false;
   log.info("Building the demo company of the night");
-  renewing = renewDemoCompany({ bus }).finally(() => {
+  renewing = renewDemoCompany({ bus: newBus() }).finally(() => {
     renewing = null;
   });
-  return renewing;
+  return true;
 }
 
 /** The running build of the nightly job, if any: the worker waits for it when it stops. */
