@@ -2,7 +2,7 @@ import type { CommandScope } from "@/platform/commands";
 import { createLead } from "@/modules/crm/new-lead";
 import { newId } from "@/platform/ids";
 import { eventBus } from "@/platform/events";
-import { languageModels } from "@/modules/ai/model/select";
+import { companyModels } from "@/modules/ai/model/company";
 import { CUSTOMER_AUDIENCE } from "@/modules/ai/rules";
 import { CONVERSATION, startTimer, type Effect, type Guard, type RecordRow } from "@/platform/transitions";
 import { AI_RUN_REQUESTED, CHAT_SOURCE, MESSAGE_MAX, REOPEN_WINDOW_ELAPSED, REOPEN_WINDOW_HOURS } from "./rules";
@@ -15,11 +15,12 @@ import { HOUR_MS } from "@/platform/time/units";
 export const QUEUED = "human_queued";
 
 /**
- * AI answers when the assistant for customers is switched on and a model is set (PILOT-B3.3). Its hours and the daily
- * limit of cost come with PILOT-B3.5. Cost: one read of the agent.
+ * AI answers when the assistant for customers is switched on and a model is set (PILOT-B3.3). A copy of the demo company
+ * has no model, so AI counts as switched off there (PILOT-B11). Its hours and the daily limit of cost come with
+ * PILOT-B3.5. Cost: one read of the agent, and isDemoCompany.
  */
 export async function aiAvailable(scope: CommandScope): Promise<boolean> {
-  if (!languageModels().main) return false;
+  if (!(await companyModels(scope.tenantId)).main) return false;
   return (await scope.tx.aiAgent.count({ where: { audience: CUSTOMER_AUDIENCE, enabled: true } })) > 0;
 }
 

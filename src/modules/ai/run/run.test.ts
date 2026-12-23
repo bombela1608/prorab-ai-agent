@@ -292,10 +292,10 @@ describe("a copy of the demo company", () => {
     const written = await executeCommand(receiveVisitorMessage, visitorContext(demo.id, newId()), { channelId, visitorHash: `visitor-${newId()}`, clientId: newId(), body: "Hello?" }, { idempotencyKey: newId() });
     if (!written.ok) throw new Error(JSON.stringify(written.errors));
     const conversationId = (written.value as { conversationId: string }).conversationId;
-    await answerConversation(await requested(conversationId));
-    expect(await aiMessages(conversationId)).toEqual([]);
+    // AI counts as switched off: the conversation waits for a person, and no run of AI is asked for.
     expect((await state(conversationId)).status).toBe("human_queued");
-    expect((await runs(conversationId))[0]).toMatchObject({ outcome: "handed_off", model: "", costMicros: BigInt(0) });
+    expect(await owner.outboxEvent.count({ where: { eventType: AI_RUN_REQUESTED, entityId: conversationId } })).toBe(0);
+    expect(await aiMessages(conversationId)).toEqual([]);
 
     const tried = await demoRun(TRY, { id: demoAgentId, input: {}, messages: [{ fromCustomer: true, body: "Hi" }] });
     expect(tried.data!.aiAgentTry.aiTry).toMatchObject({ body: "", handoffReason: "ai_unavailable" });
