@@ -345,8 +345,14 @@ describe("a received payment", () => {
     await sendReceipt({ id: event.id, type: event.eventType, tenantId: company.id, occurredAt: event.createdAt, entity: { type: "payment", id: paymentId }, data: {} });
   }
   const receiptOf = async (paymentId: string) => (await run(PAYMENT, { id: paymentId })).data!.payment.receipt;
-  const SETTING = "mutation($value: JSON!) { tenantSettingSet(key: \"receipts.send\", value: $value) { errors { code } } }";
-  const emailReceipts = async (value: boolean) => expect((await run(SETTING, { value })).data!.tenantSettingSet.errors).toEqual([]);
+  const SETTING = "mutation($value: JSON!) { tenantSettingSet(key: \"receipts.send\", value: $value) { errors { code reason } } }";
+  const MESSAGES = "mutation($value: JSON!) { tenantSettingSet(key: \"messages.send\", value: $value) { errors { code reason } } }";
+  const messagesToCustomers = async (value: boolean) => expect((await run(MESSAGES, { value })).data!.tenantSettingSet.errors).toEqual([]);
+  // Receipts go out only while messages to customers are on at all (PILOT-B8), so the tests that send them switch both.
+  const emailReceipts = async (value: boolean) => {
+    await messagesToCustomers(true);
+    expect((await run(SETTING, { value })).data!.tenantSettingSet.errors).toEqual([]);
+  };
 
   // Eugene's rule: no email goes to real customers until he agrees, so a company sends receipts only once switched on.
   it("by default is given its receipt and PDF, and no email goes to the customer", async () => {
@@ -358,6 +364,24 @@ describe("a received payment", () => {
     expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
     expect(sentTo(address)).toHaveLength(0);
     expect(await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).toMatchObject({ sentTo: null, sentAt: null });
+  });
+
+  // Review of #667: the owner's switch of all messages to customers stops receipt emails too.
+  it("with receipts switched on but messages to customers off is given its receipt and PDF, and no email goes", async () => {
+    await emailReceipts(true);
+    await messagesToCustomers(false);
+    try {
+      const address = `master-${Date.now()}@customer.example`;
+      const invoice = await issued(await customer(address));
+      const customerId = (await owner.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).customerId;
+      const paymentId = await record(customerId, [{ invoiceId: invoice.id, amount: 3000 }], 3000);
+      await receive(paymentId);
+      expect(await receiptOf(paymentId)).toMatchObject({ mimeType: "application/pdf" });
+      expect(sentTo(address)).toHaveLength(0);
+      expect(await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).toMatchObject({ sentTo: null, sentAt: null });
+    } finally {
+      await messagesToCustomers(true);
+    }
   });
 
   const numberOf = async (paymentId: string) => (await owner.receipt.findFirstOrThrow({ where: { tenantId: company.id, paymentId } })).number;
@@ -425,7 +449,7 @@ describe("a received payment", () => {
     await addMember(owner, company.id, admin, "admin");
     await emailReceipts(false);
     const asAdmin = (value: boolean) => staff(company.slug, admin.cookie, SETTING, { value });
-    expect((await asAdmin(true)).errors?.[0].extensions?.code).toBe("FORBIDDEN");
+    expect((await asAdmin(true)).data!.tenantSettingSet.errors).toEqual([{ code: "FORBIDDEN", reason: "owner_only" }]);
     expect((await owner.tenantSetting.findFirstOrThrow({ where: { tenantId: company.id, key: "receipts.send" } })).value).toBe(false);
     // Other settings stay with tenant.manage.
     const other = await staff(company.slug, admin.cookie, 'mutation { tenantSettingSet(key: "reminders.visits", value: false) { errors { code } } }');

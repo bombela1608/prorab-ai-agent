@@ -1,6 +1,7 @@
 import { Repeater } from "graphql-yoga";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
+import { errorFields, log } from "@/platform/log";
 import { liveUpdates } from "@/platform/live";
 import { readNotification } from "./queries";
 
@@ -24,7 +25,8 @@ export function subscribeNotificationReceived(_parent: unknown, _args: unknown, 
         .then((notice) => {
           if (notice) void push(notice);
         })
-        .catch(() => undefined);
+        // Logged, not swallowed, so a subscription that goes silent says why (#734). Ids only.
+        .catch((error: unknown) => log.warn("A live notice could not be read", { tenantId: session.tenantId, id: message.id, ...errorFields(error) }));
     });
     await stop;
     await stopListening();
