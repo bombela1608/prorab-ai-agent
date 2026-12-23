@@ -6,7 +6,7 @@ import { PROBLEM_TYPE } from "@/platform/request";
 import { paymentProvider, paymentProviderFor, type DisputeState, type ProviderMessage } from "@/platform/payments";
 import { asSystem, withTenant } from "@/platform/tenancy";
 import { mustTransition, PAYMENT } from "@/platform/transitions";
-import { ownerTask } from "./people";
+import { ownerTask, tellPaymentProblem } from "./people";
 import { applyRefundAnswer } from "./refunds";
 import { REFUNDABLE_PAYMENT_STATUSES } from "./rules";
 
@@ -159,7 +159,11 @@ async function applyDispute(scope: CommandScope, providerName: string, dispute: 
   await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for no key update`;
   await tx.payment.update({ where: { id: paymentId }, data: { disputeReason: dispute.reason, disputeDueAt: dispute.dueAt, updatedAt: now } });
   const status = async () => (await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { status: true } })).status;
-  if (REFUNDABLE_PAYMENT_STATUSES.includes(await status())) await mustTransition(scope, { workflow: PAYMENT, id: paymentId }, "dispute_opened");
+  if (REFUNDABLE_PAYMENT_STATUSES.includes(await status())) {
+    await mustTransition(scope, { workflow: PAYMENT, id: paymentId }, "dispute_opened");
+    // Only on opening, so a message that comes again or late tells no one twice (PILOT-B10).
+    await tellPaymentProblem(scope, { cause: `dispute_opened:${dispute.ref}`, paymentId, amount: dispute.amount });
+  }
   if (dispute.status === "open" || (await status()) !== DISPUTED) return null;
   if (dispute.status === "won") {
     await mustTransition(scope, { workflow: PAYMENT, id: paymentId }, "dispute_won");

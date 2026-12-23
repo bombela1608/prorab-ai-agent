@@ -5,7 +5,7 @@ import { log } from "@/platform/log";
 import { paymentProviderFor, type RefundAnswer } from "@/platform/payments";
 import { withTenant } from "@/platform/tenancy";
 import { releaseRefundMoney, settleRefund } from "./billing";
-import { ownerTask } from "./people";
+import { ownerTask, tellPaymentProblem } from "./people";
 
 // Card refunds go to the payment provider in the worker, never inside the transaction of the command (PILOT-B5). The
 // id of our refund is the idempotency key at the provider, so a request sent again after a lost answer or a restart
@@ -80,5 +80,6 @@ export async function applyRefundAnswer(
     log.warn("Refund failed at the payment provider", { tenantId, refundId, reason: answer.failureReason ?? null });
     // The customer waits for money that did not go back; the owner gives it another way or tries again (review of #708).
     await ownerTask(scope, { cause: `refund_failed:${refundId}`, title: "tasks.system.refundFailed", paymentId: current.paymentId, amount: current.amount });
+    await tellPaymentProblem(scope, { cause: `refund_failed:${refundId}`, paymentId: current.paymentId, amount: current.amount });
   }
 }
