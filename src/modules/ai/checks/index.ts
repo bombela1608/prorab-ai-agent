@@ -1,4 +1,4 @@
-import { addFacts, factsOf, noFacts, type Facts } from "./facts";
+import { addFacts, factsOf, hourTimes, noFacts, numbersOf, type Facts, type NumberKey } from "./facts";
 
 // The checks of an answer (PILOT-B3.4). Prices and times always come from the tools, never from the model: the server
 // checks each sentence before it is shown. If a sentence fails, the answer stops there and a person is called.
@@ -10,14 +10,20 @@ const PRICE_TOOLS: ReadonlySet<string> = new Set(["find_services"]);
 /** The tool of passages. Without a passage and without any other result an answer has no source. */
 const SEARCH_TOOL = "search_knowledge";
 
-/** What the run read: the results of its tools and the messages of the customer. */
+/** What the run read: the results of its tools, the messages of the customer and the clock line of the prompt. */
 export interface AnswerSources {
   toolCalls: { tool: string; result: Record<string, unknown> | null }[];
   customerMessages: string[];
+  /** The time of now as the model read it, a source of times and dates. */
+  clock: string;
 }
 
 /** Why a sentence or an answer cannot be shown. Stored in `ai_run.error` as `check_<kind>`. */
-export type CheckProblem = { kind: "amount" | "time" | "date"; words: string } | { kind: "language" } | { kind: "no_source" } | { kind: "empty" };
+export type CheckProblem =
+  | { kind: "amount" | "time" | "date" | "number"; words: string }
+  | { kind: "language" }
+  | { kind: "no_source" }
+  | { kind: "empty" };
 
 export interface AnswerCheck {
   /** Null if the sentence may be shown. */
@@ -29,25 +35,42 @@ export interface AnswerCheck {
 /** Letters of a script that is not Latin: an answer in English or Spanish has none (PILOT-B3). */
 const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 
-/** The checks of the answer of one run. Cost: in memory, no query. */
+/**
+ * The checks of the answer of one run. Cost: in memory, no query.
+ * - An amount, also one without a currency next to a price word ("it costs 95"), comes only from a price tool.
+ * - A time comes only from a tool result or the clock line, never from the customer: a time the customer asked for is
+ *   not free until find_times says so (review of #685). An hour without am or pm ("at 3") passes if either is there.
+ * - A date comes from a tool result, the clock line or the customer.
+ * - Any other number of two digits or more comes from one of them, so "the cleaning is 95" is not made up.
+ */
 export function checkAnswer(sources: AnswerSources): AnswerCheck {
   const prices: Facts = noFacts();
-  const timesAndDates: Facts = noFacts();
+  const toolFacts: Facts = noFacts();
+  const dates: Facts = noFacts();
+  const numbers = new Set<NumberKey>();
   for (const call of sources.toolCalls) {
     if (!call.result) continue;
     const text = JSON.stringify(call.result);
     if (PRICE_TOOLS.has(call.tool)) addFacts(prices, text);
-    addFacts(timesAndDates, text);
+    addFacts(toolFacts, text);
+    addFacts(dates, text);
+    for (const number of numbersOf(text)) numbers.add(number);
   }
-  for (const message of sources.customerMessages) addFacts(timesAndDates, message);
+  addFacts(toolFacts, sources.clock);
+  for (const text of [...sources.customerMessages, sources.clock]) {
+    addFacts(dates, text);
+    for (const number of numbersOf(text)) numbers.add(number);
+  }
 
   return {
     sentence(text) {
       if (OTHER_SCRIPT.test(text)) return { kind: "language" };
       const found = factsOf(text);
       for (const [key, words] of found.amounts) if (!prices.amounts.has(key)) return { kind: "amount", words };
-      for (const [key, words] of found.times) if (!timesAndDates.times.has(key)) return { kind: "time", words };
-      for (const [key, words] of found.dates) if (!timesAndDates.dates.has(key)) return { kind: "date", words };
+      for (const [key, words] of found.times) if (!toolFacts.times.has(key)) return { kind: "time", words };
+      for (const [hour, words] of found.hours) if (!hourTimes(hour).some((time) => toolFacts.times.has(time))) return { kind: "time", words };
+      for (const [key, words] of found.dates) if (!dates.dates.has(key)) return { kind: "date", words };
+      for (const [key, words] of found.numbers) if (!numbers.has(key)) return { kind: "number", words };
       return null;
     },
     answer() {

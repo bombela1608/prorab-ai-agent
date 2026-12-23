@@ -6,7 +6,11 @@ const MARKDOWN_IMAGE = /!\[[^\]]*\]\([^)]*\)/g;
 const MARKDOWN_LINK = /\[([^\]]*)\]\(([^)\s]*)[^)]*\)/g;
 const HTML_TAG = /<\/?[a-zA-Z][^>]*>/g;
 const HTML_COMMENT = /<!--[\s\S]*?-->/g;
-/** An address in plain text: with a scheme, or starting with www. */
+/**
+ * An address in plain text: with a scheme, or starting with www. A bare domain such as "evil.example/?d=1" stays: the
+ * chat makes only https:// addresses of our hosts clickable (widget/frame/links.ts, tested in chat.test.ts), so it is
+ * text that no browser opens by itself (review of #685).
+ */
 const BARE_URL = /\b(?:https?:\/\/|www\.)[^\s<>()]+/gi;
 /** Marks of Markdown that plain text does not show: bold, headings, code. */
 const MARKDOWN_MARKS = /(\*\*|__|`+|^#{1,6}\s+)/gm;

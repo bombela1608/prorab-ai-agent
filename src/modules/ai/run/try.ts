@@ -85,7 +85,7 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
   const sentences: string[] = [];
   let problem: string | null = null;
   if (loop.end.kind === "answer") {
-    const check = checkAnswer({ toolCalls: loop.toolCalls, customerMessages: [...messages.filter((message) => message.fromCustomer).map((message) => message.body), clockText(clockNow)] });
+    const check = checkAnswer({ toolCalls: loop.toolCalls, customerMessages: messages.filter((message) => message.fromCustomer).map((message) => message.body), clock: clockText(clockNow) });
     const all = sentencesOf(cleanText(loop.end.text, allowedHosts(origins)));
     const whole = all.length === 0 ? "empty" : check.answer()?.kind;
     if (whole) problem = whole;
