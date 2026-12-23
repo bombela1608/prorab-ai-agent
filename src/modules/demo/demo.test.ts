@@ -5,6 +5,7 @@ import "@/platform/graphql/endpoints";
 import { registerHandlers } from "@/handlers";
 import { readSettings } from "@/modules/company/queries";
 import { readOwnerDashboard } from "@/modules/reports/dashboard";
+import { visitFits } from "@/modules/schedule/conflicts";
 import { staffAccess, staffContext } from "@/modules/team/access";
 import { createDatabase } from "@/platform/db";
 import { emailSender } from "@/platform/email";
@@ -97,7 +98,7 @@ describe("a copy of the demo company", () => {
       conversations: await count("conversation"),
       documents: await count("knowledge_document"),
     };
-    expect(sizes).toMatchObject({ locations: 2, employees: 11, documents: 3 });
+    expect(sizes).toMatchObject({ locations: 3, employees: 14, documents: 7 });
     expect(sizes.customers).toBeGreaterThanOrEqual(150);
     expect(sizes.customers).toBeLessThanOrEqual(250);
     expect(sizes.orders).toBeGreaterThanOrEqual(400);
@@ -126,6 +127,59 @@ describe("a copy of the demo company", () => {
     const working = new Set(todays.filter((row) => new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(row.appointment.startsAt) === today).map((row) => row.employee.fullName));
     // Marco Ruiz is on vacation today; the dispatcher stays in the office.
     expect([...working].sort()).toEqual(["Dina Roy", "Luis Garcia", "Nina Brandt", "Omar Aziz", "Priya Shah", "Sam Lee", "Tom Becker"]);
+  });
+
+  it("has a busy calendar this week and next: two visits or more a day for each field worker who is not away", async () => {
+    const zone = DEMO_COMPANY.timeZone;
+    const dayOf = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date);
+    const visits = await owner.appointmentAssignment.findMany({
+      where: { tenantId: copy.id, appointment: { status: { in: ["scheduled", "held"] }, startsAt: { gt: new Date() } } },
+      select: { appointment: { select: { startsAt: true } }, employee: { select: { fullName: true } } },
+    });
+    const perDay = new Map<string, number>();
+    for (const visit of visits) {
+      const key = `${visit.employee.fullName}|${dayOf(visit.appointment.startsAt)}`;
+      perDay.set(key, (perDay.get(key) ?? 0) + 1);
+    }
+    // Tomorrow: every field worker who is not away has at least two visits, unless tomorrow is a Sunday.
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    if (new Intl.DateTimeFormat("en-US", { timeZone: zone, weekday: "short" }).format(tomorrow) !== "Sun") {
+      const away = await owner.timeOff.findMany({ where: { tenantId: copy.id, startsAt: { lte: tomorrow }, endsAt: { gt: tomorrow } }, select: { employee: { select: { fullName: true } } } });
+      const awayNames = new Set(away.map((row) => row.employee.fullName));
+      const workers = ["Dina Roy", "Luis Garcia", "Sam Lee", "Omar Aziz", "Priya Shah", "Marco Ruiz", "Nina Brandt", "Tom Becker"].filter((name) => !awayNames.has(name));
+      expect(workers.filter((name) => (perDay.get(`${name}|${dayOf(tomorrow)}`) ?? 0) < 2)).toEqual([]);
+    }
+    expect(visits.length).toBeGreaterThan(150);
+  });
+
+  it("has visits today at each location, so the calendar of any location shows work", async () => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(new Date());
+    const visits = await owner.appointment.findMany({ where: { tenantId: copy.id, status: { in: ["scheduled", "held"] } }, select: { startsAt: true, location: { select: { name: true } } } });
+    const places = new Set(visits.filter((visit) => new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(visit.startsAt) === today).map((visit) => visit.location.name));
+    const locations = await owner.location.findMany({ where: { tenantId: copy.id, archivedAt: null }, select: { name: true } });
+    expect([...places].sort()).toEqual(locations.map((location) => location.name).sort());
+  });
+
+  it("leaves room to travel between the visits of each employee, so no visit of the calendar is marked with travel_time", async () => {
+    const marked = await withTenant(copy.id, async (tx) => {
+      const visits = await tx.appointment.findMany({ where: { status: { in: ["held", "scheduled", "en_route", "arrived", "in_progress"] } }, select: { id: true, kind: true, status: true, addressId: true, locationId: true, orderId: true, startsAt: true, endsAt: true, holdExpiresAt: true, location: { select: { timeZone: true, businessHours: true } }, assignments: { select: { employeeId: true } } } });
+      const fits = await visitFits(tx, visits);
+      return visits.filter((visit) => fits.get(visit.id)!.conflicts.includes("travel_time")).length;
+    });
+    expect(marked).toBe(0);
+  });
+
+  it("has a member for each role, chats with a person now, and tasks of the specialist", async () => {
+    const roles = await owner.membership.findMany({ where: { tenantId: copy.id, status: "active" }, select: { role: { select: { key: true } } } });
+    expect(new Set(roles.map((row) => row.role.key))).toEqual(new Set(["owner", "admin", "operations", "finance", "hr", "specialist"]));
+    expect(await owner.conversation.count({ where: { tenantId: copy.id, status: "human_active" } })).toBeGreaterThanOrEqual(3);
+    expect(await owner.conversation.count({ where: { tenantId: copy.id, status: "human_queued" } })).toBeGreaterThanOrEqual(3);
+    expect(await owner.message.count({ where: { tenantId: copy.id } })).toBeGreaterThan(130);
+    const dina = await owner.membership.findFirstOrThrow({ where: { tenantId: copy.id, userId: DEMO_LOGINS.specialist.id }, select: { id: true } });
+    expect(await owner.task.count({ where: { tenantId: copy.id, assigneeMembershipId: dina.id, doneAt: null } })).toBeGreaterThanOrEqual(4);
+    expect(await owner.quote.count({ where: { tenantId: copy.id, status: "draft" } })).toBeGreaterThanOrEqual(2);
+    expect(await owner.quote.count({ where: { tenantId: copy.id, status: { in: ["sent", "viewed"] } } })).toBeGreaterThanOrEqual(4);
+    expect(await owner.lead.count({ where: { tenantId: copy.id, status: "new" } })).toBeGreaterThanOrEqual(8);
   });
 
   it("uses only invented emails at demo.example and phones of 555-0100 to 555-0199", async () => {
@@ -166,6 +220,11 @@ describe("a copy of the demo company", () => {
     const quote = await owner.quote.findUniqueOrThrow({ where: { id: ids.quote }, include: { customer: true } });
     expect([quote.customer.displayName, quote.status]).toEqual(["Hill Cafe", "pending_approval"]);
     expect(ids.conversation).toBeTruthy();
+    // The phone tour opens the first visit of the order (PILOT-F11): Dina Roy's visit of today.
+    const visit = await owner.appointment.findFirstOrThrow({ where: { orderId: ids.order }, orderBy: { startsAt: "asc" }, include: { assignments: { include: { employee: true } } } });
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(new Date());
+    expect(new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(visit.startsAt)).toBe(today);
+    expect(visit.assignments.map((entry) => entry.employee.fullName)).toContain(DEMO_LOGINS.specialist.fullName);
   });
 
   it("fills every block of the owner's dashboard, with each of the 8 weeks and the last 30 days", async () => {

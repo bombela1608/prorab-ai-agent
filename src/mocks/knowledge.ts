@@ -84,6 +84,22 @@ export function knowledgeRecords(): Record<string, MockRecord[]> {
   };
 }
 
+/** More documents of the demo company (PILOT-B11), each published. Only the demo company has them. */
+export function demoKnowledgeRecords(): Record<string, MockRecord[]> {
+  const rows: [string, string, string][] = [
+    ["Questions customers ask", "questions.md", "text/markdown"],
+    ["Payment terms", "payment-terms.md", "text/markdown"],
+    ["Emergency service", "emergency.md", "text/markdown"],
+    ["Yearly service plan", "service-plan.md", "text/markdown"],
+  ];
+  const ids = rows.map(() => newId());
+  return {
+    File: rows.map(([, name, type], index) => file(`${ids[index]}f`, name, type)),
+    KnowledgeVersion: rows.map((_row, index) => version(`${ids[index]}v`, `${ids[index]}f`, "PUBLISHED")),
+    KnowledgeDocument: rows.map(([title], index) => documentRecord(ids[index], title, "CUSTOMER", `${ids[index]}v`)),
+  };
+}
+
 const MACHINE = "knowledge_document_version";
 let machine: Machine | undefined;
 
