@@ -2058,7 +2058,9 @@
       "quoteClosed": "Follow up {name}: quote {number} has ended",
       "orderHeld": "Order {number} is on hold: plan how it goes on",
       "lateCancel": "Order {number}: the customer cancels late. Decide whether to cancel it and charge the fee",
-      "giveMoneyBack": "Order {number} is cancelled: give back the money that was taken"
+      "giveMoneyBack": "Order {number} is cancelled: give back the money that was taken",
+      "leadReopened": "Follow up {name}: the lead is open again",
+      "noShow": "Plan the next step for {number}: the customer was not there"
     }
   },
   "authApi": {
