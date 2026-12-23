@@ -319,7 +319,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As a developer, I never charge twice and never lose a payment.
 
-**Status:** Not started · **Needs:** B4, B10
+**Status:** In progress. Built: `paymentRefund` for recorded and card payments, card refunds sent by the worker through the interface `PaymentProvider` and its fake, `creditNoteIssue` with `CN-` numbers and the tax in the share of the invoice, `invoiceWriteOff`, and credit of customers from credit notes and refunds (#388, part 1; done when 8 and 9 with the fake). Open: the adapter `stripe` and the connection, which wait for the account of the owner; payment pages, `/hooks/stripe`, deposits, `paymentAllocate`, receipts, disputes, the nightly comparison, the emails, and telling finance of a failed refund · **Needs:** B4, B10
 
 **Read first:** [payment](../../state-machines.md#payment), [invoice](../../state-machines.md#invoice) and [connection](../../state-machines.md#integration-connection) workflow, [finance](../../data-model/07-finance.md), [MVP-B8](../mvp/backend.md#mvp-b8-invoices-and-recorded-payments)
 
@@ -374,7 +374,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 - `invoiceWriteOff` ends an invoice that will not be paid. A later payment is still accepted.
 
 *Comparison*
-- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice + settled refunds without a credit note.
+- Refunds, credit notes and deposits keep the invoice balance right. Balance = total − credit notes − money on the invoice. A refund from an invoice takes its money off the invoice when it is made, even while a card refund waits for the provider, so nothing else can take that money. Without a credit note the customer owes it again; with one, the waiting refund counts as credited until it settles, so the balance stays. A refund that fails at the provider puts the money back, up to what the invoice still owes, and the rest stays as credit of the customer.
 - Every night our totals are compared with Stripe's, for each connected account and for the last 3 days. A difference is reported to us, with the ids. Nothing is corrected by itself.
 
 **Decided**
@@ -638,7 +638,7 @@ Operations: `smsNumberRequest`, `emailChannelSave`, `consents`, `consentSet`, `c
 
 As a developer, I bring in the customers a company already has.
 
-**Status:** In progress. Built in `src/modules/crm/import`: reading the file (UTF-8 or Windows-1252, the separator, 5 MB and 10,000 rows), the mapping, the checks of a row with their codes (#426); `customerImport`, `importJob`, the import in the worker (job group `import`) and its report, with done when 1 and 2 tested (#427); the file is read in a process that gets no database address and no key, tested (#429). `customerMerge` and `Customer.mergedInto`, with done when 3 tested, a test that fails when a table with `customer_id` is missing from the list, and notes copied to the target because notes cannot be changed (#430). Open: merging (#428); the merge of consents, logins and credit waits for B8, B7 and the credit of B5 · **Needs:** MVP-I5
+**Status:** In progress. Built in `src/modules/crm/import`: reading the file (UTF-8 or Windows-1252, the separator, 5 MB and 10,000 rows), the mapping, the checks of a row with their codes (#426); `customerImport`, `importJob`, the import in the worker (job group `import`) and its report, with done when 1 and 2 tested (#427); the file is read in a process that gets no database address and no key, tested (#429). `customerMerge` and `Customer.mergedInto`, with done when 3 tested, a test that fails when a table with `customer_id` is missing from the list, and notes copied to the target because notes cannot be changed (#430). The address of a merged customer opens the one that stays, on the same tab, tested in `e2e/customers.spec.ts`. Open: the merge of consents, logins and credit, and the end of the source's portal sessions, wait for B8, B7 and the credit of B5 · **Needs:** MVP-I5
 
 **Read first:** [customer rules of the MVP](../mvp/backend.md#mvp-b6-leads-customers-services-orders)
 
@@ -688,7 +688,7 @@ Operations: `customerImport`, `importJob`, `customerMerge`
 
 As a developer, I tell the right member that something waits for them.
 
-**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Open: calls of `notify` and of tasks of the system from the stories of the other topics · **Needs:** MVP-I5
+**Status:** In progress. Built: `search` for customers, leads, orders, invoices and conversations (done when 2 and 4), as "Decided" describes it since #205; quotes join with B4. Notifications: topics, who is told by permission and range, page and email by the choices of each member, the email sender of the worker, deletion after 90 days (done when 1, and 3 for notices and emails). Tasks: `tasks`, `taskSave`, `taskComplete`, tasks of the system once per cause, open tasks handed over on removal (done when 3 for tasks); records of tasks are those of attachments, conversations and quotes follow. The chat topics `conversation_waiting`, `lead_new` and `chat_spike` are told from the events of the worker, and `notificationReceived` brings new notices to the open page. Tasks of the system for a lead opened again (its owner) and a visit where the customer was not there (its order). Open: the calls of `notify` and the tasks of the system of stories that are not on `main` yet: `online_booking` (B3, B7), `payment_problem` (B5), `message_failed` (B8), and the tasks of late cancelling, money to give back, holds and merging (B3, B6, B7) · **Needs:** MVP-I5
 
 **Read first:** [`task`](../../data-model/04-crm.md#task), [`notification`](../../data-model/12-automation-and-integrations.md#notification), [permissions](../../api/permissions.md)
 
