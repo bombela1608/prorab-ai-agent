@@ -16,6 +16,7 @@ import {
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
 import { newKey, useRunChange } from "@/ui/data/client";
+import { useReadOnlyReason } from "@/ui/data/shell";
 import { describeFailure, type Outcome } from "@/ui/data/outcome";
 import { DocumentPreview } from "@/ui/document-preview";
 import { formatMoment, formatMoney } from "@/ui/format";
@@ -86,6 +87,8 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
   const [reviewing, setReviewing] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  // PILOT-F10: in the demo or a read-only company the changes of a quote stay visible, disabled with the reason.
+  const readOnly = useReadOnlyReason();
   const [reason, setReason] = useState("");
   const [step, setStep] = useState<{ pending: boolean; problem: string | null }>({ pending: false, problem: null });
   const [savedDraft, setSavedDraft] = useState<QuoteDraft>(() => draftOf(initial));
@@ -220,11 +223,15 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
           canManage && !isNew && (
             <div className="flex flex-wrap gap-2">
               {quote.status === "SENT" && (
-                <Button pending={step.pending} onClick={() => void revise()}>
+                <Button pending={step.pending} disabledReason={readOnly ?? undefined} onClick={() => void revise()}>
                   {t("quotes.change")}
                 </Button>
               )}
-              {WITHDRAWABLE.includes(quote.status) && !withdrawing && <Button onClick={() => setWithdrawing(true)}>{t("quotes.withdraw")}</Button>}
+              {WITHDRAWABLE.includes(quote.status) && !withdrawing && (
+                <Button disabledReason={readOnly ?? undefined} onClick={() => setWithdrawing(true)}>
+                  {t("quotes.withdraw")}
+                </Button>
+              )}
             </div>
           )
         }
@@ -245,7 +252,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
             </label>
             <div className="flex gap-2">
               <Button onClick={() => setWithdrawing(false)}>{t("quotes.cancel")}</Button>
-              <Button tone="danger" pending={step.pending} onClick={() => void withdraw()}>
+              <Button tone="danger" pending={step.pending} disabledReason={readOnly ?? undefined} onClick={() => void withdraw()}>
                 {t("quotes.withdrawConfirm")}
               </Button>
             </div>
