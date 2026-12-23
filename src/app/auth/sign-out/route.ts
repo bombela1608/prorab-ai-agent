@@ -5,13 +5,18 @@ import { MOCK_SESSION_COOKIE, mockSignOut } from "@/mocks/auth";
 import { SESSION_COOKIE } from "@/modules/identity/rules";
 import { endSessionOfToken } from "@/modules/identity/sessions";
 import { clearSessionCookie, sameOrigin } from "@/platform/auth/routes";
+import { portalSignOut, portalSlugOf } from "@/modules/portal/http";
 import { SIGN_IN_PATH } from "@/platform/pages/return-to";
 
 /** After a form, the browser follows with a GET. */
 const SEE_OTHER = 303;
 
-/** Ends the session: 204 for the API, or back to sign-in for the form of the person's menu. */
+/**
+ * Ends the session: 204 for the API, or back to sign-in for the form of the person's menu. On the host of a company it
+ * ends the session of the customer there (PILOT-B7), and never a staff session.
+ */
 export async function POST(request: Request) {
+  if (portalSlugOf(request)) return portalSignOut(request);
   if (mockEnabled()) {
     mockSignOut(cookieValue(request, MOCK_SESSION_COOKIE));
   } else {
