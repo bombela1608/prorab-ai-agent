@@ -177,7 +177,7 @@ export function AppShell({ menu, tenant, member, companies, search, notification
         {t("shell.skipToContent")}
       </a>
 
-      <header className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border bg-surface/95 px-4 backdrop-blur lg:px-6">
+      <header data-top-bar="" className="sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-border bg-surface/95 px-4 backdrop-blur lg:px-6">
         <Radix.Root open={open} onOpenChange={setOpen}>
           <Radix.Trigger className="rounded-control p-2 text-text hover:bg-surface-muted lg:hidden" aria-label={t("shell.openMenu")}>
             <MenuIcon aria-hidden size={20} />

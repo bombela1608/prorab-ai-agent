@@ -48,6 +48,17 @@ async function walk(page: Page, name: Name, steps: typeof OFFICE) {
       await expect(box).toContainText(`${number} of ${steps.length}`);
       await expect(page.locator(`[data-tour="${step.target}"]`).first(), `step ${number} finds its element "${step.target}"`).toBeVisible();
       await expect(page.locator("[data-tour-spotlight]"), `step ${number} lights its element`).toHaveCount(1);
+      // The top of the element is not hidden under the sticky top bar once the page has scrolled to it (#668 on a phone).
+      await expect
+        .poll(
+          () =>
+            page.locator(`[data-tour="${step.target}"]`).first().evaluate((element) => {
+              const bar = document.querySelector("[data-top-bar]")!.getBoundingClientRect();
+              return Math.round(element.getBoundingClientRect().top - bar.bottom);
+            }),
+          { message: `step ${number} keeps the top of its element below the top bar` },
+        )
+        .toBeGreaterThanOrEqual(0);
       // Focus is in the box, so the keyboard follows the tour.
       await expect(box).toBeFocused();
       if (number < steps.length) {
