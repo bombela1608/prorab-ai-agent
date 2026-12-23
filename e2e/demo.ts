@@ -21,13 +21,22 @@ export function buildDemo() {
 
 /**
  * The demo copy for the tests of a file: a new build, unless E2E_DEMO_BUILT says that one was built for this run
- * before the tests started (the step `npm run demo:build` of the job e2e-integration in ci.yml). Every copy is whole,
- * and the tests change nothing in it, so one built for the run serves every file. The release gate does not set it and
- * builds as before. Then the starts of the demo from this address are forgotten.
+ * before the tests started. It is the time the step `npm run demo:build` of the job e2e-integration started (ci.yml).
+ * Then the copy is checked instead: a missing copy, or one that took the address before that time, fails the file at
+ * once (e2e/setup/check-demo-copy.ts), so no test runs against it. Every copy is whole, and the tests change nothing
+ * in it, so one built for the run serves every file. The release gate does not set it and builds as before. Then the
+ * starts of the demo from this address are forgotten.
  */
 export function prepareDemo() {
   test.setTimeout(BUILD_MS);
-  if (process.env.E2E_DEMO_BUILT !== "1") buildDemo();
+  const built = process.env.E2E_DEMO_BUILT;
+  if (built) {
+    try {
+      execFileSync("npx", ["tsx", "e2e/setup/check-demo-copy.ts", built], { stdio: ["ignore", "ignore", "inherit"] });
+    } catch {
+      throw new Error("E2E_DEMO_BUILT is set, but the demo copy is missing or stale: see the line above. No demo test runs against it.");
+    }
+  } else buildDemo();
   // About a dozen starts in a file, and each run locally comes from the same address as the last.
   execFileSync("npx", ["tsx", "e2e/setup/forget-demo-starts.ts"], { stdio: ["ignore", "ignore", "inherit"] });
 }

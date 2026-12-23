@@ -129,8 +129,6 @@ jobs:
     env:
       CI: "true"
       E2E_SERVERS: real
-      # The step demo:build below makes the copy of the demo, so the demo specs do not build one more (e2e/demo.ts).
-      E2E_DEMO_BUILT: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -148,6 +146,9 @@ jobs:
       - run: npm run build
       # The copy of the demo company, as a release makes it. Without it the worker builds one first, and the hundreds of
       # events of that build delay the emails of the first tests past their wait (PILOT-B11, #631).
+      # The time it starts, for the demo specs: they check that copy instead of building one more, and fail when the copy
+      # at the address demo is missing or older (E2E_DEMO_BUILT, e2e/demo.ts).
+      - run: echo "E2E_DEMO_BUILT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - run: npm run demo:build
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test --project=integration
