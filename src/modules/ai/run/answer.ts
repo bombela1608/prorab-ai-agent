@@ -145,6 +145,8 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   // time than the sentence saved after it, and is answered as usual (review of #703).
   if (shownBefore) {
     await withTenant(tenantId, async (tx) => {
+      // The run that stopped held the cost of its step; that hold goes now, so it does not count until it lapses.
+      await releaseCostHold(tx, event.id);
       if ((await turnState(tx, conversationId, turn, true)) !== "shown") return;
       const run: LoopResult = { ...REDELIVERED_RUN, model: model?.id ?? "" };
       await saveRun(tx, tenantId, agent.id, conversationId, run, "handed_off", clock() - started);
