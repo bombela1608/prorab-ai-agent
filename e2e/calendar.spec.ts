@@ -537,10 +537,12 @@ test("a day with 20 employees and 200 visits scrolls and drags without visible d
         },
         { from: moving, to: dropped },
       );
-      return { "longest task": Math.round(Math.max(0, ...tasks)), "95 % of frames while dragging": percentile95(frames) };
+      return { "longest task": Math.round(Math.max(0, ...tasks)), "95 % of frames while dragging": percentile95(frames), "frames while dragging": frames.length };
     },
     { "longest task": NOTICED_MS, "95 % of frames while dragging": SMOOTH_FRAME_MS },
     report,
+    // A drag with few frames has had few chances to meet a slow one: no measurement.
+    { "frames while dragging": DRAG_STEPS / 2 },
   );
   expect(numbers["longest task"]).toBeLessThan(NOTICED_MS);
   expect(numbers["95 % of frames while dragging"]).toBeLessThan(SMOOTH_FRAME_MS);

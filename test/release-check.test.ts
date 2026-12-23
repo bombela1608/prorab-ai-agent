@@ -143,13 +143,14 @@ describe("the release", () => {
   const release = readFileSync("scripts/release.ts", "utf8");
   const main = release.slice(release.indexOf("async function main()"));
 
-  it("notes the running version before the update and checks after the demo build", () => {
+  it("notes the running version before the update, checks after it, and starts the demo build only after the checks", () => {
     const previous = main.indexOf("const previous = main ? runningVersion(main) : undefined;");
     const update = main.lastIndexOf("deploy(MAIN_STACK, { alarmEmail, imageTag: tag });");
     expect(previous).toBeGreaterThan(0);
     expect(previous).toBeLessThan(main.indexOf("await prepareDatabase("));
-    expect(main.indexOf("await buildDemo(")).toBeGreaterThan(update);
-    expect(main.indexOf("await checkOrGoBack(tag, previous, alarmEmail);")).toBeGreaterThan(main.indexOf("await buildDemo("));
+    const checks = main.indexOf("await checkOrGoBack(tag, previous, alarmEmail);");
+    expect(checks).toBeGreaterThan(update);
+    expect(main.indexOf("buildDemo(")).toBeGreaterThan(checks);
   });
 
   it("goes back with the same deploy as --back, and fails the job with the summary", () => {
