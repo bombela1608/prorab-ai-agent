@@ -2,7 +2,7 @@ import type { GraphQLFieldResolver } from "graphql";
 import type { z } from "zod";
 import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "@/modules/catalog/rules";
 import { CONTACT_SETTING } from "@/modules/company/contact";
-import { isSettingKey, SETTINGS } from "@/modules/company/settings";
+import { isSettingKey, settingPermission, SETTINGS } from "@/modules/company/settings";
 import { locationInput } from "@/modules/company/location-input";
 import { GETTING_STARTED_STEPS, type GettingStartedKey } from "@/modules/reports/rules";
 import { toUserError } from "@/platform/commands";
@@ -160,6 +160,8 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         const session = allowed(context, "tenant.manage");
         const key = String(args.key);
         if (!isSettingKey(key)) return { tenantSetting: null, errors: [error("VALIDATION", "invalid", `The setting ${key} does not exist.`, ["key"])] };
+        const needed = settingPermission(key);
+        if (needed && !session.can(needed)) return { tenantSetting: null, errors: [error("FORBIDDEN", "owner_only", "Only an owner can change this setting.", ["key"])] };
         const parsed = SETTINGS[key].value.safeParse(args.value);
         if (!parsed.success) return { tenantSetting: null, errors: [error("VALIDATION", "invalid", `The value does not fit the setting ${key}.`, ["value"])] };
         settingsOf(storeOf(session.tenantId)).set(key, parsed.data);
