@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { REAL_URL } from "./ports";
 
 // MVP-I5 (#50), with the production build: pages run only our own scripts, set by a Content-Security-Policy with a new
 // nonce for each request, and still work, with photos that go to and come from the file store on another address. The
 // company comes from e2e/setup/money-company.ts.
 
-const REAL = "http://localhost:3001";
+const REAL = REAL_URL;
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
 const SESSION_COOKIE = "__Host-session";
 /** Where the cookie belongs. Its prefix __Host- needs Secure and Path=/; Chromium refuses it with `url` on http. */

@@ -8,7 +8,7 @@ import type { DashboardNumbersData } from "./dashboard-numbers";
 // The block "Revenue" of the start page (PILOT-F7.D3): bars of the last 8 weeks from `weeks` of ownerDashboard, read
 // with the query of the Payments list, this week marked.
 
-const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 
 /** The bars of the weeks; the last week is this one. Null when the person may not open the payments. */
 export function revenueBars(weeks: DashboardNumbersData["weeks"]): Bar[] | null {

@@ -14,7 +14,7 @@ import { trendOf, type DashboardNumbersData } from "./dashboard-numbers";
 export type NewCustomers = NonNullable<DashboardNumbersData["newCustomers"]>;
 export type TopCustomers = NonNullable<DashboardNumbersData["topCustomers"]>;
 
-const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 
 /** One bar per top customer, most first, each with its sum as text and its share of the five. */
 export function topCustomerRows(top: TopCustomers, slug: string): BarRow[] {

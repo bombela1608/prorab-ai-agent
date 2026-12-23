@@ -8,7 +8,7 @@ import { leadsHref, stageListHref } from "./leads/lead-shared";
 // The block "Leads by stage" of the start page (PILOT-F7.D6): one bar per stage of the first pipeline in its order,
 // each the count of the leads list of that stage, with its share; a bar opens that list.
 
-const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 
 const leads = (count: number) => (count === 1 ? t("start.leadsOne") : t("start.leadsMany", { count: String(count) }));
 

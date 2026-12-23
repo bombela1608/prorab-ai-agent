@@ -10,7 +10,7 @@ test("health answers 200 when the database is reachable", async ({ request }) =>
   const answer = await request.get("/health");
   expect(answer.status()).toBe(200);
   expect(answer.headers()["x-request-id"]).toBeTruthy();
-  expect(await answer.json()).toEqual({ status: "ok" });
+  expect(await answer.json()).toEqual({ status: "ok", version: expect.any(String) });
 });
 
 test("a staff GraphQL operation without a session answers UNAUTHENTICATED", async ({ request }) => {

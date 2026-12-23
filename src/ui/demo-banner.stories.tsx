@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, fn, userEvent, waitFor } from "storybook/test";
 import { DemoBanner } from "./demo-banner";
+import { SHOW_AROUND_EVENT } from "./demo-tour-events";
 
 const meta = {
   component: DemoBanner,
@@ -29,3 +30,20 @@ export const Leave: Story = {
     await expect(args.endSession).toHaveBeenCalledOnce();
   },
 };
+
+/** With the tour of the demo (PILOT-F11): "Show me around" sends the event that starts the tour again. */
+export const ShowAround: Story = {
+  args: { showAround: true },
+  play: async ({ canvas }) => {
+    const heard = fn();
+    window.addEventListener(SHOW_AROUND_EVENT, heard);
+    try {
+      await userEvent.click(canvas.getByRole("button", { name: "Show me around" }));
+      await expect(heard).toHaveBeenCalledOnce();
+    } finally {
+      window.removeEventListener(SHOW_AROUND_EVENT, heard);
+    }
+  },
+};
+
+export const ShowAroundPhone: Story = { args: { showAround: true }, globals: { viewport: { value: "phone" } } };

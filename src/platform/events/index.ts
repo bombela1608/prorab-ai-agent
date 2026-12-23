@@ -55,6 +55,15 @@ export interface EventBus {
 
 let current: EventBus | undefined;
 
+/**
+ * A postgres event bus apart from eventBus(), with job places of its own, for work beside the rounds of the worker,
+ * such as the build of the demo company. The caller adds the handlers. Null with the fake adapter, whose one bus in
+ * memory holds the events: use eventBus() then.
+ */
+export function separateEventBus(): EventBus | null {
+  return config().EVENTS_ADAPTER === "postgres" ? createPostgresEventBus() : null;
+}
+
 /** Returns the event bus that EVENTS_ADAPTER selects. */
 export function eventBus(): EventBus {
   if (!current) {
