@@ -4,6 +4,7 @@
   },
   "common": {
     "appName": "ProRab",
+    "details": "Details",
     "tryAgain": "Try again",
     "reference": "Reference: {id}",
     "cancel": "Cancel",
@@ -2403,7 +2404,8 @@
       "label": "Demo",
       "text": "Demo of an invented company. Changes are switched off.",
       "createCompany": "Create your company",
-      "leave": "Leave the demo"
+      "leave": "Leave the demo",
+      "showAround": "Show me around"
     }
   },
   "tour": {
@@ -2414,6 +2416,73 @@
     "next": "Next",
     "end": "End tour",
     "away": "The tour waits at step {number} of {total}.",
-    "continue": "Continue the tour"
+    "continue": "Continue the tour",
+    "office": {
+      "numbers": {
+        "title": "Your month at a glance",
+        "body": "Revenue, active orders, new leads and unpaid invoices of this month. Each number opens its list, and Needs attention shows what waits for you."
+      },
+      "inbox": {
+        "title": "Customers write here",
+        "body": "Maria Perez asked to move her visit, and the conversation waits for a person. Chat, email and phone messages are in one inbox."
+      },
+      "leads": {
+        "title": "Every request on one board",
+        "body": "Leads move through the stages from new to won. Each card opens the request and its answers."
+      },
+      "quote": {
+        "title": "A quote that waits for approval",
+        "body": "The discount on Q-208 for Hill Cafe is above the limit of its author, so the quote waits for the owner. Once approved, the customer gets a link to accept it."
+      },
+      "order": {
+        "title": "Where each order is",
+        "body": "Order SO-512 of Maria Perez shows its steps from request to closed. Its visits, services and money are on the same page, and its next step is the main button."
+      },
+      "calendar": {
+        "title": "Who is where",
+        "body": "The visits of each employee by day or week, with their time off, so a new visit goes where someone is free."
+      },
+      "invoice": {
+        "title": "Invoices and their payments",
+        "body": "INV-1104 of Maria Perez is partly paid. Its payments are listed here, and you record the rest when it comes."
+      },
+      "payments": {
+        "title": "Every payment in one list",
+        "body": "Cash, checks and bank transfers of all invoices, with the day and who collected them."
+      },
+      "customer": {
+        "title": "One history per customer",
+        "body": "Leads, orders, messages and payments of Maria Perez, newest first."
+      },
+      "end": {
+        "title": "That was the office",
+        "body": "You saw the numbers, the inbox, leads, quotes, orders, the calendar, invoices, payments and customers. Create your company to start with your own data, or see the day of a specialist."
+      }
+    },
+    "phone": {
+      "visits": {
+        "title": "Today's visits",
+        "body": "Dina Roy, a plumber, sees her visits of today in order, with the address and the job."
+      },
+      "nextStep": {
+        "title": "One large button",
+        "body": "The next step of the visit is the main button: on the way, arrived, started, finished. The office sees each step at once."
+      },
+      "offline": {
+        "title": "Works without a connection",
+        "body": "Without a connection, the steps wait on the phone and are sent when it is back. Nothing is lost."
+      },
+      "extras": {
+        "title": "Photos and money on site",
+        "body": "During the visit the specialist adds photos and notes to the order, and records a cash or check payment."
+      },
+      "end": {
+        "title": "That was the phone",
+        "body": "You saw the day of a specialist. Create your company to start with your own data, or see the office."
+      }
+    },
+    "takePhoneTour": "Take the phone tour",
+    "takeOfficeTour": "Take the office tour",
+    "switchFailed": "The other tour could not start. Try again."
   }
 }

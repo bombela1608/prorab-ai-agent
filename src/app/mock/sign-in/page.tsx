@@ -35,7 +35,7 @@ export default async function MockSignIn({ searchParams }: { searchParams: Promi
             ))}
           </select>
         </div>
-        <button type="submit" className="min-h-control rounded-control bg-brand px-4 font-medium text-on-brand hover:bg-brand-hover">
+        <button type="submit" className="min-h-control rounded-pill bg-brand px-4 font-semibold text-on-brand hover:bg-brand-hover">
           {t("mock.signIn")}
         </button>
       </form>
