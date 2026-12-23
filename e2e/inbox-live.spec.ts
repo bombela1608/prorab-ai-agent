@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { REAL_URL } from "./ports";
 
 // PILOT-F2, done when 1 and 2, with the real server, its worker and live updates. The company comes from
 // e2e/setup/inbox-company.ts: an owner, an admin, and a visitor of the widget whose conversation waits for a person.
 
-const REAL = "http://localhost:3001";
+const REAL = REAL_URL;
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
 const SESSION_COOKIE = "__Host-session";
 /** Where the cookie belongs. Its prefix __Host- needs Secure and Path=/; Chromium refuses it with `url` on http. */

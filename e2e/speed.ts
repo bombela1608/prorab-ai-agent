@@ -3,6 +3,11 @@
 // nothing about the page. So a speed test first measures the idle page, and measures the page itself only on a runner
 // that draws the idle page smoothly. If the runner stays too slow on every look, the test fails as inconclusive: it
 // never passes without a measurement.
+//
+// Even on a runner that draws the idle page smoothly, one measurement is noisy: the first one of a job missed the
+// drag budget in 14 of 63 CI runs (main run 51211008748: frames of 50 ms against 34), while a second one in the same
+// job mostly kept it (17 ms). So the budgets are measured up to MEASURE_TRIES times, and the test passes on the first
+// try within all of them. A real regression is slow on every try, so it still fails, with every try in the message.
 import { appendFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 
@@ -14,6 +19,9 @@ export const IDLE_WATCH_MS = 1000;
 export const IDLE_LOOKS = 3;
 /** Pause between two looks, in ms, so a short burst of other work on the runner can end. */
 export const IDLE_PAUSE_MS = 5000;
+
+/** Measured tries of a speed test before it fails as over budget. */
+export const MEASURE_TRIES = 3;
 
 /** The frame within which 95 % of the frames came, in ms. */
 export function percentile95(frames: number[]): number {
@@ -41,6 +49,35 @@ export async function waitForSmoothRunner(look: () => Promise<number[]>, pause: 
   throw new RunnerTooSlowError(
     `Inconclusive: the runner drew the idle page with 95 % of frames within ${seen.join(", ")} ms on ${IDLE_LOOKS} looks, slower than ${IDLE_FRAME_MS} ms. The budgets were not measured.`,
   );
+}
+
+/** Every try of the speed test was over one of its budgets: the page itself is slow. */
+export class OverBudgetError extends Error {}
+
+/** Measured numbers of one try, in ms, by name. */
+export type Numbers = Record<string, number>;
+
+function numbersLine(numbers: Numbers, budgets: Numbers): string {
+  return Object.entries(budgets)
+    .map(([name, budget]) => `${name} ${numbers[name]} ms (budget: under ${budget} ms)`)
+    .join(", ");
+}
+
+/**
+ * Measures up to MEASURE_TRIES times and returns the numbers of the first try that is under every budget. Throws
+ * OverBudgetError, with every try, when none is. A RunnerTooSlowError of a try is not a measurement and is thrown on.
+ */
+export async function measureWithinBudgets(name: string, measure: () => Promise<Numbers>, budgets: Numbers, log: (line: string) => void): Promise<Numbers> {
+  const tries: string[] = [];
+  for (let index = 1; index <= MEASURE_TRIES; index++) {
+    const numbers = await measure();
+    const line = numbersLine(numbers, budgets);
+    tries.push(`try ${index}: ${line}`);
+    const within = Object.entries(budgets).every(([key, budget]) => numbers[key] < budget);
+    log(`${name}, try ${index} of ${MEASURE_TRIES}: ${line}${within ? "." : ": over budget."}`);
+    if (within) return numbers;
+  }
+  throw new OverBudgetError(`${name} was over budget on all ${MEASURE_TRIES} tries: ${tries.join("; ")}.`);
 }
 
 /** The frame times of the page while nothing happens on it. */
