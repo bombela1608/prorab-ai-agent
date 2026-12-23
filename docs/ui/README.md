@@ -30,7 +30,8 @@
 
 - Components use tokens only. A lint rule refuses raw colors and sizes.
 - The main button is `--color-brand` with white text. A page or dialog has at most one.
-- The prototype's teal `#37a8b0` and orange `#e07c22` have a contrast with white of 2.8 and 3.0, below the required 4.5. They stay for decoration. Text and buttons use the darker tokens.
+- The look follows the website, prorabagent.com: its ink, sea and fire colors, the font Manrope, tight headings, round buttons, soft shadows.
+- The website's light teal `#3da1ad` and orange `#ff813c` have a contrast with white below the required 4.5. They are for decoration only: `--color-logo` and `--color-accent`. Text and buttons use the darker tokens.
 - White label replaces the brand tokens and the logo. When a company's color has too little contrast with white, the text on it becomes dark.
 - Color never carries meaning alone. A status always has a word.
 - Icons come from lucide, 16 px in controls and 20 px in the menu. An icon without text has a label for screen readers.
@@ -145,7 +146,7 @@ An item appears when its module is on and the role can read it. Each module adds
 | 640–1023 px | Menu in a drawer. Split view shows one side |
 | 1024 px and wider | Full layout as in the wireframes |
 
-Controls are 48 px high on the portal, the specialist pages and shared tablets, and 36 px elsewhere. Content works from 320 px without sideways scrolling, except large tables and the calendar.
+Controls are 48 px high below 1024 px (phones and tablets), and on the portal, the specialist pages and shared tablets at every width; 36 px elsewhere. On a phone a small text control, such as the name that opens a card, keeps its size and gets an invisible 48 px tap area. Inline text links follow WCAG 2.5.8 (inline exception). Content works from 320 px without sideways scrolling, except large tables and the calendar.
 
 ## Accessibility
 

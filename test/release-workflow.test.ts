@@ -24,10 +24,11 @@ describe("release workflow", () => {
     expect(packageJson.scripts["e2e:gate"]).toBe("RELEASE_GATE=1 playwright test --project=integration --grep @release-gate");
   });
 
-  it("runs the gate on the commit of the release, after its CI, and not when going back", () => {
+  it("runs the gate on the commit of the release, at the same time as wait-ci, and not when going back", () => {
     const gate = job("gate");
-    expect(gate).toContain("needs: wait-ci");
-    expect(gate).toContain("if: ${{ !inputs.back && needs.wait-ci.outputs.superseded != 'true' }}");
+    // Not after wait-ci: the two together took 30 to 50 minutes one after the other.
+    expect(gate).not.toContain("needs:");
+    expect(gate).toContain("if: ${{ !inputs.back }}");
     expect(gate).toContain("ref: ${{ github.sha }}");
     expect(gate).toContain("run: npm run build");
     expect(gate).toContain("run: npm run e2e:gate");
@@ -40,7 +41,7 @@ describe("release workflow", () => {
     const release = job("release");
     expect(release).toContain("needs: [wait-ci, gate]");
     expect(release).toContain(
-      "if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.gate.result == 'success' && needs.gate.outputs.superseded != 'true')) }}",
+      "if: ${{ !cancelled() && (inputs.back || (needs.wait-ci.result == 'success' && needs.wait-ci.outputs.superseded != 'true' && needs.gate.result == 'success' && needs.gate.outputs.superseded != 'true')) }}",
     );
   });
 
@@ -60,5 +61,21 @@ describe("release workflow", () => {
     expect(queue).toContain("branches: [main]");
     expect(queue).toContain("actions: write");
     expect(queue).toContain("run: node scripts/release-queue.ts cancel-stale");
+  });
+});
+
+describe("CI in the merge queue", () => {
+  const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+
+  it("runs on merge_group, so the required checks report on the commit that the queue merges", () => {
+    expect(ci).toMatch(/\non:\n(?: {2}.*\n|\s*#.*\n)*? {2}merge_group:\n/);
+  });
+
+  it("runs every end-to-end test in the queue, never only the parts a pull request changed", () => {
+    expect(ci).toContain('if [ "$GITHUB_EVENT_NAME" != "pull_request" ]; then echo "e2e=true"');
+  });
+
+  it("never cancels a run of the queue for a newer one", () => {
+    expect(ci).toContain("cancel-in-progress: ${{ github.event_name == 'pull_request' }}");
   });
 });
