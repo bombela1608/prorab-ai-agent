@@ -85,6 +85,9 @@ test("a lead moves by keyboard with the menu of its card", async ({ page }) => {
 });
 
 test("a lead moves by dragging, and Won refuses with the reason", async ({ page }) => {
+  // The whole board fits the screen: a drag that first scrolls the page to its target starts on the card that is then
+  // under the pointer, not on this one.
+  await page.setViewportSize({ width: 1280, height: 2400 });
   await signIn(page, "Owner", "/t/alpha/leads");
   const name = unique("Lia");
   await addLead(page, { name, phone: "+1 415 555 0163", need: "Window cleaning" });

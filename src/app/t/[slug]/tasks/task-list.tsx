@@ -30,7 +30,7 @@ export interface TaskListProps {
   loadingMore?: boolean;
 }
 
-const ACTION = "inline-flex min-h-control min-w-control items-center justify-center gap-2 rounded-control px-2 text-brand hover:bg-brand-soft";
+const ACTION = "inline-flex min-h-control-touch lg:min-h-control min-w-control-touch lg:min-w-control items-center justify-center gap-2 rounded-control px-2 text-brand hover:bg-brand-soft";
 
 /** Tasks with their record, due time and person. Late ones are on top and marked. See PILOT-F9. */
 export function TaskList({ slug, rows, zone, now, showAbout = true, canManage, onFinish, onReopen, onEdit, mayChange = () => true, empty, hasNextPage, onLoadMore, loadingMore }: TaskListProps) {

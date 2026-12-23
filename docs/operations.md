@@ -98,17 +98,21 @@ The release does this:
 1. It updates `ProrabBase`.
 2. It stops if the name servers of the domain are not the ones of the zone. The certificate of `app.` cannot be checked before.
 3. It builds the image for ARM and pushes it, unless the repository has it.
-4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application.
+4. It runs `npm run release:database` in the release task with the new image: migrations, then the login of the application. If the demo build of the release before still runs, it first waits for it, up to 15 minutes (`DEMO_WAIT_MINUTES`), so no migration runs beside a build.
 5. It updates `Prorab`. ECS starts the new version next to the old one. If the new one does not answer `/health` within 2 minutes, ECS stops it and the old one keeps running.
-6. It builds a fresh copy of the [demo company](#the-demo-company) with `npm run demo:build` in a release task of the new version. The worker of the old version is stopped by then, so it cannot run the events of the copy in build. The release waits up to 15 minutes (`DEMO_WAIT_MINUTES`). A failed or slower build does not stop the release: the run page shows it as an error `Demo company`, and the old copy stays at `demo`. While that task still runs, the next release refuses to start.
-
-7. It checks the pages that a person opens first (`scripts/release-check.ts`). It signs in to nothing and sends no form:
+6. It checks the pages that a person opens first (`scripts/release-check.ts`). It signs in to nothing and sends no form:
    - `/health` answers `ok` with the new version within 5 minutes (`HEALTH_WAIT_MINUTES`);
    - `/` answers 307 to `/account/sign-in`;
    - `/account/sign-in` answers 200, and every script and style sheet of the build on it loads;
-   - `/demo` answers, after the demo build of step 6.
+   - `/demo` answers, with the copy at `demo` and the new version.
 
    If a check fails, the release starts the version that ran before, as `--back` does, and the job fails. The job summary on GitHub lists each check and the version that runs now. Migrations stay, as each works with the old version. The first release has no earlier version, so it only fails.
+
+7. It builds a fresh copy of the [demo company](#the-demo-company) with `npm run demo:build` in a release task of the new version. The worker of the old version is stopped by then, so it cannot run the events of the copy in build. The copy at `demo` serves until the new one is complete, so `/demo` is never empty. The log and the job summary say which way the release builds it (`Demo build: ...`):
+   - **in the background**, when the release role can list tasks (`ecs:ListTasks`): the release starts the build and ends without waiting for it (about 9 minutes less). The job summary names the task. The next release waits for it before its migrations (step 4). A failed build is in the `Release` log group in CloudWatch.
+   - **in the release job**, when it may not: the release waits up to 15 minutes (`DEMO_WAIT_MINUTES`), as no next release could wait for a build in the background. A failed or slower build does not stop the release: the run page shows it as an error `Demo company`.
+
+   Either way, if the build fails, the copy at `demo` stays and the worker builds a new one the next night.
 
 The first release creates the services without tasks, runs step 4, then starts them and builds the demo. At the end, it names the secret that holds the sign-up code (`SIGN_UP_CODE`). Sign-up is open since 2026-12-19 and the app does not get the code; to close sign-up, set `SIGN_UP_OPEN` in `infra/stack.ts` to false and release, then give the code to invited owners.
 
@@ -118,7 +122,7 @@ A release of a merge waits until CI passed on the same commit (job `wait-ci`) an
 
 `wait-ci` does not wait when CI of the merged pull request already checked the same files: the head of the pull request has the same tree as the commit on `main`, it contains the commit of `main` before the merge, and its newest CI run passed. Its log then names that run. With the rule that a pull request is up to date before it merges, this is the usual case. With the merge queue, a passed CI run of the queue (`merge_group`) on the same commit is enough too, as the queue moves `main` to the commit it tested. If anything differs, or GitHub does not answer, it waits for CI of `main` as before. CI of `main` still runs and is still required for the next pull requests.
 
-The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check.
+The release waits up to 35 minutes for the migrations. If they still run after that, the release stops and says so. The old version keeps running, and the next release refuses to start while that release task runs, so two migrations never run at once. Wait until the task stops: ECS, the cluster, tab Tasks. That check needs `ecs:ListTasks` for the GitHub release role (`infra/github.ts`). Until the stack with it is deployed, the release warns and skips the check. The demo build in the background (step 7) needs the same permission: until then, the release builds the demo in the release job and waits for it, as before.
 
 ### CI
 
@@ -126,9 +130,10 @@ CI (`.github/workflows/ci.yml`) runs on each pull request and each commit on `ma
 
 - The end-to-end tests run in 6 jobs at once: `e2e-mock` in 3 parts (the pages with the mock API), `e2e-integration` in 2 parts (the production build, the worker and Mailpit, one test at a time per part), and `e2e-speed` (the tests that measure time, then the stories). Each part starts only the servers it needs (`E2E_SERVERS` in `playwright.config.ts`).
 - The job `e2e` passes when all of them passed. It is the required check.
-- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. Its numbers are in the summary of the job `e2e-speed`.
+- A speed test (tag `@speed`) first watches the idle page and measures its budgets only when the runner draws it at 60 frames a second (`e2e/speed.ts`). If the runner stays slower on 3 looks, the test fails as inconclusive. One measurement is noisy even on a smooth runner, so the budgets are measured up to 3 times, and the test passes on the first try within all of them. A real regression is slow on every try and fails, with each try in the message. A try with fewer than 20 frames between the pick-up and the drop counts as no measurement. An inconclusive runner names the tries before it. The numbers of every look and try are in the summary of the job `e2e-speed`.
 - A pull request that changes only documents skips them, unless code reads one of those documents (`scripts/ci-changes.ts`). On `main` they always run.
-- The job `e2e-timings` writes the time of each spec file into the summary of the run. Use it to balance the parts: change the number of parts in `ci.yml` (`shard`).
+- The parts of a job split the tests by their recorded time, not by count (`E2E_SHARD`, `e2e/shard.ts`). A file stays whole on one part, unless its tests run in parallel mode: then they spread over the parts. The times are in `e2e/shard-times.json`. A file that is not in it counts as the median time of its project, so a new file needs no step. The split depends only on the tests and the times, so it is the same on every part, and each test runs on exactly one part.
+- The job `e2e-timings` writes the time of each spec file into the summary of the run. When the parts drift apart, refresh the times from the report of a green run of `main`: `npx playwright merge-reports --reporter json <blobs> > e2e-report.json`, then `node scripts/e2e-timings.ts e2e-report.json --shard-times > e2e/shard-times.json`. To add a part, change the number of parts in `ci.yml` (`shard` and `E2E_SHARD`).
 - A new push to a pull request cancels its older CI run.
 
 ### Moving the repository to an organization
@@ -155,7 +160,7 @@ Before a commit is released, the main flows of an owner must pass on a productio
 npm run e2e:gate
 ```
 
-It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it on port 3001 with the worker; a server that already runs on that port is used as it is.
+It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it with the worker on a free port (see [Local e2e ports](#local-e2e-ports)).
 
 The release workflow runs the gate in its job `gate`, on the commit of the release, at the same time as `wait-ci` and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
 
@@ -168,6 +173,25 @@ npx tsx scripts/release-check.ts https://app.prorabagent.com --version <commit>
 ```
 
 Without `--version`, any version counts. It prints one line per check and ends with code 1 if one fails.
+
+### Local e2e ports
+
+In CI the end-to-end servers run on ports 3000 (the mock dev server) and 3001 (the production build). On a computer, a server of another checkout or of an earlier run often holds these ports. So `npm run e2e` and `npm run e2e:gate` choose the ports themselves (`e2e/ports.ts`):
+
+- Without settings, a run takes 3000 and 3001 if they are free, or any free port if not. Then it starts its own servers from this checkout.
+- To use a server that already runs, for example your own `npm run dev`, name both ports: `E2E_MOCK_PORT=3000 E2E_REAL_PORT=3001 npm run e2e`. A server on such a port is used as it is.
+- Run the local stack first (`docker compose up --detach --wait`, or `npm run dev` once). The tests start the app, not the database, S3 or Mailpit.
+- The local S3 service lets a page on any port of `localhost` upload (`scripts/create-bucket.ts`), so photos work on every port. Run `npx tsx scripts/create-bucket.ts` once to update an existing bucket. The script runs only against the local S3 service: it stops unless `FILES_ENDPOINT` is on `localhost` or a service of `docker-compose.yml`, so it never changes a bucket in AWS.
+
+To find who holds a port, and the folder it runs from:
+
+```bash
+lsof -nP -iTCP:3001 -sTCP:LISTEN        # the process (COMMAND, PID) that listens on 3001
+ps -o pid,etime,command -p <PID>        # how long it has run, and its command
+lsof -a -p <PID> -d cwd                 # its working folder: which checkout it belongs to
+```
+
+Stop a server only if it is yours. Leave the servers of other people and agents running, and let the run take a free port.
 
 ### Checking the Content-Security-Policy after a release
 

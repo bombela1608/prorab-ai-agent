@@ -6,7 +6,7 @@ import { eventBus } from "@/platform/events";
 import { requestHost, widgetHost } from "@/platform/hosts";
 import { isUuid, newId } from "@/platform/ids";
 import { liveUpdates } from "@/platform/live";
-import { log } from "@/platform/log";
+import { errorFields, log } from "@/platform/log";
 import { PROBLEM_TYPE } from "@/platform/request";
 import { countAttempt, forgetAttempt, ipSubject, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, SERVING_STATUS, withTenant } from "@/platform/tenancy";
@@ -479,7 +479,8 @@ export async function streamWidget(request: Request, now: Date = new Date()): Pr
           .then((show) => {
             if (show) send(`event: message\ndata: ${JSON.stringify({ id: message.id })}\n\n`);
           })
-          .catch(() => undefined);
+          // Logged, not swallowed, so a chat that goes silent says why (#734). Ids only.
+          .catch((error: unknown) => log.warn("A live update of the chat could not be read", { tenantId: widget.tenantId, id: message.id, ...errorFields(error) }));
       });
       if (ended || request.signal.aborted) {
         end();

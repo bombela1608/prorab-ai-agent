@@ -84,10 +84,18 @@ export async function modelsFor(
 
 /** Is the turn still the one of the run, and does AI still have the conversation? */
 async function current(tx: Transaction, conversationId: string, turn: number, lock: boolean): Promise<boolean> {
+  return (await turnState(tx, conversationId, turn, lock)) !== "gone";
+}
+
+/** Whether the turn is current, and if so whether a sentence of it was shown already (`ai_shown_turn`). */
+async function turnState(tx: Transaction, conversationId: string, turn: number, lock: boolean): Promise<"gone" | "fresh" | "shown"> {
+  type Row = { status: string; ai_turn: number; ai_shown_turn: number | null };
   const rows = lock
-    ? await tx.$queryRaw<{ status: string; ai_turn: number }[]>`select status, ai_turn from conversation where id = ${conversationId}::uuid for update`
-    : await tx.$queryRaw<{ status: string; ai_turn: number }[]>`select status, ai_turn from conversation where id = ${conversationId}::uuid`;
-  return rows[0]?.status === AI_ACTIVE && rows[0].ai_turn === turn;
+    ? await tx.$queryRaw<Row[]>`select status, ai_turn, ai_shown_turn from conversation where id = ${conversationId}::uuid for update`
+    : await tx.$queryRaw<Row[]>`select status, ai_turn, ai_shown_turn from conversation where id = ${conversationId}::uuid`;
+  const row = rows[0];
+  if (row?.status !== AI_ACTIVE || row.ai_turn !== turn) return "gone";
+  return row.ai_shown_turn === turn ? "shown" : "fresh";
 }
 
 /**
@@ -108,7 +116,8 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   const now = new Date(started);
 
   const setting = await withTenant(tenantId, async (tx) => {
-    if (!(await current(tx, conversationId, turn, false))) return null;
+    const state = await turnState(tx, conversationId, turn, false);
+    if (state === "gone") return null;
     const agent = await tx.aiAgent.findFirst({ where: { audience: CUSTOMER_AUDIENCE }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
     if (!agent) return null;
     const company = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, timeZone: true } });
@@ -122,15 +131,31 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
     // A conversation stays with the model that answered it last, unless that model fails (PILOT-B3, decided).
     const last = await tx.aiRun.findFirst({ where: { conversationId, outcome: { not: "cancelled" } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { model: true } });
     const off = await aiOff(tx, tenantId, now);
-    return { agent, company, origins: channel.channel?.allowedOrigins ?? [], messages: messages.reverse(), lastModel: last?.model ?? null, off };
+    return { agent, company, origins: channel.channel?.allowedOrigins ?? [], messages: messages.reverse(), lastModel: last?.model ?? null, off, shown: state === "shown" };
   });
   if (!setting) return;
-  const { agent, company, origins, messages, lastModel, off } = setting;
+  const { agent, company, origins, messages, lastModel, off, shown: shownBefore } = setting;
   const scope = (tx: Transaction): CommandScope => ({ tx, tenantId, actor: { type: "ai", id: agent.id }, requestId: event.id, now: new Date(clock()), can: () => true });
   const tools: ToolScope = { tenantId, context: aiContext(tenantId, agent.id, event.id, now), now, zone: company.timeZone, conversationId };
 
   const clockNow = localNow(now, company.timeZone);
   const [model, fallback] = await modelsFor(tenantId, options, lastModel);
+  // A sentence of this turn was shown, so a run of it stopped after a part of its answer and the bus delivers the
+  // request again: no second answer and no second call of the model. A person goes on from it (review of #614). It is
+  // told by the turn, not by the order of the messages: a customer who writes while the answer appears gets an earlier
+  // time than the sentence saved after it, and is answered as usual (review of #703).
+  if (shownBefore) {
+    await withTenant(tenantId, async (tx) => {
+      // The run that stopped held the cost of its step; that hold goes now, so it does not count until it lapses.
+      await releaseCostHold(tx, event.id);
+      if ((await turnState(tx, conversationId, turn, true)) !== "shown") return;
+      const run: LoopResult = { ...REDELIVERED_RUN, model: model?.id ?? "" };
+      await saveRun(tx, tenantId, agent.id, conversationId, run, "handed_off", clock() - started);
+      await mustTransition(scope(tx), { workflow: CONVERSATION, id: conversationId }, "handoff_required", { values: { handoffReason: HANDOFF_REASONS.limit } });
+    });
+    return;
+  }
+
   // Switched off, outside its hours or above the daily cost, AI hands over without asking the model (PILOT-B3.5).
   const loop: LoopResult = model && !off
     ? await runLoop({
@@ -138,7 +163,8 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
         fallback,
         instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent),
         tools: ANSWER_TOOLS,
-        messages: historyOf(messages, clockNow),
+        messages: historyOf(messages),
+        time: clockText(clockNow),
         scope: tools,
         deadline: started + ANSWER_TIME_MS,
         stillCurrent: () => withTenant(tenantId, (tx) => current(tx, conversationId, turn, false)),
@@ -205,6 +231,8 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
         return false;
       }
       await addMessage(scope(tx), { conversationId, authorType: "ai", authorId: agent.id, channel: WEB, body: sentence, deliveryState: "delivered" });
+      // Under the lock of the conversation, with the sentence: a request of this turn delivered again finds it.
+      await tx.conversation.update({ where: { id: conversationId }, data: { aiShownTurn: turn } });
       // The card of propose_booking comes after the whole answer, with its button (PILOT-B3.6).
       if (last && loop.proposal) {
         await addMessage(scope(tx), { conversationId, authorType: "ai", authorId: agent.id, channel: WEB, body: "", kind: PROPOSAL_KIND, data: loop.proposal, deliveryState: "delivered" });
@@ -220,6 +248,9 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
     await options.afterSentence?.(index);
   }
 }
+
+/** The run of a request delivered again after a part of its answer was shown: no call, no cost, error `redelivered`. The model id is set where it is used. */
+const REDELIVERED_RUN: LoopResult = { end: { kind: "model_failed", reason: "redelivered" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null, proposal: null };
 
 /** Stores the run, its tool calls and the passages it found. Cost: three inserts. */
 async function saveRun(tx: Transaction, tenantId: string, agentId: string, conversationId: string | null, loop: LoopResult, outcome: Outcome, latencyMs: number, error?: string) {
