@@ -572,7 +572,7 @@ export const QUOTE: Workflow = {
     { ...row("sent", "viewed", "sent"), effects: [recordViewed] },
     { ...row("sent", "accepted", "accepted"), guard: stillValid, effects: [recordAcceptance, acceptedOrder, leadAccepted, tellAuthor] },
     { ...row("sent", "declined", "declined"), effects: [recordDecline, closeForLead, tellAuthor] },
-    { ...row("sent", "validity_elapsed", "expired"), effects: [closeForLead] },
+    { ...row("sent", "validity_elapsed", "expired"), effects: [closeForLead, tellAuthor] },
     { ...row("sent", "revised", "superseded"), effects: [makeNextRevision] },
     { ...row("sent", "withdrawn", "withdrawn"), effects: [closeForLead] },
     { ...row("pending_approval", "approved", "sent"), guard: approverCovers, effects: [approveRequest, leadQuoted, freezeAndStartValidity] },

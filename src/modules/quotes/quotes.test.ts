@@ -620,6 +620,16 @@ describe("acceptance", () => {
     expect((await owner.salesOrder.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("requested");
   });
 
+  // PILOT-B10: quote_answered is sent when a quote is accepted, declined or expired.
+  it("tells the author when their quote ends without an answer", async () => {
+    const quote = await draft({ validUntil: addDays(today(), 1) }, logins.ops);
+    expect((await act(SUBMIT, { id: quote.id }, logins.ops)).quote!.status).toBe("SENT");
+    const timer = await owner.timer.findFirstOrThrow({ where: { entityType: "quote", entityId: quote.id, event: VALIDITY_ELAPSED } });
+    await fireDueTimers(new Date(timer.fireAt.getTime() + 60_000), { tenantId: company.id });
+    expect((await owner.quote.findUniqueOrThrow({ where: { id: quote.id } })).status).toBe("expired");
+    expect(await owner.notification.count({ where: { topic: "quote_answered", subjectId: quote.id, recipientId: members.ops, channel: "in_app" } })).toBe(1);
+  });
+
   it("tells the author when another member takes the agreement", async () => {
     const quote = await draft({}, logins.ops);
     expect((await act(SUBMIT, { id: quote.id }, logins.ops)).quote!.status).toBe("SENT");
