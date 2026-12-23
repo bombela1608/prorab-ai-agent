@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { REAL_URL } from "./ports";
 
 // MVP-I3: a visit, from the office and on the phone, with the real server and its live updates. The company comes from
 // e2e/setup/visit-company.ts: an office owner, one specialist per scenario, and visits made through the real commands.
 
-const REAL = "http://localhost:3001";
+const REAL = REAL_URL;
 /** The name of the session cookie, as SESSION_COOKIE in src/modules/identity/rules.ts. */
 const SESSION_COOKIE = "__Host-session";
 /** Where the cookie belongs. Its prefix __Host- needs Secure and Path=/; Chromium refuses it with `url` on http. */
