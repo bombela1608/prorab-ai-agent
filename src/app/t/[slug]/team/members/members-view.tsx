@@ -114,7 +114,7 @@ export function MembersView({ initial, search, choices }: { initial: MembersQuer
           </ActionButton>
         )}
         {events.has("member_removed") && (
-          <Button tone="danger" onClick={() => setRemoving(member)} disabledReason={lastOwner}>
+          <Button tone="dangerQuiet" onClick={() => setRemoving(member)} disabledReason={lastOwner}>
             {t("members.remove")}
           </Button>
         )}

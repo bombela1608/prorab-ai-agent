@@ -16,6 +16,7 @@ import { t } from "@/ui/messages";
 import { browserOptions, timeZoneOptions, useInBrowser } from "@/ui/places";
 import { ScheduleField, scheduleSchema } from "@/ui/schedule-field";
 import { useToast } from "@/ui/toast";
+import { RECORD_SECTION, RECORD_SECTION_TITLE } from "@/ui/record-section";
 import { useFromStart } from "../../back-to-start";
 import { LOCATION_PARAM } from "./location-paths";
 
@@ -136,8 +137,8 @@ export function LocationForm({
   };
 
   return (
-    <section className="rounded-card border border-border bg-surface p-4 sm:p-6">
-      <h2 className="mb-4 text-lg font-semibold text-text">{location ? location.name : t("locations.newTitle")}</h2>
+    <section className={RECORD_SECTION}>
+      <h2 className={RECORD_SECTION_TITLE}>{location ? location.name : t("locations.newTitle")}</h2>
       <Form
         id={`location-${location?.id ?? "new"}`}
         schema={schema}

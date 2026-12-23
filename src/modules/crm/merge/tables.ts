@@ -2,7 +2,7 @@
 // list in code). A test fails when a table with `customer_id` is in neither list, so a new table is not forgotten.
 
 /** Tables whose rows move with `customer_id`, in this order. Contacts and reminder choices are moved on their own. */
-export const MOVED_TABLES = ["customer_address", "lead", "price_list", "quote", "sales_order", "invoice", "payment", "conversation"] as const;
+export const MOVED_TABLES = ["customer_address", "lead", "price_list", "quote", "sales_order", "invoice", "payment", "conversation", "consent"] as const;
 
 /** Tables with `customer_id` that the merge handles row by row: a value of the target wins over the same one. */
 export const MERGED_TABLES = ["customer_contact", "notification_preference"] as const;

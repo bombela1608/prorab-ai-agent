@@ -1,6 +1,7 @@
 import { execute, parse } from "graphql";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { GraphQLContext } from "@/platform/graphql/context";
+import { addDays, dateInZone } from "@/platform/time/zones";
 import { mockSession, mockStaffSchema, resetMock } from "./api";
 import type { RoleName } from "./roles";
 
@@ -130,10 +131,12 @@ describe("services", () => {
 
 describe("tax", () => {
   it("keeps earlier rates, newest first, and replaces a rate of the same first day", async () => {
-    await run(SAVE_TAX, { rate: "0.08875", validFrom: "2027-01-01" });
-    await run(SAVE_TAX, { rate: "0.0875", validFrom: "2027-01-01" });
+    // A first day after today, as a fixed 2027-01-01 was until that day: the rate of a new company starts today.
+    const later = addDays(dateInZone(new Date(), "UTC"), 30);
+    await run(SAVE_TAX, { rate: "0.08875", validFrom: later });
+    await run(SAVE_TAX, { rate: "0.0875", validFrom: later });
     const rates = (await run("{ taxRates { rate validFrom } }")).taxRates as { rate: string; validFrom: string }[];
-    expect(rates[0]).toEqual({ rate: "0.0875", validFrom: "2027-01-01" });
+    expect(rates[0]).toEqual({ rate: "0.0875", validFrom: later });
     expect(rates).toHaveLength(2);
   });
 
@@ -235,8 +238,10 @@ describe("customer messages", () => {
   });
 
   it("refuse an admin, who may change other settings", async () => {
-    await expect(run(SET, { key: "messages.send", value: true }, "alpha", "Admin")).rejects.toThrow(/tenant.close is missing/);
-    await expect(run(SET, { key: "receipts.send", value: true }, "alpha", "Admin")).rejects.toThrow(/tenant.close is missing/);
+    // As the server: a FORBIDDEN error of the payload.
+    for (const key of ["messages.send", "receipts.send"]) {
+      expect((await run(SET, { key, value: true }, "alpha", "Admin")).tenantSettingSet).toMatchObject({ tenantSetting: null, errors: [{ code: "FORBIDDEN" }] });
+    }
     expect(await valueOf("messages.send")).toBe(false);
     expect((await run(SET, { key: "reminders.visits", value: false }, "alpha", "Admin")).tenantSettingSet).toMatchObject({ errors: [] });
   });

@@ -176,7 +176,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`, `con
 
 As an owner, I send a price offer and see the answer.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the list by view with the days left (#477), the draft editor with live totals, saving 1 second after a change with the time shown, and the question before overwriting from another window (#479, #617; done when 2), start from a customer, review, send, revise and withdraw (#501), and `/settings/brand` (#423). Open: approval and acceptance by phone (#618), the portal page `/q/[token]` (#424), the ends of a quote (#425), and done when 1 and 3 · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B4](backend.md#pilot-b4-quotes), [quote workflow](../../state-machines.md#quote); wireframes [quotes](../../wireframes/quotes.svg), [quote](../../wireframes/quote-editor.svg), [customer view](../../wireframes/quote-public.svg), [brand](../../wireframes/branding.svg)
 
@@ -454,7 +454,7 @@ Operations: REST `/auth/demo`, `/auth/sign-out`; `tenant`, `account`
 
 As a visitor of the demo, I follow a short tour and understand what the product does for my company.
 
-**Status:** In progress. Built (#587): the component Tour in `src/ui` on Radix Popover, with its stories at 320 and 1280 px. Open: the steps of both tours in `src/app/demo/tours.ts`, the `data-tour` attributes on the pages, "Show me around", "Take the phone tour" and "Take the office tour", and done when 1 and 3 · **Needs:** F10, F2, F4, F5, F7, F8, F9
+**Status:** In progress. Built (#587): the component Tour in `src/ui` on Radix Popover, with its stories at 320 and 1280 px. Built: the steps of both tours in `src/app/demo/tours.ts` with their texts, the `data-tour` attributes of `src/app/demo/tour-targets.ts` on the pages, the query `demoRecords` for the ids of the records, the tour in the shell of the demo, "Show me around", "Take the phone tour" and "Take the office tour", and `e2e/demo-tour.spec.ts` (done when 1 and 2 with the mock). Left out until their pages are on main: office step 7 `/team/shifts` (PILOT-F8) and step 11 `/settings/assistant` (PILOT-F3). The texts of steps 2, 8 and 9 do not speak of AI sources, card payments, refunds or disputes yet, because B3 and B5 are not in the demo. Open: steps 7 and 11, those texts, and done when 3 · **Needs:** F10, F2, F4, F5, F7, F8, F9
 
 **Read first:** [PILOT-F10](#pilot-f10-demo), `DEMO_RECORDS` in [PILOT-B11](backend.md#pilot-b11-public-demo); wireframes [tour](../../wireframes/tour.svg), [tour on a phone](../../wireframes/tour-phone.svg)
 
@@ -497,7 +497,8 @@ Operations: none of its own. The pages of the steps load their data.
 
 **Decided**
 - Own component on Radix Popover, no library for tours.
-- Steps open records only through the ids in `DEMO_RECORDS`.
+- Steps open records only through the ids that the query `demoRecords` gives. The ids differ in each copy of the demo company, so the query finds the records of `DEMO_RECORDS` by their numbers in the current copy.
+- The tour starts when `/demo` opens the role. The owner gets the office tour, a person without `report.read` with `work.perform` the phone tour.
 - A step finds its element by `data-tour`, never by class or text, so a change of the look does not break the tour.
 - The current step is kept in the session storage of the browser.
 - Focus moves into the box when it opens. Escape ends the tour. Screen readers announce each step. With reduced motion there is no animation.
