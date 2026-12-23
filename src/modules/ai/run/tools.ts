@@ -14,7 +14,7 @@ import { officeState } from "../availability";
 import type { ProposalCard } from "@/modules/conversations/proposal";
 import { proposeBooking, ProposalRefusal } from "./propose";
 import { localNow } from "./time";
-import { PERSON_REASONS, FIND_SERVICES_RESULTS, FIND_TIMES_DAYS_MAX, FIND_TIMES_RESULTS, ONLINE_EARLIEST_HOURS, ONLINE_LATEST_DAYS } from "../rules";
+import { HANDOFF_SUMMARY_MAX, PERSON_REASONS, FIND_SERVICES_RESULTS, FIND_TIMES_DAYS_MAX, FIND_TIMES_RESULTS, ONLINE_EARLIEST_HOURS, ONLINE_LATEST_DAYS } from "../rules";
 
 // The tools that read (PILOT-B3.3): passages for customers, active services with their prices, and free times. The
 // model never names the company or the customer: every tool takes them from the run (docs/multi-tenancy.md#ai).
@@ -261,7 +261,7 @@ const commandScope = (scope: ToolScope, tx: CommandScope["tx"]): CommandScope =>
 async function requestPersonTool(scope: ToolScope, args: Record<string, unknown>): Promise<ToolResult> {
   const reason = text(args.reason);
   if (!(PERSON_REASONS as readonly string[]).includes(reason)) throw new ToolRefusal(`The reason is one of ${PERSON_REASONS.join(", ")}.`);
-  const summary = text(args.summary).slice(0, MESSAGE_MAX);
+  const summary = text(args.summary).slice(0, HANDOFF_SUMMARY_MAX);
   if (!summary) throw new ToolRefusal("Give a summary for the person.");
   const { office, contact } = await withTenant(scope.tenantId, async (tx) => ({
     office: await officeState(tx, scope.now),
@@ -280,7 +280,12 @@ async function requestPersonTool(scope: ToolScope, args: Record<string, unknown>
   };
 }
 
-/** Saves name, contact and need, and makes the lead of the conversation. The test chat saves nothing. Cost: see saveAiRequest. */
+/**
+ * Saves name, contact and need, and makes the lead of the conversation, at once. The test chat saves nothing. A run that
+ * is cancelled later, because the customer wrote again or a person took over, keeps what it saved: the customer gave the
+ * contact, and the next run or the person goes on from it (review of #686, decided by team in owner's absence). Cost:
+ * see saveAiRequest.
+ */
 async function saveRequestTool(scope: ToolScope, args: Record<string, unknown>) {
   const input = { name: text(args.name) || null, phone: text(args.phone) || null, email: text(args.email) || null, need: text(args.need).slice(0, MESSAGE_MAX) || null };
   if (!scope.conversationId) return { saved: true };

@@ -1,6 +1,6 @@
 import type { Citation } from "@/modules/knowledge";
 import { ModelUnavailableError, type LanguageModel, type ModelMessage, type ModelRequest, type ModelTool } from "../model";
-import { ANSWER_STEPS_MAX, ANSWER_TOKENS_MAX, FALLBACK_AFTER_MS } from "../rules";
+import { ANSWER_STEPS_MAX, ANSWER_TOKENS_MAX, FALLBACK_AFTER_MS, STEP_COST_HOLD_USD } from "../rules";
 import type { ProposalCard } from "@/modules/conversations/proposal";
 import { runTool, type PersonRequest, type ToolScope } from "./tools";
 
@@ -25,7 +25,9 @@ export type LoopEnd =
   /** Neither the model nor the fallback gave an answer: a person answers. */
   | { kind: "model_failed"; reason: string }
   /** `stillCurrent` said no: a newer message or a person took the turn. Nothing of the run is shown. */
-  | { kind: "cancelled" };
+  | { kind: "cancelled" }
+  /** `mayCall` said no: the next call would go above the daily cost of the company. A person answers. */
+  | { kind: "cost_limit" };
 
 export interface LoopResult {
   end: LoopEnd;
@@ -55,6 +57,8 @@ export interface LoopInput {
   deadline: number;
   /** Asked before each step: false stops the loop, as when the customer wrote again or a person took over. */
   stillCurrent?: () => Promise<boolean>;
+  /** Asked before each call of the model, also the call of the fallback: false stops the loop at the daily cost. */
+  mayCall?: () => Promise<boolean>;
   /** The clock, for tests. */
   clock?: () => number;
 }
@@ -66,7 +70,7 @@ const FALLBACK_REASONS: ReadonlySet<string> = new Set(["timeout", "server"]);
  * Runs the loop of one answer. With a fallback, the model has FALLBACK_AFTER_MS for each step; on a timeout or a server
  * error the fallback answers this step and the rest of the run. Cost: one call of the model per step, at most
  * ANSWER_STEPS_MAX, one more for a step that falls back, and the costs of the tools it calls; with `stillCurrent`, its
- * cost once per step.
+ * cost once per step, and with `mayCall` its cost once per call.
  */
 export async function runLoop(input: LoopInput): Promise<LoopResult> {
   const clock = input.clock ?? Date.now;
@@ -78,12 +82,15 @@ export async function runLoop(input: LoopInput): Promise<LoopResult> {
     if (input.stillCurrent && !(await input.stillCurrent())) return { ...result, end: { kind: "cancelled" } };
     const left = input.deadline - clock();
     if (left <= 0) return result;
+    if (input.mayCall && !(await input.mayCall())) return { ...result, end: { kind: "cost_limit" } };
     const request: ModelRequest = { instructions: input.instructions, tools: input.tools, messages, maxOutputTokens: ANSWER_TOKENS_MAX };
     let answer;
     try {
       answer = await model.answer(request, { timeoutMs: fallback ? Math.min(left, FALLBACK_AFTER_MS) : left });
     } catch (error) {
       if (!(error instanceof ModelUnavailableError)) throw error;
+      // The provider may bill a call that timed out and report nothing: it counts the cost held for a step.
+      if (error.reason === "timeout") result.costUsd += STEP_COST_HOLD_USD;
       // A timeout at the deadline is the limit of the answer, not a failure of the model.
       if (error.reason === "timeout" && clock() >= input.deadline) return result;
       if (fallback && FALLBACK_REASONS.has(error.reason)) {

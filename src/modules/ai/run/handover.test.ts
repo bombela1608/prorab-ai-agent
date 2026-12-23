@@ -9,9 +9,9 @@ import { DAY_MS } from "@/platform/time/units";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../../test/staff";
 import { openState } from "../availability";
-import { ModelUnavailableError, type LanguageModel } from "../model";
+import { ModelUnavailableError, type LanguageModel, type ModelAnswer } from "../model";
 import { createFakeLanguageModel, type FakeLanguageModel } from "../model/fake";
-import { FALLBACK_AFTER_MS, MICROS_PER_USD } from "../rules";
+import { FALLBACK_AFTER_MS, HANDOFF_SUMMARY_MAX, MICROS_PER_USD, STEP_COST_HOLD_USD } from "../rules";
 import { answerConversation } from "./answer";
 
 // PILOT-B3.5 (#441): request_person, save_request, the fallback model, the hours of the assistant and the daily cost,
@@ -138,6 +138,15 @@ describe("request_person", () => {
     }
   });
 
+  // Review of #686: the summary is written from text of the customer, so it is kept short.
+  it("keeps at most HANDOFF_SUMMARY_MAX characters of the summary", async () => {
+    const { conversationId } = await write("Please let me talk to the owner.");
+    const model = createFakeLanguageModel();
+    model.write({ toolCalls: [call("request_person", { reason: "requested", summary: "Wants the owner. ".repeat(100) })] }, { text: "A person answers you." });
+    await answerConversation(await requested(conversationId), { model });
+    expect((await handoffOf(conversationId)).summary).toHaveLength(HANDOFF_SUMMARY_MAX);
+  });
+
   it("refuses an unknown reason, so the model tries again", async () => {
     const { conversationId } = await write("Help");
     const model = createFakeLanguageModel();
@@ -166,6 +175,26 @@ describe("save_request", () => {
     const leads = await owner.lead.findMany({ where: { conversationId }, select: { contactName: true, contactPhone: true, need: true } });
     expect(leads).toEqual([{ contactName: "Gus Gutter", contactPhone: "+13125550100", need: "Gutter cleaning next week." }]);
   });
+
+  // Review of #686: the request is saved at once, and stays when the run is cancelled before its answer.
+  it("keeps the request and its lead when the customer writes again before the answer", async () => {
+    const { conversationId, visitorHash } = await write("Call me about the gutters, +1 312 555 0101");
+    let calls = 0;
+    const model: LanguageModel = {
+      id: "fake:interrupted",
+      answer: async () => {
+        calls += 1;
+        // The customer writes again while the model answers; the next step sees the turn is gone.
+        if (calls === 1) await write("Also the windows, please.", visitorHash);
+        return { model: "fake:interrupted", text: "", toolCalls: [call("save_request", { phone: "+1 312 555 0101", need: "Gutter cleaning." })], inputTokens: 1, outputTokens: 1, costUsd: null };
+      },
+    };
+    await answerConversation(await requested(conversationId), { model });
+    expect(calls).toBe(1);
+    expect((await runsOf(conversationId))[0]).toMatchObject({ outcome: "cancelled" });
+    expect(await shown(conversationId)).toEqual([]);
+    expect(await owner.lead.findMany({ where: { conversationId }, select: { contactPhone: true, need: true } })).toEqual([{ contactPhone: "+13125550101", need: "Gutter cleaning." }]);
+  });
 });
 
 // Done when 4.
@@ -178,7 +207,8 @@ describe("the fallback model", () => {
     await answerConversation(await requested(conversationId), { model: first, fallback: second });
     expect(first.timeouts).toEqual([FALLBACK_AFTER_MS]);
     expect(await shown(conversationId)).toEqual(["We clean windows."]);
-    expect((await runsOf(conversationId))[0]).toMatchObject({ outcome: "replied", model: "fake:second", error: null });
+    // The call that timed out may be billed: it counts the cost held for a step (review of #686).
+    expect((await runsOf(conversationId))[0]).toMatchObject({ outcome: "replied", model: "fake:second", error: null, costMicros: BigInt(Math.round(STEP_COST_HOLD_USD * MICROS_PER_USD)) });
 
     // The conversation stays with the model that answered it.
     await write("On Sunday too?", visitorHash);
@@ -271,6 +301,61 @@ describe("the daily cost", () => {
     expect(await owner.aiRun.count({ where: { tenantId: company.id, conversationId: null, promptVersion: { not: "test" } } })).toBe(0);
     await owner.aiRun.deleteMany({ where: { tenantId: company.id, promptVersion: "test" } });
     expect((await write("Hi")).status).toBe("ai_active");
+  });
+});
+
+/** Today's cost of the company, in micro dollars. */
+async function spentTodayMicros(): Promise<bigint> {
+  const midnight = zonedToUtcOrThrow(dateInZone(new Date(), ZONE), "00:00", ZONE);
+  return (await owner.aiRun.aggregate({ where: { tenantId: company.id, createdAt: { gte: midnight } }, _sum: { costMicros: true } }))._sum.costMicros ?? BigInt(0);
+}
+
+/** A model of two steps, a tool and then the text, each costing what a step holds. */
+function priced(): LanguageModel {
+  let calls = 0;
+  const answer = (rest: Partial<ModelAnswer>): ModelAnswer => ({ model: "fake:priced", text: "", toolCalls: [], inputTokens: 1, outputTokens: 1, costUsd: STEP_COST_HOLD_USD, ...rest });
+  return {
+    id: "fake:priced",
+    answer: async () => {
+      calls += 1;
+      return calls === 1 ? answer({ toolCalls: [call("find_services", {})] }) : answer({ text: "We clean windows." });
+    },
+  };
+}
+
+const LIMIT_MICROS = BigInt(MICROS_PER_USD);
+const STEP_MICROS = BigInt(Math.round(STEP_COST_HOLD_USD * MICROS_PER_USD));
+
+describe("the daily cost, while runs spend", () => {
+  // Review of #686: the limit was read once before the run, so a run went on spending above it.
+  it("is checked again before each call, and a run that would go above it hands over", async () => {
+    const { conversationId } = await write("Do you clean windows?");
+    // Room for one step, not for two.
+    await spent(Number(LIMIT_MICROS - (await spentTodayMicros()) - STEP_MICROS - BigInt(1)) / MICROS_PER_USD);
+    const model = priced();
+    await answerConversation(await requested(conversationId), { model });
+    expect(await shown(conversationId)).toEqual([]);
+    expect(await handoffOf(conversationId)).toMatchObject({ reason: "cost_limit" });
+    expect((await runsOf(conversationId))[0]).toMatchObject({ outcome: "handed_off", error: "cost_limit", costMicros: STEP_MICROS });
+    expect(await owner.aiCostHold.count({ where: { tenantId: company.id } })).toBe(0);
+    await owner.aiRun.deleteMany({ where: { tenantId: company.id, promptVersion: "test" } });
+  });
+
+  // Review of #686: the job group `ai` runs 10 answers at once per worker; together they stay within the limit.
+  it("keeps answers that run at the same time within the limit", async () => {
+    const conversations = await Promise.all(Array.from({ length: 10 }, () => write("Do you clean windows?")));
+    const events = await Promise.all(conversations.map(({ conversationId }) => requested(conversationId)));
+    // Room for five steps: two answers and a half.
+    const room = STEP_MICROS * BigInt(5);
+    await spent(Number(LIMIT_MICROS - (await spentTodayMicros()) - room) / MICROS_PER_USD);
+    await Promise.all(events.map((event) => answerConversation(event, { model: priced() })));
+    expect(await spentTodayMicros()).toBeLessThanOrEqual(LIMIT_MICROS);
+    const handedOver = await owner.handoff.count({ where: { conversationId: { in: conversations.map((entry) => entry.conversationId) }, reason: "cost_limit" } });
+    expect(handedOver).toBeGreaterThanOrEqual(7);
+    expect(await owner.aiCostHold.count({ where: { tenantId: company.id } })).toBe(0);
+    // Back below the limit for the tests after this one: the runs of this test count as yesterday's.
+    await owner.aiRun.deleteMany({ where: { tenantId: company.id, promptVersion: "test" } });
+    await owner.aiRun.updateMany({ where: { conversationId: { in: conversations.map((entry) => entry.conversationId) } }, data: { createdAt: new Date(Date.now() - 2 * DAY_MS) } });
   });
 });
 
