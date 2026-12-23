@@ -4,6 +4,7 @@ import { log } from "@/platform/log";
 import { paymentProviderFor } from "@/platform/payments";
 import { withTenant } from "@/platform/tenancy";
 import { formatMoney } from "@/ui/format";
+import { t } from "@/ui/messages";
 import { releaseRefundMoney, settleRefund } from "./billing";
 
 // Card refunds go to the payment provider in the worker, never inside the transaction of the command (PILOT-B5). The
@@ -61,13 +62,14 @@ export async function sendRefund(event: DomainEvent): Promise<void> {
 /**
  * Tells those who may refund that the provider refused a refund: payment_problem about its payment (PILOT-B10). The
  * refund is the cause, so an event delivered again or a second worker tells no one twice. The notice names the
- * customer and the amount of the payment, never the card or the words of the provider. Cost: one read; those of notify.
+ * customer, the amount of the refund and that of the payment, never the card or the words of the provider. Cost: one read; those of notify.
  */
-async function tellRefundFailed(scope: CommandScope, refund: { id: string; payment: { id: string; customerId: string; amount: bigint; currency: string } }): Promise<void> {
+async function tellRefundFailed(scope: CommandScope, refund: { id: string; amount: bigint; payment: { id: string; customerId: string; amount: bigint; currency: string } }): Promise<void> {
   // Notices read the ranges of finance, so notify is loaded here and not at the top, which would make a cycle.
   const { notify } = await import("@/modules/notifications");
   const { payment } = refund;
   const customer = await scope.tx.customer.findUnique({ where: { id: payment.customerId }, select: { displayName: true } });
-  const number = formatMoney(payment.amount, payment.currency);
+  // The refund of the whole payment, as "$25.00 of $100.00" (review of #729).
+  const number = t("notifications.partOf", { part: formatMoney(refund.amount, payment.currency), whole: formatMoney(payment.amount, payment.currency) });
   await notify(scope.tx, scope, { topic: "payment_problem", subject: { type: "payment", id: payment.id, label: customer?.displayName ?? number }, cause: `refund_failed:${refund.id}`, values: { number } });
 }

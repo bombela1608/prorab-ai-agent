@@ -260,7 +260,7 @@ describe("card refunds", () => {
     await owner.notificationPreference.create({ data: { id: newId(), tenantId: company.id, membershipId, topic: "payment_problem", channels: [] } });
     const invoiceId = await issuedInvoice(2_500);
     const paymentId = await cardPayment(invoiceId, 2_500, `pi_${newId()}`);
-    expect((await refund(paymentId, 2_500)).errors).toEqual([]);
+    expect((await refund(paymentId, 1_000)).errors).toEqual([]);
     const [event] = await requested(paymentId);
     provider.next("failed");
     await sendRefund(event);
@@ -271,7 +271,7 @@ describe("card refunds", () => {
       [founderMembership, "email"],
       [founderMembership, "in_app"],
     ].sort());
-    expect(notices[0]).toMatchObject({ subjectType: "payment", recipientType: "membership", payload: { number: "$25.00", subjectLabel: "Rob Buyer" } });
+    expect(notices[0]).toMatchObject({ subjectType: "payment", recipientType: "membership", payload: { number: "$10.00 of $25.00", subjectLabel: "Rob Buyer" } });
     expect(JSON.stringify(notices.map((row) => row.payload))).not.toContain("charge_exceeded");
   });
 
