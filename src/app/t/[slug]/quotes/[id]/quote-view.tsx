@@ -268,7 +268,11 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
                   <Button onClick={() => setAnswering("reject")}>{t("quotes.reject")}</Button>
                 </>
               )}
-              {canAcceptByPhone && answering === null && <Button onClick={() => setAnswering("phone")}>{t("quotes.acceptByPhone")}</Button>}
+              {canAcceptByPhone && answering === null && (
+                <Button disabledReason={readOnly ?? undefined} onClick={() => setAnswering("phone")}>
+                  {t("quotes.acceptByPhone")}
+                </Button>
+              )}
               {canManage && quote.status === "SENT" && (
                 <Button pending={step.pending} disabledReason={readOnly ?? undefined} onClick={() => void revise()}>
                   {t("quotes.change")}
