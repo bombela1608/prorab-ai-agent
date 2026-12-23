@@ -4,6 +4,8 @@
 export const INVOICE_NUMBERS = { kind: "invoice", prefix: "INV-" };
 /** Credit note numbers are CN-1, CN-2 and so on, per company (PILOT-B5). */
 export const CREDIT_NOTE_NUMBERS = { kind: "credit_note", prefix: "CN-" };
+/** Receipt numbers are R-1, R-2 and so on, per company, one for each received payment (PILOT-B5). */
+export const RECEIPT_NUMBERS = { kind: "receipt", prefix: "R-" };
 /** An invoice is due 14 days after it is issued, at the end of that day in the time zone of its location. */
 export const INVOICE_DUE_DAYS = 14;
 /** Longest reason of a void invoice or a payment taken back, and longest note. See "Texts" in the values. */
