@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { DashboardBlock } from "@/ui/dashboard-block";
 import { OrdersByStatus } from "./dashboard-orders";
+import { overflowsSideways, smallTargets } from "./phone-checks";
 
 // The block "Orders" of the start page (PILOT-F7.D24) in its states, checked with axe by `npm run test:stories`.
 
@@ -34,6 +35,18 @@ export const Data: Story = {
     const table = within(canvas.getByRole("table", { name: "Orders" }));
     await expect(table.getAllByRole("row")).toHaveLength(6);
     await expect(table.getByRole("row", { name: "In progress 1 10%" })).toBeVisible();
+  },
+};
+
+/** On a phone (PILOT-F7.D27): every link a touch target, and nothing wider than the screen. */
+export const Phone: Story = {
+  ...Data,
+  globals: { viewport: { value: "phone" } },
+  decorators: [(Story) => <div className="w-[358px]">{Story()}</div>],
+  play: async (context) => {
+    await Data.play!(context);
+    await expect(smallTargets(context.canvasElement)).toEqual([]);
+    await expect(overflowsSideways(context.canvasElement.querySelector("section")!)).toBe(false);
   },
 };
 
