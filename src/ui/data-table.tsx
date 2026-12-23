@@ -72,7 +72,13 @@ export function DataTable<Row extends { id: string }>({
 
   const name = (row: Row) =>
     onOpen ? (
-      <button type="button" onClick={() => onOpen(row)} className="text-left font-medium text-brand hover:underline">
+      // Below 1024 px an invisible box 48 px high around the name takes the tap; the name keeps its size.
+      // It reaches 16 px up (the card padding) and 8 px down, where the details start, so it never covers a link in them.
+      <button
+        type="button"
+        onClick={() => onOpen(row)}
+        className="relative text-left font-medium text-brand before:absolute before:-inset-x-2 before:-top-4 before:-bottom-2 before:content-[''] hover:underline lg:before:hidden"
+      >
         {primary.cell(row)}
       </button>
     ) : (

@@ -7,6 +7,7 @@ import { registerFinanceHandlers } from "@/modules/finance";
 import { registerQuoteHandlers } from "@/modules/quotes/sending";
 import { registerImportHandlers } from "@/modules/crm/import/job";
 import { registerKnowledgeHandlers } from "@/modules/knowledge/processing";
+import { registerMessageHandlers } from "@/modules/messages";
 import { registerNotificationHandlers } from "@/modules/notifications";
 import { registerScheduleHandlers } from "@/modules/schedule";
 import { registerTeamHandlers } from "@/modules/team";
@@ -26,4 +27,5 @@ export function registerHandlers(bus: EventBus, options: { ai?: boolean } = {}):
   registerKnowledgeHandlers(bus);
   registerImportHandlers(bus);
   registerNotificationHandlers(bus);
+  registerMessageHandlers(bus);
 }

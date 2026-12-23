@@ -22,6 +22,9 @@ export const INVOICE_LINK_AFTER_END_DAYS = 90;
 /** The statuses of an invoice after which its link lasts INVOICE_LINK_AFTER_END_DAYS more. */
 const INVOICE_ENDED = ["paid", "void"];
 
+/** The end that an unsubscribe link signs: none, as a Date can hold (PILOT-B8, decided). */
+export const UNSUBSCRIBE_LINK_END = new Date(8.64e15);
+
 /** What a token signs. */
 export interface LinkClaims {
   tenantId: string;
@@ -118,6 +121,11 @@ async function targetOf(tx: Transaction, kind: LinkKind, id: string, now: Date):
     const endedAt = await invoiceEndedAt(tx, id, invoice.status);
     const ended = endedAt !== null && endedAt.getTime() + INVOICE_LINK_AFTER_END_DAYS * DAY_MS <= now.getTime();
     return { linkVersion: invoice.linkVersion, expiresAt: new Date(invoice.issuedAt.getTime() + INVOICE_LINK_DAYS * DAY_MS), ended };
+  }
+  if (kind === "unsubscribe") {
+    // An unsubscribe link has no end (PILOT-B8, decided); raising link_version of the customer ends it.
+    const customer = await tx.customer.findUnique({ where: { id }, select: { linkVersion: true } });
+    return customer ? { linkVersion: customer.linkVersion, expiresAt: UNSUBSCRIBE_LINK_END, ended: false } : null;
   }
   const visit = await tx.appointment.findUnique({ where: { id }, select: { linkVersion: true, endsAt: true } });
   return visit ? { linkVersion: visit.linkVersion, expiresAt: visit.endsAt, ended: false } : null;
