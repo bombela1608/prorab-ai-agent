@@ -95,6 +95,21 @@ describe("a deposit", () => {
     expect(invoice.total.amount).toBe(String(total - BigInt(10000)));
   });
 
+  // Second review of #659: an open deposit took off only its paid part, and the customer owed 1,100 for a 1,000 order.
+  it("asked after confirming and partly paid takes off its whole total, and the customer owes the order total less the money paid", async () => {
+    const orderId = await requestedOrder();
+    await owner.salesOrder.update({ where: { id: orderId }, data: { status: "confirmed" } });
+    expect((await order(orderId)).total.amount).toBe("100000");
+    const held = await deposit(orderId, 30000);
+    await pay({ amount: usd(10000), allocations: [{ invoiceId: held.id, amount: usd(10000) }] });
+    const invoice = await finalInvoice(orderId);
+    expect(invoice.lines.at(-1)).toMatchObject({ description: `Deposit, invoice ${held.number}`, unitPrice: { amount: "-30000" } });
+    expect(invoice.total.amount).toBe("70000");
+    // The rest of the deposit is paid on the deposit invoice.
+    expect((await owner.invoice.findUniqueOrThrow({ where: { id: held.id } })).balance).toBe(BigInt(20000));
+    expect((await order(orderId)).balance.amount).toBe("90000");
+  });
+
   // Review of #659: the final invoice already subtracts the deposit, so a credit note on it would discount twice.
   it("gets no credit note, nor a refund with one, once the final invoice of its order is issued", async () => {
     const orderId = await requestedOrder();
