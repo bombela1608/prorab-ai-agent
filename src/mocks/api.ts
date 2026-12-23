@@ -630,7 +630,8 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     },
     tenant: (_parent, _args, context) => {
       const tenant = tenantOf(allowed(context, "tenant.read"));
-      return { __typename: "Tenant", ...tenant, isDemo: isDemoTenant(tenant) };
+      // The mocks have no AI that answers, so Return to AI stays off with its reason, as before PILOT-B3.
+      return { __typename: "Tenant", ...tenant, isDemo: isDemoTenant(tenant), aiAnswersNow: false };
     },
     // PILOT-F11: the ids of the records of the tour, only in the demo company, as the server's demoRecords.
     demoRecords: (_parent, _args, context) => {

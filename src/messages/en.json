@@ -153,7 +153,7 @@
     "reason_missing": "Give the reason first.",
     "customer_in_use": "The customer has open orders or unpaid invoices. Finish or cancel the orders and settle the invoices first.",
     "same_customer": "Choose two different customers.",
-    "customer_merged": "One of the customers was merged already. Open the customer it was merged into.",
+    "customer_merged": "This customer was merged into {customer}. Choose {customer} instead.",
     "customer_anonymised": "An anonymised customer cannot be merged.",
     "target_archived": "The customer that stays is archived. Restore it first, or swap the two.",
     "visit_missing": "Plan a visit first.",
@@ -253,6 +253,7 @@
     "email_unverified": "Confirm your email first.",
     "order_cancelled": "The order is cancelled. Discard the draft instead.",
     "control_characters": "Remove line breaks and tabs.",
+    "email_sign": "Remove the @. Customers see this name as the sender of your emails, so it cannot look like an email address.",
     "wrong_type": "Use a PNG or JPEG file.",
     "too_large": "The file is larger than 1 MB.",
     "not_matching": "The file content does not match its type. Use a PNG or JPEG picture.",
@@ -857,6 +858,10 @@
       "questionsNone": "If you have a question about it, please contact {company}:",
       "subjectJob": "Invoice {number} for {job} from {company}",
       "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "receipt": {
+      "subject": "Receipt for {amount} from {company}",
+      "body": "Hello {name},\n\nthank you for your payment of {amount}, received on {receivedOn}. Attached is receipt {number}.\n\n{questions}\n\n{company}\n{address}"
     },
     "quote": {
       "subject": "Quote {number} from {company}",
@@ -1668,6 +1673,31 @@
     "paid": "Paid",
     "balance": "Balance due"
   },
+  "creditNotePdf": {
+    "title": "Credit note {number}",
+    "issued": "Issued",
+    "invoice": "For invoice",
+    "creditTo": "Credit to",
+    "reason": "Reason",
+    "subtotal": "Amount before tax",
+    "tax": "Tax",
+    "total": "Total credited"
+  },
+  "receiptPdf": {
+    "title": "Receipt {number}",
+    "receivedFrom": "Received from",
+    "receivedOn": "Received on",
+    "method": "Paid by",
+    "methods": {
+      "cash": "Cash",
+      "check": "Check",
+      "bank": "Bank transfer",
+      "card": "Card",
+      "wallet": "Wallet"
+    },
+    "invoices": "For invoices",
+    "amount": "Amount paid"
+  },
   "quotePdf": {
     "title": "Quote {number}",
     "titleRevision": "Quote {number}, revision {revision}",
@@ -1957,7 +1987,7 @@
     "takeFromAiBody": "AI stops at once. An answer it is writing is dropped, also for the visitor. Your text stays in the field.",
     "takeFromAiConfirm": "Take over and send",
     "returnToAi": "Return to AI",
-    "returnToAiOff": "AI does not answer for your company yet.",
+    "returnToAiOff": "AI does not answer for your company now: it is switched off, outside its hours, or above its daily cost.",
     "returnToAiChannel": "AI answers only in the chat, not by SMS or email.",
     "resolve": "Resolve",
     "spam": "Spam",
@@ -1978,7 +2008,7 @@
     "orders": "Orders",
     "lead": "Lead",
     "otherConversations": "Other conversations",
-    "summary": "AI summary",
+    "summary": "Summary written by AI",
     "noSummary": "No summary yet.",
     "newOrder": "New order",
     "newLead": "New lead",
@@ -1999,6 +2029,7 @@
       "task_assigned": "New task: {title}"
     },
     "visitor": "A visitor",
+    "customer": "A customer",
     "partOf": "{part} of {whole}",
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."

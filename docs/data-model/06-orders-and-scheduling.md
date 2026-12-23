@@ -32,6 +32,8 @@ A priced offer, one row per revision. Tenant-owned.
 | `decline_reason` | text | yes | — | — |
 | `pdf_file_id` | uuid | yes | — | → [`file_object`](15-shared-infrastructure.md#file_object) |
 | `pdf_checksum` | text | yes | — | — |
+| `emailed_at` | timestamptz | yes | — | When the worker emailed the sent quote to the customer. A repeated event sends nothing |
+| `accepted_emailed_at` | timestamptz | yes | — | When the worker emailed the accepted quote back to the customer. A repeated event sends nothing |
 | `link_version` | integer | no | `1` | Raised to end the signed links of this record. See [PILOT-B4](../milestones/pilot/backend.md#pilot-b4-quotes) |
 | `created_by_type` | text | no | — | One of `member`, `customer`, `visitor`, `ai`, `api_key`, `workflow`, `support`, `system` |
 | `created_by_id` | uuid | yes | — | — |

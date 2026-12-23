@@ -3,7 +3,7 @@ import { checkPendingFile } from "@/modules/files/commands";
 import { defineCommand, ok, refused, type CommandResult } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
-import { COLOR, CONTROL_CHARACTERS, DISPLAY_NAME_MAX, isLogoType, LOGO_MAX_BYTES, PRIMARY_COLOR_KEY } from "./rules";
+import { COLOR, CONTROL_CHARACTERS, DISPLAY_NAME_MAX, EMAIL_SIGN, isLogoType, LOGO_MAX_BYTES, PRIMARY_COLOR_KEY } from "./rules";
 
 // The command of the look of a company: PILOT-B4, branding part of #418. It returns the id of the company; the resolver
 // reads the look after the change.
@@ -29,6 +29,7 @@ export const saveBranding = defineCommand({
     if (!displayName) errors.push(invalid(["input", "displayName"], "Enter the name.", "required"));
     else if (displayName.length > DISPLAY_NAME_MAX) errors.push(invalid(["input", "displayName"], "The name is too long.", "too_long"));
     else if (CONTROL_CHARACTERS.test(displayName)) errors.push(invalid(["input", "displayName"], "The name cannot have line breaks or other control characters.", "control_characters"));
+    else if (displayName.includes(EMAIL_SIGN)) errors.push(invalid(["input", "displayName"], "The name cannot have @: it would look like an email address.", "email_sign"));
     const color = input.primaryColor?.trim() || null;
     if (color && !COLOR.test(color)) errors.push(invalid(["input", "primaryColor"], "Write the color as # and six digits or letters A to F, such as #1F6FEB."));
 

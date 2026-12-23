@@ -113,7 +113,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 - Opening one shows messages, the customer and the AI's summary. The customer part shows the next visit, the balance, leads, orders, and other conversations of the same customer.
 - Messages of AI have a badge. It opens the sources and the steps of the answer.
 - Writing into a conversation that AI handles first asks to take over. The text stays in the field.
-- It can be returned to AI or marked as resolved. Returning is disabled with the reason if AI is off or the customer writes by SMS or email.
+- It can be returned to AI or marked as resolved. Returning is disabled with the reason if AI is off or the customer writes by SMS or email. Whether AI answers now comes from `Tenant.aiAnswersNow`, the check of the server guard (review of #686).
 - New messages appear live. If the person has scrolled up, a button shows the number of new ones.
 - A visitor without a customer can be linked to one, or a new customer is filled in with the name, phone and email of the visitor.
 - "New order" and "New lead" open the form with the customer and the summary. The new lead belongs to the conversation; a conversation has at most one lead, and once it has one the panel links to it instead of offering "New lead".
@@ -288,7 +288,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 
 As an owner, I start with my existing customers and see how the month goes.
 
-**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23). Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
+**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23); its final pass (D27) adds phone stories of Orders, Team today and Customers, and the gate checks the live header, the choice of location and the third-wave blocks of each role. Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B8](backend.md#pilot-b8-sms-and-email), [PILOT-B9](backend.md#pilot-b9-import-and-clean-records); wireframes [dashboard](../../wireframes/owner-dashboard.svg), [import](../../wireframes/customer-import.svg), [merge](../../wireframes/customer-merge.svg), [channels](../../wireframes/channels.svg)
 
