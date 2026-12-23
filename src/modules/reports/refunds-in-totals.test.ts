@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
+import { applyRefundAnswer } from "@/modules/finance/refunds";
 import { newId } from "@/platform/ids";
+import { withTenant } from "@/platform/tenancy";
 import { dateInZone } from "@/platform/time/zones";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 
@@ -88,7 +90,7 @@ describe("totals of money received", () => {
     expect((await run(CUSTOMER, { id })).data!.customer).toEqual({ lifetimeValue: { amount: "4000" }, balance: { amount: "0" }, credit: { amount: "0" } });
   });
 
-  it("count a card refund that waits for the provider in the balance at once, not yet in the lifetime value", async () => {
+  it("count a card refund in the balance and the lifetime value once the provider confirms it, not while it waits", async () => {
     const id = await customer("Wes Waiting");
     const saved = await run(SAVE, { input: { customerId: id, kind: "STANDALONE", lines: [{ description: "Work", quantity: "1", unitPrice: usd(8_000) }] } });
     const invoiceId = saved.data!.invoiceSave.invoice.id as string;
@@ -105,7 +107,13 @@ describe("totals of money received", () => {
     await owner.invoice.update({ where: { id: invoiceId }, data: { status: "paid", balance: BigInt(0) } });
 
     await refund(paymentId, 3_000);
-    // The refund took its money off the invoice when it was made, so the customer owes it again, and none of it is credit.
-    expect((await run(CUSTOMER, { id })).data!.customer).toEqual({ lifetimeValue: { amount: "8000" }, balance: { amount: "3000" }, credit: { amount: "0" } });
+    // While the refund waits for the provider its money is on its way back: the customer owes nothing yet (review of
+    // #646), and the lifetime value keeps the payment whole.
+    expect((await run(CUSTOMER, { id })).data!.customer).toEqual({ lifetimeValue: { amount: "8000" }, balance: { amount: "0" }, credit: { amount: "0" } });
+
+    // The provider confirms it: the customer owes it again, the lifetime value loses it, and none of it is credit.
+    const { id: refundId } = await owner.refund.findFirstOrThrow({ where: { tenantId: company.id, paymentId } });
+    await withTenant(company.id, (tx) => applyRefundAnswer(tx, { tenantId: company.id, requestId: newId(), refundId, provider: "fake", answer: { ref: `re_${refundId}`, status: "succeeded" } }));
+    expect((await run(CUSTOMER, { id })).data!.customer).toEqual({ lifetimeValue: { amount: "5000" }, balance: { amount: "3000" }, credit: { amount: "0" } });
   });
 });
