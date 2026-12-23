@@ -350,6 +350,39 @@ RDS keeps a daily backup and the changes in between for 7 days. A restore create
 |---|---|---|
 | 2026-12-19 | 20 GB, 2.9 GB used (`db.t4g.micro`) | 9 minutes until the data was restored and the database restarted; 30 minutes until the status `available`, because RDS first backs up the new database |
 
+## The embedding service
+
+The knowledge of the assistant ([PILOT-B2](milestones/pilot/backend.md#pilot-b2-knowledge)) needs vectors of texts from BGE-M3. Online, `infra/embeddings.ts` runs this model in text-embeddings-inference as one ECS task. The application, the worker and the release task reach it at `http://embeddings.prorab.internal`; nothing else can. Its image is `docker/embeddings/Dockerfile`: the image and revision of `compose.yaml`, with the model files inside, so a start downloads nothing.
+
+It is **off** (`EMBEDDINGS_ONLINE = false` in `infra/stack.ts`). Without it, search uses words only and an uploaded document fails, as locally without the profile `embeddings`. While it is off, the templates of a release do not change.
+
+### Monthly cost (us-east-1, on-demand prices of 2026-12)
+
+| Part | Size | Per month |
+|---|---|---|
+| Fargate task, Linux x86 (the image exists for amd64 only) | 1 vCPU, 4 GB, always on: 730 h × ($0.04048 + 4 × $0.004445) | about $42.50 |
+| Public IPv4 address of the task (no NAT gateway, as for the other tasks) | 730 h × $0.005 | $3.65 |
+| Private DNS name (Cloud Map, one private hosted zone of Route 53) | 1 zone, few queries | about $0.50 |
+| Image in ECR (the CDK asset, about 5 GB with both forms of the weights) | $0.10 per GB | about $0.50 |
+| Logs | small | under $0.50 |
+| **Total** | | **about $47** |
+
+With Fargate Spot the task would cost about 70% less, about $18 in total. AWS may stop a Spot task at any time. Until ECS starts a new one, search uses words only and new documents wait; questions still get passages (done when 4 of PILOT-B2). Spot is not set; it is the owner's choice.
+
+### Switching it on (owner's approval: cost and access)
+
+1. The release role publishes the image as a CDK asset. That needs the `image-publishing` role of `cdk bootstrap` in `CDK_ROLES` of `infra/github.ts`. Merge that change, then deploy `ProrabGitHub` by hand (it changes access).
+2. Set `EMBEDDINGS_ONLINE` to true in a pull request, and merge it.
+3. The next release:
+   - builds the image (the model download takes a few minutes, once) and pushes it;
+   - starts the task;
+   - sets `EMBEDDINGS_ADAPTER=tei` and `EMBEDDINGS_URL` for the application, the worker and the release task.
+4. Check it:
+   - the task of the service `Embeddings` runs in the cluster;
+   - its log shows `Ready`;
+   - a document uploaded in `/settings/knowledge` becomes ready.
+5. To switch it off, set `EMBEDDINGS_ONLINE` back to false and release. The task, the private name and the setting go; the vectors already in the database stay.
+
 ## Checking the chat widget
 
 The chat widget of [PILOT-F1](milestones/pilot/frontend.md#pilot-f1-chat-widget) runs on `widget.<platform>`. CI tests it only in Chrome (`e2e/widget.spec.ts`), and checks that `widget.js` is at most 30 KB compressed (`npm run widget:build`). Do the checks below by hand before the first company uses the chat, and after each change of `widget/`.
