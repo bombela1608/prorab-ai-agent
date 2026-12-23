@@ -18,6 +18,7 @@ import { createdWith } from "../../../test/history";
 import { contextOf, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { planInvoiceMessages, planVisitMessages, remindInvoice } from "./plan";
 import { MESSAGE_LEASE_MS } from "./rules";
+import { RETRY_DELAYS_MS } from "@/platform/events/postgres";
 import { sendCustomerMessages } from "./send";
 
 // PILOT-B8 part 1: messages of the system to customers by email, and by SMS through the fake. Done when 1, 2 and 5;
@@ -284,6 +285,118 @@ describe("sending", () => {
     const [row] = await waiting(visitId, "visit-confirmed");
     await sendNotificationEmails(new Date(row.sendAfter!.getTime() + DAY_MS), createFakeEmailSender(), { tenantId: alpha.id });
     expect(await owner.notification.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ sendingAt: null, failedAt: null, error: null });
+  });
+});
+
+// Quiet hours at the time of sending (review of #667): a message never goes between 21:00 and 08:00 local, also after a
+// backlog, a worker that was down or a retry.
+describe("quiet hours when sending", () => {
+  /** A confirmation of a new visit, due at `due`. */
+  async function confirmation(name: string, due: Date) {
+    const email = uniqueEmail(name);
+    const now = new Date();
+    const visitId = await visit(await orderOf(await customer(name, { email })), new Date(now.getTime() + 3 * DAY_MS), now);
+    const [row] = await waiting(visitId, "visit-confirmed");
+    await owner.notification.update({ where: { id: row.id }, data: { sendAfter: due } });
+    return { email, id: row.id };
+  }
+
+  it("keeps a message that comes due at night until 08:00, without counting an attempt", async () => {
+    const day = addDays(new Date().toISOString().slice(0, 10), 10);
+    const { email, id } = await confirmation("Late Lou", local(day, "20:30"));
+    await send(local(day, "23:10"));
+    expect(emailsTo(email)).toEqual([]);
+    expect(await owner.notification.findUniqueOrThrow({ where: { id } })).toMatchObject({ sendAfter: local(addDays(day, 1), "08:00"), sendingAt: null, attempts: 0, sentAt: null });
+    await send(local(addDays(day, 1), "07:59"));
+    expect(emailsTo(email)).toEqual([]);
+    await send(local(addDays(day, 1), "08:01"));
+    expect(emailsTo(email)).toHaveLength(1);
+  });
+
+  it("counts 08:00 on the day the clock changes", async () => {
+    // 2027-03-14: the clock of Chicago goes from 02:00 to 03:00, so 08:00 is 13:00 UTC, not 14:00.
+    const { email, id } = await confirmation("Spring Sue", local("2027-03-13", "20:45"));
+    await send(local("2027-03-13", "22:30"));
+    expect(emailsTo(email)).toEqual([]);
+    expect((await owner.notification.findUniqueOrThrow({ where: { id } })).sendAfter).toEqual(new Date("2027-03-14T13:00:00Z"));
+  });
+
+  it("tries a failed send again only outside the quiet hours", async () => {
+    const day = addDays(new Date().toISOString().slice(0, 10), 11);
+    const { email, id } = await confirmation("Retry Rae", local(day, "20:50"));
+    // The fourth attempt waits an hour: from 20:55 that would be 21:55.
+    const attempts = RETRY_DELAYS_MS.indexOf(60 * 60_000);
+    await owner.notification.update({ where: { id }, data: { attempts } });
+    mail.failNext();
+    await send(local(day, "20:55"));
+    const stored = await owner.notification.findUniqueOrThrow({ where: { id } });
+    expect(stored).toMatchObject({ attempts: attempts + 1, sentAt: null, failedAt: null });
+    expect(stored.sendAfter).toEqual(local(addDays(day, 1), "08:00"));
+    expect(emailsTo(email)).toEqual([]);
+  });
+});
+
+// The switch is read again for each message (review of #667): one planned while it was on never goes once it is off.
+describe("the switch turned off after planning", () => {
+  it("sends nothing, retries included, and drops the planned messages", async () => {
+    const email = uniqueEmail("off");
+    const now = new Date();
+    const visitId = await visit(await orderOf(await customer("Otto Off", { email })), new Date(now.getTime() + 3 * DAY_MS), now);
+    const planned = await owner.notification.findMany({ where: { subjectId: visitId, recipientType: "customer" } });
+    expect(planned.length).toBeGreaterThanOrEqual(2);
+    // One of them failed once and waits for its retry.
+    await owner.notification.update({ where: { id: planned[0].id }, data: { attempts: 1, error: "provider_error" } });
+    await setting("messages.send", false);
+    try {
+      const sms = createFakeSmsSender();
+      for (const row of planned) await send(new Date(Math.max(row.sendAfter!.getTime(), now.getTime()) + 7 * DAY_MS), { sms });
+      expect(emailsTo(email)).toEqual([]);
+      expect(sms.sent).toEqual([]);
+      expect(await owner.notification.count({ where: { subjectId: visitId, recipientType: "customer" } })).toBe(0);
+    } finally {
+      await setting("messages.send", true);
+    }
+  });
+});
+
+// A copy of the demo company sends only through the fakes of the demo (PILOT-B11), whatever the worker is given.
+describe("a copy of the demo company", () => {
+  it("never sends through the senders of the worker", async () => {
+    const demoFounder = await createLogin(owner, "Dee Demo");
+    const demo = await createStaffCompany(owner, demoFounder);
+    await owner.tenant.update({ where: { id: demo.id }, data: { isDemo: true } });
+    await owner.tenantSetting.create({ data: { id: newId(), tenantId: demo.id, key: "messages.send", value: true } });
+    const demoLocation = (await owner.location.findFirstOrThrow({ where: { tenantId: demo.id } })).id;
+    const weekly = Object.fromEntries(["mon", "tue", "wed", "thu", "fri", "sat", "sun"].map((day) => [day, ALL_DAY]));
+    await owner.location.update({ where: { id: demoLocation }, data: { businessHours: { weekly, exceptions: [] } } });
+    const customerId = newId();
+    await owner.customer.create({ data: { id: customerId, tenantId: demo.id, displayName: "Dana Demo" } });
+    const email = uniqueEmail("demo");
+    await owner.customerContact.create({ data: { id: newId(), tenantId: demo.id, customerId, kind: "email", value: email, valueNormalized: email, isPrimary: true } });
+    const orderId = newId();
+    await createdWith(owner, { tenantId: demo.id, entityType: "sales_order", id: orderId, status: "confirmed" }, owner.salesOrder.create({
+      data: { id: orderId, tenantId: demo.id, number: `SO-${orderId.slice(-8)}`, customerId, locationId: demoLocation, status: "confirmed", subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: "system" },
+    }));
+    const employeeId = newId();
+    await owner.employee.create({ data: { id: employeeId, tenantId: demo.id, fullName: "Eve Employee" } });
+    const now = new Date();
+    const context = { ...(await contextOf(demo.id, demoFounder)), now };
+    const startsAt = new Date(now.getTime() + 3 * DAY_MS);
+    const held = await executeCommand(holdAppointment, context, { input: { orderId, kind: "ON_PREMISES", startsAt, endsAt: new Date(startsAt.getTime() + 60 * MINUTE_MS), locationId: demoLocation, employeeIds: [employeeId] } }, { idempotencyKey: newId() });
+    if (!held.ok) throw new Error(JSON.stringify(held.errors));
+    const visitId = held.value.id;
+    expect((await executeCommand(confirmAppointment, context, { id: visitId }, { idempotencyKey: newId() })).ok).toBe(true);
+    const events = await owner.outboxEvent.findMany({ where: { tenantId: demo.id, entityId: visitId }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] });
+    for (const row of events) {
+      const payload = row.payload as { occurredAt: string; data: Record<string, unknown> };
+      await planVisitMessages({ id: row.id, type: row.eventType, tenantId: row.tenantId, occurredAt: new Date(payload.occurredAt), entity: { type: row.entityType, id: row.entityId }, data: payload.data });
+    }
+    const [row] = await owner.notification.findMany({ where: { tenantId: demo.id, subjectId: visitId, template: "visit-confirmed" } });
+    const injected = { email: createFakeEmailSender(), sms: createFakeSmsSender() };
+    await sendCustomerMessages(new Date(Math.max(row.sendAfter!.getTime(), now.getTime()) + MINUTE_MS), injected, { tenantId: demo.id });
+    expect((await owner.notification.findUniqueOrThrow({ where: { id: row.id } })).sentAt).not.toBeNull();
+    expect(injected.email.sent).toEqual([]);
+    expect(injected.sms.sent).toEqual([]);
   });
 });
 

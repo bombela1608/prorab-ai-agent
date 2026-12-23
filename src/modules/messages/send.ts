@@ -16,6 +16,7 @@ import { dateInZone } from "@/platform/time/zones";
 import { formatCalendarDate, formatMoment, formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 import { mayReach } from "./consent";
+import { afterQuietHours } from "./quiet";
 import type { MessagePayload } from "./plan";
 import { EMAIL, MESSAGE_BATCH, MESSAGE_ERRORS, MESSAGE_LEASE_MS, PURPOSE_OF, SMS, TEMPLATES, UNSUBSCRIBE_LINK_END, type Template } from "./rules";
 
@@ -61,6 +62,8 @@ interface Texts {
   sms: string;
   /** A reminder: its email carries the unsubscribe link and headers. */
   reminder: boolean;
+  /** The zone of the location that serves the record, for the quiet hours. */
+  zone: string;
 }
 
 interface Company {
@@ -102,7 +105,7 @@ async function textsOf(tx: Transaction, company: Company, row: Row, template: Te
     const zone = (await locationOfInvoice(tx, invoice.orderId)).timeZone;
     const values = { company: name, number: invoice.number ?? "", amount: formatMoney(invoice.balance, invoice.currency), due: formatCalendarDate(dateInZone(invoice.dueAt, zone)) };
     const link = await linkFor(tx, company, "i", invoice.id, now);
-    return { subject: t("emails.customer.invoice-reminder.subject", values), text: t("emails.customer.invoice-reminder.body", values) + withLink(link), sms: smsText("sms.invoice-reminder", values, link), reminder: true };
+    return { subject: t("emails.customer.invoice-reminder.subject", values), text: t("emails.customer.invoice-reminder.body", values) + withLink(link), sms: smsText("sms.invoice-reminder", values, link), reminder: true, zone };
   }
   const visit = await tx.appointment.findUnique({ where: { id: row.subject_id! }, select: { id: true, status: true, startsAt: true, location: { select: { timeZone: true } } } });
   if (!visit) return null;
@@ -110,7 +113,7 @@ async function textsOf(tx: Transaction, company: Company, row: Row, template: Te
   const values = { company: name, when: formatMoment(startsAt, visit.location.timeZone, "en-US", now.getTime()) };
   if (template === TEMPLATES.visitCancelled) {
     if (visit.status !== "cancelled") return null;
-    return { subject: t("emails.customer.visit-cancelled.subject", values), text: t("emails.customer.visit-cancelled.body", values), sms: smsText("sms.visit-cancelled", values, null), reminder: false };
+    return { subject: t("emails.customer.visit-cancelled.subject", values), text: t("emails.customer.visit-cancelled.body", values), sms: smsText("sms.visit-cancelled", values, null), reminder: false, zone: visit.location.timeZone };
   }
   if (visit.status !== "scheduled") return null;
   if (row.payload.startsAt && row.payload.startsAt !== startsAt) return null;
@@ -121,6 +124,7 @@ async function textsOf(tx: Transaction, company: Company, row: Row, template: Te
     text: t(`emails.customer.${template}.body`, values) + withLink(link),
     sms: smsText(`sms.${template}`, values, link),
     reminder: template === TEMPLATES.visitReminder,
+    zone: visit.location.timeZone,
   };
 }
 
@@ -167,8 +171,17 @@ interface Senders {
 
 const done = (tx: Transaction, row: Row, data: Record<string, unknown>) => tx.notification.updateMany({ where: { id: row.id, sentAt: null }, data: { ...data, updatedAt: new Date() } });
 
-/** A failed send: tried again after RETRY_DELAYS_MS, then given up with provider_error. The service said it did not send. */
-async function failed(tenantId: string, row: Row, error: unknown, now: Date): Promise<void> {
+/**
+ * When a message may go, at or after `at`: outside the quiet hours of its zone, unless a member asked for it, which goes
+ * at once (PILOT-B8).
+ */
+const allowedAt = (row: Row, at: Date, zone: string): Date => (row.payload.asked ? at : afterQuietHours(at, zone));
+
+/**
+ * A failed send: tried again after RETRY_DELAYS_MS, and never in the quiet hours; then given up with provider_error. The
+ * service said it did not send.
+ */
+async function failed(tenantId: string, row: Row, error: unknown, now: Date, zone: string): Promise<void> {
   const attempts = row.attempts + 1;
   const gaveUp = attempts > RETRY_DELAYS_MS.length;
   await withTenant(tenantId, (tx) =>
@@ -177,7 +190,7 @@ async function failed(tenantId: string, row: Row, error: unknown, now: Date): Pr
       row,
       gaveUp
         ? { attempts, failedAt: now, sendingAt: null, error: MESSAGE_ERRORS.providerError }
-        : { attempts, sendAfter: new Date(now.getTime() + RETRY_DELAYS_MS[attempts - 1]), sendingAt: null, error: MESSAGE_ERRORS.providerError },
+        : { attempts, sendAfter: allowedAt(row, new Date(now.getTime() + RETRY_DELAYS_MS[attempts - 1]), zone), sendingAt: null, error: MESSAGE_ERRORS.providerError },
     ),
   );
   log.warn(gaveUp ? "Customer message failed for good" : "Customer message failed, tried again later", { tenantId, notificationId: row.id, template: row.template, attempts, ...errorFields(error) });
@@ -195,6 +208,14 @@ async function sendOne(company: Company, row: Row, now: Date, senders: Senders):
       await tx.notification.deleteMany({ where: { id: row.id, sentAt: null } });
       return null;
     }
+    // A message that comes due in the quiet hours, as after a backlog or a worker that was down, waits for the morning.
+    // It is not an attempt. A message that an earlier worker was cut off on keeps that mark, so the morning asks the
+    // service first.
+    const allowed = allowedAt(row, now, texts.zone);
+    if (allowed > now) {
+      await tx.notification.updateMany({ where: { id: row.id, sentAt: null }, data: { sendAfter: allowed, sendingAt: row.was_sending, updatedAt: new Date() } });
+      return null;
+    }
     const ready = await chooseWay(tx, company, row, template, texts);
     if (!ready) {
       await done(tx, row, { failedAt: now, sendingAt: null, error: MESSAGE_ERRORS.noChannel });
@@ -202,9 +223,21 @@ async function sendOne(company: Company, row: Row, now: Date, senders: Senders):
     }
     // The way is kept before sending, so the cut-off check below asks the right service.
     await tx.notification.update({ where: { id: row.id }, data: { channel: ready.channel } });
-    return ready;
+    return { ...ready, zone: texts.zone };
   });
   if (!prepared) return;
+  try {
+    await deliver(company, row, prepared, senders);
+  } catch (error) {
+    // Only a refusal of the service means nothing left. Any other error, as one while saving, keeps sending_at: after
+    // the hold the next worker asks the service first.
+    if (error instanceof SmsNotSentError || error instanceof EmailNotSentError) await failed(company.id, row, error, now, prepared.zone);
+    else throw error;
+  }
+}
+
+/** Sends one prepared message on its way and saves that it left. */
+async function deliver(company: Company, row: Row, prepared: Ready, senders: Senders): Promise<void> {
   if (prepared.channel === SMS) {
     // Cut off after the call: the service knows whether the SMS left, by our ref.
     const left = row.was_sending ? await senders.sms.find(row.id) : null;
@@ -230,10 +263,7 @@ async function sendForCompany(company: Company, now: Date, senders: Senders): Pr
     try {
       await sendOne(company, row, now, senders);
     } catch (error) {
-      // Only a refusal of the service means nothing left. Any other error, as one while saving, keeps sending_at: after
-      // the hold the next worker asks the service first.
-      if (error instanceof SmsNotSentError || error instanceof EmailNotSentError) await failed(company.id, row, error, now);
-      else log.warn("Customer message cut off, checked after the hold", { tenantId: company.id, notificationId: row.id, ...errorFields(error) });
+      log.warn("Customer message cut off, checked after the hold", { tenantId: company.id, notificationId: row.id, ...errorFields(error) });
     }
   }
   return rows.length;
