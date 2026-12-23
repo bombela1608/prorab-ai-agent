@@ -1,4 +1,4 @@
-import { MESSAGE_MAX } from "@/modules/conversations/rules";
+import { MESSAGE_MAX, WEB } from "@/modules/conversations/rules";
 import type { RequestContext } from "@/platform/context";
 import type { UserError } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
@@ -6,11 +6,12 @@ import { withTenant } from "@/platform/tenancy";
 import type { LanguageModel } from "../model";
 import { companyModels } from "../model/company";
 import { agentChanges, ANSWER_TIME_MS, PROMPT_VERSION, type AgentInput } from "../rules";
-import { costMicrosOf, HANDOFF_REASONS } from "./answer";
+import { checkAnswer, cleanText } from "../checks";
+import { allowedHosts, CHECK_HANDOFF_REASON, costMicrosOf, HANDOFF_REASONS } from "./answer";
 import { runLoop } from "./loop";
 import { historyOf, instructionsOf, type HistoryMessage } from "./prompt";
 import { sentencesOf } from "./sentences";
-import { localNow } from "./time";
+import { clockText, localNow } from "./time";
 import { aiContext, READ_TOOLS } from "./tools";
 
 // aiAgentTry (PILOT-B3): the test chat of the settings. It answers with the unsaved settings of the form, reads real
@@ -38,7 +39,7 @@ const notFound: UserError = { code: "NOT_FOUND", message: "No assistant has this
 
 /**
  * Answers the last message of the test chat with the settings of the form over the stored ones. The messages must end
- * with one of the customer. Cost: one transaction of three reads; the loop with its model calls and tools, without a
+ * with one of the customer. Cost: one transaction of four reads; the loop with its model calls and tools, without a
  * transaction open; one transaction with the insert of the run.
  */
 export async function tryAgent(context: RequestContext, args: TryInput, options: { model?: LanguageModel | null; clock?: () => number } = {}): Promise<{ aiTry: TryAnswer | null; errors: UserError[] }> {
@@ -61,24 +62,46 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     const agent = await tx.aiAgent.findUnique({ where: { id: args.id } });
     if (!agent) return null;
     const company = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { legalName: true, timeZone: true } });
-    return { agent: { ...agent, ...changes.changes }, company };
+    const widgets = await tx.channelAccount.findMany({ where: { kind: WEB, active: true }, select: { allowedOrigins: true } });
+    return { agent: { ...agent, ...changes.changes }, company, origins: widgets.flatMap((widget) => widget.allowedOrigins) };
   });
   if (!setting) return { aiTry: null, errors: [notFound] };
-  const { agent, company } = setting;
+  const { agent, company, origins } = setting;
+  const clockNow = localNow(now, company.timeZone);
 
   const model = options.model === undefined ? (await companyModels(context.tenantId)).main : options.model;
   if (!model) return { aiTry: { body: "", proposal: null, handoffReason: NO_MODEL, citations: [] }, errors: [] };
   const history: HistoryMessage[] = messages.map((message) => ({ authorType: message.fromCustomer ? "customer" : "ai", body: message.body }));
   const loop = await runLoop({
     model,
-    instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent, localNow(now, company.timeZone)),
+    instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent),
     tools: READ_TOOLS,
     messages: historyOf(history),
+    time: clockText(clockNow),
     scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone },
     deadline: started + ANSWER_TIME_MS,
     clock,
   });
-  const answered = loop.end.kind === "answer";
+  // The same checks as in a conversation (PILOT-B3.4): the answer stops before the first sentence that fails.
+  const sentences: string[] = [];
+  let problem: string | null = null;
+  if (loop.end.kind === "answer") {
+    const check = checkAnswer({ toolCalls: loop.toolCalls, customerMessages: messages.filter((message) => message.fromCustomer).map((message) => message.body), clock: clockText(clockNow) });
+    const all = sentencesOf(cleanText(loop.end.text, allowedHosts(origins)));
+    const whole = all.length === 0 ? "empty" : check.answer()?.kind;
+    if (whole) problem = whole;
+    else {
+      for (const sentence of all) {
+        const found = check.sentence(sentence);
+        if (found) {
+          problem = found.kind;
+          break;
+        }
+        sentences.push(sentence);
+      }
+    }
+  }
+  const answered = loop.end.kind === "answer" && problem === null;
   await withTenant(context.tenantId, (tx) =>
     tx.aiRun.create({
       data: {
@@ -93,15 +116,15 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
         outputTokens: loop.outputTokens,
         costMicros: costMicrosOf(loop.costUsd),
         latencyMs: clock() - started,
-        error: loop.end.kind === "model_failed" ? loop.end.reason : null,
+        error: problem ? `check_${problem}` : loop.end.kind === "model_failed" ? loop.end.reason : null,
       },
     }),
   );
   return {
     aiTry: {
-      body: loop.end.kind === "answer" ? sentencesOf(loop.end.text).join(" ") : "",
+      body: sentences.join(" "),
       proposal: null,
-      handoffReason: loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : null,
+      handoffReason: problem ? CHECK_HANDOFF_REASON : loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : null,
       citations: loop.citations.map(({ citation }) => ({ documentTitle: citation.documentTitle, excerpt: citation.excerpt, score: citation.score })),
     },
     errors: [],
