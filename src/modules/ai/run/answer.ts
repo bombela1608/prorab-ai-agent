@@ -166,7 +166,8 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   // The checks of PILOT-B3.4: the text is cleaned, then each sentence is checked before it is saved.
   const check = checkAnswer({
     toolCalls: loop.toolCalls,
-    customerMessages: [...messages.filter((message) => message.authorType === "customer").map((message) => message.body), clockText(clockNow)],
+    customerMessages: messages.filter((message) => message.authorType === "customer").map((message) => message.body),
+    clock: clockText(clockNow),
   });
   const sentences = sentencesOf(cleanText(loop.end.text, allowedHosts(origins)));
   // After request_person an empty answer only hands over: the person answers.
