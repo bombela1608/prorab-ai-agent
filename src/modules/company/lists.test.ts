@@ -38,4 +38,10 @@ describe("address of a company", () => {
     for (const slug of ["demo", "demo-x", "demo-20261221", "demo-old-20261220"]) expect(slugProblem(slug), slug).toBe("reserved");
     for (const slug of ["demolition-pros", "demos", "my-demo"]) expect(slugProblem(slug), slug).toBeNull();
   });
+
+  // Review of #683: the cleanup of npm run ai:check deletes every company whose address starts with ai-check-.
+  it("keeps every address that starts with ai-check- for the companies of the AI check", () => {
+    for (const slug of ["ai-check-x", "ai-check-0123456789ab"]) expect(slugProblem(slug), slug).toBe("reserved");
+    for (const slug of ["ai-checker", "my-ai-check-co"]) expect(slugProblem(slug), slug).toBeNull();
+  });
 });
