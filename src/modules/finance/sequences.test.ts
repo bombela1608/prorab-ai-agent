@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, inject, it } from "vitest";
+import { afterAll, describe, inject, it } from "vitest";
 import { createDatabase } from "@/platform/db";
 import type { DomainEvent } from "@/platform/events";
 import { newId } from "@/platform/ids";
@@ -59,12 +59,13 @@ afterAll(async () => {
   await owner.$disconnect();
 });
 
-beforeAll(async () => {
-  founder = await createLogin(owner, "Sam Sequence");
-});
 
-/** A company with a connected account of the fake provider and one service for orders. */
+/**
+ * A company with a connected account of the fake provider and one service for orders. Each has its own founder: sign-up
+ * lets one login make only a few companies an hour.
+ */
 async function newCompany() {
+  founder = await createLogin(owner, "Sam Sequence");
   company = await createStaffCompany(owner, founder);
   await owner.location.updateMany({ where: { tenantId: company.id }, data: { address: ADDRESS } });
   account = `acct_${newId()}`;
