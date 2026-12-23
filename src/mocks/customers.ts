@@ -323,7 +323,7 @@ export function customerResolvers(deps: CustomerDeps) {
         updatedAt: now,
         version: Number(target.version) + 1,
       });
-      Object.assign(source, { mergedIntoId: targetId, archivedAt: source.archivedAt ?? now, updatedAt: now, version: Number(source.version) + 1 });
+      Object.assign(source, { mergedIntoId: targetId, mergedInto: { __ref: "Customer", id: targetId }, archivedAt: source.archivedAt ?? now, updatedAt: now, version: Number(source.version) + 1 });
       // The balance and the money paid are counted again from the invoices and payments, as on the server.
       settleCustomers(store);
       return { customer: target, errors: [] };
