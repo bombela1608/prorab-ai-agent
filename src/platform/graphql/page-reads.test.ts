@@ -67,18 +67,19 @@ describe("reads of one page load", () => {
 });
 
 // #359, items 3 and 7: the numbers on the views of orders and invoices, and the badge of the inbox, ask for `totalCount` alone, and read no rows for it.
+// The week on the start page counts the visits of each day the same way.
 describe("numbers on the views", () => {
-  const ROW_READ = /^SELECT (?!COUNT)[\s\S]* FROM "public"\."(sales_order|invoice|conversation)"/;
+  const ROW_READ = /^SELECT (?!COUNT)[\s\S]* FROM "public"\."(sales_order|invoice|conversation|appointment)"/;
 
   it("count orders and invoices without reading their rows", async () => {
     const session = await setup();
     const { result, count } = await countQueries(() =>
       operation(
         session,
-        "{ toConfirm: orders(filter: { status: [REQUESTED] }, first: 1) { totalCount } open: invoices(status: [OPEN, PARTIALLY_PAID], first: 1) { __typename totalCount } waiting: conversations(filter: { status: [HUMAN_QUEUED] }, first: 1) { totalCount } }",
+        "{ toConfirm: orders(filter: { status: [REQUESTED] }, first: 1) { totalCount } open: invoices(status: [OPEN, PARTIALLY_PAID], first: 1) { __typename totalCount } waiting: conversations(filter: { status: [HUMAN_QUEUED] }, first: 1) { totalCount } day: appointments(period: { from: \"2026-12-21T00:00:00Z\", to: \"2026-12-22T00:00:00Z\" }, first: 1) { totalCount } }",
       ),
     );
-    expect(result.data).toMatchObject({ toConfirm: { totalCount: 0 }, open: { totalCount: 0 }, waiting: { totalCount: 0 } });
+    expect(result.data).toMatchObject({ toConfirm: { totalCount: 0 }, open: { totalCount: 0 }, waiting: { totalCount: 0 }, day: { totalCount: 0 } });
     expect(count.statements.filter((text) => ROW_READ.test(text))).toEqual([]);
   });
 

@@ -141,12 +141,12 @@ export function CustomerPanel({ slug, view, timeZone, now, conversation, custome
       </dl>
       <div className="flex flex-wrap gap-2">
         {canOrder && newOrder && (
-          <Link className="inline-flex min-h-control items-center rounded-control border border-border px-3 font-medium hover:bg-surface-muted" href={newOrder}>
+          <Link className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border px-3 font-medium hover:bg-surface-muted" href={newOrder}>
             {t("inbox.newOrder")}
           </Link>
         )}
         {canLead && !conversation.lead && (
-          <Link className="inline-flex min-h-control items-center rounded-control border border-border px-3 font-medium hover:bg-surface-muted" href={`${leadsHref(slug)}?${lead}`}>
+          <Link className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border px-3 font-medium hover:bg-surface-muted" href={`${leadsHref(slug)}?${lead}`}>
             {t("inbox.newLead")}
           </Link>
         )}
@@ -222,7 +222,7 @@ function LinkCustomer({ conversation }: { conversation: Conversation }) {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder={t("inbox.searchCustomer")}
-          className="min-h-control w-full min-w-0 flex-1 rounded-control border border-border-input bg-surface px-3"
+          className="min-h-control-touch lg:min-h-control w-full min-w-0 flex-1 rounded-control border border-border-input bg-surface px-3"
         />
         <Button type="submit">{t("inbox.searchCustomer")}</Button>
       </form>

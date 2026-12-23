@@ -4,11 +4,12 @@ import { QUEUED } from "@/modules/conversations/workflow";
 import type { RequestContext } from "@/platform/context";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { liveUpdates } from "@/platform/live";
-import { CREATED_EVENT, LEAD } from "@/platform/transitions";
+import { CREATED_EVENT, KNOWLEDGE_DOCUMENT_VERSION, LEAD } from "@/platform/transitions";
 import { withTenant } from "@/platform/tenancy";
 import { t } from "@/ui/messages";
 import { notificationTopic } from "./live";
 import { NOTIFICATION_CREATED, notify, withdrawEmails } from "./notify";
+import { KNOWLEDGE_SUBJECT } from "./subjects";
 
 // The topics of the chat (PILOT-B1, B10), told from the events of the worker. Delivery is at least once, so each notice
 // has a cause that the same event gives again: the transition, the lead, or the event itself.
@@ -63,6 +64,36 @@ export async function tellChatSpike(event: DomainEvent): Promise<void> {
   await withTenant(event.tenantId, (tx) => notify(tx, context, { topic: "chat_spike", subject: null, cause: event.id }));
 }
 
+/** The events after which a knowledge document version is `failed`: its file failed the check, or it could not be read. */
+export const KNOWLEDGE_FAILED_EVENTS = ["scan_failed", "indexing_failed"].map((name) => `${KNOWLEDGE_DOCUMENT_VERSION.machine}.${name}`);
+
+/** The status of a version that failed (docs/state-machines.md#knowledge-document-version). */
+const VERSION_FAILED = "failed";
+
+/**
+ * knowledge_failed to the person who uploaded the version (PILOT-B2, B10), if it is still `failed` when the event is
+ * handled: a version read again meanwhile tells no one. Each failure of a version is its own cause, so a version that
+ * fails again after a retry tells again.
+ */
+export async function tellKnowledgeFailed(event: DomainEvent): Promise<void> {
+  const context = systemContext(event);
+  await withTenant(event.tenantId, async (tx) => {
+    const version = await tx.knowledgeDocumentVersion.findUnique({
+      where: { id: event.entity.id },
+      select: { status: true, documentId: true, uploadedBy: true, document: { select: { title: true } } },
+    });
+    if (version?.status !== VERSION_FAILED) return;
+    const name = version.document.title;
+    await notify(tx, context, {
+      topic: "knowledge_failed",
+      subject: { type: KNOWLEDGE_SUBJECT, id: version.documentId, label: name },
+      cause: `${event.entity.id}:${String(event.data.eventId ?? event.id)}`,
+      values: { name },
+      to: [version.uploadedBy],
+    });
+  });
+}
+
 /** Tells the open pages of each member of new notices, with ids only. notificationReceived reads them. */
 export async function announceNotifications(event: DomainEvent): Promise<void> {
   const notices = (event.data.notices ?? []) as { id: string; membershipId: string }[];
@@ -75,4 +106,5 @@ export function registerNotificationHandlers(bus: EventBus): void {
   for (const type of CONVERSATION_EVENT_TYPES) bus.on(type, tellConversationWaiting);
   bus.on(LEAD_CREATED, tellLeadNew);
   bus.on(CHAT_SPIKE_EVENT, tellChatSpike);
+  for (const type of KNOWLEDGE_FAILED_EVENTS) bus.on(type, tellKnowledgeFailed);
 }

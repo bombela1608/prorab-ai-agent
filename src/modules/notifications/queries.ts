@@ -5,7 +5,7 @@ import type { StaffAccess } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { t, type MessageKey } from "@/ui/messages";
 import { channelsOf, filterOf, IN_APP, mayBeTold, SUBJECT_LABEL } from "./notify";
-import { visibleIds } from "./subjects";
+import { KNOWLEDGE_SUBJECT, visibleIds } from "./subjects";
 import { permissionOf, TOPIC_NAMES, TOPICS, type Topic, type TopicName } from "./topics";
 import { pageCursor, pageSize } from "@/platform/paging";
 
@@ -17,8 +17,11 @@ type Row = Prisma.NotificationGetPayload<object>;
 /** The subject types of the GraphQL schema are the table names in capitals. */
 const subjectTypeOf = (table: string) => table.toUpperCase();
 
-/** Tables that a notice can name but Subject of the schema cannot: the page opens tasks from their own list. */
-const UNSHOWN_SUBJECTS: ReadonlySet<string> = new Set(["task"]);
+/**
+ * Tables that a notice can name but Subject of the schema cannot: the page opens tasks and knowledge documents from
+ * their own lists. The title of a knowledge_failed notice names the document.
+ */
+const UNSHOWN_SUBJECTS: ReadonlySet<string> = new Set(["task", KNOWLEDGE_SUBJECT]);
 
 /** The title of a notice, from the message files, with the values it was made with. */
 export function titleOf(topic: string, payload: unknown): string {
