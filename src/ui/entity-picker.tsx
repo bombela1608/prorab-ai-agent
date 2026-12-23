@@ -98,7 +98,7 @@ export function EntityPicker({
     return (
       <div className="flex flex-col gap-1">
         <span className={labelHidden ? "sr-only" : "font-medium text-text"}>{label}</span>
-        <div className="flex min-h-control items-center justify-between gap-2 rounded-control border border-border-input bg-surface-muted px-3">
+        <div className="flex min-h-control-touch lg:min-h-control items-center justify-between gap-2 rounded-control border border-border-input bg-surface-muted px-3">
           <span>
             <span className="font-medium">{value.label}</span>
             {value.detail && <span className="text-text-muted"> · {value.detail}</span>}
@@ -134,7 +134,7 @@ export function EntityPicker({
           onFocus={() => setOpen(true)}
           onBlur={() => window.setTimeout(() => setOpen(false), 150)}
           onKeyDown={keys}
-          className={cn("min-h-control w-full rounded-control border bg-surface pr-3 pl-9 text-base text-text", error ? "border-danger" : "border-border-input")}
+          className={cn("min-h-control-touch lg:min-h-control w-full rounded-control border bg-surface pr-3 pl-9 text-base text-text", error ? "border-danger" : "border-border-input")}
         />
       </div>
       {error && (

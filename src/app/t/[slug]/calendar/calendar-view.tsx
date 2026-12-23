@@ -273,17 +273,17 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
         <Link
           href={href({ day: addDays(state.day, -step) })}
           aria-label={state.view === "week" ? t("calendar.previousWeek") : t("calendar.previousDay")}
-          className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-2"
+          className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-2"
         >
           <ChevronLeft aria-hidden size={18} />
         </Link>
-        <Link href={href({ day: today })} className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-3 font-medium">
+        <Link href={href({ day: today })} className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-3 font-medium">
           {t("calendar.today")}
         </Link>
         <Link
           href={href({ day: addDays(state.day, step) })}
           aria-label={state.view === "week" ? t("calendar.nextWeek") : t("calendar.nextDay")}
-          className="inline-flex min-h-control items-center rounded-control border border-border-input bg-surface px-2"
+          className="inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-2"
         >
           <ChevronRight aria-hidden size={18} />
         </Link>

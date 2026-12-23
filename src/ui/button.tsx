@@ -45,7 +45,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         className={cn(
           "inline-flex items-center justify-center gap-2 rounded-pill px-4 text-base font-semibold whitespace-nowrap",
           "transition-colors duration-[var(--motion-fast)] disabled:cursor-not-allowed disabled:opacity-60",
-          touch ? "min-h-control-touch" : "min-h-control",
+          touch ? "min-h-control-touch" : "min-h-control-touch lg:min-h-control",
           TONES[tone],
           className,
         )}
