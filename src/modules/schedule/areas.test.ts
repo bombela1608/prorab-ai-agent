@@ -147,6 +147,16 @@ describe("service areas", () => {
     expect(answers.filter((answer) => answer.errors.length === 0)).toHaveLength(codes.length);
     expect(answers.filter((answer) => answer.errors[0]?.reason === "postal_code_taken")).toHaveLength(codes.length);
   });
+
+  it("let only one of two saves with the same version change an area at the same time", async () => {
+    const first = (await save({ name: "Twice", locationId: north, postalCodes: ["98170"] })).serviceArea!;
+    const answers = await Promise.all(
+      Array.from({ length: 6 }, (_, index) => save({ id: first.id, name: "Twice", locationId: north, postalCodes: [`9817${index + 1}`], version: first.version })),
+    );
+    expect(answers.filter((answer) => answer.errors.length === 0)).toHaveLength(1);
+    expect(answers.filter((answer) => answer.errors[0]?.reason === "version_old")).toHaveLength(5);
+    expect((await areaNamed("Twice")).version).toBe(first.version + 1);
+  });
 });
 
 async function areaNamed(name: string) {

@@ -73,6 +73,9 @@ export const saveServiceArea = defineCommand({
     if (!location || location.archivedAt || (locations !== null && !locations.includes(location.id))) {
       return refused(invalid(["locationId"], "The location does not exist."));
     }
+    // One save of areas at a time in a company, until the end of the transaction. The lock comes before the area is
+    // read, so of two saves with the same version the second sees the first and answers version_old.
+    await tx.$executeRaw`select pg_advisory_xact_lock(hashtext('service_area'), hashtext(${tenantId}))`;
     const current = input.id ? await tx.serviceArea.findUnique({ where: { id: input.id } }) : null;
     if (input.id && !current) return refused({ code: "NOT_FOUND", message: "No service area has this id.", field: ["id"] });
     if (current && locations !== null && !locations.includes(current.locationId)) {
@@ -83,8 +86,6 @@ export const saveServiceArea = defineCommand({
     }
     const refuse = (error: UserError) => (current ? refusedWith({ id: current.id }, error) : refused(error));
 
-    // One save of areas at a time in a company, until the end of the transaction.
-    await tx.$executeRaw`select pg_advisory_xact_lock(hashtext('service_area'), hashtext(${tenantId}))`;
     const sameName = await tx.serviceArea.count({
       where: { locationId: location.id, name: { equals: name, mode: "insensitive" }, ...(current ? { id: { not: current.id } } : {}) },
     });
