@@ -48,7 +48,7 @@ export default async function CompaniesPage({ searchParams }: { searchParams: Pr
             ))}
           </ul>
         )}
-        <Link href={ACCOUNT_PATHS.newCompany} className="inline-flex min-h-control items-center justify-center rounded-control bg-brand px-4 font-medium text-on-brand hover:bg-brand-hover">
+        <Link href={ACCOUNT_PATHS.newCompany} className="inline-flex min-h-control items-center justify-center rounded-pill bg-brand px-4 font-semibold text-on-brand hover:bg-brand-hover">
           {t("account.companies.create")}
         </Link>
         <AccountLinks />

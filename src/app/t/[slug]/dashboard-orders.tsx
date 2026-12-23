@@ -10,7 +10,7 @@ import { newOrderHref, ordersHref, statusListHref } from "./orders/order-paths";
 // this week, each the count of the orders list of that status, with its share; a bar opens that list. Orders on hold
 // longer than "Needs attention" allows say "Waiting".
 
-const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 
 type Bars = NonNullable<DashboardNumbersData["orderStatuses"]>;
 
