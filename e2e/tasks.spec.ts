@@ -1,15 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, signIn, toasts } from "./helpers";
 
 // PILOT-F9, part tasks: the page /tasks and the tasks of a record, with the mock API (MOCK_API=1). The example tasks of
 // alpha are in src/mocks/tasks.ts. Tests that finish a task make their own, so the examples stay for the others.
 
 const table = (page: Page) => page.getByRole("table", { name: "Tasks" });
-/**
- * The toasts (src/ui/toast.tsx), the status with aria-live. Not any status of the page: while the dev server compiles,
- * its indicator is a status too ("Compiling...", no aria-live), and getByRole("status") found two (#685, #573).
- */
-const toasts = (page: Page) => page.getByRole("status").and(page.locator("[aria-live]"));
 const row = (page: Page, title: string) => table(page).getByRole("row", { name: new RegExp(title) });
 
 /** Makes a task from the open form "New task". */
