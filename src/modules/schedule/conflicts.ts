@@ -2,7 +2,7 @@ import type { BusinessHours } from "@/modules/company/business-hours";
 import type { Transaction } from "@/platform/db";
 import { missingSkills, planOf, shiftsAround } from "./availability";
 import { workWindows } from "./free-time";
-import { travelFacts } from "./travel";
+import { travelFacts, type TravelScope } from "./travel";
 
 // Why visits no longer fit, as Appointment.conflicts shows them (PILOT-B6). A visit never moves because of a new shift,
 // skill or address; the calendar marks it instead. Each reason is added here, so the calendar reads them in one place.
@@ -41,6 +41,8 @@ export interface ConflictVisit {
 export interface VisitFit {
   conflicts: string[];
   travelMinutesAfter: number | null;
+  /** False while no geocoder is set up: the travel of the visit is not checked. */
+  travelChecked: boolean;
 }
 
 /**
@@ -48,9 +50,11 @@ export interface VisitFit {
  * travel_time. Cost, for all visits together: two queries for travel (travelFacts); if a planned visit has employees,
  * one for shifts and one for time off; if one of them belongs to an order, one for its services, and one each for the
  * skills needed and the skills of the employees when a service needs any. At most seven queries, whatever the number.
+ * Judged at the clock of the request, as the commands judge.
  */
-export async function visitFits(tx: Transaction, visits: readonly ConflictVisit[], now = new Date()): Promise<Map<string, VisitFit>> {
-  const travel = await travelFacts(tx, visits);
+export async function visitFits(tx: Transaction, scope: TravelScope, visits: readonly ConflictVisit[]): Promise<Map<string, VisitFit>> {
+  const { now } = scope;
+  const travel = await travelFacts(tx, scope, visits);
   const planned = visits.filter(
     (visit) => PLANNED_STATUSES.includes(visit.status) && visit.assignments.length > 0 && !(visit.status === "held" && visit.holdExpiresAt && visit.holdExpiresAt <= now),
   );
@@ -59,7 +63,7 @@ export async function visitFits(tx: Transaction, visits: readonly ConflictVisit[
     visits.map((visit) => {
       const facts = travel.get(visit.id);
       const conflicts = [...(staffing.get(visit.id) ?? []), ...(facts?.tooShort ? [TRAVEL_TIME_CONFLICT] : [])];
-      return [visit.id, { conflicts, travelMinutesAfter: facts?.minutesAfter ?? null }];
+      return [visit.id, { conflicts, travelMinutesAfter: facts?.minutesAfter ?? null, travelChecked: facts?.checked ?? true }];
     }),
   );
 }

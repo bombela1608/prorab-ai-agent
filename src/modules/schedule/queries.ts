@@ -98,6 +98,7 @@ export type Visit = Omit<VisitRow, "kind" | "status"> & {
   followUpOf: Visit | null;
   conflicts: string[];
   travelMinutesAfter: number | null;
+  travelChecked: boolean;
 };
 
 export async function visitsOf(tx: Transaction, context: RequestContext, rows: VisitRow[], options: { orders?: Map<string, unknown> } = {}): Promise<Visit[]> {
@@ -115,7 +116,7 @@ export async function visitsOf(tx: Transaction, context: RequestContext, rows: V
   const earlier = seen ? await tx.appointment.findMany({ where: { AND: [{ id: { in: followUps } }, seen] }, include: VISIT_INCLUDE }) : [];
   const shapedEarlier: Map<string, Visit> = new Map((await visitsOf(tx, context, earlier, { orders })).map((visit) => [visit.id, visit]));
   // Why each visit no longer fits, and its travel to the next one (PILOT-B6).
-  const fits = await visitFits(tx, rows);
+  const fits = await visitFits(tx, context, rows);
   return rows.map((row) => ({
     ...row,
     kind: row.kind.toUpperCase(),
@@ -126,6 +127,7 @@ export async function visitsOf(tx: Transaction, context: RequestContext, rows: V
     followUpOf: row.followUpOfId ? (shapedEarlier.get(row.followUpOfId) ?? null) : null,
     conflicts: fits.get(row.id)?.conflicts ?? [],
     travelMinutesAfter: fits.get(row.id)?.travelMinutesAfter ?? null,
+    travelChecked: fits.get(row.id)?.travelChecked ?? true,
   }));
 }
 
@@ -357,6 +359,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       const key = `${entry.employeeId} ${dateInZone(new Date(entry.from), location.timeZone)}`;
       visitsOn.set(key, (visitsOn.get(key) ?? 0) + 1);
     }
+    const teams = new Map<string, string[] | null>();
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,
       zone: location.timeZone,
@@ -373,8 +376,13 @@ export async function readSlots(context: RequestContext, args: Record<string, un
         const alone = free.filter((employeeId) => missingSkills(needed, [employeeId], skills).length === 0);
         if (alone.length > 0) return { employeeIds: alone, team: [] };
         const day = dateInZone(startsAt, location.timeZone);
-        const people = free.map((employeeId) => ({ id: employeeId, name: names.get(employeeId) ?? "", visits: visitsOn.get(`${employeeId} ${day}`) ?? 0 }));
-        const team = teamFor(needed, people, skills);
+        // The same free people on the same day choose the same team: most starts of a day ask the same question.
+        const key = `${day} ${free.join(",")}`;
+        if (!teams.has(key)) {
+          const people = free.map((employeeId) => ({ id: employeeId, name: names.get(employeeId) ?? "", visits: visitsOn.get(`${employeeId} ${day}`) ?? 0 }));
+          teams.set(key, teamFor(needed, people, skills));
+        }
+        const team = teams.get(key)!;
         return team ? { employeeIds: [], team } : null;
       },
     });

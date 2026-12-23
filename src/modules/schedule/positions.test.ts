@@ -3,7 +3,7 @@ import { ADDRESS_SAVED } from "@/modules/company/address-saved";
 import { createDatabase } from "@/platform/db";
 import type { DomainEvent } from "@/platform/events";
 import { createFakeGeocoder, type FakeGeocoder } from "@/platform/geocoder/fake";
-import { GeocoderUnavailableError, type GeoAddress, type Geocoder } from "@/platform/geocoder";
+import { createMissingGeocoder, GeocoderUnavailableError, type GeoAddress, type Geocoder } from "@/platform/geocoder";
 import { newId } from "@/platform/ids";
 import { dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
@@ -128,6 +128,13 @@ describe("the position of a saved address", () => {
   it("keeps no position for an address that the service does not know", async () => {
     const customer = await newCustomer({ ...home, line1: "1 Unknown Way" });
     expect(await deliver(placed())).toEqual([]);
+    expect(await positionOf("customer_address", customer.addressId)).toBeNull();
+  });
+
+  // Prod has no GEOCODER_ADAPTER yet: an import of 500 customers must not make 500 failed events and error reports.
+  it("is left out quietly while no geocoder is set up, with nothing to try again", async () => {
+    const customer = await newCustomer(home);
+    expect(await deliver(createMissingGeocoder())).toEqual([]);
     expect(await positionOf("customer_address", customer.addressId)).toBeNull();
   });
 

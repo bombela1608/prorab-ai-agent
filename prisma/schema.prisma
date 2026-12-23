@@ -1683,7 +1683,7 @@ model Skill {
   requirements ServiceRequirement[]
 
   @@unique([tenantId, id])
-  @@unique([tenantId, name])
+  // Names are unique by (tenant_id, lower(name)), an index the migration makes by hand.
   @@map("skill")
 }
 

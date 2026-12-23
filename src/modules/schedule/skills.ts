@@ -15,6 +15,8 @@ const id = z.uuid();
 const version = z.number().int().nullish();
 
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
+const TAKEN = invalid(["name"], "Another skill has this name.", "taken");
+const isUniqueViolation = (error: unknown) => (error as { code?: string } | null)?.code === "P2002";
 
 /** Creates or renames a skill. Names are unique in a company, without regard to case. */
 export const saveSkill = defineCommand({
@@ -30,14 +32,21 @@ export const saveSkill = defineCommand({
     if (current && input.version != null && input.version !== current.version) {
       return refusedWith({ id: current.id }, { code: "CONFLICT", reason: "version_old", message: "The skill was changed in the meantime." });
     }
+    const taken = () => (current ? refusedWith({ id: current.id }, TAKEN) : refused(TAKEN));
     const other = await tx.skill.count({ where: { name: { equals: name, mode: "insensitive" }, ...(current ? { id: { not: current.id } } : {}) } });
-    if (other > 0) return current ? refusedWith({ id: current.id }, invalid(["name"], "Another skill has this name.", "taken")) : refused(invalid(["name"], "Another skill has this name.", "taken"));
-    if (!current) {
-      const created = await tx.skill.create({ data: { id: newId(), tenantId, name, createdAt: now, updatedAt: now } });
-      return ok({ id: created.id });
+    if (other > 0) return taken();
+    try {
+      if (!current) {
+        const created = await tx.skill.create({ data: { id: newId(), tenantId, name, createdAt: now, updatedAt: now } });
+        return ok({ id: created.id });
+      }
+      await tx.skill.update({ where: { id: current.id }, data: { name, updatedAt: now, version: { increment: 1 } } });
+      return ok({ id: current.id });
+    } catch (error) {
+      // Two saves of "Gas" and "gas" at once both pass the count; the index on (tenant_id, lower(name)) lets one in.
+      if (isUniqueViolation(error)) return taken();
+      throw error;
     }
-    await tx.skill.update({ where: { id: current.id }, data: { name, updatedAt: now, version: { increment: 1 } } });
-    return ok({ id: current.id });
   },
 });
 

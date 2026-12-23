@@ -137,7 +137,7 @@ describe("booking with travel", () => {
     expect(await periodEnd(first)).toEqual(local(8, "10:00"));
     const cancelled = await run(CANCEL, { id: middle, reason: "The customer called" });
     expect(cancelled.data!.appointmentCancel.errors).toEqual([]);
-    expect(await periodEnd(first)).toEqual(new Date(local(8, "10:00").getTime() + travelMinutes({ key: "a", position: LOOP }, { key: "b", position: FAR }) * MINUTE_MS));
+    expect(await periodEnd(first)).toEqual(new Date(local(8, "10:00").getTime() + travelMinutes({ key: "a", position: LOOP }, { key: "b", position: FAR })! * MINUTE_MS));
     expect(await read(first)).toMatchObject({ travelMinutesAfter: 69 });
   });
 
@@ -205,7 +205,7 @@ describe("booking with travel", () => {
       });
       for (const [index, visit] of visits.slice(1).entries()) {
         const before = visits[index];
-        const needed = travelMinutes({ key: before.addressId, position: position.get(before.addressId!)! }, { key: visit.addressId, position: position.get(visit.addressId!)! });
+        const needed = travelMinutes({ key: before.addressId, position: position.get(before.addressId!)! }, { key: visit.addressId, position: position.get(visit.addressId!)! })!;
         expect(visit.startsAt.getTime() - before.endsAt.getTime()).toBeGreaterThanOrEqual(needed * MINUTE_MS);
       }
     }

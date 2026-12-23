@@ -102,7 +102,8 @@ describe("a copy of the demo company", () => {
     expect(sizes.customers).toBeGreaterThanOrEqual(150);
     expect(sizes.customers).toBeLessThanOrEqual(250);
     expect(sizes.orders).toBeGreaterThanOrEqual(400);
-    expect(sizes.orders).toBeLessThanOrEqual(700);
+    // The full calendar of the coming days has about 4 visits a day for each field worker (PILOT-B6).
+    expect(sizes.orders).toBeLessThanOrEqual(950);
     expect(sizes.leads).toBeGreaterThanOrEqual(150);
     expect(sizes.invoices).toBeGreaterThanOrEqual(300);
     expect(sizes.conversations).toBeGreaterThanOrEqual(40);
@@ -152,6 +153,33 @@ describe("a copy of the demo company", () => {
     expect(visits.length).toBeGreaterThan(150);
   });
 
+  it("gives each field worker three visits or more a working day on average in the coming days", async () => {
+    const zone = DEMO_COMPANY.timeZone;
+    const dayOf = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date);
+    const today = dayOf(new Date());
+    const visits = await owner.appointmentAssignment.findMany({
+      where: { tenantId: copy.id, appointment: { status: { in: ["scheduled", "held"] }, startsAt: { gt: new Date() } } },
+      select: { appointment: { select: { startsAt: true } }, employee: { select: { fullName: true } } },
+    });
+    const away = await owner.timeOff.findMany({ where: { tenantId: copy.id }, select: { startsAt: true, endsAt: true, employee: { select: { fullName: true } } } });
+    const workers = ["Dina Roy", "Luis Garcia", "Sam Lee", "Omar Aziz", "Priya Shah", "Marco Ruiz", "Nina Brandt", "Tom Becker"];
+    // From tomorrow for 12 days, as far as the full calendar reaches, without Sundays and days away.
+    let workerDays = 0;
+    let count = 0;
+    for (let offset = 1; offset <= 12; offset++) {
+      const noon = new Date(Date.parse(`${today}T12:00:00Z`) + offset * 86_400_000);
+      const day = noon.toISOString().slice(0, 10);
+      if (noon.getUTCDay() === 0) continue;
+      for (const worker of workers) {
+        if (away.some((row) => row.employee.fullName === worker && dayOf(row.startsAt) <= day && dayOf(new Date(row.endsAt.getTime() - 1)) >= day)) continue;
+        workerDays += 1;
+        count += visits.filter((visit) => visit.employee.fullName === worker && dayOf(visit.appointment.startsAt) === day).length;
+      }
+    }
+    expect(workerDays).toBeGreaterThan(60);
+    expect(count / workerDays).toBeGreaterThanOrEqual(3);
+  });
+
   it("has visits today at each location, so the calendar of any location shows work", async () => {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(new Date());
     const visits = await owner.appointment.findMany({ where: { tenantId: copy.id, status: { in: ["scheduled", "held"] } }, select: { startsAt: true, location: { select: { name: true } } } });
@@ -163,7 +191,7 @@ describe("a copy of the demo company", () => {
   it("leaves room to travel between the visits of each employee, so no visit of the calendar is marked with travel_time", async () => {
     const marked = await withTenant(copy.id, async (tx) => {
       const visits = await tx.appointment.findMany({ where: { status: { in: ["held", "scheduled", "en_route", "arrived", "in_progress"] } }, select: { id: true, kind: true, status: true, addressId: true, locationId: true, orderId: true, startsAt: true, endsAt: true, holdExpiresAt: true, location: { select: { timeZone: true, businessHours: true } }, assignments: { select: { employeeId: true } } } });
-      const fits = await visitFits(tx, visits);
+      const fits = await visitFits(tx, { tenantId: copy.id, now: new Date() }, visits);
       return visits.filter((visit) => fits.get(visit.id)!.conflicts.includes("travel_time")).length;
     });
     expect(marked).toBe(0);

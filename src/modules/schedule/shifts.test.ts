@@ -147,6 +147,26 @@ describe("shifts", () => {
     const own = await run(SHIFTS, { period: { from, to } }, login.cookie);
     expect((own.data!.shifts as { employee: { id: string } }[]).map((shift) => shift.employee.id)).toContain(member.employeeId);
   });
+
+  it("at a location outside the range of a member cannot be moved from there or deleted by them", async () => {
+    const main = await owner.location.findUniqueOrThrow({ where: { id: locationId } });
+    const south = await owner.location.create({ data: { id: newId(), tenantId: company.id, name: "South", timeZone: main.timeZone, businessHours: { weekly: {}, exceptions: [] } } });
+    const hana = await createLogin(owner, "Hana Main");
+    await addMember(owner, company.id, hana, "hr", { locationIds: [locationId] });
+    // Without a login, so the employee is in every range, as the one who works at both locations.
+    const mobile = await employee("Mo Mobile");
+    const { from, to } = hours(4);
+    const southShift = (await saveShift({ employeeId: mobile, locationId: south.id, startsAt: from, endsAt: to })).shift!;
+    const moved = await saveShift({ id: southShift.id, employeeId: mobile, startsAt: from, endsAt: to, version: southShift.version }, hana.cookie);
+    expect(moved).toMatchObject({ shift: null, errors: [{ code: "NOT_FOUND" }] });
+    expect((await run(SHIFT_DELETE, { id: southShift.id }, hana.cookie)).data!.shiftDelete).toMatchObject({ deletedId: null, errors: [{ code: "NOT_FOUND" }] });
+    const kept = (await run(SHIFTS, { period: { from, to }, employeeIds: [mobile] })).data!.shifts as { id: string; location: { id: string } }[];
+    expect(kept).toEqual([expect.objectContaining({ id: southShift.id, location: { id: south.id } })]);
+    // At the location of the member the same person changes shifts as before.
+    const later = hours(4);
+    const mainShift = (await saveShift({ employeeId: mobile, startsAt: later.from, endsAt: later.to }, hana.cookie)).shift!;
+    expect((await run(SHIFT_DELETE, { id: mainShift.id }, hana.cookie)).data!.shiftDelete).toMatchObject({ deletedId: mainShift.id, errors: [] });
+  });
 });
 
 describe("skills", () => {
@@ -163,6 +183,14 @@ describe("skills", () => {
     const list = names.map((entry) => entry.name);
     expect(list.indexOf("Electrical")).toBeGreaterThanOrEqual(0);
     expect(list.indexOf("Electrical")).toBeLessThan(list.indexOf("Roof repair"));
+  });
+
+  it("saved at once as Gas and gas end as one skill, and the database refuses the second name too", async () => {
+    const answers = await Promise.all(["Gas", "gas"].map((name) => run(SKILL_SAVE, { name })));
+    const results = answers.map((answer) => answer.data!.skillSave as { skill: { id: string } | null; errors: { reason: string | null }[] });
+    expect(results.filter((result) => result.skill !== null)).toHaveLength(1);
+    expect(results.flatMap((result) => result.errors)).toEqual([expect.objectContaining({ reason: "taken" })]);
+    await expect(owner.skill.create({ data: { id: newId(), tenantId: company.id, name: "GAS" } })).rejects.toMatchObject({ code: "P2002" });
   });
 
   it("of an employee are replaced by the list, and the employees list shows them", async () => {
