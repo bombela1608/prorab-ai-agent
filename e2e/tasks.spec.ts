@@ -5,6 +5,11 @@ import { expectNoAxeErrors, signIn } from "./helpers";
 // alpha are in src/mocks/tasks.ts. Tests that finish a task make their own, so the examples stay for the others.
 
 const table = (page: Page) => page.getByRole("table", { name: "Tasks" });
+/**
+ * The toasts (src/ui/toast.tsx), the status with aria-live. Not any status of the page: while the dev server compiles,
+ * its indicator is a status too ("Compiling...", no aria-live), and getByRole("status") found two (#685, #573).
+ */
+const toasts = (page: Page) => page.getByRole("status").and(page.locator("[aria-live]"));
 const row = (page: Page, title: string) => table(page).getByRole("row", { name: new RegExp(title) });
 
 /** Makes a task from the open form "New task". */
@@ -34,13 +39,13 @@ test("Mine shows late tasks on top, and finishing can be undone for 5 seconds", 
 
   await page.getByRole("button", { name: `Mark done: ${title}` }).click();
   await expect(row(page, title)).toHaveCount(0);
-  await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
+  await toasts(page).getByRole("button", { name: "Undo" }).click();
   await expect(row(page, title)).toBeVisible();
 
   await page.getByRole("button", { name: `Mark done: ${title}` }).click();
-  await expect(page.getByRole("status")).toContainText(`Finished: ${title}`);
+  await expect(toasts(page)).toContainText(`Finished: ${title}`);
   // The finish is sent when the undo time is over.
-  await expect(page.getByRole("status")).not.toContainText(`Finished: ${title}`, { timeout: 10_000 });
+  await expect(toasts(page)).not.toContainText(`Finished: ${title}`, { timeout: 10_000 });
   await page.getByRole("navigation", { name: "Views of tasks" }).getByRole("link", { name: "Done" }).click();
   await expect(row(page, title)).toBeVisible();
   await page.getByRole("button", { name: `Open again: ${title}` }).click();
