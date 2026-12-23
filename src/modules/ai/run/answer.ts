@@ -8,6 +8,7 @@ import { newId } from "@/platform/ids";
 import { withTenant } from "@/platform/tenancy";
 import { CONVERSATION, mustTransition } from "@/platform/transitions";
 import type { LanguageModel } from "../model";
+import { demoModelOf } from "../model/demo";
 import { languageModels } from "../model/select";
 import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, HISTORY_MESSAGES, PROMPT_VERSION, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
 import { runLoop, type LoopResult } from "./loop";
@@ -98,7 +99,10 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   const { tenantId } = event;
   const conversationId = event.entity.id;
   const turn = Number(event.data.turn);
-  const clock = options.clock ?? Date.now;
+  // In the build of a copy of the demo company, AI answers with the script's answers at the time of the message, so
+  // the copy reads as if AI answered then (PILOT-B11).
+  const demo = options.model === undefined ? demoModelOf(tenantId) : null;
+  const clock = options.clock ?? (demo ? () => event.occurredAt.getTime() : Date.now);
   const started = clock();
   const now = new Date(started);
 
@@ -125,7 +129,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   const tools: ToolScope = { tenantId, context: aiContext(tenantId, agent.id, event.id, now), now, zone: company.timeZone, conversationId };
 
   const clockNow = localNow(now, company.timeZone);
-  const [model, fallback] = modelsFor(options, lastModel);
+  const [model, fallback] = demo ? [demo.model, null] : modelsFor(options, lastModel);
   // Switched off, outside its hours or above the daily cost, AI hands over without asking the model (PILOT-B3.5).
   const loop: LoopResult = model && !off
     ? await runLoop({
@@ -145,7 +149,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
 
   const save = async (tx: Transaction, outcome: Outcome, error?: string) => {
     await releaseCostHold(tx, event.id);
-    return saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, clock() - started, error);
+    return saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, { latencyMs: clock() - started, at: new Date(clock()) }, error);
   };
   const person = loop.person;
   /** The handoff: the reason and summary of `request_person` if the model asked, else the reason of the run's end. */
@@ -217,11 +221,13 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
 }
 
 /** Stores the run, its tool calls and the passages it found. Cost: three inserts. */
-async function saveRun(tx: Transaction, tenantId: string, agentId: string, conversationId: string | null, loop: LoopResult, outcome: Outcome, latencyMs: number, error?: string) {
+async function saveRun(tx: Transaction, tenantId: string, agentId: string, conversationId: string | null, loop: LoopResult, outcome: Outcome, time: { latencyMs: number; at: Date }, error?: string) {
+  const { latencyMs, at } = time;
   const runId = newId();
   await tx.aiRun.create({
     data: {
       id: runId,
+      createdAt: at,
       tenantId,
       aiAgentId: agentId,
       conversationId,

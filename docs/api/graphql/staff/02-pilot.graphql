@@ -369,6 +369,27 @@ type AiResults {
   conversations: Int!
   "At least one answer of AI and no handover."
   solvedAlone: Int!
+  "With a handover to a person."
+  handedOver: Int!
+  "Orders booked in a conversation, through the card of AI."
+  bookings: Int!
+  "Each day of the period in the company's time zone, oldest first."
+  days: [AiResultDay!]!
+  "The cost of AI today against the daily limit. Null without billing.read."
+  costToday: AiCost
+}
+
+type AiResultDay {
+  date: Date!
+  conversations: Int!
+  solvedAlone: Int!
+  handedOver: Int!
+}
+
+"US dollars, as the model providers bill them."
+type AiCost {
+  spent: Decimal!
+  limit: Decimal!
 }
 
 type Handoff {

@@ -55,7 +55,7 @@ Done or in batch 13: #433 numbers, #434 Needs attention, D1 to D12 (#485 to #496
 | 12 | #549 | F7.D24 Orders by status | Дима | Free |
 | 13 | #551 | F7.D26 Live blocks and time of the last update | Серёжа | Free |
 | 14 | #552 | F7.D27 Third wave: phone pass and gate test | Дима | Last |
-| 15 | #530 | F7.D20 AI assistant activity | none | Waits for B3.3 (#439) |
+| 15 | #530 | F7.D20 AI assistant activity | Серёжа | In review |
 
 ## Дима
 

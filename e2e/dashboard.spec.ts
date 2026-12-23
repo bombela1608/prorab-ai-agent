@@ -120,6 +120,10 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     const crew = block(page, "Team today").getByRole("link", { name: new RegExp(setup.full.crew) });
     await expect(crew).toContainText("1 visit today");
     await expect(crew).toContainText(/Working|Away until|Off today/);
+    // PILOT-F7.D20: the assistant is on; the owner sees what AI cost today against the daily limit.
+    const assistant = block(page, "Assistant");
+    await expect(assistant.getByText("Answered by AI")).toBeVisible();
+    await expect(assistant.getByRole("meter", { name: "AI cost today" })).toHaveAttribute("aria-valuetext", "$0.25 of $1.00, 25% of the daily limit");
     // PILOT-F7.D23: the customer made this month counts as new; nobody has paid yet.
     await expect(page.getByRole("region", { name: "Customers", exact: true }).getByText("New this month")).toBeVisible();
     await expect(page.getByRole("region", { name: "Customers", exact: true }).getByText("No payments in the last 90 days")).toBeVisible();
@@ -157,6 +161,8 @@ for (const [width, viewport] of Object.entries(WIDTHS)) {
     await expect(block(page, "Orders").getByRole("link", { name: "New order" })).toBeVisible();
     // PILOT-F7.D22: the owner's own row, or the empty state with the invitation.
     await expect(block(page, "Team today").getByRole("link", { name: /visits? today/ }).first().or(block(page, "Team today").getByText("No employees yet"))).toBeVisible();
+    // PILOT-F7.D20: the assistant of a new company is off, and the block says so.
+    await expect(block(page, "Assistant").getByText("The assistant is off.")).toBeVisible();
     // PILOT-F7.D23: no customers, with the way to import them.
     await expect(page.getByRole("region", { name: "Customers", exact: true }).getByText("No customers yet")).toBeVisible();
     // PILOT-F7.D19: the card Getting started, with the address of the company given at sign-up done.
@@ -187,7 +193,10 @@ test("@release-gate each role sees the blocks it may open", async ({ browser }) 
   // Operations answers customers and reads the numbers: the same blocks as the owner.
   const operations = await open(browser, setup.full.operations, WIDTHS.wide);
   await operations.goto(`/t/${setup.full.slug}`);
-  for (const name of ["This month", "Needs attention", "Today's visits", "My tasks", "Waiting for you"]) await expect(block(operations, name)).toBeVisible();
+  for (const name of ["This month", "Needs attention", "Today's visits", "My tasks", "Waiting for you", "Assistant"]) await expect(block(operations, name)).toBeVisible();
+  // PILOT-F7.D20: the cost of AI is for the owner only.
+  await expect(block(operations, "Assistant").getByText("Answered by AI")).toBeVisible();
+  await expect(block(operations, "Assistant").getByRole("meter")).toHaveCount(0);
   await close(operations);
 
   // A specialist starts on their own page of work, which shows their visits of today (owner's decision on the first pages).

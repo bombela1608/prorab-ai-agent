@@ -2,6 +2,7 @@ import { hoursForForm, openIntervalsOn, type BusinessHours } from "@/modules/com
 import { config } from "@/platform/config";
 import type { Transaction } from "@/platform/db";
 import { addDays, dateInZone, dayInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { demoModelOf } from "./model/demo";
 import { languageModels } from "./model/select";
 import { COST_HOLD_LIFE_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, operatingHoursSchema, STEP_COST_HOLD_USD } from "./rules";
 
@@ -78,7 +79,7 @@ export async function spentToday(tx: Transaction, zone: string, now: Date): Prom
   return (runs._sum.costMicros ?? BigInt(0)) + (held._sum.amountMicros ?? BigInt(0));
 }
 
-const limitMicros = () => BigInt(Math.round(config().AI_DAILY_COST_LIMIT * MICROS_PER_USD));
+export const limitMicros = () => BigInt(Math.round(config().AI_DAILY_COST_LIMIT * MICROS_PER_USD));
 const STEP_HOLD_MICROS = BigInt(Math.round(STEP_COST_HOLD_USD * MICROS_PER_USD));
 
 /** Has the company used its daily cost? Cost: one read of the company and two sums. */
@@ -117,7 +118,11 @@ export async function releaseCostHold(tx: Transaction, holdId: string): Promise<
  * runs for the cost.
  */
 export async function aiOff(tx: Transaction, tenantId: string, now: Date): Promise<AiOff | null> {
-  if (!languageModels().main) return "no_model";
+  // A copy of the demo company has a model only while its script has written an answer (PILOT-B11); otherwise its
+  // conversations go to people as with the assistant off.
+  const demo = demoModelOf(tenantId);
+  if (demo && !demo.written) return "switched_off";
+  if (!demo && !languageModels().main) return "no_model";
   const agent = await tx.aiAgent.findFirst({ where: { audience: CUSTOMER_AUDIENCE, enabled: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { operatingHours: true } });
   if (!agent) return "switched_off";
   const hours = operatingHoursSchema.safeParse(agent.operatingHours);
