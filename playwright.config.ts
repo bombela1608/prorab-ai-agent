@@ -5,7 +5,7 @@ const MOCK_PORT = 3000;
 const REAL_PORT = 3001;
 const REAL_URL = `http://localhost:${REAL_PORT}`;
 /** The specs of the integration stories (MVP-I2 onwards). They use only the real server. */
-const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|widget|inbox-live|security|session|locations|release-gate|demo)\.spec\.ts$/;
+const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|quote-to-payment|widget|inbox-live|security|session|locations|release-gate|demo)\.spec\.ts$/;
 /**
  * Tests that measure time. They run alone, after all other tests, so the other projects, the real server and its worker
  * take no processor time from their frames (#79).
@@ -43,10 +43,11 @@ const REAL_SERVERS = [
     timeout: 600_000,
   },
   {
-    // Sends the emails and fires the timers of the real server.
+    // Sends the emails and fires the timers of the real server. Card refunds go to the fake provider (PILOT-I2); only
+    // the worker talks to it, and a production build refuses a fake adapter, so the server does not get it.
     command: "npm run worker",
     wait: { stdout: /Worker started/ },
-    env: REAL_ENV,
+    env: { ...REAL_ENV, PAYMENTS_ADAPTER: "fake" },
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
   },
