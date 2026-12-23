@@ -619,7 +619,7 @@ export const allocatePayment = defineCommand({
   input: z.object({ id, allocations: z.array(z.object({ invoiceId: id, amount: money })), version }),
   async run(scope, input) {
     const { tx } = scope;
-    await tx.$executeRaw`select 1 from payment where id = ${input.id}::uuid for update`;
+    await tx.$executeRaw`select 1 from payment where id = ${input.id}::uuid for no key update`;
     const payment = await tx.payment.findFirst({ where: { AND: [{ id: input.id }, paymentsInRange(scopeFilter(scope, "invoice.manage"), await oldestLocationId(tx))] } });
     if (!payment) return refused(notFound("payment"));
     const current = { id: payment.id };
