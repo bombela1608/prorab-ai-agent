@@ -76,7 +76,7 @@ import { UnpaidInvoices } from "./unpaid-invoices";
 // The tab carries the name of the menu entry: the heading changes from the steps to today's visits, the page does not.
 export const metadata: Metadata = { title: t("shell.nav.dashboard") };
 
-const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-control border border-border-input bg-surface px-4 font-medium text-text hover:bg-surface-muted";
+const LINK_BUTTON = "inline-flex min-h-control-touch lg:min-h-control items-center rounded-pill border border-border-input bg-surface px-4 font-semibold text-text hover:bg-surface-muted";
 
 /**
  * The start page. Owner and admin see the steps of the setup until they close the list; then, and for everyone else,
