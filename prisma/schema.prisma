@@ -70,6 +70,7 @@ model Tenant {
   prices              Price[]
   taxRates            TaxRate[]
   customers           Customer[]
+  customerAccounts    CustomerAccount[]
   customerContacts    CustomerContact[]
   customerAddresses   CustomerAddress[]
   leadSources         LeadSource[]
@@ -108,10 +109,12 @@ model Tenant {
   aiRuns              AiRun[]
   aiToolCalls         AiToolCall[]
   aiCitations         AiCitation[]
+  aiCostHolds         AiCostHold[]
   branding            TenantBranding?
   consents            Consent[]
   creditNotes         CreditNote[]
   refunds             Refund[]
+  receipts            Receipt[]
 
   @@map("tenant")
 }
@@ -276,6 +279,9 @@ model AuthToken {
   attempts    Int       @default(0)
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz
   usedAt      DateTime? @map("used_at") @db.Timestamptz
+  email       String?
+  codeHash    String?   @map("code_hash")
+  browserHash String?   @map("browser_hash")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz
   version     Int       @default(1)
@@ -619,6 +625,7 @@ model Customer {
   quotes            Quote[]
   conversations     Conversation[]
   notificationPrefs NotificationPreference[]
+  accounts          CustomerAccount[]
   consents          Consent[]
 
   @@unique([tenantId, id])
@@ -669,6 +676,30 @@ model CustomerContact {
   @@unique([tenantId, customerId, kind, valueNormalized])
   @@index([tenantId, kind, valueNormalized])
   @@map("customer_contact")
+}
+
+/// A sign-in of a customer to the portal of one company. See docs/data-model/02-identity-and-access.md#customer_account.
+model CustomerAccount {
+  id              String    @id @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  customerId      String    @map("customer_id") @db.Uuid
+  email           String
+  secretHash      String?   @map("secret_hash")
+  termsVersion    String    @map("terms_version")
+  termsAcceptedAt DateTime  @map("terms_accepted_at") @db.Timestamptz
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
+  disabledAt      DateTime? @map("disabled_at") @db.Timestamptz
+  sessionsEndedAt DateTime? @map("sessions_ended_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int       @default(1)
+  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer        Customer  @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, email])
+  @@index([tenantId, customerId])
+  @@map("customer_account")
 }
 
 /// Saved addresses of a customer. See docs/data-model/04-crm.md#customer_address.
@@ -1197,6 +1228,7 @@ model Payment {
   collectedBy           Employee?           @relation(fields: [tenantId, collectedByEmployeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
   allocations           PaymentAllocation[]
   refunds               Refund[]
+  receipt               Receipt?
 
   @@unique([tenantId, id])
   @@unique([tenantId, idempotencyKey])
@@ -1228,6 +1260,28 @@ model PaymentAllocation {
 // Refunds and credit notes: PILOT-B5. docs/data-model/07-finance.md.
 
 /// Reduces an issued invoice. See docs/data-model/07-finance.md#credit_note.
+/// A receipt for every received payment (PILOT-B5): number R-n, its PDF, and the email it went to.
+model Receipt {
+  id        String      @id @db.Uuid
+  tenantId  String      @map("tenant_id") @db.Uuid
+  paymentId String      @map("payment_id") @db.Uuid
+  number    String
+  fileId    String?     @map("file_id") @db.Uuid
+  sentTo    String?     @map("sent_to")
+  sentAt    DateTime?   @map("sent_at") @db.Timestamptz
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version   Int         @default(1)
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment   Payment     @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  file      FileObject? @relation(fields: [tenantId, fileId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@unique([tenantId, paymentId])
+  @@map("receipt")
+}
+
 model CreditNote {
   id        String      @id @db.Uuid
   tenantId  String      @map("tenant_id") @db.Uuid
@@ -1315,6 +1369,7 @@ model FileObject {
   importReports     ImportJob[]                @relation("ImportReport")
   brandingLogos     TenantBranding[]
   creditNotes       CreditNote[]
+  receipts          Receipt[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, storageKey])
@@ -1386,6 +1441,8 @@ model Conversation {
   locale               String?
   previousId           String?         @map("previous_id") @db.Uuid
   aiTurn               Int             @default(0) @map("ai_turn")
+  /// The turn of the last AI sentence shown. Set under the lock of the conversation (PILOT-B3, review of #703).
+  aiShownTurn          Int?            @map("ai_shown_turn")
   isSpam               Boolean         @default(false) @map("is_spam")
   waitingSince         DateTime?       @map("waiting_since") @db.Timestamptz
   lastMessageAt        DateTime        @map("last_message_at") @db.Timestamptz
@@ -1756,4 +1813,17 @@ model TenantBranding {
 
   @@unique([tenantId, id])
   @@map("tenant_branding")
+}
+
+/// The cost that a run of AI may still spend, held while it runs so runs at the same time stay within the daily limit.
+model AiCostHold {
+  id           String   @id @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  amountMicros BigInt   @map("amount_micros")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@map("ai_cost_hold")
 }

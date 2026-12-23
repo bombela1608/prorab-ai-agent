@@ -85,8 +85,11 @@ Short-lived step of a sign-in. Global.
 | `attempts` | integer | no | `0` | — |
 | `expires_at` | timestamptz | no | — | — |
 | `used_at` | timestamptz | yes | — | — |
+| `email` | text | yes | — | The address of a customer's sign-in, before the login exists (PILOT-B7). Set for `customer_account` |
+| `code_hash` | text | yes | — | The hash of the code of a customer's sign-in. The link and the code are one row, so using one ends the other |
+| `browser_hash` | text | yes | — | The hash of the cookie of the browser that asked for a customer's sign-in. The code works only with it |
 
-Rules: unique across the platform (`token_hash`); index (`expires_at`).
+Rules: unique across the platform (`token_hash`); index (`expires_at`). A row of `customer_account` has `tenant_id` and `email`.
 
 ## terms_acceptance
 
@@ -287,8 +290,9 @@ Client portal login. Tenant-owned.
 | `terms_accepted_at` | timestamptz | no | — | — |
 | `email_verified_at` | timestamptz | yes | — | — |
 | `disabled_at` | timestamptz | yes | — | — |
+| `sessions_ended_at` | timestamptz | yes | — | Sessions that started before it are ended. Merging the customer sets it (PILOT-B7) |
 
-Rules: unique (`tenant_id`, `email`); index (`tenant_id`, `customer_id`). A customer can have several logins.
+Rules: unique (`tenant_id`, `email`); index (`tenant_id`, `customer_id`); `email` in lower case. A customer can have several logins. Merging a customer moves its logins to the target.
 
 ## device
 
