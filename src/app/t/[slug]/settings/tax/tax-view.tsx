@@ -15,6 +15,7 @@ import { formatCalendarDate, formatMoney } from "@/ui/format";
 import { t, type MessageKey } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { useToast } from "@/ui/toast";
+import { RECORD_SECTION, RECORD_SECTION_TITLE } from "@/ui/record-section";
 import { BackToStart, useFromStart } from "../../back-to-start";
 
 type Rate = TaxRatesQuery["taxRates"][number];
@@ -100,7 +101,7 @@ export function TaxView({
       <BackToStart />
       <PageHeader title={t("tax.title")} />
       <div className="flex max-w-xl flex-col gap-8">
-        <section className="rounded-card border border-border bg-surface p-4 sm:p-6">
+        <section className={RECORD_SECTION}>
           <p className="mb-4 text-sm text-text-muted">
             {current ? t("tax.current", { rate: percent(current.rate), date: formatCalendarDate(current.validFrom) }) : t("tax.noCurrent")}
           </p>
@@ -123,12 +124,12 @@ export function TaxView({
         </section>
         {upcoming.length > 0 && (
           <section>
-            <h2 className="mb-2 text-lg font-semibold text-text">{t("tax.upcoming")}</h2>
+            <h2 className={RECORD_SECTION_TITLE}>{t("tax.upcoming")}</h2>
             <DataTable caption={t("tax.upcoming")} columns={columns} rows={upcoming} empty={null} />
           </section>
         )}
         <section>
-          <h2 className="mb-2 text-lg font-semibold text-text">{t("tax.earlier")}</h2>
+          <h2 className={RECORD_SECTION_TITLE}>{t("tax.earlier")}</h2>
           <DataTable caption={t("tax.earlier")} columns={columns} rows={earlier} empty={<EmptyState title={t("tax.noEarlier")} />} />
         </section>
       </div>

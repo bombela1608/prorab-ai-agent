@@ -1,8 +1,8 @@
 // The paths of customer links, without any other module, so that the log writer and next.config.ts can read them
 // (PILOT-B4). Signing and opening links is in ./index.ts.
 
-/** The kinds of links: `q` a quote, `i` an invoice, `v` a visit. PILOT-B8 adds `unsubscribe`. */
-export const LINK_KINDS = ["q", "i", "v"] as const;
+/** The kinds of links: `q` a quote, `i` an invoice, `v` a visit, and `unsubscribe` of a customer (PILOT-B8). */
+export const LINK_KINDS = ["q", "i", "v", "unsubscribe"] as const;
 export type LinkKind = (typeof LINK_KINDS)[number];
 
 /** The policy of link pages: the token never leaves in a Referer header (decided). */
