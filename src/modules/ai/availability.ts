@@ -3,7 +3,7 @@ import { config } from "@/platform/config";
 import type { Transaction } from "@/platform/db";
 import { addDays, dateInZone, dayInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { languageModels } from "./model/select";
-import { CUSTOMER_AUDIENCE, MICROS_PER_USD, operatingHoursSchema } from "./rules";
+import { COST_HOLD_LIFE_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, operatingHoursSchema, STEP_COST_HOLD_USD } from "./rules";
 
 // When AI answers (PILOT-B3.5): the assistant is switched on, a model is set, it is within its hours, and the company
 // has not used its daily cost. Otherwise conversations go to people. Also whether the office is open, for the visitor.
@@ -67,18 +67,48 @@ export async function officeState(tx: Transaction, now: Date): Promise<OfficeSta
   return { open: false, opensAt };
 }
 
-/** The cost of AI that the company used today, in its time zone, in micro dollars. Cost: one sum over `ai_run` by its index. */
+/**
+ * The cost of AI that the company used today, in its time zone, in micro dollars, with what running answers hold
+ * (ai_cost_hold). Cost: one sum over `ai_run` and one over `ai_cost_hold`, by their indexes.
+ */
 export async function spentToday(tx: Transaction, zone: string, now: Date): Promise<bigint> {
   const { from } = dayInZone(now, zone);
-  const sum = await tx.aiRun.aggregate({ where: { createdAt: { gte: from } }, _sum: { costMicros: true } });
-  return sum._sum.costMicros ?? BigInt(0);
+  const runs = await tx.aiRun.aggregate({ where: { createdAt: { gte: from } }, _sum: { costMicros: true } });
+  const held = await tx.aiCostHold.aggregate({ where: { createdAt: { gte: new Date(now.getTime() - COST_HOLD_LIFE_MS) } }, _sum: { amountMicros: true } });
+  return (runs._sum.costMicros ?? BigInt(0)) + (held._sum.amountMicros ?? BigInt(0));
 }
 
-/** Has the company used its daily cost? Cost: one read of the company and one sum. */
+const limitMicros = () => BigInt(Math.round(config().AI_DAILY_COST_LIMIT * MICROS_PER_USD));
+const STEP_HOLD_MICROS = BigInt(Math.round(STEP_COST_HOLD_USD * MICROS_PER_USD));
+
+/** Has the company used its daily cost? Cost: one read of the company and two sums. */
 export async function overCostLimit(tx: Transaction, tenantId: string, now: Date): Promise<boolean> {
   const { timeZone } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { timeZone: true } });
-  const limit = BigInt(Math.round(config().AI_DAILY_COST_LIMIT * MICROS_PER_USD));
-  return (await spentToday(tx, timeZone, now)) >= limit;
+  return (await spentToday(tx, timeZone, now)) >= limitMicros();
+}
+
+/**
+ * Before a call of the model: holds the cost of one more step for the run `holdId`, or says no if the company would go
+ * above its daily cost with it (review of #686). A lock of the company's costs makes the check and the hold one step,
+ * so runs at the same time see each other's holds: together they spend at most the limit, and a call can only go above
+ * its hold. Runs in withTenant. Cost: one advisory lock, a delete of old holds, one read of the company, two sums, one upsert.
+ */
+export async function holdStepCost(tx: Transaction, tenantId: string, holdId: string, now: Date): Promise<boolean> {
+  await tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`ai_cost:${tenantId}`}, 0))`;
+  const { timeZone } = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { timeZone: true } });
+  await tx.aiCostHold.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - COST_HOLD_LIFE_MS) } } });
+  if ((await spentToday(tx, timeZone, now)) + STEP_HOLD_MICROS > limitMicros()) return false;
+  await tx.aiCostHold.upsert({
+    where: { id: holdId },
+    create: { id: holdId, tenantId, amountMicros: STEP_HOLD_MICROS, createdAt: now },
+    update: { amountMicros: { increment: STEP_HOLD_MICROS } },
+  });
+  return true;
+}
+
+/** The run saved its cost: its hold goes. Cost: one delete. */
+export async function releaseCostHold(tx: Transaction, holdId: string): Promise<void> {
+  await tx.aiCostHold.deleteMany({ where: { id: holdId } });
 }
 
 /**

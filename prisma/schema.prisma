@@ -108,6 +108,7 @@ model Tenant {
   aiRuns              AiRun[]
   aiToolCalls         AiToolCall[]
   aiCitations         AiCitation[]
+  aiCostHolds         AiCostHold[]
   branding            TenantBranding?
 
   @@map("tenant")
@@ -1664,4 +1665,17 @@ model TenantBranding {
 
   @@unique([tenantId, id])
   @@map("tenant_branding")
+}
+
+/// The cost that a run of AI may still spend, held while it runs so runs at the same time stay within the daily limit.
+model AiCostHold {
+  id           String   @id @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  amountMicros BigInt   @map("amount_micros")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@map("ai_cost_hold")
 }
