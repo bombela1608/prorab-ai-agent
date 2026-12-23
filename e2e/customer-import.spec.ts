@@ -5,6 +5,9 @@ import { expectNoAxeErrors, signIn } from "./helpers";
 // PILOT-F7, import of customers with the mock API: a file of Excel with Spanish column names and accents is read in the
 // browser, its columns match by themselves, the preview marks the errors, and the import starts.
 
+/** The page of a started import. Waiting for it shows a refused import at once, not as a missing result later. */
+const JOB_PAGE = /\/customers\/import\/[0-9a-f-]{36}$/;
+
 /** Windows-1252, as Excel saves "CSV": one byte for each of these letters. */
 function windows1252(text: string): Buffer {
   const special: Record<string, number> = { "é": 0xe9, "í": 0xed, "ñ": 0xf1, "ó": 0xf3, "ú": 0xfa };
@@ -45,7 +48,7 @@ test("an owner imports a file of Excel: columns, preview with errors, start", as
   await expectNoAxeErrors(page);
 
   await page.getByRole("button", { name: "Import 3 rows" }).click();
-  await page.waitForURL(/\/customers\/import\/[0-9a-f-]{36}$/);
+  await page.waitForURL(JOB_PAGE);
   const result = page.getByRole("region", { name: "Result" });
   await expect(result.getByRole("definition").nth(0)).toHaveText("1");
   await expect(result.getByRole("definition").nth(2)).toHaveText("2");
@@ -68,6 +71,7 @@ test("a file without a known name column: the name is chosen, and the corrected 
   await page.getByRole("button", { name: "Show preview" }).click();
   await expect(page.getByRole("row", { name: new RegExp(`^Row 2 Ana ${suffix}`) })).toContainText("Ready");
   await page.getByRole("button", { name: "Import 2 rows" }).click();
+  await page.waitForURL(JOB_PAGE);
 
   const result = page.getByRole("region", { name: "Result" });
   await expect(result.getByRole("definition").nth(2)).toHaveText("1");
@@ -85,6 +89,7 @@ test("a file without a known name column: the name is chosen, and the corrected 
   await expect(page.getByLabel("Field of the column Line")).toHaveValue("");
   await page.getByRole("button", { name: "Show preview" }).click();
   await page.getByRole("button", { name: "Import 1 rows" }).click();
+  await page.waitForURL(JOB_PAGE);
   await expect(page.getByRole("region", { name: "Result" }).getByRole("definition").nth(0)).toHaveText("1");
   await expect(page.getByText("Every row was imported.")).toBeVisible();
 });
@@ -98,6 +103,7 @@ test("a long import shows its progress, and can be left and opened again", async
   await page.getByLabel("Choose a CSV file").setInputFiles({ name: "bulk.csv", mimeType: "text/csv", buffer: Buffer.from(["Name,Email", ...rows].join("\n")) });
   await page.getByRole("button", { name: "Show preview" }).click();
   await page.getByRole("button", { name: "Import 1,000 rows" }).click();
+  await page.waitForURL(JOB_PAGE);
   await expect(page.getByRole("progressbar", { name: "Rows imported" })).toBeVisible();
   await expect(page.getByText("You can leave this page.")).toBeVisible();
   await expectNoAxeErrors(page);

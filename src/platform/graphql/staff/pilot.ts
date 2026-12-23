@@ -89,6 +89,21 @@ export const AiAgentInputRef = builder.inputRef<Record<string, unknown>>("AiAgen
 export const AiTryMessageRef = builder.inputRef<Record<string, unknown>>("AiTryMessage");
 export const AiTryRef = builder.objectRef<Record<string, unknown>>("AiTry");
 export const AiTryPayloadRef = builder.objectRef<Record<string, unknown>>("AiTryPayload");
+export const AiTryProposalActionRef = builder.enumType("AiTryProposalAction", { values: {
+    BOOK: { value: "BOOK", },
+    MOVE: { value: "MOVE", },
+    CANCEL: { value: "CANCEL", },
+  } as const });
+export const AiTryProposalStateRef = builder.enumType("AiTryProposalState", { values: {
+    OPEN: { value: "OPEN", },
+    BOOKED: { value: "BOOKED", },
+    EXPIRED: { value: "EXPIRED", },
+  } as const });
+export const AiTryContactFieldRef = builder.enumType("AiTryContactField", { values: {
+    NAME: { value: "NAME", },
+    PHONE: { value: "PHONE", },
+  } as const });
+export const AiTryProposalRef = builder.objectRef<Record<string, unknown>>("AiTryProposal");
 export const AiRunRef = builder.objectRef<Record<string, unknown>>("AiRun");
 export const AiRunConnectionRef = builder.objectRef<Record<string, unknown>>("AiRunConnection");
 export const AiAgentPayloadRef = builder.objectRef<Record<string, unknown>>("AiAgentPayload");
@@ -417,9 +432,21 @@ AiTryMessageRef.implement({ fields: (t) => ({
 
 AiTryRef.implement({ fields: (t) => ({
     body: t.field({ type: "String", nullable: false, resolve: get("body") }),
-    proposal: t.field({ type: "JSON", nullable: true, description: "Card that the customer would see.", resolve: get("proposal") }),
+    proposal: t.field({ type: AiTryProposalRef, nullable: true, description: "Card that the customer would see.", resolve: get("proposal") }),
     handoffReason: t.field({ type: "String", nullable: true, resolve: get("handoffReason") }),
     citations: t.field({ type: [CitationRef], nullable: { list: false, items: false }, resolve: get("citations") }),
+  }) });
+
+AiTryProposalRef.implement({ description: "The booking card of the chat on a website (WidgetProposal in openapi.yaml), without a hold and an order: the test chat books nothing.", fields: (t) => ({
+    id: t.field({ type: "ID", nullable: false, resolve: get("id") }),
+    action: t.field({ type: AiTryProposalActionRef, nullable: false, resolve: get("action") }),
+    state: t.field({ type: AiTryProposalStateRef, nullable: false, resolve: get("state") }),
+    services: t.field({ type: ["String"], nullable: { list: false, items: false }, description: "Names of the services.", resolve: get("services") }),
+    startsAt: t.field({ type: "DateTime", nullable: false, resolve: get("startsAt") }),
+    timeZone: t.field({ type: "String", nullable: true, resolve: get("timeZone") }),
+    address: t.field({ type: "String", nullable: true, resolve: get("address") }),
+    price: t.field({ type: MoneyRef, nullable: false, resolve: get("price") }),
+    missing: t.field({ type: [AiTryContactFieldRef], nullable: { list: false, items: false }, description: "What the customer would still be asked for before the booking.", resolve: get("missing") }),
   }) });
 
 AiTryPayloadRef.implement({ fields: (t) => ({
@@ -483,7 +510,7 @@ builder.queryFields((t) => ({
 
 builder.mutationFields((t) => ({
     aiAgentSave: t.field({ type: AiAgentPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }), input: t.arg({ type: AiAgentInputRef, required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "ai.manage" } } }, resolve: aiResolvers.aiAgentSave as never }),
-    aiAgentTry: t.field({ type: AiTryPayloadRef, nullable: false, description: "Answers with unsaved settings. Books nothing.", args: { id: t.arg({ type: "ID", required: true, }), input: t.arg({ type: AiAgentInputRef, required: true, }), messages: t.arg({ type: [AiTryMessageRef], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "ai.manage" } } }, resolve: notBuilt("aiAgentTry") }),
+    aiAgentTry: t.field({ type: AiTryPayloadRef, nullable: false, description: "Answers with unsaved settings. Books nothing.", args: { id: t.arg({ type: "ID", required: true, }), input: t.arg({ type: AiAgentInputRef, required: true, }), messages: t.arg({ type: [AiTryMessageRef], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "ai.manage" } } }, resolve: aiResolvers.aiAgentTry }),
 }));
 
 StageMoveInputRef.implement({ description: "Leads of a removed stage go to another one with the same status.", fields: (t) => ({

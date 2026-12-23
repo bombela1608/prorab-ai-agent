@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { describe, expect, it } from "vitest";
 import { newId } from "@/platform/ids";
 import { asSystem } from "@/platform/tenancy";
@@ -47,6 +48,22 @@ export function liveUpdatesContract(name: string, live: () => LiveUpdates) {
       await got.arrived(1);
       expect(got.messages).toEqual([message]);
       await stop();
+    });
+
+    // #734: a listener reads with the rights of its own request. When the first listener was a request of a demo
+    // session, the messages of every company ran as that request, read-only as `app_demo`, and their reads failed.
+    it("calls each listener in the context of its own listen, not of another listener or of the sender", async () => {
+      const request = new AsyncLocalStorage<string>();
+      const tenant = newId();
+      const seen: (string | undefined)[][] = [[], []];
+      const stops = await Promise.all(
+        ["demo", "office"].map((name, index) => request.run(name, () => live().listen(tenant, "conversations", () => void seen[index].push(request.getStore())))),
+      );
+      await request.run("worker", () => live().notify(tenant, "conversations", { type: "message", id: newId() }));
+      const started = Date.now();
+      while ((seen[0].length === 0 || seen[1].length === 0) && Date.now() - started < ARRIVAL_WAIT_MS) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(seen).toEqual([["demo"], ["office"]]);
+      for (const stop of stops) await stop();
     });
 
     it("gives no message of another company or topic", async () => {
