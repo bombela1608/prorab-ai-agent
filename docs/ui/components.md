@@ -67,8 +67,8 @@ The column of facts beside the main part of a record page, such as an order, a c
 
 Views of one record, kept in the URL.
 
-- Props: `items`, `value`
-- States: with counter
+- Props: `items`, `value`; an item can have a `count` and a `tone` (`danger`, `warning`)
+- States: with counter. The counter of the open view is brand; a counter with a tone takes its colour while it is above zero, such as overdue invoices (danger) or quotes to approve (warning).
 
 ### Drawer
 
@@ -147,6 +147,7 @@ The initials of a person in a soft circle, as in the account menu, at the start 
 - Props: `name`
 - At most two letters. The same name always gets the same tone (brand, success, warning or muted), each at WCAG AA contrast.
 - Decoration, hidden from screen readers: the name is always next to it.
+- `AvatarName`: a smaller circle before the name, for the customer or lead of a row in a list (leads list, customers, quotes, invoices). Not on the cards of the leads board: their column is too narrow on a phone.
 
 ### RowIcon
 

@@ -4,6 +4,7 @@ import { Plus, Users } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { CustomersDocument, type CustomersQuery } from "@/generated/graphql/staff";
+import { AvatarName } from "@/ui/avatar";
 import { Button } from "@/ui/button";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
@@ -25,7 +26,7 @@ const primary = (customer: Customer, kind: string) => {
 };
 
 const COLUMNS: Column<Customer>[] = [
-  { key: "name", header: t("customers.name"), cell: (customer) => customer.displayName, primary: true },
+  { key: "name", header: t("customers.name"), cell: (customer) => <AvatarName name={customer.displayName} />, primary: true },
   { key: "phone", header: t("customers.phone"), cell: (customer) => primary(customer, "PHONE") },
   { key: "email", header: t("customers.email"), cell: (customer) => primary(customer, "EMAIL") },
   { key: "address", header: t("customers.addressColumn"), cell: (customer) => (customer.addresses[0] ? formatAddress(customer.addresses[0].address) : "—") },

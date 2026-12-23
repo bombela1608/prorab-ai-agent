@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { InvoicesDocument, type InvoiceRowFragment, type InvoicesQuery } from "@/generated/graphql/staff";
+import { AvatarName } from "@/ui/avatar";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
@@ -48,7 +49,7 @@ export function InvoicesView({
 
   const columns: Column<InvoiceRowFragment>[] = [
     { key: "number", header: t("invoices.number"), primary: true, cell: (invoice) => invoice.number ?? t("invoices.draft") },
-    { key: "customer", header: t("invoices.customer"), cell: (invoice) => invoice.customer.displayName },
+    { key: "customer", header: t("invoices.customer"), cell: (invoice) => <AvatarName name={invoice.customer.displayName} /> },
     { key: "issued", header: t("invoices.issued"), cell: (invoice) => day(invoice.issuedAt) },
     { key: "due", header: t("invoices.due"), cell: (invoice) => dueText(invoice, invoiceZone(invoice, locations, zone), now) },
     { key: "status", header: t("invoices.status"), cell: (invoice) => <StatusBadge machine="invoice" state={invoice.status} /> },
@@ -62,7 +63,7 @@ export function InvoicesView({
       <Tabs
         label={t("invoices.views")}
         value={view}
-        items={VIEWS.map((target) => ({ key: target, label: t(`invoices.view.${target}`), href: `${invoicesHref(slug)}?${VIEW_PARAM}=${target}`, count: count(target) }))}
+        items={VIEWS.map((target) => ({ key: target, label: t(`invoices.view.${target}`), href: `${invoicesHref(slug)}?${VIEW_PARAM}=${target}`, count: count(target), tone: target === "overdue" ? ("danger" as const) : undefined }))}
       />
       {due && (
         <p className="my-3 flex flex-wrap items-center gap-x-3">

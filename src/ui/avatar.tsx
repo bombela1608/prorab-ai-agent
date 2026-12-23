@@ -30,3 +30,13 @@ export function Avatar({ name, className }: { name: string; className?: string }
     </span>
   );
 }
+
+/** A name with its initials before it, for the person or company of a row in a list. */
+export function AvatarName({ name, className }: { name: string; className?: string }) {
+  return (
+    <span className={cn("inline-flex min-w-0 items-center gap-2", className)}>
+      <Avatar name={name} className="size-7 text-xs" />
+      <span className="min-w-0 break-words">{name}</span>
+    </span>
+  );
+}
