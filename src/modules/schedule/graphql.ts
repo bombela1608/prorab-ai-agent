@@ -1,5 +1,7 @@
+import type { GraphQLResolveInfo } from "graphql";
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import { batched, type GraphQLContext } from "@/platform/graphql/context";
+import { asksOnlyCount } from "@/platform/graphql/resolvers";
 import { allowed } from "@/platform/graphql/session";
 import { withTenant } from "@/platform/tenancy";
 import { readEmployee } from "@/modules/team";
@@ -49,7 +51,8 @@ async function oneTimeOff(context: GraphQLContext, id: string) {
 
 /** Resolvers of the visit and time off operations in docs/api/graphql/staff/01-mvp.graphql. */
 export const scheduleResolvers = {
-  appointments: (_parent: unknown, args: Args, context: GraphQLContext) => readAppointments(allowed(context, "schedule.read"), args),
+  appointments: (_parent: unknown, args: Args, context: GraphQLContext, info?: GraphQLResolveInfo) =>
+    readAppointments(allowed(context, "schedule.read"), args, { countOnly: asksOnlyCount(info) }),
   appointment: (_parent: unknown, args: Args, context: GraphQLContext) => readAppointment(allowed(context, "schedule.read"), String(args.id)),
   slots: (_parent: unknown, args: Args, context: GraphQLContext) => readSlots(allowed(context, "schedule.read"), args),
   timeOff: (_parent: unknown, args: Args, context: GraphQLContext) => readTimeOff(allowed(context, "schedule.read"), args),
