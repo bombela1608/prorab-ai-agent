@@ -356,8 +356,10 @@ export async function travelAt(
       and not (ap.status = 'held' and ap.hold_expires_at <= ${rule.now})`;
   // By employee: the visits by their end, for the one before, and by their start, for the one after.
   const byEmployee = new Map<string, { byEnd: Stop[]; ends: number[]; byStart: Stop[]; starts: number[] }>();
-  for (const employeeId of input.employeeIds) {
-    const stops = rows.filter((row) => row.employee_id === employeeId).map(stopOfRow);
+  // One pass groups the rows by employee, so a big team costs no more than its visits.
+  const grouped = new Map<string, Stop[]>(input.employeeIds.map((employeeId) => [employeeId, []]));
+  for (const row of rows) grouped.get(row.employee_id)?.push(stopOfRow(row));
+  for (const [employeeId, stops] of grouped) {
     const byEnd = [...stops].sort((a, b) => a.endsAt.getTime() - b.endsAt.getTime());
     const byStart = [...stops].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
     byEmployee.set(employeeId, { byEnd, ends: byEnd.map((stop) => stop.endsAt.getTime()), byStart, starts: byStart.map((stop) => -stop.startsAt.getTime()).reverse() });
