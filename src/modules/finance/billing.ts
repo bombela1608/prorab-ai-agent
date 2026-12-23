@@ -100,14 +100,19 @@ export const lineOfOrder = (line: Awaited<ReturnType<typeof unbilledLines>>[numb
   taxRate: line.taxRate.toString(),
 });
 
+/** The status of a written-off invoice, whose unpaid rest the company gave up. */
+const WRITTEN_OFF_STATUS = "uncollectible";
+
 /**
- * The issued deposits of an order with what each takes off its final invoice: the money paid on it (PILOT-B5). A void
- * deposit takes off nothing, and a written-off one only what was paid before it was written off (review of #659).
+ * The issued deposits of an order with what each takes off its final invoice (PILOT-B5). An open, partly paid or paid
+ * deposit takes off its total less what was credited on it: the customer pays the rest of it on the deposit invoice, so
+ * the two invoices together ask for the order total. A written-off deposit takes off only what was paid before it was
+ * written off, and a void one nothing (second review of #659).
  */
 export async function depositsOf(tx: Transaction, orderId: string) {
   const deposits = await tx.invoice.findMany({
     where: { orderId, kind: "deposit", status: { in: ISSUED_STATUSES } },
-    select: { id: true, number: true },
+    select: { id: true, number: true, status: true, total: true },
     orderBy: [{ issuedAt: "asc" }, { id: "asc" }],
   });
   const paid = deposits.length
@@ -118,7 +123,12 @@ export async function depositsOf(tx: Transaction, orderId: string) {
       })
     : [];
   const paidOn = new Map(paid.map((entry) => [entry.invoiceId, entry._sum.amount ?? ZERO]));
-  return deposits.map((deposit) => ({ id: deposit.id, number: deposit.number!, left: paidOn.get(deposit.id) ?? ZERO }));
+  const result: { id: string; number: string; left: bigint }[] = [];
+  for (const deposit of deposits) {
+    const left = deposit.status === WRITTEN_OFF_STATUS ? (paidOn.get(deposit.id) ?? ZERO) : deposit.total - (await creditedOf(tx, deposit.id));
+    result.push({ id: deposit.id, number: deposit.number!, left });
+  }
+  return result;
 }
 
 /**

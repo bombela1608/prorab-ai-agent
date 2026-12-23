@@ -257,7 +257,7 @@ export async function sendReceipt(event: DomainEvent): Promise<void> {
   const made = await withTenant(tenantId, async (tx) => {
     const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, slug: true, status: true } });
     if (tenant.status !== SERVING_STATUS) return null;
-    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for update`;
+    await tx.$executeRaw`select 1 from payment where id = ${paymentId}::uuid for no key update`;
     // A payment taken back before the worker came to it gets no receipt, and none is sent (review of #656).
     const { status } = await tx.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { status: true } });
     if (!COUNTING_PAYMENT_STATUSES.includes(status)) return null;

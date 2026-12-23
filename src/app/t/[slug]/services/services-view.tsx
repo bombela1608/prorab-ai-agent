@@ -65,7 +65,7 @@ export function ServicesView({
   // Through the filters, so a search typed just before is kept and the list shows that it loads (#167).
   const toggleArchived = () => filters.setParam(ARCHIVED_PARAM, showArchived ? "" : "1");
   const addButton = canManage ? (
-    <Link href={hrefOf(NEW_SERVICE)} className="inline-flex min-h-control items-center gap-2 rounded-control bg-brand px-4 font-medium text-on-brand hover:bg-brand-hover">
+    <Link href={hrefOf(NEW_SERVICE)} className="inline-flex min-h-control items-center gap-2 rounded-pill bg-brand px-4 font-semibold text-on-brand hover:bg-brand-hover">
       <Plus aria-hidden size={16} />
       {t("services.add")}
     </Link>
