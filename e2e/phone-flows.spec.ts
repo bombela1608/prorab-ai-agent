@@ -54,6 +54,9 @@ test("a specialist signs in on a phone, opens a visit of today and finishes it",
   await page.locator(`a[href$="/work/${visitId}"]`).click();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expectFits(page, "the visit");
+  // The way back is a 48 px target, as every control on the specialist pages.
+  const back = await page.getByRole("link", { name: "Back to my visits" }).boundingBox();
+  expect(back?.height).toBeGreaterThanOrEqual(48);
   for (const [name, saved] of [["On my way", "On my way: saved."], ["Arrived", "Arrived: saved."], ["Start", "Start: saved."]]) {
     await page.getByRole("button", { name, exact: true }).click();
     await expect(page.getByRole("status").getByText(saved).first()).toBeVisible();

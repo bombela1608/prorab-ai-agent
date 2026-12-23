@@ -295,7 +295,7 @@ export function CalendarView({ slug, state, today, dates, zone, hours, locations
                 key={location.id}
                 href={href({ location: location.id, page: 1 })}
                 aria-current={location.id === locationId ? "page" : undefined}
-                className="rounded-control px-2 py-1 aria-[current=page]:bg-brand-soft aria-[current=page]:font-semibold"
+                className="inline-flex min-h-control-touch items-center rounded-control px-2 py-1 aria-[current=page]:bg-brand-soft aria-[current=page]:font-semibold lg:min-h-0"
               >
                 {location.name}
               </Link>
