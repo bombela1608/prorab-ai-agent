@@ -18,6 +18,7 @@ import {
   unassign,
 } from "@/modules/conversations/workflow";
 import { purgeFromOf, rowsLeftToPurge } from "@/modules/company/purge";
+import { reopenedTask } from "@/modules/crm/workflow";
 import { fileStore } from "@/platform/files";
 import { clearError, deleteChunks, deleteFileNow, fileStillStored, keepError, makeCurrent, newerVersionPublished, withdrawDocument } from "@/modules/knowledge/workflow";
 import {
@@ -253,7 +254,7 @@ export const LEAD: Workflow = {
     { ...row("quoted", "quote_accepted", "won"), effects: [withdrawOpenQuotes] },
     won("quoted"),
     lost("quoted"),
-    row("lost", "reopened", "contacted"),
+    { ...row("lost", "reopened", "contacted"), effects: [reopenedTask] },
   ],
 };
 
@@ -292,6 +293,24 @@ const holdEnds: Effect = async ({ scope, record }) => {
 /** A visit that is over or cancelled no longer takes the time of its employees. */
 const freeTime: Effect = async ({ scope, record }) => {
   await scope.tx.appointmentAssignment.updateMany({ where: { appointmentId: record.id, isBlocking: true }, data: { isBlocking: false, updatedAt: scope.now } });
+};
+
+/** Tasks are loaded when an effect runs: their module loads the workflows, which load this file. */
+const tasks = () => import("@/modules/tasks/commands");
+
+/**
+ * A visit where the customer was not there gives the office a task on its order to plan what comes next. The task has
+ * no person, so everyone who may read the order sees it (PILOT-B10).
+ */
+const noShowTask: Effect = async ({ scope, record }) => {
+  const orderId = record.order_id as string | null;
+  if (!orderId) return;
+  const order = await scope.tx.salesOrder.findUnique({ where: { id: orderId }, select: { number: true } });
+  await (await tasks()).makeSystemTask(scope, {
+    cause: `no_show:${record.id}`,
+    title: { key: "tasks.system.noShow", values: { number: order?.number ?? "" } },
+    subject: { type: "sales_order", id: orderId },
+  });
 };
 
 /** Visits that still take the time of their employees. */
@@ -385,15 +404,15 @@ export const APPOINTMENT: Workflow = {
     row("scheduled", "reassigned", "scheduled"),
     row("scheduled", "departed", "en_route"),
     { ...row("scheduled", "started", "in_progress"), effects: [orderWorkStarted] },
-    { ...row("scheduled", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("scheduled", "customer_absent", "no_show"), effects: [freeTime, noShowTask] },
     { ...row("scheduled", "cancelled", "cancelled"), effects: [freeTime] },
     row("en_route", "rescheduled", "scheduled"),
     row("en_route", "arrived", "arrived"),
     { ...row("en_route", "started", "in_progress"), effects: [orderWorkStarted] },
-    { ...row("en_route", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("en_route", "customer_absent", "no_show"), effects: [freeTime, noShowTask] },
     { ...row("en_route", "cancelled", "cancelled"), effects: [freeTime] },
     { ...row("arrived", "started", "in_progress"), effects: [orderWorkStarted] },
-    { ...row("arrived", "customer_absent", "no_show"), effects: [freeTime] },
+    { ...row("arrived", "customer_absent", "no_show"), effects: [freeTime, noShowTask] },
     { ...row("arrived", "cancelled", "cancelled"), effects: [freeTime] },
     { ...row("in_progress", "finished", "completed"), effects: [freeTime, orderWorkCompleted] },
     { ...row("in_progress", "return_needed", "incomplete"), effects: [freeTime] },
