@@ -2,6 +2,7 @@
   "app": "npx tsx app.ts",
   "context": {
     "domain": "prorabagent.com",
+    "githubRepositories": ["bombela1608/prorab-ai-agent"],
     "websiteVerification": [
       "vc-domain-verify=prorabagent.com,9e5bf069af65445cfacd",
       "vc-domain-verify=www.prorabagent.com,a27436f0f7b5e80ab621"

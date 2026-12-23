@@ -4,8 +4,8 @@
 // A failure here is not a test failure: the test of that page reports it.
 import { readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { MOCK_URL } from "../ports";
 
-const MOCK_URL = "http://localhost:3000";
 const APP_DIR = "src/app";
 /** The example company of the mock (src/mocks/fixtures.ts). */
 const COMPANY = "alpha";
