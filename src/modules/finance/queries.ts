@@ -132,7 +132,7 @@ export async function financeGraph(
         });
   const invoiceRows = invoiceIds.length ? await tx.invoice.findMany({ where: { id: { in: invoiceIds } }, include: INVOICE_INCLUDE }) : [];
   const paymentRows = paymentIds.length
-    ? await tx.payment.findMany({ where: { id: { in: paymentIds } }, include: { refunds: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { creditNote: { include: { pdfFile: true } } } } } })
+    ? await tx.payment.findMany({ where: { id: { in: paymentIds } }, include: { refunds: { orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { creditNote: { include: { pdfFile: true } } } }, receipt: { include: { file: true } } } })
     : [];
   // The customers that the caller has already, such as that of the order of the page, are not read again (#359).
   const knownCustomers = wanted.customers ?? new Map<string, unknown>();
@@ -229,7 +229,8 @@ export async function financeGraph(
       unallocated: money(COUNTING_PAYMENT_STATUSES.includes(row.status) ? row.amount - used - creditRefunded : ZERO),
       receivedOn: row.receivedOn.toISOString().slice(0, 10),
       collectedBy: row.collectedByEmployeeId ? (collectors.get(row.collectedByEmployeeId) ?? null) : null,
-      receipt: null,
+      // Null until the worker has made it (PILOT-B5).
+      receipt: row.receipt?.file ? fileOf(row.receipt.file, context) : null,
     };
     const allocated = (shown: Map<string, unknown>) =>
       active.flatMap((allocation) => (shown.has(allocation.invoiceId) ? [{ amount: money(allocation.amount), invoice: shown.get(allocation.invoiceId) }] : []));
