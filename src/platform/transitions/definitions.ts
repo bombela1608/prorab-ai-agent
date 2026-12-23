@@ -1,7 +1,7 @@
 import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
-import { applyOrderMoney, billCompletedOrder, locationOfInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
+import { applyOrderMoney, billCompletedOrder, locationOfInvoice, moneyOnInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
 import {
   aiOn,
   assignMember,
@@ -13,6 +13,7 @@ import {
   makeLead,
   markSpam,
   nextAiTurn,
+  startAiRun,
   reopenWindowOver,
   startReopenWindow,
   unassign,
@@ -451,9 +452,13 @@ const voidable: Guard = async (input) => {
 // A balance below zero, money on the invoice beyond its total, counts as paid. Payments are checked against the balance,
 // so it should not happen; if it does, the payment is kept rather than rolled back for want of a row (#137).
 const balanceZero: Guard = async ({ record }) => (money(record.balance) <= BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not paid." });
-const partlyPaid: Guard = async ({ record }) =>
-  money(record.balance) > BigInt(0) && money(record.balance) < money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
-const nothingPaid: Guard = async ({ record }) => (money(record.balance) >= money(record.total) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." });
+// Paid or not is told by the money on the invoice, not by its balance, because a credit note lowers the balance
+// without any payment (PILOT-B5).
+const partlyPaid: Guard = async ({ scope, record }) =>
+  money(record.balance) > BigInt(0) && (await moneyOnInvoice(scope.tx, record.id)) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is not partly paid." };
+const nothingPaid: Guard = async ({ scope, record }) =>
+  money(record.balance) > BigInt(0) && (await moneyOnInvoice(scope.tx, record.id)) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." };
+const balanceLeft: Guard = async ({ record }) => (money(record.balance) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is paid." });
 
 /** A paid or void invoice may let its order close. */
 const settleInvoiceOrder: Effect = async ({ scope, record }) => {
@@ -478,6 +483,12 @@ export const INVOICE: Workflow = {
     row("partially_paid", "due_date_passed", "partially_paid"),
     ...balanceRows("partially_paid"),
     ...balanceRows("paid"),
+    // Writing off ends an invoice that will not be paid (PILOT-B5). The loss is the balance at that time, in the history.
+    { ...row("open", "written_off", "uncollectible"), guard: reasonGiven, effects: [settleInvoiceOrder] },
+    { ...row("partially_paid", "written_off", "uncollectible"), guard: reasonGiven, effects: [settleInvoiceOrder] },
+    // A later payment or credit note is still accepted; paying the rest makes it paid.
+    { ...row("uncollectible", "balance_changed", "paid"), guard: balanceZero },
+    { ...row("uncollectible", "balance_changed", "uncollectible"), guard: balanceLeft },
   ],
 };
 
@@ -485,10 +496,44 @@ export const INVOICE: Workflow = {
 const returnable: Guard = async (input) => reasonGiven(input);
 const takeMoneyBack: Effect = async ({ scope, record }) => reverseAllocations(scope, record.id);
 
+/** The settled refunds of a payment, against what was taken (PILOT-B5). */
+async function refundedOf(scope: CommandScope, paymentId: string): Promise<bigint> {
+  return (await scope.tx.refund.aggregate({ where: { paymentId, settledAt: { not: null } }, _sum: { amount: true } }))._sum.amount ?? BigInt(0);
+}
+const partlyRefunded: Guard = async ({ scope, record }) =>
+  (await refundedOf(scope, record.id)) < money(record.captured_amount) ? null : { code: "GUARD_FAILED", message: "The payment is refunded in full." };
+const fullyRefunded: Guard = async ({ scope, record }) =>
+  (await refundedOf(scope, record.id)) >= money(record.captured_amount) ? null : { code: "GUARD_FAILED", message: "The payment is refunded in part." };
+const nothingRefunded: Guard = async ({ scope, record }) => ((await refundedOf(scope, record.id)) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The payment is partly refunded." });
+const somethingRefunded: Guard = async ({ scope, record }) => ((await refundedOf(scope, record.id)) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "Nothing of the payment is refunded." });
+const refundRows = (from: string): TransitionRow[] => [
+  { ...row(from, "refund_settled", "partially_refunded"), guard: partlyRefunded },
+  { ...row(from, "refund_settled", "refunded"), guard: fullyRefunded },
+];
+
 export const PAYMENT: Workflow = {
   machine: "payment",
   initial: "pending",
-  rows: [row("pending", "recorded_offline", "succeeded"), { ...row("succeeded", "payment_returned", "failed"), guard: returnable, effects: [takeMoneyBack] }],
+  rows: [
+    row("pending", "recorded_offline", "succeeded"),
+    { ...row("succeeded", "payment_returned", "failed"), guard: returnable, effects: [takeMoneyBack] },
+    ...refundRows("succeeded"),
+    ...refundRows("partially_refunded"),
+    // Rows of card payments and disputes. Only messages of the payment provider send these events, which come with the
+    // adapter `stripe` in PILOT-B5 part 2, together with their effects.
+    row("pending", "captured", "succeeded"),
+    row("pending", "declined", "failed"),
+    row("pending", "cancelled", "cancelled"),
+    row("succeeded", "dispute_opened", "disputed"),
+    row("partially_refunded", "dispute_opened", "disputed"),
+    { ...row("disputed", "dispute_won", "succeeded"), guard: nothingRefunded },
+    { ...row("disputed", "dispute_won", "partially_refunded"), guard: somethingRefunded },
+    row("disputed", "dispute_lost", "charged_back"),
+    // A card refund that was sent before the dispute opened can still settle while it is open. The payment stays
+    // disputed, and the settled refund counts when the dispute ends (`somethingRefunded`). Without this row the refund
+    // worker would fail on every delivery.
+    row("disputed", "refund_settled", "disputed"),
+  ],
 };
 
 /** Only the assignee sends: another member gets CONFLICT with taken_by_other (PILOT-B1). */
@@ -515,26 +560,26 @@ export const CONVERSATION: Workflow = {
   machine: "conversation",
   initial: "received",
   rows: [
-    talk("received", "routed", "ai_active", { guard: aiOn }),
+    talk("received", "routed", "ai_active", { guard: aiOn, effects: [startAiRun] }),
     talk("received", "routed", "human_queued", { effects: [handoffIfAsked, makeLead] }),
     talk("received", "marked_spam", "closed", { effects: [markSpam] }),
     talk("ai_active", "ai_replied", "waiting_customer"),
     talk("ai_active", "handoff_required", "human_queued", { effects: handingOver }),
     talk("ai_active", "goal_completed", "resolved", { effects: resolving }),
-    talk("ai_active", "customer_message", "ai_active", { effects: [nextAiTurn] }),
+    talk("ai_active", "customer_message", "ai_active", { effects: [nextAiTurn, startAiRun] }),
     talk("ai_active", "staff_accepted", "human_active", { effects: [assignMember] }),
     talk("ai_active", "marked_spam", "closed", { effects: [markSpam] }),
     talk("human_queued", "staff_accepted", "human_active", { effects: [assignMember] }),
     talk("human_queued", "customer_message", "human_queued", { effects: [nextAiTurn] }),
     talk("human_queued", "staff_resolved", "resolved", { effects: [closeHandoff, ...resolving] }),
     talk("human_queued", "marked_spam", "closed", { effects: [closeHandoff, markSpam] }),
-    talk("waiting_customer", "customer_message", "ai_active", { effects: [nextAiTurn] }),
+    talk("waiting_customer", "customer_message", "ai_active", { effects: [nextAiTurn, startAiRun] }),
     talk("waiting_customer", "idle_elapsed", "resolved", { effects: resolving }),
     talk("waiting_customer", "handoff_required", "human_queued", { effects: handingOver }),
     talk("waiting_customer", "goal_completed", "resolved", { effects: resolving }),
     talk("waiting_customer", "staff_accepted", "human_active", { effects: [assignMember] }),
     talk("waiting_customer", "marked_spam", "closed", { effects: [markSpam] }),
-    talk("resolved", "customer_message", "ai_active", { guard: lastWithAi, effects: [nextAiTurn] }),
+    talk("resolved", "customer_message", "ai_active", { guard: lastWithAi, effects: [nextAiTurn, startAiRun] }),
     talk("resolved", "customer_message", "human_queued", { effects: [nextAiTurn] }),
     talk("resolved", "handoff_required", "human_queued", { effects: handingOver }),
     talk("resolved", "reopen_window_elapsed", "closed", { guard: reopenWindowOver }),
@@ -596,7 +641,7 @@ export const QUOTE: Workflow = {
  * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
  * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
  */
-export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, SALES_ORDER.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine]);
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, SALES_ORDER.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine, INVOICE.machine, PAYMENT.machine]);
 
 /** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(
