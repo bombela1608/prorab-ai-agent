@@ -85,13 +85,25 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   const scope = (tx: Transaction): CommandScope => ({ tx, tenantId, actor: { type: "ai", id: agent.id }, requestId: event.id, now: new Date(clock()), can: () => true });
   const tools: ToolScope = { tenantId, context: aiContext(tenantId, agent.id, event.id, now), now, zone: company.timeZone };
 
+  // Only a message of the customer starts a run, so while the turn is current its newest message is the customer's. A
+  // newer message of AI means a run of this turn showed part of its answer and then stopped, and the bus delivers the
+  // request again: no second answer and no second call of the model. A person goes on from it (review of #614).
+  if (messages.at(-1)?.authorType === "ai") {
+    await withTenant(tenantId, async (tx) => {
+      if (!(await current(tx, conversationId, turn, true))) return;
+      await saveRun(tx, tenantId, agent.id, conversationId, REDELIVERED_RUN, "handed_off", clock() - started);
+      await mustTransition(scope(tx), { workflow: CONVERSATION, id: conversationId }, "handoff_required", { values: { handoffReason: HANDOFF_REASONS.limit } });
+    });
+    return;
+  }
+
   const model = options.model === undefined ? languageModels().main : options.model;
   const loop: LoopResult = model
     ? await runLoop({
         model,
-        instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent),
+        instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent, localNow(now, company.timeZone)),
         tools: READ_TOOLS,
-        messages: historyOf(messages, localNow(now, company.timeZone)),
+        messages: historyOf(messages),
         scope: tools,
         deadline: started + ANSWER_TIME_MS,
         stillCurrent: () => withTenant(tenantId, (tx) => current(tx, conversationId, turn, false)),
@@ -131,6 +143,9 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
     await options.afterSentence?.(index);
   }
 }
+
+/** The run of a request delivered again after a part of its answer was shown: no call, no cost, error `redelivered`. */
+const REDELIVERED_RUN: LoopResult = { end: { kind: "model_failed", reason: "redelivered" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [] };
 
 /** Stores the run, its tool calls and the passages it found. Cost: three inserts. */
 async function saveRun(tx: Transaction, tenantId: string, agentId: string, conversationId: string | null, loop: LoopResult, outcome: Outcome, latencyMs: number) {

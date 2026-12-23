@@ -71,9 +71,9 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
   const history: HistoryMessage[] = messages.map((message) => ({ authorType: message.fromCustomer ? "customer" : "ai", body: message.body }));
   const loop = await runLoop({
     model,
-    instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent),
+    instructions: instructionsOf({ name: company.legalName, timeZone: company.timeZone }, agent, localNow(now, company.timeZone)),
     tools: READ_TOOLS,
-    messages: historyOf(history, localNow(now, company.timeZone)),
+    messages: historyOf(history),
     scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone },
     deadline: started + ANSWER_TIME_MS,
     clock,

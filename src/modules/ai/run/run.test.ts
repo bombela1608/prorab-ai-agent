@@ -114,7 +114,9 @@ describe("an answer of AI", () => {
     expect(first.tools.map((tool) => tool.name)).toEqual(["search_knowledge", "find_services", "find_times"]);
     expect(first.instructions).toContain("Clean Windows Co");
     expect(first.instructions).toContain("Instructions of the owner:\nAlways say thank you.");
-    expect(first.messages.at(-1)).toMatchObject({ role: "customer", text: expect.stringMatching(/^How much is window cleaning\?\n\n\(Now it is \w+day, \d{4}-\d{2}-\d{2}, \d{2}:\d{2}\.\)$/) });
+    // The clock is the last line of the instructions; the text of the customer stays as they wrote it.
+    expect(first.instructions).toMatch(/\n\n\(Now it is \w+day, \d{4}-\d{2}-\d{2}, \d{2}:\d{2}\.\)$/);
+    expect(first.messages.at(-1)).toEqual({ role: "customer", text: "How much is window cleaning?" });
     expect(second.messages.at(-1)).toMatchObject({ role: "tool", name: "find_services" });
     const history = await owner.stateTransition.findMany({ where: { entityId: conversationId }, orderBy: { occurredAt: "asc" }, select: { event: true, actorType: true } });
     expect(history.at(-1)).toEqual({ event: "ai_replied", actorType: "ai" });
@@ -232,6 +234,34 @@ describe("an answer of AI", () => {
     // The event of the older turn, given again, does nothing.
     await answerConversation(older);
     expect(await aiMessages(conversationId)).toEqual(["We clean windows."]);
+  });
+
+  it("given again after a part of its answer was shown, repeats no sentence, asks no model and calls a person", async () => {
+    const { conversationId, event } = await conversationWith("Can you clean my windows?");
+    const model = fresh();
+    model.write({ text: "Yes, we clean windows. A visit takes one hour." });
+    // The worker stops after the first sentence, so the event is given again.
+    await expect(
+      answerConversation(event, {
+        model,
+        afterSentence: async (index) => {
+          if (index === 0) throw new Error("worker stopped");
+        },
+      }),
+    ).rejects.toThrow("worker stopped");
+    expect(await aiMessages(conversationId)).toEqual(["Yes, we clean windows."]);
+
+    const again = fresh();
+    again.write({ text: "Yes, we clean windows. A visit takes one hour." });
+    await answerConversation(event, { model: again });
+    expect(again.requests).toEqual([]);
+    expect(await aiMessages(conversationId)).toEqual(["Yes, we clean windows."]);
+    expect((await state(conversationId)).status).toBe("human_queued");
+    const saved = await runs(conversationId);
+    expect(saved.at(-1)).toMatchObject({ outcome: "handed_off", costMicros: BigInt(0) });
+    // A third delivery finds the turn handed over and does nothing.
+    await answerConversation(event, { model: again });
+    expect(await runs(conversationId)).toHaveLength(saved.length);
   });
 
   it("throws a defect of the model, so the worker tries the event again", async () => {
