@@ -7,7 +7,8 @@
 //   node scripts/release-queue.ts cancel-stale  cancel releases of older commits that wait for approval
 //
 // The first two write `superseded=true|false` to GITHUB_OUTPUT; the next jobs skip the release when it is true.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 /**
  * How long a release waits for CI of its commit. CI of main runs one commit after the other (group `ci-<ref>` in
@@ -228,7 +229,9 @@ async function main(command: string | undefined) {
   throw new ReleaseQueueError(`Unknown command ${command ?? "(none)"}. Use wait-ci, superseded or cancel-stale.`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Real paths, not a URL with a path: import.meta.url writes a space as %20 and follows links (/var is /private/var on
+// a Mac), and the script would do nothing there.
+if (fileURLToPath(import.meta.url) === realpathSync(process.argv[1] ?? ".")) {
   main(process.argv[2]).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
     process.exit(1);
