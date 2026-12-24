@@ -17,7 +17,7 @@ const MAILPIT = "http://localhost:8025";
 const SESSION_COOKIE = "__Host-session";
 /** How long the worker may take for an email, a receipt or a refund at the provider: it runs about every second. */
 const WORKER_MS = 30_000;
-/** The price of the service in e2e/setup/quote-company.ts, and its tax of 8.875%. */
+/** The price of the service in e2e/setup/quote-payment-company.ts, and its tax of 8.875%. */
 const PRICE = 12_000;
 const TAX_RATE = 0.08875;
 const QUANTITY = 2;
@@ -38,7 +38,7 @@ let setup: Setup;
 const lastLine = (output: string) => JSON.parse(output.trim().split("\n").at(-1)!);
 
 test.beforeAll(() => {
-  setup = lastLine(execFileSync("npx", ["tsx", "e2e/setup/quote-company.ts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as Setup;
+  setup = lastLine(execFileSync("npx", ["tsx", "e2e/setup/quote-payment-company.ts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as Setup;
 });
 
 /** Runs a step of e2e/setup/quote-steps.ts and returns its answer. */

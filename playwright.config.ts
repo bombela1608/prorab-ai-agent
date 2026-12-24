@@ -1,4 +1,5 @@
 import { defineConfig, devices, type ReporterDescription } from "@playwright/test";
+import { AI_ANSWERS_FILE } from "./e2e/ai-answers";
 import { settlePorts } from "./e2e/ports";
 
 /**
@@ -11,7 +12,7 @@ const REAL_PORT = PORTS.real;
 const MOCK_URL = `http://localhost:${MOCK_PORT}`;
 const REAL_URL = `http://localhost:${REAL_PORT}`;
 /** The specs of the integration stories (MVP-I2 onwards). They use only the real server. */
-const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|quote-to-payment|widget|inbox-live|security|session|locations|release-gate|portal|demo)\.spec\.ts$/;
+const INTEGRATION = /(onboarding|roles|visit|dashboard|request-to-payment|quote-to-payment|widget|inbox-live|security|session|locations|release-gate|portal|demo|chat-booking|chat-person)\.spec\.ts$/;
 /**
  * Tests that measure time. They run alone, after all other tests, so the other projects, the real server and its worker
  * take no processor time from their frames (#79).
@@ -21,7 +22,16 @@ const SPEED = /@speed/;
  * What the real server and its worker need besides .env.local: no mock, links that lead to the real server, and the
  * demo switched on for e2e/demo-session.spec.ts.
  */
-const REAL_ENV = { MOCK_API: "0", APP_URL: REAL_URL, DEMO_ENABLED: "true" };
+const REAL_ENV = {
+  MOCK_API: "0",
+  APP_URL: REAL_URL,
+  DEMO_ENABLED: "true",
+  // PILOT-I1: the server only decides that AI answers, for which a model must be set; a production build refuses the
+  // fake, so it gets a model that is never connected. The worker writes the answers, with the fake (WORKER_ENV).
+  AI_MODEL: "openrouter:e2e/never-connected-2026-01-01",
+};
+/** The worker answers the chat with the fake language model, whose answers the chat specs write (e2e/ai-answers.ts). */
+const WORKER_ENV = { ...REAL_ENV, AI_MODEL: "fake:written", AI_FAKE_ANSWERS_FILE: AI_ANSWERS_FILE };
 /**
  * The servers that a run starts: `mock` (the dev server with the mock API, and the warm-up of its pages), `real` (the
  * production build and its worker), or both. CI runs the projects in separate jobs (.github/workflows/ci.yml), and each
@@ -56,7 +66,7 @@ const REAL_SERVERS = [
     // the worker talks to it, and a production build refuses a fake adapter, so the server does not get it.
     command: "npm run worker",
     wait: { stdout: /Worker started/ },
-    env: { ...REAL_ENV, PAYMENTS_ADAPTER: "fake" },
+    env: { ...WORKER_ENV, PAYMENTS_ADAPTER: "fake" },
     reuseExistingServer: PORTS.reuse,
     timeout: 120_000,
   },

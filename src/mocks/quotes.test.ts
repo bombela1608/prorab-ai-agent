@@ -121,3 +121,52 @@ describe("withdrawing in the mock (PILOT-F4.3)", () => {
     expect((result.quoteWithdraw.quote as unknown as { status: string }).status).toBe("WITHDRAWN");
   });
 });
+
+describe("approving and accepting by phone in the mock (PILOT-F4.3)", () => {
+  const as = (role: "Owner" | "Admin" | "Operations") => ({ ...context(), session: mockSession("alpha", role) });
+  const QUOTE = "quote { id status sentAt acceptedAt acceptedName acceptedNote approval { decision comment decidedBy { name } approvers { name } } }";
+  async function call(role: "Owner" | "Admin" | "Operations", query: string, variables: Record<string, unknown>) {
+    const result = await execute({ schema: mockStaffSchema, document: parse(query), variableValues: variables, contextValue: as(role) });
+    expect(result.errors).toBeUndefined();
+    return Object.values(result.data as Record<string, { quote: Record<string, unknown> & { approval: Record<string, unknown> | null }; errors: { code: string; reason: string | null }[] }>)[0];
+  }
+  /** A quote of operations below the price list, which waits for an approval. */
+  async function waiting() {
+    const listed = await execute({ schema: mockStaffSchema, document: parse("{ quotes(status: [DRAFT]) { nodes { id version customer { id } location { id } lines { catalogItem { id } } } } }"), contextValue: as("Operations") });
+    const draft = (listed.data as { quotes: { nodes: { id: string; version: number; customer: { id: string }; location: { id: string }; lines: { catalogItem: { id: string } }[] }[] } }).quotes.nodes[0];
+    const input = { customerId: draft.customer.id, locationId: draft.location.id, lines: [{ catalogItemId: draft.lines[0].catalogItem.id, quantity: "1", unitPrice: { amount: "1", currency: "USD" } }] };
+    // A new draft, so its author is operations.
+    const saved = await call("Operations", `mutation ($input: QuoteInput!) { quoteSave(input: $input) { ${QUOTE} errors { code reason } } }`, { input });
+    return call("Operations", `mutation ($id: ID!) { quoteSubmit(id: $id) { ${QUOTE} errors { code reason } } }`, { id: saved.quote.id });
+  }
+
+  it("names who may approve, refuses the author, and sends the quote once approved", async () => {
+    const pending = await waiting();
+    expect(pending.quote.status).toBe("PENDING_APPROVAL");
+    expect(pending.quote.approval).toMatchObject({ decision: null, approvers: [{ name: "Sam Ortiz" }] });
+    const own = await call("Operations", `mutation ($id: ID!) { quoteApprove(id: $id) { ${QUOTE} errors { code reason } } }`, { id: pending.quote.id });
+    expect(own.errors).toEqual([{ code: "GUARD_FAILED", reason: "own_quote" }]);
+    const approved = await call("Admin", `mutation ($id: ID!) { quoteApprove(id: $id) { ${QUOTE} errors { code reason } } }`, { id: pending.quote.id });
+    expect(approved.errors).toEqual([]);
+    expect(approved.quote).toMatchObject({ status: "SENT", sentAt: expect.any(String), approval: { decision: "APPROVED", approvers: [] } });
+  });
+
+  it("sends a quote back to its author with the comment, which is needed", async () => {
+    const pending = await waiting();
+    const REJECT = `mutation ($id: ID!, $comment: String!) { quoteReject(id: $id, comment: $comment) { ${QUOTE} errors { code reason } } }`;
+    expect((await call("Admin", REJECT, { id: pending.quote.id, comment: "  " })).errors).toEqual([{ code: "VALIDATION", reason: "required" }]);
+    const back = await call("Admin", REJECT, { id: pending.quote.id, comment: " Keep the discount within 10%. " });
+    expect(back.quote).toMatchObject({ status: "DRAFT", approval: { decision: "REJECTED", comment: "Keep the discount within 10%." } });
+  });
+
+  it("records an acceptance by phone with its note, and only for a sent quote", async () => {
+    const sent = (await quotes(["SENT"])).nodes[0] as unknown as { number: string };
+    const listed = await execute({ schema: mockStaffSchema, document: parse("{ quotes(status: [SENT]) { nodes { id number } } }"), contextValue: context() });
+    const id = (listed.data as { quotes: { nodes: { id: string; number: string }[] } }).quotes.nodes.find((quote) => quote.number === sent.number)!.id;
+    const ACCEPT = `mutation ($id: ID!, $note: String!) { quoteAccept(id: $id, note: $note) { ${QUOTE} errors { code reason } } }`;
+    expect((await call("Owner", ACCEPT, { id, note: "" })).errors).toEqual([{ code: "VALIDATION", reason: "required" }]);
+    const accepted = await call("Owner", ACCEPT, { id, note: "Called on Monday, agreed to the total." });
+    expect(accepted.quote).toMatchObject({ status: "ACCEPTED", acceptedAt: expect.any(String), acceptedName: null, acceptedNote: "Called on Monday, agreed to the total." });
+    expect((await call("Owner", ACCEPT, { id, note: "Again." })).errors).toEqual([{ code: "INVALID_TRANSITION", reason: null }]);
+  });
+});

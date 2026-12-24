@@ -1,5 +1,5 @@
 import storedOperations from "@/generated/graphql/operations.json";
-import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockStaffSchema } from "@/mocks/api";
+import { mockAccountSchema, mockAuthenticate, mockCompanyOf, mockEnabled, mockPortalSchema, mockStaffSchema } from "@/mocks/api";
 import { withRequestId, currentRequestId } from "@/platform/request";
 import type { RequestContext } from "@/platform/context";
 import { authenticateAccount } from "@/modules/identity/graphql";
@@ -48,16 +48,16 @@ const account = createGraphQLServer({
 });
 
 // A customer signs in on the host of the company (PILOT-B7). authenticatePortal takes only a session of that company,
-// so the company of a signed-in request is the company of the host. Its pages add their stored operations with PILOT-F6.
-// In production it refuses introspection as well, so its schema does not rest on the list of stored operations alone
-// (#567); codegen, scripts/check-graphql.ts and the tests read the schema files in docs/api/graphql, and the mock API has
-// no portal.
+// so the company of a signed-in request is the company of the host. Its stored operations are those of src/app/portal
+// (PILOT-F4). In production it refuses introspection as well, so its schema does not rest on the list of stored
+// operations alone (#567); codegen, scripts/check-graphql.ts and the tests read the schema files in docs/api/graphql.
+// The mock API answers the public operations of the portal, without customer sessions.
 const portal = createGraphQLServer({
-  schema: portalSchema,
+  schema: mock ? mockPortalSchema : portalSchema,
   endpoint: PORTAL_GRAPHQL_PATH,
-  authenticate: (request) => authenticatePortal(request),
+  authenticate: mock ? async () => null : (request) => authenticatePortal(request),
   companyOf: companyOfStaffSession,
-  storedOperations: (storedOperations as Record<string, Record<string, string>>).portal ?? {},
+  storedOperations: storedOperations.portal,
   onlyStoredOperations,
   publicLimit: portalLimit,
   selectionLimit: { depth: PORTAL_MAX_DEPTH, fields: PORTAL_MAX_FIELDS },

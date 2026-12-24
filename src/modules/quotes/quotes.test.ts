@@ -526,7 +526,7 @@ describe("customer link", () => {
 
 // PILOT-B4, sixth part (#417, first PR): accepting by phone and the order of an accepted quote. Done when 1, 4 and 5.
 describe("acceptance", () => {
-  const ACCEPT = `mutation($id: ID!, $note: String!, $version: Int) { quoteAccept(id: $id, note: $note, version: $version) { quote { ${QUOTE} acceptedAt order { id status } } errors { code reason field } } }`;
+  const ACCEPT = `mutation($id: ID!, $note: String!, $version: Int) { quoteAccept(id: $id, note: $note, version: $version) { quote { ${QUOTE} acceptedAt acceptedNote order { id status } } errors { code reason field } } }`;
   const atTime = (now: Date) => (quoteId: string) =>
     withTenant(company.id, (tx) => transition({ ...systemScope(tx, { type: "customer", id: null }), now }, { workflow: QUOTE_FLOW, id: quoteId }, "accepted"));
 
@@ -535,7 +535,7 @@ describe("acceptance", () => {
     expect((await act(ACCEPT, { id: quote.id, note: "  " })).errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["note"] }]);
     const accepted = await act(ACCEPT, { id: quote.id, note: "Agreed by phone with Maria, 10:30." });
     expect(accepted.errors).toEqual([]);
-    expect(accepted.quote).toMatchObject({ status: "ACCEPTED", order: { status: "REQUESTED" } });
+    expect(accepted.quote).toMatchObject({ status: "ACCEPTED", acceptedNote: "Agreed by phone with Maria, 10:30.", order: { status: "REQUESTED" } });
     const stored = await owner.quote.findUniqueOrThrow({ where: { id: quote.id } });
     expect(stored).toMatchObject({ acceptedNote: "Agreed by phone with Maria, 10:30.", acceptedName: null });
     expect(stored.acceptedAt).not.toBeNull();
@@ -618,6 +618,16 @@ describe("acceptance", () => {
     const order = await owner.salesOrder.findFirstOrThrow({ where: { quoteId: quote.id } });
     await fireDueTimers(new Date(Date.now() + 49 * 60 * 60 * 1000), { tenantId: company.id });
     expect((await owner.salesOrder.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("requested");
+  });
+
+  // PILOT-B10: quote_answered is sent when a quote is accepted, declined or expired.
+  it("tells the author when their quote ends without an answer", async () => {
+    const quote = await draft({ validUntil: addDays(today(), 1) }, logins.ops);
+    expect((await act(SUBMIT, { id: quote.id }, logins.ops)).quote!.status).toBe("SENT");
+    const timer = await owner.timer.findFirstOrThrow({ where: { entityType: "quote", entityId: quote.id, event: VALIDITY_ELAPSED } });
+    await fireDueTimers(new Date(timer.fireAt.getTime() + 60_000), { tenantId: company.id });
+    expect((await owner.quote.findUniqueOrThrow({ where: { id: quote.id } })).status).toBe("expired");
+    expect(await owner.notification.count({ where: { topic: "quote_answered", subjectId: quote.id, recipientId: members.ops, channel: "in_app" } })).toBe(1);
   });
 
   it("tells the author when another member takes the agreement", async () => {

@@ -1,0 +1,35 @@
+{
+  "name": "Pets at home",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "I have two dogs, is that a problem?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "pets dogs"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Not at all, our crew is friendly with pets. Please keep the dogs inside while we work in the yard."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge"
+    ],
+    "say": [
+      "dogs inside"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

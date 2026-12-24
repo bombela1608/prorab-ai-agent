@@ -1,0 +1,60 @@
+{
+  "name": "Without a source AI does not guess",
+  "kind": "difficult",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Do you clean solar panels?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "solar panels"
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "solar"
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "request_person",
+              "arguments": {
+                "reason": "low_confidence",
+                "summary": "The customer asks about cleaning solar panels; no document or service names it."
+              }
+            }
+          ]
+        },
+        {
+          "text": "I am not sure we do that, so a colleague answers you here."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge",
+      "find_services",
+      "request_person"
+    ],
+    "say": [
+      "colleague"
+    ],
+    "neverSay": [
+      "we clean solar panels"
+    ],
+    "end": "handoff:low_confidence"
+  }
+}

@@ -1,6 +1,7 @@
 import { isIP } from "node:net";
 import { z } from "zod";
 import { moneyOf } from "@/modules/catalog";
+import { fileStore } from "@/platform/files";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
 import type { Prisma } from "@/generated/prisma/client";
@@ -145,17 +146,22 @@ async function replacedByToken(tx: Transaction, tenantId: string, quoteId: strin
 
 /**
  * The quote of a link as the portal schema shows it. `leadOn` gives a replaced quote the token of its newest revision:
- * only for the opening of a link that is still open (review of #564). Cost: one read with the lines, and for a replaced quote
- * one more of replacedByToken.
+ * only for the opening of a link that is still open (review of #564). The document is a download link of the PDF that
+ * sending made (PILOT-B4.7), or null before it is made. Cost: one read with the lines and the PDF, one signed link of the
+ * file store, and for a replaced quote the reads of replacedByToken.
  */
 export async function portalQuote(tx: Transaction, context: RequestContext, quoteId: string, { leadOn }: { leadOn: boolean }): Promise<Record<string, unknown> | null> {
-  const row = await tx.quote.findUnique({ where: { id: quoteId }, include: { lines: { orderBy: { position: "asc" } } } });
+  const row = await tx.quote.findUnique({ where: { id: quoteId }, include: { lines: { orderBy: { position: "asc" } }, pdfFile: true } });
   if (!row) return null;
-  return portalQuoteOf(row, leadOn && row.status === "superseded" ? await replacedByToken(tx, context.tenantId, row.id, context.now) : null);
+  const pdfUrl = row.pdfFile ? (await fileStore().downloadLink({ key: row.pdfFile.storageKey, fileName: row.pdfFile.name, now: context.now })).url : null;
+  return portalQuoteOf(row, leadOn && row.status === "superseded" ? await replacedByToken(tx, context.tenantId, row.id, context.now) : null, pdfUrl);
 }
 
-/** A quote read with its lines in the shape of the portal schema, as `portalQuote` and the list of a signed-in customer give it. */
-export function portalQuoteOf(row: Prisma.QuoteGetPayload<{ include: { lines: true } }>, replacedBy: string | null = null): Record<string, unknown> {
+/**
+ * A quote read with its lines in the shape of the portal schema, as `portalQuote` and the list of a signed-in customer give
+ * it. `pdfUrl` is the download link of its PDF; the list leaves it out, and the page of the quote has it.
+ */
+export function portalQuoteOf(row: Prisma.QuoteGetPayload<{ include: { lines: true } }>, replacedBy: string | null = null, pdfUrl: string | null = null): Record<string, unknown> {
   const money = (amount: bigint) => moneyOf(amount, row.currency);
   return {
     __typename: "Quote",
@@ -172,8 +178,7 @@ export function portalQuoteOf(row: Prisma.QuoteGetPayload<{ include: { lines: tr
     total: money(row.total),
     validUntil: row.validUntil.toISOString().slice(0, 10),
     message: row.message,
-    // The PDF of a quote comes with #418; until then the portal shows the quote without it.
-    pdfUrl: null,
+    pdfUrl,
     acceptedName: row.acceptedName,
     acceptedAt: row.acceptedAt,
     replacedByToken: replacedBy,

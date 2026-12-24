@@ -4,6 +4,7 @@ import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import { DAY_MS } from "@/platform/time/units";
 import { dateInZone } from "@/platform/time/zones";
+import { quoteLead, type MockActor } from "./leads";
 import type { MockRecord, Store } from "./store";
 
 // The example quotes of alpha for the list of PILOT-F4: one or more in each view, a sent one with days left and one on its
@@ -12,6 +13,10 @@ import type { MockRecord, Store } from "./store";
 /** How long a quote stays valid, as in "Quote valid until" in docs/state-machines.md. */
 const VALID_DAYS = 30;
 const FIRST_NUMBER = 1001;
+
+/** The link of a sent quote: the mock of the portal opens any token that ends with the slug of alpha. */
+const LINK_BASE = "http://alpha.localhost:3000/q/";
+const linkOf = (id: string) => `${LINK_BASE}${id}.alpha`;
 
 const money = (cents: number) => ({ __typename: "Money", amount: String(cents), currency: "USD" });
 const ref = (type: string, id: string) => ({ __ref: type, id });
@@ -48,13 +53,16 @@ export function quoteRecords(
   author: { id: string; name: string },
   services: { id: string }[] = [],
   now: number = Date.now(),
+  /** The order that the accepted example quote made: a request of its customer without a visit. */
+  order: MockRecord | null = null,
 ): Record<string, MockRecord[]> {
   if (customers.length === 0) return { Quote: [] };
   const today = Date.parse(`${dateInZone(new Date(now), location.timeZone)}T12:00:00Z`);
   const ids = SEEDS.map(() => newId());
   const quotes = SEEDS.map((seed, index): MockRecord => {
     const createdAt = new Date(now - (SEEDS.length - index) * DAY_MS).toISOString();
-    const customer = customers[seed.customer % customers.length];
+    const accepted = seed.status === "ACCEPTED" && order !== null;
+    const customer = accepted ? { id: (order.customer as { id: string }).id } : customers[seed.customer % customers.length];
     const number = `Q-${FIRST_NUMBER + (seed.revises ?? index)}`;
     const total = money(seed.cents);
     const sent = seed.status !== "DRAFT" && seed.status !== "PENDING_APPROVAL";
@@ -78,13 +86,14 @@ export function quoteRecords(
       tax: money(0),
       total,
       validUntil: new Date(today + seed.lastDayIn * DAY_MS).toISOString().slice(0, 10),
-      publicUrl: null,
+      publicUrl: sent ? linkOf(ids[index]) : null,
       sentAt: sent ? createdAt : null,
       viewedAt: null,
-      acceptedName: null,
-      acceptedAt: null,
+      acceptedName: accepted ? String((customers.find((entry) => entry.id === customer.id)?.displayName as string | undefined) ?? "") : null,
+      acceptedNote: null,
+      acceptedAt: accepted ? createdAt : null,
       declineReason: null,
-      order: null,
+      order: accepted ? ref("SalesOrder", order.id) : null,
       pdf: null,
       createdBy: { __typename: "Actor", type: "MEMBER", id: author.id, name: author.name },
       approval: null,
@@ -104,9 +113,11 @@ export interface QuoteDeps {
   storeOf: (tenantId: string) => Store;
   /** Prices lines as the server does, as for orders. */
   priceLines: (store: Store, lenient: boolean, lines: LineInput[]) => Priced;
-  actorOf: (context: GraphQLContext) => { type: string; id: string; name: string };
+  actorOf: (context: GraphQLContext) => MockActor;
   /** The role of the person, for the limits of sending. */
   roleOf: (context: GraphQLContext) => string;
+  /** The members who may approve a quote of this author: active owners and admins, never the author. */
+  approversOf: (tenantId: string, author: { id: string; name: string }) => { id: string; name: string }[];
 }
 
 /** Limits of sending without an approval, as decided in PILOT-B4: operations up to 10% below the list and 10,000 dollars. */
@@ -117,6 +128,28 @@ const PERCENT = 100;
 
 const error = (code: string, reason: string | null, message: string, field: string[] | null = null) => ({ __typename: "UserError", code, reason, message, field, details: null });
 
+/** A request for approval that waits for one of these members. */
+function requestOf(approvers: { id: string; name: string }[], now: string): MockRecord {
+  return {
+    __typename: "ApprovalRequest",
+    id: newId(),
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+    action: "quote.send",
+    summary: "",
+    decision: null,
+    decidedAt: null,
+    decidedBy: null,
+    comment: null,
+    approvers: approvers.map((member) => ({ __typename: "Membership", ...member })),
+    expiresAt: null,
+  };
+}
+
+/** The note of an acceptance by phone and the comment of a rejection: needed, and as long as a message at most. */
+const NOTE_MAX = 2000;
+
 /**
  * quoteSave, quoteSubmit, quoteRevise and quoteWithdraw of PILOT-B4 for the pages of PILOT-F4. quoteSave: a new draft is numbered, only a draft changes, an old version is
  * refused with the quote as it is now, and the lines are priced as for orders. The rest of the quote mock is generic.
@@ -125,7 +158,7 @@ export function quoteResolvers(deps: QuoteDeps) {
   const quoteSave: Resolver = (_parent, args, context) => {
     const session = allowed(context, "quote.manage");
     const store = deps.storeOf(session.tenantId);
-    const input = args.input as { customerId: string; locationId: string; addressId?: string | null; lines: LineInput[]; validUntil?: string | null; message?: string | null };
+    const input = args.input as { customerId: string; leadId?: string | null; locationId: string; addressId?: string | null; lines: LineInput[]; validUntil?: string | null; message?: string | null };
     let quote = typeof args.id === "string" ? store.get("Quote", args.id) : null;
     if (typeof args.id === "string" && !quote) return { quote: null, errors: [error("NOT_FOUND", null, "No quote has this id.", ["id"])] };
     if (quote && typeof args.version === "number" && args.version !== quote.version) {
@@ -137,6 +170,7 @@ export function quoteResolvers(deps: QuoteDeps) {
     const now = new Date().toISOString();
     const fields = {
       customer: ref("Customer", input.customerId),
+      lead: input.leadId ? ref("Lead", input.leadId) : null,
       location: ref("Location", input.locationId),
       address: null,
       lines: (result.lines ?? []).map((line) => ({ ...line, __typename: "DocumentLine", orderLineId: null })),
@@ -167,13 +201,13 @@ export function quoteResolvers(deps: QuoteDeps) {
     return { quote, errors: [] };
   };
   /** The quote for a step of the workflow, or the refusal: unknown id or old version. */
-  function load(context: GraphQLContext, args: Args) {
-    const session = allowed(context, "quote.manage");
+  function load(context: GraphQLContext, args: Args, permission = "quote.manage") {
+    const session = allowed(context, permission);
     const store = deps.storeOf(session.tenantId);
     const quote = store.get("Quote", String(args.id));
     if (!quote) return { refusal: { quote: null, errors: [error("NOT_FOUND", null, "No quote has this id.", ["id"])] } };
     if (typeof args.version === "number" && args.version !== quote.version) return { refusal: { quote, errors: [error("CONFLICT", "version_old", "The quote was changed in the meantime.")] } };
-    return { store, quote };
+    return { store, quote, tenantId: session.tenantId };
   }
 
   /** Whether the author may send without an approval: no limit for owner and admin; operations within 10% and 10,000. */
@@ -194,12 +228,16 @@ export function quoteResolvers(deps: QuoteDeps) {
   const quoteSubmit: Resolver = (_parent, args, context) => {
     const loaded = load(context, args);
     if (loaded.refusal) return loaded.refusal;
-    const { store, quote } = loaded;
+    const { store, quote, tenantId } = loaded;
     if (quote.status !== "DRAFT") return { quote, errors: [error("INVALID_TRANSITION", null, "Only a draft can be sent.")] };
     if ((quote.lines as unknown[]).length === 0) return { quote, errors: [error("VALIDATION", "required", "Add at least one service.", ["lines"])] };
     const now = new Date().toISOString();
     const sent = withinLimits(store, deps.roleOf(context), quote);
-    Object.assign(quote, { status: sent ? "SENT" : "PENDING_APPROVAL", sentAt: sent ? now : null, updatedAt: now, version: Number(quote.version) + 1 });
+    const author = quote.createdBy as { id: string; name: string };
+    const approval = sent ? (quote.approval ?? null) : requestOf(deps.approversOf(tenantId, author), now);
+    Object.assign(quote, { status: sent ? "SENT" : "PENDING_APPROVAL", sentAt: sent ? now : null, publicUrl: sent ? linkOf(quote.id) : null, approval, updatedAt: now, version: Number(quote.version) + 1 });
+    const lead = sent && quote.lead ? store.get("Lead", (quote.lead as { id: string }).id) : null;
+    if (lead) quoteLead(store, lead, quote.customer as { id: string }, deps.actorOf(context));
     return { quote, errors: [] };
   };
 
@@ -221,6 +259,7 @@ export function quoteResolvers(deps: QuoteDeps) {
       validUntil: new Date(Date.now() + VALID_DAYS * DAY_MS).toISOString().slice(0, 10),
       sentAt: null,
       viewedAt: null,
+      publicUrl: null,
       supersedes: ref("Quote", quote.id),
       supersededBy: null,
       createdBy: { __typename: "Actor", ...deps.actorOf(context) },
@@ -239,5 +278,45 @@ export function quoteResolvers(deps: QuoteDeps) {
     return { quote, errors: [] };
   };
 
-  return { Mutation: { quoteSave, quoteSubmit, quoteRevise, quoteWithdraw } };
+  /** The approver sends a quote that waits; nobody approves their own quote. */
+  const decide = (decision: "APPROVED" | "REJECTED"): Resolver => (_parent, args, context) => {
+    const loaded = load(context, args, "quote.approve");
+    if (loaded.refusal) return loaded.refusal;
+    const { quote } = loaded;
+    if (quote.status !== "PENDING_APPROVAL") return { quote, errors: [error("INVALID_TRANSITION", null, "Only a quote that waits can be approved or sent back.")] };
+    const actor = deps.actorOf(context);
+    if ((quote.createdBy as { id: string }).id === actor.id) return { quote, errors: [error("GUARD_FAILED", "own_quote", "Nobody approves or rejects their own quote.")] };
+    const comment = typeof args.comment === "string" ? args.comment.trim() : "";
+    if (decision === "REJECTED" && !comment) return { quote, errors: [error("VALIDATION", "required", "Say what to change.", ["comment"])] };
+    if (comment.length > NOTE_MAX) return { quote, errors: [error("VALIDATION", "too_long", "The comment is too long.", ["comment"])] };
+    const now = new Date().toISOString();
+    const approval = {
+      ...((quote.approval as MockRecord | null) ?? requestOf([], now)),
+      decision,
+      decidedAt: now,
+      decidedBy: { __typename: "Membership", id: actor.id, name: actor.name },
+      comment: comment || null,
+      approvers: [],
+      updatedAt: now,
+    };
+    const sent = decision === "APPROVED";
+    Object.assign(quote, { status: sent ? "SENT" : "DRAFT", sentAt: sent ? now : null, publicUrl: sent ? linkOf(quote.id) : null, approval, updatedAt: now, version: Number(quote.version) + 1 });
+    return { quote, errors: [] };
+  };
+
+  /** An acceptance given outside the platform, such as by phone, with the note of the member who took it. */
+  const quoteAccept: Resolver = (_parent, args, context) => {
+    const loaded = load(context, args);
+    if (loaded.refusal) return loaded.refusal;
+    const { quote } = loaded;
+    const note = typeof args.note === "string" ? args.note.trim() : "";
+    if (!note) return { quote, errors: [error("VALIDATION", "required", "Say how the customer agreed.", ["note"])] };
+    if (note.length > NOTE_MAX) return { quote, errors: [error("VALIDATION", "too_long", "The note is too long.", ["note"])] };
+    if (quote.status !== "SENT") return { quote, errors: [error("INVALID_TRANSITION", null, "Only a sent quote can be accepted.")] };
+    const now = new Date().toISOString();
+    Object.assign(quote, { status: "ACCEPTED", acceptedAt: now, acceptedName: null, acceptedNote: note, updatedAt: now, version: Number(quote.version) + 1 });
+    return { quote, errors: [] };
+  };
+
+  return { Mutation: { quoteSave, quoteSubmit, quoteRevise, quoteWithdraw, quoteApprove: decide("APPROVED"), quoteReject: decide("REJECTED"), quoteAccept } };
 }

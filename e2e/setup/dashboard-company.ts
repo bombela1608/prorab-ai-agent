@@ -24,6 +24,11 @@ const HOLD = "mutation($input: AppointmentInput!) { appointmentHold(input: $inpu
 const CONFIRM = "mutation($id: ID!) { orderConfirm(id: $id) { errors { code reason message } } }";
 const TASK = "mutation($input: TaskInput!) { taskSave(input: $input) { task { id } errors { code reason message } } }";
 const ME = "query { me { id } }";
+const AGENTS = "query { aiAgents { id } }";
+const AGENT_SAVE = "mutation($id: ID!, $input: AiAgentInput!) { aiAgentSave(id: $id, input: $input) { errors { code reason message } } }";
+/** What AI cost "full" today, in US dollars: a quarter of the daily limit of 1 dollar. */
+const AI_COST_TODAY_USD = 0.25;
+const MICROS_PER_USD = 1_000_000;
 const CLOSE_SETUP = 'mutation { tenantSettingSet(key: "onboarding.closed", value: true) { errors { code reason message } } }';
 
 async function main() {
@@ -88,6 +93,25 @@ async function main() {
   const task = `Call back ${customer}`;
   const me = (await full.run(ME)).me.id;
   await full.run(TASK, { input: { title: task, subject: { type: "SALES_ORDER", id: order.id }, assigneeId: me, dueAt: new Date(Date.now() - DAY_MS).toISOString() } });
+
+  // PILOT-F7.D20: the assistant is on, and AI cost a quarter of the daily limit today. No command makes a run without
+  // a model, so the run of today is written as the worker writes it.
+  const agentId = (await full.run(AGENTS)).aiAgents[0].id as string;
+  await full.run(AGENT_SAVE, { id: agentId, input: { enabled: true, operatingHours: { mode: "always" } } });
+  await owner.aiRun.create({
+    data: {
+      id: crypto.randomUUID(),
+      tenantId: full.id,
+      aiAgentId: agentId,
+      model: "fake:written",
+      promptVersion: "e2e",
+      outcome: "replied",
+      inputTokens: 1,
+      outputTokens: 1,
+      costMicros: BigInt(AI_COST_TODAY_USD * MICROS_PER_USD),
+      latencyMs: 1,
+    },
+  });
 
   const fresh = await company("Nia New");
   // Its own company, because its owner hides the card Getting started (PILOT-F7.D19) while the others look at theirs.

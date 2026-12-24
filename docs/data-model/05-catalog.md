@@ -100,7 +100,7 @@ What a service needs. Tenant-owned.
 | `resource_kind` | text | yes | — | — |
 | `quantity` | integer | no | `1` | — |
 
-Rules: index (`tenant_id`, `catalog_item_id`); check `num_nonnulls(skill_id, resource_kind) = 1`.
+Rules: index (`tenant_id`, `catalog_item_id`); check `num_nonnulls(skill_id, resource_kind) = 1`; check `quantity > 0`.
 
 ## service_area
 

@@ -62,11 +62,12 @@ interface Stage {
   leadCount: number;
 }
 
-/** The stages of a new company, as MVP-B6 creates them. */
+/** The stages of a new company, as MVP-B6 creates them, with "Quoted" of PILOT-B4. */
 const DEFAULT_STAGES: [string, string][] = [
   ["New", "NEW"],
   ["Contacted", "CONTACTED"],
   ["Qualified", "QUALIFIED"],
+  ["Quoted", "QUOTED"],
   ["Won", "WON"],
   ["Lost", "LOST"],
 ];
@@ -735,6 +736,15 @@ export function linkWonOrder(store: Store): void {
   const [order] = store.all("SalesOrder");
   const won = store.all("Lead").find((lead) => lead.status === "WON");
   if (order && won) won.order = ref("SalesOrder", order.id);
+}
+
+/** Sending a quote of an open lead moves it to "Quoted" with the customer of the quote, as in PILOT-B4. */
+export function quoteLead(store: Store, lead: MockRecord, customer: { id: string }, actor: MockActor): void {
+  const from = String(lead.status);
+  if (!["NEW", "CONTACTED", "QUALIFIED"].includes(from)) return;
+  Object.assign(lead, { status: "QUOTED", customer: lead.customer ?? ref("Customer", customer.id), version: Number(lead.version) + 1, updatedAt: nowIso() });
+  followStatus(store, lead);
+  remember(store, lead, from, "quote_sent", "QUOTED", actor);
 }
 
 /** An order wins a lead: it takes the customer of the order, links the order, and moves to the stage Won. MVP-B6. */

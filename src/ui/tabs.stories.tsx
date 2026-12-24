@@ -55,3 +55,22 @@ export const Phone: Story = {
 };
 
 export const Wide: Story = { decorators: [(Story) => <div style={{ width: 800 }}><Story /></div>] };
+
+/** Counters: brand on the open view, the colour of their meaning while work waits, muted at zero. */
+export const Counters: Story = {
+  args: {
+    value: "open",
+    items: [
+      { key: "overdue", label: "Overdue", href: "#overdue", count: 3, tone: "danger" },
+      { key: "open", label: "Open", href: "#open", count: 12 },
+      { key: "toApprove", label: "To approve", href: "#approve", count: 0, tone: "warning" },
+      { key: "all", label: "All", href: "#all" },
+    ],
+  },
+  decorators: [(Story) => <div style={{ width: 800 }}><Story /></div>],
+  play: async ({ canvas }) => {
+    expect(canvas.getByText("3").className).toContain("bg-danger-soft");
+    expect(canvas.getByText("12").className).toContain("bg-brand-soft");
+    expect(canvas.getByText("0").className).toContain("bg-surface-muted");
+  },
+};

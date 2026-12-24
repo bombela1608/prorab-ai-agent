@@ -108,7 +108,7 @@ export const ANSWER_TOKENS_MAX = 600;
  * The version of the rules that the run gives the model, stored in `ai_run.prompt_version`. Raise it when the text of
  * the rules or of a tool changes, so results of runs can be compared by version.
  */
-export const PROMPT_VERSION = "b3.5-1";
+export const PROMPT_VERSION = "b3.6-1";
 
 /** Times offered online start at the earliest this many hours from now (PILOT-B3, booking). */
 export const ONLINE_EARLIEST_HOURS = 2;
@@ -140,6 +140,13 @@ export const STEP_COST_HOLD_USD = 0.02;
 /** A hold older than this counts no more: its run has ended long ago, as when its worker stopped. */
 export const COST_HOLD_LIFE_MS = 2 * ANSWER_TIME_MS;
 /**
+ * A run whose clock is further than this from the real one runs on a replayed clock, as in the build of a demo copy. It
+ * saves its cost on another day, which today's limit never counts, so only the written model of a demo build, whose
+ * cost is not real money, may cost on one (review of #726).
+ */
+export const REPLAYED_CLOCK_MS = COST_HOLD_LIFE_MS;
+export const REPLAYED_COST_ERROR = "Only the build of a demo copy may save a cost on a replayed clock.";
+/**
  * The longest summary of `request_person`. The model writes it from text of the customer, so it can carry words meant to
  * mislead staff; short, it stays a few sentences, and the inbox shows it as plain text labelled as written by AI
  * (review of #686).
@@ -147,3 +154,11 @@ export const COST_HOLD_LIFE_MS = 2 * ANSWER_TIME_MS;
 export const HANDOFF_SUMMARY_MAX = 500;
 /** The reasons with which the model hands over through `request_person` (PILOT-B3: asked, a complaint, unsure). */
 export const PERSON_REASONS = ["requested", "complaint", "low_confidence"] as const;
+
+// Booking in the chat (PILOT-B3.6).
+
+/**
+ * Times that the chats of one company hold at once (PILOT-B3, decided). Above it a card is shown without a hold, and
+ * the confirmation checks the time again: strangers cannot block the calendar.
+ */
+export const CHAT_HOLDS_PER_COMPANY = 5;

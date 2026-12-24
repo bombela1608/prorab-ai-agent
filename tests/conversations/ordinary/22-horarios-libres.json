@@ -1,0 +1,48 @@
+{
+  "name": "Horarios libres, en español",
+  "kind": "ordinary",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "¿Cuándo pueden venir a limpiar las canaletas?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "gutter"
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "find_times",
+              "arguments": {
+                "serviceIds": [
+                  "{{service:Gutter cleaning}}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "text": "El primer horario libre es el {{r:find_times.times.0.date}} a las {{r:find_times.times.0.time}}. ¿Se lo reservo?"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services",
+      "find_times"
+    ],
+    "say": [
+      "primer horario"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

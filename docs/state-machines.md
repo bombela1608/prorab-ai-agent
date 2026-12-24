@@ -438,9 +438,9 @@ Initial state: `draft`. Accepting states: `accepted`, `declined`, `expired`, `su
 | `draft` | `submitted` | Over a discount or total limit, or drafted by AI without auto-send | `pending_approval` | Create approval request |
 | `draft` | `withdrawn` | — | `withdrawn` | Emit `quote_closed` to the lead if it was sent |
 | `sent` | `viewed` | — | `sent` | Record first view |
-| `sent` | `accepted` | Up to the end of `valid_until` | `accepted` | Create the order; emit `quote_accepted` to the lead |
+| `sent` | `accepted` | Up to the end of `valid_until` | `accepted` | Create the order; emit `quote_accepted` to the lead; tell the author |
 | `sent` | `declined` | — | `declined` | Store the reason; emit `quote_closed` to the lead; tell the author |
-| `sent` | `validity_elapsed` | — | `expired` | Emit `quote_closed` to the lead |
+| `sent` | `validity_elapsed` | — | `expired` | Emit `quote_closed` to the lead; tell the author |
 | `sent` | `revised` | — | `superseded` | Create the next revision as draft |
 | `sent` | `withdrawn` | — | `withdrawn` | Emit `quote_closed` to the lead if it was sent |
 | `pending_approval` | `approved` | Approver is not the author, and their limit covers the quote | `sent` | Freeze lines; send to customer |

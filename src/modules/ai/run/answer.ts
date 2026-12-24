@@ -1,18 +1,21 @@
 import { addMessage } from "@/modules/conversations";
+import { PROPOSAL_KIND } from "@/modules/conversations/proposal";
 import { AI_RUN_REQUESTED, WEB } from "@/modules/conversations/rules";
 import type { CommandScope } from "@/platform/commands";
 import type { Transaction } from "@/platform/db";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { newId } from "@/platform/ids";
+import { log } from "@/platform/log";
 import { withTenant } from "@/platform/tenancy";
 import { CONVERSATION, mustTransition } from "@/platform/transitions";
 import type { LanguageModel } from "../model";
 import { companyModels } from "../model/company";
-import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, HISTORY_MESSAGES, PROMPT_VERSION, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
+import { demoModelOf } from "../model/demo";
+import { ANSWER_TIME_MS, CUSTOMER_AUDIENCE, MICROS_PER_USD, HISTORY_MESSAGES, PROMPT_VERSION, REPLAYED_CLOCK_MS, REPLAYED_COST_ERROR, SUMMARY_CHARS, SUMMARY_MESSAGE_CHARS } from "../rules";
 import { runLoop, type LoopResult } from "./loop";
 import { historyOf, instructionsOf } from "./prompt";
 import { sentencesOf } from "./sentences";
-import { aiContext, PERSON_TOOLS, READ_TOOLS, type ToolScope } from "./tools";
+import { aiContext, ACT_TOOLS, READ_TOOLS, type ToolScope } from "./tools";
 import { aiOff, holdStepCost, OFF_REASONS, releaseCostHold } from "../availability";
 import { clockText, localNow } from "./time";
 import { checkAnswer, cleanText } from "../checks";
@@ -64,7 +67,7 @@ export interface AnswerOptions {
 type Outcome = "replied" | "handed_off" | "cancelled" | "failed";
 
 /** The tools of an answer in a conversation: reading, and calling a person or saving a request (PILOT-B3.5). */
-export const ANSWER_TOOLS = [...READ_TOOLS, ...PERSON_TOOLS];
+export const ANSWER_TOOLS = [...READ_TOOLS, ...ACT_TOOLS];
 
 /**
  * The first model and the fallback of a run. A conversation that the fallback answered last stays with it, and the
@@ -110,7 +113,10 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
   const { tenantId } = event;
   const conversationId = event.entity.id;
   const turn = Number(event.data.turn);
-  const clock = options.clock ?? Date.now;
+  // In the build of a copy of the demo company, AI answers with the script's answers at the time of the message, so
+  // the copy reads as if AI answered then (PILOT-B11).
+  const demo = options.model === undefined ? demoModelOf(tenantId) : null;
+  const clock = options.clock ?? (demo ? () => event.occurredAt.getTime() : Date.now);
   const started = clock();
   const now = new Date(started);
 
@@ -122,7 +128,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
     const company = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { legalName: true, timeZone: true } });
     const channel = await tx.conversation.findUniqueOrThrow({ where: { id: conversationId }, select: { channel: { select: { allowedOrigins: true } } } });
     const messages = await tx.message.findMany({
-      where: { conversationId, isInternal: false },
+      where: { conversationId, isInternal: false, kind: "text" },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: HISTORY_READ,
       select: { authorType: true, body: true },
@@ -149,7 +155,7 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
       await releaseCostHold(tx, event.id);
       if ((await turnState(tx, conversationId, turn, true)) !== "shown") return;
       const run: LoopResult = { ...REDELIVERED_RUN, model: model?.id ?? "" };
-      await saveRun(tx, tenantId, agent.id, conversationId, run, "handed_off", clock() - started);
+      await saveRun(tx, tenantId, agent.id, conversationId, run, "handed_off", { latencyMs: clock() - started, at: new Date(clock()), demo: demo !== null });
       await mustTransition(scope(tx), { workflow: CONVERSATION, id: conversationId }, "handoff_required", { values: { handoffReason: HANDOFF_REASONS.limit } });
     });
     return;
@@ -168,14 +174,15 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
         deadline: started + ANSWER_TIME_MS,
         stillCurrent: () => withTenant(tenantId, (tx) => current(tx, conversationId, turn, false)),
         // The daily cost is checked again before each call, with what the other runs hold (review of #686).
-        mayCall: () => withTenant(tenantId, (tx) => holdStepCost(tx, tenantId, event.id, new Date(clock()))),
+        // The hold is a guard against spending, so it takes the real clock, also in the build of a demo copy (#714).
+        mayCall: () => withTenant(tenantId, (tx) => holdStepCost(tx, tenantId, event.id, new Date())),
         clock,
       })
-    : { end: { kind: "model_failed", reason: off ?? "not_set" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null };
+    : { end: { kind: "model_failed", reason: off ?? "not_set" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null, proposal: null };
 
   const save = async (tx: Transaction, outcome: Outcome, error?: string) => {
     await releaseCostHold(tx, event.id);
-    return saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, clock() - started, error);
+    return saveRun(tx, tenantId, agent.id, conversationId, loop, outcome, { latencyMs: clock() - started, at: new Date(clock()), demo: demo !== null }, error);
   };
   const person = loop.person;
   /** The handoff: the reason and summary of `request_person` if the model asked, else the reason of the run's end. */
@@ -232,6 +239,10 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
       await addMessage(scope(tx), { conversationId, authorType: "ai", authorId: agent.id, channel: WEB, body: sentence, deliveryState: "delivered" });
       // Under the lock of the conversation, with the sentence: a request of this turn delivered again finds it.
       await tx.conversation.update({ where: { id: conversationId }, data: { aiShownTurn: turn } });
+      // The card of propose_booking comes after the whole answer, with its button (PILOT-B3.6).
+      if (last && loop.proposal) {
+        await addMessage(scope(tx), { conversationId, authorType: "ai", authorId: agent.id, channel: WEB, body: "", kind: PROPOSAL_KIND, data: loop.proposal, deliveryState: "delivered" });
+      }
       if (last && person) await handingOver(tx, person.reason);
       else if (last) {
         await save(tx, "replied");
@@ -245,14 +256,25 @@ export async function answerConversation(event: DomainEvent, options: AnswerOpti
 }
 
 /** The run of a request delivered again after a part of its answer was shown: no call, no cost, error `redelivered`. The model id is set where it is used. */
-const REDELIVERED_RUN: LoopResult = { end: { kind: "model_failed", reason: "redelivered" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null };
+const REDELIVERED_RUN: LoopResult = { end: { kind: "model_failed", reason: "redelivered" }, model: "", steps: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, toolCalls: [], citations: [], person: null, proposal: null };
 
 /** Stores the run, its tool calls and the passages it found. Cost: three inserts. */
-async function saveRun(tx: Transaction, tenantId: string, agentId: string, conversationId: string | null, loop: LoopResult, outcome: Outcome, latencyMs: number, error?: string) {
+async function saveRun(tx: Transaction, tenantId: string, agentId: string, conversationId: string | null, loop: LoopResult, outcome: Outcome, time: { latencyMs: number; at: Date; demo: boolean }, error?: string) {
+  const { latencyMs, at } = time;
+  const costMicros = costMicrosOf(loop.costUsd);
+  // The run is saved at the time of its clock, for the timeline of a demo copy. A replayed clock puts its cost on
+  // another day, which today's limit never counts, so only the written model of a demo build, whose cost is not real
+  // money, may cost on one (review of #726).
+  if (!time.demo && costMicros > BigInt(0) && Math.abs(at.getTime() - Date.now()) > REPLAYED_CLOCK_MS) {
+    // An error, so the hold of the run, which stays until it lapses, is seen (review of #726).
+    log.error(REPLAYED_COST_ERROR, { tenantId, conversationId, costMicros: String(costMicros), at: at.toISOString() });
+    throw new Error(REPLAYED_COST_ERROR);
+  }
   const runId = newId();
   await tx.aiRun.create({
     data: {
       id: runId,
+      createdAt: at,
       tenantId,
       aiAgentId: agentId,
       conversationId,
@@ -261,7 +283,7 @@ async function saveRun(tx: Transaction, tenantId: string, agentId: string, conve
       outcome,
       inputTokens: loop.inputTokens,
       outputTokens: loop.outputTokens,
-      costMicros: costMicrosOf(loop.costUsd),
+      costMicros,
       latencyMs,
       error: error ?? (loop.end.kind === "model_failed" ? loop.end.reason : null),
     },
