@@ -190,7 +190,7 @@ describe("a copy of the demo company", () => {
 
   it("leaves room to travel between the visits of each employee, so no visit of the calendar is marked with travel_time", async () => {
     const marked = await withTenant(copy.id, async (tx) => {
-      const visits = await tx.appointment.findMany({ where: { status: { in: ["held", "scheduled", "en_route", "arrived", "in_progress"] } }, select: { id: true, kind: true, addressId: true, locationId: true, startsAt: true, endsAt: true } });
+      const visits = await tx.appointment.findMany({ where: { status: { in: ["held", "scheduled", "en_route", "arrived", "in_progress"] } }, select: { id: true, kind: true, status: true, addressId: true, locationId: true, orderId: true, startsAt: true, endsAt: true, holdExpiresAt: true, location: { select: { timeZone: true, businessHours: true } }, assignments: { select: { employeeId: true } } } });
       const fits = await visitFits(tx, { tenantId: copy.id, now: new Date() }, visits);
       return visits.filter((visit) => fits.get(visit.id)!.conflicts.includes("travel_time")).length;
     });
