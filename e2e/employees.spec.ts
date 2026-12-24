@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectNoAxeErrors, mockErrorOnce, signIn, signInWithPassword } from "./helpers";
+import { expectNoAxeErrors, mockErrorOnce, signIn, signInWithPassword, toasts } from "./helpers";
 
 // MVP-F1, done when 1: the employees page lists, searches, adds and edits with mock data.
 
@@ -53,7 +53,7 @@ test("adds an employee, with the checks of the form first", async ({ page }) => 
   await drawer.getByLabel("Full name").fill(name);
   await drawer.getByLabel("Position").fill("Roofer");
   await drawer.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status").getByText(`${name} is added.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is added.`)).toBeVisible();
   await expect(drawer).toHaveCount(0);
   await page.getByLabel("Search employees").fill(name);
   await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("Roofer");
@@ -76,7 +76,7 @@ test("edits an employee, and the open employee is in the URL", async ({ page }) 
   await expect(drawer).toBeVisible();
   await drawer.getByLabel("Position").fill("Foreman");
   await drawer.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("status").getByText(`${name} is saved.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is saved.`)).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("Foreman");
 });
 
@@ -118,7 +118,7 @@ test("a change in the meantime shows both values and a choice", async ({ page, b
   await signIn(other, "Admin", new URL(url).pathname + new URL(url).search);
   await other.getByLabel("Position").fill("Theirs");
   await other.getByRole("button", { name: "Save" }).click();
-  await expect(other.getByRole("status").getByText(`${name} is saved.`)).toBeVisible();
+  await expect(toasts(other).getByText(`${name} is saved.`)).toBeVisible();
   await other.close();
 
   await page.getByLabel("Position").fill("Mine");
@@ -126,7 +126,7 @@ test("a change in the meantime shows both values and a choice", async ({ page, b
   await expect(page.getByText("This was changed a minute ago")).toBeVisible();
   await expect(page.getByText("Yours: Mine · Now saved: Theirs")).toBeVisible();
   await page.getByRole("button", { name: "Keep mine" }).click();
-  await expect(page.getByRole("status").getByText(`${name} is saved.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is saved.`)).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(name) })).toContainText("Mine");
 });
 
@@ -150,7 +150,7 @@ test("without a connection the input stays and the same key is tried again", asy
   await expect(page.getByText("No connection. Your input is kept.")).toBeVisible();
   await expect(page.getByLabel("Full name")).toHaveValue(name);
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("status").getByText(`${name} is added.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is added.`)).toBeVisible();
   expect(keys).toHaveLength(2);
   expect(keys[0]).toBe(keys[1]);
 });
