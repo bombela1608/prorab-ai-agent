@@ -8,8 +8,8 @@ import { FAKE_PROVIDER, parseModelSetting } from "./settings";
 
 let current: { main: LanguageModel | null; fallback: LanguageModel | null } | undefined;
 
-/** The model of one setting, or null without it. config() has checked the value already. */
-function modelOf(value: string | undefined, answersFile?: string): LanguageModel | null {
+/** The model of one setting, or null without it. config() has checked the value already; `npm run ai:check` uses it too. */
+export function modelOf(value: string | undefined, answersFile?: string): LanguageModel | null {
   if (value === undefined) return null;
   const parsed = parseModelSetting(value);
   if ("problem" in parsed) return null;

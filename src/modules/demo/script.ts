@@ -29,6 +29,7 @@ import { newId } from "@/platform/ids";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { MINUTE_MS } from "@/platform/time/units";
 import { CUSTOMERS, DEMO_LOGINS, DEMO_PAST_DAYS, DOCUMENTS, LOCATION, PROSPECTS, SECOND_LOCATION, SERVICES, TECHNICIANS, type Service, type Worker } from "./data";
+import { assistantSteps } from "./assistant";
 import { moreSteps } from "./more";
 import { slotsMet, yearSteps } from "./year";
 import type { Actor, DemoRun } from "./runner";
@@ -572,7 +573,7 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date, options: { 
 
   if (options.withYear) {
     const kit = { run, timeZone, now, at, recent, dayOf, made, money, invoiceOf, invoiceTotal, sourceId, busy: busyFromJobs() };
-    steps.push(...yearSteps(kit), ...moreSteps(kit, timeZone));
+    steps.push(...yearSteps(kit), ...moreSteps(kit, timeZone), ...assistantSteps(kit));
   }
   return steps;
 }

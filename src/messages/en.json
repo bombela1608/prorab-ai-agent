@@ -234,6 +234,7 @@
     "file_refused": "This file type is not allowed, or the file is too large.",
     "wrong_sign_in": "The email or the password is wrong.",
     "link_invalid": "This link no longer works.",
+    "code_invalid": "This code or link does not work. Ask for a new one.",
     "wrong_password": "This is not the password of this sign-up. If someone else signed up with your email, sign up again.",
     "password_short": "The password needs 12 characters or more.",
     "terms_old": "The terms have changed. Load the page again to read them.",
@@ -857,6 +858,10 @@
       "subjectJob": "Invoice {number} for {job} from {company}",
       "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
     },
+    "receipt": {
+      "subject": "Receipt for {amount} from {company}",
+      "body": "Hello {name},\n\nthank you for your payment of {amount}, received on {receivedOn}. Attached is receipt {number}.\n\n{questions}\n\n{company}\n{address}"
+    },
     "quote": {
       "subject": "Quote {number} from {company}",
       "body": "Hello {name},\n\nattached is quote {number} from {company} for {total}. It is valid until {validUntil}.\n\nTo accept or decline it, open {link}\n\n{questions}\n\n{company}\n{address}",
@@ -865,6 +870,10 @@
     "quoteAccepted": {
       "subject": "You accepted quote {number}",
       "body": "Hello {name},\n\nthank you for accepting quote {number} from {company} for {total}. The quote you accepted is attached. {company} will contact you to plan the work.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "customer-sign-in": {
+      "subject": "Your code for {company}: {code}",
+      "body": "Hello,\n\nyour code to sign in to {company} is {code}.\n\nOr open this link and press \"Sign in\":\n\n{link}\n\nThe code and the link work for {minutes} minutes, once. If you did not ask for them, you can ignore this email."
     },
     "customer": {
       "visit-confirmed": {
@@ -1663,6 +1672,31 @@
     "paid": "Paid",
     "balance": "Balance due"
   },
+  "creditNotePdf": {
+    "title": "Credit note {number}",
+    "issued": "Issued",
+    "invoice": "For invoice",
+    "creditTo": "Credit to",
+    "reason": "Reason",
+    "subtotal": "Amount before tax",
+    "tax": "Tax",
+    "total": "Total credited"
+  },
+  "receiptPdf": {
+    "title": "Receipt {number}",
+    "receivedFrom": "Received from",
+    "receivedOn": "Received on",
+    "method": "Paid by",
+    "methods": {
+      "cash": "Cash",
+      "check": "Check",
+      "bank": "Bank transfer",
+      "card": "Card",
+      "wallet": "Wallet"
+    },
+    "invoices": "For invoices",
+    "amount": "Amount paid"
+  },
   "quotePdf": {
     "title": "Quote {number}",
     "titleRevision": "Quote {number}, revision {revision}",
@@ -1994,6 +2028,7 @@
       "task_assigned": "New task: {title}"
     },
     "visitor": "A visitor",
+    "customer": "A customer",
     "partOf": "{part} of {whole}",
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
@@ -2086,7 +2121,8 @@
       "quoteClosed": "Follow up {name}: quote {number} has ended",
       "leadReopened": "Follow up {name}: the lead is open again",
       "noShow": "Plan the next step for {number}: the customer was not there",
-      "mergeChatCustomer": "Check {name}: booked in the chat with the phone or email of a known customer. Merge them if they are the same"
+      "mergeChatCustomer": "Check {name}: booked in the chat with the phone or email of a known customer. Merge them if they are the same",
+      "mergeSignedIn": "Merge {name}: they signed in with an email that several customers have"
     }
   },
   "authApi": {
@@ -2333,6 +2369,24 @@
       "noPayments": "No payments in the last 90 days",
       "empty": "No customers yet",
       "import": "Import customers"
+    },
+    "assistant": {
+      "title": "Assistant",
+      "last7Days": "Last 7 days",
+      "conversations": "Conversations",
+      "solvedAlone": "Answered by AI",
+      "handedOver": "Handed to a person",
+      "bookings": "Booked by AI",
+      "byDay": "Conversations by day",
+      "dayText": "{conversations} conversations, {solved} answered by AI, {handed} handed to a person",
+      "costToday": "AI cost today",
+      "belowCent": "less than $0.01",
+      "costOfLimit": "{spent} of {limit}",
+      "costShare": "{percent}% of the daily limit",
+      "limitReached": "Limit reached: conversations go to people until midnight",
+      "off": "The assistant is off.",
+      "setUp": "Set up the assistant",
+      "noConversations": "No conversations in the last 7 days."
     }
   },
   "import": {

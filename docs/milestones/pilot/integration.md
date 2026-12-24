@@ -19,7 +19,7 @@ Start with the [milestones page](../README.md): order, decisions for all stories
 
 As a visitor, I book in the chat, and the team sees it.
 
-**Status:** In progress. `e2e/chat-booking.spec.ts` runs the path from question to calendar in one page on a test website at another address, against the real server, with the fake model that answers from a file in the worker (`AI_FAKE_ANSWERS_FILE`). `e2e/chat-person.spec.ts` covers a person asked for, taken over, and the reply in the widget. Open: Spanish, the 50 conversations against the real model, the time limits, the AI service down, the source of the order, and in `chat-person` returned to AI, taken from a colleague, resolved, written again, spam; Done when 3 and 4 · **Needs:** F1, F2, F3, F9, B1, B2, B3, B10
+**Status:** Not started · **Needs:** F1, F2, F3, F9, B1, B2, B3, B10
 
 **Build:** real operations of these stories; a website for tests on another domain; `e2e/chat-booking.spec.ts`, `e2e/chat-person.spec.ts`
 

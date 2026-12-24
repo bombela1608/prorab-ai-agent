@@ -15,6 +15,8 @@ export interface FakeLanguageModel extends LanguageModel {
   readonly requests: ModelRequest[];
   /** Queues answers, given in order; after the last one the fake answers with `fallback`. */
   write(...answers: WrittenAnswer[]): void;
+  /** The written answers that are still queued. */
+  pending(): number;
   /** Makes the next calls fail with this reason, as when the provider fails for a moment. */
   failNext(reason: UnavailableReason, count?: number): void;
   /** Makes every call wait until its timeout, until `recover`, as when the provider does not answer. */
@@ -46,11 +48,11 @@ function takeWrittenAnswer(file: string): WrittenAnswer | null {
 }
 
 /**
- * A language model in memory with written answers, for tests and local work. It reads nothing of the request and
- * reports no cost. `fallback` answers when no written answer is left. With `answersFile`, answers written to that file
- * come after those of `write`.
+ * A language model in memory with written answers, for tests, local work and the build of the demo company. It reads
+ * nothing of the request and reports `costUsd` per answer, or no cost. `fallback` answers when no written answer is left.
+ * With `answersFile`, answers written to that file come after those of `write`.
  */
-export function createFakeLanguageModel(options: { id?: string; fallback?: WrittenAnswer; answersFile?: string } = {}): FakeLanguageModel {
+export function createFakeLanguageModel(options: { id?: string; fallback?: WrittenAnswer; costUsd?: number; answersFile?: string } = {}): FakeLanguageModel {
   const id = options.id ?? FAKE_MODEL_ID;
   const requests: ModelRequest[] = [];
   const queue: WrittenAnswer[] = [];
@@ -62,6 +64,7 @@ export function createFakeLanguageModel(options: { id?: string; fallback?: Writt
     write(...answers) {
       queue.push(...answers);
     },
+    pending: () => queue.length,
     failNext(reason, count = 1) {
       for (let index = 0; index < count; index += 1) failures.push(reason);
     },
@@ -90,7 +93,7 @@ export function createFakeLanguageModel(options: { id?: string; fallback?: Writt
       const written = queue.shift() ?? (options.answersFile ? takeWrittenAnswer(options.answersFile) : null) ?? options.fallback ?? { text: "" };
       const text = written.text ?? "";
       const read = [request.instructions, ...request.messages.map((message) => ("text" in message ? message.text : message.result))].join(" ");
-      return { model: id, text, toolCalls: structuredClone(written.toolCalls ?? []), inputTokens: tokensOf(read), outputTokens: tokensOf(text), costUsd: null };
+      return { model: id, text, toolCalls: structuredClone(written.toolCalls ?? []), inputTokens: tokensOf(read), outputTokens: tokensOf(text), costUsd: options.costUsd ?? null };
     },
   };
 }

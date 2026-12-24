@@ -50,11 +50,17 @@ export function isDemoSlug(slug: string): boolean {
   return slug === DEMO_SLUG || slug.startsWith(`${DEMO_SLUG}-`);
 }
 
+/**
+ * The start of the address of each company that `npm run ai:check` makes. Its cleanup deletes every company whose
+ * address starts with it, so no real company can take such an address (review of #683).
+ */
+export const AI_CHECK_SLUG_PREFIX = "ai-check-";
+
 /** Why an address cannot be used, or null if its form is right. Whether it is free only the server knows. */
 export function slugProblem(slug: string): "required" | "invalid" | "reserved" | null {
   if (!slug) return "required";
   if (slug.length < SLUG_MIN_LENGTH || slug.length > SLUG_MAX_LENGTH || !SLUG_PATTERN.test(slug)) return "invalid";
-  if (RESERVED_SLUGS.has(slug) || isDemoSlug(slug)) return "reserved";
+  if (RESERVED_SLUGS.has(slug) || isDemoSlug(slug) || slug.startsWith(AI_CHECK_SLUG_PREFIX)) return "reserved";
   return null;
 }
 

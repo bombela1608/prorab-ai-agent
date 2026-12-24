@@ -27,7 +27,7 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `catalog.read` | All | `catalogItems`, `catalogItem`, `priceLists`, `taxRates`, `pricing`, `catalogCategories`, `skills`, `serviceAreas`, `checklistTemplates` |
 | `channel.manage` | Owner, Admin, Operations | `widgetSave`, `smsNumberRequest`, `emailChannelSave`, `voiceNumberConnect`, `messengerConnect`, `messageTemplateSubmit` |
 | `channel.read` | Owner, Admin, Operations | `channels`, `messageTemplates` |
-| `conversation.read` | Owner, Admin, Operations | `conversations`, `conversation`, `messages`, `conversationUpdated`, `messageAdded`, `voiceCalls` |
+| `conversation.read` | Owner, Admin, Operations | `conversations`, `conversation`, `messages`, `conversationUpdated`, `messageAdded`, `voiceCalls`, and `aiResults` with `ai.read` |
 | `conversation.reply` | Owner, Admin, Operations | `conversationAccept`, `messageSend`, `messageAddInternal`, `conversationReturnToAi`, `conversationResolve`, `conversationSpam`, `conversationLinkCustomer`, `replySuggestions`, `aiFeedback` |
 | `customer.manage` | Owner, Admin, Operations, Specialist (own) | `customerSave`, `customerArchive`, `customerMerge`, `customerImport`, `tagSave`, `consentSet`. `customerMerge` and `customerImport` need the range "all", as in [PILOT-B9](../milestones/pilot/backend.md#pilot-b9-import-and-clean-records) |
 | `customer.privacy` | Owner, Admin | `customerExport`, `customerAnonymise` |
@@ -97,7 +97,7 @@ The portal, account and operator schemas do not use these roles. Their access va
 | `support.manage` | Owner, Admin | `supportGrants`, `supportGrantApprove`, `supportGrantRevoke` |
 | `task.manage` | Owner, Admin, Operations, Finance, HR, Specialist (own) | `taskSave`, `taskComplete` |
 | `task.read` | Owner, Admin, Operations, Finance, HR, Specialist (own) | `tasks` |
-| `tenant.close` | Owner | `tenantClose`, `tenantCloseCancel`, `tenantSettingSet` of `messages.send` |
+| `tenant.close` | Owner | `tenantClose`, `tenantCloseCancel`, `tenantSettingSet` of `messages.send` and `receipts.send` |
 | `tenant.export` | Owner, Admin | `dataExports`, `tenantExport` |
 | `tenant.manage` | Owner, Admin | `tenantSettingSet`, `leadSourceSave`, `pipelineSave`, `customFieldSave`, `brandingSave`, `resourceSave`, `departmentSave`, `tagDelete`, `exampleDataAdd`, `exampleDataRemove`, `industryTemplateApply`, `modulesSet`, `customDomains`, `emailDomains`, `customDomainAdd`, `customDomainCheck`, `customDomainRemove`, `emailDomainAdd` |
 | `tenant.read` | All | `tenant`, `settings`, `onboarding`, `customFields`, `branding`, `industryTemplates` |
