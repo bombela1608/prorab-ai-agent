@@ -44,7 +44,7 @@ async function main() {
   const token = signLink({ tenantId: company.id, kind: "q", recordId: row.id, linkVersion: row.linkVersion, expiresAt: quoteLinkEnds(row.validUntil, row.location.timeZone) });
   if (!token) throw new Error("No key to sign links: LINK_SIGNING_KEYS is not set.");
   await owner.$disconnect();
-  process.stdout.write(`\n${JSON.stringify({ slug: company.slug, office: office.cookie, customer, token })}\n`);
+  process.stdout.write(`\n${JSON.stringify({ slug: company.slug, office: office.cookie, customer, token, quoteId: saved.quote.id })}\n`);
   process.exit(0);
 }
 

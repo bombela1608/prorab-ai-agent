@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Callout } from "@/ui/callout";
 import { cn } from "@/ui/cn";
-import { formatCalendarDate, formatDate, formatMoney } from "@/ui/format";
+import { formatCalendarDate, formatDate, formatMoney, formatPhone } from "@/ui/format";
 import { hasMessage, t } from "@/ui/messages";
 import type { PortalQuote } from "./load";
 import { acceptPath, declinePath, KEY_FIELD, quotePath, REASON_FIELD, SIGNED_NAME_FIELD, type AnswerForm } from "./paths";
@@ -187,6 +187,12 @@ function AnswerForm({ id, title, action, answerKey, children }: { id: AnswerForm
 /** What the customer reads when the quote has an answer or has ended: what happens next, or whom to call. */
 function Ending({ company, quote }: { company: QuoteCompany; quote: PortalQuote }) {
   const name = company.displayName;
+  // A quote that ended without an order leaves the customer one way on: the phone of the company (PILOT-F4).
+  const call = company.phone ? (
+    <a href={`tel:${company.phone}`} className="font-medium underline">
+      {t("portal.call", { phone: formatPhone(company.phone) })}
+    </a>
+  ) : undefined;
   switch (quote.status) {
     case "ACCEPTED":
       return (
@@ -195,11 +201,23 @@ function Ending({ company, quote }: { company: QuoteCompany; quote: PortalQuote 
         </Callout>
       );
     case "DECLINED":
-      return <Callout tone="info">{t("portal.quote.declined", { company: name })}</Callout>;
+      return (
+        <Callout tone="info" action={call}>
+          {t("portal.quote.declined", { company: name })}
+        </Callout>
+      );
     case "EXPIRED":
-      return <Callout tone="warning">{t("portal.quote.expired", { date: formatCalendarDate(quote.validUntil, company.locale), company: name })}</Callout>;
+      return (
+        <Callout tone="warning" action={call}>
+          {t("portal.quote.expired", { date: formatCalendarDate(quote.validUntil, company.locale), company: name })}
+        </Callout>
+      );
     case "WITHDRAWN":
-      return <Callout tone="warning">{t("portal.quote.withdrawn", { company: name })}</Callout>;
+      return (
+        <Callout tone="warning" action={call}>
+          {t("portal.quote.withdrawn", { company: name })}
+        </Callout>
+      );
     case "SUPERSEDED":
       return quote.replacedByToken ? (
         <Callout

@@ -130,9 +130,9 @@ test.describe("@release-gate a quote from its link", () => {
   // The page of a quote works without JavaScript (PILOT-F4, done when 3): the customer reads and accepts with plain forms.
   test.use({ javaScriptEnabled: false });
 
-  test("@release-gate a customer accepts a quote on the host of the company, and the order of the quote is made", async ({ page, browser }) => {
+  test("@release-gate a customer accepts a quote on the host of the company, and the office plans the visit of its order", async ({ page, browser }) => {
     const output = execFileSync("npx", ["tsx", "e2e/setup/quote-company.ts"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-    const quote = JSON.parse(output.trim().split("\n").at(-1)!) as { slug: string; office: string; customer: string; token: string };
+    const quote = JSON.parse(output.trim().split("\n").at(-1)!) as { slug: string; office: string; customer: string; token: string; quoteId: string };
     const real = new URL(test.info().project.use.baseURL!);
     await page.goto(`${real.protocol}//${quote.slug}.${real.host}/q/${quote.token}`);
     await expect(page.getByRole("heading", { name: "Your quote" })).toBeVisible();
@@ -144,5 +144,10 @@ test.describe("@release-gate a quote from its link", () => {
     const office = await signedIn(browser, quote.office);
     await office.goto(`/t/${quote.slug}/orders`);
     await expect(office.getByRole("table", { name: "Open" }).getByRole("row").filter({ hasText: quote.customer })).toContainText("Requested");
+    // The accepted quote leads to its order: "Plan visit" opens planning there (PILOT-F4.6).
+    await office.goto(`/t/${quote.slug}/quotes/${quote.quoteId}`);
+    await expect(office.getByText(/^The customer accepted\. Order SO-\d+ was made\.$/)).toBeVisible();
+    await office.getByRole("link", { name: "Plan visit" }).click();
+    await expect(office.getByRole("dialog", { name: /^Plan visit for order SO-\d+$/ })).toBeVisible();
   });
 });

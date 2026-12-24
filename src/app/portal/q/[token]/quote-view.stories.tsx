@@ -84,15 +84,42 @@ export const Accepted: Story = {
   },
 };
 
-export const Declined: Story = { args: { quote: { ...OPEN, status: "DECLINED" } } };
+type Canvas = Parameters<NonNullable<Story["play"]>>[0]["canvas"];
+
+/** An end without an order shows the phone of the company with its text, in the page and not only in the footer. */
+async function showsPhone(canvas: Canvas, text: string) {
+  await expect(canvas.getByText(text)).toBeVisible();
+  await expect(within(canvas.getByRole("main")).getByRole("link", { name: "Call (213) 555-0142" })).toHaveAttribute("href", "tel:+12135550142");
+}
+
+export const Declined: Story = {
+  args: { quote: { ...OPEN, status: "DECLINED" } },
+  play: async ({ canvas }) => {
+    await showsPhone(canvas, "You declined this quote. If you change your mind, call Bright Home Services.");
+  },
+};
 export const Expired: Story = {
   args: { quote: { ...OPEN, status: "EXPIRED", validUntil: "2026-12-01" } },
   play: async ({ canvas }) => {
     await expect(canvas.getByText("This quote ended on December 1, 2026. For a new quote, call Bright Home Services.")).toBeVisible();
     await expect(canvas.queryByText(/^Valid until/)).toBeNull();
+    await showsPhone(canvas, "This quote ended on December 1, 2026. For a new quote, call Bright Home Services.");
   },
 };
-export const Withdrawn: Story = { args: { quote: { ...OPEN, status: "WITHDRAWN" } } };
+export const Withdrawn: Story = {
+  args: { quote: { ...OPEN, status: "WITHDRAWN" } },
+  play: async ({ canvas }) => {
+    await showsPhone(canvas, "Bright Home Services withdrew this quote. For questions, call them.");
+  },
+};
+/** Without a phone the text alone says whom to call. */
+export const WithdrawnWithoutPhone: Story = {
+  args: { company: { ...COMPANY, phone: null }, quote: { ...OPEN, status: "WITHDRAWN" } },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText("Bright Home Services withdrew this quote. For questions, call them.")).toBeVisible();
+    await expect(within(canvas.getByRole("main")).queryByRole("link", { name: /^Call / })).toBeNull();
+  },
+};
 export const Replaced: Story = {
   args: { quote: { ...OPEN, status: "SUPERSEDED", replacedByToken: "newer.bright" } },
   play: async ({ canvas }) => {

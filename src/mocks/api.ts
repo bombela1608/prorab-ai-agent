@@ -124,6 +124,9 @@ export function storeOf(tenantId: string): Store {
   return store;
 }
 
+/** The first request without a visit: the order of the accepted example quote, which waits for "Plan visit" (PILOT-F4). */
+const firstRequest = (orders: MockRecord[]) => orders.find((order) => order.status === "REQUESTED" && (order.appointments as unknown[]).length === 0) ?? null;
+
 /**
  * The records of alpha: the setup, leads and customers, and orders with visits today and tomorrow. The demo company
  * gets the same records with its own logins: Anna Lopez in place of the owner of alpha, and the emails of the members
@@ -138,7 +141,7 @@ function alphaRecords(demo = false): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  const records: Record<string, unknown[]> = { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices()), ...serviceAreaRecords(location, "USD") };
+  const records: Record<string, unknown[]> = { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices(), Date.now(), firstRequest(orders.SalesOrder)), ...serviceAreaRecords(location, "USD") };
   if (!demo) return records;
   // The demo company has more of the pages that a visitor opens first: the inbox, the tasks and the knowledge (PILOT-B11).
   const specialist = employees.find((entry) => entry.fullName === DEMO_LOGINS.specialist.fullName);
@@ -536,10 +539,18 @@ const branding = brandingResolvers({ storeOf, legalNameOf: (tenantId) => teamDep
 
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
+/** Who approves a quote in the mock: owners and admins, as their limits have no end (PILOT-B4). */
+const APPROVER_ROLES = ["Owner", "Admin"];
+
 const quotes = quoteResolvers({ storeOf, priceLines: orders.priceLines, actorOf: (context) => {
   const session = context.session as MockSession;
   return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
-}, roleOf: (context) => (context.session as MockSession).role });
+}, roleOf: (context) => (context.session as MockSession).role,
+// Every role of the example login has its name, so the author is left out by id and by name.
+approversOf: (tenantId, author) =>
+  membersOf(teamDeps, tenantId)
+    .filter((member) => member.status === "ACTIVE" && APPROVER_ROLES.includes(String((member.role as { name: string }).name)) && member.id !== author.id && member.name !== author.name)
+    .map((member) => ({ id: String(member.id), name: String(member.name) })) });
 
 const tasks = taskResolvers({
   storeOf,
