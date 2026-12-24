@@ -4,6 +4,7 @@ import { moneyOf } from "@/modules/catalog";
 import { fileStore } from "@/platform/files";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import type { RequestContext } from "@/platform/context";
+import type { Prisma } from "@/generated/prisma/client";
 import type { Transaction } from "@/platform/db";
 import type { UserError } from "@/platform/errors";
 import { quoteLinkEnds, signLink } from "@/platform/links";
@@ -20,8 +21,15 @@ export const LINK_ACCESS = "public";
 export const SIGNED_NAME_MAX = 200;
 /** Longest reason of a decline. */
 export const DECLINE_REASON_MAX = 2000;
-/** Line breaks and other control characters: a signed name is one line, as it is printed on the order. */
-const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]/;
+/**
+ * Line breaks and other control characters, C1 included, and format characters, such as bidi overrides and zero-width
+ * spaces: a signed name is one line, printed on the order as the customer sees it (review of #564, #567).
+ */
+const CONTROL_CHARACTERS = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+/** A name has at least one letter or digit, so marks or spaces alone do not sign. */
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+/** The states of a newest revision that a replaced link leads on to: a sent offer, or the accepted one. */
+const LEADS_ON = new Set(["sent", "accepted"]);
 
 /** Who acts through a link: a customer without a session, never named in history but by the signed name. */
 export function linkContext(tenantId: string, requestId: string, now: Date = new Date()): RequestContext {
@@ -75,6 +83,7 @@ export const acceptQuoteByLink = defineCommand({
     if (!name) return refused(invalid(["signedName"], "Write your name to accept.", "required"));
     if (name.length > SIGNED_NAME_MAX) return refused(invalid(["signedName"], `The name has more than ${SIGNED_NAME_MAX} characters.`, "too_long"));
     if (CONTROL_CHARACTERS.test(name)) return refused(invalid(["signedName"], "The name cannot have line breaks or other control characters.", "control_characters"));
+    if (!LETTER_OR_DIGIT.test(name)) return refused(invalid(["signedName"], "Write your name with letters.", "no_letters"));
     const quote = await lockedQuote(scope, id);
     if (!quote) return refused({ code: "NOT_FOUND", message: "No quote has this link." });
     if (quote.status === "accepted") return ok({ id });
@@ -108,34 +117,51 @@ export const declineQuoteByLink = defineCommand({
 
 /**
  * The token of the newest sent revision that replaced a quote, or null while none is sent. The old link leads there
- * (PILOT-B4, decided). Cost: one read per revision after this one.
+ * (PILOT-B4, decided), but only while that revision is sent or accepted (#567). Cost: one recursive read, one step per
+ * revision after this one; quote_tenant_id_supersedes_id_fkey has no index, so each step scans the quotes of the company.
  */
 async function replacedByToken(tx: Transaction, tenantId: string, quoteId: string, now: Date): Promise<string | null> {
-  let newest: { id: string; status: string; sentAt: Date | null; linkVersion: number; validUntil: Date; location: { timeZone: string } } | null = null;
-  for (let current = quoteId; ; ) {
-    const next = await tx.quote.findFirst({
-      where: { supersedesId: current },
-      select: { id: true, status: true, sentAt: true, linkVersion: true, validUntil: true, location: { select: { timeZone: true } } },
-    });
-    if (!next) break;
-    if (next.sentAt) newest = next;
-    current = next.id;
-  }
-  if (!newest) return null;
-  const expiresAt = quoteLinkEnds(newest.validUntil, newest.location.timeZone);
+  // One read walks the revisions that follow the quote and keeps the newest one that was sent (review of #564, #567).
+  const rows = await tx.$queryRaw<{ id: string; status: string; link_version: number; valid_until: Date; time_zone: string }[]>`
+    with recursive revisions as (
+      select q.id, q.status, q.sent_at, q.link_version, q.valid_until, q.location_id, 1 as depth
+      from quote q where q.tenant_id = ${tenantId}::uuid and q.supersedes_id = ${quoteId}::uuid
+      union all
+      select q.id, q.status, q.sent_at, q.link_version, q.valid_until, q.location_id, r.depth + 1
+      from quote q join revisions r on q.supersedes_id = r.id
+      where q.tenant_id = ${tenantId}::uuid
+    )
+    select r.id, r.status, r.link_version, r.valid_until, l.time_zone
+    from revisions r join location l on l.tenant_id = ${tenantId}::uuid and l.id = r.location_id
+    where r.sent_at is not null
+    order by r.depth desc
+    limit 1`;
+  const newest = rows[0];
+  // A newest revision that was withdrawn, declined, expired or replaced in turn is no offer to lead on to.
+  if (!newest || !LEADS_ON.has(newest.status)) return null;
+  const expiresAt = quoteLinkEnds(newest.valid_until, newest.time_zone);
   if (expiresAt.getTime() <= now.getTime()) return null;
-  return signLink({ tenantId, kind: "q", recordId: newest.id, linkVersion: newest.linkVersion, expiresAt });
+  return signLink({ tenantId, kind: "q", recordId: newest.id, linkVersion: newest.link_version, expiresAt });
 }
 
 /**
  * The quote of a link as the portal schema shows it. `leadOn` gives a replaced quote the token of its newest revision:
  * only for the opening of a link that is still open (review of #564). The document is a download link of the PDF that
  * sending made (PILOT-B4.7), or null before it is made. Cost: one read with the lines and the PDF, one signed link of the
- * file store, and the reads of replacedByToken.
+ * file store, and for a replaced quote the reads of replacedByToken.
  */
 export async function portalQuote(tx: Transaction, context: RequestContext, quoteId: string, { leadOn }: { leadOn: boolean }): Promise<Record<string, unknown> | null> {
   const row = await tx.quote.findUnique({ where: { id: quoteId }, include: { lines: { orderBy: { position: "asc" } }, pdfFile: true } });
   if (!row) return null;
+  const pdfUrl = row.pdfFile ? (await fileStore().downloadLink({ key: row.pdfFile.storageKey, fileName: row.pdfFile.name, now: context.now })).url : null;
+  return portalQuoteOf(row, leadOn && row.status === "superseded" ? await replacedByToken(tx, context.tenantId, row.id, context.now) : null, pdfUrl);
+}
+
+/**
+ * A quote read with its lines in the shape of the portal schema, as `portalQuote` and the list of a signed-in customer give
+ * it. `pdfUrl` is the download link of its PDF; the list leaves it out, and the page of the quote has it.
+ */
+export function portalQuoteOf(row: Prisma.QuoteGetPayload<{ include: { lines: true } }>, replacedBy: string | null = null, pdfUrl: string | null = null): Record<string, unknown> {
   const money = (amount: bigint) => moneyOf(amount, row.currency);
   return {
     __typename: "Quote",
@@ -152,9 +178,9 @@ export async function portalQuote(tx: Transaction, context: RequestContext, quot
     total: money(row.total),
     validUntil: row.validUntil.toISOString().slice(0, 10),
     message: row.message,
-    pdfUrl: row.pdfFile ? (await fileStore().downloadLink({ key: row.pdfFile.storageKey, fileName: row.pdfFile.name, now: context.now })).url : null,
+    pdfUrl,
     acceptedName: row.acceptedName,
     acceptedAt: row.acceptedAt,
-    replacedByToken: leadOn && row.status === "superseded" ? await replacedByToken(tx, context.tenantId, row.id, context.now) : null,
+    replacedByToken: replacedBy,
   };
 }

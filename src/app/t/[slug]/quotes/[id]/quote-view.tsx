@@ -116,7 +116,8 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   const counter = useRef(0);
   const newLineKey = useCallback(() => `new-${++counter.current}`, []);
   const isNew = quote.id === "";
-  const editable = canManage && quote.status === "DRAFT";
+  // In the demo a draft is shown as the customer would get it, not as an editor: its changes are switched off.
+  const editable = canManage && quote.status === "DRAFT" && readOnly === null;
   const services = data.catalogItems.nodes.filter((item) => !item.archivedAt);
   const choices = services.map((item) => ({ id: item.id, name: item.name, price: item.basePrice?.amount ?? null }));
   const input = useMemo(() => inputOf(quote, draft, currency), [quote, draft, currency]);
@@ -410,7 +411,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
           </>
         ) : (
           <div data-tour={TOUR_TARGET.quoteLines} className="flex flex-col gap-4">
-            {quote.status === "DRAFT" && <p className="text-text-muted">{t("quotes.readOnly")}</p>}
+            {quote.status === "DRAFT" && <p className="text-text-muted">{readOnly ?? t("quotes.readOnly")}</p>}
             <DocumentPreview
               title={title}
               customer={quote.customer.displayName}
@@ -421,6 +422,13 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
               validUntil={quote.validUntil}
               message={quote.message ?? null}
             />
+            {quote.status === "DRAFT" && canManage && !isNew && readOnly && (
+              <div className="flex flex-wrap gap-2">
+                <Button tone="primary" disabledReason={readOnly}>
+                  {t("quotes.send", { customer: quote.customer.displayName })}
+                </Button>
+              </div>
+            )}
           </div>
         )}
 

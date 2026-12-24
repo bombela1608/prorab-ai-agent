@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { freshRecord, reactStarted, signIn } from "./helpers";
+import { freshRecord, reactStarted, signIn, toasts } from "./helpers";
 
 // The main MVP flows of a field worker and an office person on a phone, on the mock. Every page of the walk fits the
 // width of the screen: nothing makes the page scroll sideways. The specialist's own steps on a visit are in
@@ -59,7 +59,7 @@ test("a specialist signs in on a phone, opens a visit of today and finishes it",
   expect(back?.height).toBeGreaterThanOrEqual(48);
   for (const [name, saved] of [["On my way", "On my way: saved."], ["Arrived", "Arrived: saved."], ["Start", "Start: saved."]]) {
     await page.getByRole("button", { name, exact: true }).click();
-    await expect(page.getByRole("status").getByText(saved).first()).toBeVisible();
+    await expect(toasts(page).getByText(saved).first()).toBeVisible();
   }
   await page.getByRole("button", { name: "Finish", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Finish the visit" });
@@ -84,7 +84,7 @@ test("an office person makes an order for a customer at the first free time on a
   await expectFits(page, "the new order with a time");
   await page.getByRole("button", { name: "Create and confirm" }).click();
   await page.waitForURL(/\/orders\/[0-9a-f-]{36}$/);
-  await expect(page.getByRole("status").getByText(/Order SO-\d+ is confirmed\./)).toBeVisible();
+  await expect(toasts(page).getByText(/Order SO-\d+ is confirmed\./)).toBeVisible();
   await expectFits(page, "the order");
 });
 
@@ -112,7 +112,7 @@ test("an office person records a payment on an invoice on a phone", async ({ pag
   await expectDialogFits(page, "Record payment");
   await dialog.getByLabel("Amount").fill("1.00");
   await dialog.getByRole("button", { name: "Record $1.00" }).click();
-  await expect(page.getByRole("status").getByText("The payment was recorded.")).toBeVisible();
+  await expect(toasts(page).getByText("The payment was recorded.")).toBeVisible();
   await expectFits(page, "the invoice after the payment");
 });
 
