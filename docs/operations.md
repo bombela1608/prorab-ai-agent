@@ -46,6 +46,8 @@ Releases run on GitHub (see [release](#release)). Do this once on a computer tha
 
 ## Moving the domain to Route 53
 
+Done on 2026-12-18: the name servers of `prorabagent.com` are the 4 of the zone in `ProrabBase`. Records of the domain change only in `infra/base.ts` and with a release, not at Vercel. The steps stay for a new domain.
+
 The domain is registered at Name.com. Its DNS is on Vercel until the name servers move. The zone in `ProrabBase` already has every record the domain needs on that day:
 
 | Record | Value | Why |
@@ -67,6 +69,69 @@ Vercel also answers every other name of the domain (`*.prorabagent.com`). After 
 4. At Name.com, set the 4 name servers of step 1.
 5. Check that the website still opens at `https://prorabagent.com` and `https://www.prorabagent.com`.
 6. In the Vercel project of the website, open Domains. Both names must show a valid configuration. If Vercel asks for a different A record, change `VERCEL_ROOT_ADDRESS` in `infra/base.ts` and release again.
+
+## Email
+
+SES sends from the domain `prorabagent.com` in `us-east-1` only. `ProrabBase` makes the domain, its DKIM keys, MAIL FROM `mail.prorabagent.com` and DMARC, all in the zone in Route 53.
+
+State on 2026-12-22 (`aws sesv2 get-email-identity --email-identity prorabagent.com --region us-east-1`):
+
+| Check | State |
+|---|---|
+| Domain | Verified |
+| DKIM | `SUCCESS`, 3 CNAMEs `<token>._domainkey` to `<token>.dkim.amazonses.com`, 2048-bit keys |
+| SPF | MAIL FROM `mail.prorabagent.com`: MX `10 feedback-smtp.us-east-1.amazonses.com`, TXT `v=spf1 include:amazonses.com ~all`. State `SUCCESS` |
+| DMARC | TXT `_dmarc` `v=DMARC1; p=quarantine; adkim=s; aspf=r`. DKIM passes aligned with `adkim=s` |
+| Account | Sandbox: 200 emails a day, 1 a second. Suppression list for bounces and complaints is on |
+
+To check the records from outside:
+
+```bash
+dig +short CNAME <token>._domainkey.prorabagent.com
+dig +short MX mail.prorabagent.com
+dig +short TXT _dmarc.prorabagent.com
+```
+
+The region `us-west-2` also has an identity `prorabagent.com`, made by hand in the console on 2026-12-17, with a configuration set `my-first-configuration-set`. Its state is `FAILED` (`HOST_NOT_FOUND`): its DKIM tokens differ from those of `us-east-1`, and nobody published them. Nothing sends from `us-west-2`, so it needs no DNS records. Deleting that identity and its configuration set is the owner's step.
+
+### Returned emails and complaints
+
+1. SES does not send to an address that bounced or complained before: the suppression list of the account.
+2. Every email of the domain uses the configuration set of `ProrabBase`. It reports bounces, complaints and refused emails to the topic `EmailFeedback`, which sends them to `ALARM_EMAIL`. After the first release with it, AWS sends a confirmation email to that address: open its link once.
+3. [PILOT-B8](milestones/pilot/backend.md#pilot-b8-sms-and-email) marks a contact that bounced (`CustomerContact.bouncedAt`), so the company sees it and nothing more is sent to it.
+
+### Production access
+
+The request of the account was denied (case `179757942200800` in the AWS Support Center). The reason is in that case. Before a new request, the owner reads it and answers each point in the text below.
+
+1. Open the SES console in `us-east-1`, Account dashboard, and choose Request production access.
+2. Mail type: Transactional. Website URL: `https://prorabagent.com`.
+3. Paste the use case below. Change the numbers if they are no longer true.
+4. Submit, then answer questions of AWS in the Support Center within 24 hours.
+
+```text
+ProRab (https://prorabagent.com) is software for small home-service companies: requests, customers, visits, quotes,
+invoices and payments. We send only transactional email from prorabagent.com:
+
+- sign-in, email verification and invitation links to the people who use ProRab;
+- quotes and invoices that a company sends to its own customer, at the request of the company;
+- notifications about new requests and orders to the staff of a company.
+
+We send no marketing and no newsletters, and we never buy or rent address lists. An address comes from the person
+who signs up (verified by a link), or from a company that enters its own customer. Reminders, which come later, carry
+an unsubscribe link and the List-Unsubscribe and List-Unsubscribe-Post headers; one click stops them.
+
+Bounces and complaints: the account-level suppression list is on for both. A configuration set publishes every
+bounce, complaint and reject to Amazon SNS, and an operator reads each one. Before reminders start, the application
+marks such an address as bounced and sends nothing more to it. We watch the bounce and complaint rates of the
+configuration set in the SES console.
+
+Authentication: the domain is verified with Easy DKIM (2048-bit), a custom MAIL FROM domain with SPF, and DMARC
+p=quarantine.
+
+Volume: we start with a pilot of up to 10 companies, below 300 emails a day, and expect up to 2,000 a day within a
+year. We ask for 1,000 emails a day.
+```
 
 ## The website
 
@@ -163,7 +228,7 @@ Before a commit is released, the main flows of an owner must pass on a productio
 npm run e2e:gate
 ```
 
-It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it with the worker on a free port (see [Local e2e ports](#local-e2e-ports)).
+It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice), and the sign-in of customers to the portal in `e2e/portal.spec.ts` (the link and sign-out, the code only in the browser that asked, a new customer with a name, and the paths only on the host of a company). Locally it builds the app and starts it with the worker on a free port (see [Local e2e ports](#local-e2e-ports)).
 
 The release workflow runs the gate in its job `gate`, on the commit of the release, at the same time as `wait-ci` and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
 

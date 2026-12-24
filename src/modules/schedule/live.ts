@@ -5,6 +5,7 @@ import { allowed } from "@/platform/graphql/session";
 import { errorFields, log } from "@/platform/log";
 import { liveUpdates } from "@/platform/live";
 import { APPOINTMENT, CREATED_EVENT } from "@/platform/transitions";
+import { registerPositionHandlers } from "./positions";
 import { readAppointment, type Visit } from "./queries";
 
 // scheduleChanged (MVP-B7): every event of a visit tells the open calendars and phones of its company through
@@ -25,6 +26,7 @@ export async function announceVisit(event: DomainEvent): Promise<void> {
 /** Called once by the worker. */
 export function registerScheduleHandlers(bus: EventBus): void {
   for (const type of VISIT_EVENT_TYPES) bus.on(type, announceVisit);
+  registerPositionHandlers(bus);
 }
 
 /**
