@@ -3,7 +3,7 @@ import { z } from "zod";
 import { durationProblem, RATE_DECIMALS, SERVICE_DURATION_MAX_MINUTES, SERVICE_TEXT_MAX, STANDARD_TAX_CATEGORY } from "@/modules/catalog/rules";
 import { CONTACT_SETTING } from "@/modules/company/contact";
 import { isSettingKey as isServerSettingKey, settingPermission, SETTINGS as SERVER_SETTINGS } from "@/modules/company/settings";
-import { CUSTOMER_MESSAGES_PERMISSION, CUSTOMER_MESSAGE_SETTINGS, isCustomerMessageSetting } from "@/app/t/[slug]/settings/channels/customer-messages";
+import { CUSTOMER_MESSAGES_PERMISSION, isCustomerMessageSetting } from "@/app/t/[slug]/settings/channels/customer-messages";
 import { locationInput } from "@/modules/company/location-input";
 import { GETTING_STARTED_STEPS, type GettingStartedKey } from "@/modules/reports/rules";
 import { toUserError } from "@/platform/commands";
@@ -36,14 +36,8 @@ type Saved = Set<"location" | "tax">;
 /** Keys of the start steps, in their order. The pages take titles and paths from the key. */
 export const ONBOARDING_STEPS = ["location", "services", "tax", "team"] as const;
 
-/**
- * The settings of the server, and the switch of receipts from #656 until it is on main: off by default, and only the
- * owner changes it. The server's own entry wins once it is there.
- */
-const SETTINGS = {
-  [CUSTOMER_MESSAGE_SETTINGS.receipts]: { value: z.boolean(), default: false },
-  ...SERVER_SETTINGS,
-} as const;
+/** The settings of the server, the switch of receipts (#656) among them. */
+const SETTINGS = SERVER_SETTINGS;
 const isSettingKey = (key: string): key is keyof typeof SETTINGS => Object.hasOwn(SETTINGS, key);
 
 const savedOf = (store: Store) => store.singleton("setup:saved", () => new Set()) as Saved;
@@ -171,7 +165,7 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         const key = String(args.key);
         if (!isSettingKey(key)) return { tenantSetting: null, errors: [error("VALIDATION", "invalid", `The setting ${key} does not exist.`, ["key"])] };
         // As the server (settingPermission): real customers get messages only when the owner agrees, so admins may not
-        // switch these; the switch of receipts too, until #656 puts it on the server.
+        // switch these.
         const needed = isServerSettingKey(key) ? settingPermission(key) : isCustomerMessageSetting(key) ? CUSTOMER_MESSAGES_PERMISSION : null;
         if (needed && !session.can(needed)) return { tenantSetting: null, errors: [error("FORBIDDEN", "owner_only", "Only an owner can change this setting.", ["key"])] };
         const parsed = SETTINGS[key].value.safeParse(args.value);
