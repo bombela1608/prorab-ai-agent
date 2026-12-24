@@ -208,6 +208,7 @@ Added in the pilot:
 | `npm run pilot:sample -- <slug>` | 50 random answers of AI for the check by hand | PILOT-I5 |
 | `npm run demo:build` | Builds a new copy of the demo company and switches to it | PILOT-B11 |
 | `npm run demo:purge` | Deletes the old copies of the demo company, with the database login of the purge job | PILOT-B11 |
+| `npm run test:sequences` | Runs the 1,000 random sequences of money steps; `npm test` runs 20 of them | PILOT-B5 |
 
 Added in v1.0:
 
