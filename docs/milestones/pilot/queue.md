@@ -10,6 +10,18 @@ Slices that a helper can pick, in order. Each slice is one pull request and one 
 - The switch "Messages to customers" (#675) silences receipts only. Emails with invoices always go out.
 - "Require review from Code Owners" stays off in the branch protection.
 
+## On hold and closed at the end of development
+
+Development closed on 2026-12-23 by the owner's order. Nothing below is started again without the owner.
+
+| Item | State | Reason |
+|---|---|---|
+| #745 AI agents in the app menu (epic), with #744, #738, #739, #740, #741, #742 and #410 (test chat) | On hold | Owner's decision: new tasks, not work in flight |
+| #743 Connect the real AI models | On hold | No paid AI for now (owner) |
+| #644 Nightly demo build in the release task on Fargate | Closed | No new cost (owner) |
+| #672 Customer portal pages (F6) | Closed | New work, not finished in flight |
+| `ecs:ListTasks` for the release role | Not done | Not needed for now (owner) |
+
 Rules for every slice:
 
 1. Take the first free slice of your list. Write your name on the issue, and mark it here in the pull request that changes the code.

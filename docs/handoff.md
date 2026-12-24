@@ -2,6 +2,35 @@
 
 The state of [MVP-I5](milestones/mvp/integration.md#mvp-i5-going-online) on 2026-12-19, for the next session. How to operate the platform is in [operations](operations.md). This page only says what is done, what is left, and who can do it.
 
+
+## End of development, 2026-12-23
+
+The owner closed development on 2026-12-23: the work in flight was finished, merged and released, and nothing new was started. Each story's **Status** in the [milestones](milestones/README.md) says what it has on `main`.
+
+### Live
+
+- The application at `https://app.prorabagent.com`, released from `main` by the workflow `Release` with the owner's approval. The MVP path from a request to a paid invoice, with the release gate on a production build before each release (#516).
+- The public demo at `/demo`, with a new copy every night, the tours of the office and the phone, and the link "Try the demo" on `prorabagent.com` (#598, #607, #668, #677).
+- The pilot parts merged by the close, each against its fake where an outside service is needed: the website chat and the inbox, knowledge, the AI assistant settings and its run with checks, handover, fallback and the daily cost limit (B3.1 to B3.5), quotes with PDF, emails, approval and acceptance by phone, refunds, credit notes, receipts and write-off, customer import and merge, the dashboard, tasks, notifications and search, the first part of customer sign-in and of messages by email and SMS, and the parts of scheduling listed in PILOT-B6 and PILOT-F8.
+- With no AI model connected, every conversation goes to a person. With no Stripe, Twilio or Amazon Location account, the fakes are refused in production, so those features stay off.
+
+### On hold
+
+- The AI agents in the menu: epic #745 with #744, #738 to #742 and #410. New tasks, by the owner's decision.
+- #743, connecting real AI models: no paid AI for now.
+- #644 (nightly demo build on Fargate) and #672 (customer portal pages): closed.
+- `ecs:ListTasks` for the release role: not needed for now.
+- All of v1.0, and the parts of the pilot that were not in flight: see the queue, ["On hold and closed"](milestones/pilot/queue.md#on-hold-and-closed-at-the-end-of-development).
+
+### Needs the owner
+
+- MVP-I5 item 1 (a colleague invited by hand) and item 4 (SES production access, so emails reach real inboxes).
+- To use AI in production: an OpenRouter key with a spend limit, Bedrock access to the model, the embeddings container online, and the daily cost limit per company (#743).
+- To take card payments, SMS and real positions: a Stripe account with Connect, a Twilio account with the SMS registration, and Amazon Location access.
+- Staging in AWS for PILOT-I4 and I6 (paid resources).
+- Texts for customers with a lawyer: terms, privacy, the sentence about SMS, and the text that tells a visitor they talk to an AI.
+- The answers in [open questions](OPEN_QUESTIONS.md), and the issues labelled `needs-owner`.
+
 ## Done
 
 - `infra/`: two CDK stacks in `us-east-1`. `ProrabBase` holds the DNS zone, the email domain and the image repository. `Prorab` holds the network, database, files, application, worker, release task and alarms.

@@ -60,7 +60,7 @@ The marketing page and the sign-in page get "Try the demo". The menu gets Inbox,
 
 As a visitor of the company's website, I ask a question and book without calling.
 
-**Status:** In progress. Built: the script `/widget.js`, the page `/frame` with the allowed websites as `frame-ancestors`, MessageList, Composer, AiBadge, the booking card, the step for a person, Spanish texts, the mock with written answers, and one host check in `src/proxy.ts`: widget.<platform> answers only the widget paths and the application host none of them (#179). Open: the booking card works only with the mock until PILOT-B3 sends proposals; the checks by hand of done when 1 (screen reader), 2 (WordPress), 3 (Lighthouse) and 4 (Firefox, Safari), as in [operations](../../operations.md#checking-the-chat-widget); during a rolling deploy the chat page can ask for files of the other version (#179) · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the script `/widget.js`, the page `/frame` with the allowed websites as `frame-ancestors`, MessageList, Composer, AiBadge, the booking card, the step for a person, Spanish texts, the mock with written answers, and one host check in `src/proxy.ts`: widget.<platform> answers only the widget paths and the application host none of them (#179). Open: the booking card works only with the mock until PILOT-B3 sends proposals; the checks by hand of done when 1 (screen reader), 2 (WordPress), 3 (Lighthouse) and 4 (Firefox, Safari), as in [operations](../../operations.md#checking-the-chat-widget); during a rolling deploy the chat page can ask for files of the other version (#179) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B1](backend.md#pilot-b1-conversations), [PILOT-B3](backend.md#pilot-b3-ai-assistant), the paths under `/widget` in [openapi.yaml](../../api/openapi.yaml); wireframes [chat](../../wireframes/widget.svg), [booking](../../wireframes/ai-booking.svg), [person](../../wireframes/widget-person.svg)
 
@@ -101,7 +101,7 @@ Operations: REST `/widget/sessions`, `/widget/messages`, `/widget/stream`, `/wid
 
 As an owner, I read conversations and take over when needed.
 
-**Status:** In progress. Built: `/inbox` with Waiting, Mine, With AI and All, and the count in the menu; `/inbox/[id]` with live messages, the reply, the internal note, taking over, resolve, spam, linking or making a customer, "New order" and "New lead" filled from the conversation, drafts on the device, and the keys J, T and R. Open: the sources and steps behind the AI badge come with PILOT-B3 (`aiRuns`); the next visit is read from the orders of the customer, and leads of a customer only as the lead of the conversation, because the API filters neither by customer · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: `/inbox` with Waiting, Mine, With AI and All, and the count in the menu; `/inbox/[id]` with live messages, the reply, the internal note, taking over, resolve, spam, linking or making a customer, "New order" and "New lead" filled from the conversation, drafts on the device, and the keys J, T and R. Open: the sources and steps behind the AI badge come with PILOT-B3 (`aiRuns`); the next visit is read from the orders of the customer, and leads of a customer only as the lead of the conversation, because the API filters neither by customer · **Needs:** MVP-I5
 
 **Read first:** [conversation workflow](../../state-machines.md#conversation), [PILOT-B1](backend.md#pilot-b1-conversations); wireframe [inbox](../../wireframes/inbox.svg)
 
@@ -139,7 +139,7 @@ Operations: `conversations`, `conversation`, `messages`, `conversationAccept`, `
 
 As an owner, I tell the AI how to talk and what it may use.
 
-**Status:** In progress. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. `/settings/assistant/website` is built on `channels` and `widgetSave`: allowed websites, greeting, main color, the code for the website with Copy, and whether the chat was seen on a website in the last 24 hours. `/settings/assistant` is built on `aiAgents` and `aiAgentSave` (#406): AI on or off in one click without a question, with the number of running conversations that go to people, and the name, tone, hours (Always, When we are open, When we are closed, own times with ScheduleField) and instructions of at most 2,000 characters. Open: on `/settings/assistant` the list before the first switch-on (#408), the test chat (#410) and the numbers of 7 days (#411); done when 2 is by hand · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. `/settings/knowledge` is built on the real operations of PILOT-B2 and tested against the mock: the audience is chosen before the upload, each document shows whether it is being read, is ready or failed with how to fix the file, "Read again", withdrawing after a question, and "Try a question" as a customer or as staff. Files go through `uploadCreate` and the file store, as other uploads. `/settings/assistant/website` is built on `channels` and `widgetSave`: allowed websites, greeting, main color, the code for the website with Copy, and whether the chat was seen on a website in the last 24 hours. `/settings/assistant` is built on `aiAgents` and `aiAgentSave` (#406): AI on or off in one click without a question, with the number of running conversations that go to people, and the name, tone, hours (Always, When we are open, When we are closed, own times with ScheduleField) and instructions of at most 2,000 characters. Open: on `/settings/assistant` the list before the first switch-on (#408), the test chat (#410) and the numbers of 7 days (#411); done when 2 is by hand · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B2](backend.md#pilot-b2-knowledge), [PILOT-B3](backend.md#pilot-b3-ai-assistant); wireframes [assistant](../../wireframes/agent-settings.svg), [knowledge](../../wireframes/knowledge.svg)
 
@@ -176,7 +176,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`, `con
 
 As an owner, I send a price offer and see the answer.
 
-**Status:** In progress. Built: the list by view with the days left (#477), the draft editor with live totals, saving 1 second after a change with the time shown, and the question before overwriting from another window (#479, #617; done when 2), start from a customer, review, send, revise and withdraw (#501), and `/settings/brand` (#423). Open: approval and acceptance by phone (#618), the portal page `/q/[token]` (#424), the ends of a quote (#425), and done when 1 and 3 · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the list by view with the days left (#477), the draft editor with live totals, saving 1 second after a change with the time shown, and the question before overwriting from another window (#479, #617; done when 2), start from a customer, review, send, revise and withdraw (#501), and `/settings/brand` (#423). Open: approval and acceptance by phone (#618), the portal page `/q/[token]` (#424), the ends of a quote (#425), and done when 1 and 3 · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B4](backend.md#pilot-b4-quotes), [quote workflow](../../state-machines.md#quote); wireframes [quotes](../../wireframes/quotes.svg), [quote](../../wireframes/quote-editor.svg), [customer view](../../wireframes/quote-public.svg), [brand](../../wireframes/branding.svg)
 
@@ -214,7 +214,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As an owner, I let customers pay by card and correct mistakes.
 
-**Status:** Not started · **Needs:** F4
+**Status:** Not started; closed on 2026-12-23 at the end of development · **Needs:** F4
 
 **Read first:** [PILOT-B5](backend.md#pilot-b5-card-payments), [payment workflow](../../state-machines.md#payment); wireframes [Stripe](../../wireframes/stripe-connect.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg), [invoice for the customer](../../wireframes/invoice-public.svg), [payments](../../wireframes/payments.svg)
 
@@ -248,7 +248,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a customer, I handle everything about my visits myself.
 
-**Status:** Not started · **Needs:** F1 for the chat, F4, F5
+**Status:** Not started; closed on 2026-12-23 at the end of development · **Needs:** F1 for the chat, F4, F5
 
 **Read first:** [PILOT-B7](backend.md#pilot-b7-customer-access), [portal schema](../../api/graphql/portal.graphql); wireframes [sign in](../../wireframes/customer-sign-in.svg), [code](../../wireframes/portal-code.svg), [home](../../wireframes/portal-home.svg), [booking](../../wireframes/portal-booking.svg), [visit](../../wireframes/portal-visit.svg), [link from the email](../../wireframes/portal-sign-in-link.svg), [orders](../../wireframes/portal-orders.svg), [chat](../../wireframes/portal-chat.svg), [profile](../../wireframes/portal-profile.svg)
 
@@ -288,7 +288,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 
 As an owner, I start with my existing customers and see how the month goes.
 
-**Status:** In progress. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23); its final pass (D27) adds phone stories of Orders, Team today and Customers, and the gate checks the live header, the choice of location and the third-wave blocks of each role. Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23); its final pass (D27) adds phone stories of Orders, Team today and Customers, and the gate checks the live header, the choice of location and the third-wave blocks of each role. Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B8](backend.md#pilot-b8-sms-and-email), [PILOT-B9](backend.md#pilot-b9-import-and-clean-records); wireframes [dashboard](../../wireframes/owner-dashboard.svg), [import](../../wireframes/customer-import.svg), [merge](../../wireframes/customer-merge.svg), [channels](../../wireframes/channels.svg)
 
@@ -352,7 +352,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 As an owner, I tell the system who can do what and when, so that it offers only times we can keep.
 
-**Status:** In progress. Built: the postal codes of a location, pasted as a list with wrong ones marked, as a part with its stories and the mock of `serviceAreas` and `serviceAreaSave` (#454). Open: the postal codes on `/settings/locations` once `serviceAreas` is built (#448), and the rest of the story · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the postal codes of a location, pasted as a list with wrong ones marked, as a part with its stories and the mock of `serviceAreas` and `serviceAreaSave` (#454). Open: the postal codes on `/settings/locations` once `serviceAreas` is built (#448), and the rest of the story · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B6](backend.md#pilot-b6-scheduling-in-real-life); wireframes [shifts](../../wireframes/shifts.svg), [hold](../../wireframes/order-hold.svg), [booking rules](../../wireframes/booking-rules.svg), [calendar](../../wireframes/calendar.svg)
 
@@ -387,7 +387,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 As a member of the team, I see what waits for me and find every record.
 
-**Status:** In progress. Built: the search in the top bar with the last 5 opened records (done when 1); the bell in the top bar with the number of unread notices, its list with "Show more", opening a notice marks it as read and leads to its record; the message and the optional sound for a conversation that starts to wait, and the number that waits in the title of the tab; `/me/notifications` with a switch for each topic on the page and by email, saved at once; the mock of the notifications. Tasks: `/tasks` with Mine, All and Done, late ones on top, finishing that can be undone for 5 seconds, opening again, and the form with title, person and due time; the open tasks of a lead, customer, order and invoice with a new task for the record; the mock of the tasks. Open: the tasks of quotes (with PILOT-F4), ActivityFeed; tasks of the person whose record they may not read are not changed or opened again until #225 is decided; the bell asks every 30 seconds until `notificationReceived` is built in PILOT-B10 · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the search in the top bar with the last 5 opened records (done when 1); the bell in the top bar with the number of unread notices, its list with "Show more", opening a notice marks it as read and leads to its record; the message and the optional sound for a conversation that starts to wait, and the number that waits in the title of the tab; `/me/notifications` with a switch for each topic on the page and by email, saved at once; the mock of the notifications. Tasks: `/tasks` with Mine, All and Done, late ones on top, finishing that can be undone for 5 seconds, opening again, and the form with title, person and due time; the open tasks of a lead, customer, order and invoice with a new task for the record; the mock of the tasks. Open: the tasks of quotes (with PILOT-F4), ActivityFeed; tasks of the person whose record they may not read are not changed or opened again until #225 is decided; the bell asks every 30 seconds until `notificationReceived` is built in PILOT-B10 · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B10](backend.md#pilot-b10-tasks-notifications-and-search); wireframes [tasks](../../wireframes/tasks.svg), [notifications](../../wireframes/notification-settings.svg), [bell](../../wireframes/notification-list.svg), [search](../../wireframes/search.svg)
 
@@ -416,7 +416,7 @@ Operations: `notifications`, `notificationRead`, `notificationReceived`, `notifi
 
 As a visitor of our website, I open the demo with one click and see what the product does.
 
-**Status:** In progress. Built (#585): `/demo` with "Look as the owner" and "Look as the specialist", the question before a real login is signed out, the page after the end of a demo session and while the demo is switched off, the link "Try the demo" on the sign-in page while the demo is on, and the demo session of the mock with the demo company `demo` and its two demo logins. A page of the demo company that asks for sign-in opens `/demo` with "The demo has ended", because only demo logins are its members. Built (#586): DemoBanner with "Create your company" and "Leave the demo" in the shell when `Tenant.isDemo`; `useReadOnly` and its reason also for the demo, so ActionButton and Form are disabled with "Changes are switched off in the demo."; forms of the demo can be filled in; dragging on Board and Calendar moves nothing and says why; the mock refuses every change in the demo company with `READ_ONLY` and `demo`, and gives it the example records of alpha; the walk of every staff page in `e2e/demo-read-only.spec.ts`. Open: "Show me around" with the tour (PILOT-F11); the link on the marketing page (#589) · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built (#585): `/demo` with "Look as the owner" and "Look as the specialist", the question before a real login is signed out, the page after the end of a demo session and while the demo is switched off, the link "Try the demo" on the sign-in page while the demo is on, and the demo session of the mock with the demo company `demo` and its two demo logins. A page of the demo company that asks for sign-in opens `/demo` with "The demo has ended", because only demo logins are its members. Built (#586): DemoBanner with "Create your company" and "Leave the demo" in the shell when `Tenant.isDemo`; `useReadOnly` and its reason also for the demo, so ActionButton and Form are disabled with "Changes are switched off in the demo."; forms of the demo can be filled in; dragging on Board and Calendar moves nothing and says why; the mock refuses every change in the demo company with `READ_ONLY` and `demo`, and gives it the example records of alpha; the walk of every staff page in `e2e/demo-read-only.spec.ts`. Open: "Show me around" with the tour (PILOT-F11); the link on the marketing page (#589) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B11](backend.md#pilot-b11-public-demo), [showing what is allowed](../../ui/README.md#showing-what-is-allowed); wireframes [demo start](../../wireframes/demo-start.svg), [demo](../../wireframes/demo.svg)
 
@@ -452,7 +452,7 @@ Operations: REST `/auth/demo`, `/auth/sign-out`; `tenant`, `account`
 
 As a visitor of the demo, I follow a short tour and understand what the product does for my company.
 
-**Status:** In progress. Built (#587): the component Tour in `src/ui` on Radix Popover, with its stories at 320 and 1280 px. Built: the steps of both tours in `src/app/demo/tours.ts` with their texts, the `data-tour` attributes of `src/app/demo/tour-targets.ts` on the pages, the query `demoRecords` for the ids of the records, the tour in the shell of the demo, "Show me around", "Take the phone tour" and "Take the office tour", and `e2e/demo-tour.spec.ts` (done when 1 and 2 with the mock). Left out until their pages are on main: office step 7 `/team/shifts` (PILOT-F8) and step 11 `/settings/assistant` (PILOT-F3). The texts of steps 2, 8 and 9 do not speak of AI sources, card payments, refunds or disputes yet, because B3 and B5 are not in the demo. Open: steps 7 and 11, those texts, and done when 3 · **Needs:** F10, F2, F4, F5, F7, F8, F9
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built (#587): the component Tour in `src/ui` on Radix Popover, with its stories at 320 and 1280 px. Built: the steps of both tours in `src/app/demo/tours.ts` with their texts, the `data-tour` attributes of `src/app/demo/tour-targets.ts` on the pages, the query `demoRecords` for the ids of the records, the tour in the shell of the demo, "Show me around", "Take the phone tour" and "Take the office tour", and `e2e/demo-tour.spec.ts` (done when 1 and 2 with the mock). Left out until their pages are on main: office step 7 `/team/shifts` (PILOT-F8) and step 11 `/settings/assistant` (PILOT-F3). The texts of steps 2, 8 and 9 do not speak of AI sources, card payments, refunds or disputes yet, because B3 and B5 are not in the demo. Open: steps 7 and 11, those texts, and done when 3 · **Needs:** F10, F2, F4, F5, F7, F8, F9
 
 **Read first:** [PILOT-F10](#pilot-f10-demo), `DEMO_RECORDS` in [PILOT-B11](backend.md#pilot-b11-public-demo); wireframes [tour](../../wireframes/tour.svg), [tour on a phone](../../wireframes/tour-phone.svg)
 
