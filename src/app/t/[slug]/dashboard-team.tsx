@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Avatar } from "@/ui/avatar";
 import { DashboardBlock } from "@/ui/dashboard-block";
 import { formatCalendarDate } from "@/ui/format";
 import { t } from "@/ui/messages";
@@ -53,9 +54,12 @@ export function TeamToday({ slug, rows, listHref, inviteHref, className }: TeamT
           {rows.map((row) => (
             <li key={row.employee.id}>
               <Link href={employeeHref(slug, row.employee)} className={ROW}>
+                <span className="flex min-w-0 items-center gap-3">
+                <Avatar name={row.employee.fullName} />
                 <span className="flex min-w-0 flex-col">
                   <span className="font-medium text-text">{row.employee.fullName}</span>
                   <span className="text-sm text-text-muted">{visitsText(row.visits)}</span>
+                </span>
                 </span>
                 <StatusBadge
                   machine="teamToday"

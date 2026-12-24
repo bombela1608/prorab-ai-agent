@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, signIn, toasts } from "./helpers";
 
 // PILOT-F7 D4 (#488): "My tasks" on the first screen, with the mock API. The dispatcher (Operations) adds a late task
 // through "Add a task", sees it on top with the word "Late", and finishes it with the checkbox and the undo of /tasks.
@@ -31,7 +31,7 @@ test("My tasks shows a late task on top, and its checkbox finishes it with 5 sec
   await done.click();
   await expect(block.getByText(title)).toHaveCount(0);
   // Other messages, such as one of the bell about a waiting conversation, can show at the same time.
-  const finished = page.getByRole("status").filter({ hasText: `Finished: ${title}` });
+  const finished = toasts(page).filter({ hasText: `Finished: ${title}` });
   await finished.getByRole("button", { name: "Undo" }).click();
   await expect(block.getByText(title)).toBeVisible();
 
