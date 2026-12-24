@@ -81,6 +81,11 @@ model Tenant {
   messages            Message[]
   handoffs            Handoff[]
   knowledgeDocuments  KnowledgeDocument[]
+  skills              Skill[]
+  employeeSkills      EmployeeSkill[]
+  serviceRequirements ServiceRequirement[]
+  shifts              Shift[]
+  serviceAreas        ServiceArea[]
   knowledgeVersions   KnowledgeDocumentVersion[]
   knowledgeChunks     KnowledgeChunk[]
   importJobs          ImportJob[]
@@ -154,6 +159,8 @@ model Location {
   orders        SalesOrder[]
   quotes        Quote[]
   appointments  Appointment[]
+  shifts        Shift[]
+  serviceAreas  ServiceArea[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, name])
@@ -459,6 +466,8 @@ model Employee {
   assignments  AppointmentAssignment[]
   timeOff      TimeOff[]
   payments     Payment[]
+  skills       EmployeeSkill[]
+  shifts       Shift[]
 
   @@unique([tenantId, id])
   @@map("employee")
@@ -504,28 +513,29 @@ model AuditLog {
 
 /// Anything sold or consumed. In the MVP only services. See docs/data-model/05-catalog.md#catalog_item.
 model CatalogItem {
-  id              String        @id @db.Uuid
-  tenantId        String        @map("tenant_id") @db.Uuid
+  id              String               @id @db.Uuid
+  tenantId        String               @map("tenant_id") @db.Uuid
   kind            String
   sku             String?
   barcode         String?
   name            String
   description     String?
-  unit            String        @default("each")
-  durationMinutes Int?          @map("duration_minutes")
-  trackStock      Boolean       @default(false) @map("track_stock")
-  taxCategory     String        @default("standard") @map("tax_category")
-  custom          Json          @default("{}")
-  place           String?       @default("customer")
-  archivedAt      DateTime?     @map("archived_at") @db.Timestamptz
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt       DateTime      @default(now()) @map("updated_at") @db.Timestamptz
-  version         Int           @default(1)
-  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  unit            String               @default("each")
+  durationMinutes Int?                 @map("duration_minutes")
+  trackStock      Boolean              @default(false) @map("track_stock")
+  taxCategory     String               @default("standard") @map("tax_category")
+  custom          Json                 @default("{}")
+  place           String?              @default("customer")
+  archivedAt      DateTime?            @map("archived_at") @db.Timestamptz
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  version         Int                  @default(1)
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   prices          Price[]
   orderLines      OrderLine[]
   invoiceLines    InvoiceLine[]
   quoteLines      QuoteLine[]
+  requirements    ServiceRequirement[]
 
   @@unique([tenantId, id])
   @@map("catalog_item")
@@ -1820,6 +1830,102 @@ model TenantBranding {
 
   @@unique([tenantId, id])
   @@map("tenant_branding")
+}
+
+/// Who can do what. See docs/data-model/03-organisation-and-hr.md#skill.
+model Skill {
+  id           String               @id @db.Uuid
+  tenantId     String               @map("tenant_id") @db.Uuid
+  name         String
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime             @default(now()) @map("updated_at") @db.Timestamptz
+  version      Int                  @default(1)
+  tenant       Tenant               @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employees    EmployeeSkill[]
+  requirements ServiceRequirement[]
+
+  @@unique([tenantId, id])
+  // Names are unique by (tenant_id, lower(name)), an index the migration makes by hand.
+  @@map("skill")
+}
+
+/// A skill of an employee. See docs/data-model/03-organisation-and-hr.md#employee_skill.
+model EmployeeSkill {
+  id             String    @id @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  skillId        String    @map("skill_id") @db.Uuid
+  certifiedUntil DateTime? @map("certified_until") @db.Date
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int       @default(1)
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee       Employee  @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  skill          Skill     @relation(fields: [tenantId, skillId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, employeeId, skillId])
+  @@map("employee_skill")
+}
+
+/// What a service needs. See docs/data-model/05-catalog.md#service_requirement.
+model ServiceRequirement {
+  id            String      @id @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  catalogItemId String      @map("catalog_item_id") @db.Uuid
+  skillId       String?     @map("skill_id") @db.Uuid
+  resourceKind  String?     @map("resource_kind")
+  quantity      Int         @default(1)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  version       Int         @default(1)
+  tenant        Tenant      @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  catalogItem   CatalogItem @relation(fields: [tenantId, catalogItemId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  skill         Skill?      @relation(fields: [tenantId, skillId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, catalogItemId])
+  @@map("service_requirement")
+}
+
+/// Planned working time. See docs/data-model/03-organisation-and-hr.md#shift.
+model Shift {
+  id         String   @id @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  employeeId String   @map("employee_id") @db.Uuid
+  locationId String   @map("location_id") @db.Uuid
+  startsAt   DateTime @map("starts_at") @db.Timestamptz
+  endsAt     DateTime @map("ends_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version    Int      @default(1)
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  employee   Employee @relation(fields: [tenantId, employeeId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location   Location @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, employeeId, startsAt])
+  @@map("shift")
+}
+
+/// Where a location serves. See docs/data-model/05-catalog.md#service_area.
+model ServiceArea {
+  id          String   @id @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  locationId  String   @map("location_id") @db.Uuid
+  name        String
+  postalCodes String[] @map("postal_codes")
+  travelFee   BigInt   @default(0) @map("travel_fee")
+  currency    String   @db.Char(3)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz
+  version     Int      @default(1)
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  location    Location @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, locationId, name])
+  @@map("service_area")
 }
 
 /// The cost that a run of AI may still spend, held while it runs so runs at the same time stay within the daily limit.

@@ -17,6 +17,8 @@ import { reportResolvers } from "@/modules/reports";
 import { subscribeNotificationReceived } from "@/modules/notifications/live";
 import { taskResolvers } from "@/modules/tasks/graphql";
 import { quoteResolvers } from "@/modules/quotes/graphql";
+import { scheduleResolvers } from "@/modules/schedule";
+import { catalogResolvers } from "@/modules/catalog";
 import { financeResolvers } from "@/modules/finance/graphql";
 import { demoResolvers } from "@/modules/demo/graphql";
 
@@ -729,27 +731,27 @@ ServiceAreaPayloadRef.implement({ fields: (t) => ({
   }) });
 
 builder.objectFields(EmployeeRef, (t) => ({
-    skills: t.field({ type: [SkillRef], nullable: { list: false, items: false }, resolve: notBuilt("Employee.skills") }),
+    skills: t.field({ type: [SkillRef], nullable: { list: false, items: false }, resolve: scheduleResolvers.employeeSkills as never }),
 }));
 
 builder.objectFields(CatalogItemRef, (t) => ({
     place: t.field({ type: ServicePlaceRef, nullable: true, description: "Null for items that are not services.", resolve: get("place") }),
     category: t.field({ type: CatalogCategoryRef, nullable: true, resolve: notBuilt("CatalogItem.category") }),
     components: t.field({ type: [BundleComponentRef], nullable: { list: false, items: false }, resolve: notBuilt("CatalogItem.components") }),
-    requirements: t.field({ type: [ServiceRequirementRef], nullable: { list: false, items: false }, resolve: notBuilt("CatalogItem.requirements") }),
+    requirements: t.field({ type: [ServiceRequirementRef], nullable: { list: false, items: false }, resolve: catalogResolvers.requirements as never }),
 }));
 
 builder.queryFields((t) => ({
     catalogCategories: t.field({ type: [CatalogCategoryRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: notBuilt("catalogCategories") }),
-    skills: t.field({ type: [SkillRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: notBuilt("skills") }),
-    serviceAreas: t.field({ type: [ServiceAreaRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: notBuilt("serviceAreas") }),
+    skills: t.field({ type: [SkillRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: scheduleResolvers.skills }),
+    serviceAreas: t.field({ type: [ServiceAreaRef], nullable: { list: false, items: false }, extensions: { directives: { auth: { permission: "catalog.read" } } }, resolve: scheduleResolvers.serviceAreas }),
 }));
 
 builder.mutationFields((t) => ({
     catalogCategorySave: t.field({ type: CatalogCategoryPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), parentId: t.arg({ type: "ID", required: false, }), archived: t.arg({ type: "Boolean", required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: notBuilt("catalogCategorySave") }),
-    skillSave: t.field({ type: SkillPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: notBuilt("skillSave") }),
-    employeeSkillsSet: t.field({ type: EmployeePayloadRef, nullable: false, args: { employeeId: t.arg({ type: "ID", required: true, }), skillIds: t.arg({ type: ["ID"], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "employee.manage" } } }, resolve: notBuilt("employeeSkillsSet") }),
-    serviceAreaSave: t.field({ type: ServiceAreaPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), locationId: t.arg({ type: "ID", required: true, }), postalCodes: t.arg({ type: ["String"], required: { list: true, items: true }, }), travelFee: t.arg({ type: MoneyInputRef, required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: notBuilt("serviceAreaSave") }),
+    skillSave: t.field({ type: SkillPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: scheduleResolvers.skillSave }),
+    employeeSkillsSet: t.field({ type: EmployeePayloadRef, nullable: false, args: { employeeId: t.arg({ type: "ID", required: true, }), skillIds: t.arg({ type: ["ID"], required: { list: true, items: true }, }) }, extensions: { directives: { auth: { permission: "employee.manage" } } }, resolve: scheduleResolvers.employeeSkillsSet }),
+    serviceAreaSave: t.field({ type: ServiceAreaPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), name: t.arg({ type: "String", required: true, }), locationId: t.arg({ type: "ID", required: true, }), postalCodes: t.arg({ type: ["String"], required: { list: true, items: true }, }), travelFee: t.arg({ type: MoneyInputRef, required: false, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "catalog.manage" } } }, resolve: scheduleResolvers.serviceAreaSave }),
 }));
 
 QuoteRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -866,7 +868,7 @@ builder.mutationFields((t) => ({
 }));
 
 builder.objectFields(SlotRef, (t) => ({
-    team: t.field({ type: [EmployeeRef], nullable: { list: false, items: false }, description: "Employees who must come together. Empty if one person is enough. If it is filled, employees is empty.", resolve: notBuilt("Slot.team") }),
+    team: t.field({ type: [EmployeeRef], nullable: { list: false, items: false }, description: "Employees who must come together. Empty if one person is enough. If it is filled, employees is empty.", resolve: get("team") }),
 }));
 
 ShiftRef.implement({ interfaces: [NodeRef], fields: (t) => ({
@@ -900,12 +902,12 @@ builder.objectFields(AppointmentRef, (t) => ({
 }));
 
 builder.queryFields((t) => ({
-    shifts: t.field({ type: [ShiftRef], nullable: { list: false, items: false }, description: "At most 62 days in period, else VALIDATION, because the list has no pages.", args: { period: t.arg({ type: DateTimeRangeRef, required: true, }), employeeIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, resolve: notBuilt("shifts") }),
+    shifts: t.field({ type: [ShiftRef], nullable: { list: false, items: false }, description: "At most 62 days in period, else VALIDATION, because the list has no pages.", args: { period: t.arg({ type: DateTimeRangeRef, required: true, }), employeeIds: t.arg({ type: ["ID"], required: { list: false, items: true }, }) }, extensions: { directives: { auth: { permission: "schedule.read" } } }, resolve: scheduleResolvers.shifts }),
 }));
 
 builder.mutationFields((t) => ({
-    shiftSave: t.field({ type: ShiftPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), employeeId: t.arg({ type: "ID", required: true, }), locationId: t.arg({ type: "ID", required: true, }), startsAt: t.arg({ type: "DateTime", required: true, }), endsAt: t.arg({ type: "DateTime", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "shift.manage" } } }, resolve: notBuilt("shiftSave") }),
-    shiftDelete: t.field({ type: DeletePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "shift.manage" } } }, resolve: notBuilt("shiftDelete") }),
+    shiftSave: t.field({ type: ShiftPayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: false, }), employeeId: t.arg({ type: "ID", required: true, }), locationId: t.arg({ type: "ID", required: true, }), startsAt: t.arg({ type: "DateTime", required: true, }), endsAt: t.arg({ type: "DateTime", required: true, }), version: t.arg({ type: "Int", required: false, }) }, extensions: { directives: { auth: { permission: "shift.manage" } } }, resolve: scheduleResolvers.shiftSave }),
+    shiftDelete: t.field({ type: DeletePayloadRef, nullable: false, args: { id: t.arg({ type: "ID", required: true, }) }, extensions: { directives: { auth: { permission: "shift.manage" } } }, resolve: scheduleResolvers.shiftDelete }),
 }));
 
 CreditNoteRef.implement({ interfaces: [NodeRef], fields: (t) => ({
