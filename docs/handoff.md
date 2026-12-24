@@ -25,11 +25,19 @@ The owner closed development on 2026-12-23: the work in flight was finished, mer
 ### Needs the owner
 
 - MVP-I5 item 1 (a colleague invited by hand) and item 4 (SES production access, so emails reach real inboxes).
+- The other SES steps of #636: the tests with the SES mailbox simulator, and optionally removing the old identity in Oregon. The owner confirmed the subscription of `EmailFeedback` on 2026-12-24.
 - To use AI in production: an OpenRouter key with a spend limit, Bedrock access to the model, the embeddings container online, and the daily cost limit per company (#743).
 - To take card payments, SMS and real positions: a Stripe account with Connect, a Twilio account with the SMS registration, and Amazon Location access.
 - Staging in AWS for PILOT-I4 and I6 (paid resources).
 - Texts for customers with a lawyer: terms, privacy, the sentence about SMS, and the text that tells a visitor they talk to an AI.
 - The answers in [open questions](OPEN_QUESTIONS.md), and the issues labelled `needs-owner`.
+
+### Next, after the close-out
+
+Only after development is closed, on the owner's Mac (owner's asks of 2026-12-23 and 2026-12-24):
+
+1. Clean caches that rebuild themselves: the npm cache, `.next`, and build and test caches. Personal files, projects and anything uncertain stay untouched. Report what was removed and the space freed.
+2. Make the Mac faster, because it runs very slowly.
 
 ## Done
 
