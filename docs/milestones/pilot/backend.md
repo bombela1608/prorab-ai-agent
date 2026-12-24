@@ -416,7 +416,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** In progress. Built: the tables of shifts, skills and the skills of a service; `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employeeSkillsSet` and `requirements` in `catalogItemSave` (#444); free times and booking with shifts and skills, `Slot.team` and `skill_missing` (#445, done when 1 without travel); service areas, `serviceAreas`, `serviceAreaSave` and the location of an online booking (#448, done when 1 for areas). Open: the geocoder and travel (#446, #447), hold and rework (#450), late cancelling (#451) · **Needs:** B10
+**Status:** In progress. Built: the interface `Geocoder` in `src/platform/geocoder` with the adapters `amazon-location` and `simulated`, the fake and their contract tests; `GEOCODER_ADAPTER` and `GEOCODER_REGION` checked at the start (`simulated` refused online, no fake in production) (#446). Open: the IAM action `geo-places:Geocode` and the setting online, which wait for the owner; the lookup of the worker after saving an address; the rest of the story · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -460,8 +460,6 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 **Decided**
 - Without a shift, the opening hours count.
-- A week with a shift of an employee at any location makes the days of that week without a shift free days. Only the shifts at the location of a visit count as working time there. The week is counted in the time zone of that location (#445, decided by team in owner's absence).
-- Two services that need the same skill need it once, with the larger number of people. A team has the fewest people first, then the fewest visits on that day, then the names in order; at most 2,000 groups are tried for one start (#445, decided by team in owner's absence).
 - Travel time is the distance between addresses at 35 km per hour, at least 10 minutes. The distance is the straight line. If a position is not known, it is 30 minutes. Two visits at the same address need none.
 - The position of an address is looked up once, when the address is saved, with Amazon Location Service in our AWS account. The request contains only the address, and the stored-results option is used. If it fails, saving still works, and the worker tries again. The worker does the lookup after saving. Until then the address has no position.
 - On a local machine the adapter `simulated` finds the position, without a network call. It takes a random point within 15 km of one fixed centre. The random seed is the address, so the same address always has the same position. An address with the word `Nowhere` has no position, to try the 30 minutes. The application does not start online with this adapter.
@@ -472,7 +470,6 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 - The fee is an amount, with the tax rate of the company. The invoice names the order in its text but is not linked to it, because the balance of a cancelled order is zero.
 - `certified_until` and resources such as rooms stay unused.
 - Travel fees are not charged. `travelFee` of an area returns `VALIDATION` unless it is zero.
-- Postal codes are stored without spaces at the ends and in capital letters. A US ZIP+4 such as 98101-1234 matches the list entry 98101. A postal code can be listed by one location only, and `serviceAreaSave` refuses it with `postal_code_taken`; areas of one location may share codes. Areas of archived locations do not count. An online booking without a postal code is outside when a location has a list (#448, decided by team in owner's absence).
 
 **Not here:** Routes and real traffic, planning of shifts, resources, tracking (later).
 
@@ -487,7 +484,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 As a developer, I let customers in without opening anything else.
 
-**Status:** Not started · **Needs:** B3, B4, B5, B6
+**Status:** In progress. Built in part 1 (started before B3, B5 and B6 are done, decided on 2026-12-23 in #389): sign-in by a link or a code (`/auth/magic-link`, `/auth/magic-link/confirm` and `/auth/sign-out` on the host of the company), the session in the cookie `__Host-portal-session`, `profile`, `profileSave`, `addressSave`, and the customer's own `orders`, `order`, `quotes` and `invoices` (done when 1, 2, 3, 4 and 7). Until B6 the `cancellation` of an open order is `ASK` and `canReschedule` is false; until B5 `canPay` is false. Open: booking, free times, moving and cancelling (with B6), `quoteAccept` and `quoteDecline` with a session, the chat (with B3), done when 5 and 6 · **Needs:** B3, B4, B5, B6
 
 **Read first:** [identity](../../multi-tenancy.md#identity), [portal schema](../../api/graphql/portal.graphql), the paths `/auth/magic-link` in [openapi.yaml](../../api/openapi.yaml)
 
@@ -524,6 +521,9 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 **Decided**
 - A link for sign-in is valid for 15 minutes. The session lasts 90 days, and ends after 30 days without use.
 - Merging the customer, anonymising them, and disabling the login end all sessions of the login at once.
+- When the office removes an email from a customer, the login made with it is disabled and its sessions end (decided in #389). When the office adds the email back, the login works again with a new sign-in; its old sessions stay ended (#663).
+- The link of the email has the token in the fragment, `{slug}.<platform>/sign-in#<token>`, so it reaches no log and no `Referer`. The page posts it to `/auth/magic-link/confirm`.
+- The code and the mark of the browser are stored as an HMAC with the signing key, so a copy of the database gives no live code. `/auth/magic-link/confirm` takes 60 requests a minute per IP.
 - `POST /auth/magic-link` sends at most 3 emails per address in an hour, as for staff. Above that it still answers `202` and sends nothing.
 - If the email belongs to one known customer, the login is joined to it after the email is confirmed. Otherwise a new customer is created. If it belongs to several, a new one is created, and the office gets a task to merge them.
 - A customer can have several logins, such as two people of one firm.
