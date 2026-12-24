@@ -41,7 +41,7 @@ import { alphaEmployees, alphaLocations, alphaServices, alphaTaxRates, DEMO_LOGI
 import { isNodeType } from "./generate";
 import { fileResolvers } from "./files";
 import { importResolvers } from "./imports";
-import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, settleCustomers } from "./invoices";
+import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, pilotInvoiceEvents, settleCustomers } from "./invoices";
 import { brandingResolvers } from "./branding";
 import { portalResolvers } from "./portal";
 import { portalSchema } from "@/platform/graphql/portal/schema";
@@ -863,6 +863,9 @@ function fieldResolver(type: GraphQLObjectType, field: GraphQLField<unknown, unk
       return team.eventsOf(record as MockRecord, context);
     }
     if (field.name === "allowedEvents" && record.__typename === "Conversation" && typeof record.status === "string") return conversationEvents(record.status, context.session);
+    if (field.name === "allowedEvents" && record.__typename === "Invoice" && typeof record.status === "string") {
+      return [...allowedEvents(catalog, record as MockRecord, context.session), ...pilotInvoiceEvents(record.status, context.session)];
+    }
     if (field.name === "allowedEvents" && typeof record.__typename === "string" && typeof record.status === "string") {
       return allowedEvents(catalog, record as MockRecord, context.session);
     }
