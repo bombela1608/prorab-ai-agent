@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { Prisma } from "@/generated/prisma/client";
+import { addressSchema } from "@/modules/company/location-input";
 import type { BusinessHours } from "@/modules/company/business-hours";
 import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
@@ -7,7 +9,8 @@ import { customersInRange } from "@/modules/crm/queries";
 import { employeesInRange } from "@/modules/team/queries";
 import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { APPOINTMENT, created, HOLD_EXPIRED, mustTransition, startTimer, transition } from "@/platform/transitions";
-import { afterLastDay, withinOpeningHours } from "./free-time";
+import { missingSkills, requirementsOf, shiftPlan, skillsOf } from "./availability";
+import { afterLastDay, workWindows } from "./free-time";
 import { ordersInRange, visitsInRange } from "./queries";
 import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX, visitStepRefusal } from "./rules";
 import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
@@ -32,13 +35,17 @@ const appointmentInput = z.object({
   addressId: id.nullish(),
   locationId: id,
   employeeIds: z.array(id),
+  /** The address of a time held in the chat before the customer exists (PILOT-B3). Only without an order. */
+  heldAddress: addressSchema.nullish(),
+  /** The chat that holds the time. The limits of held times count by it (PILOT-B3). */
+  conversationId: id.nullish(),
 });
 
 const invalid = (field: string[], message: string, reason = "invalid"): UserError => ({ code: "VALIDATION", reason, message, field });
 const guard = (reason: string | null, message: string): UserError => ({ code: "GUARD_FAILED", ...(reason ? { reason } : {}), message });
 const TIME_TAKEN: UserError = { code: "CONFLICT", reason: "time_taken", message: "Someone on the team is not free at this time." };
 
-/** The code of Postgres for a broken exclusion constraint. appointment_assignment_no_overlap is the only one. */
+/** The code of Postgres for a broken exclusion constraint: appointment_assignment_no_overlap or shift_no_overlap. */
 const EXCLUSION_VIOLATION = "23P01";
 
 /**
@@ -70,7 +77,7 @@ async function releaseExpiredHolds(scope: CommandScope) {
  * Why employees cannot do a visit at a time, or null if they can: unknown or left, outside the opening hours of the
  * location, or time off. Taken times are refused by the database when the visit is written.
  */
-async function employeeProblem(scope: CommandScope, input: { employeeIds: readonly string[]; startsAt: Date; endsAt: Date; locationId: string }): Promise<UserError | null> {
+async function employeeProblem(scope: CommandScope, input: { employeeIds: readonly string[]; startsAt: Date; endsAt: Date; locationId: string; orderId?: string | null }): Promise<UserError | null> {
   const { tx } = scope;
   // Each employee once: a repeated id would conflict with itself and answer time_taken.
   if (new Set(input.employeeIds).size !== input.employeeIds.length) return invalid(["input", "employeeIds"], "An employee is chosen twice.");
@@ -85,13 +92,32 @@ async function employeeProblem(scope: CommandScope, input: { employeeIds: readon
   // visit must end by then, as free times count it.
   if (employees.some((employee) => employee.leftOn && input.endsAt.getTime() > afterLastDay(employee.leftOn, location.timeZone).getTime()))
     return guard("employee_left", "The employee has left the company.");
-  if (!withinOpeningHours(location.businessHours as BusinessHours, location.timeZone, input.startsAt, input.endsAt))
-    return guard("outside_hours", "This time is outside the opening hours.");
+  // Each employee works then: in a shift in a week with a shift, else in the opening hours (PILOT-B6).
+  const plan = await shiftPlan(tx, { employeeIds: input.employeeIds, locationId: location.id, zone: location.timeZone, from: input.startsAt, to: input.endsAt });
+  const windows = workWindows({ hours: location.businessHours as BusinessHours, zone: location.timeZone, from: input.startsAt, to: input.endsAt, employeeIds: input.employeeIds, plan });
+  const works = (employeeId: string) => (windows.get(employeeId) ?? []).some((window) => window.from <= input.startsAt.getTime() && input.endsAt.getTime() <= window.to);
+  if (!input.employeeIds.every(works)) return guard("outside_hours", "This time is outside the working time.");
   const away = await tx.timeOff.count({
     where: { employeeId: { in: [...input.employeeIds] }, startsAt: { lt: input.endsAt }, endsAt: { gt: input.startsAt }, decision: { not: "rejected" } },
   });
   if (away > 0) return guard("time_off", "The employee has time off then.");
-  return null;
+  return input.orderId ? skillProblem(scope, input.orderId, input.employeeIds) : null;
+}
+
+/**
+ * The employees of a visit together must have the skills that the services of its order need, each with its number of
+ * people; one person can cover several (PILOT-B6). Otherwise GUARD_FAILED with `skill_missing` and the names of the
+ * missing skills in `details`. Cost: two or three queries.
+ */
+async function skillProblem(scope: CommandScope, orderId: string, employeeIds: readonly string[]): Promise<UserError | null> {
+  const { tx } = scope;
+  const lines = await tx.orderLine.findMany({ where: { orderId, removedAt: null, catalogItemId: { not: null } }, select: { catalogItemId: true } });
+  const needed = await requirementsOf(tx, lines.map((line) => line.catalogItemId!));
+  if (needed.size === 0) return null;
+  const missing = missingSkills(needed, employeeIds, await skillsOf(tx, employeeIds, [...needed.keys()]));
+  if (missing.length === 0) return null;
+  const names = (await tx.skill.findMany({ where: { id: { in: missing } }, select: { name: true }, orderBy: { name: "asc" } })).map((skill) => skill.name);
+  return { code: "GUARD_FAILED", reason: "skill_missing", message: "The employees of the visit do not have every skill that it needs.", details: { skills: names } };
 }
 
 /**
@@ -127,7 +153,8 @@ export const holdAppointment = defineCommand({
     if (!(KINDS as readonly string[]).includes(input.kind)) errors.push(invalid(["input", "kind"], "This kind of visit does not exist in the MVP."));
     if (input.endsAt <= input.startsAt) errors.push(invalid(["input", "endsAt"], "The end is before the start."));
     if (input.employeeIds.length === 0) errors.push(invalid(["input", "employeeIds"], "Choose who comes.", "required"));
-    if (input.kind === "ON_SITE" && !input.addressId) errors.push(invalid(["input", "addressId"], "A visit at an address needs the address.", "required"));
+    if (input.heldAddress && (input.orderId || input.addressId)) errors.push(invalid(["input", "heldAddress"], "A held address is only for a time without an order."));
+    if (input.kind === "ON_SITE" && !input.addressId && !input.heldAddress) errors.push(invalid(["input", "addressId"], "A visit at an address needs the address.", "required"));
     if (errors.length > 0) return refused(...errors);
     if (input.startsAt.getTime() < now.getTime() - PAST_START_MINUTES * MINUTE_MS) return refused(guard("time_past", "This time is in the past."));
     const locations = scopeFilter(scope, "schedule.manage").locationIds;
@@ -159,7 +186,7 @@ export const holdAppointment = defineCommand({
 
     await lockEmployees(scope, input.employeeIds);
     await releaseExpiredHolds(scope);
-    const problem = await employeeProblem(scope, input);
+    const problem = await employeeProblem(scope, { ...input, orderId: order?.id ?? null });
     if (problem) return current ? refusedWith({ id: current.id }, problem) : refused(problem);
 
     const holdExpiresAt = new Date(now.getTime() + HOLD_MINUTES * MINUTE_MS);
@@ -172,6 +199,8 @@ export const holdAppointment = defineCommand({
       addressId: input.addressId ?? null,
       locationId: input.locationId,
       followUpOfId: input.followUpOfId ?? null,
+      heldAddress: input.heldAddress ?? Prisma.DbNull,
+      conversationId: input.conversationId ?? current?.conversationId ?? null,
       updatedAt: now,
     };
     const visitId = current?.id ?? newId();
@@ -309,7 +338,7 @@ export const rescheduleAppointment = defineCommand({
     if (!result.ok) return refusedWith({ id: visit.id }, ...result.errors);
     await lockEmployees(scope, employeeIds);
     await releaseExpiredHolds(scope);
-    const problem = await employeeProblem(scope, { employeeIds, startsAt: input.startsAt, endsAt: input.endsAt, locationId: visit.locationId });
+    const problem = await employeeProblem(scope, { employeeIds, startsAt: input.startsAt, endsAt: input.endsAt, locationId: visit.locationId, orderId: visit.orderId });
     // Refusing throws, so the status and history written above are rolled back with the rest.
     if (problem) throw new RefusedError([problem]);
     await tx.appointment.update({
@@ -335,7 +364,7 @@ export const reassignAppointment = defineCommand({
     if (!result.ok) return refusedWith({ id: visit.id }, ...result.errors);
     await lockEmployees(scope, input.employeeIds);
     await releaseExpiredHolds(scope);
-    const problem = await employeeProblem(scope, { employeeIds: input.employeeIds, startsAt: visit.startsAt, endsAt: visit.endsAt, locationId: visit.locationId });
+    const problem = await employeeProblem(scope, { employeeIds: input.employeeIds, startsAt: visit.startsAt, endsAt: visit.endsAt, locationId: visit.locationId, orderId: visit.orderId });
     if (problem) throw new RefusedError([problem]);
     await assign(scope, visit.id, input.employeeIds, visit.startsAt, visit.endsAt);
     return ok({ id: visit.id });

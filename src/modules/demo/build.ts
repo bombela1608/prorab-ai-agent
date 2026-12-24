@@ -7,6 +7,7 @@ import { asSystem } from "@/platform/tenancy";
 import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { DEMO_LOGINS, DEMO_PAST_DAYS, LOCATION, type DemoLogin } from "./data";
+import { demoModel, forgetDemoModel } from "@/modules/ai/model/demo";
 import { DEMO_NUMBERS } from "./records";
 import { DemoRun } from "./runner";
 import { demoSteps, type Series, type Step } from "./script";
@@ -127,11 +128,18 @@ export async function buildDemoCompany(options: BuildOptions): Promise<{ id: str
       },
     },
   );
-  await run.settle();
-  for (const step of steps) {
-    await run.at(step.at);
-    await step.run();
+  // The copy answers with the demo model while it is built, and only with the answers that the script writes; without
+  // one its conversations go to people (PILOT-B11). After the build the copy has no model.
+  demoModel(id);
+  try {
+    await run.settle();
+    for (const step of steps) {
+      await run.at(step.at);
+      await step.run();
+    }
+    await run.settle();
+  } finally {
+    forgetDemoModel(id);
   }
-  await run.settle();
   return { id, slug: options.slug };
 }

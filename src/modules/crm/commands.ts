@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import { addressSaved, sameAddress } from "@/modules/company/address-saved";
 import { addressSchema } from "@/modules/company/location-input";
 import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResult, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
@@ -8,6 +9,7 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { lockCurrency } from "@/platform/tenancy";
 import { LEAD, transition, type TransitionData } from "@/platform/transitions";
 import { createLead } from "./new-lead";
+import { mergedCustomerError } from "./merged";
 import { customersInRange, isNoteSubject, leadsInRange, NOTE_SUBJECTS, subjectLabel } from "./queries";
 import { CRM_NAME_MAX, CRM_TEXT_MAX, DEFAULT_PIPELINE, DEFAULT_SOURCES, DEFAULT_STAGES, DISQUALIFY_REASONS, QUOTED_STAGE, normalContact, normalContactEmail, normalPhone } from "./rules";
 import { PENDING_STATUSES } from "@/modules/finance/rules";
@@ -188,8 +190,14 @@ export const saveCustomer = defineCommand({
       for (const address of input.addresses) {
         const fields = { label: address.label?.trim() || null, address: address.address, accessNotes: address.accessNotes?.trim() || null, updatedAt: now };
         const existing = address.id ? await tx.customerAddress.findFirst({ where: { id: address.id, customerId: savedId } }) : null;
-        if (existing) await tx.customerAddress.update({ where: { id: existing.id }, data: { ...fields, archivedAt: null, version: { increment: 1 } } });
-        else await tx.customerAddress.create({ data: { id: newId(), tenantId, customerId: savedId, ...fields, createdAt: now } });
+        if (existing) {
+          await tx.customerAddress.update({ where: { id: existing.id }, data: { ...fields, archivedAt: null, version: { increment: 1 } } });
+          if (!sameAddress(existing.address, fields.address)) await addressSaved(scope, { type: "customer_address", id: existing.id });
+        } else {
+          const addressId = newId();
+          await tx.customerAddress.create({ data: { id: addressId, tenantId, customerId: savedId, ...fields, createdAt: now } });
+          await addressSaved(scope, { type: "customer_address", id: addressId });
+        }
       }
     }
     return ok({ id: savedId });
@@ -249,6 +257,35 @@ export async function customerForLead(scope: CommandScope, lead: { contactName: 
   });
   await writeContacts(scope, customerId, contacts.map((contact) => ({ ...contact, name: null, isPrimary: true })));
   return customerId;
+}
+
+/**
+ * The customer of a booking in the chat (PILOT-B3), with the address of the visit. A verified customer of the chat gets
+ * the order: their name and contacts stay, and the address is added. Otherwise a new customer is always made, and
+ * `known` names the customer that has the same phone or email, so the office can merge them; nothing is added to it.
+ * Cost: one read of the known customer, the inserts of the customer, contacts and address.
+ */
+export async function customerFromChat(
+  scope: CommandScope,
+  input: { verifiedCustomerId: string | null; name: string; phone: string; email: string | null; address: Record<string, unknown> | null },
+): Promise<{ customerId: string; addressId: string | null; known: string | null }> {
+  const { tx, tenantId, now } = scope;
+  const addAddress = async (customerId: string) => {
+    if (!input.address) return null;
+    const addressId = newId();
+    await tx.customerAddress.create({ data: { id: addressId, tenantId, customerId, address: input.address as object, createdAt: now, updatedAt: now } });
+    return addressId;
+  };
+  if (input.verifiedCustomerId) return { customerId: input.verifiedCustomerId, addressId: await addAddress(input.verifiedCustomerId), known: null };
+  const contacts = [
+    { kind: "phone", value: input.phone, valueNormalized: input.phone },
+    ...(input.email ? [{ kind: "email", value: input.email, valueNormalized: input.email }] : []),
+  ];
+  const known = await knownCustomer(scope, contacts, null);
+  const customerId = newId();
+  await tx.customer.create({ data: { id: customerId, tenantId, kind: "person", displayName: input.name, createdAt: now, updatedAt: now } });
+  await writeContacts(scope, customerId, contacts.map((contact) => ({ ...contact, name: null, isPrimary: true })));
+  return { customerId, addressId: await addAddress(customerId), known: known?.id ?? null };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -369,8 +406,12 @@ export const saveLead = defineCommand({
     // The customer a lead has already stays, also when it was archived since.
     const linked = existing?.customerId ?? null;
     const choosable = scope.can("customer.read") ? customersInRange(scopeFilter(scope, "customer.read")) : null;
-    if (input.customerId && input.customerId !== linked && (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0)) {
-      errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+    if (input.customerId && input.customerId !== linked) {
+      const merged = await mergedCustomerError(scope, input.customerId, ["input", "customerId"]);
+      if (merged) errors.push(merged);
+      else if (!choosable || (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null, mergedIntoId: null }, choosable] } })) === 0) {
+        errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+      }
     }
     // The conversation of a new lead: one of customers, read by conversation.read, which has no narrower range.
     const conversationId = !leadId && input.conversationId ? input.conversationId : null;

@@ -1,0 +1,35 @@
+{
+  "name": "Todos los servicios, en español",
+  "kind": "ordinary",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "¿Qué servicios ofrecen?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": ""
+              }
+            }
+          ]
+        },
+        {
+          "text": "Ofrecemos limpieza de ventanas por {{price:Window cleaning}}, limpieza de canaletas por {{price:Gutter cleaning}}, lavado a presión por {{price:Pressure washing}} y reparación de mosquiteros por {{price:Screen repair}}."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "200.00 USD"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

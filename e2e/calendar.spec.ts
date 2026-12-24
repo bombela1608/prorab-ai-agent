@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, signIn, toasts } from "./helpers";
 import { idleFrames, measureWithinBudgets, percentile95, report, waitForSmoothRunner } from "./speed";
 
 // MVP-F7: the calendar with the mock API. The visits of the next weekday, of Alex Adams, Alex Baker and Alex Cruz,
@@ -142,7 +142,7 @@ test("a visit moves when only one employee can be chosen, also after that box wa
   await visit.getByLabel("Alex Adams").check();
   await visit.getByLabel("Start").fill("11:00");
   await visit.getByRole("button", { name: "Move" }).click();
-  await expect(page.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+  await expect(toasts(page).getByText("The visit was moved.")).toBeVisible();
 });
 
 test("a visit moves in its panel, and a refused move keeps it in place with the reason", async ({ page }) => {
@@ -159,7 +159,7 @@ test("a visit moves in its panel, and a refused move keeps it in place with the 
   await visit.getByRole("button", { name: "Move" }).click();
   await visit.getByLabel("Start").fill("11:00");
   await visit.getByRole("button", { name: "Move" }).click();
-  const moved = page.getByRole("status").getByText("The visit was moved.");
+  const moved = toasts(page).getByText("The visit was moved.");
   await expect(moved).toBeVisible();
   // Gone, the toast of this move cannot stand for the one of the move to another day below (#246). It goes by itself:
   // under the open panel its Close button cannot be pressed.
@@ -189,7 +189,7 @@ test("a visit moves in its panel, and a refused move keeps it in place with the 
   await visit.getByRole("button", { name: "Move" }).click();
   await visit.getByLabel("Date").fill(dateIn(Date.parse(`${day}T12:00:00Z`) + DAY_MS));
   await visit.getByRole("button", { name: "Move" }).click();
-  await expect(page.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+  await expect(toasts(page).getByText("The visit was moved.")).toBeVisible();
   await visit.getByRole("button", { name: "Close" }).click();
   await expect(column(page, "Alex Adams").getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
 });
@@ -205,7 +205,7 @@ test("a visit is given to another employee, and another is cancelled with a reas
   await kim.getByLabel("Alex Baker").uncheck();
   await kim.getByLabel("Alex Diaz").check();
   await kim.getByRole("button", { name: "Change employees" }).click();
-  await expect(page.getByRole("status").getByText("The employees were changed.")).toBeVisible();
+  await expect(toasts(page).getByText("The employees were changed.")).toBeVisible();
   await expect(kim.getByText("Alex Diaz", { exact: true })).toBeVisible();
   await kim.getByRole("button", { name: "Close" }).click();
   await expect(column(page, "Alex Diaz").getByRole("button", { name: /Kim Moss/ })).toBeVisible();
@@ -220,7 +220,7 @@ test("a visit is given to another employee, and another is cancelled with a reas
   await expect(jane.getByText("Fill this in.")).toBeVisible();
   await jane.getByLabel("Reason").fill("The customer called to cancel.");
   await jane.getByRole("button", { name: "Cancel visit" }).click();
-  await expect(page.getByRole("status").getByText("The visit was cancelled.")).toBeVisible();
+  await expect(toasts(page).getByText("The visit was cancelled.")).toBeVisible();
   await jane.getByRole("button", { name: "Close" }).click();
   await expect(column(page, "Alex Baker").getByRole("button", { name: /Jane Stone/ })).toHaveCount(0);
 });
@@ -247,7 +247,7 @@ test("the office reports the steps of a visit for an employee, now or within the
   await expect(visit.getByRole("button", { name: "On my way" })).toHaveCount(0);
   await visit.getByRole("button", { name: "Start" }).click();
   await visit.getByRole("button", { name: "Start" }).click();
-  await expect(page.getByRole("status").getByText("Saved: Start.")).toBeVisible();
+  await expect(toasts(page).getByText("Saved: Start.")).toBeVisible();
   await expect(visit.getByText("In progress")).toBeVisible();
 
   await visit.getByRole("button", { name: "Finish" }).click();
@@ -259,7 +259,7 @@ test("the office reports the steps of a visit for an employee, now or within the
   await visit.getByLabel("When did it happen?").selectOption("now");
   await visit.getByLabel("Note").fill("Camera shows a clean pipe.");
   await visit.getByRole("button", { name: "Finish" }).click();
-  await expect(page.getByRole("status").getByText("Saved: Finish.")).toBeVisible();
+  await expect(toasts(page).getByText("Saved: Finish.")).toBeVisible();
   await expect(visit.getByText("Done", { exact: true })).toBeVisible();
 });
 
@@ -422,7 +422,7 @@ test("a refused move goes back, and the reason appears", async ({ page }) => {
   for (let index = 0; index < 20; index++) await page.keyboard.press("ArrowDown");
   await expect(page.locator("[id^=DndLiveRegion]")).toContainText("Rachel Cole: 18:00, Blair Baker.");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status").getByText("The visit was not moved: This time is outside the opening hours.")).toBeVisible();
+  await expect(toasts(page).getByText("The visit was not moved: This time is outside the opening hours.")).toBeVisible();
   await expect(column(page, "Blair Baker").getByRole("button", { name: /13:00–14:00 · Rachel Cole/ })).toBeVisible();
 });
 
@@ -562,7 +562,7 @@ test("a move in another browser appears at once, also after a lost connection", 
     await visit.getByLabel("Start").fill(start);
     await visit.getByRole("button", { name: "Move" }).click();
     // Two moves follow each other; the toast of the first may still show under load.
-    await expect(office.getByRole("status").getByText("The visit was moved.").last()).toBeVisible();
+    await expect(toasts(office).getByText("The visit was moved.").last()).toBeVisible();
     await visit.getByRole("button", { name: "Close" }).click();
   };
 
@@ -599,7 +599,7 @@ test("a move in the calendar shows in the history of the order, with who made it
   await visit.getByRole("button", { name: "Move" }).click();
   await visit.getByLabel("Start").fill("10:00");
   await visit.getByRole("button", { name: "Move" }).click();
-  await expect(page.getByRole("status").getByText("The visit was moved.")).toBeVisible();
+  await expect(toasts(page).getByText("The visit was moved.")).toBeVisible();
   await visit.getByRole("link", { name: /Open order SO-\d+/ }).click();
   await expect(page.getByRole("heading", { name: /^Order SO-\d+$/, level: 1 })).toBeVisible();
   const history = page.locator("main").getByRole("region", { name: "History" });
@@ -623,10 +623,10 @@ test("a toast shows above the open visit panel, and its Close leaves the panel o
   const start = (await visit.getByLabel("Start").inputValue()) === "11:00" ? "12:00" : "11:00";
   await visit.getByLabel("Start").fill(start);
   await visit.getByRole("button", { name: "Move" }).click();
-  const toast = page.getByRole("status").getByText("The visit was moved.");
+  const toast = toasts(page).getByText("The visit was moved.");
   await expect(toast).toBeVisible();
   // A normal click, not a forced one: it fails while the panel covers the toast.
-  await page.getByRole("status").getByRole("button", { name: "Close" }).click({ timeout: 3_000 });
+  await toasts(page).getByRole("button", { name: "Close" }).click({ timeout: 3_000 });
   await expect(toast).toHaveCount(0);
   await expect(visit).toBeVisible();
 });

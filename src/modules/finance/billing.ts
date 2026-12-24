@@ -3,6 +3,7 @@ import { taxOn } from "@/modules/catalog/rules";
 import type { CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { Transaction } from "@/platform/db";
+import { eventBus } from "@/platform/events";
 import { newId } from "@/platform/ids";
 import { log } from "@/platform/log";
 import { lockCurrency } from "@/platform/tenancy";
@@ -15,6 +16,8 @@ import { COUNTING_PAYMENT_STATUSES, CREDIT_NOTE_NUMBERS, PAYABLE_STATUSES, INVOI
 // workflows in src/platform/transitions/definitions.ts call these as guards and effects.
 
 const ZERO = BigInt(0);
+/** Asks the worker to make the PDF of a new credit note. */
+export const CREDIT_NOTE_ISSUED = "credit_note.issued";
 
 /** A line to write on an invoice. `total` is computed here: quantity × unit price − discount. */
 export interface InvoiceLineData {
@@ -336,6 +339,7 @@ export async function issueCreditNote(scope: CommandScope, invoiceId: string, am
   const over = (await moneyOnInvoice(tx, invoiceId)) - (invoice.total - (await creditedOf(tx, invoiceId)));
   if (over > ZERO) await lowerAllocations(scope, invoiceId, over);
   await refreshBalance(scope, invoiceId);
+  await eventBus().publish(tx, { id: newId(), type: CREDIT_NOTE_ISSUED, tenantId, occurredAt: now, entity: { type: "credit_note", id }, data: {} });
   return id;
 }
 

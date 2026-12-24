@@ -1,6 +1,6 @@
 "use client";
 
-import { Check } from "lucide-react";
+import { Building2, Check, FileText, MessagesSquare, UserPlus, Users, Wrench, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { GettingStartedHideDocument } from "@/generated/graphql/staff";
@@ -8,6 +8,7 @@ import { ActionButton } from "@/ui/action-button";
 import { DashboardBlock, type DashboardBlockState } from "@/ui/dashboard-block";
 import { useRunChange } from "@/ui/data/client";
 import { t } from "@/ui/messages";
+import { ProgressRing } from "@/ui/progress-ring";
 import { showsGettingStarted, type GettingStartedCard } from "./dashboard-start-model";
 
 // The card Getting started at the top of the dashboard (PILOT-F7.D19, #529): six steps of a new company, each done once
@@ -15,6 +16,9 @@ import { showsGettingStarted, type GettingStartedCard } from "./dashboard-start-
 // itself once all six are done.
 
 const PRIMARY = "inline-flex min-h-control-touch shrink-0 items-center rounded-pill bg-brand px-4 font-semibold text-on-brand hover:bg-brand-hover lg:min-h-control";
+/** The icon of each step, in the tile of an open step. */
+const STEP_ICONS: Record<string, LucideIcon> = { COMPANY: Building2, SERVICE: Wrench, TEAM: UserPlus, CUSTOMER: Users, CHAT: MessagesSquare, INVOICE: FileText };
+
 const ROW = "flex min-h-control-touch flex-wrap items-center justify-between gap-3 px-4 py-2";
 
 /** The card on the page, with Hide sending the change. */
@@ -41,8 +45,9 @@ export function GettingStartedView({ card, state = "ready", hide, className }: {
   const progress = t("dashboard.start.progress", { done, total });
   return (
     <DashboardBlock title={t("dashboard.start.title")} badge={<span className="text-sm font-normal text-text-muted">{progress}</span>} size="tall" className={className}>
-      <div className="flex flex-col gap-2 px-4 pt-3">
-        <div aria-hidden className="h-2 overflow-hidden rounded-full bg-surface-muted">
+      <div className="flex items-center gap-4 px-4 pt-3">
+        <ProgressRing done={done} total={total} />
+        <div aria-hidden className="h-2 flex-1 overflow-hidden rounded-full bg-success-soft">
           <div className="h-full rounded-full bg-success" style={{ width: `${(done / total) * 100}%` }} />
         </div>
       </div>
@@ -50,16 +55,7 @@ export function GettingStartedView({ card, state = "ready", hide, className }: {
         {card.steps.map((step) => (
           <li key={step.key} className={ROW}>
             <span className="flex items-center gap-3">
-              <span
-                aria-hidden
-                className={
-                  step.done
-                    ? "flex size-6 shrink-0 items-center justify-center rounded-full bg-success text-on-brand"
-                    : "flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-border-input"
-                }
-              >
-                {step.done && <Check size={14} />}
-              </span>
+              <StepMark step={step} next={step === next} />
               <span className="text-base text-text">{t(`dashboard.start.steps.${step.key}`)}</span>
             </span>
             {step.done ? (
@@ -81,5 +77,22 @@ export function GettingStartedView({ card, state = "ready", hide, className }: {
         {hide}
       </div>
     </DashboardBlock>
+  );
+}
+
+/** A check in a success circle once done; before that the icon of the step in a soft tile, brand for the next one. */
+function StepMark({ step, next }: { step: GettingStartedCard["steps"][number]; next: boolean }) {
+  if (step.done) {
+    return (
+      <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-success text-on-brand">
+        <Check size={16} />
+      </span>
+    );
+  }
+  const Icon = STEP_ICONS[step.key] ?? Check;
+  return (
+    <span aria-hidden className={next ? "flex size-8 shrink-0 items-center justify-center rounded-control bg-brand-soft text-brand ring-2 ring-brand" : "flex size-8 shrink-0 items-center justify-center rounded-control bg-surface-muted text-text-muted"}>
+      <Icon size={16} />
+    </span>
   );
 }

@@ -1,0 +1,23 @@
+{
+  "name": "A greeting needs no tool",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Hi there!",
+      "fake": [
+        {
+          "text": "Hello! How can I help you today?"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "say": [
+      "help"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

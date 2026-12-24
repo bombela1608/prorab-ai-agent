@@ -43,6 +43,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ slug: 
         locations: can("location.manage"),
         collect: can("payment.collect"),
         refund: can("payment.refund"),
+        payments: can("payment.read"),
       }}
     />
   );

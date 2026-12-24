@@ -1,8 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/nextjs-vite";
+import { numberHrefs } from "./dashboard-links";
 import { expect, userEvent } from "storybook/test";
 import { weeksUpTo } from "@/modules/reports/rules";
 import { DashboardBlock } from "@/ui/dashboard-block";
 import { DashboardNumbers, type DashboardNumbersData } from "./dashboard-numbers";
+
+const HREFS = numberHrefs("alpha", { from: "2026-12-01", to: "2026-12-22" }, null);
 
 // The numbers of the start page (PILOT-F7.D2) in their states, checked with axe by `npm run test:stories`.
 
@@ -54,7 +57,7 @@ export default meta;
 type Story = StoryObj;
 
 export const Data: Story = {
-  render: () => <DashboardNumbers numbers={DATA} base="/t/alpha" />,
+  render: () => <DashboardNumbers numbers={DATA} hrefs={HREFS} />,
   play: async ({ canvas }) => {
     await expect(canvas.getByRole("img", { name: "Revenue of the last 8 weeks, from $3,100.00 to $4,820.00" })).toBeVisible();
     await expect(canvas.getByText("Up 12% against the days before")).toBeVisible();
@@ -65,7 +68,7 @@ export const Data: Story = {
 };
 
 export const Empty: Story = {
-  render: () => <DashboardNumbers numbers={EMPTY} base="/t/alpha" />,
+  render: () => <DashboardNumbers numbers={EMPTY} hrefs={HREFS} />,
   play: async ({ canvas }) => {
     await expect(canvas.getAllByText("$0.00")).toHaveLength(2);
     await expect(canvas.queryAllByRole("img")).toHaveLength(0);
@@ -74,7 +77,7 @@ export const Empty: Story = {
 };
 
 export const OnlySomeNumbers: Story = {
-  render: () => <DashboardNumbers numbers={{ ...DATA, revenue: null, revenueChange: null, unpaid: null, overdue: null, weeks: DATA.weeks.map((week) => ({ ...week, revenue: null })) }} base="/t/alpha" />,
+  render: () => <DashboardNumbers numbers={{ ...DATA, revenue: null, revenueChange: null, unpaid: null, overdue: null, weeks: DATA.weeks.map((week) => ({ ...week, revenue: null })) }} hrefs={HREFS} />,
 };
 
 /** The page waits for the numbers; a failure shows in their place, as every block of the dashboard (#505). */

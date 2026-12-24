@@ -146,6 +146,20 @@ query FollowUps($staleSince: DateTime!, $status: [LeadStatus!], $first: Int!) {
   }
 }
 
+# The block Assistant (PILOT-F7.D20): what AI did in the last 7 days, and whether it is switched on. The cost of today
+# comes only to those with billing.read.
+query AssistantActivity($period: DateTimeRange!) {
+  aiResults(period: $period) {
+    conversations
+    solvedAlone
+    handedOver
+    bookings
+    days { date conversations solvedAlone handedOver }
+    costToday { spent limit }
+  }
+  aiAgents { id enabled }
+}
+
 # What the live blocks of the first screen listen to (PILOT-F7.D26). Each says only that something changed; the page then
 # loads its blocks again with their own queries, so a number still equals its list.
 subscription DashboardConversationChanged {

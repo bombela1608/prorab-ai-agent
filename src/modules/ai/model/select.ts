@@ -8,19 +8,19 @@ import { FAKE_PROVIDER, parseModelSetting } from "./settings";
 
 let current: { main: LanguageModel | null; fallback: LanguageModel | null } | undefined;
 
-/** The model of one setting, or null without it. config() has checked the value already. */
-function modelOf(value: string | undefined): LanguageModel | null {
+/** The model of one setting, or null without it. config() has checked the value already; `npm run ai:check` uses it too. */
+export function modelOf(value: string | undefined, answersFile?: string): LanguageModel | null {
   if (value === undefined) return null;
   const parsed = parseModelSetting(value);
   if ("problem" in parsed) return null;
-  return parsed.provider === FAKE_PROVIDER ? createFakeLanguageModel({ id: value }) : createUnconnectedModel(value);
+  return parsed.provider === FAKE_PROVIDER ? createFakeLanguageModel({ id: value, answersFile }) : createUnconnectedModel(value);
 }
 
 /** The first model and the fallback; null for a setting that is not set, and then conversations go to people. */
 export function languageModels(): { main: LanguageModel | null; fallback: LanguageModel | null } {
   if (!current) {
     const settings = config();
-    current = { main: modelOf(settings.AI_MODEL), fallback: modelOf(settings.AI_FALLBACK_MODEL) };
+    current = { main: modelOf(settings.AI_MODEL, settings.AI_FAKE_ANSWERS_FILE), fallback: modelOf(settings.AI_FALLBACK_MODEL) };
   }
   return current;
 }

@@ -98,7 +98,10 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `after_midnight`, `ends_at_start`, `overlap` | An interval of opening hours goes past midnight, ends at its start, or overlaps another of the same day |
 | `VALIDATION` | `date_taken` | A date of opening hours has two special days |
 | `VALIDATION` | `archived` | The service is archived. A new line, a new order or a price check cannot have it; a line that has it already keeps it |
-| `VALIDATION` | `not_positive`, `too_high` | A quantity is not above zero, or a discount is more than the price of its line |
+| `VALIDATION` | `not_positive`, `too_high` | A quantity or an amount is not above zero, or a discount is more than the price of its line |
+| `VALIDATION` | `shift_overlap` | The employee has another shift at this time |
+| `VALIDATION` | `postal_code_taken` | Another location lists these postal codes; `details.postalCodes` names them |
+| `VALIDATION` | `not_supported` | A travel fee other than zero: travel fees are not charged yet |
 | `VALIDATION` | `more_than_left` | A refund is more than is left of its payment, or of the money of its payment on the invoice; a credit note is more than the total minus earlier credit notes |
 | `VALIDATION` | `other_order` | `paymentAllocate` names an invoice of another order than the one the money was taken for |
 | `VALIDATION` | `invoice_required` | The payment of a refund is on several invoices, and its credit is not enough. Name the invoice |
@@ -133,6 +136,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `need_missing`, `contact_missing` | The lead has no need, or no phone and email |
 | `GUARD_FAILED` | `reason_missing` | A lost lead, a declined order, an order cancelled by the company and a written-off invoice need a reason; "not a request" needs spam, duplicate or not served |
 | `GUARD_FAILED` | `customer_in_use` | The customer has open orders or unpaid invoices |
+| `GUARD_FAILED` | `customer_merged` | The customer was merged into another one: no new order, quote, invoice, payment or lead for it, and no merge again (#557). `details` has `mergedIntoId`, the customer that stays, and its name as `customer` if the person may read it |
 | `GUARD_FAILED` | `visit_missing` | The order has no held visit |
 | `GUARD_FAILED` | `visit_running` | A visit of the order has started and is not finished |
 | `GUARD_FAILED` | `hold_expired` | The held time is no longer kept |
@@ -143,6 +147,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `order_cancelled` | The order of the draft is cancelled; the draft can only be thrown away |
 | `GUARD_FAILED` | `has_payments` | The invoice has payments and cannot be voided |
 | `GUARD_FAILED` | `amount_too_high` | More than the balance of the invoice or order |
+| `GUARD_FAILED` | `not_refundable` | Only a payment that came in, and is not refunded in full, can be refunded |
 | `GUARD_FAILED` | `travel_time`, `skill_missing` | Too little time to travel, or no employee of the visit has a needed skill |
 | `GUARD_FAILED` | `outside_area` | No location serves this postal code online |
 | `GUARD_FAILED` | `price_on_request` | The service has no price and cannot be booked online |

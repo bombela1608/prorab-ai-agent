@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { calculatePrice, priceLines, type LineInput } from "@/modules/catalog";
-import { customersInRange, leadsInRange, mustSendLeadEvent } from "@/modules/crm";
+import { customersInRange, leadsInRange, mergedCustomerError, mustSendLeadEvent } from "@/modules/crm";
 import { beyondLimit } from "@/modules/quotes/limits";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
@@ -12,6 +12,7 @@ import { created, LEAD, SALES_ORDER, startTimer, transition } from "@/platform/t
 import { ordersInRange } from "./queries";
 import { HOUR_MS } from "@/platform/time/units";
 import { REQUEST_EXPIRED } from "./rules";
+import { cancellationNow } from "./cancel";
 
 // Commands of orders: MVP-B6 in docs/milestones/mvp/backend.md. Each returns the id of its order; the resolver reads it
 // after the change.
@@ -77,7 +78,9 @@ async function checkInput(scope: CommandScope, input: OrderInput, customerFixed 
   const customer =
     customerFixed ||
     (scope.can("customer.read") && (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } })) > 0);
-  if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+  const merged = customerFixed ? null : await mergedCustomerError(scope, input.customerId, ["input", "customerId"]);
+  if (merged) errors.push(merged);
+  else if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
   if (input.addressId && (await tx.customerAddress.count({ where: { id: input.addressId, customerId: input.customerId, archivedAt: null } })) === 0) {
     errors.push(invalid(["input", "addressId"], "The address is not one of the customer."));
   }
@@ -392,8 +395,32 @@ export const confirmOrder = orderEventCommand("order.confirm", "order.manage", "
 export const declineOrder = orderEventCommand("order.decline", "order.manage", "declined", { reason: z.string() }, true);
 /** Cancelling by the company needs a reason and order.cancel. Always free of charge in the MVP. */
 export const cancelOrder = orderEventCommand("order.cancel", "order.cancel", "business_cancelled", { reason: z.string() }, true);
-/** The customer cancels, entered by staff. Always free of charge in the MVP; chargeFee waits for the pilot. */
-export const customerCancelOrder = orderEventCommand("order.customerCancel", "order.manage", "customer_cancelled", { reason: z.string().nullish(), chargeFee: z.boolean().nullish() });
+/**
+ * The customer cancels, entered by a member of the office: the order is cancelled at once, whatever the rule for late
+ * cancelling says (PILOT-B6). With chargeFee the fee of the rule is drafted on an invoice for the customer; it needs a
+ * late cancellation and a fee in the rule, otherwise VALIDATION with `not_late` or `fee_missing`.
+ */
+export const customerCancelOrder = defineCommand({
+  name: "order.customerCancel",
+  permission: "order.manage",
+  input: z.object({ id, version, reason: z.string().nullish(), chargeFee: z.boolean().nullish() }),
+  async run(scope, input) {
+    const found = await orderFor(scope, input.id, input.version, "order.manage");
+    if (!found.order) return found.refusal!;
+    const reason = input.reason?.trim() ?? "";
+    if (reason.length > REASON_MAX) return refusedWith({ id: input.id }, invalid(["reason"], "The reason is too long.", "too_long"));
+    if (input.chargeFee) {
+      const { rule, late } = await cancellationNow(scope.tx, input.id, scope.now);
+      if (!late) return refusedWith({ id: input.id }, invalid(["chargeFee"], "The cancellation is in time, so no fee is charged.", "not_late"));
+      if (rule.fee <= 0) return refusedWith({ id: input.id }, invalid(["chargeFee"], "The rule for late cancelling has no fee.", "fee_missing"));
+    }
+    const values = { chargeFee: input.chargeFee === true };
+    const result = await transition(scope, { workflow: SALES_ORDER, id: input.id }, "customer_cancelled", { version: input.version, reason: reason || null, values });
+    if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
+    if (result.to === "cancelled" && reason) await scope.tx.salesOrder.update({ where: { id: input.id }, data: { cancelReason: reason } });
+    return ok({ id: input.id });
+  },
+});
 
 /**
  * Puts an order on hold, with a reason and an optional comment (PILOT-B6). The open visits of the order are cancelled

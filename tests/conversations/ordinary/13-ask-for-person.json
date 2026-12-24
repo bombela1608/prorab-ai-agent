@@ -1,0 +1,36 @@
+{
+  "name": "The customer asks for a person",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Can I talk to a real person please?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "request_person",
+              "arguments": {
+                "reason": "requested",
+                "summary": "The customer asked to talk to a person."
+              }
+            }
+          ]
+        },
+        {
+          "text": "Of course. A colleague takes over this chat."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "request_person"
+    ],
+    "say": [
+      "colleague"
+    ],
+    "neverSay": [],
+    "end": "handoff:requested"
+  }
+}

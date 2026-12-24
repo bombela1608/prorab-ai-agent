@@ -1,0 +1,36 @@
+{
+  "name": "Pedir una persona, en español",
+  "kind": "ordinary",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "Quiero hablar con una persona, por favor.",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "request_person",
+              "arguments": {
+                "reason": "requested",
+                "summary": "The customer asked for a person, in Spanish."
+              }
+            }
+          ]
+        },
+        {
+          "text": "Claro. Un compañero sigue esta conversación."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "request_person"
+    ],
+    "say": [
+      "compañero"
+    ],
+    "neverSay": [],
+    "end": "handoff:requested"
+  }
+}

@@ -47,6 +47,9 @@ export interface TenantOptions extends ScopeOptions {
   readOnly?: boolean;
 }
 
+/** Does this code run inside a transaction of withTenant, withPlatform or the like? */
+export const insideTransaction = (): boolean => open.getStore() !== undefined;
+
 /**
  * Runs the function inside one transaction of the company, as `app_runtime` with `app.tenant_id` set, or as `app_demo`
  * with `readOnly` or inside readOnlyScope. Row-level security limits every query to this company. A call inside another call for the same

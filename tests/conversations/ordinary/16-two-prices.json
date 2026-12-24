@@ -1,0 +1,36 @@
+{
+  "name": "The prices of two services",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "How much for windows and gutters together?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": ""
+              }
+            }
+          ]
+        },
+        {
+          "text": "Window cleaning costs {{price:Window cleaning}} and gutter cleaning costs {{price:Gutter cleaning}}."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "120.00 USD",
+      "150.00 USD"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}
