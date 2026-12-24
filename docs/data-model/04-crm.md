@@ -51,7 +51,7 @@ Saved addresses. Tenant-owned.
 | `customer_id` | uuid | no | — | → [`customer`](04-crm.md#customer) |
 | `label` | text | yes | — | — |
 | `address` | jsonb | no | — | — |
-| `geo` | point | yes | — | — |
+| `geo` | point | yes | — | Longitude and latitude, as point(longitude, latitude). Null until the worker found it after the address was saved (PILOT-B6) |
 | `access_notes` | text | yes | — | Gate code, floor |
 | `archived_at` | timestamptz | yes | — | — |
 

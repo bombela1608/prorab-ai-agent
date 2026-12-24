@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import { addressSaved, sameAddress } from "@/modules/company/address-saved";
 import { addressSchema } from "@/modules/company/location-input";
 import { defineCommand, ok, refused, refusedWith, RefusedError, type CommandResult, type CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
@@ -189,8 +190,14 @@ export const saveCustomer = defineCommand({
       for (const address of input.addresses) {
         const fields = { label: address.label?.trim() || null, address: address.address, accessNotes: address.accessNotes?.trim() || null, updatedAt: now };
         const existing = address.id ? await tx.customerAddress.findFirst({ where: { id: address.id, customerId: savedId } }) : null;
-        if (existing) await tx.customerAddress.update({ where: { id: existing.id }, data: { ...fields, archivedAt: null, version: { increment: 1 } } });
-        else await tx.customerAddress.create({ data: { id: newId(), tenantId, customerId: savedId, ...fields, createdAt: now } });
+        if (existing) {
+          await tx.customerAddress.update({ where: { id: existing.id }, data: { ...fields, archivedAt: null, version: { increment: 1 } } });
+          if (!sameAddress(existing.address, fields.address)) await addressSaved(scope, { type: "customer_address", id: existing.id });
+        } else {
+          const addressId = newId();
+          await tx.customerAddress.create({ data: { id: addressId, tenantId, customerId: savedId, ...fields, createdAt: now } });
+          await addressSaved(scope, { type: "customer_address", id: addressId });
+        }
       }
     }
     return ok({ id: savedId });
