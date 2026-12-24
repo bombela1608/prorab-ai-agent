@@ -21,7 +21,7 @@ const env = { region: "us-east-1" };
 function stackWith(running: boolean, embeddings?: boolean) {
   const app = new cdk.App();
   const base = new BaseStack(app, "Base", { env, domain: "example.com" });
-  return new ProrabStack(app, "Test", { env, domain: "example.com", zone: base.zone, alarmEmail: "alarms@example.com", imageTag: "abc123", running, embeddings });
+  return new ProrabStack(app, "Test", { env, domain: "example.com", zone: base.zone, emailFeedback: base.emailFeedback, alarmEmail: "alarms@example.com", imageTag: "abc123", running, embeddings });
 }
 
 type Resource = { Properties: Record<string, unknown> };
@@ -223,6 +223,34 @@ describe("email", () => {
       expect(container.Environment).toContainEqual({ Name: "SMTP_PORT", Value: "465" });
       expect(container.Environment).toContainEqual({ Name: "SMTP_SECURE", Value: "true" });
     }
+  });
+
+  it("reports every returned email, complaint and refused email of the domain to the alarm address", () => {
+    const base = Template.fromStack(new BaseStack(new cdk.App(), "Base", { env, domain: "example.com" }));
+    // The domain uses the configuration set by default, so the emails over SMTP need no header of the application.
+    const [setId] = Object.keys(base.findResources("AWS::SES::ConfigurationSet"));
+    base.hasResourceProperties("AWS::SES::EmailIdentity", { EmailIdentity: "example.com", ConfigurationSetAttributes: { ConfigurationSetName: { Ref: setId } } });
+    const [topicId] = Object.keys(base.findResources("AWS::SNS::Topic"));
+    base.hasResourceProperties("AWS::SES::ConfigurationSetEventDestination", {
+      ConfigurationSetName: { Ref: setId },
+      EventDestination: Match.objectLike({ Enabled: true, MatchingEventTypes: ["bounce", "complaint", "reject"], SnsDestination: { TopicARN: { Ref: topicId } } }),
+    });
+    // SES may publish to the topic only for this configuration set of this account.
+    base.hasResourceProperties("AWS::SNS::TopicPolicy", {
+      PolicyDocument: {
+        Statement: [
+          Match.objectLike({
+            Action: "sns:Publish",
+            Principal: { Service: "ses.amazonaws.com" },
+            Condition: { StringEquals: { "AWS:SourceAccount": { Ref: "AWS::AccountId" }, "AWS:SourceArn": Match.anyValue() } },
+          }),
+        ],
+        Version: "2012-10-17",
+      },
+    });
+    template.hasResourceProperties("AWS::SNS::Subscription", { Protocol: "email", Endpoint: "alarms@example.com", TopicArn: { "Fn::ImportValue": Match.stringLikeRegexp("EmailFeedback") } });
+    // The base stack has no subscription: a release that deploys it alone would drop it.
+    base.resourceCountIs("AWS::SNS::Subscription", 0);
   });
 
   it("logs in with the SMTP password that SES derives from the secret key", () => {

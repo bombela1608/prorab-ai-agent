@@ -176,7 +176,7 @@ Operations: `aiAgents`, `aiAgentSave`, `aiAgentTry`, `aiRuns`, `aiResults`, `con
 
 As an owner, I send a price offer and see the answer.
 
-**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the list by view with the days left (#477), the draft editor with live totals, saving 1 second after a change with the time shown, and the question before overwriting from another window (#479, #617; done when 2), start from a customer, review, send, revise and withdraw (#501), and `/settings/brand` (#423). Open: approval and acceptance by phone (#618), the portal page `/q/[token]` (#424), the ends of a quote (#425), and done when 1 and 3 · **Needs:** MVP-I5
+**Status:** Done on 2026-12-23, with the fakes. Built: the list by view with the days left (#477), the draft editor with live totals, saving 1 second after a change with the time shown, and the question before overwriting from another window (#479, #617; done when 2), start from a customer, review, send, revise and withdraw (#501), and `/settings/brand` (#423); the page of a quote link `/q/[token]` on the host of the company with PortalShell, reading, accepting with the typed name and declining with a reason as plain forms that work without JavaScript, the download of the document and what happens next, its stories and the mock of the portal (#424, done when 3); the ends of a quote and the way on (#425, done when 1): a declined, expired or withdrawn quote shows the phone of the company, an accepted quote leads to its order with "Plan visit", a quote starts from a lead of a customer and sending it moves the lead to "Quoted", and the link of a sent quote can be copied; the approval (#421): a quote that waits names who can approve it, an approver approves and sends it or sends it back with a comment that its author reads, nobody approves their own quote; "Accepted by phone" records the acceptance with a note; each revision links to what the customer sees at its link. Nothing more is open in this story · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B4](backend.md#pilot-b4-quotes), [quote workflow](../../state-machines.md#quote); wireframes [quotes](../../wireframes/quotes.svg), [quote](../../wireframes/quote-editor.svg), [customer view](../../wireframes/quote-public.svg), [brand](../../wireframes/branding.svg)
 
@@ -214,7 +214,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As an owner, I let customers pay by card and correct mistakes.
 
-**Status:** Not started; closed on 2026-12-23 at the end of development · **Needs:** F4
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built, as parts with their stories at 1280 and 390 px and the mock (#388): the refund with "Does the customer still owe this amount?" and the balance after each answer, the credit note with the invoice afterwards and the credit of the customer, and "Will not be paid" with its reason. Open: these parts on `/invoices/[id]` once PILOT-B5 builds `paymentRefund`, `creditNoteIssue` and `invoiceWriteOff`, and the rest of the story · **Needs:** F4
 
 **Read first:** [PILOT-B5](backend.md#pilot-b5-card-payments), [payment workflow](../../state-machines.md#payment); wireframes [Stripe](../../wireframes/stripe-connect.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg), [invoice for the customer](../../wireframes/invoice-public.svg), [payments](../../wireframes/payments.svg)
 
@@ -324,6 +324,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - Settings for reminders and for the company's phone number and mailbox.
 - The number shows where the registration with the carriers stands and what is missing. Until then the page says that messages go by email.
 - Reminders can be switched off, separately for visits and invoices. The page shows each message with example data in both languages.
+- "Customer messages" above them has two switches: emails and texts to customers (`messages.send`, PILOT-B8) and receipts of payments (`receipts.send`, PILOT-B5). Both are off by default, and each says that turning it on reaches real customers. Only the owner switches them; others read whether each is on. A switch shows only when the server has its setting.
 
 **Decided**
 - Numbers on the dashboard come from the same queries as the lists they open.
@@ -340,6 +341,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 - The import accepts CSV files of up to 10,000 rows.
 - The preview is made in the browser. The server checks each row again.
 - The times of the reminders are fixed in the pilot.
+- Turning customer messages on is the owner's decision, as closing the company is, so the switches need `tenant.close`, not `tenant.manage`. Both stay off until Eugene decides.
 
 **Not here:** Charts, reports with periods and export (v1.0), own texts for messages.
 

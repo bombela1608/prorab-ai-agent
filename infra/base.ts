@@ -7,6 +7,7 @@ import * as cdk from "aws-cdk-lib";
 import * as ecr from "aws-cdk-lib/aws-ecr";
 import * as route53 from "aws-cdk-lib/aws-route53";
 import * as ses from "aws-cdk-lib/aws-ses";
+import * as sns from "aws-cdk-lib/aws-sns";
 import type { Construct } from "constructs";
 
 /** The name of the repository, by which infra/stack.ts finds it. */
@@ -26,6 +27,11 @@ export const VERCEL_WWW_TARGET = "cname.vercel-dns.com";
 export const CERTIFICATE_AUTHORITIES = ["amazon.com", "amazontrust.com", "awstrust.com", "amazonaws.com", "letsencrypt.org", "pki.goog", "sectigo.com"];
 /** Mail that fails DKIM and SPF for the domain goes to spam. */
 export const DMARC = "v=DMARC1; p=quarantine; adkim=s; aspf=r";
+/**
+ * The sending events that SES reports to the topic `EmailFeedback`: a returned email, a complaint (marked as spam), and
+ * an email that SES refused. AWS asks how these are handled before it grants production access (docs/operations.md).
+ */
+export const EMAIL_FEEDBACK_EVENTS = [ses.EmailSendingEvent.BOUNCE, ses.EmailSendingEvent.COMPLAINT, ses.EmailSendingEvent.REJECT];
 /** The DKIM keys of SES: three CNAME records. */
 const DKIM_KEYS = [1, 2, 3] as const;
 
@@ -41,6 +47,8 @@ export interface BaseProps extends cdk.StackProps {
 
 export class BaseStack extends cdk.Stack {
   readonly zone: route53.PublicHostedZone;
+  /** Returned emails and complaints of the domain. The main stack sends them to the alarm address. */
+  readonly emailFeedback: sns.Topic;
 
   constructor(scope: Construct, id: string, props: BaseProps) {
     super(scope, id, props);
@@ -64,7 +72,17 @@ export class BaseStack extends cdk.Stack {
 
     // Email: the domain with DKIM, MAIL FROM mail.<domain> with SPF, and DMARC. It is here and not in the main stack,
     // so SES can check the domain, and production access can be asked for, before the name servers move.
-    const email = new ses.EmailIdentity(this, "EmailDomain", { identity: ses.Identity.publicHostedZone(zone), mailFromDomain: `mail.${props.domain}` });
+    this.emailFeedback = new sns.Topic(this, "EmailFeedback", { displayName: "Returned emails and complaints of SES" });
+    // The main stack subscribes to it; exported always, for the same reason as the id of the zone.
+    this.exportValue(this.emailFeedback.topicArn);
+    // Every email of the domain uses this configuration set, also over SMTP, without a header from the application.
+    const configurationSet = new ses.ConfigurationSet(this, "EmailEvents", { reputationMetrics: true });
+    configurationSet.addEventDestination("Feedback", { destination: ses.EventDestination.snsTopic(this.emailFeedback), events: EMAIL_FEEDBACK_EVENTS });
+    const email = new ses.EmailIdentity(this, "EmailDomain", {
+      identity: ses.Identity.publicHostedZone(zone),
+      mailFromDomain: `mail.${props.domain}`,
+      configurationSet,
+    });
     new route53.TxtRecord(this, "Dmarc", { zone, recordName: `_dmarc.${props.domain}`, values: [DMARC] });
     const dkim = { 1: [email.dkimDnsTokenName1, email.dkimDnsTokenValue1], 2: [email.dkimDnsTokenName2, email.dkimDnsTokenValue2], 3: [email.dkimDnsTokenName3, email.dkimDnsTokenValue3] };
     for (const key of DKIM_KEYS) {

@@ -46,6 +46,8 @@ Releases run on GitHub (see [release](#release)). Do this once on a computer tha
 
 ## Moving the domain to Route 53
 
+Done on 2026-12-18: the name servers of `prorabagent.com` are the 4 of the zone in `ProrabBase`. Records of the domain change only in `infra/base.ts` and with a release, not at Vercel. The steps stay for a new domain.
+
 The domain is registered at Name.com. Its DNS is on Vercel until the name servers move. The zone in `ProrabBase` already has every record the domain needs on that day:
 
 | Record | Value | Why |
@@ -67,6 +69,69 @@ Vercel also answers every other name of the domain (`*.prorabagent.com`). After 
 4. At Name.com, set the 4 name servers of step 1.
 5. Check that the website still opens at `https://prorabagent.com` and `https://www.prorabagent.com`.
 6. In the Vercel project of the website, open Domains. Both names must show a valid configuration. If Vercel asks for a different A record, change `VERCEL_ROOT_ADDRESS` in `infra/base.ts` and release again.
+
+## Email
+
+SES sends from the domain `prorabagent.com` in `us-east-1` only. `ProrabBase` makes the domain, its DKIM keys, MAIL FROM `mail.prorabagent.com` and DMARC, all in the zone in Route 53.
+
+State on 2026-12-22 (`aws sesv2 get-email-identity --email-identity prorabagent.com --region us-east-1`):
+
+| Check | State |
+|---|---|
+| Domain | Verified |
+| DKIM | `SUCCESS`, 3 CNAMEs `<token>._domainkey` to `<token>.dkim.amazonses.com`, 2048-bit keys |
+| SPF | MAIL FROM `mail.prorabagent.com`: MX `10 feedback-smtp.us-east-1.amazonses.com`, TXT `v=spf1 include:amazonses.com ~all`. State `SUCCESS` |
+| DMARC | TXT `_dmarc` `v=DMARC1; p=quarantine; adkim=s; aspf=r`. DKIM passes aligned with `adkim=s` |
+| Account | Sandbox: 200 emails a day, 1 a second. Suppression list for bounces and complaints is on |
+
+To check the records from outside:
+
+```bash
+dig +short CNAME <token>._domainkey.prorabagent.com
+dig +short MX mail.prorabagent.com
+dig +short TXT _dmarc.prorabagent.com
+```
+
+The region `us-west-2` also has an identity `prorabagent.com`, made by hand in the console on 2026-12-17, with a configuration set `my-first-configuration-set`. Its state is `FAILED` (`HOST_NOT_FOUND`): its DKIM tokens differ from those of `us-east-1`, and nobody published them. Nothing sends from `us-west-2`, so it needs no DNS records. Deleting that identity and its configuration set is the owner's step.
+
+### Returned emails and complaints
+
+1. SES does not send to an address that bounced or complained before: the suppression list of the account.
+2. Every email of the domain uses the configuration set of `ProrabBase`. It reports bounces, complaints and refused emails to the topic `EmailFeedback`, which sends them to `ALARM_EMAIL`. After the first release with it, AWS sends a confirmation email to that address: open its link once.
+3. [PILOT-B8](milestones/pilot/backend.md#pilot-b8-sms-and-email) marks a contact that bounced (`CustomerContact.bouncedAt`), so the company sees it and nothing more is sent to it.
+
+### Production access
+
+The request of the account was denied (case `179757942200800` in the AWS Support Center). The reason is in that case. Before a new request, the owner reads it and answers each point in the text below.
+
+1. Open the SES console in `us-east-1`, Account dashboard, and choose Request production access.
+2. Mail type: Transactional. Website URL: `https://prorabagent.com`.
+3. Paste the use case below. Change the numbers if they are no longer true.
+4. Submit, then answer questions of AWS in the Support Center within 24 hours.
+
+```text
+ProRab (https://prorabagent.com) is software for small home-service companies: requests, customers, visits, quotes,
+invoices and payments. We send only transactional email from prorabagent.com:
+
+- sign-in, email verification and invitation links to the people who use ProRab;
+- quotes and invoices that a company sends to its own customer, at the request of the company;
+- notifications about new requests and orders to the staff of a company.
+
+We send no marketing and no newsletters, and we never buy or rent address lists. An address comes from the person
+who signs up (verified by a link), or from a company that enters its own customer. Reminders, which come later, carry
+an unsubscribe link and the List-Unsubscribe and List-Unsubscribe-Post headers; one click stops them.
+
+Bounces and complaints: the account-level suppression list is on for both. A configuration set publishes every
+bounce, complaint and reject to Amazon SNS, and an operator reads each one. Before reminders start, the application
+marks such an address as bounced and sends nothing more to it. We watch the bounce and complaint rates of the
+configuration set in the SES console.
+
+Authentication: the domain is verified with Easy DKIM (2048-bit), a custom MAIL FROM domain with SPF, and DMARC
+p=quarantine.
+
+Volume: we start with a pilot of up to 10 companies, below 300 emails a day, and expect up to 2,000 a day within a
+year. We ask for 1,000 emails a day.
+```
 
 ## The website
 
@@ -155,6 +220,17 @@ GitHub's merge queue exists only for repositories of an organization. For a publ
    - Later, pin the trust to the repository id instead of its name, so a rename or a new repository with the same name never passes: set the organization's OIDC subject template to include `repository_id` (GitHub API `PUT /orgs/<org>/actions/oidc/customization/sub`), then change `trustedSubjects` in `infra/github.ts` to match it and deploy `ProrabGitHub`. Both change who may take the release role, so both need the owner's approval.
 8. Point local clones and agents at the new remote: `git remote set-url origin https://github.com/<org>/prorab-ai-agent.git`. Update `gh -R` in scripts and prompts. Links to `github.com/bombela1608/prorab-ai-agent` in documents keep working through the redirect.
 
+### Staging first
+
+`npm run release -- staging` and `npm run release -- production` name the target; without one the release goes to production, as the workflow calls it (`scripts/release-target.ts`). The rule of [PILOT-I4](milestones/pilot/integration.md#pilot-i4-safe-changes) is that production refuses a version that has not passed on staging.
+
+We have no staging yet: it is a paid copy of the stacks and waits for the owner (#461). So today:
+
+- `npm run release -- staging` stops and says that staging is not built.
+- The rule is off. `RELEASE_REQUIRE_STAGING=true` switches it on. Then a release to production reads the output `PassedImageTag` of the stack `ProrabStaging` and stops unless it names the image of this commit, or if that stack does not exist. Going back is not checked: it starts a version that was released before.
+
+Switch the rule on in the job `release` only after staging is built and its release writes `PassedImageTag`.
+
 ### The release gate
 
 Before a commit is released, the main flows of an owner must pass on a production build with the strict Content-Security-Policy, the real database and the worker:
@@ -163,7 +239,7 @@ Before a commit is released, the main flows of an owner must pass on a productio
 npm run e2e:gate
 ```
 
-It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, and the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice). Locally it builds the app and starts it with the worker on a free port (see [Local e2e ports](#local-e2e-ports)).
+It runs the tests tagged `@release-gate` in the integration project: `e2e/release-gate.spec.ts` (the setup from Get started with the address, a service, the tax rate and an employee, then Today; a new order through to Confirmed; an invoice that is issued and paid), the start page in `e2e/visit.spec.ts`, the sessions in `e2e/session.spec.ts`, the demo in `e2e/demo.spec.ts` (the start as owner and a refused change on an invoice), and the sign-in of customers to the portal in `e2e/portal.spec.ts` (the link and sign-out, the code only in the browser that asked, a new customer with a name, and the paths only on the host of a company). Locally it builds the app and starts it with the worker on a free port (see [Local e2e ports](#local-e2e-ports)).
 
 The release workflow runs the gate in its job `gate`, on the commit of the release, at the same time as `wait-ci` and before the approval. If the gate fails, the release does not start: the job `release` needs a passed gate, and the traces of the failed tests are kept with the run as `release-gate-traces`. Going back to an earlier commit (`back`) starts an image that was released before, so it skips the gate (owner's rule after the release of 2026-12-20, #462).
 
@@ -245,6 +321,8 @@ When GitHub cannot run, release from a computer that is set up as in [before the
 
 A migration works with the old and the new version, so going back changes only the image.
 
+`npm run check` keeps this true: `scripts/check-old-code.ts` refuses a new migration that drops or renames what the old code uses, changes the type of a column, makes an existing column required, or adds a required column without a default. Taking something away is a later migration, once no released version uses it. That migration names the reason in a line `-- old-code-safe: <reason>`, and the review checks it.
+
 1. Find the commit of the version to go back to. The repository keeps the last 30 images.
 2. In Actions, workflow `Release`, choose Run workflow on `main` and enter the commit in "Commit to go back to": its full SHA as GitHub shows it, or at least its first 12 characters. Approve the run as above.
 
@@ -264,6 +342,65 @@ Alarms go to `ALARM_EMAIL`. A second message comes when the alarm is over.
 | `EventWaits` | An event has waited longer than 5 minutes | Worker logs. The worker is slow or stuck |
 | `WorkerStopped` | The worker has reported nothing for 5 minutes. A missing value counts as no report. Before that rule it came about 10 minutes after the stop (checked 2026-12-19) | ECS console, service `Worker`. Start a new task if it is not running |
 | `EventFailed` | An event has finally failed | Find the id in the worker log `Event failed for good`, fix the cause, then repeat the event |
+
+### Alarms of the pilot
+
+PILOT-I4 adds these alarms. They are not built yet: alarms and dashboards are paid resources in `infra/`, and they wait for the owner (#461). Until then only the alarms above are sent.
+
+| Alarm | Limit | First step |
+|---|---|---|
+| Errors of ours | More than 1% of answers in 5 minutes | Logs of `App`, lines `Error reported`. Go back if the last release caused it |
+| Slow answers | 95% take longer than 1 second, for 10 minutes | Database load in RDS, then the slowest operations in the logs |
+| A conversation without an answer | No answer of AI and no handover for 2 minutes | Worker logs of the group `ai`. Answer the customer by hand from the inbox |
+| A message of Stripe or Twilio not handled | 10 minutes | Worker logs; then [a stuck job](#a-stuck-job) |
+| The demo | The nightly build or the deletion of old copies failed | Release task logs, lines of the demo company |
+| Cost of AI | 80% of the daily limit of one company | The conversations of that company and their AI runs |
+| Comparison with Stripe | Any difference in the nightly comparison | Compare the payments named in the alarm with the Stripe dashboard |
+
+## A stuck job
+
+Background work runs as events in the worker. Each group of events has a time limit (`JOB_GROUP_TIME_LIMITS_MS` in `src/platform/events/groups.ts`): 2 minutes for AI and email, 15 for imports, 30 for documents of AI, 5 for the rest. A handler that runs longer is stopped, its place is free again, and the event is tried again after 10 seconds, 1 minute, 10 minutes, 1 hour and 6 hours. A worker that dies keeps an event for at most 2 minutes; then another worker takes it.
+
+1. `EventWaits` means events wait, not that one is stuck. Check that the service `Worker` runs, and look for `Event handler failed` in its logs.
+2. After the last try the event fails for good (`EventFailed`). Fix the cause, then [repeat the event](#repeating-a-failed-event).
+3. An import of a company that has not moved for 1 hour is closed as failed (`Import closed as stuck` in the log); the company can start it again.
+4. A release task that still migrates is shown in ECS, the cluster, tab Tasks. The next release waits until it stops.
+
+A handler that runs out of time may still finish its work. Handlers accept an event twice, so repeating it is safe.
+
+## Changing the model of AI
+
+The model of the chat is `AI_MODEL`, and `AI_FALLBACK_MODEL` answers when it fails, both as `<provider>:<model>` with a fixed version (`src/modules/ai/model/settings.ts`). Online, only models on `approvedModels` in that file start; a model gets there after it passed the 50 test conversations, attacks included. The list is empty today and `AI_MODEL` is not set online, so conversations go to people.
+
+1. Add the model to `approvedModels` in a pull request that shows its passed test run.
+2. Set `AI_MODEL` (and `AI_FALLBACK_MODEL`) in the environment of `App` and `Worker` in `infra/stack.ts`.
+3. Release. A value that is not approved stops the new version at its start, and the old version keeps running.
+
+## A stopped Stripe account
+
+Card payments are not built yet ([PILOT-B5](milestones/pilot/backend.md#pilot-b5-card-payments)). What is decided: when Stripe stops the account of a company, everyone with `payment.refund` in that company gets the notice `payment_problem`. The steps for us are written here when B5 is built.
+
+## Changing a key or a password
+
+None of these are in Git, the image or the parameters of a stack. After each change, check one of the things that the key protects.
+
+| Key | Where | How to change it |
+|---|---|---|
+| `WIDGET_TOKEN_KEYS` | Secret `prorab/widget-token-keys` | Put the new key first: `new-id:new-secret,old-id:old-secret`. The first key signs, every key checks. Restart `App` and `Worker`. After 30 days, the longest life of a visitor token, remove the old key and restart again |
+| `LINK_SIGNING_KEYS` | Secret `prorab/link-signing-keys` | As above, but keep the old key for 1 year, the longest life of a link |
+| Password of the application login | The secret of the stack `Prorab` whose name starts with `AppLogin` | At a quiet hour: put the new password in the secret, letters and digits only, as it stands in an address, run the release task with `npm run release:database` (as in [repeating a failed event](#repeating-a-failed-event), with that command), then restart `App` and `Worker` at once. Between the two steps new connections of the running tasks fail |
+| Password of the purge login | The secret whose name starts with `PurgeLogin` | Put the new password in the secret and run `npm run release:database` as above. Only the release task uses it |
+| Password of the database owner | Secret of the RDS database | Change the master password in RDS and the same value in its secret. Only the release task uses it |
+| SMTP login of SES | The secret whose name starts with `Smtp`, made from an access key of `infra/stack.ts` | A new access key is a change of `infra/stack.ts`; that is the owner's step |
+| `SIGN_UP_CODE` | The secret that the output `SignUpCodeSecret` names | Put a new value in the secret and restart `App`. Only used while sign-up is closed |
+
+A key id is letters, digits and dashes; a secret is at least 43 characters of base64url, such as the output of `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`.
+
+To restart a service with the new secret, start a new deployment: ECS, the cluster, the service, Update, Force new deployment. Or:
+
+```bash
+aws ecs update-service --region us-east-1 --cluster <ClusterName> --service <AppService> --force-new-deployment
+```
 
 ## Repeating a failed event
 

@@ -1,4 +1,5 @@
 import type { DashboardQuery } from "@/generated/graphql/staff";
+import type { NumberHrefs } from "./dashboard-links";
 import { Sparkline } from "@/ui/charts/sparkline";
 import { formatCalendarDate, formatMoney } from "@/ui/format";
 import { KpiCard, type TrendDirection } from "@/ui/kpi-card";
@@ -35,16 +36,15 @@ const GRID = "grid grid-cols-2 gap-3 lg:grid-cols-4";
  */
 export function DashboardNumbers({
   numbers,
-  base,
+  hrefs,
   title = t("start.numbers"),
-  leadsHref = `${base}/leads`,
   oneLocation = false,
   className,
 }: {
   numbers: DashboardNumbersData;
-  base: string;
+  /** The list of each number, with the period and location of the dashboard (numberHrefs). */
+  hrefs: NumberHrefs;
   title?: string;
-  leadsHref?: string;
   oneLocation?: boolean;
   className?: string;
 }) {
@@ -66,10 +66,10 @@ export function DashboardNumbers({
             value={money(numbers.revenue)}
             trend={trendOf(numbers.revenueChange)}
             chart={revenueLine && first.revenue && last.revenue && <Sparkline values={revenueLine} label={t("start.revenueLine", { first: money(first.revenue), last: money(last.revenue) })} />}
-            href={`${base}/payments`}
+            href={hrefs.revenue}
           />
         )}
-        {numbers.activeOrders !== null && numbers.activeOrders !== undefined && <KpiCard label={t("start.activeOrders")} value={numbers.activeOrders} href={`${base}/orders`} />}
+        {numbers.activeOrders !== null && numbers.activeOrders !== undefined && <KpiCard label={t("start.activeOrders")} value={numbers.activeOrders} href={hrefs.activeOrders} />}
         {numbers.newLeads !== null && numbers.newLeads !== undefined && (
           <KpiCard
             label={t("start.newLeads")}
@@ -77,7 +77,7 @@ export function DashboardNumbers({
             trend={trendOf(numbers.newLeadsChange)}
             chart={leadsLine && <Sparkline values={leadsLine} label={t("start.leadsLine", { first: String(leadsLine[0]), last: String(leadsLine[leadsLine.length - 1]) })} />}
             detail={oneLocation ? t("start.newLeadsAllLocations") : undefined}
-            href={leadsHref}
+            href={hrefs.newLeads}
           />
         )}
         {numbers.unpaid && (
@@ -85,7 +85,7 @@ export function DashboardNumbers({
             label={t("start.unpaid")}
             value={money(numbers.unpaid)}
             detail={numbers.overdue && BigInt(numbers.overdue.amount) > BigInt(0) ? t("start.overdue", { amount: money(numbers.overdue) }) : undefined}
-            href={`${base}/invoices`}
+            href={hrefs.unpaid}
           />
         )}
       </div>

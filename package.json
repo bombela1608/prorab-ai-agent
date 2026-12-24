@@ -9,7 +9,7 @@
     "start": "next start",
     "worker": "tsx src/worker.ts",
     "db:reset": "prisma migrate reset --force && prisma db seed && npm run demo:build",
-    "check": "tsx scripts/check-operations.ts && npm run codegen && tsc --noEmit && eslint --max-warnings 0 && tsx scripts/check-graphql.ts && tsx scripts/check-transitions.ts && prisma validate && tsx scripts/check-migrations.ts",
+    "check": "tsx scripts/check-operations.ts && npm run codegen && tsc --noEmit && eslint --max-warnings 0 && tsx scripts/check-graphql.ts && tsx scripts/check-transitions.ts && prisma validate && tsx scripts/check-migrations.ts && tsx scripts/check-old-code.ts",
     "test": "vitest run --project unit",
     "e2e": "playwright test",
     "e2e:gate": "RELEASE_GATE=1 playwright test --project=integration --grep @release-gate",
@@ -24,6 +24,7 @@
     "company:purge": "tsx scripts/company-purge.ts",
     "demo:build": "tsx scripts/demo-build.ts",
     "demo:purge": "tsx scripts/demo-purge.ts",
+    "ai:check": "tsx scripts/ai-check.ts",
     "release": "tsx scripts/release.ts",
     "release:database": "tsx scripts/release-database.ts"
   },

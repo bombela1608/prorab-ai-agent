@@ -12,15 +12,18 @@ import { registerNotificationHandlers } from "@/modules/notifications";
 import { registerScheduleHandlers } from "@/modules/schedule";
 import { registerTeamHandlers } from "@/modules/team";
 
-/** Adds the handlers of every module to the bus. Call it once per bus. */
-export function registerHandlers(bus: EventBus): void {
+/**
+ * Adds the handlers of every module to the bus. Call it once per bus. `ai: false` leaves out the answers of AI, for the
+ * check of the 50 conversations, which answers with the model under test (PILOT-B3.7).
+ */
+export function registerHandlers(bus: EventBus, options: { ai?: boolean } = {}): void {
   registerTeamHandlers(bus);
   registerScheduleHandlers(bus);
   registerFinanceHandlers(bus);
   registerQuoteHandlers(bus);
   registerFileHandlers(bus);
   registerConversationHandlers(bus);
-  registerAiHandlers(bus);
+  if (options.ai !== false) registerAiHandlers(bus);
   registerKnowledgeHandlers(bus);
   registerImportHandlers(bus);
   registerNotificationHandlers(bus);

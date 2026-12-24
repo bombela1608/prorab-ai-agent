@@ -1,0 +1,35 @@
+{
+  "name": "Moving or cancelling a visit",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "What if I need to cancel my visit?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "cancel visit"
+              }
+            }
+          ]
+        },
+        {
+          "text": "You can cancel or move a visit without charge up to one day before it starts."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge"
+    ],
+    "say": [
+      "without charge"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

@@ -1,9 +1,9 @@
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
-import type { GraphQLContext } from "@/platform/graphql/context";
+import { batched, type GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { withTenant } from "@/platform/tenancy";
 import { archiveCatalogItem, saveCatalogItem, savePriceList, saveTaxRate } from "./commands";
-import { readCatalogItem, readCatalogItems, readPriceList, readPriceLists, readPricing, readTaxRates, taxRateOf, type LineInput } from "./queries";
+import { readCatalogItem, readCatalogItems, requirementsOfItems, readPriceList, readPriceLists, readPricing, readTaxRates, taxRateOf, type LineInput } from "./queries";
 
 type Args = Record<string, unknown>;
 
@@ -30,6 +30,11 @@ export const catalogResolvers = {
   pricing: (_parent: unknown, args: Args, context: GraphQLContext) =>
     readPricing(allowed(context, "catalog.read"), args.input as { locationId?: string | null; at?: Date | null; lines: LineInput[] }),
 
+  /** CatalogItem.requirements, read together for all items of one answer. */
+  async requirements(parent: { id: string }, _args: Args, context: GraphQLContext) {
+    const session = allowed(context, "self.read");
+    return (await batched(context, "CatalogItem.requirements", parent.id, (ids) => requirementsOfItems(session.tenantId, ids))) ?? [];
+  },
   async catalogItemSave(_parent: unknown, args: Args, context: GraphQLContext) {
     const { record, errors } = await change(saveCatalogItem as Command<unknown, { id: string }>, context, args, (id) => readCatalogItem(allowed(context, "catalog.read"), id));
     return { catalogItem: record, errors };

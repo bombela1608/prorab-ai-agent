@@ -36,6 +36,13 @@ describe("simulated geocoder", () => {
     expect(await geocoder.locate({ ...known, line1: " 233 s wacker dr ", city: "CHICAGO" })).toEqual(first);
   });
 
+  it("puts the points around another centre when given one, as for the demo company", async () => {
+    const centre = { latitude: 34.0522, longitude: -118.2437 };
+    const position = await createSimulatedGeocoder({ centre }).locate(known);
+    expect(kmBetween(centre, position!)).toBeLessThanOrEqual(SIMULATED_RADIUS_KM + 0.05);
+    expect(kmBetween(SIMULATED_CENTRE, position!)).toBeGreaterThan(1_000);
+  });
+
   it("knows Nowhere only as a whole word", async () => {
     const geocoder = createSimulatedGeocoder();
     expect(await geocoder.locate({ ...known, city: "NOWHERE" })).toBeNull();

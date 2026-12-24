@@ -97,8 +97,10 @@ export async function transition(scope: CommandScope, ref: RecordRef, event: str
   if (!chosen) return refused(firstRefusal!);
 
   const occurredAt = data.occurredAt ?? scope.now;
+  // Column names come from the workflow definitions in the code, never from a request.
+  const emptied = workflow.onlyIn && chosen.to !== workflow.onlyIn.status ? workflow.onlyIn.columns.map((column) => `, ${column} = null`).join("") : "";
   await scope.tx.$executeRawUnsafe(
-    `update ${table(workflow)} set status = $1, version = version + 1, updated_at = $2 where id = $3::uuid`,
+    `update ${table(workflow)} set status = $1, version = version + 1, updated_at = $2${emptied} where id = $3::uuid`,
     chosen.to,
     scope.now,
     ref.id,

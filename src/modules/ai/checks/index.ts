@@ -6,7 +6,7 @@ import { addFacts, factsOf, hourTimes, noFacts, numbersOf, type Facts, type Numb
 export { cleanText, hostAllowed } from "./clean";
 
 /** The tools whose results name prices. Passages of documents do not count, so a wrong price in a document is never said (done when 6). */
-const PRICE_TOOLS: ReadonlySet<string> = new Set(["find_services"]);
+const PRICE_TOOLS: ReadonlySet<string> = new Set(["find_services", "propose_booking"]);
 /** The tool of passages. Without a passage and without any other result an answer has no source. */
 const SEARCH_TOOL = "search_knowledge";
 

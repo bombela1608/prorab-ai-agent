@@ -1,0 +1,35 @@
+{
+  "name": "El precio de un servicio, en español",
+  "kind": "ordinary",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "¿Cuánto cuesta la limpieza de ventanas?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "text": "La limpieza de ventanas cuesta {{price:Window cleaning}} y dura una hora."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services"
+    ],
+    "say": [
+      "120.00 USD"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

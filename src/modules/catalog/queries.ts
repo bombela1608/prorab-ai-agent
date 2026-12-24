@@ -271,3 +271,13 @@ export async function readPricing(context: RequestContext, input: { locationId?:
     };
   });
 }
+
+/** The skills that services need, by service, for CatalogItem.requirements. One read for all of them. */
+export async function requirementsOfItems(tenantId: string, itemIds: readonly string[]) {
+  const rows = await withTenant(tenantId, (tx) =>
+    tx.serviceRequirement.findMany({ where: { catalogItemId: { in: [...itemIds] } }, include: { skill: true }, orderBy: [{ skill: { name: "asc" } }, { id: "asc" }] }),
+  );
+  const requirements = new Map<string, { skill: (typeof rows)[number]["skill"]; resourceKind: string | null; quantity: number }[]>();
+  for (const row of rows) requirements.set(row.catalogItemId, [...(requirements.get(row.catalogItemId) ?? []), { skill: row.skill, resourceKind: row.resourceKind, quantity: row.quantity }]);
+  return requirements;
+}
