@@ -10,6 +10,7 @@ import {
   type PaymentsQuery,
   type PaymentsQueryVariables,
 } from "@/generated/graphql/staff";
+import { AvatarName } from "@/ui/avatar";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
@@ -67,7 +68,7 @@ export function PaymentsView({
     {
       key: "customer",
       header: t("payments.customer"),
-      cell: (payment) => payment.customer.displayName,
+      cell: (payment) => <AvatarName name={payment.customer.displayName} />,
     },
     {
       key: "method",
