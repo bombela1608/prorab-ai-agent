@@ -5,8 +5,9 @@
 //   git diff --name-only HEAD^1 HEAD | node scripts/ci-changes.ts
 //
 // Writes `e2e=true|false` to GITHUB_OUTPUT and says why. The checks and the unit tests always run.
-import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** Files that no code imports, unless a source names them: text and pictures of the documents. */
 const DOCUMENT = /\.md$|^docs\/.*\.(svg|png|jpg)$/i;
@@ -80,7 +81,9 @@ function readSources(root = "."): string[] {
   return texts;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Real paths, not a URL with a path: import.meta.url writes a space as %20 and follows links (/var is /private/var on
+// a Mac), and the script would do nothing there.
+if (fileURLToPath(import.meta.url) === realpathSync(process.argv[1] ?? ".")) {
   const changed = readFileSync(0, "utf8").split("\n");
   const { run, reason } = needsEndToEnd(changed, readSources());
   console.log(`End-to-end tests ${run ? "run" : "are skipped"}: ${reason}.`);

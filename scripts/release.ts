@@ -32,7 +32,7 @@ import {
   type TaskJob,
   type TaskState,
 } from "./release-task";
-import { checkHealth, checkRelease, releaseOutcome, reportLines, summary } from "./release-check";
+import { checkDemo, checkHealth, checkRelease, demoAfterBuildLine, releaseOutcome, reportLines, summary } from "./release-check";
 import { readStackOutputs, type Outputs } from "./stack-outputs";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
@@ -172,6 +172,10 @@ async function buildDemo(main: Outputs, mode: DemoBuildMode) {
   const { line } = demoBuildReport(result);
   console.log(line);
   jobSummary(`\n${line.replace(/^::error title=Demo company::/, "")}\n`);
+  // The copy once more, now that the release waited for its build. Reported only: the new version stays online.
+  const after = demoAfterBuildLine(await checkDemo(fetch, `https://app.${DOMAIN}`));
+  console.log(after);
+  jobSummary(`\n${after.replace(/^::error title=Demo company::/, "")}\n`);
 }
 
 /** The version that runs now: APP_VERSION of the current release task, which each update sets with the image. */
@@ -200,6 +204,8 @@ async function checkOrGoBack(tag: string, previous: string | undefined, alarmEma
   if (outcome.ok) {
     jobSummary(summary(results, outcome.text));
     console.log(outcome.text);
+    // A problem of the demo copy is an error on the run page, never a reason to go back: the release builds a copy next.
+    for (const problem of outcome.demoProblems) console.log(`::error title=Demo company::${problem.name}: ${problem.detail}. The release builds a copy now.`);
     return;
   }
   let text = outcome.text;

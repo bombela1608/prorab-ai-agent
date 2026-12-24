@@ -332,6 +332,12 @@ describe("links in messages", () => {
     ]);
   });
 
+  // Review of #685: cleanText keeps addresses without a scheme, so the chat must never make them links, ours neither.
+  it("keeps an address without https:// as text, also www. and one of our hosts", () => {
+    const text = "Send it to evil.example/?d=123 or www.evil.example, or see bright.prorabagent.com/p/1 and www.prorabagent.com.";
+    expect(messageParts(text, hosts)).toEqual([{ kind: "text", text }]);
+  });
+
   it("keeps a host that only ends like ours as text", () => {
     expect(messageParts("https://notprorabagent.com/a https://user@prorabagent.com/", hosts)).toEqual([{ kind: "text", text: "https://notprorabagent.com/a https://user@prorabagent.com/" }]);
   });

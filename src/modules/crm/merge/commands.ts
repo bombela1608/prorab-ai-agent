@@ -55,6 +55,8 @@ export const mergeCustomers = defineCommand({
     for (const table of LINKED_TABLES) {
       await scope.tx.$executeRawUnsafe(`UPDATE "${table}" SET link_version = link_version + 1 WHERE customer_id = $1::uuid`, sourceId);
     }
+    // The portal logins of the source move to the target, and their sessions end at once (PILOT-B7, decided).
+    await scope.tx.customerAccount.updateMany({ where: { customerId: sourceId }, data: { sessionsEndedAt: scope.now, updatedAt: scope.now } });
     for (const table of MOVED_TABLES) {
       moved[table] = await scope.tx.$executeRawUnsafe(`UPDATE "${table}" SET customer_id = $2::uuid WHERE customer_id = $1::uuid`, sourceId, targetId);
     }
