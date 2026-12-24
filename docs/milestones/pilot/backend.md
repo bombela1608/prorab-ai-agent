@@ -416,7 +416,7 @@ Operations: `stripeConnect`, `integrationConnections`, `paymentCancel`, `payment
 
 As a developer, I offer only times that can really be kept.
 
-**Status:** In progress. Built: hold, release and rework of orders, `orderHold`, `orderRelease`, `orderRework` (#450); the order workflow follows the [pilot transitions](../../state-machines.md#pilot-transitions); the rule for late cancelling, the setting `orders.cancellation`, `chargeFee`, the fee invoice, the task to decide and the task to give money back (#451, done when 3). Open: shifts, skills, free times, travel, `Geocoder` and areas (#444 to #448); the rule in the portal and for a link, and moving late in the portal, which come with the operations of B7 · **Needs:** B10
+**Status:** In progress. Built: the interface `Geocoder` in `src/platform/geocoder` with the adapters `amazon-location` and `simulated`, the fake and their contract tests; `GEOCODER_ADAPTER` and `GEOCODER_REGION` checked at the start (`simulated` refused online, no fake in production) (#446). Open: the IAM action `geo-places:Geocode` and the setting online, which wait for the owner; the lookup of the worker after saving an address; the rest of the story · **Needs:** B10
 
 **Read first:** [appointment](../../state-machines.md#appointment) and [order](../../state-machines.md#order) workflow, [MVP-B7](../mvp/backend.md#mvp-b7-free-times-and-booking)
 
@@ -426,7 +426,7 @@ As a developer, I offer only times that can really be kept.
 - The interface `Geocoder` with the adapters `amazon-location` and `simulated`, a fake and contract tests.
 
 Tables: [`shift`](../../data-model/03-organisation-and-hr.md#shift), [`skill`](../../data-model/03-organisation-and-hr.md#skill), [`employee_skill`](../../data-model/03-organisation-and-hr.md#employee_skill), [`service_requirement`](../../data-model/05-catalog.md#service_requirement), [`service_area`](../../data-model/05-catalog.md#service_area)
-Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employeeSkillsSet`, `serviceAreas`, `serviceAreaSave`, `orderHold`, `orderRelease`, `orderRework`; more in `catalogItemSave` (`requirements`), `orderCustomerCancel` (`chargeFee`); setting `orders.cancellation`
+Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employeeSkillsSet`, `serviceAreas`, `serviceAreaSave`, `orderHold`, `orderRelease`, `orderRework`; more in `catalogItemSave` (`requirements`), `orderCustomerCancel` (`chargeFee`)
 
 **Behaviour**
 
@@ -453,8 +453,8 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 *Cancelling*
 - Cancelling late follows the company's rule: free, with a fee, or decided by a person.
-- `free`: the order is cancelled. `fee`: it is cancelled, and a draft invoice with the fee is made for the customer. `ask`: the order stays, and the office gets a task, one for each time of the next visit, however often the customer clicks.
-- The rule counts for the customer in the portal and for a link, for the visitor of the chat and for the chat agent that cancels for them. A member of the office always cancels at once, and chooses with `chargeFee` whether the fee is charged. The system and a workflow cancel at once too.
+- `free`: the order is cancelled. `fee`: it is cancelled, and a draft invoice with the fee is made for the customer. `ask`: the order stays, and the office gets a task.
+- The rule counts for the customer in the portal and for a link. A member of the office always cancels at once, and chooses with `chargeFee` whether the fee is charged.
 - If money was taken for a cancelled order, the office gets a task to give it back.
 - Moving a visit late in the portal is possible only under the rule `free`.
 
@@ -466,10 +466,8 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 - In every channel, an address without a position counts 30 minutes. That includes a postal code alone and an address in the chat that is not saved yet. So the time that was offered can also be booked.
 - When a position is found, the travel time of the visits at this address and of their neighbours is calculated again. No visit moves. If the time to travel does not fit before the next visit, the period ends at the start of the next visit, and the calendar marks both with `travel_time`.
 - The travel time after a visit is part of `appointment_assignment.period`, so the exclusion constraint of the database also protects it.
-- Late means less than 24 hours before the visit, unless the company changes it. The rule is the setting `orders.cancellation`, with `freeHours`, `late`, `fee` and `taxed`. The start value is 24 hours, `ask` and untaxed.
-- Late is counted to the next visit of the order that has not started. An order without such a visit is never late. The value of `orders.cancellation` is `{ freeHours, late, fee }`: `freeHours` from 0 to 720, `late` one of `free`, `fee` and `ask`, and `fee` in cents of the company's currency, above zero under `fee` (#451, decided by team in owner's absence).
-- `chargeFee` of a member needs a late cancellation and a fee in the rule; otherwise `VALIDATION` with `not_late` or `fee_missing`. It works under every rule (#451, decided by team in owner's absence).
-- The fee is an amount. It gets the tax rate of the company only when `taxed` is true; the start value is false, because whether a cancellation fee is taxed differs by state (decided by the owner, 2026-12-22). The invoice names the order in its text but is not linked to it, because the balance of a cancelled order is zero.
+- Late means less than 24 hours before the visit, unless the company changes it. The rule is the setting `orders.cancellation`, with `freeHours`, `late` and `fee`. The start value is 24 hours and `ask`.
+- The fee is an amount, with the tax rate of the company. The invoice names the order in its text but is not linked to it, because the balance of a cancelled order is zero.
 - `certified_until` and resources such as rooms stay unused.
 - Travel fees are not charged. `travelFee` of an area returns `VALIDATION` unless it is zero.
 
@@ -486,7 +484,7 @@ Operations: `shifts`, `shiftSave`, `shiftDelete`, `skills`, `skillSave`, `employ
 
 As a developer, I let customers in without opening anything else.
 
-**Status:** Not started · **Needs:** B3, B4, B5, B6
+**Status:** In progress. Built in part 1 (started before B3, B5 and B6 are done, decided on 2026-12-23 in #389): sign-in by a link or a code (`/auth/magic-link`, `/auth/magic-link/confirm` and `/auth/sign-out` on the host of the company), the session in the cookie `__Host-portal-session`, `profile`, `profileSave`, `addressSave`, and the customer's own `orders`, `order`, `quotes` and `invoices` (done when 1, 2, 3, 4 and 7). Until B6 the `cancellation` of an open order is `ASK` and `canReschedule` is false; until B5 `canPay` is false. Open: booking, free times, moving and cancelling (with B6), `quoteAccept` and `quoteDecline` with a session, the chat (with B3), done when 5 and 6 · **Needs:** B3, B4, B5, B6
 
 **Read first:** [identity](../../multi-tenancy.md#identity), [portal schema](../../api/graphql/portal.graphql), the paths `/auth/magic-link` in [openapi.yaml](../../api/openapi.yaml)
 
@@ -523,6 +521,9 @@ Operations: portal `profile`, `profileSave`, `addressSave`, `services`, `slots`,
 **Decided**
 - A link for sign-in is valid for 15 minutes. The session lasts 90 days, and ends after 30 days without use.
 - Merging the customer, anonymising them, and disabling the login end all sessions of the login at once.
+- When the office removes an email from a customer, the login made with it is disabled and its sessions end (decided in #389). When the office adds the email back, the login works again with a new sign-in; its old sessions stay ended (#663).
+- The link of the email has the token in the fragment, `{slug}.<platform>/sign-in#<token>`, so it reaches no log and no `Referer`. The page posts it to `/auth/magic-link/confirm`.
+- The code and the mark of the browser are stored as an HMAC with the signing key, so a copy of the database gives no live code. `/auth/magic-link/confirm` takes 60 requests a minute per IP.
 - `POST /auth/magic-link` sends at most 3 emails per address in an hour, as for staff. Above that it still answers `202` and sends nothing.
 - If the email belongs to one known customer, the login is joined to it after the email is confirmed. Otherwise a new customer is created. If it belongs to several, a new one is created, and the office gets a task to merge them.
 - A customer can have several logins, such as two people of one firm.
