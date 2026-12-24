@@ -14,6 +14,7 @@ import { afterLastDay, workWindows } from "./free-time";
 import { ordersInRange, visitsInRange } from "./queries";
 import { HOLD_MINUTES, isTimeOffKind, PAST_START_MINUTES, STEP_AHEAD_MINUTES, STEP_LATE_HOURS, VISIT_TEXT_MAX, visitStepRefusal } from "./rules";
 import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
+import { settlePeriods, shortenPeriods, travelProblem, visitsBefore } from "./travel";
 
 // Commands of visits and time off: MVP-B7 in docs/milestones/mvp/backend.md. Each returns the id of its record; the
 // resolver reads it after the change.
@@ -73,11 +74,24 @@ async function releaseExpiredHolds(scope: CommandScope) {
     where is_blocking and appointment_id in (select id from appointment where status = 'held' and hold_expires_at <= ${scope.now})`;
 }
 
+/** A visit as the checks of its employees see it. `visitId` is the visit itself when it exists already. */
+interface VisitPlan {
+  employeeIds: readonly string[];
+  startsAt: Date;
+  endsAt: Date;
+  locationId: string;
+  kind: string;
+  addressId: string | null;
+  orderId?: string | null;
+  visitId: string | null;
+}
+
 /**
- * Why employees cannot do a visit at a time, or null if they can: unknown or left, outside the opening hours of the
- * location, or time off. Taken times are refused by the database when the visit is written.
+ * Why employees cannot do a visit at a time, or null if they can: unknown or left, outside their working time, time
+ * off, a missing skill, or too little time to travel from the visit before or to the visit after (PILOT-B6). Taken times
+ * are refused by the database when the visit is written.
  */
-async function employeeProblem(scope: CommandScope, input: { employeeIds: readonly string[]; startsAt: Date; endsAt: Date; locationId: string; orderId?: string | null }): Promise<UserError | null> {
+async function employeeProblem(scope: CommandScope, input: VisitPlan): Promise<UserError | null> {
   const { tx } = scope;
   // Each employee once: a repeated id would conflict with itself and answer time_taken.
   if (new Set(input.employeeIds).size !== input.employeeIds.length) return invalid(["input", "employeeIds"], "An employee is chosen twice.");
@@ -101,7 +115,9 @@ async function employeeProblem(scope: CommandScope, input: { employeeIds: readon
     where: { employeeId: { in: [...input.employeeIds] }, startsAt: { lt: input.endsAt }, endsAt: { gt: input.startsAt }, decision: { not: "rejected" } },
   });
   if (away > 0) return guard("time_off", "The employee has time off then.");
-  return input.orderId ? skillProblem(scope, input.orderId, input.employeeIds) : null;
+  const skills = input.orderId ? await skillProblem(scope, input.orderId, input.employeeIds) : null;
+  if (skills) return skills;
+  return travelProblem(tx, scope, { id: input.visitId, kind: input.kind, addressId: input.addressId, locationId: input.locationId, startsAt: input.startsAt, endsAt: input.endsAt }, input.employeeIds);
 }
 
 /**
@@ -122,11 +138,18 @@ async function skillProblem(scope: CommandScope, orderId: string, employeeIds: r
 
 /**
  * Gives a visit its employees for its time. The exclusion constraint of appointment_assignment refuses a time that is
- * taken; the whole change is then rolled back and answers CONFLICT with `time_taken`.
+ * taken; the whole change is then rolled back and answers CONFLICT with `time_taken`. The periods of the visit, of the
+ * visits before its old time and before its new time then end after the travel to their next visit (PILOT-B6).
  */
 async function assign(scope: CommandScope, visitId: string, employeeIds: readonly string[], startsAt: Date, endsAt: Date) {
   const { tx, tenantId, now } = scope;
+  const old = await tx.$queryRaw<{ employee_id: string; starts_at: Date }[]>`
+    select employee_id, lower(period) as starts_at from appointment_assignment where appointment_id = ${visitId}::uuid and is_blocking`;
+  const beforeOld = old.length > 0 ? await visitsBefore(tx, now, old.map((row) => row.employee_id), { startsAt: old[0].starts_at, endsAt: old[0].starts_at }, visitId) : [];
   await tx.appointmentAssignment.deleteMany({ where: { appointmentId: visitId } });
+  // The visits before the new time end their period with the visit for now, so the new one fits after them.
+  const beforeNew = await visitsBefore(tx, now, employeeIds, { startsAt, endsAt }, visitId);
+  await shortenPeriods(tx, beforeNew);
   try {
     for (const [index, employeeId] of employeeIds.entries()) {
       await tx.$executeRaw`
@@ -137,6 +160,7 @@ async function assign(scope: CommandScope, visitId: string, employeeIds: readonl
     if (isDoubleBooking(error)) throw new RefusedError([TIME_TAKEN]);
     throw error;
   }
+  await settlePeriods(tx, scope, [visitId, ...beforeOld, ...beforeNew]);
 }
 
 /**
@@ -186,7 +210,7 @@ export const holdAppointment = defineCommand({
 
     await lockEmployees(scope, input.employeeIds);
     await releaseExpiredHolds(scope);
-    const problem = await employeeProblem(scope, { ...input, orderId: order?.id ?? null });
+    const problem = await employeeProblem(scope, { ...input, addressId: input.addressId ?? null, orderId: order?.id ?? null, visitId: current?.id ?? null });
     if (problem) return current ? refusedWith({ id: current.id }, problem) : refused(problem);
 
     const holdExpiresAt = new Date(now.getTime() + HOLD_MINUTES * MINUTE_MS);
@@ -338,7 +362,7 @@ export const rescheduleAppointment = defineCommand({
     if (!result.ok) return refusedWith({ id: visit.id }, ...result.errors);
     await lockEmployees(scope, employeeIds);
     await releaseExpiredHolds(scope);
-    const problem = await employeeProblem(scope, { employeeIds, startsAt: input.startsAt, endsAt: input.endsAt, locationId: visit.locationId, orderId: visit.orderId });
+    const problem = await employeeProblem(scope, { ...placeOf(visit), employeeIds, startsAt: input.startsAt, endsAt: input.endsAt });
     // Refusing throws, so the status and history written above are rolled back with the rest.
     if (problem) throw new RefusedError([problem]);
     await tx.appointment.update({
@@ -348,6 +372,15 @@ export const rescheduleAppointment = defineCommand({
     await assign(scope, visit.id, employeeIds, input.startsAt, input.endsAt);
     return ok({ id: visit.id });
   },
+});
+
+/** The place of a saved visit, for employeeProblem. */
+const placeOf = (visit: { id: string; kind: string; addressId: string | null; locationId: string; orderId: string | null }) => ({
+  visitId: visit.id,
+  orderId: visit.orderId,
+  kind: visit.kind,
+  addressId: visit.addressId,
+  locationId: visit.locationId,
 });
 
 /** Gives a scheduled visit to other employees, who must be free at its time. */
@@ -364,7 +397,7 @@ export const reassignAppointment = defineCommand({
     if (!result.ok) return refusedWith({ id: visit.id }, ...result.errors);
     await lockEmployees(scope, input.employeeIds);
     await releaseExpiredHolds(scope);
-    const problem = await employeeProblem(scope, { employeeIds: input.employeeIds, startsAt: visit.startsAt, endsAt: visit.endsAt, locationId: visit.locationId, orderId: visit.orderId });
+    const problem = await employeeProblem(scope, { ...placeOf(visit), employeeIds: input.employeeIds, startsAt: visit.startsAt, endsAt: visit.endsAt });
     if (problem) throw new RefusedError([problem]);
     await assign(scope, visit.id, input.employeeIds, visit.startsAt, visit.endsAt);
     return ok({ id: visit.id });
@@ -408,7 +441,8 @@ export async function handOverVisits(scope: CommandScope, fromEmployeeId: string
       select count(*)::int as busy from appointment_assignment
       where employee_id = ${toEmployeeId}::uuid and is_blocking and appointment_id <> ${visit.id}::uuid and period && tstzrange(${visit.startsAt}, ${visit.endsAt}, '[)')`;
     const away = await tx.timeOff.count({ where: { employeeId: toEmployeeId, startsAt: { lt: visit.endsAt }, endsAt: { gt: visit.startsAt }, decision: { not: "rejected" } } });
-    if (busy > 0 || away > 0) {
+    const travel = busy > 0 || away > 0 ? null : await travelProblem(tx, scope, visit, [toEmployeeId]);
+    if (busy > 0 || away > 0 || travel) {
       stayed.push(visit.id);
       continue;
     }
@@ -431,9 +465,16 @@ export const cancelAppointment = defineCommand({
     if (reason.length > VISIT_TEXT_MAX) return refused(invalid(["reason"], "The reason is too long.", "too_long"));
     const found = await visitFor(scope, input.id, input.version, "schedule.manage");
     if (!found.visit) return found.refusal!;
+    const { visit } = found;
+    const employees = (await scope.tx.appointmentAssignment.findMany({ where: { appointmentId: visit.id, isBlocking: true }, select: { employeeId: true } })).map((row) => row.employeeId);
+    // The visit (visitFor), then its employees, then the transition that frees its assignments: a booking for the same
+    // employee locks them before it writes the assignment of the visit before, so the two cannot wait for each other.
+    await lockEmployees(scope, employees);
     const result = await transition(scope, { workflow: APPOINTMENT, id: input.id }, "cancelled", { version: input.version, reason });
     if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
     await scope.tx.appointment.update({ where: { id: input.id }, data: { cancelReason: reason } });
+    // The visit before it may now travel to the next one: its period is calculated again (PILOT-B6).
+    await settlePeriods(scope.tx, scope, await visitsBefore(scope.tx, scope.now, employees, visit, visit.id));
     return ok({ id: input.id });
   },
 });

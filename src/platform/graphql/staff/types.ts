@@ -1169,7 +1169,7 @@ SlotRef.implement({ fields: (t) => ({
     startsAt: t.field({ type: "DateTime", nullable: false, resolve: get("startsAt") }),
     endsAt: t.field({ type: "DateTime", nullable: false, resolve: get("endsAt") }),
     employees: t.field({ type: [EmployeeRef], nullable: { list: false, items: false }, description: "Free employees. Each of them can do the visit alone.", resolve: get("employees") }),
-    travelMinutes: t.field({ type: "Int", nullable: true, resolve: get("travelMinutes") }),
+    travelMinutes: t.field({ type: "Int", nullable: true, description: "Minutes of travel from the visit before on the same day, by the employee of the slot with the longest way. Null for the first visit of the day, or when the travel is not known.", resolve: get("travelMinutes") }),
   }) });
 
 SlotSearchRef.implement({ fields: (t) => ({

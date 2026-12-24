@@ -33,31 +33,48 @@ export function mondayOf(date: string): string {
   return new Date(noon - DAYS_AFTER_MONDAY[new Date(noon).getUTCDay()] * DAY_MS).toISOString().slice(0, 10);
 }
 
-/**
- * The shifts of employees around a period: which weeks have one, and those at the location as windows. Cost: one query.
- */
-export async function shiftPlan(tx: Transaction, input: { employeeIds: readonly string[]; locationId: string; zone: string; from: Date; to: Date }): Promise<ShiftPlan> {
-  const plan: ShiftPlan = { weeks: new Map(), windows: new Map() };
-  if (input.employeeIds.length === 0) return plan;
-  const rows = await tx.shift.findMany({
+/** A shift as plans of shifts read it. */
+export interface ShiftRow {
+  employeeId: string;
+  locationId: string;
+  startsAt: Date;
+  endsAt: Date;
+}
+
+/** The shifts of employees that can decide the weeks of a period, by start. Cost: one query. */
+export async function shiftsAround(tx: Transaction, employeeIds: readonly string[], from: Date, to: Date): Promise<ShiftRow[]> {
+  if (employeeIds.length === 0) return [];
+  return tx.shift.findMany({
     where: {
-      employeeId: { in: [...input.employeeIds] },
-      startsAt: { lt: new Date(input.to.getTime() + WEEK_MARGIN_DAYS * DAY_MS) },
-      endsAt: { gt: new Date(input.from.getTime() - WEEK_MARGIN_DAYS * DAY_MS) },
+      employeeId: { in: [...new Set(employeeIds)] },
+      startsAt: { lt: new Date(to.getTime() + WEEK_MARGIN_DAYS * DAY_MS) },
+      endsAt: { gt: new Date(from.getTime() - WEEK_MARGIN_DAYS * DAY_MS) },
     },
     orderBy: { startsAt: "asc" },
     select: { employeeId: true, locationId: true, startsAt: true, endsAt: true },
   });
+}
+
+/** The plan of shifts at one location from shifts read before: the weeks with a shift, and the shifts there. */
+export function planOf(rows: readonly ShiftRow[], locationId: string, zone: string): ShiftPlan {
+  const plan: ShiftPlan = { weeks: new Map(), windows: new Map() };
   for (const row of rows) {
     const weeks = plan.weeks.get(row.employeeId) ?? new Set<string>();
-    weeks.add(mondayOf(dateInZone(row.startsAt, input.zone)));
+    weeks.add(mondayOf(dateInZone(row.startsAt, zone)));
     plan.weeks.set(row.employeeId, weeks);
-    if (row.locationId !== input.locationId) continue;
+    if (row.locationId !== locationId) continue;
     const windows = plan.windows.get(row.employeeId) ?? [];
     windows.push({ from: row.startsAt.getTime(), to: row.endsAt.getTime() });
     plan.windows.set(row.employeeId, windows);
   }
   return plan;
+}
+
+/**
+ * The shifts of employees around a period: which weeks have one, and those at the location as windows. Cost: one query.
+ */
+export async function shiftPlan(tx: Transaction, input: { employeeIds: readonly string[]; locationId: string; zone: string; from: Date; to: Date }): Promise<ShiftPlan> {
+  return planOf(await shiftsAround(tx, input.employeeIds, input.from, input.to), input.locationId, input.zone);
 }
 
 /** The skills that services need, by skill id, with the number of people. Cost: one query. */
