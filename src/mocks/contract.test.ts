@@ -170,10 +170,59 @@ describe("transitions in the mock", () => {
     expect((await orderIn("REQUESTED", "Finance")).allowedEvents).toEqual([]);
   });
 
-  it("refuses events that are not in the MVP, such as putting an order on hold", async () => {
-    const confirmedOrder = await orderIn("CONFIRMED");
-    const held = await run("mutation($id: ID!) { orderHold(id: $id, reason: PARTS) { errors { code } } }", { id: confirmedOrder.id });
-    expect(held.data.orderHold.errors[0].code).toBe("INVALID_TRANSITION");
+  describe("hold, release and rework of an order (PILOT-B6.6, #450)", () => {
+    const ORDER = "salesOrder { id status holdReason allowedEvents appointments { id status } } errors { code reason field }";
+    const HOLD = `mutation($id: ID!, $reason: HoldReason!, $comment: String) { orderHold(id: $id, reason: $reason, comment: $comment) { ${ORDER} } }`;
+    const RELEASE = `mutation($id: ID!) { orderRelease(id: $id) { ${ORDER} } }`;
+    const REWORK = `mutation($id: ID!, $reason: String!) { orderRework(id: $id, reason: $reason) { ${ORDER} } }`;
+    const tasksOf = (orderId: string) => storeOf(TENANTS[0].id).all("Task").filter((task) => (task.subject as { id?: string } | null)?.id === orderId);
+
+    it("puts a confirmed order on hold with its reason, cancels its open visits, and gives the office a task", async () => {
+      const confirmed = await orderIn("CONFIRMED");
+      expect(confirmed.allowedEvents).toContain("hold_placed");
+      const held = (await run(HOLD, { id: confirmed.id, reason: "PARTS", comment: "The compressor is on order." })).data.orderHold;
+      expect(held.errors).toEqual([]);
+      expect(held.salesOrder).toMatchObject({ status: "ON_HOLD", holdReason: "PARTS" });
+      expect(held.salesOrder.allowedEvents).toEqual(expect.arrayContaining(["hold_released", "business_cancelled"]));
+      expect(held.salesOrder.appointments.every((visit: { status: string }) => !["HELD", "SCHEDULED", "EN_ROUTE", "ARRIVED"].includes(visit.status))).toBe(true);
+      expect(tasksOf(confirmed.id)).toEqual([expect.objectContaining({ assignee: null, doneAt: null, title: expect.stringMatching(/ is on hold: plan how it goes on$/) })]);
+      // A second hold is no transition.
+      expect((await run(HOLD, { id: confirmed.id, reason: "PARTS" })).data.orderHold.errors[0].code).toBe("INVALID_TRANSITION");
+    });
+
+    it("refuses a hold while a visit of the order runs", async () => {
+      const running = (await run(ORDERS)).data.orders.nodes.find((order: { status: string; id: string }) => order.status === "IN_PROGRESS" && storeOf(TENANTS[0].id).all("Appointment").some((visit) => (visit.order as { id?: string }).id === order.id && visit.status === "IN_PROGRESS"));
+      const answer = (await run(HOLD, { id: running.id, reason: "CUSTOMER" })).data.orderHold;
+      expect(answer.errors[0]).toMatchObject({ code: "GUARD_FAILED", reason: "visit_running" });
+      expect(answer.salesOrder.status).toBe("IN_PROGRESS");
+    });
+
+    it("releases an order to confirmed without started work, and to in progress after it", async () => {
+      const confirmed = await orderIn("CONFIRMED");
+      await run(HOLD, { id: confirmed.id, reason: "PAYMENT" });
+      expect((await run(RELEASE, { id: confirmed.id })).data.orderRelease.salesOrder).toMatchObject({ status: "CONFIRMED", holdReason: null });
+
+      const onHold = await orderIn("ON_HOLD");
+      const store = storeOf(TENANTS[0].id);
+      const visit = store.all("Appointment").find((entry) => (entry.order as { id?: string }).id === onHold.id)!;
+      visit.status = "INCOMPLETE";
+      expect((await run(RELEASE, { id: onHold.id })).data.orderRelease.salesOrder).toMatchObject({ status: "IN_PROGRESS", holdReason: null });
+      expect((await run(RELEASE, { id: onHold.id })).data.orderRelease.errors[0].code).toBe("INVALID_TRANSITION");
+    });
+
+    it("opens a completed order again with a reason, and never a closed one", async () => {
+      const completed = await orderIn("COMPLETED");
+      expect(completed.allowedEvents).toContain("rework_opened");
+      expect((await run(REWORK, { id: completed.id, reason: " " })).data.orderRework.errors[0]).toMatchObject({ code: "VALIDATION", reason: "required", field: ["reason"] });
+      expect((await run(REWORK, { id: completed.id, reason: "The drain is blocked again." })).data.orderRework).toMatchObject({ salesOrder: { status: "IN_PROGRESS" }, errors: [] });
+      const closed = await orderIn("CLOSED");
+      expect((await run(REWORK, { id: closed.id, reason: "More work" })).data.orderRework.errors[0].code).toBe("INVALID_TRANSITION");
+    });
+
+    it("lets only a role with order.manage hold an order", async () => {
+      const confirmed = await orderIn("CONFIRMED", "Finance");
+      expect(confirmed.allowedEvents).not.toContain("hold_placed");
+    });
   });
 
   it("records cash for an order, which lowers its balance", async () => {

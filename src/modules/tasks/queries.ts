@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { isAttachmentSubject, subjectLabel } from "@/modules/files/subjects";
+import { oldestLocationId, paymentsInRange } from "@/modules/finance";
 import { membershipsByIds, memberNames } from "@/modules/team/queries";
 import type { RequestContext } from "@/platform/context";
 import type { Transaction } from "@/platform/db";
@@ -13,7 +14,8 @@ import { pageCursor, pageSize } from "@/platform/paging";
 // - its person always;
 // - with the range "all" of task.read, also the tasks of others, if they may read the record of the task;
 // - a task without a person: everyone who may read its record. Without a record, everyone with the range "all".
-// The records are those that files can be attached to, with the same read permissions and ranges.
+// The records are those that files can be attached to, with the same read permissions and ranges, and payments, which
+// only tasks of the system name (PILOT-B5): money that the owner has to settle.
 
 const NO_ONE = "00000000-0000-0000-0000-000000000000";
 
@@ -28,6 +30,15 @@ export function tasksInRange(filter: ScopeFilter): Prisma.TaskWhereInput {
   return { OR: [{ assigneeMembershipId: filter.membershipId ?? NO_ONE }, { assigneeMembershipId: null, subjectId: { not: null } }] };
 }
 
+const PAYMENT_SUBJECT = "PAYMENT";
+
+/** The name of the customer of a payment that the person reaches with payment.read, or null. Cost: two reads. */
+async function paymentLabel(tx: Transaction, context: RequestContext, id: string): Promise<string | null> {
+  if (!context.can("payment.read")) return null;
+  const where = { AND: [{ id }, paymentsInRange(scopeFilter(context, "payment.read"), await oldestLocationId(tx))] };
+  return (await tx.payment.findFirst({ where, select: { customer: { select: { displayName: true } } } }))?.customer.displayName ?? null;
+}
+
 /**
  * The label of the record of a task as the person may see it: null if the task has no record, undefined if the person
  * may not read the record. Cost: one read for a task with a record.
@@ -35,6 +46,7 @@ export function tasksInRange(filter: ScopeFilter): Prisma.TaskWhereInput {
 async function recordLabel(tx: Transaction, context: RequestContext, row: TaskRow): Promise<string | null | undefined> {
   if (!row.subjectType || !row.subjectId) return null;
   const type = row.subjectType.toUpperCase();
+  if (type === PAYMENT_SUBJECT) return (await paymentLabel(tx, context, row.subjectId)) ?? undefined;
   if (!isAttachmentSubject(type)) return undefined;
   return (await subjectLabel(tx, context, type, row.subjectId, "read")) ?? undefined;
 }

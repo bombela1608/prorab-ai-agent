@@ -1835,11 +1835,11 @@ create table integration_connection (
   version integer not null default 1,
   unique (tenant_id, id)
 );
-create unique index on integration_connection (tenant_id, provider_id, external_account_id) where status <> 'disconnected';
+create unique index on integration_connection (provider_id, external_account_id) where status <> 'disconnected';
 create index on integration_connection (tenant_id, status);
 select apply_tenant_policy('integration_connection');
-create policy system_access on integration_connection to app_system using (true) with check (true);
-grant select, update on integration_connection to app_system;
+create policy system_read on integration_connection for select to app_system using (true);
+grant select on integration_connection to app_system;
 
 create table inbound_event (
   id uuid primary key,

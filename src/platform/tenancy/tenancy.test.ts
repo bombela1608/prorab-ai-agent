@@ -191,6 +191,15 @@ async function runtimeTables(): Promise<string[]> {
   return rows.map((r) => r.name);
 }
 
+/** Of these tables, those with row-level security: the tables of companies. */
+async function securedTables(tables: string[]): Promise<string[]> {
+  const rows = await owner.$queryRaw<{ name: string }[]>`
+    select c.relname as name from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and c.relrowsecurity and c.relname = any(${tables})`;
+  const secured = new Set(rows.map((r) => r.name));
+  return tables.filter((table) => secured.has(table));
+}
+
 /** The number of rows of each table that the role sees in the company, read on the application login. */
 async function rowsSeen(role: string, tenantId: string, tables: string[]): Promise<Record<string, number>> {
   const client = new Client({ connectionString: databaseUrl });
@@ -236,7 +245,8 @@ describe("app_demo", () => {
     const runtime = await rowsSeen("app_runtime", demo.id, tables);
     expect(runtime.location).toBeGreaterThan(0);
     expect(await rowsSeen("app_demo", demo.id, tables)).toEqual(runtime);
-    const other = await rowsSeen("app_demo", alpha.id, tables);
+    // Global tables without row-level security, such as the catalog integration_provider, belong to no company.
+    const other = await rowsSeen("app_demo", alpha.id, await securedTables(tables));
     expect(Object.entries(other).filter(([, n]) => n > 0).map(([table]) => table), "tables that app_demo reads in a real company").toEqual([]);
   });
 });

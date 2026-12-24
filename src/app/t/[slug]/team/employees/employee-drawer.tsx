@@ -2,13 +2,15 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
-import { EmployeeSaveDocument, type EmployeesQuery } from "@/generated/graphql/staff";
+import { EmployeeSaveDocument, EmployeeSkillsSetDocument, type EmployeesQuery } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
-import { useRunChange } from "@/ui/data/client";
+import { newKey, useRunChange } from "@/ui/data/client";
+import { useCan } from "@/ui/data/shell";
 import { Drawer } from "@/ui/drawer";
 import { TextField } from "@/ui/fields";
 import { Form } from "@/ui/form";
 import { t } from "@/ui/messages";
+import { EmployeeSkillsField, type Skill } from "../../skills/skill-fields";
 
 export type EmployeeRow = EmployeesQuery["employees"]["nodes"][number];
 
@@ -23,12 +25,14 @@ const schema = z.object({
   position: z.string().trim().max(TEXT_MAX, t("errors.tooLongMax", { max: TEXT_MAX })),
   hiredOn: date,
   leftOn: date,
+  skillIds: z.array(z.string()),
 });
 
 type Values = z.infer<typeof schema>;
 
-function toValues(employee: Pick<EmployeeRow, "fullName" | "position" | "hiredOn" | "leftOn"> | null): Values {
+function toValues(employee: Pick<EmployeeRow, "fullName" | "position" | "hiredOn" | "leftOn" | "skills"> | null): Values {
   return {
+    skillIds: employee?.skills.map((skill) => skill.id) ?? [],
     fullName: employee?.fullName ?? "",
     position: employee?.position ?? "",
     hiredOn: employee?.hiredOn ?? "",
@@ -36,14 +40,32 @@ function toValues(employee: Pick<EmployeeRow, "fullName" | "position" | "hiredOn
   };
 }
 
-/** Adds or edits an employee. A person without a login can still be planned for work. */
-export function EmployeeDrawer({ employee, onClose, onSaved, listHref }: { employee: EmployeeRow | null; onClose: () => void; onSaved: (saved: EmployeeRow, created: boolean) => void; listHref: string }) {
+const sameSkills = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
+
+/**
+ * Adds or edits an employee and their skills (PILOT-F8.2). A person without a login can still be planned for work.
+ * The skills are a second call after the employee is saved; it sends the whole list, so a retry gives the same result.
+ */
+export function EmployeeDrawer({
+  employee,
+  skills,
+  onClose,
+  onSaved,
+  listHref,
+}: {
+  employee: EmployeeRow | null;
+  skills: Skill[];
+  onClose: () => void;
+  onSaved: (saved: EmployeeRow, created: boolean) => void;
+  listHref: string;
+}) {
   const run = useRunChange();
+  const canCreateSkill = useCan("catalog.manage");
   const [dirty, setDirty] = useState(false);
   const defaults = useMemo(() => toValues(employee), [employee]);
   const submit = useCallback(
-    (values: Values, attempt: { key: string; version: number | null | undefined }) =>
-      run(
+    async (values: Values, attempt: { key: string; version: number | null | undefined }) => {
+      const saved = await run(
         EmployeeSaveDocument,
         {
           id: employee?.id ?? null,
@@ -52,7 +74,10 @@ export function EmployeeDrawer({ employee, onClose, onSaved, listHref }: { emplo
         },
         "employeeSave",
         attempt.key,
-      ),
+      );
+      if (saved.kind !== "ok" || sameSkills(values.skillIds, (saved.value as EmployeeRow).skills.map((skill) => skill.id))) return saved;
+      return run(EmployeeSkillsSetDocument, { employeeId: (saved.value as EmployeeRow).id, skillIds: values.skillIds }, "employeeSkillsSet", newKey());
+    },
     [run, employee],
   );
 
@@ -76,6 +101,7 @@ export function EmployeeDrawer({ employee, onClose, onSaved, listHref }: { emplo
           <TextField name="hiredOn" label={t("employees.hiredOn")} type="date" />
           <TextField name="leftOn" label={t("employees.leftOn")} type="date" hint={t("employees.leftOnHint")} />
         </div>
+        <EmployeeSkillsField name="skillIds" skills={skills} canCreate={canCreateSkill} />
       </Form>
     </Drawer>
   );

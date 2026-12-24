@@ -214,7 +214,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As an owner, I let customers pay by card and correct mistakes.
 
-**Status:** Closed on 2026-12-23 at the end of development, partly built. Built, as parts with their stories at 1280 and 390 px and the mock (#388): the refund with "Does the customer still owe this amount?" and the balance after each answer, the credit note with the invoice afterwards and the credit of the customer, and "Will not be paid" with its reason. Open: these parts on `/invoices/[id]` once PILOT-B5 builds `paymentRefund`, `creditNoteIssue` and `invoiceWriteOff`, and the rest of the story · **Needs:** F4
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the dialogs for a refund with "Does the customer still owe this amount?", a credit note and "Will not be paid", with their mock (#645), and refunds, credit notes and the credit of the customer on the pages of invoices and customers (#661). Not built: connecting Stripe, the payment link and the page where the customer pays, which need the Stripe account of the owner, and the rest of the story · **Needs:** F4
 
 **Read first:** [PILOT-B5](backend.md#pilot-b5-card-payments), [payment workflow](../../state-machines.md#payment); wireframes [Stripe](../../wireframes/stripe-connect.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg), [invoice for the customer](../../wireframes/invoice-public.svg), [payments](../../wireframes/payments.svg)
 
@@ -288,7 +288,7 @@ Operations: all portal operations of PILOT-B4, B5 and B7; REST `/auth/magic-link
 
 As an owner, I start with my existing customers and see how the month goes.
 
-**Status:** Closed on 2026-12-23 at the end of development, partly built. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23); its final pass (D27) adds phone stories of Orders, Team today and Customers, and the gate checks the live header, the choice of location and the third-wave blocks of each role. Open: the slices that the queue lists as free, the import pages and the messages · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. The first screen is built block by block in the slices of #383, listed in the [queue](queue.md); the third wave has orders by status (D24), live blocks (D26), team today (D22) and customers (D23); its final pass (D27) adds phone stories of Orders, Team today and Customers, and the gate checks the live header, the choice of location and the third-wave blocks of each role. Merge on the customer page (#559, #435): both customers side by side, Swap, a refusal of the server shown in the dialog, the stories of the dialog and the phone of 390 px; only a person with `customer.manage` for all customers is offered it. Open: the slices that the queue lists as free, the import pages and the messages; the consents and the sent messages of #435 wait for PILOT-B8 · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B8](backend.md#pilot-b8-sms-and-email), [PILOT-B9](backend.md#pilot-b9-import-and-clean-records); wireframes [dashboard](../../wireframes/owner-dashboard.svg), [import](../../wireframes/customer-import.svg), [merge](../../wireframes/customer-merge.svg), [channels](../../wireframes/channels.svg)
 
@@ -354,7 +354,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 As an owner, I tell the system who can do what and when, so that it offers only times we can keep.
 
-**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the postal codes of a location, pasted as a list with wrong ones marked, as a part with its stories and the mock of `serviceAreas` and `serviceAreaSave` (#454). Open: the postal codes on `/settings/locations` once `serviceAreas` is built (#448), and the rest of the story · **Needs:** MVP-I5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the shifts week with adding, copying and deleting shifts (#452, #608); the skills of an employee and of a service, and where a service is done (#453, #612); the postal codes of a location (#454, #626); keyboard moves in the calendar (#727); hold, release and "Open again" on the order page, with the mock of `orderHold`, `orderRelease` and `orderRework` (#457, #606, #613). Not built: the marks of the calendar (#455) and choosing a time with refused moves (#456) · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B6](backend.md#pilot-b6-scheduling-in-real-life); wireframes [shifts](../../wireframes/shifts.svg), [hold](../../wireframes/order-hold.svg), [booking rules](../../wireframes/booking-rules.svg), [calendar](../../wireframes/calendar.svg)
 

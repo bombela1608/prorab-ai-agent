@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useMemo } from "react";
 import { OrdersDocument, type OrderRowFragment, type OrdersQuery, type SalesOrderFilter } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
+import { AvatarName } from "@/ui/avatar";
 import { DataTable, type Column } from "@/ui/data-table";
 import { useConnection } from "@/ui/data/client";
 import { EmptyState } from "@/ui/empty-state";
@@ -53,7 +54,7 @@ export function OrdersView({ slug, view, filter, completedIn = null, locations =
   const columns: Column<OrderRowFragment>[] = [
     { key: "number", header: t("orders.number"), primary: true, cell: (order) => order.number },
     JOB_COLUMN,
-    { key: "customer", header: t("orders.customer"), cell: (order) => order.customer.displayName },
+    { key: "customer", header: t("orders.customer"), cell: (order) => <AvatarName name={order.customer.displayName} /> },
     view === "toConfirm"
       ? { key: "expires", header: t("orders.cancelledOn"), cell: (order) => (order.expiresAt ? formatMoment(order.expiresAt, zone) : "—") }
       : { key: "visit", header: t("orders.nextVisit"), cell: (order) => nextVisit(order, zone) },
@@ -75,7 +76,7 @@ export function OrdersView({ slug, view, filter, completedIn = null, locations =
 
   return (
     <>
-      <Tabs label={t("orders.views")} value={view} items={VIEWS.map((target) => ({ key: target, label: t(`orders.view.${target}`), href: tabHref(target), count: count(target) }))} />
+      <Tabs label={t("orders.views")} value={view} items={VIEWS.map((target) => ({ key: target, label: t(`orders.view.${target}`), href: tabHref(target), count: count(target), tone: target === "toConfirm" || target === "needsVisit" ? ("warning" as const) : undefined }))} />
       {view === "toConfirm" && <p className="mb-4 text-text-muted">{t("orders.toConfirmHint")}</p>}
       {completedIn && (
         <p className="mb-4 flex flex-wrap items-center gap-x-3 text-text-muted">

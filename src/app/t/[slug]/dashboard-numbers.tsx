@@ -2,6 +2,7 @@ import type { DashboardQuery } from "@/generated/graphql/staff";
 import type { NumberHrefs } from "./dashboard-links";
 import { Sparkline } from "@/ui/charts/sparkline";
 import { formatCalendarDate, formatMoney } from "@/ui/format";
+import { Banknote, ClipboardList, FileText, Target } from "lucide-react";
 import { KpiCard, type TrendDirection } from "@/ui/kpi-card";
 import { t } from "@/ui/messages";
 import { TOUR_TARGET } from "@/app/demo/tour-targets";
@@ -28,6 +29,8 @@ function lineOf(values: (number | null)[]): number[] | null {
 
 const HEADING = "mb-2 text-sm font-medium text-text-muted";
 const GRID = "grid grid-cols-2 gap-3 lg:grid-cols-4";
+/** The icons of the numbers are those of their pages in the menu, at the size of the tile of KpiCard. */
+const ICON_SIZE = 18;
 
 /**
  * The numbers of the chosen period (D25; this month without a choice), each opening its list. A number the person may not
@@ -64,16 +67,18 @@ export function DashboardNumbers({
           <KpiCard
             label={t("start.revenue")}
             value={money(numbers.revenue)}
+            icon={<Banknote size={ICON_SIZE} />}
             trend={trendOf(numbers.revenueChange)}
             chart={revenueLine && first.revenue && last.revenue && <Sparkline values={revenueLine} label={t("start.revenueLine", { first: money(first.revenue), last: money(last.revenue) })} />}
             href={hrefs.revenue}
           />
         )}
-        {numbers.activeOrders !== null && numbers.activeOrders !== undefined && <KpiCard label={t("start.activeOrders")} value={numbers.activeOrders} href={hrefs.activeOrders} />}
+        {numbers.activeOrders !== null && numbers.activeOrders !== undefined && <KpiCard label={t("start.activeOrders")} value={numbers.activeOrders} icon={<ClipboardList size={ICON_SIZE} />} href={hrefs.activeOrders} />}
         {numbers.newLeads !== null && numbers.newLeads !== undefined && (
           <KpiCard
             label={t("start.newLeads")}
             value={numbers.newLeads}
+            icon={<Target size={ICON_SIZE} />}
             trend={trendOf(numbers.newLeadsChange)}
             chart={leadsLine && <Sparkline values={leadsLine} label={t("start.leadsLine", { first: String(leadsLine[0]), last: String(leadsLine[leadsLine.length - 1]) })} />}
             detail={oneLocation ? t("start.newLeadsAllLocations") : undefined}
@@ -84,6 +89,7 @@ export function DashboardNumbers({
           <KpiCard
             label={t("start.unpaid")}
             value={money(numbers.unpaid)}
+            icon={<FileText size={ICON_SIZE} />}
             detail={numbers.overdue && BigInt(numbers.overdue.amount) > BigInt(0) ? t("start.overdue", { amount: money(numbers.overdue) }) : undefined}
             href={hrefs.unpaid}
           />

@@ -43,7 +43,7 @@ As a visitor, I book in the chat, and the team sees it.
 
 As an owner, I send a quote and get paid by card.
 
-**Status:** Not started; closed on 2026-12-23 at the end of development · **Needs:** F4, F5, B4, B5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the e2e from a quote to a card payment against the fakes (#693, #459). Not built: the run in Stripe test mode and one payment with real money, which need the Stripe account of the owner · **Needs:** F4, F5, B4, B5
 
 **Build:** real operations of these stories; `e2e/quote-to-payment.spec.ts`
 
@@ -133,7 +133,7 @@ As a developer, I change the system while companies work on it.
 
 As a pilot company, I move my work over and get help quickly.
 
-**Status:** Not started; closed on 2026-12-23 at the end of development · **Needs:** I1, I2, I3, I4
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built (#463): [docs/pilot.md](../../pilot.md) with the steps for a new company, the questions for the weekly call, the draft of the agreement for the owner and the website claims that are not true; `npm run pilot:report`, whose problems with the time to an answer are handovers that waited more than 60 minutes for a person; `npm run pilot:sample`, which runs only with the date of the written agreement. Open: three real companies, the agreement written by a lawyer, the accounts, the four weeks (Done when 1, 3, 4), and the fixes of the website by the owner · **Needs:** I1, I2, I3, I4
 
 **Build**
 - `docs/pilot.md`: the steps for a new company, the questions for the weekly call, the agreement about reading conversations.

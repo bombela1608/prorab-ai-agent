@@ -18,6 +18,7 @@ import type { CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import { addressLines, renderCreditNotePdf, renderInvoicePdf, renderReceiptPdf, type InvoiceDocument } from "./pdf";
 import { COUNTING_PAYMENT_STATUSES, RECEIPT_NUMBERS } from "./rules";
+import { handleProviderMessage, PROVIDER_MESSAGE_RECEIVED } from "./provider-messages";
 import { REFUND_REQUESTED, sendRefund } from "./refunds";
 
 // The worker makes the PDF of an issued invoice once and sends it to the customer (MVP-B8). invoiceSend sends the same
@@ -361,6 +362,7 @@ export function registerFinanceHandlers(bus: EventBus): void {
   bus.on("invoice.issued", sendInvoice);
   bus.on(INVOICE_SEND_REQUESTED, sendInvoice);
   bus.on(REFUND_REQUESTED, sendRefund);
+  bus.on(PROVIDER_MESSAGE_RECEIVED, handleProviderMessage);
   bus.on(CREDIT_NOTE_ISSUED, makeCreditNotePdf);
   for (const type of PAYMENT_RECEIVED_EVENTS) bus.on(type, sendReceipt);
 }

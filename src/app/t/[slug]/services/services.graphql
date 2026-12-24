@@ -7,6 +7,8 @@ fragment ServiceFields on CatalogItem {
   version
   archivedAt
   basePrice { amount currency }
+  place
+  requirements { skill { id name } quantity }
 }
 
 query Services($search: String, $archived: Boolean, $after: String) {
@@ -22,6 +24,7 @@ query Services($search: String, $archived: Boolean, $after: String) {
 query Service($id: ID!, $existing: Boolean!) {
   catalogItem(id: $id) @include(if: $existing) { ...ServiceFields }
   tenant { currency }
+  skills { id name }
 }
 
 mutation ServiceSave($id: ID, $input: CatalogItemInput!, $version: Int) {
