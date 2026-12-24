@@ -144,3 +144,21 @@ describe("invoiceWriteOff in the mock", () => {
     expect((await invoiceOf(open.id)).status).toBe("PAID");
   });
 });
+
+describe("the money of a fresh invoice (PILOT-F5 part 2)", () => {
+  it("answers what the invoice and payment pages ask", async () => {
+    const { freshInvoice } = await import("./fresh");
+    const fresh = freshInvoice(storeOf(mockSession("alpha", "Owner")!.tenantId), { status: "PAID" });
+    const { invoice } = await run<{ invoice: { creditNotes: unknown[]; customer: { credit: { amount: string } }; payments: { refunds: unknown[] }[] } }>(
+      "query($id: ID!) { invoice(id: $id) { creditNotes { id } customer { credit { amount } } payments { id version refunds { id } } } }",
+      { id: fresh.id },
+    );
+    expect(invoice.creditNotes).toEqual([]);
+    expect(invoice.payments[0].refunds).toEqual([]);
+    expect(invoice.customer.credit.amount).toMatch(/^\d+$/);
+    const { payment } = await run<{ payment: { refunds: unknown[]; refunded: { amount: string } } }>("query($id: ID!) { payment(id: $id) { refunds { id } refunded { amount } customer { credit { amount } } } }", {
+      id: fresh.paymentId,
+    });
+    expect(payment.refunds).toEqual([]);
+  });
+});

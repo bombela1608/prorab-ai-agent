@@ -1193,7 +1193,9 @@
       "download": "Download report",
       "again": "Import the corrected report",
       "allImported": "Every row was imported."
-    }
+    },
+    "credit": "Credit",
+    "creditHint": "Money received that is on no invoice. A refund gives it back first."
   },
   "quotes": {
     "title": "Quotes",
@@ -2610,6 +2612,39 @@
       "title": "Will {number} not be paid?",
       "consequence": "The invoice ends, and its balance of {balance} no longer counts as unpaid. If the customer pays later, the invoice is marked paid.",
       "submit": "Will not be paid"
+    },
+    "creditNotes": "Credit notes",
+    "creditNoteAction": "Credit note",
+    "writeOffAction": "Will not be paid",
+    "refundAction": "Refund",
+    "refundedCard": "The refund was sent. It counts once the card company confirms it, within 5 to 10 days.",
+    "refundedByHand": "The refund was recorded.",
+    "creditNoteIssued": "The credit note was issued.",
+    "writtenOff": "The invoice will not be paid.",
+    "number": "Number",
+    "date": "Date",
+    "payment": {
+      "title": "Payment of {amount}",
+      "customer": "Customer",
+      "method": "Method",
+      "receivedOn": "Received on",
+      "collectedBy": "Collected by",
+      "given": "Given back",
+      "credit": "Not on an invoice",
+      "failure": "Why it failed",
+      "invoices": "Invoices",
+      "invoice": "Invoice",
+      "onInvoice": "On the invoice",
+      "balance": "Balance now",
+      "noInvoices": "This payment is on no invoice.",
+      "refunds": "Refunds",
+      "noRefunds": "Nothing was given back of this payment.",
+      "from": "From",
+      "fromCredit": "Credit of the customer",
+      "settled": "Done",
+      "failed": "Failed",
+      "waiting": "Waiting for the card company",
+      "creditNote": "credit note {number}"
     }
   },
   "customerMessages": {
