@@ -5,12 +5,14 @@ import { nextNumber } from "@/platform/commands/numbers";
 import type { Transaction } from "@/platform/db";
 import { eventBus } from "@/platform/events";
 import { newId } from "@/platform/ids";
+import { t } from "@/ui/messages";
 import { log } from "@/platform/log";
 import { lockCurrency } from "@/platform/tenancy";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 // The workflows call these functions as guards and effects; the transitions are used only inside the functions.
-import { created, INVOICE, mustTransition, PAYMENT, SALES_ORDER } from "@/platform/transitions";
-import { COUNTING_PAYMENT_STATUSES, CREDIT_NOTE_NUMBERS, PAYABLE_STATUSES, INVOICE_DUE_DAYS, INVOICE_NUMBERS, ISSUED_STATUSES, PENDING_STATUSES, UNPAID_STATUSES } from "./rules";
+import { created, INVOICE, mustTransition, PAYMENT, SALES_ORDER, startTimer } from "@/platform/transitions";
+import { REQUEST_EXPIRED } from "@/modules/orders/rules";
+import { COUNTING_PAYMENT_STATUSES, CREDIT_NOTE_NUMBERS, INVOICE_DUE_DAYS, INVOICE_NUMBERS, ISSUED_STATUSES, PAYABLE_STATUSES, PENDING_STATUSES, UNPAID_STATUSES } from "./rules";
 
 // What invoices and payments do to each other and to their order, inside the transaction of the change (MVP-B8). The
 // workflows in src/platform/transitions/definitions.ts call these as guards and effects.
@@ -28,6 +30,8 @@ export interface InvoiceLineData {
   unitPrice: bigint;
   discount: bigint;
   taxRate: string;
+  /** Set on the line of a final invoice that subtracts a deposit (PILOT-B5). */
+  depositInvoiceId?: string | null;
 }
 
 /** Lines of an order that are on no invoice, or only on void ones. */
@@ -38,9 +42,15 @@ export function unbilledLines(tx: Transaction, orderId: string) {
   });
 }
 
-/** Replaces the lines of a draft and sets its totals. Its balance is its total, because a draft gets no money. */
-export async function writeInvoiceLines(scope: CommandScope, invoiceId: string, lines: InvoiceLineData[]): Promise<void> {
+/**
+ * Replaces the lines of a draft and sets its totals. Its balance is its total, because a draft gets no money. A final
+ * invoice gets a line for each issued deposit of its order, made here from the deposits as they are now (PILOT-B5).
+ */
+export async function writeInvoiceLines(scope: CommandScope, invoiceId: string, given: InvoiceLineData[]): Promise<void> {
   const { tx, tenantId, now } = scope;
+  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { kind: true, orderId: true } });
+  const own = given.filter((line) => !line.depositInvoiceId);
+  const lines = invoice.kind === "final" && invoice.orderId ? [...own, ...(await depositLines(tx, invoice.orderId, calculatePrice(own).total))] : own;
   const totals = calculatePrice(lines);
   await tx.invoiceLine.deleteMany({ where: { invoiceId } });
   await tx.invoiceLine.createMany({
@@ -89,6 +99,130 @@ export const lineOfOrder = (line: Awaited<ReturnType<typeof unbilledLines>>[numb
   discount: line.discount,
   taxRate: line.taxRate.toString(),
 });
+
+/** The status of a written-off invoice, whose unpaid rest the company gave up. */
+const WRITTEN_OFF_STATUS = "uncollectible";
+
+/**
+ * The issued deposits of an order with what each takes off its final invoice (PILOT-B5). An open, partly paid or paid
+ * deposit takes off its total less what was credited on it: the customer pays the rest of it on the deposit invoice, so
+ * the two invoices together ask for the order total. A written-off deposit takes off only what was paid before it was
+ * written off, and a void one nothing (second review of #659).
+ */
+export async function depositsOf(tx: Transaction, orderId: string) {
+  const deposits = await tx.invoice.findMany({
+    where: { orderId, kind: "deposit", status: { in: ISSUED_STATUSES } },
+    select: { id: true, number: true, status: true, total: true },
+    orderBy: [{ issuedAt: "asc" }, { id: "asc" }],
+  });
+  const paid = deposits.length
+    ? await tx.paymentAllocation.groupBy({
+        by: ["invoiceId"],
+        where: { invoiceId: { in: deposits.map((deposit) => deposit.id) }, reversedAt: null, payment: { status: { in: COUNTING_PAYMENT_STATUSES } } },
+        _sum: { amount: true },
+      })
+    : [];
+  const paidOn = new Map(paid.map((entry) => [entry.invoiceId, entry._sum.amount ?? ZERO]));
+  const result: { id: string; number: string; left: bigint }[] = [];
+  for (const deposit of deposits) {
+    const left = deposit.status === WRITTEN_OFF_STATUS ? (paidOn.get(deposit.id) ?? ZERO) : deposit.total - (await creditedOf(tx, deposit.id));
+    result.push({ id: deposit.id, number: deposit.number!, left });
+  }
+  return result;
+}
+
+/**
+ * The lines of a final invoice that subtract the deposits of its order, each in its own line without tax. They take
+ * off at most `upTo`, the total of the other lines, so the invoice never falls below zero.
+ */
+async function depositLines(tx: Transaction, orderId: string, upTo: bigint): Promise<InvoiceLineData[]> {
+  let room = upTo;
+  const lines: InvoiceLineData[] = [];
+  for (const deposit of await depositsOf(tx, orderId)) {
+    const amount = deposit.left < room ? deposit.left : room;
+    if (amount <= ZERO) continue;
+    room -= amount;
+    lines.push({
+      orderLineId: null,
+      catalogItemId: null,
+      description: t("invoices.depositLine", { number: deposit.number }),
+      quantity: "1",
+      unitPrice: -amount,
+      discount: ZERO,
+      taxRate: "0",
+      depositInvoiceId: deposit.id,
+    });
+  }
+  return lines;
+}
+
+/**
+ * A final invoice before it is issued: its deposit lines made again, for deposits issued or credited since the draft.
+ * The order is locked, after the invoice as everywhere, so no credit note on a deposit comes in between (depositBilled).
+ */
+export async function refreshDepositLines(scope: CommandScope, invoiceId: string): Promise<void> {
+  const { orderId } = await scope.tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { orderId: true } });
+  if (orderId) await scope.tx.$executeRaw`select 1 from sales_order where id = ${orderId}::uuid for update`;
+  const lines = await scope.tx.invoiceLine.findMany({ where: { invoiceId, depositInvoiceId: null }, orderBy: { position: "asc" } });
+  await writeInvoiceLines(
+    scope,
+    invoiceId,
+    lines.map((line) => ({
+      orderLineId: line.orderLineId,
+      catalogItemId: line.catalogItemId,
+      description: line.description,
+      quantity: line.quantity.toString(),
+      unitPrice: line.unitPrice,
+      discount: line.discount,
+      taxRate: line.taxRate.toString(),
+    })),
+  );
+}
+
+/** Is a deposit invoice of the order issued and still waiting for money? Then the order is not confirmed and does not expire. */
+export async function hasOpenDeposit(tx: Transaction, orderId: string): Promise<boolean> {
+  return (await tx.invoice.count({ where: { orderId, kind: "deposit", status: { in: UNPAID_STATUSES } } })) > 0;
+}
+
+/**
+ * Is this a deposit whose order has an issued final invoice? That invoice already subtracts the money paid on it, so a
+ * credit note on the deposit would take it off twice (review of #659). The caller locked the invoice; the order is
+ * locked after it, as refreshDepositLines does.
+ */
+export async function depositBilled(tx: Transaction, invoiceId: string): Promise<boolean> {
+  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { kind: true, orderId: true } });
+  if (invoice.kind !== "deposit" || !invoice.orderId) return false;
+  await tx.$executeRaw`select 1 from sales_order where id = ${invoice.orderId}::uuid for update`;
+  return (await tx.invoice.count({ where: { orderId: invoice.orderId, kind: "final", status: { in: ISSUED_STATUSES } } })) > 0;
+}
+
+/** The refusal of a credit note on a deposit that a final invoice already subtracts. */
+export const DEPOSIT_BILLED = { code: "GUARD_FAILED", reason: "deposit_billed", message: "The final invoice of the order already subtracts this deposit." } as const;
+
+/**
+ * A void deposit no longer holds its order (PILOT-B5). A request whose time to expire passed while the deposit was open
+ * stayed `requested`, because the timer found the deposit; it gets a timer again, which fires at once.
+ */
+export async function releaseOrderOfDeposit(scope: CommandScope, invoiceId: string): Promise<void> {
+  const { tx, now } = scope;
+  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { kind: true, orderId: true } });
+  if (invoice.kind !== "deposit" || !invoice.orderId) return;
+  const order = await tx.salesOrder.findUniqueOrThrow({ where: { id: invoice.orderId }, select: { status: true } });
+  if (order.status !== "requested" || (await hasOpenDeposit(tx, invoice.orderId))) return;
+  const timers = await tx.timer.findMany({ where: { entityType: SALES_ORDER.machine, entityId: invoice.orderId, event: REQUEST_EXPIRED }, select: { doneAt: true } });
+  if (timers.length > 0 && timers.every((timer) => timer.doneAt !== null)) await startTimer(scope, { workflow: SALES_ORDER, id: invoice.orderId }, REQUEST_EXPIRED, now);
+}
+
+/**
+ * What the deposits of an order take off its balance while it has no issued final invoice: the deposit invoices are
+ * counted with their balance, and the money of the order is its total, deposits included. Zero once the final invoice
+ * is issued, because that invoice subtracts them itself.
+ */
+export function depositsTakenOff(invoices: { kind: string; status: string; total: bigint; credited: bigint }[]): bigint {
+  const issued = invoices.filter((invoice) => ISSUED_STATUSES.includes(invoice.status));
+  if (issued.some((invoice) => invoice.kind === "final")) return ZERO;
+  return issued.filter((invoice) => invoice.kind === "deposit").reduce((sum, invoice) => sum + invoice.total - invoice.credited, ZERO);
+}
 
 /** Statuses of an invoice that let its order close. */
 const SETTLED_INVOICE_STATUSES = ["paid", "uncollectible"];
@@ -179,14 +313,34 @@ export async function creditedOf(tx: Transaction, invoiceId: string): Promise<bi
 }
 
 /**
- * Balance = total − credit notes − money on the invoice from payments that are not taken back. A settled refund lowers
- * the money on the invoice that it came from, so the customer owes it again unless a credit note of the same amount was
- * made (PILOT-B5). Saves it and, for an issued invoice, sends `balance_changed`, whose guards choose the new status.
+ * The refunds from an invoice without a credit note that wait for the provider. Their money already left the invoice
+ * (holdRefundMoney), but the customer owes it again only when the provider confirms the refund: until then it counts
+ * as if it were still on the invoice, so the invoice does not open, and no reminder asks for money that is still on
+ * its way back (review of #646).
+ */
+export async function waitingRefundsOf(tx: Transaction, invoiceId: string): Promise<bigint> {
+  // A refund of a payment that the bank took back is extra money to the customer, not money on its way back (review of #708).
+  const waiting = await tx.refund.aggregate({
+    where: { invoiceId, creditNoteWanted: false, settledAt: null, failedAt: null, payment: { status: { in: COUNTING_PAYMENT_STATUSES } } },
+    _sum: { amount: true },
+  });
+  return waiting._sum.amount ?? ZERO;
+}
+
+/**
+ * Balance = total − credit notes − money on the invoice from payments that are not taken back, less the refunds from it
+ * that wait for the provider (waitingRefundsOf), down to zero. A settled refund lowers the money on the invoice that it came from, so the customer owes it
+ * again unless a credit note of the same amount was made (PILOT-B5). Saves it and, for an issued invoice, sends
+ * `balance_changed`, whose guards choose the new status.
  */
 export async function refreshBalance(scope: CommandScope, invoiceId: string): Promise<void> {
   const { tx } = scope;
   const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { total: true, status: true } });
-  const balance = invoice.total - (await creditedOf(tx, invoiceId)) - (await moneyOnInvoice(tx, invoiceId));
+  const owed = invoice.total - (await creditedOf(tx, invoiceId)) - (await moneyOnInvoice(tx, invoiceId));
+  // A waiting refund keeps the balance where it was before the refund, never below zero: after a credit note in between
+  // the customer may owe nothing even when it settles.
+  const waiting = owed > ZERO ? await waitingRefundsOf(tx, invoiceId) : ZERO;
+  const balance = owed > ZERO ? (owed > waiting ? owed - waiting : ZERO) : owed;
   await tx.invoice.update({ where: { id: invoiceId }, data: { balance } });
   // More money than the total counts as paid (#137). Payments are checked against the balance, so this should not
   // happen; it is logged so it is not hidden (#337).
@@ -212,8 +366,9 @@ export async function numberInvoice(scope: CommandScope, invoiceId: string): Pro
 /** When an invoice of an order is issued, the money taken for the order goes on it, the oldest payment first. */
 export async function applyOrderMoney(scope: CommandScope, invoiceId: string): Promise<void> {
   const { tx } = scope;
-  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { orderId: true, total: true } });
-  if (!invoice.orderId) return;
+  const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { orderId: true, total: true, kind: true } });
+  // The money of the order waits for its final invoice; a deposit is paid on its own (PILOT-B5).
+  if (!invoice.orderId || invoice.kind === "deposit") return;
   let left = invoice.total;
   const payments = await tx.payment.findMany({
     where: { orderId: invoice.orderId, status: { in: COUNTING_PAYMENT_STATUSES } },
@@ -231,10 +386,15 @@ export async function applyOrderMoney(scope: CommandScope, invoiceId: string): P
   if (left !== invoice.total) await refreshBalance(scope, invoiceId);
 }
 
-/** Taking a payment back: its money leaves every invoice, and their balances are calculated again. */
+/**
+ * Taking a payment back: its money leaves every invoice, and their balances are calculated again. So do the balances of
+ * the invoices that its waiting refunds came from: a refund of a payment taken back is no money on its way back
+ * (waitingRefundsOf), also on an invoice that has no money of the payment left (#387).
+ */
 export async function reverseAllocations(scope: CommandScope, paymentId: string): Promise<void> {
   const allocations = await scope.tx.paymentAllocation.findMany({ where: { paymentId, reversedAt: null }, select: { id: true, invoiceId: true } });
-  const invoiceIds = [...new Set(allocations.map((allocation) => allocation.invoiceId))];
+  const waiting = await scope.tx.refund.findMany({ where: { paymentId, invoiceId: { not: null }, settledAt: null, failedAt: null }, select: { invoiceId: true } });
+  const invoiceIds = [...new Set([...allocations.map((allocation) => allocation.invoiceId), ...waiting.map((refund) => refund.invoiceId!)])].sort();
   // The invoices are locked in the order of their ids, as recordOfflinePayment does: two payments taken back at once
   // that share invoices would otherwise each hold one and wait for the other, and one would fail as a deadlock (#118).
   if (invoiceIds.length > 0) await scope.tx.$executeRaw`select 1 from invoice where id = any(${invoiceIds}::uuid[]) order by id for update`;
@@ -267,7 +427,7 @@ export const ORDER_LINE_BILLING = { total: true, taxRate: true, orderId: true, i
  */
 export function orderBalance(
   order: { status: string },
-  invoices: { status: string; balance: bigint }[],
+  invoices: { kind: string; status: string; total: bigint; balance: bigint; credited: bigint }[],
   unbilled: bigint,
   paymentsForOrder: { status: string; unallocated: bigint }[],
 ): bigint {
@@ -275,12 +435,15 @@ export function orderBalance(
   const issued = invoices.filter((invoice) => ISSUED_STATUSES.includes(invoice.status));
   const owed = issued.reduce((sum, invoice) => sum + invoice.balance, ZERO);
   const taken = paymentsForOrder.filter((payment) => COUNTING_PAYMENT_STATUSES.includes(payment.status)).reduce((sum, payment) => sum + payment.unallocated, ZERO);
-  return owed + unbilled - taken;
+  return owed + unbilled - taken - depositsTakenOff(invoices);
 }
 
-/** Does the order have an issued invoice that still waits for money? Then a payment goes on it, not on the order. */
+/**
+ * Does the order have an issued invoice that still waits for money? Then a payment goes on it, not on the order. An
+ * open deposit does not count: cash at the visit is still taken for the order (PILOT-B5).
+ */
 export async function hasUnpaidInvoice(tx: Transaction, orderId: string): Promise<boolean> {
-  return (await tx.invoice.count({ where: { orderId, status: { in: UNPAID_STATUSES } } })) > 0;
+  return (await tx.invoice.count({ where: { orderId, kind: { not: "deposit" }, status: { in: UNPAID_STATUSES } } })) > 0;
 }
 
 /**
@@ -345,9 +508,9 @@ export async function issueCreditNote(scope: CommandScope, invoiceId: string, am
 
 /**
  * Takes the money of a new refund from an invoice off that invoice at once, before the provider answers, so no credit
- * note or allocation can use it meanwhile (review of #646). With a credit note wanted the balance stays, because the
- * waiting refund counts as credited (creditedOf); without one the customer owes it again. The caller locked the payment
- * and then the invoice.
+ * note or allocation can use it meanwhile (review of #646). The balance stays while the refund waits: with a credit note
+ * wanted it counts as credited (creditedOf), without one as waiting (waitingRefundsOf), and the customer owes it again
+ * when it settles. The caller locked the payment and then the invoice.
  */
 export async function holdRefundMoney(scope: CommandScope, refundId: string): Promise<void> {
   const refund = await scope.tx.refund.findUniqueOrThrow({ where: { id: refundId } });
@@ -358,19 +521,19 @@ export async function holdRefundMoney(scope: CommandScope, refundId: string): Pr
 
 /**
  * A refund failed at the provider: the money stayed with the company. Its part from an invoice goes back on the invoice,
- * up to what the invoice still owes; the rest is credit of the customer. The caller locked the payment and marked the
- * refund failed.
+ * up to what the invoice still owes; the rest is credit of the customer. Money of a payment that the bank took back in
+ * a lost dispute counts nowhere, so none goes back. The caller locked the payment and marked the refund failed.
  */
 export async function releaseRefundMoney(scope: CommandScope, refundId: string): Promise<void> {
   const { tx } = scope;
-  const refund = await tx.refund.findUniqueOrThrow({ where: { id: refundId } });
+  const refund = await tx.refund.findUniqueOrThrow({ where: { id: refundId }, include: { payment: { select: { status: true } } } });
   if (!refund.invoiceId) return;
   await tx.$executeRaw`select 1 from invoice where id = ${refund.invoiceId}::uuid for update`;
   // Without the waiting refund, what the invoice owes now.
   await refreshBalance(scope, refund.invoiceId);
   const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: refund.invoiceId }, select: { balance: true, status: true } });
   const back = refund.amount < invoice.balance ? refund.amount : invoice.balance;
-  if (back <= ZERO || !PAYABLE_STATUSES.includes(invoice.status)) return;
+  if (back <= ZERO || !PAYABLE_STATUSES.includes(invoice.status) || !COUNTING_PAYMENT_STATUSES.includes(refund.payment.status)) return;
   await allocate(scope, refund.paymentId, refund.invoiceId, back);
   await refreshBalance(scope, refund.invoiceId);
 }

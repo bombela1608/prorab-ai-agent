@@ -120,7 +120,7 @@ A tenant's link to a provider. Tenant-owned.
 | `last_sync_at` | timestamptz | yes | — | — |
 | `last_error` | text | yes | — | — |
 
-Rules: unique (`tenant_id`, `provider_id`, `external_account_id`) where `status <> 'disconnected'`; index (`tenant_id`, `status`).
+Rules: unique (`provider_id`, `external_account_id`) where `status <> 'disconnected'`, across companies, because a message of the provider names the account and so one company; index (`tenant_id`, `status`).
 
 **Added in V1-B3.** QuickBooks and Slack are enabled.
 

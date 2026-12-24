@@ -205,6 +205,7 @@
     "own_quote": "You wrote this quote, so someone else must approve it.",
     "above_limit": "This amount is above your approval limit.",
     "deposit_unpaid": "The deposit of this order is not paid yet.",
+    "deposit_billed": "The final invoice of this order already takes this deposit off, so it gets no credit note.",
     "card_payment": "A card payment cannot be taken back here. Give it back with a refund.",
     "not_refundable": "This payment cannot be refunded any more. Load the page again to see its state.",
     "other_order": "The money of this payment is kept for its order. Put it on an invoice of that order.",
@@ -1940,6 +1941,8 @@
     "refused": "{name} was not added: {reason}"
   },
   "invoices": {
+    "depositLine": "Deposit, invoice {number}",
+    "depositDescription": "Deposit",
     "title": "Invoices",
     "newInvoice": "New invoice",
     "dueOnDay": "Open invoices due on {date}",
@@ -2284,6 +2287,9 @@
       "giveMoneyBack": "Order {number} is cancelled: give back the money that was taken",
       "leadReopened": "Follow up {name}: the lead is open again",
       "noShow": "Plan the next step for {number}: the customer was not there",
+      "chargebackOverLeft": "Check the chargeback of {name}: the bank took {amount} more than was left after a refund",
+      "refundAfterChargeback": "Check the refund of {name}: {amount} went back after the bank had taken the payment back",
+      "refundFailed": "Refund of {amount} to {name} failed at the card provider: give it back another way or try again",
       "mergeChatCustomer": "Check {name}: booked in the chat with the phone or email of a known customer. Merge them if they are the same",
       "mergeSignedIn": "Merge {name}: they signed in with an email that several customers have"
     }
