@@ -62,7 +62,7 @@ As an owner, I send a quote and get paid by card.
 
 As a customer, I use portal, email and SMS, and everything fits together.
 
-**Status:** In progress (#460). Built: a customer imported by the office signs in to the portal with the link of the email from Mailpit and becomes that customer (`e2e/portal.spec.ts`, on the production build); a change of the customer in the portal is seen by the office, and a change of the office by the customer (`src/modules/portal/portal.test.ts`, until the portal pages of F6 store their operations). Open: the first booking, late cancelling under each rule and an address outside the area (B6), the SMS answer and `e2e/messages.spec.ts` (B8), and Done when 3 by hand · **Needs:** F6, F7, F8, B6, B7, B8, B9
+**Status:** Not started · **Needs:** F6, F7, F8, B6, B7, B8, B9
 
 **Build:** real operations of these stories; `e2e/portal.spec.ts`, `e2e/messages.spec.ts`
 
