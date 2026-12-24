@@ -21,6 +21,7 @@ fragment OrderFields on SalesOrder {
   createdAt
   expiresAt
   cancelReason
+  holdReason
   customer { id displayName }
   address { id label address { line1 line2 city region postalCode } }
   location { id name timeZone }
@@ -100,6 +101,28 @@ mutation OrderCancel($id: ID!, $reason: String!, $version: Int) {
 
 mutation OrderCustomerCancel($id: ID!, $reason: String, $version: Int) {
   orderCustomerCancel(id: $id, reason: $reason, version: $version) {
+    salesOrder { ...OrderFields }
+    errors { code reason message field details }
+  }
+}
+
+# PILOT-F8.6: hold, release and rework of an order.
+mutation OrderHold($id: ID!, $reason: HoldReason!, $comment: String, $version: Int) {
+  orderHold(id: $id, reason: $reason, comment: $comment, version: $version) {
+    salesOrder { ...OrderFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation OrderRelease($id: ID!, $version: Int) {
+  orderRelease(id: $id, version: $version) {
+    salesOrder { ...OrderFields }
+    errors { code reason message field details }
+  }
+}
+
+mutation OrderRework($id: ID!, $reason: String!, $version: Int) {
+  orderRework(id: $id, reason: $reason, version: $version) {
     salesOrder { ...OrderFields }
     errors { code reason message field details }
   }
