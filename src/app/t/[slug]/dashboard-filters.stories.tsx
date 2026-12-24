@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/nextjs-vite";
 import { expect } from "storybook/test";
 import { DashboardNumbers } from "./dashboard-numbers";
 import { DashboardFilters } from "./dashboard-filters";
+import { numberHrefs } from "./dashboard-links";
 
 // The choice of period and location at the top of the start page (PILOT-F7.D25), checked with axe by
 // `npm run test:stories`. It has no empty, loading or error state of its own: the blocks below show theirs.
@@ -31,9 +32,8 @@ export const OneLocation: Story = {
       <DashboardFilters base="/t/alpha" cookie="dashboard-member" period="quarter" locationId="loc-south" locations={LOCATIONS} />
       <DashboardNumbers
         title="This quarter"
-        base="/t/alpha"
+        hrefs={numberHrefs("alpha", { from: "2026-10-01", to: "2026-12-20" }, "loc-south")}
         oneLocation
-        leadsHref="/t/alpha/leads?view=list&from=2026-10-01&to=2026-12-20&step=created"
         numbers={{
           revenue: { amount: "1250000", currency: "USD" },
           revenueChange: "0.1",
@@ -58,6 +58,11 @@ export const OneLocation: Story = {
     await expect(canvas.getByRole("combobox", { name: "Location" })).toHaveValue("loc-south");
     await expect(canvas.getByRole("heading", { name: "This quarter" })).toBeVisible();
     await expect(canvas.getByText("New leads: all locations")).toBeVisible();
+    // Each number opens its list with the same period and location (#433); leads have no location.
+    await expect(canvas.getByRole("link", { name: /^Revenue/ })).toHaveAttribute("href", "/t/alpha/payments?from=2026-10-01&to=2026-12-20&location=loc-south");
+    await expect(canvas.getByRole("link", { name: /^Active orders/ })).toHaveAttribute("href", "/t/alpha/orders?view=all&status=ACTIVE&location=loc-south");
+    await expect(canvas.getByRole("link", { name: /^New leads/ })).toHaveAttribute("href", "/t/alpha/leads?view=list&from=2026-10-01&to=2026-12-20&step=created");
+    await expect(canvas.getByRole("link", { name: /^Unpaid/ })).toHaveAttribute("href", "/t/alpha/invoices?view=open&location=loc-south");
   },
 };
 

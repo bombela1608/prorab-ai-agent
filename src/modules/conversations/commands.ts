@@ -90,6 +90,9 @@ export interface NewMessage {
   isInternal?: boolean;
   clientId?: string | null;
   deliveryState?: string;
+  /** `text` by default; `proposal` and `booking` carry their card in `data` (PILOT-B3.6). */
+  kind?: string;
+  data?: object | null;
 }
 
 /**
@@ -108,6 +111,8 @@ export async function addMessage(scope: CommandScope, message: NewMessage): Prom
       authorId: message.authorId,
       channel: message.channel,
       body: message.body,
+      kind: message.kind ?? "text",
+      ...(message.data ? { data: message.data } : {}),
       isInternal: message.isInternal ?? false,
       clientId: message.clientId ?? null,
       deliveryState: message.deliveryState ?? "pending",

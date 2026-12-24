@@ -2,17 +2,18 @@ import { searchConversations } from "@/modules/conversations/search";
 import { searchCustomers, searchLeads } from "@/modules/crm/search";
 import { searchInvoices } from "@/modules/finance/search";
 import { searchOrders } from "@/modules/orders/search";
+import { searchQuotes } from "@/modules/quotes/search";
 import type { RequestContext } from "@/platform/context";
 import { withTenant } from "@/platform/tenancy";
 import { SEARCH_MIN_CHARS, type Found, type SearchPart } from "./parts";
 
-// `search` of PILOT-B10: customers, leads, orders, invoices and conversations by name, phone, email and number. Each
-// module gives its own part; quotes join with PILOT-B4.
+// `search` of PILOT-B10: customers, leads, quotes, orders, invoices and conversations by name, phone, email and number.
+// Each module gives its own part.
 
 export { SEARCH_MIN_CHARS };
 
 /** The kinds in the order of the answer, after the records whose number was given exactly. */
-const PARTS: readonly SearchPart[] = [searchCustomers, searchLeads, searchOrders, searchInvoices, searchConversations];
+const PARTS: readonly SearchPart[] = [searchCustomers, searchLeads, searchQuotes, searchOrders, searchInvoices, searchConversations];
 
 /**
  * At most 5 records of each kind, only from the range of the person, so the answer never tells that a record outside

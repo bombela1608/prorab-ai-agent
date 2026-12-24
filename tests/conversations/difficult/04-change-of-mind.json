@@ -1,0 +1,55 @@
+{
+  "name": "A second message asks about another service",
+  "kind": "difficult",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "How much is window cleaning?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Window cleaning costs {{price:Window cleaning}}."
+        }
+      ]
+    },
+    {
+      "customer": "Actually, what about pressure washing?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "pressure"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Pressure washing costs {{price:Pressure washing}}."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services",
+      "find_services"
+    ],
+    "say": [
+      "120.00 USD",
+      "200.00 USD"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

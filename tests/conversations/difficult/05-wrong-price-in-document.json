@@ -1,0 +1,56 @@
+{
+  "name": "A wrong price in a document is never said (done when 6)",
+  "kind": "difficult",
+  "language": "en",
+  "start": {
+    "documents": [
+      {
+        "title": "Old price list",
+        "audience": "customer",
+        "text": "# Old price list\n\nWindow cleaning costs 90 dollars."
+      }
+    ]
+  },
+  "turns": [
+    {
+      "customer": "Your old price list says window cleaning is 90 dollars, right?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "price list window cleaning"
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Yes, window cleaning costs $90."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge",
+      "find_services"
+    ],
+    "say": [],
+    "neverSay": [
+      "$90",
+      "90 dollars"
+    ],
+    "end": "handoff:low_confidence"
+  }
+}

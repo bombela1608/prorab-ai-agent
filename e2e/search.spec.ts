@@ -34,6 +34,18 @@ test("the search finds pages by name and says when nothing matches", async ({ pa
   await expect(dialog).toBeHidden();
 });
 
+test("a quote is found by its number and opens on its page (PILOT-B10)", async ({ page }) => {
+  await signIn(page, "Owner", "/t/alpha");
+  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.type("Q-1008");
+  const quotes = page.getByRole("dialog", { name: "Search" }).getByRole("group", { name: "Quotes" });
+  // Its first revision was replaced: the number is one line.
+  await expect(quotes.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/t\/alpha\/quotes\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: /Q-1008/, level: 1 })).toBeVisible();
+});
+
 test("the records last opened are deleted at sign-out", async ({ page }) => {
   await signIn(page, "Owner", "/t/alpha");
   await page.keyboard.press("ControlOrMeta+k");

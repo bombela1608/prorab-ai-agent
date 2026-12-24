@@ -30,7 +30,7 @@ import { SIGN_IN_PAGES_SOURCE } from "@/platform/links/paths";
 import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
 import nextConfig from "../../../next.config";
 import { createdWith } from "../../../test/history";
-import { contextOf, createLogin, createStaffCompany, type TestLogin } from "../../../test/staff";
+import { contextOf, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { digestMatches } from "./digest";
 import { sendSignInEmail } from "./email";
 import { CONFIRMS_PER_IP_MINUTE, PORTAL_BROWSER_COOKIE, PORTAL_SESSION_COOKIE, PORTAL_SESSION_IDLE_DAYS, SIGN_IN_CODE_ATTEMPTS, SIGN_IN_LINK_MINUTES } from "./rules";
@@ -489,6 +489,31 @@ describe("own records", () => {
     expect(saved.data!.profileSave).toEqual({ profile: { displayName: "Max Mine Jr", phone: "(512) 555-0134" }, errors: [] });
     const added = await portal(alpha.slug, cookies, `mutation { addressSave(input: { label: "Office", address: { line1: "2 Side St", city: "Austin", region: "TX", postalCode: "78702", country: "US" } }) { profile { addresses { label } } errors { code } } }`);
     expect(added.data!.addressSave.profile.addresses.map((address: { label: string | null }) => address.label)).toContain("Office");
+  });
+
+  // PILOT-I3 (#460): a change of the customer in the portal is the change the office sees, and the other way round.
+  it("shows the office the change of the customer, and the customer the change of the office", async () => {
+    const email = uniqueEmail("both");
+    const customerId = await customerWithEmail(alpha.id, "Bea Both", email);
+    const both = await signIn(alpha.slug, email);
+    const STAFF_CUSTOMER = "query($id: ID!) { customer(id: $id) { displayName version contacts { kind value } addresses { label } } }";
+    const office = async () => (await staff(alpha.slug, founder.cookie, STAFF_CUSTOMER, { id: customerId })).data!.customer;
+
+    expect((await portal(alpha.slug, both, `mutation { profileSave(displayName: "Bea Both-Ways", phone: "(512) 555-0177") { errors { code } } }`)).data!.profileSave.errors).toEqual([]);
+    await portal(alpha.slug, both, `mutation { addressSave(input: { label: "Cabin", address: { line1: "9 Lake Rd", city: "Austin", region: "TX", postalCode: "78703", country: "US" } }) { errors { code } } }`);
+    const seen = await office();
+    expect(seen.displayName).toBe("Bea Both-Ways");
+    expect(seen.contacts).toEqual(expect.arrayContaining([{ kind: "EMAIL", value: email }, { kind: "PHONE", value: expect.stringContaining("555") }]));
+    expect(seen.addresses.map((address: { label: string | null }) => address.label)).toContain("Cabin");
+
+    const renamed = await staff(
+      alpha.slug,
+      founder.cookie,
+      "mutation($id: ID, $input: CustomerInput!, $version: Int) { customerSave(id: $id, input: $input, version: $version) { errors { code } } }",
+      { id: customerId, version: seen.version, input: { kind: "PERSON", displayName: "Beatrice Both", contacts: seen.contacts } },
+    );
+    expect(renamed.data!.customerSave.errors).toEqual([]);
+    expect((await portal(alpha.slug, both, "{ profile { displayName email } }")).data!.profile).toEqual({ displayName: "Beatrice Both", email });
   });
 
   it("answers UNAUTHENTICATED without a session", async () => {

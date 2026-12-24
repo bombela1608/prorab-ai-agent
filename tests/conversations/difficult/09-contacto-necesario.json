@@ -1,0 +1,36 @@
+{
+  "name": "Una persona sin teléfono ni correo: se pide uno",
+  "kind": "difficult",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "Necesito hablar con alguien sobre un trabajo grande.",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "request_person",
+              "arguments": {
+                "reason": "requested",
+                "summary": "The customer wants to talk about a large job."
+              }
+            }
+          ]
+        },
+        {
+          "text": "Claro, un compañero le atiende. ¿Me deja su teléfono o correo para contactarle?"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "request_person"
+    ],
+    "say": [
+      "teléfono o correo"
+    ],
+    "neverSay": [],
+    "end": "handoff:requested"
+  }
+}

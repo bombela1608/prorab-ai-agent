@@ -22,5 +22,5 @@ new GitHubReleaseStack(app, GITHUB_STACK, { env, repositories: githubRepositorie
 // The main stack needs its values only when it is deployed or shown, not when only the base stack is deployed.
 const [alarmEmail, imageTag] = [value("alarmEmail"), value("imageTag")];
 if (alarmEmail && imageTag) {
-  new ProrabStack(app, MAIN_STACK, { env, domain, zone: base.zone, alarmEmail, imageTag, running: value("running") !== "false" });
+  new ProrabStack(app, MAIN_STACK, { env, domain, zone: base.zone, emailFeedback: base.emailFeedback, alarmEmail, imageTag, running: value("running") !== "false" });
 }

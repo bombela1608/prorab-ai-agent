@@ -1,3 +1,4 @@
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 // The staff endpoint first: it loads the modules in the order of the app, which their links to each other need.
 import "@/platform/graphql/endpoints";
@@ -13,7 +14,7 @@ import { fireDueTimers } from "@/platform/transitions/timers";
 import { HOUR_MS } from "@/platform/time/units";
 import { createCompany } from "../../../test/companies";
 import { holdDemoAddress } from "../../../test/demo";
-import { claimNightlyRenewal, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
+import { buildLockClient, claimNightlyRenewal, DEMO_BUILD_LOCK, holdBuildLock as takeBuildLock, DEMO_SLUG, lastNightlyTime, renewDemoCompany } from "./copies";
 import { purgeOldDemoCopies } from "./purge";
 
 // PILOT-B11, slice B11.4 (#584): a new copy of the demo company replaces the old one at the address `demo` in one
@@ -66,6 +67,28 @@ async function rowsOf(id: string): Promise<Record<string, number>> {
   }
   if (await owner.tenant.findUnique({ where: { id } })) rows.tenant = 1;
   return rows;
+}
+
+
+/** The day of the addresses of the copies, as copies.ts writes it. */
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }).replaceAll("-", "");
+
+/** A company that looks like a copy in build of another process: a demo company at demo-<day>-<n>. */
+async function copyInBuild(suffix: number): Promise<string> {
+  const company = await createCompany(database, { slug: `test-${newId().slice(-12)}` });
+  await owner.tenant.update({ where: { id: company.id }, data: { slug: `demo-${today()}-${suffix}`, isDemo: true } });
+  return company.id;
+}
+
+/** Holds DEMO_BUILD_LOCK as another build would, on a connection of its own. */
+async function holdBuildLock(): Promise<() => Promise<void>> {
+  const client = new pg.Client({ connectionString: inject("ownerDatabaseUrl") });
+  await client.connect();
+  await client.query("select pg_advisory_lock($1)", [DEMO_BUILD_LOCK]);
+  return async () => {
+    await client.query("select pg_advisory_unlock($1)", [DEMO_BUILD_LOCK]);
+    await client.end();
+  };
 }
 
 describe("the copies of the demo company", () => {
@@ -150,6 +173,84 @@ describe("the copies of the demo company", () => {
   });
 });
 
+// Roman's review of #709: a release build and the nightly build of the worker must not overlap. Both hold
+// DEMO_BUILD_LOCK; the nightly build skips while another build runs, the build of a release waits.
+describe("one build of the demo company at a time", () => {
+  it("skips the nightly build while another build runs, and leaves the copy in build where it is", async () => {
+    const building = await copyInBuild(77);
+    const copies = await owner.tenant.count({ where: { isDemo: true } });
+    const release = await holdBuildLock();
+    try {
+      vi.spyOn(console, "log").mockImplementation(() => undefined);
+      const result = await renewDemoCompany({ bus: eventBus(), withYear: false, whenBusy: "skip" });
+      expect(result).toEqual({ ok: false, skipped: true });
+      expect(await slugOf(building)).toBe(`demo-${today()}-77`);
+      expect(await owner.tenant.count({ where: { isDemo: true } })).toBe(copies);
+      expect(await slugOf(second)).toBe(DEMO_SLUG);
+    } finally {
+      vi.restoreAllMocks();
+      await release();
+    }
+  });
+
+  it("only logs an error of the lock connection, so a lost connection never stops the worker", () => {
+    const client = buildLockClient("postgresql://localhost:1/none");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      // Without a listener, EventEmitter throws an emitted error, and Node would end the process.
+      expect(() => client.emit("error", new Error("terminating connection due to administrator command"))).not.toThrow();
+      expect(String(logged.mock.calls[0]?.[0])).toContain("The connection of the demo build lock was lost");
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("ends the lock without an error when its connection was lost", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const release = await takeBuildLock("skip");
+      expect(release).not.toBeNull();
+      // As a restart of the database would: end the session that holds the lock.
+      await owner.$queryRaw`select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' and objid = ${DEMO_BUILD_LOCK} and granted`;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      await expect(release!()).resolves.toBeUndefined();
+      // The lock went with the connection: another build takes it at once.
+      const next = await takeBuildLock("skip");
+      expect(next).not.toBeNull();
+      await next!();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("lets the build of a release wait for the other build, then build", async () => {
+    const building = await copyInBuild(78);
+    const release = await holdBuildLock();
+    let settled = false;
+    const renewal = renewDemoCompany({ bus: eventBus(), withYear: false }).finally(() => {
+      settled = true;
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+      // Waiting: it has not moved the copy in build of the other build, nor started its own.
+      expect(settled).toBe(false);
+      expect(await slugOf(building)).toBe(`demo-${today()}-78`);
+      expect(await slugOf(second)).toBe(DEMO_SLUG);
+    } finally {
+      await release();
+    }
+    const result = await renewal;
+    if (!result.ok) throw result.error ?? new Error("skipped");
+    // Once the lock is free, a copy in build that no build holds is one that stopped: it gets an old address.
+    expect(await slugOf(building)).toMatch(/^demo-old-/);
+    expect(await slugOf(result.id)).toBe(DEMO_SLUG);
+    expect(await slugOf(second)).toMatch(/^demo-old-/);
+    // The purge tests below use the copy at demo.
+    first = second;
+    second = result.id;
+  }, 120_000);
+});
+
 describe("npm run demo:purge", () => {
   it("deletes every row and file of the old copies and nothing of the current copy", async () => {
     const old = await owner.tenant.findMany({ where: { isDemo: true, slug: { startsWith: "demo-old-" } }, select: { id: true, slug: true } });
@@ -162,7 +263,13 @@ describe("npm run demo:purge", () => {
       data: { id: newId(), subjectType: "app_user", subjectId: login.id, tenantId: first, tokenHash: newId(), lastSeenAt: new Date(), expiresAt: new Date(Date.now() + HOUR_MS) },
     });
 
+    // A copy in build has the address demo-<day>, never an old one: the purge does not touch it.
+    const building = await copyInBuild(79);
+    const buildingRows = await rowsOf(building);
+
     const report = await purgeOldDemoCopies({ purgeDatabase: purgeLogin, database });
+    expect(await rowsOf(building)).toEqual(buildingRows);
+    expect(await slugOf(building)).toBe(`demo-${today()}-79`);
 
     expect(report.copies.sort()).toEqual(old.map((copy) => copy.slug).sort());
     for (const copy of old) {

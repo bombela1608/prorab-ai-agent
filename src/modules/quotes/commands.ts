@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { priceLines, type LineInput, type PricedLines } from "@/modules/catalog";
-import { customersInRange, leadsInRange, sendLeadEvent } from "@/modules/crm";
+import { customersInRange, leadsInRange, mergedCustomerError, sendLeadEvent } from "@/modules/crm";
 import { defineCommand, ok, refused, refusedWith, type CommandScope } from "@/platform/commands";
 import { nextNumber } from "@/platform/commands/numbers";
 import type { UserError } from "@/platform/errors";
@@ -11,7 +11,7 @@ import { addDays, dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, QUOTE, transition } from "@/platform/transitions";
 import { quotesInRange } from "./queries";
 import { lockLeadOfQuote } from "./workflow";
-import { QUOTABLE_LEAD_STATUSES, QUOTE_MESSAGE_MAX, QUOTE_NUMBERS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS } from "./rules";
+import { ACCEPT_NOTE_MAX, QUOTABLE_LEAD_STATUSES, QUOTE_MESSAGE_MAX, QUOTE_NUMBERS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS } from "./rules";
 
 // Commands of quotes: PILOT-B4 in docs/milestones/pilot/backend.md. Each returns the id of its quote; the resolver reads
 // it after the change. Sending submits the quote: within the limits of the author it is sent, otherwise it waits for an
@@ -67,7 +67,9 @@ async function checkInput(scope: CommandScope, input: QuoteInput, existingLineId
   const customer =
     customerFixed ||
     (scope.can("customer.read") && (await tx.customer.count({ where: { AND: [{ id: input.customerId, archivedAt: null }, customersInRange(scopeFilter(scope, "customer.read"))] } })) > 0);
-  if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
+  const merged = customerFixed ? null : await mergedCustomerError(scope, input.customerId, ["input", "customerId"]);
+  if (merged) errors.push(merged);
+  else if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
   if (input.addressId && (await tx.customerAddress.count({ where: { id: input.addressId, customerId: input.customerId, archivedAt: null } })) === 0) {
     errors.push(invalid(["input", "addressId"], "The address is not one of the customer."));
   }
@@ -281,9 +283,6 @@ export const approveQuote = defineCommand({
     return ok({ id: quoteId });
   },
 });
-
-/** The longest note of an acceptance by phone. */
-export const ACCEPT_NOTE_MAX = 2000;
 
 /** What an ended quote answers when someone accepts or declines it (PILOT-B4): replaced, or simply ended. */
 export const ENDED_REFUSALS: Readonly<Record<string, { reason: string; message: string }>> = {
