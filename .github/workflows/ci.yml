@@ -68,7 +68,9 @@ jobs:
           git diff --name-only HEAD^1 HEAD | node scripts/ci-changes.ts
 
   # The end-to-end tests in parallel jobs, each on its own runner (#ci-speed). Each job starts only the servers that
-  # its project uses (E2E_SERVERS in playwright.config.ts). Playwright splits the specs by file, so a file stays whole.
+  # its project uses (E2E_SERVERS in playwright.config.ts). E2E_SHARD splits the tests over the runners of a job by their
+  # recorded time (e2e/shard.ts, e2e/shard-times.json): a file stays whole unless its tests run in parallel mode.
+  # PLAYWRIGHT_BLOB_OUTPUT_NAME keeps one blob per runner, as Playwright named it only with its own --shard.
   # The pages with the mock API: three runners of two workers each.
   e2e-mock:
     needs: changes
@@ -96,7 +98,10 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npx tsx scripts/create-bucket.ts
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --project=chromium --shard=${{ matrix.shard }}/3
+      - run: npx playwright test --project=chromium
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/3
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-chromium-${{ matrix.shard }}.zip
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -141,9 +146,15 @@ jobs:
       - run: npm run build
       # The copy of the demo company, as a release makes it. Without it the worker builds one first, and the hundreds of
       # events of that build delay the emails of the first tests past their wait (PILOT-B11, #631).
+      # The time it starts, for the demo specs: they check that copy instead of building one more, and fail when the copy
+      # at the address demo is missing or older (E2E_DEMO_BUILT, e2e/demo.ts).
+      - run: echo "E2E_DEMO_BUILT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
       - run: npm run demo:build
       - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --project=integration --shard=${{ matrix.shard }}/2
+      - run: npx playwright test --project=integration
+        env:
+          E2E_SHARD: ${{ matrix.shard }}/2
+          PLAYWRIGHT_BLOB_OUTPUT_NAME: report-integration-${{ matrix.shard }}.zip
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
