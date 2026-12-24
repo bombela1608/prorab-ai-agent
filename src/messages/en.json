@@ -2369,6 +2369,24 @@
       "noPayments": "No payments in the last 90 days",
       "empty": "No customers yet",
       "import": "Import customers"
+    },
+    "assistant": {
+      "title": "Assistant",
+      "last7Days": "Last 7 days",
+      "conversations": "Conversations",
+      "solvedAlone": "Answered by AI",
+      "handedOver": "Handed to a person",
+      "bookings": "Booked by AI",
+      "byDay": "Conversations by day",
+      "dayText": "{conversations} conversations, {solved} answered by AI, {handed} handed to a person",
+      "costToday": "AI cost today",
+      "belowCent": "less than $0.01",
+      "costOfLimit": "{spent} of {limit}",
+      "costShare": "{percent}% of the daily limit",
+      "limitReached": "Limit reached: conversations go to people until midnight",
+      "off": "The assistant is off.",
+      "setUp": "Set up the assistant",
+      "noConversations": "No conversations in the last 7 days."
     }
   },
   "import": {

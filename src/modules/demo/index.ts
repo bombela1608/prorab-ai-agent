@@ -25,7 +25,6 @@ export async function demoRecordIds(tx: Transaction): Promise<{ order: string; q
  * those stories adds its records to the script and takes its names off this list (PILOT-B11 Done when 1).
  */
 export const DEMO_LEFT_OUT: Readonly<Record<string, { statuses: readonly string[]; story: string }>> = {
-  "conversation:ai": { statuses: ["ai_active", "waiting_customer"], story: "PILOT-B3" },
   "sales_order:hold": { statuses: ["on_hold"], story: "PILOT-B6" },
   "payment:cards": { statuses: ["cancelled", "partially_refunded", "refunded", "disputed", "charged_back"], story: "PILOT-B5" },
   "invoice:write_off": { statuses: ["uncollectible"], story: "PILOT-B5" },
