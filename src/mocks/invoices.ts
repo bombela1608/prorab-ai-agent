@@ -54,6 +54,28 @@ function parts(store: Store) {
     );
 }
 
+/** The credit notes that the mock issued; the generator also makes some, with no money behind them. */
+const issuedCreditNotes = (store: Store) => store.all("CreditNote").filter((note) => note.mockIssued === true);
+
+/** The credit notes of an invoice (PILOT-F5), oldest first. */
+function creditNotesOf(store: Store, invoiceId: string): MockRecord[] {
+  return issuedCreditNotes(store)
+    .filter((note) => idOf(note.invoice) === invoiceId)
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+}
+
+/** The sum of the credit notes of an invoice. */
+function creditedOn(store: Store, invoiceId: string): bigint {
+  return creditNotesOf(store, invoiceId).reduce((sum, note) => sum + cents(note.amount), ZERO);
+}
+
+/** Money paid on an invoice above what it asks for after its credit notes: credit of the customer. */
+function overpaid(store: Store, invoice: MockRecord): bigint {
+  if (typeof invoice.mockPaid !== "string") return ZERO;
+  const above = BigInt(invoice.mockPaid) - (cents(invoice.total) - creditedOn(store, invoice.id));
+  return above > ZERO ? above : ZERO;
+}
+
 /** The money fields of an invoice that the mock works out from its lines, as the server does. */
 export const INVOICE_MONEY_FIELDS = ["subtotal", "discount", "tax", "taxes", "paid"];
 
@@ -70,7 +92,8 @@ export function invoiceMoney(invoice: MockRecord): Record<string, unknown> {
     discount: money(totals.discount),
     tax: money(totals.taxes.reduce((sum, entry) => sum + entry.tax, ZERO)),
     taxes: totals.taxes.map((entry) => ({ __typename: "TaxAmount", rate: entry.rate, amount: money(entry.tax) })),
-    paid: money(paidOf(String(invoice.status), cents(invoice.total), cents(invoice.balance))),
+    // With credit notes (PILOT-F5) the total less the balance is no longer what was paid: settleBalances keeps it.
+    paid: money(typeof invoice.mockPaid === "string" ? BigInt(invoice.mockPaid) : paidOf(String(invoice.status), cents(invoice.total), cents(invoice.balance))),
   };
 }
 
@@ -78,14 +101,22 @@ export function invoiceMoney(invoice: MockRecord): Record<string, unknown> {
 export function settleBalances(store: Store): void {
   const paidOn = new Map<string, bigint>();
   for (const part of parts(store)) paidOn.set(part.invoiceId, (paidOn.get(part.invoiceId) ?? ZERO) + part.amount);
+  for (const payment of store.all("Payment")) payment.refunds ??= [];
   for (const invoice of store.all("Invoice")) {
+    invoice.creditNotes = creditNotesOf(store, invoice.id).map((note) => ref("CreditNote", note.id));
     if (!ISSUED.includes(String(invoice.status)) && invoice.status !== "DRAFT") continue;
     // Invoices of the fixtures may have money without payment records: their balance stays as it was given.
     if (!paidOn.has(invoice.id) && !invoice.mockSettled) continue;
-    const balance = cents(invoice.total) - (paidOn.get(invoice.id) ?? ZERO);
+    const paid = paidOn.get(invoice.id) ?? ZERO;
+    // Credit notes lower what the invoice asks for; money paid above that is credit of the customer (settleCustomers).
+    const owed = cents(invoice.total) - creditedOn(store, invoice.id);
+    const balance = owed > paid ? owed - paid : ZERO;
     invoice.balance = money(balance);
-    if (ISSUED.includes(String(invoice.status)) && invoice.status !== "UNCOLLECTIBLE") {
-      invoice.status = balance === ZERO ? "PAID" : balance < cents(invoice.total) ? "PARTIALLY_PAID" : "OPEN";
+    invoice.mockPaid = String(paid);
+    // An invoice that will not be paid stays so until it is paid in full after all (PILOT-B5).
+    if (invoice.status === "UNCOLLECTIBLE" && balance === ZERO) invoice.status = "PAID";
+    else if (ISSUED.includes(String(invoice.status)) && invoice.status !== "UNCOLLECTIBLE") {
+      invoice.status = balance === ZERO ? "PAID" : paid > ZERO ? "PARTIALLY_PAID" : "OPEN";
     }
   }
   const invoices = store.all("Invoice");
@@ -138,7 +169,58 @@ export function settleCustomers(store: Store): void {
     // As the server (#244): less the money taken for orders that is not on an invoice yet.
     const taken = own.filter((payment) => idOf(payment.order)).reduce((sum, payment) => sum + cents(payment.unallocated), ZERO);
     customer.balance = money(owed - taken);
+    customer.credit = money(invoices.filter((invoice) => idOf(invoice.customer) === customer.id).reduce((sum, invoice) => sum + overpaid(store, invoice), ZERO));
   }
+}
+
+/** The oldest location of the company, where an invoice without an order belongs. */
+function oldestLocationId(store: Store): string | null {
+  return [...store.all("Location")].sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.id.localeCompare(b.id))[0]?.id ?? null;
+}
+
+/** As the server's invoicesWhere: the location of the order, or the oldest location without one. */
+function invoiceAt(store: Store, invoice: MockRecord, locationId: string): boolean {
+  const order = idOf(invoice.order) ? store.get("SalesOrder", idOf(invoice.order)!) : null;
+  return order ? idOf(order.location) === locationId : oldestLocationId(store) === locationId;
+}
+
+/** As the server's paymentsWhere: the location of the order, or of an order of the invoices it paid. */
+function paymentAt(store: Store, payment: MockRecord, locationId: string): boolean {
+  const order = idOf(payment.order) ? store.get("SalesOrder", idOf(payment.order)!) : null;
+  if (order) return idOf(order.location) === locationId;
+  return ((payment.allocations ?? []) as { invoice: { id: string } }[]).some((part) => {
+    const invoice = store.get("Invoice", part.invoice.id);
+    const own = invoice && idOf(invoice.order) ? store.get("SalesOrder", idOf(invoice.order)!) : null;
+    return own !== null && idOf(own.location) === locationId;
+  });
+}
+
+/** Longest reason. See "Texts" in docs/milestones/README.md#values. */
+const REASON_MAX = 2000;
+
+/** Events of an invoice from the pilot transitions, which the MVP table of the mock does not have (PILOT-B5). */
+export function pilotInvoiceEvents(status: string, session: { can: (permission: string) => boolean } | null | undefined): string[] {
+  return UNPAID.includes(status) && session?.can("invoice.void") ? ["written_off"] : [];
+}
+
+/** A credit note of the invoice, numbered CN-1, CN-2 and so on in the company, with its share of the tax. */
+function issueCreditNote(store: Store, invoice: MockRecord, amount: bigint, reason: string, now: string): MockRecord {
+  const total = cents(invoice.total);
+  const tax = total > ZERO ? (amount * cents(invoice.tax ?? invoiceMoney(invoice).tax)) / total : ZERO;
+  return store.put({
+    __typename: "CreditNote",
+    id: newId(),
+    createdAt: now,
+    updatedAt: now,
+    version: 1,
+    number: `CN-${issuedCreditNotes(store).length + 1}`,
+    invoice: ref("Invoice", invoice.id),
+    amount: money(amount),
+    tax: money(tax),
+    reason,
+    pdf: null,
+    mockIssued: true,
+  });
 }
 
 /** The main email of a customer, or null. */
@@ -157,6 +239,7 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
       ...(status === "DRAFT" && can(context, "invoice.issue") ? ["issued"] : []),
       ...(status === "DRAFT" && can(context, "invoice.manage") ? ["discarded"] : []),
       ...(status === "OPEN" && can(context, "invoice.void") ? ["voided"] : []),
+      ...pilotInvoiceEvents(status, context.session),
     ];
     const isOverdue = UNPAID.includes(status) && typeof invoice.dueAt === "string" && Date.parse(invoice.dueAt) < Date.now();
     return { ...invoice, allowedEvents: events, isOverdue };
@@ -238,8 +321,10 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
       const session = allowed(context, "invoice.read");
       const store = deps.storeOf(session.tenantId);
       const statuses = (args.status as string[] | null | undefined) ?? null;
+      const locationId = args.locationId ? String(args.locationId) : null;
       const rows = store
         .all("Invoice")
+        .filter((invoice) => !locationId || invoiceAt(store, invoice, locationId))
         .map((invoice) => invoiceView(context, invoice))
         .filter(
           (invoice) =>
@@ -262,10 +347,12 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
       const statuses = (args.status as string[] | null | undefined) ?? null;
       // Like the server: a period is on the time the payment was made, `to` excluded. ISO strings sort by time.
       const period = args.period ? { from: new Date(String((args.period as Args).from)).toISOString(), to: new Date(String((args.period as Args).to)).toISOString() } : null;
-      const rows = deps
-        .storeOf(session.tenantId)
+      const store = deps.storeOf(session.tenantId);
+      const locationId = args.locationId ? String(args.locationId) : null;
+      const rows = store
         .all("Payment")
         .filter((payment) => (!statuses || statuses.includes(String(payment.status))) && (!args.customerId || idOf(payment.customer) === args.customerId))
+        .filter((payment) => !locationId || paymentAt(store, payment, locationId))
         .filter((payment) => !period || (String(payment.createdAt) >= period.from && String(payment.createdAt) < period.to))
         .map((payment) => paymentView(context, payment))
         .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || b.id.localeCompare(a.id));
@@ -429,7 +516,7 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
         const invoice = store.get("Invoice", entry.invoiceId);
         if (!invoice || idOf(invoice.customer) !== input.customerId)
           return refuse("VALIDATION", "invalid", "The invoice is not one of this customer.", ["input", "allocations", String(index), "invoiceId"]);
-        if (!UNPAID.includes(String(invoice.status)))
+        if (![...UNPAID, "UNCOLLECTIBLE"].includes(String(invoice.status)))
           return refuse("VALIDATION", "invalid", "The invoice does not wait for money.", ["input", "allocations", String(index), "invoiceId"]);
         if (BigInt(String(entry.amount.amount)) > cents(invoice.balance))
           return refuse("GUARD_FAILED", "amount_too_high", "More than the balance of the invoice.", ["input", "allocations", String(index), "invoiceId"]);
@@ -489,6 +576,128 @@ export function invoiceResolvers(deps: InvoiceDeps): { Query: Record<string, Res
       bump(payment, { status: "FAILED", failureReason: String(args.reason).trim(), allocations: [] });
       settleBalances(store);
       return { payment: paymentView(context, payment), errors: [] };
+    },
+
+    // PILOT-B5 (#388), as Игорь described the contract on 2026-12-22: the credit of the customer is given back first,
+    // then the part of the invoice. With a credit note the invoice stays paid; without, its part is owed again.
+    paymentRefund: (_parent, args, context) => {
+      const session = allowed(context, "payment.refund");
+      const store = deps.storeOf(session.tenantId);
+      const payment = store.get("Payment", String(args.id));
+      if (!payment) return { payment: null, errors: [error("NOT_FOUND", null, "No payment has this id.", ["id"])] };
+      const refuse = (...rest: Parameters<typeof error>) => ({ payment: paymentView(context, payment), errors: [error(...rest)] });
+      if (typeof args.version === "number" && args.version !== payment.version) return refuse("CONFLICT", "version_old", "The payment was changed in the meantime.");
+      if (!["SUCCEEDED", "PARTIALLY_REFUNDED"].includes(String(payment.status))) return refuse("GUARD_FAILED", "not_refundable", "Only money that came in can be given back.");
+      const input = args.amount as { amount: unknown; currency: unknown };
+      if (input.currency !== (payment.amount as Money).currency)
+        return refuse("VALIDATION", "wrong_currency", "The amount must be in the currency of the payment.", ["amount"]);
+      const amount = BigInt(String(input.amount));
+      if (amount <= ZERO) return refuse("VALIDATION", "not_positive", "The amount must be more than zero.", ["amount"]);
+      const reason = String(args.reason ?? "").trim();
+      if (!reason) return refuse("VALIDATION", "required", "A reason is needed.", ["reason"]);
+      if (reason.length > REASON_MAX) return refuse("VALIDATION", "too_long", "The reason is too long.", ["reason"]);
+      const refunds = ((payment.refunds ?? []) as { id: string }[]).map((entry) => store.get("Refund", entry.id)).filter((entry) => entry !== null);
+      const left = cents(payment.amount) - refunds.filter((entry) => !entry.failedAt).reduce((sum, entry) => sum + cents(entry.amount), ZERO);
+      if (amount > left) return refuse("VALIDATION", "more_than_left", "The amount is more than is left of the payment.", ["amount"]);
+
+      type Part = { invoice: { id: string }; amount: Money };
+      const allocations = (payment.allocations ?? []) as Part[];
+      // The credit in the mock: what this payment paid above the invoices it is on.
+      let fromCredit = ZERO;
+      for (const part of allocations) {
+        const invoice = store.get("Invoice", part.invoice.id);
+        const over = invoice ? overpaid(store, invoice) : ZERO;
+        const take = [over, cents(part.amount), amount - fromCredit].reduce((low, value) => (value < low ? value : low));
+        fromCredit += take > ZERO ? take : ZERO;
+      }
+      const fromInvoice = amount - fromCredit;
+      let invoiceId = args.invoiceId ? String(args.invoiceId) : null;
+      if (invoiceId && !allocations.some((part) => part.invoice.id === invoiceId)) return refuse("VALIDATION", "invalid", "The invoice is not one of this payment.", ["invoiceId"]);
+      if (fromInvoice > ZERO && !invoiceId) {
+        if (allocations.length !== 1) return refuse("VALIDATION", "invoice_required", "Choose the invoice the money is given back from.", ["invoiceId"]);
+        invoiceId = allocations[0].invoice.id;
+      }
+      const onInvoice = allocations.find((part) => part.invoice.id === invoiceId);
+      if (fromInvoice > ZERO && (!onInvoice || fromInvoice > cents(onInvoice.amount)))
+        return refuse("VALIDATION", "more_than_left", "The amount is more than the money of this payment on the invoice.", ["amount"]);
+
+      // Take the credit from the over-paid invoices of the payment, then the invoice part.
+      let credit = fromCredit;
+      const lowered = allocations.map((part) => {
+        const invoice = store.get("Invoice", part.invoice.id);
+        const over = invoice ? overpaid(store, invoice) : ZERO;
+        const take = [over, cents(part.amount), credit].reduce((low, value) => (value < low ? value : low));
+        credit -= take > ZERO ? take : ZERO;
+        const rest = cents(part.amount) - (take > ZERO ? take : ZERO) - (part.invoice.id === invoiceId ? fromInvoice : ZERO);
+        return { ...part, amount: money(rest) };
+      });
+      const now = nowIso();
+      const invoice = invoiceId ? store.get("Invoice", invoiceId) : null;
+      const creditNote =
+        args.creditNote && fromInvoice > ZERO && invoice ? issueCreditNote(store, invoice, fromInvoice, reason, now) : null;
+      const refund = store.put({
+        __typename: "Refund",
+        id: newId(),
+        createdAt: now,
+        updatedAt: now,
+        version: 1,
+        amount: money(amount),
+        reason,
+        invoice: invoice && fromInvoice > ZERO ? ref("Invoice", invoice.id) : null,
+        creditNote: creditNote ? ref("CreditNote", creditNote.id) : null,
+        // Cash, check and bank are handed over by the company at once; a card refund waits for Stripe.
+        settledAt: ["CARD", "WALLET"].includes(String(payment.method)) ? null : now,
+        failedAt: null,
+      });
+      for (const part of allocations) {
+        const own = store.get("Invoice", part.invoice.id);
+        if (own) own.mockSettled = true;
+      }
+      const given = cents(payment.amount) - left + amount;
+      const refundIds = [...((payment.refunds ?? []) as { id: string }[]).map((entry) => entry.id), refund.id];
+      // `refunded` is the sum of the settled refunds; a card refund counts once Stripe answers.
+      const settled = refundIds.map((id) => store.get("Refund", id)).filter((entry) => entry?.settledAt && !entry.failedAt).reduce((sum, entry) => sum + cents(entry!.amount), ZERO);
+      bump(payment, {
+        allocations: lowered,
+        refunds: refundIds.map((id) => ref("Refund", id)),
+        refunded: money(settled),
+        status: given === cents(payment.amount) ? "REFUNDED" : "PARTIALLY_REFUNDED",
+      });
+      settleBalances(store);
+      return { payment: paymentView(context, payment), errors: [] };
+    },
+
+    creditNoteIssue: (_parent, args, context) => {
+      const session = allowed(context, "invoice.void");
+      const store = deps.storeOf(session.tenantId);
+      const invoice = store.get("Invoice", String(args.invoiceId));
+      if (!invoice) return { creditNote: null, errors: [error("NOT_FOUND", null, "No invoice has this id.", ["invoiceId"])] };
+      const refuse = (...rest: Parameters<typeof error>) => ({ creditNote: null, errors: [error(...rest)] });
+      if (!ISSUED.includes(String(invoice.status))) return refuse("INVALID_TRANSITION", null, "A draft or a void invoice gets no credit note.");
+      const input = args.amount as { amount: unknown; currency: unknown };
+      if (input.currency !== (invoice.total as Money).currency) return refuse("VALIDATION", "wrong_currency", "The amount must be in the currency of the invoice.", ["amount"]);
+      const amount = BigInt(String(input.amount));
+      if (amount <= ZERO) return refuse("VALIDATION", "not_positive", "The amount must be more than zero.", ["amount"]);
+      if (amount > cents(invoice.total) - creditedOn(store, invoice.id))
+        return refuse("VALIDATION", "more_than_left", "The amount is more than the invoice less its credit notes.", ["amount"]);
+      const reason = String(args.reason ?? "").trim();
+      if (!reason) return refuse("VALIDATION", "required", "A reason is needed.", ["reason"]);
+      const creditNote = issueCreditNote(store, invoice, amount, reason, nowIso());
+      invoice.mockSettled = true;
+      settleBalances(store);
+      return { creditNote, errors: [] };
+    },
+
+    invoiceWriteOff: (_parent, args, context) => {
+      const loaded = load(context, args, "invoice.void");
+      if (loaded.refusal) return loaded.refusal;
+      const { store, invoice } = loaded;
+      const reason = String(args.reason ?? "").trim();
+      if (!reason) return { invoice: invoiceView(context, invoice), errors: [error("GUARD_FAILED", "reason_missing", "A reason is needed.")] };
+      if (!UNPAID.includes(String(invoice.status)))
+        return { invoice: invoiceView(context, invoice), errors: [error("INVALID_TRANSITION", null, "Only an open invoice can be marked as not to be paid.")] };
+      bump(invoice, { status: "UNCOLLECTIBLE", writeOffReason: reason });
+      return answer(context, store, invoice);
     },
   };
 

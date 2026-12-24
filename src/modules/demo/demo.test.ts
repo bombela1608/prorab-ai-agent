@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 // The staff endpoint first: it loads the modules in the order of the app, which their links to each other need.
 import "@/platform/graphql/endpoints";
 import { registerHandlers } from "@/handlers";
 import { readSettings } from "@/modules/company/queries";
+import { receiveVisitorMessage, visitorContext } from "@/modules/conversations/visitor";
 import { readOwnerDashboard } from "@/modules/reports/dashboard";
 import { staffAccess, staffContext } from "@/modules/team/access";
+import { executeCommand } from "@/platform/commands";
 import { createDatabase } from "@/platform/db";
 import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
@@ -22,6 +24,14 @@ process.env.FILES_ADAPTER = "fake";
 process.env.EMAIL_ADAPTER = "fake";
 process.env.EVENTS_ADAPTER = "fake";
 process.env.EMBEDDINGS_ADAPTER = "fake";
+
+// A model of AI_MODEL is set, as on production: the copy must never call it, during the build or after (PILOT-B11).
+const provider = vi.hoisted(() => ({ model: null as unknown as ReturnType<typeof import("@/modules/ai/model/fake").createFakeLanguageModel> }));
+vi.mock("@/modules/ai/model/select", async () => {
+  const { createFakeLanguageModel } = await import("@/modules/ai/model/fake");
+  provider.model = createFakeLanguageModel({ id: "fake:provider" });
+  return { languageModels: () => ({ main: provider.model, fallback: null }) };
+});
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
 let copy: { id: string; slug: string };
@@ -268,6 +278,23 @@ describe("a copy of the demo company", () => {
   it("sends no email and makes no call to the embedding service through the adapters of the process (Done when 6)", () => {
     expect((emailSender() as FakeEmailSender).sent).toEqual([]);
     expect((embedder() as FakeEmbedder).embedded).toEqual([]);
+  });
+
+  it("has the assistant's week, and once built hands a new chat to a person without calling a model", async () => {
+    expect(await owner.aiRun.count({ where: { tenantId: copy.id, model: "fake:demo" } })).toBeGreaterThan(0);
+    const widget = await owner.channelAccount.findFirstOrThrow({ where: { tenantId: copy.id, kind: "web" }, select: { id: true } });
+    const written = await executeCommand(
+      receiveVisitorMessage,
+      visitorContext(copy.id, newId()),
+      { channelId: widget.id, visitorHash: `visitor-${newId()}`, clientId: newId(), body: "Can someone come tomorrow?" },
+      { idempotencyKey: newId() },
+    );
+    if (!written.ok) throw new Error(JSON.stringify(written.errors));
+    const conversationId = (written.value as { conversationId: string }).conversationId;
+    while ((await eventBus().deliver(new Date(), { tenantId: copy.id })) > 0);
+    expect((await owner.conversation.findUniqueOrThrow({ where: { id: conversationId } })).status).toBe("human_queued");
+    expect(await owner.aiRun.count({ where: { conversationId } })).toBe(0);
+    expect(provider.model.requests).toEqual([]);
   });
 
   it("has balances that equal the sum of the payments (Done when 7)", async () => {

@@ -1,15 +1,21 @@
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { IDEMPOTENCY_KEY_HEADER } from "@/platform/commands";
 import { createDatabase } from "@/platform/db";
+import { fileStore } from "@/platform/files";
+import type { FakeFileStore } from "@/platform/files/fake";
 import { portalGraphQL } from "@/platform/graphql/endpoints";
 import { PORTAL_MAX_DEPTH, PORTAL_MAX_FIELDS, PORTAL_PUBLIC_PER_MINUTE } from "@/platform/graphql/portal/limit";
 import { platformUrl } from "@/platform/hosts";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone } from "@/platform/time/zones";
 import { createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
+import { quotePdf } from "./sending";
 
 // PILOT-B4, #417 part 2: the portal endpoint `{slug}.<platform>/graphql` with `company`, `quoteByToken`,
 // `quoteAcceptByToken` and `quoteDeclineByToken`, as a customer uses them from the link of a quote. Done when 1, 4, 5.
+
+// The PDF is kept in the file store in memory, so the test needs no S3 service.
+process.env.FILES_ADAPTER = "fake";
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
 const ZONE = "America/Chicago";
@@ -20,6 +26,7 @@ const CUSTOMER = "mutation($input: CustomerInput!) { customerSave(input: $input)
 const SAVE = "mutation($input: QuoteInput!) { quoteSave(input: $input) { quote { id } errors { code } } }";
 const SUBMIT = "mutation($id: ID!) { quoteSubmit(id: $id) { quote { id status publicUrl } errors { code reason } } }";
 const REVISE = "mutation($id: ID!) { quoteRevise(id: $id) { quote { id } errors { code } } }";
+const WITHDRAW = "mutation($id: ID!) { quoteWithdraw(id: $id) { quote { status } errors { code } } }";
 
 const PORTAL_QUOTE = "id number status validUntil message subtotal { amount currency } tax { amount } total { amount } lines { description quantity unitPrice { amount } total { amount } } pdfUrl acceptedName acceptedAt replacedByToken";
 const OPEN = `query($token: String!) { quoteByToken(token: $token) { ${PORTAL_QUOTE} } }`;
@@ -115,6 +122,17 @@ describe("quoteByToken", () => {
     expect(viewed).toBe(1);
   });
 
+  it("gives the PDF that sending made as a download, and no link before it is made (PILOT-F4.5)", async () => {
+    const quote = await sent();
+    expect((await portal(OPEN, { token: quote.token })).data!.quoteByToken.pdfUrl).toBeNull();
+    const made = await quotePdf(company.id, quote.id, new Date());
+    const url = (await portal(OPEN, { token: quote.token })).data!.quoteByToken.pdfUrl as string;
+    expect(url).toMatch(/^https?:\/\//);
+    const download = await (fileStore() as FakeFileStore).fetch(url);
+    expect(download.status).toBe(200);
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(new Uint8Array(made.content));
+  });
+
   it("opens nothing for a wrong token, or for the token of another company's host", async () => {
     const quote = await sent();
     expect((await portal(OPEN, { token: `${quote.token}x` })).data!.quoteByToken).toBeNull();
@@ -130,13 +148,22 @@ describe("quoteAcceptByToken", () => {
     expect(empty.errors).toEqual([{ code: "VALIDATION", reason: "required", field: ["signedName"] }]);
     const twoLines = (await portal(ACCEPT, { token: quote.token, name: "Maria\nPerez" })).data!.quoteAcceptByToken;
     expect(twoLines.errors).toEqual([{ code: "VALIDATION", reason: "control_characters", field: ["signedName"] }]);
+    // C1 controls, bidi overrides, zero-width characters and line separators change how the printed name reads (#567).
+    for (const name of ["Maria\u0085Perez", "Maria \u202eezereP", "Maria\u200bPerez", "Maria\u2028Perez"]) {
+      const refused = (await portal(ACCEPT, { token: quote.token, name })).data!.quoteAcceptByToken;
+      expect(refused.errors, JSON.stringify(name)).toEqual([{ code: "VALIDATION", reason: "control_characters", field: ["signedName"] }]);
+    }
+    for (const name of ["-", "...", "\u0301\u0301"]) {
+      const refused = (await portal(ACCEPT, { token: quote.token, name })).data!.quoteAcceptByToken;
+      expect(refused.errors, JSON.stringify(name)).toEqual([{ code: "VALIDATION", reason: "no_letters", field: ["signedName"] }]);
+    }
 
     const ip = nextAddress();
-    const accepted = (await portal(ACCEPT, { token: quote.token, name: " Maria Perez " }, { ip })).data!.quoteAcceptByToken;
+    const accepted = (await portal(ACCEPT, { token: quote.token, name: " María Pérez-O'Neil " }, { ip })).data!.quoteAcceptByToken;
     expect(accepted.errors).toEqual([]);
-    expect(accepted.quote).toMatchObject({ status: "ACCEPTED", acceptedName: "Maria Perez", acceptedAt: expect.any(String) });
+    expect(accepted.quote).toMatchObject({ status: "ACCEPTED", acceptedName: "María Pérez-O'Neil", acceptedAt: expect.any(String) });
     const stored = await owner.quote.findUniqueOrThrow({ where: { id: quote.id } });
-    expect(stored).toMatchObject({ acceptedName: "Maria Perez", acceptedIp: ip, acceptedNote: null });
+    expect(stored).toMatchObject({ acceptedName: "María Pérez-O'Neil", acceptedIp: ip, acceptedNote: null });
     const again = (await portal(ACCEPT, { token: quote.token, name: "Maria Perez" })).data!.quoteAcceptByToken;
     expect(again.errors).toEqual([]);
     const orders = await owner.salesOrder.findMany({ where: { quoteId: quote.id } });
@@ -173,6 +200,46 @@ describe("quoteAcceptByToken", () => {
     expect(declined).toEqual({ quote: null, errors: [{ code: "GUARD_FAILED", reason: "quote_replaced" }] });
     const token = (await portal(OPEN, { token: quote.token })).data!.quoteByToken.replacedByToken as string;
     expect((await portal(OPEN, { token })).data!.quoteByToken).toMatchObject({ id: next, status: "SENT" });
+  });
+});
+
+describe("the link of a replaced quote (#567)", () => {
+  /** Revises a sent quote and sends the revision. */
+  async function revisedAndSent(id: string): Promise<string> {
+    const next = (await run(REVISE, { id })).data!.quoteRevise.quote.id as string;
+    expect((await run(SUBMIT, { id: next })).data!.quoteSubmit.errors).toEqual([]);
+    return next;
+  }
+  const leadsTo = async (token: string) => (await portal(OPEN, { token })).data!.quoteByToken.replacedByToken as string | null;
+
+  it("leads past every revision to the newest one that was sent, also once it is accepted", async () => {
+    const quote = await sent();
+    const second = await revisedAndSent(quote.id);
+    const third = await revisedAndSent(second);
+    // Once a draft replaces the newest sent revision, the old link leads nowhere until the draft is sent.
+    await run(REVISE, { id: third });
+    expect((await owner.quote.findUniqueOrThrow({ where: { id: third } })).status).toBe("superseded");
+    expect(await leadsTo(quote.token)).toBeNull();
+    const fourth = (await owner.quote.findFirstOrThrow({ where: { supersedesId: third } })).id;
+    expect((await run(SUBMIT, { id: fourth })).data!.quoteSubmit.errors).toEqual([]);
+    const token = (await leadsTo(quote.token))!;
+    expect((await portal(OPEN, { token })).data!.quoteByToken).toMatchObject({ id: fourth, status: "SENT" });
+    expect((await portal(ACCEPT, { token, name: "Maria Perez" })).data!.quoteAcceptByToken.errors).toEqual([]);
+    expect(await leadsTo(quote.token)).toBe(token);
+  });
+
+  it("leads nowhere once the newest sent revision is withdrawn or declined", async () => {
+    const quote = await sent();
+    const next = await revisedAndSent(quote.id);
+    expect((await run(WITHDRAW, { id: next })).data!.quoteWithdraw).toEqual({ quote: { status: "WITHDRAWN" }, errors: [] });
+    expect(await leadsTo(quote.token)).toBeNull();
+
+    const other = await sent();
+    const declined = await revisedAndSent(other.id);
+    const token = (await leadsTo(other.token))!;
+    expect((await portal(DECLINE, { token })).data!.quoteDeclineByToken.errors).toEqual([]);
+    expect((await owner.quote.findUniqueOrThrow({ where: { id: declined } })).status).toBe("declined");
+    expect(await leadsTo(other.token)).toBeNull();
   });
 });
 
@@ -226,6 +293,14 @@ describe("the endpoint", () => {
       expect((await portal(OPEN, { token: "wrong.token" }, { ip })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
       expect((await portal(OPEN, { token: "wrong.token" })).errors).toBeUndefined();
     });
+  });
+
+  it("counts the addresses of one IPv6 /64 together (#567)", async () => {
+    const network = `2001:db8:${++addresses}:567`;
+    const aliases = (count: number) => `{ ${Array.from({ length: count }, (_, at) => `q${at}: quoteByToken(token: "wrong.token") { id }`).join(" ")} }`;
+    expect((await portal(aliases(PORTAL_PUBLIC_PER_MINUTE), {}, { ip: `${network}::1` })).errors).toBeUndefined();
+    expect((await portal(OPEN, { token: "wrong.token" }, { ip: `${network}:a:b:c:d` })).errors?.[0]?.extensions?.code).toBe("RATE_LIMITED");
+    expect((await portal(OPEN, { token: "wrong.token" }, { ip: `2001:db8:${++addresses}:567::1` })).errors).toBeUndefined();
   });
 
   it("counts every root field of a request, aliases too (review of #564)", async () => {

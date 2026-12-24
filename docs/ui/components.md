@@ -23,10 +23,10 @@ Says on every page of the demo that the data is invented and changes are switche
 
 ### PortalShell
 
-Customer frame with the company's name, logo and color. Bottom tabs on phones.
+Customer frame with the company's name, logo and color, and its phone at the bottom. It works without JavaScript. Text on a light main color is dark. Bottom tabs on phones come with the portal sign-in (PILOT-F6).
 
-- Props: `company`, `tabs`
-- States: signed out, signed in
+- Props: `company`, `children`
+- States: signed out (built); signed in with tabs (PILOT-F6)
 
 ### AuthShell
 
@@ -65,10 +65,12 @@ The column of facts beside the main part of a record page, such as an order, a c
 
 ### Tabs
 
-Views of one record, kept in the URL.
+Views of one record, kept in the URL. Sized by the width of their row, not of the screen: small text below 36 rem (a phone, or the list column of the inbox), full size above. Each view is at least 48 px high below 1024 px. If they still do not fit, they wrap; the row never scrolls.
 
-- Props: `items`, `value`
-- States: with counter
+Touch height follows the screen width; text size follows the row width.
+
+- Props: `items`, `value`; an item can have a `count` and a `tone` (`danger`, `warning`)
+- States: with counter. The counter of the open view is brand; a counter with a tone takes its colour while it is above zero, such as overdue invoices (danger) or quotes to approve (warning).
 
 ### Drawer
 
@@ -90,6 +92,14 @@ Progress of a longer flow or a workflow.
 
 - Props: `steps`, `current`
 - States: done, current, next, failed
+- A rail joins the marks: success after a done step, the border colour after the others. The current mark has a soft brand halo.
+
+### ProgressRing
+
+How much of a list is done, as a ring that fills in the success colour around the number done, such as the setup steps on the start page and Getting started on the dashboard.
+
+- Props: `done`, `total`, `size` (`md`, `lg`, or `fluid`: md on a phone, lg from 640 px)
+- Decoration, hidden from screen readers: the same count always stands next to it in words.
 
 ## Data display
 
@@ -139,6 +149,39 @@ One number with its trend, an optional small chart, and a link.
 - A card with a link shows the brand color on its border on hover.
 - States: loading, no data
 - The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
+- `icon`: the icon of what the number counts, in a brand-soft tile; decoration, hidden from screen readers.
+- The arrow sits in a small soft circle of its tone (success, danger or muted). A thin brand band runs along the top of the card.
+
+### Avatar
+
+The initials of a person in a soft circle, as in the account menu, at the start of a row that names a person.
+
+- Props: `name`
+- At most two letters. The same name always gets the same tone (brand, success, warning or muted), each at WCAG AA contrast.
+- Decoration, hidden from screen readers: the name is always next to it.
+
+### RowIcon
+
+The icon of a row in a list, in a soft tile of its tone, such as a quote, a late task or a record that waits.
+
+- Props: `tone` (`brand`, `warning`, `danger`, `success`), the icon as children
+- Decoration, hidden from screen readers: the text of the row says what it is.
+
+### Avatar
+
+The initials of a person in a soft circle, as in the account menu, at the start of a row that names a person.
+
+- Props: `name`
+- At most two letters. The same name always gets the same tone (brand, success, warning or muted), each at WCAG AA contrast.
+- Decoration, hidden from screen readers: the name is always next to it.
+- `AvatarName`: a smaller circle before the name, for the customer or lead of a row in a list (leads list, customers, quotes, invoices). Not on the cards of the leads board: their column is too narrow on a phone.
+
+### RowIcon
+
+The icon of a row in a list, in a soft tile of its tone, such as a quote, a late task or a record that waits.
+
+- Props: `tone` (`brand`, `warning`, `danger`, `success`), the icon as children
+- Decoration, hidden from screen readers: the text of the row says what it is.
 
 ### Sparkline
 
@@ -147,6 +190,7 @@ A small line of a few values in plain SVG, such as the revenue of the last 8 wee
 - Props: `values` (the oldest first), `label`
 - The label is the text alternative, with the first and last value. The page shows the same numbers in a table.
 - Fewer than two values draw nothing.
+- The area under the line has a soft tint of the line (12 %), so the shape reads at a glance; the line keeps its contrast.
 
 ### DashboardBlock
 
@@ -219,7 +263,7 @@ Date and time in the zone of the location, with the zone shown when it differs f
 
 ### EmptyState
 
-What this page is for and the first action. The icon sits in a brand-soft circle with an accent dot, which is decoration.
+What this page is for and the first action. With an icon, the icon sits in a white circle on a small drawing: two blank sheets on a soft circle with the dots of the site. The drawing is inline SVG in the theme tokens, so it follows a white-label brand and passes the strict CSP; it is decoration and hidden from screen readers. Without an icon (no results) there is no drawing.
 
 - Props: `title`, `action`
 - States: first use, no results

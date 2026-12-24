@@ -2,7 +2,8 @@
 import { addHistorySubject } from "@/platform/transitions/history";
 import { leadsInRange } from "./queries";
 export { crmResolvers } from "./graphql";
-export { customerForLead, mustSendLeadEvent, sendLeadEvent, setUpCrm } from "./commands";
+export { customerForLead, customerFromChat, mustSendLeadEvent, sendLeadEvent, setUpCrm } from "./commands";
+export { mergedCustomerError } from "./merged";
 export { customersByIds, customersWhere, linkFinance, linkOrders, customersInRange, leadsInRange, leadsOf, LEAD_INCLUDE, readLeads, readPipelines, TIMELINE_SHOWN, transitionEntry, type TimelineEntry } from "./queries";
 
 // Leads show their status changes to those who may read the lead.

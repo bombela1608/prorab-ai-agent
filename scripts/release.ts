@@ -8,6 +8,7 @@
 //      may not list tasks, so the next release could not wait for it
 // The first release creates the services without tasks, prepares the database, then starts them.
 // `npm run release -- --back <commit>` starts an older image again, without migrations. docs/operations.md has the rest.
+// `npm run release -- staging|production` names the target; production is the default (scripts/release-target.ts).
 import { execFileSync, spawnSync } from "node:child_process";
 import { Resolver } from "node:dns/promises";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -32,7 +33,8 @@ import {
   type TaskJob,
   type TaskState,
 } from "./release-task";
-import { checkHealth, checkRelease, releaseOutcome, reportLines, summary } from "./release-check";
+import { productionRefusal, releaseTargetOf, REQUIRE_STAGING_VARIABLE, STAGING_NOT_BUILT, STAGING_STACK, STAGING_VERSION_OUTPUT, stagingRequired } from "./release-target";
+import { checkDemo, checkHealth, checkRelease, demoAfterBuildLine, releaseOutcome, reportLines, summary } from "./release-check";
 import { readStackOutputs, type Outputs } from "./stack-outputs";
 
 /** The domain of the platform, in one place: infra/cdk.json. */
@@ -172,6 +174,10 @@ async function buildDemo(main: Outputs, mode: DemoBuildMode) {
   const { line } = demoBuildReport(result);
   console.log(line);
   jobSummary(`\n${line.replace(/^::error title=Demo company::/, "")}\n`);
+  // The copy once more, now that the release waited for its build. Reported only: the new version stays online.
+  const after = demoAfterBuildLine(await checkDemo(fetch, `https://app.${DOMAIN}`));
+  console.log(after);
+  jobSummary(`\n${after.replace(/^::error title=Demo company::/, "")}\n`);
 }
 
 /** The version that runs now: APP_VERSION of the current release task, which each update sets with the image. */
@@ -200,6 +206,8 @@ async function checkOrGoBack(tag: string, previous: string | undefined, alarmEma
   if (outcome.ok) {
     jobSummary(summary(results, outcome.text));
     console.log(outcome.text);
+    // A problem of the demo copy is an error on the run page, never a reason to go back: the release builds a copy next.
+    for (const problem of outcome.demoProblems) console.log(`::error title=Demo company::${problem.name}: ${problem.detail}. The release builds a copy now.`);
     return;
   }
   let text = outcome.text;
@@ -232,6 +240,7 @@ function commit(): string {
 }
 
 async function main() {
+  if (releaseTargetOf(process.argv.slice(2)) === "staging") throw new Error(STAGING_NOT_BUILT);
   const back = process.argv.indexOf("--back");
   const alarmEmail = process.env[ALARM_EMAIL_VARIABLE];
   if (!alarmEmail) throw new Error(`Set ${ALARM_EMAIL_VARIABLE} to the address that gets the alarms.`);
@@ -253,6 +262,12 @@ async function main() {
   }
 
   const tag = commit();
+  // Going back above starts a version that was released before, so only a new version needs staging.
+  const refusal = productionRefusal(tag, stagingRequired(process.env[REQUIRE_STAGING_VARIABLE]), () => {
+    const staging = stackOutputs(STAGING_STACK);
+    return staging && (staging[STAGING_VERSION_OUTPUT] ?? "");
+  });
+  if (refusal) throw new Error(refusal);
   deploy(BASE_STACK);
   const base = stackOutputs(BASE_STACK)!;
   if (!(await nameServersMoved(base))) {

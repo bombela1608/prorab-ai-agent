@@ -182,8 +182,8 @@ fragment InvoiceFields on Invoice {
 }
 
 # `due`: the open invoices due on one day, from the dashboard's Cash this week (PILOT-F7.D17).
-query Invoices($status: [InvoiceStatus!], $overdue: Boolean, $due: DateRange, $after: String) {
-  invoices(status: $status, overdue: $overdue, due: $due, first: 50, after: $after) {
+query Invoices($status: [InvoiceStatus!], $overdue: Boolean, $due: DateRange, $locationId: ID, $after: String) {
+  invoices(status: $status, overdue: $overdue, due: $due, locationId: $locationId, first: 50, after: $after) {
     nodes {
       ...InvoiceRow
     }
@@ -196,7 +196,8 @@ query Invoices($status: [InvoiceStatus!], $overdue: Boolean, $due: DateRange, $a
 }
 
 # The numbers on the views, which also choose the first view.
-query InvoiceCounts {
+# The counts of the tabs, of the location the list shows (#433).
+query InvoiceCounts($locationId: ID) {
   tenant {
     timeZone
   }
@@ -208,13 +209,13 @@ query InvoiceCounts {
       timeZone
     }
   }
-  overdue: invoices(overdue: true, first: 1) {
+  overdue: invoices(overdue: true, locationId: $locationId, first: 1) {
     totalCount
   }
-  open: invoices(status: [OPEN, PARTIALLY_PAID], first: 1) {
+  open: invoices(status: [OPEN, PARTIALLY_PAID], locationId: $locationId, first: 1) {
     totalCount
   }
-  drafts: invoices(status: [DRAFT], first: 1) {
+  drafts: invoices(status: [DRAFT], locationId: $locationId, first: 1) {
     totalCount
   }
 }
@@ -258,6 +259,7 @@ query InvoicePage($id: ID!) {
   }
   invoice(id: $id) {
     ...InvoiceFields
+    ...InvoiceMoneyBack
   }
 }
 
@@ -397,4 +399,87 @@ mutation InvoiceVoid($id: ID!, $reason: String!, $version: Int) {
 # The photos and files of the order of an invoice (MVP-F8: the invoice page shows the photos of its order).
 query InvoiceOrderFiles($subject: SubjectInput!) {
   attachments(subject: $subject, first: 50) { nodes { id file { id name mimeType downloadUrl } } }
+}
+
+# Money given back on an invoice (PILOT-F5): its credit notes, the refunds of its payments and the credit of its customer.
+fragment InvoiceMoneyBack on Invoice {
+  creditNotes {
+    id
+    number
+    createdAt
+    amount {
+      amount
+      currency
+    }
+    reason
+  }
+  customer {
+    id
+    credit {
+      amount
+      currency
+    }
+  }
+  payments {
+    id
+    version
+    refunds {
+      id
+      amount {
+        amount
+        currency
+      }
+      failedAt
+    }
+  }
+}
+
+mutation PaymentRefund($id: ID!, $amount: MoneyInput!, $reason: String!, $creditNote: Boolean!, $invoiceId: ID, $version: Int) {
+  paymentRefund(id: $id, amount: $amount, reason: $reason, creditNote: $creditNote, invoiceId: $invoiceId, version: $version) {
+    payment {
+      id
+      version
+      status
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation CreditNoteIssue($invoiceId: ID!, $amount: MoneyInput!, $reason: String!) {
+  creditNoteIssue(invoiceId: $invoiceId, amount: $amount, reason: $reason) {
+    creditNote {
+      id
+      number
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation InvoiceWriteOff($id: ID!, $reason: String!, $version: Int) {
+  invoiceWriteOff(id: $id, reason: $reason, version: $version) {
+    invoice {
+      id
+      version
+      status
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
 }

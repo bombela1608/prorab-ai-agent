@@ -21,9 +21,9 @@ export interface StepsProps {
 
 const MARK: Record<StepState, string> = {
   done: "border-success bg-success text-on-brand",
-  current: "border-brand text-brand",
-  next: "border-border-input text-text-muted",
-  failed: "border-danger text-danger",
+  current: "border-brand bg-brand-soft text-brand ring-4 ring-brand-soft",
+  next: "border-border-input bg-surface text-text-muted",
+  failed: "border-danger bg-surface text-danger",
 };
 
 /** Progress of a longer flow: done, current, next and failed steps, each with its page. See docs/ui/components.md#steps. */
@@ -32,7 +32,7 @@ export function Steps({ label, steps }: StepsProps) {
     <ol aria-label={label} className="flex flex-col gap-1">
       {steps.map((step, index) => {
         const mark = (
-          <span aria-hidden className={cn("flex size-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-semibold", MARK[step.state])}>
+          <span aria-hidden className={cn("relative flex size-7 shrink-0 items-center justify-center rounded-full border-2 text-sm font-semibold", MARK[step.state])}>
             {step.state === "done" ? <Check size={16} /> : step.state === "failed" ? <AlertCircle size={16} /> : index + 1}
           </span>
         );
@@ -44,7 +44,11 @@ export function Steps({ label, steps }: StepsProps) {
           </>
         );
         return (
-          <li key={step.key} aria-current={step.state === "current" ? "step" : undefined}>
+          <li key={step.key} aria-current={step.state === "current" ? "step" : undefined} className="relative">
+            {/* The rail from this mark to the next one: success once this step is done. It runs behind the marks. */}
+            {index < steps.length - 1 && (
+              <span aria-hidden className={cn("absolute top-1/2 left-5.25 h-[calc(100%+0.25rem)] w-0.5", step.state === "done" ? "bg-success" : "bg-border")} />
+            )}
             {step.href ? (
               <Link href={step.href} className="flex min-h-control-touch lg:min-h-control items-center gap-3 rounded-control px-2 py-1 hover:bg-surface-muted">
                 {text}

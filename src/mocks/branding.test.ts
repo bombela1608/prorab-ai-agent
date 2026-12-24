@@ -43,6 +43,7 @@ describe("branding of the mock", () => {
     const answer = (await run(SAVE, { input: { displayName: " ", logoFileId: pdf, primaryColor: "blue" } })).data!.brandingSave;
     expect(answer.errors).toEqual([{ code: "VALIDATION", reason: "required" }, { code: "VALIDATION", reason: "invalid" }, { code: "VALIDATION", reason: "wrong_type" }]);
     expect((await run(SAVE, { input: { displayName: "Alpha\r\nBcc: x@evil.test" } })).data!.brandingSave.errors).toEqual([{ code: "VALIDATION", reason: "control_characters" }]);
+    expect((await run(SAVE, { input: { displayName: "billing@bank.example" } })).data!.brandingSave.errors).toEqual([{ code: "VALIDATION", reason: "email_sign" }]);
     const fake = await upload("fake.png", "image/png", new TextEncoder().encode("not a picture"));
     expect((await run(SAVE, { input: { displayName: "Alpha", logoFileId: fake } })).data!.brandingSave.errors).toEqual([{ code: "VALIDATION", reason: "not_matching" }]);
   });

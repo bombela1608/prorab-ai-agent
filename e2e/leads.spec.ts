@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, mockErrorOnce, signIn } from "./helpers";
+import { expectNoAxeErrors, mockErrorOnce, signIn, toasts } from "./helpers";
 
 // MVP-F5: the board and the page of a lead, with the mock API. Tests that change leads make their own, because the
 // mock keeps its records while the server runs.
@@ -104,7 +104,7 @@ test("a refused move returns the card and says why", async ({ page }) => {
   await addLead(page, { name, phone: "+1 415 555 0164", need: "Drain cleaning" });
   await mockErrorOnce(page, "INVALID_TRANSITION");
   await moveByMenu(page, name, "Move to Contacted");
-  await expect(page.getByRole("status").getByText(`${name} stays where it was.`, { exact: false })).toBeVisible();
+  await expect(toasts(page).getByText(`${name} stays where it was.`, { exact: false })).toBeVisible();
   await expect(column(page, "New").getByRole("link", { name, exact: true })).toBeVisible();
   await expect(column(page, "Contacted").getByRole("link", { name, exact: true })).toHaveCount(0);
 });
@@ -119,7 +119,7 @@ test("a lead changed by another person at the same time is shown as it is now", 
   await signIn(second, "Admin", "/t/alpha/leads");
   await moveByMenu(second, name, "Move to Contacted");
   // The board shows a move at once; after a reload it is the one the server keeps.
-  await expect(second.getByRole("status").getByText(`${name} stays where it was.`, { exact: false })).toHaveCount(0);
+  await expect(toasts(second).getByText(`${name} stays where it was.`, { exact: false })).toHaveCount(0);
   await expect(async () => {
     await second.reload();
     await expect(column(second, "Contacted").getByRole("link", { name, exact: true })).toBeVisible({ timeout: 2_000 });
@@ -127,11 +127,14 @@ test("a lead changed by another person at the same time is shown as it is now", 
   await other.close();
 
   await moveByMenu(page, name, "Move to Qualified");
-  await expect(page.getByRole("status").getByText(`${name} was changed in the meantime.`, { exact: false })).toBeVisible();
+  await expect(toasts(page).getByText(`${name} was changed in the meantime.`, { exact: false })).toBeVisible();
   await expect(column(page, "Contacted").getByRole("link", { name, exact: true })).toBeVisible();
 });
 
 test("moving to Lost asks for the reason", async ({ page }) => {
+  // Wide enough that New and Lost are both in view: the board has six stages since "Quoted" (PILOT-B4), and dragging
+  // to a column out of view drops nowhere.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await signIn(page, "Owner", "/t/alpha/leads");
   const name = unique("Max");
   await addLead(page, { name, phone: "+1 415 555 0166", need: "Tiles" });
@@ -169,7 +172,7 @@ test("'Not a request' asks why, and for a duplicate the other lead", async ({ pa
   await expect(dialog.getByText("Choose the other lead.")).toBeVisible();
   await dialog.getByLabel("The other lead").selectOption({ label: "Maria Perez · Leaking pipe under the kitchen sink" });
   await dialog.getByRole("button", { name: "Remove from the board" }).click();
-  await expect(page.getByRole("status").getByText(`${name} left the board.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} left the board.`)).toBeVisible();
   await expect(card(page, name)).toHaveCount(0);
 });
 
@@ -200,7 +203,7 @@ test("a lost lead can be opened again, and a won lead names its order", async ({
   await column(page, "Lost").getByRole("link", { name, exact: true }).click();
   await expect(page.getByText("Lost: No budget")).toBeVisible();
   await page.getByRole("button", { name: "Open again" }).click();
-  await expect(page.getByRole("status").getByText(`${name} is open again.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is open again.`)).toBeVisible();
   await expect(page.locator("main").getByText("Contacted", { exact: true }).first()).toBeVisible();
 
   await page.goto("/t/alpha/leads");

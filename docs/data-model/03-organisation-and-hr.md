@@ -10,7 +10,7 @@ Branch, shop, restaurant or workshop. Tenant-owned.
 |---|---|---|---|---|
 | `name` | text | no | — | — |
 | `address` | jsonb | yes | — | Null until the first location is saved |
-| `geo` | point | yes | — | — |
+| `geo` | point | yes | — | Longitude and latitude, as point(longitude, latitude). Null until the worker found it after the address was saved (PILOT-B6) |
 | `time_zone` | text | no | — | IANA name |
 | `business_hours` | jsonb | no | — | Intervals per weekday, plus exceptions |
 | `archived_at` | timestamptz | yes | — | — |
@@ -91,7 +91,7 @@ Planned working time. Tenant-owned.
 | `starts_at` | timestamptz | no | — | — |
 | `ends_at` | timestamptz | no | — | — |
 
-Rules: index (`tenant_id`, `employee_id`, `starts_at`); check `ends_at > starts_at`.
+Rules: index (`tenant_id`, `employee_id`, `starts_at`); check `ends_at > starts_at`; two shifts of one employee do not overlap (exclusion).
 
 **Added when needed.**
 

@@ -43,6 +43,13 @@ describe("search mock", () => {
     expect((await search("INV-1"))[0]).toMatchObject({ subject: { type: "INVOICE", label: "INV-1" }, detail: expect.any(String) });
   });
 
+  it("finds a quote by its number first, once for a number with a replaced revision, and not for HR", async () => {
+    const found = (await search("Q-1008")).filter((entry) => entry.subject.type === "QUOTE");
+    expect(found).toEqual([{ subject: { type: "QUOTE", id: expect.any(String), label: "Q-1008" }, detail: expect.any(String) }]);
+    expect((await search("Q-1008"))[0].subject.type).toBe("QUOTE");
+    expect((await search("Q-1008", "HR")).filter((entry) => entry.subject.type === "QUOTE")).toEqual([]);
+  });
+
   it("finds conversations and leads by name", async () => {
     const types = (await search("Maria Perez")).map((entry) => entry.subject.type);
     expect(types).toEqual(expect.arrayContaining(["LEAD", "CONVERSATION"]));

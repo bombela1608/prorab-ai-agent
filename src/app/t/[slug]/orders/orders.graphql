@@ -42,10 +42,11 @@ query Orders($filter: SalesOrderFilter, $after: String) {
 }
 
 # The numbers on the views that need attention.
-query OrderCounts {
+# The counts of the tabs, of the location the list shows (#433).
+query OrderCounts($locationId: ID) {
   tenant { timeZone }
-  toConfirm: orders(filter: { status: [REQUESTED] }, first: 1) { totalCount }
-  needsVisit: orders(filter: { needsVisit: true }, first: 1) { totalCount }
+  toConfirm: orders(filter: { status: [REQUESTED], locationId: $locationId }, first: 1) { totalCount }
+  needsVisit: orders(filter: { needsVisit: true, locationId: $locationId }, first: 1) { totalCount }
 }
 
 query OrderPage($id: ID!, $subject: SubjectInput!) {

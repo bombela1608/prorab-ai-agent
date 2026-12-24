@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { OrderConfirmDocument, OrderReleaseDocument, type OrderFilesQuery, type OrderPageQuery, type RecordTasksQuery } from "@/generated/graphql/staff";
 import { DetailsPanel } from "@/ui/details-panel";
 import { ActionButton } from "@/ui/action-button";
@@ -61,7 +61,22 @@ function FileItem({ file }: { file: File }) {
   );
 }
 
-export function OrderView({ slug, data, files, tasks, now }: { slug: string; data: OrderPageQuery; files: File[]; tasks: RecordTasksQuery["tasks"] | null; now: number }) {
+export function OrderView({
+  slug,
+  data,
+  files,
+  tasks,
+  now,
+  planNow = null,
+}: {
+  slug: string;
+  data: OrderPageQuery;
+  files: File[];
+  tasks: RecordTasksQuery["tasks"] | null;
+  now: number;
+  /** Set when the page was opened to plan the visit at once: the address of the order without that request. */
+  planNow?: string | null;
+}) {
   const order = data.order as Order;
   const zone = order.location.timeZone;
   const router = useRouter();
@@ -80,6 +95,15 @@ export function OrderView({ slug, data, files, tasks, now }: { slug: string; dat
   const invoiced = invoicedTotal(order.invoices);
   const canPay = can("payment.collect") && !["CANCELLED", "CLOSED", "REQUESTED"].includes(order.status) && BigInt(order.balance.amount) > BigInt(0);
   const { main, menu } = orderActions(order, can);
+  // Opened to plan the visit: the dialog opens once, and the address drops the request, so a reload does not open it again.
+  const [planOpened, setPlanOpened] = useState(false);
+  if (planNow && !planOpened) {
+    setPlanOpened(true);
+    if (main?.kind === "planVisit") setDialog(main);
+  }
+  useEffect(() => {
+    if (planNow) router.replace(planNow, { scroll: false });
+  }, [planNow, router]);
   const base = `/t/${encodeURIComponent(slug)}`;
   const customerLink = hasPage(slug, "/customers", (permission) => shell.permissions.includes(permission));
 
