@@ -57,6 +57,7 @@ import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { notificationRecords, notificationResolvers, notificationSubscription } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
+import { alphaShifts, shiftResolvers } from "./shifts";
 import { dashboardResolvers } from "./dashboard";
 import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
@@ -141,7 +142,8 @@ function alphaRecords(demo = false): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  const records: Record<string, unknown[]> = { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices(), Date.now(), firstRequest(orders.SalesOrder)), ...serviceAreaRecords(location, "USD") };
+  const shifts = alphaShifts({ employees, location: { id: location.id, timeZone: String(location.timeZone) } });
+  const records: Record<string, unknown[]> = { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, Shift: shifts, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices(), Date.now(), firstRequest(orders.SalesOrder)), ...serviceAreaRecords(location, "USD") };
   if (!demo) return records;
   // The demo company has more of the pages that a visitor opens first: the inbox, the tasks and the knowledge (PILOT-B11).
   const specialist = employees.find((entry) => entry.fullName === DEMO_LOGINS.specialist.fullName);
@@ -506,6 +508,13 @@ const customers = customerResolvers({
   countryOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)?.country ?? "US",
 });
 
+/** The employee of a person whose range of the permission is "own", or undefined for every employee. */
+function ownEmployeeIdOf(context: GraphQLContext, permission: string): string | null | undefined {
+  const session = context.session as MockSession;
+  if (roleByName(session.role).permissions.find((entry) => entry.permission === permission)?.scope !== "OWN") return undefined;
+  return ownEmployee(session, storeOf(session.tenantId).all("Employee"))?.id ?? null;
+}
+
 const schedule = scheduleResolvers({
   storeOf,
   connection,
@@ -514,13 +523,11 @@ const schedule = scheduleResolvers({
     return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
   },
   transitionTo: (record, event) => transitionTo(catalog, record, event),
-  ownEmployeeId: (context, permission) => {
-    const session = context.session as MockSession;
-    if (roleByName(session.role).permissions.find((entry) => entry.permission === permission)?.scope !== "OWN") return undefined;
-    return ownEmployee(session, storeOf(session.tenantId).all("Employee"))?.id ?? null;
-  },
+  ownEmployeeId: ownEmployeeIdOf,
   locationIdsOf: (context) => (context.session as MockSession).locationIds ?? null,
 });
+
+const shifts = shiftResolvers({ storeOf, ownEmployeeId: ownEmployeeIdOf });
 
 const conversations = conversationResolvers({
   storeOf,
@@ -619,6 +626,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...customers.Query,
     ...orders.Query,
     ...schedule.Query,
+    ...shifts.Query,
     ...invoices.Query,
     ...conversations.Query,
     ...notifications.Query,
@@ -679,6 +687,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...customers.Mutation,
     ...orders.Mutation,
     ...schedule.Mutation,
+    ...shifts.Mutation,
     ...files.Mutation,
     ...invoices.Mutation,
     ...conversations.Mutation,

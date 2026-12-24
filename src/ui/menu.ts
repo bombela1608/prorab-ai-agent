@@ -18,7 +18,8 @@ export interface MenuGroup extends MenuEntry {
 interface Definition {
   key: string;
   path: string;
-  permission: string;
+  /** The permission that shows the entry; with a list, any of them. Empty for a group. */
+  permission: string | readonly string[];
   /** True once the page exists. Each story turns on its pages. */
   built: boolean;
   children?: Definition[];
@@ -49,6 +50,8 @@ const DEFINITIONS: Definition[] = [
       { key: "employees", path: "/team/employees", permission: "employee.read", built: true },
       { key: "members", path: "/team/members", permission: "member.read", built: true },
       { key: "timeOff", path: "/team/time-off", permission: "shift.manage", built: true },
+      // The office reads the shifts to plan visits, HR plans them (PILOT-F8). The page opens for the same people.
+      { key: "shifts", path: "/team/shifts", permission: ["shift.manage", "schedule.manage"], built: true },
     ],
   },
   {
@@ -76,7 +79,8 @@ const label = (key: string) => t(`shell.nav.${key}` as MessageKey);
  */
 export function staffMenu(slug: string, can: (permission: string) => boolean, counts: Record<string, number> = {}): MenuGroup[] {
   const base = `/t/${encodeURIComponent(slug)}`;
-  const visible = (definition: Definition) => definition.built && (!definition.permission || can(definition.permission));
+  const allowed = (permission: Definition["permission"]) => (typeof permission === "string" ? !permission || can(permission) : permission.some(can));
+  const visible = (definition: Definition) => definition.built && allowed(definition.permission);
   return DEFINITIONS.flatMap((definition): MenuGroup[] => {
     if (!definition.children) return visible(definition) ? [{ key: definition.key, label: label(definition.key), href: `${base}${definition.path}`, count: counts[definition.key] }] : [];
     const children = definition.children.filter(visible).map((child) => ({ key: child.key, label: label(child.key), href: `${base}${child.path}` }));
