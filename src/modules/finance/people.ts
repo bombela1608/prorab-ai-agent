@@ -1,5 +1,5 @@
 import type { CommandScope } from "@/platform/commands";
-import type { MessageKey } from "@/ui/messages";
+import { t, type MessageKey } from "@/ui/messages";
 import { formatMoney } from "@/ui/format";
 
 // Money cases that only a person can settle (PILOT-B5, review of #708): a task of the system for the owner of the
@@ -7,6 +7,8 @@ import { formatMoney } from "@/ui/format";
 
 // The tasks are loaded when they are needed: their module loads the workflows, which load finance.
 const tasks = () => import("@/modules/tasks/commands");
+// Notices read the ranges of finance, so they are loaded the same way.
+const notifications = () => import("@/modules/notifications");
 
 /**
  * Makes a task for the owner of the company on a payment, once for its cause. The title names the customer and the
@@ -23,4 +25,16 @@ export async function ownerTask(scope: CommandScope, input: { cause: string; tit
     subject: { type: "payment", id: input.paymentId },
     assigneeId: owner?.id ?? null,
   });
+}
+
+/**
+ * Tells those who may refund that a payment needs attention: payment_problem about the payment, on the page and by email
+ * as each member chose, once for its cause (PILOT-B10). The notice names the customer, the amount at stake and that of
+ * the payment, never the card or the words of the provider. Cost: one read; those of notify.
+ */
+export async function tellPaymentProblem(scope: CommandScope, input: { cause: string; paymentId: string; amount: bigint }): Promise<void> {
+  const payment = await scope.tx.payment.findUniqueOrThrow({ where: { id: input.paymentId }, select: { amount: true, currency: true, customer: { select: { displayName: true } } } });
+  // The amount at stake of the whole payment, as "$25.00 of $100.00" (review of #729).
+  const number = t("notifications.partOf", { part: formatMoney(input.amount, payment.currency), whole: formatMoney(payment.amount, payment.currency) });
+  await (await notifications()).notify(scope.tx, scope, { topic: "payment_problem", subject: { type: "payment", id: input.paymentId, label: payment.customer.displayName }, cause: input.cause, values: { number } });
 }

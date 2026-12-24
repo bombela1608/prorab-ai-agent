@@ -4,10 +4,8 @@ import type { DomainEvent } from "@/platform/events";
 import { log } from "@/platform/log";
 import { paymentProviderFor, type RefundAnswer } from "@/platform/payments";
 import { withTenant } from "@/platform/tenancy";
-import { formatMoney } from "@/ui/format";
-import { t } from "@/ui/messages";
 import { releaseRefundMoney, settleRefund } from "./billing";
-import { ownerTask } from "./people";
+import { ownerTask, tellPaymentProblem } from "./people";
 
 // Card refunds go to the payment provider in the worker, never inside the transaction of the command (PILOT-B5). The
 // id of our refund is the idempotency key at the provider, so a request sent again after a lost answer or a restart
@@ -58,7 +56,7 @@ export async function applyRefundAnswer(
   if (!found) return;
   await tx.$executeRaw`select 1 from payment where id = ${found.paymentId}::uuid for no key update`;
   await tx.$executeRaw`select 1 from refund where id = ${refundId}::uuid for update`;
-  const current = await tx.refund.findUniqueOrThrow({ where: { id: refundId }, include: { payment: { select: { id: true, customerId: true, amount: true, currency: true, status: true } } } });
+  const current = await tx.refund.findUniqueOrThrow({ where: { id: refundId }, include: { payment: { select: { status: true } } } });
   if (current.settledAt || current.failedAt) return;
   // A pending answer was saved; the same answer again changes nothing.
   if (answer.status === "pending" && current.providerRef) return;
@@ -82,22 +80,6 @@ export async function applyRefundAnswer(
     log.warn("Refund failed at the payment provider", { tenantId, refundId, reason: answer.failureReason ?? null });
     // The customer waits for money that did not go back; the owner gives it another way or tries again (review of #708).
     await ownerTask(scope, { cause: `refund_failed:${refundId}`, title: "tasks.system.refundFailed", paymentId: current.paymentId, amount: current.amount });
-    // Those who may refund hear of it too (payment_problem of #729), from the answer and from the message alike.
-    await tellRefundFailed(scope, current);
+    await tellPaymentProblem(scope, { cause: `refund_failed:${refundId}`, paymentId: current.paymentId, amount: current.amount });
   }
-}
-
-/**
- * Tells those who may refund that the provider refused a refund: payment_problem about its payment (PILOT-B10). The
- * refund is the cause, so an event delivered again or a second worker tells no one twice. The notice names the
- * customer, the amount of the refund and that of the payment, never the card or the words of the provider. Cost: one read; those of notify.
- */
-async function tellRefundFailed(scope: CommandScope, refund: { id: string; amount: bigint; payment: { id: string; customerId: string; amount: bigint; currency: string } }): Promise<void> {
-  // Notices read the ranges of finance, so notify is loaded here and not at the top, which would make a cycle.
-  const { notify } = await import("@/modules/notifications");
-  const { payment } = refund;
-  const customer = await scope.tx.customer.findUnique({ where: { id: payment.customerId }, select: { displayName: true } });
-  // The refund of the whole payment, as "$25.00 of $100.00" (review of #729).
-  const number = t("notifications.partOf", { part: formatMoney(refund.amount, payment.currency), whole: formatMoney(payment.amount, payment.currency) });
-  await notify(scope.tx, scope, { topic: "payment_problem", subject: { type: "payment", id: payment.id, label: customer?.displayName ?? number }, cause: `refund_failed:${refund.id}`, values: { number } });
 }
