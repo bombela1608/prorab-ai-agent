@@ -145,6 +145,8 @@
     "time_too_old": "This time is too long ago. Choose a time in the last {hours} hours.",
     "time_taken": "Someone on the team is not free at this time.",
     "shift_overlap": "The employee has another shift at this time.",
+    "postal_code_taken": "Another location serves these postal codes: {postalCodes}.",
+    "not_supported": "Travel fees are not charged yet. Leave the fee at zero.",
     "customer_known": "This phone or email belongs to another customer.",
     "taken_by_other": "Another team member is already answering this conversation.",
     "conversation_has_lead": "This conversation has a lead already.",

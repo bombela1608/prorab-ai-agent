@@ -100,6 +100,8 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `archived` | The service is archived. A new line, a new order or a price check cannot have it; a line that has it already keeps it |
 | `VALIDATION` | `not_positive`, `too_high` | A quantity is not above zero, or a discount is more than the price of its line |
 | `VALIDATION` | `shift_overlap` | The employee has another shift at this time |
+| `VALIDATION` | `postal_code_taken` | Another location lists these postal codes; `details.postalCodes` names them |
+| `VALIDATION` | `not_supported` | A travel fee other than zero: travel fees are not charged yet |
 | `VALIDATION` | `more_than_left` | A refund is more than is left of its payment, or of the money of its payment on the invoice; a credit note is more than the total minus earlier credit notes |
 | `VALIDATION` | `other_order` | `paymentAllocate` names an invoice of another order than the one the money was taken for |
 | `VALIDATION` | `invoice_required` | The payment of a refund is on several invoices, and its credit is not enough. Name the invoice |
