@@ -20,7 +20,7 @@ export function visitorContext(tenantId: string, requestId: string, now: Date = 
   return { tenantId, actor: { type: "visitor", id: null }, requestId, now, can: (permission) => permission === VISITOR_ACCESS };
 }
 
-const visitor = { channelId: z.uuid(), visitorHash: z.string().min(1) };
+export const visitor = { channelId: z.uuid(), visitorHash: z.string().min(1) };
 
 /** Refused when the visitor was marked as spam: the widget answers 403. */
 export const SPAM_REFUSAL: UserError = { code: "FORBIDDEN", reason: "spam", message: "The chat does not accept messages from this visitor." };
@@ -32,12 +32,12 @@ export const NO_WIDGET: UserError = { code: "NOT_FOUND", message: "No widget has
  * Commands of one visitor run one after another: two requests at once would both miss the conversation or the message
  * that the other is writing, and store it twice. Cost: one advisory lock, held to the end of the transaction.
  */
-async function oneAtATime(scope: CommandScope, channelId: string, visitorHash: string): Promise<void> {
+export async function oneAtATime(scope: CommandScope, channelId: string, visitorHash: string): Promise<void> {
   await scope.tx.$executeRaw`select pg_advisory_xact_lock(hashtextextended(${`visitor|${channelId}|${visitorHash}`}, 0))`;
 }
 
 /** Why the visitor cannot write in this channel now, or null if they can. */
-async function refusal(scope: CommandScope, channelId: string, visitorHash: string): Promise<UserError | null> {
+export async function refusal(scope: CommandScope, channelId: string, visitorHash: string): Promise<UserError | null> {
   if ((await scope.tx.channelAccount.count({ where: { id: channelId, kind: WEB, active: true } })) === 0) return NO_WIDGET;
   return (await isSpam(scope, visitorHash)) ? SPAM_REFUSAL : null;
 }
@@ -174,7 +174,7 @@ export const saveVisitorContact = defineCommand({
 });
 
 /** Name, phone and email as a lead stores them, with the problems of each. Cost: one read of the company's country. */
-async function contactOf(scope: CommandScope, input: { name?: string | null; phone?: string | null; email?: string | null }) {
+export async function contactOf(scope: CommandScope, input: { name?: string | null; phone?: string | null; email?: string | null }) {
   const { country } = await scope.tx.tenant.findUniqueOrThrow({ where: { id: scope.tenantId }, select: { country: true } });
   const errors: UserError[] = [];
   const name = input.name?.trim() || null;

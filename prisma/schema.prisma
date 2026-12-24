@@ -846,50 +846,53 @@ model Note {
 
 /// The agreed commitment to a customer. See docs/data-model/06-orders-and-scheduling.md#sales_order.
 model SalesOrder {
-  id            String           @id @db.Uuid
-  tenantId      String           @map("tenant_id") @db.Uuid
-  number        String
-  name          String?
-  customerId    String           @map("customer_id") @db.Uuid
-  locationId    String           @map("location_id") @db.Uuid
-  leadId        String?          @map("lead_id") @db.Uuid
-  sourceId      String?          @map("source_id") @db.Uuid
-  addressId     String?          @map("address_id") @db.Uuid
-  quoteId       String?          @map("quote_id") @db.Uuid
-  status        String           @default("requested")
-  holdReason    String?          @map("hold_reason")
-  cancelReason  String?          @map("cancel_reason")
-  requestedFrom DateTime?        @map("requested_from") @db.Timestamptz
-  requestedTo   DateTime?        @map("requested_to") @db.Timestamptz
-  subtotal      BigInt
-  discountTotal BigInt           @default(0) @map("discount_total")
-  taxTotal      BigInt           @map("tax_total")
-  total         BigInt
-  currency      String           @db.Char(3)
-  confirmedAt   DateTime?        @map("confirmed_at") @db.Timestamptz
-  completedAt   DateTime?        @map("completed_at") @db.Timestamptz
-  custom        Json             @default("{}")
-  createdByType String           @map("created_by_type")
-  createdById   String?          @map("created_by_id") @db.Uuid
-  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz
-  version       Int              @default(1)
-  tenant        Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  customer      Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  location      Location         @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  lead          Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  source        LeadSource?      @relation(fields: [tenantId, sourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  address       CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  quote         Quote?           @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
-  lines         OrderLine[]
-  appointments  Appointment[]
-  invoices      Invoice[]
-  payments      Payment[]
+  id             String           @id @db.Uuid
+  tenantId       String           @map("tenant_id") @db.Uuid
+  number         String
+  name           String?
+  customerId     String           @map("customer_id") @db.Uuid
+  locationId     String           @map("location_id") @db.Uuid
+  leadId         String?          @map("lead_id") @db.Uuid
+  sourceId       String?          @map("source_id") @db.Uuid
+  addressId      String?          @map("address_id") @db.Uuid
+  quoteId        String?          @map("quote_id") @db.Uuid
+  conversationId String?          @map("conversation_id") @db.Uuid
+  status         String           @default("requested")
+  holdReason     String?          @map("hold_reason")
+  cancelReason   String?          @map("cancel_reason")
+  requestedFrom  DateTime?        @map("requested_from") @db.Timestamptz
+  requestedTo    DateTime?        @map("requested_to") @db.Timestamptz
+  subtotal       BigInt
+  discountTotal  BigInt           @default(0) @map("discount_total")
+  taxTotal       BigInt           @map("tax_total")
+  total          BigInt
+  currency       String           @db.Char(3)
+  confirmedAt    DateTime?        @map("confirmed_at") @db.Timestamptz
+  completedAt    DateTime?        @map("completed_at") @db.Timestamptz
+  custom         Json             @default("{}")
+  createdByType  String           @map("created_by_type")
+  createdById    String?          @map("created_by_id") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime         @default(now()) @map("updated_at") @db.Timestamptz
+  version        Int              @default(1)
+  tenant         Tenant           @relation(fields: [tenantId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  customer       Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  location       Location         @relation(fields: [tenantId, locationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lead           Lead?            @relation(fields: [tenantId, leadId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  source         LeadSource?      @relation(fields: [tenantId, sourceId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  address        CustomerAddress? @relation(fields: [tenantId, addressId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  quote          Quote?           @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  conversation   Conversation?    @relation(fields: [tenantId, conversationId], references: [tenantId, id], onDelete: NoAction, onUpdate: NoAction)
+  lines          OrderLine[]
+  appointments   Appointment[]
+  invoices       Invoice[]
+  payments       Payment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
   @@index([tenantId, customerId])
   @@index([tenantId, status, locationId])
+  @@index([tenantId, conversationId])
   @@map("sales_order")
 }
 
@@ -1463,6 +1466,7 @@ model Conversation {
   leads                Lead[]
   aiRuns               AiRun[]
   appointments         Appointment[]
+  orders               SalesOrder[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, lastMessageAt])

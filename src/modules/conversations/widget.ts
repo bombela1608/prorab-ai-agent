@@ -14,6 +14,8 @@ import { aiOff, officeState } from "@/modules/ai/availability";
 import { CONVERSATION_TOPIC } from "./live";
 import { WEB } from "./rules";
 import { proofChallenge, readVisitorToken, solvedProofEnds, visitorHash, visitorToken, widgetKeys } from "./tokens";
+import { BOOKING_KIND, missingOf, PROPOSAL_KIND, widgetProposal, type ContactField, type ProposalCard } from "./proposal";
+import { confirmProposal, expireProposal } from "./book";
 import { receiveVisitorMessage, requestPerson, saveVisitorContact, visitorContext, VISITOR_ACCESS } from "./visitor";
 import { HOUR_MS, MINUTE_MS } from "@/platform/time/units";
 
@@ -233,12 +235,34 @@ export async function startWidgetSession(request: Request, now: Date = new Date(
   );
 }
 
-/** A message as the chat shows it: no internal notes, the author as a word, and the state of its writing. */
-function widgetMessage(row: { id: string; clientId: string | null; authorType: string; body: string; deliveryState: string; createdAt: Date }, names: Map<string, string>, authorId: string | null) {
+/** What a card needs to be shown: the contact the conversation knows, and now. */
+interface CardContext {
+  missing: ContactField[];
+  now: Date;
+}
+
+type WidgetRow = { id: string; clientId: string | null; authorType: string; body: string; deliveryState: string; createdAt: Date; kind?: string; data?: unknown };
+
+/**
+ * A message as the chat shows it: no internal notes, the author as a word, and the state of its writing. A card of a
+ * booking comes as `proposal`; the card of a done booking keeps the id of its proposal (PILOT-B3.6).
+ */
+function widgetMessage(row: WidgetRow, names: Map<string, string>, authorId: string | null, cards?: CardContext) {
   const author = row.authorType === "customer" ? "visitor" : row.authorType === "staff" ? "person" : row.authorType;
   const state = row.deliveryState === "writing" ? "writing" : row.deliveryState === "dropped" ? "dropped" : "done";
   const name = authorId ? names.get(authorId) : undefined;
-  return { id: row.id, ...(row.clientId ? { client_id: row.clientId } : {}), author, ...(name ? { author_name: name } : {}), body: row.body, state, created_at: row.createdAt.toISOString() };
+  const card = (row.kind === PROPOSAL_KIND || row.kind === BOOKING_KIND) && row.data ? (row.data as ProposalCard & { proposalId?: string }) : null;
+  const proposal = card ? widgetProposal(card.proposalId ?? row.id, card, cards?.missing ?? [], cards?.now ?? new Date()) : null;
+  return {
+    id: row.id,
+    ...(row.clientId ? { client_id: row.clientId } : {}),
+    author,
+    ...(name ? { author_name: name } : {}),
+    body: row.body,
+    state,
+    ...(proposal ? { proposal } : {}),
+    created_at: row.createdAt.toISOString(),
+  };
 }
 
 /** The first name of each staff author: the chat shows "Ines", not the full name or the email. */
@@ -272,8 +296,13 @@ export async function listWidgetMessages(request: Request, now: Date = new Date(
   const limit = Math.min(asked, MESSAGES_PAGE);
   const { widget, hash } = visitor;
   const page = await withTenant(widget.tenantId, async (tx) => {
-    const conversation = await tx.conversation.findFirst({ where: { channelAccountId: widget.id, visitorTokenHash: hash }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true } });
-    if (!conversation) return { rows: [], more: false };
+    const conversation = await tx.conversation.findFirst({
+      where: { channelAccountId: widget.id, visitorTokenHash: hash },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true, visitorName: true, visitorPhone: true },
+    });
+    if (!conversation) return { rows: [], more: false, missing: [] as ContactField[] };
+    const missing = missingOf(conversation);
     const where = { conversationId: conversation.id, ...VISIBLE };
     if (cursor) {
       const after = await tx.message.findFirst({ where: { ...where, id: cursor }, select: { createdAt: true, id: true } });
@@ -284,13 +313,13 @@ export async function listWidgetMessages(request: Request, now: Date = new Date(
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         take: limit + 1,
       });
-      return { rows: rows.slice(0, limit), more: rows.length > limit };
+      return { rows: rows.slice(0, limit), more: rows.length > limit, missing };
     }
     const rows = await tx.message.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: limit });
-    return { rows: rows.reverse(), more: false };
+    return { rows: rows.reverse(), more: false, missing };
   });
   const names = await firstNames(widget.tenantId, page.rows.map((row) => (row.authorType === "staff" ? row.authorId : null)));
-  const data = page.rows.map((row) => widgetMessage(row, names, row.authorType === "staff" ? row.authorId : null));
+  const data = page.rows.map((row) => widgetMessage(row, names, row.authorType === "staff" ? row.authorId : null, { missing: page.missing, now }));
   return Response.json({ data, ...(page.more ? { next_cursor: data.at(-1)!.id } : {}), has_more: page.more });
 }
 
@@ -349,6 +378,33 @@ export async function askForPerson(request: Request, now: Date = new Date()): Pr
   const result = await run(requestPerson, visitor.widget, now, { channelId: visitor.widget.id, visitorHash: visitor.hash });
   if (!result.ok) return refusal(result.errors);
   return personAnswer(visitor.widget, (result.value as { conversationId: string }).conversationId, now);
+}
+
+/** Refusals of a booking after which the card can no longer book: its time or price is gone. */
+const CARD_GONE: ReadonlySet<string> = new Set(["time_gone", "price_changed"]);
+
+/**
+ * POST /widget/proposals/{id}/confirm: the button of a card books what it shows (PILOT-B3.6), with name and phone when
+ * the conversation does not know them. Answers the message of the booking; a second press answers the same one. A
+ * time or price that is gone marks the card expired and answers 409.
+ * Cost: the command `conversation.visitor.book`, then one read of the message; after a gone time, one more transaction.
+ */
+export async function confirmWidgetProposal(request: Request, proposalId: string, now: Date = new Date()): Promise<Response> {
+  const visitor = await visitorOf(request, now);
+  if (visitor instanceof Response) return visitor;
+  if (!isUuid(proposalId)) return problem(404, "NOT_FOUND", "No card has this id.");
+  const body = (await bodyOf(request)) ?? {};
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  const { widget, hash } = visitor;
+  const result = await run(confirmProposal, widget, now, { channelId: widget.id, visitorHash: hash, proposalId, name: text(body.name), phone: text(body.phone), email: text(body.email) });
+  if (!result.ok) {
+    if (result.errors.some((error) => error.reason && CARD_GONE.has(error.reason))) {
+      await withTenant(widget.tenantId, (tx) => expireProposal({ ...visitorContext(widget.tenantId, newId(), now), tx }, proposalId));
+    }
+    return refusal(result.errors);
+  }
+  const row = await withTenant(widget.tenantId, (tx) => tx.message.findUniqueOrThrow({ where: { id: (result.value as { messageId: string }).messageId } }));
+  return Response.json(widgetMessage(row, new Map(), null, { missing: [], now }));
 }
 
 /** POST /widget/contact: name, phone and email of the visitor. */

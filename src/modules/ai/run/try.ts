@@ -1,4 +1,5 @@
 import { MESSAGE_MAX, WEB } from "@/modules/conversations/rules";
+import type { ProposalCard } from "@/modules/conversations/proposal";
 import type { RequestContext } from "@/platform/context";
 import type { UserError } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
@@ -28,8 +29,8 @@ export interface TryInput {
 
 export interface TryAnswer {
   body: string;
-  /** The card of a booking. `propose_booking` comes with PILOT-B3.6; until then there is none. */
-  proposal: null;
+  /** The card of a booking, as AiTryProposal. */
+  proposal: Record<string, unknown> | null;
   handoffReason: string | null;
   citations: { documentTitle: string; excerpt: string; score: number }[];
 }
@@ -63,7 +64,8 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     if (!agent) return null;
     const company = await tx.tenant.findUniqueOrThrow({ where: { id: context.tenantId }, select: { legalName: true, timeZone: true } });
     const widgets = await tx.channelAccount.findMany({ where: { kind: WEB, active: true }, select: { allowedOrigins: true } });
-    const spent = await overCostLimit(tx, context.tenantId, now);
+    // The cost of the real day, whatever the clock of the run (review of #726).
+    const spent = await overCostLimit(tx, context.tenantId, new Date());
     return { agent: { ...agent, ...changes.changes }, company, origins: widgets.flatMap((widget) => widget.allowedOrigins), spent };
   });
   if (!setting) return { aiTry: null, errors: [notFound] };
@@ -87,7 +89,8 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
     time: clockText(clockNow),
     scope: { tenantId: context.tenantId, context: aiContext(context.tenantId, agent.id, context.requestId, now), now, zone: company.timeZone, conversationId: null },
     deadline: started + ANSWER_TIME_MS,
-    mayCall: () => withTenant(context.tenantId, (tx) => holdStepCost(tx, context.tenantId, holdId, new Date(clock()))),
+    // The hold takes the real clock, not the clock of the run (#714).
+    mayCall: () => withTenant(context.tenantId, (tx) => holdStepCost(tx, context.tenantId, holdId, new Date())),
     clock,
   });
   // The same checks as in a conversation (PILOT-B3.4): the answer stops before the first sentence that fails.
@@ -132,10 +135,26 @@ export async function tryAgent(context: RequestContext, args: TryInput, options:
   return {
     aiTry: {
       body: sentences.join(" "),
-      proposal: null,
+      // The card that the customer would see, without a hold: the test chat books nothing (PILOT-B3.6).
+      proposal: loop.end.kind === "answer" && problem === null && loop.proposal ? tryProposal(loop.proposal) : null,
       handoffReason: loop.person ? loop.person.reason : problem ? CHECK_HANDOFF_REASON : loop.end.kind === "limit" || loop.end.kind === "model_failed" ? HANDOFF_REASONS[loop.end.kind] : loop.end.kind === "cost_limit" ? OFF_REASONS.cost_limit : null,
       citations: loop.citations.map(({ citation }) => ({ documentTitle: citation.documentTitle, excerpt: citation.excerpt, score: citation.score })),
     },
     errors: [],
+  };
+}
+
+/** A card as AiTryProposal: an open card that would still ask for name and phone. */
+function tryProposal(card: ProposalCard): Record<string, unknown> {
+  return {
+    id: newId(),
+    action: "BOOK",
+    state: "OPEN",
+    services: card.services,
+    startsAt: new Date(card.startsAt),
+    timeZone: card.timeZone,
+    address: card.address,
+    price: { amount: BigInt(card.price.amount), currency: card.price.currency },
+    missing: ["NAME", "PHONE"],
   };
 }

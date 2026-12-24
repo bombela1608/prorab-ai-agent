@@ -103,6 +103,11 @@ export interface Workflow {
    * #541). The transition calls it before it locks the record, so two changes never wait for each other.
    */
   lockFirst?: (scope: CommandScope, id: string) => Promise<void>;
+  /**
+   * Columns that a CHECK allows only in one status. They are emptied in the same update that leaves it, because a
+   * check runs on each statement and an effect after the update would come too late (#442).
+   */
+  onlyIn?: { status: string; columns: readonly string[] };
 }
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
@@ -386,6 +391,8 @@ export const SALES_ORDER: Workflow = {
 export const APPOINTMENT: Workflow = {
   machine: "appointment",
   initial: "held",
+  // The address of a time held in the chat, before the customer exists, leaves with the hold (PILOT-B3).
+  onlyIn: { status: "held", columns: ["held_address"] },
   rows: [
     { ...row("held", "confirmed", "scheduled"), guard: holdKept, effects: [holdEnds] },
     { ...row("held", HOLD_EXPIRED, "cancelled"), guard: holdOver, effects: [freeTime] },

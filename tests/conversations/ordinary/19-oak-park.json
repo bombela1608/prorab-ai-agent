@@ -1,0 +1,35 @@
+{
+  "name": "A town in the area",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Do you work in Oak Park?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "service area Oak Park"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Yes, Oak Park is in our area, together with Chicago, Evanston and Skokie."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge"
+    ],
+    "say": [
+      "Oak Park"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}
