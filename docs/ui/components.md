@@ -70,7 +70,7 @@ Views of one record, kept in the URL. Sized by the width of their row, not of th
 Touch height follows the screen width; text size follows the row width.
 
 - Props: `items`, `value`; an item can have a `count` and a `tone` (`danger`, `warning`)
-- States: with counter. The counter of the open view is brand; a counter with a tone takes its colour while it is above zero, such as overdue invoices (danger) or quotes to approve (warning).
+- States: with counter. The counter of the open view is brand; a counter with a tone takes its colour while it is above zero, such as overdue invoices (danger), quotes to approve or orders to confirm and without a visit (warning).
 
 ### Drawer
 
@@ -175,7 +175,7 @@ The initials of a person in a soft circle, as in the account menu, at the start 
 - Props: `name`
 - At most two letters. The same name always gets the same tone (brand, success, warning or muted), each at WCAG AA contrast.
 - Decoration, hidden from screen readers: the name is always next to it.
-- `AvatarName`: a smaller circle before the name, for the customer or lead of a row in a list (leads list, customers, quotes, invoices). Not on the cards of the leads board: their column is too narrow on a phone.
+- `AvatarName`: a smaller circle before the name, for the customer or lead of a row in a list (leads list, customers, quotes, invoices, orders, payments). Not on the cards of the leads board: their column is too narrow on a phone.
 
 ### RowIcon
 
