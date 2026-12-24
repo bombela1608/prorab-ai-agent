@@ -11,7 +11,7 @@ import { addDays, dateInZone, isCalendarDate } from "@/platform/time/zones";
 import { created, QUOTE, transition } from "@/platform/transitions";
 import { quotesInRange } from "./queries";
 import { lockLeadOfQuote } from "./workflow";
-import { QUOTABLE_LEAD_STATUSES, QUOTE_MESSAGE_MAX, QUOTE_NUMBERS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS } from "./rules";
+import { ACCEPT_NOTE_MAX, QUOTABLE_LEAD_STATUSES, QUOTE_MESSAGE_MAX, QUOTE_NUMBERS, QUOTE_SEND_ACTION, QUOTE_VALID_DAYS } from "./rules";
 
 // Commands of quotes: PILOT-B4 in docs/milestones/pilot/backend.md. Each returns the id of its quote; the resolver reads
 // it after the change. Sending submits the quote: within the limits of the author it is sent, otherwise it waits for an
@@ -281,9 +281,6 @@ export const approveQuote = defineCommand({
     return ok({ id: quoteId });
   },
 });
-
-/** The longest note of an acceptance by phone. */
-export const ACCEPT_NOTE_MAX = 2000;
 
 /** What an ended quote answers when someone accepts or declines it (PILOT-B4): replaced, or simply ended. */
 export const ENDED_REFUSALS: Readonly<Record<string, { reason: string; message: string }>> = {

@@ -538,10 +538,18 @@ const branding = brandingResolvers({ storeOf, legalNameOf: (tenantId) => teamDep
 
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
+/** Who approves a quote in the mock: owners and admins, as their limits have no end (PILOT-B4). */
+const APPROVER_ROLES = ["Owner", "Admin"];
+
 const quotes = quoteResolvers({ storeOf, priceLines: orders.priceLines, actorOf: (context) => {
   const session = context.session as MockSession;
   return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
-}, roleOf: (context) => (context.session as MockSession).role });
+}, roleOf: (context) => (context.session as MockSession).role,
+// Every role of the example login has its name, so the author is left out by id and by name.
+approversOf: (tenantId, author) =>
+  membersOf(teamDeps, tenantId)
+    .filter((member) => member.status === "ACTIVE" && APPROVER_ROLES.includes(String((member.role as { name: string }).name)) && member.id !== author.id && member.name !== author.name)
+    .map((member) => ({ id: String(member.id), name: String(member.name) })) });
 
 const tasks = taskResolvers({
   storeOf,

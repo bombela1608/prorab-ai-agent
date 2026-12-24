@@ -163,6 +163,7 @@ async function quotesOf(tx: Transaction, context: RequestContext, rows: QuoteRow
       supersedes: (row.supersedesId && revisions.before.get(row.supersedesId)) ?? null,
       supersededBy: revisions.after.get(row.id) ?? null,
       publicUrl: linkOf(row),
+      acceptedNote: row.acceptedNote,
       order: orderOf.get(row.id) ?? null,
     };
   });

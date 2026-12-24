@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "urql";
 import {
+  QuoteAcceptDocument,
+  QuoteApproveDocument,
   QuotePricingDocument,
+  QuoteRejectDocument,
   QuoteReviseDocument,
   QuoteRevisionsDocument,
   QuoteSaveDocument,
@@ -15,9 +18,10 @@ import {
 } from "@/generated/graphql/staff";
 import { Button } from "@/ui/button";
 import { Callout } from "@/ui/callout";
+import { ACCEPT_NOTE_MAX, QUOTE_MESSAGE_MAX } from "@/modules/quotes/rules";
 import { newKey, useRunChange } from "@/ui/data/client";
-import { useReadOnlyReason } from "@/ui/data/shell";
 import { describeFailure, type Outcome } from "@/ui/data/outcome";
+import { useReadOnlyReason, useShell } from "@/ui/data/shell";
 import { DocumentPreview } from "@/ui/document-preview";
 import { formatMoment, formatMoney } from "@/ui/format";
 import { LineItemsEditor } from "@/ui/line-items-editor";
@@ -27,6 +31,7 @@ import { StatusBadge } from "@/ui/status-badge";
 import { useToast } from "@/ui/toast";
 import { revisionsOf, validityText, WITHDRAWABLE } from "../quote-model";
 import { quoteHref } from "../quote-paths";
+import { ApprovalNotice, ReasonForm } from "./quote-approval";
 import { draftOf, inputOf, sameDraft, type QuoteDraft } from "./quote-draft";
 import { QuoteWayOn } from "./quote-way-on";
 import { TOUR_TARGET } from "@/app/demo/tour-targets";
@@ -88,6 +93,9 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
   const [saving, setSaving] = useState<Saving>({ kind: "idle" });
   const [reviewing, setReviewing] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
+  /** The open form of a step that needs a text: sending the quote back with a comment, or an acceptance by phone. */
+  const [answering, setAnswering] = useState<"reject" | "phone" | null>(null);
+  const shell = useShell();
   // PILOT-F10: in the demo or a read-only company the changes of a quote stay visible, disabled with the reason.
   const readOnly = useReadOnlyReason();
   const [reason, setReason] = useState("");
@@ -169,6 +177,7 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
     setDraft(draftOf(fresh));
     setReviewing(false);
     setWithdrawing(false);
+    setAnswering(null);
     router.refresh();
   };
   const send = () =>
@@ -182,6 +191,26 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
       toast({ tone: "success", message: t("quotes.withdrawn", { number: fresh.number }) });
       show(fresh);
     });
+
+  const approve = () =>
+    act(run(QuoteApproveDocument, { id: quote.id, version: quote.version }, "quoteApprove", newKey()), (fresh) => {
+      toast({ tone: "success", message: t("quotes.approved", { number: fresh.number }) });
+      show(fresh);
+    });
+  const reject = (comment: string) =>
+    act(run(QuoteRejectDocument, { id: quote.id, comment, version: quote.version }, "quoteReject", newKey()), (fresh) => {
+      toast({ tone: "success", message: t("quotes.rejected", { number: fresh.number }) });
+      show(fresh);
+    });
+  const acceptByPhone = (note: string) =>
+    act(run(QuoteAcceptDocument, { id: quote.id, note, version: quote.version }, "quoteAccept", newKey()), (fresh) => {
+      toast({ tone: "success", message: t("quotes.acceptedByPhone", { number: fresh.number }) });
+      show(fresh);
+    });
+  // By status and permission, as the other steps of this page. Nobody approves their own quote: the server refuses it, so
+  // the page does not offer it (docs/state-machines.md, rule 8).
+  const canDecide = !readOnly && quote.status === "PENDING_APPROVAL" && shell.permissions.includes("quote.approve") && quote.createdBy.id !== shell.memberId;
+  const canAcceptByPhone = canManage && quote.status === "SENT";
 
   // Live totals of the typed lines, priced by the server as on a new order.
   const typed = JSON.stringify({ locationId: quote.location.id, lines: input?.lines ?? [] });
@@ -229,14 +258,27 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
         status={isNew ? undefined : <StatusBadge machine="quote" state={quote.status} />}
         description={`${quote.customer.displayName} · ${quote.location.name} · ${validityText({ status: quote.status, validUntil: draft.validUntil }, timeZone, now)}`}
         actions={
-          canManage && !isNew && (
+          !isNew && (canManage || canDecide) && (
             <div className="flex flex-wrap gap-2">
-              {quote.status === "SENT" && (
+              {canDecide && answering === null && (
+                <>
+                  <Button tone="primary" pending={step.pending} onClick={() => void approve()}>
+                    {t("quotes.approve")}
+                  </Button>
+                  <Button onClick={() => setAnswering("reject")}>{t("quotes.reject")}</Button>
+                </>
+              )}
+              {canAcceptByPhone && answering === null && (
+                <Button disabledReason={readOnly ?? undefined} onClick={() => setAnswering("phone")}>
+                  {t("quotes.acceptByPhone")}
+                </Button>
+              )}
+              {canManage && quote.status === "SENT" && (
                 <Button pending={step.pending} disabledReason={readOnly ?? undefined} onClick={() => void revise()}>
                   {t("quotes.change")}
                 </Button>
               )}
-              {WITHDRAWABLE.includes(quote.status) && !withdrawing && (
+              {canManage && WITHDRAWABLE.includes(quote.status) && !withdrawing && (
                 <Button disabledReason={readOnly ?? undefined} onClick={() => setWithdrawing(true)}>
                   {t("quotes.withdraw")}
                 </Button>
@@ -251,7 +293,30 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
             {step.problem}
           </Callout>
         )}
-        {quote.status === "PENDING_APPROVAL" && <Callout tone="warning">{t("quotes.waitsForApproval", { number: quote.number })}</Callout>}
+        <ApprovalNotice number={quote.number} status={quote.status} approval={quote.approval} />
+        {answering === "reject" && (
+          <ReasonForm
+            label={t("quotes.rejectComment")}
+            hint={t("quotes.rejectHint")}
+            submit={t("quotes.rejectConfirm")}
+            max={QUOTE_MESSAGE_MAX}
+            tone="danger"
+            pending={step.pending}
+            onSubmit={(comment) => void reject(comment)}
+            onCancel={() => setAnswering(null)}
+          />
+        )}
+        {answering === "phone" && (
+          <ReasonForm
+            label={t("quotes.acceptNote")}
+            hint={t("quotes.acceptHint")}
+            submit={t("quotes.acceptConfirm")}
+            max={ACCEPT_NOTE_MAX}
+            pending={step.pending}
+            onSubmit={(note) => void acceptByPhone(note)}
+            onCancel={() => setAnswering(null)}
+          />
+        )}
         <QuoteWayOn slug={slug} quote={quote} onCopy={(url) => void copyLink(url)} />
         {quote.status === "SENT" && canManage && <p className="text-text-muted">{t("quotes.changeHint", { revision: quote.revision + 1 })}</p>}
         {withdrawing && (
@@ -371,6 +436,19 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
               <dd>{time(quote.viewedAt)}</dd>
               <dt className="text-text-muted">{t("quotes.answeredAt")}</dt>
               <dd>{time(quote.acceptedAt)}</dd>
+              {quote.acceptedAt && (
+                <>
+                  <dt className="text-text-muted">{t("quotes.acceptedBy")}</dt>
+                  {/* A name is signed on the link; an acceptance by phone has the note of the member instead. */}
+                  <dd>{quote.acceptedName ?? t("quotes.acceptedOutside")}</dd>
+                </>
+              )}
+              {quote.acceptedNote && (
+                <>
+                  <dt className="text-text-muted">{t("quotes.acceptedNote")}</dt>
+                  <dd className="whitespace-pre-line">{quote.acceptedNote}</dd>
+                </>
+              )}
               {quote.declineReason && (
                 <>
                   <dt className="text-text-muted">{t("quotes.declineReason")}</dt>
@@ -392,6 +470,12 @@ export function QuoteView({ slug, data, canManage, now }: { slug: string; data: 
                   </Link>
                   <StatusBadge machine="quote" state={revision.status} />
                   {revision.sentAt && <span className="text-sm text-text-muted">{formatMoment(revision.sentAt, timeZone)}</span>}
+                  {revision.publicUrl && (
+                    <a href={revision.publicUrl} target="_blank" rel="noreferrer" className="text-sm text-brand underline">
+                      {t("quotes.customerView")}
+                      <span className="sr-only">{t("quotes.revisionItem", { revision: revision.revision })}</span>
+                    </a>
+                  )}
                 </li>
               ))}
             </ul>
