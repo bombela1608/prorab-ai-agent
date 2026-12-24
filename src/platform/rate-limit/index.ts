@@ -1,3 +1,4 @@
+import { isIPv4, isIPv6 } from "node:net";
 import type { Transaction } from "@/platform/db";
 import { newId } from "@/platform/ids";
 
@@ -10,8 +11,39 @@ import { newId } from "@/platform/ids";
  */
 export const UNKNOWN_IP = "unknown";
 
-/** The address of a request as the subject of a limit per IP. */
-export const ipSubject = (ip: string | null): string => ip ?? UNKNOWN_IP;
+/**
+ * The address of a request as the subject of a limit per IP. An IPv6 address counts by its /64 network, as one
+ * customer line usually gets a whole /64 and could otherwise take a new address for every request (#567). An IPv4
+ * address written as IPv6, such as `::ffff:198.51.100.7`, counts as the IPv4 address.
+ */
+export function ipSubject(ip: string | null): string {
+  if (ip === null) return UNKNOWN_IP;
+  const address = ip.split("%")[0];
+  if (!isIPv6(address)) return ip;
+  const groups = ipv6Groups(address);
+  if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
+    const mapped = `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`;
+    if (isIPv4(mapped)) return mapped;
+  }
+  return `${groups.slice(0, 4).map((group) => group.toString(16)).join(":")}::/64`;
+}
+
+/** The eight 16-bit groups of a valid IPv6 address, with `::` and a trailing IPv4 part written out. */
+function ipv6Groups(address: string): number[] {
+  const parts = (text: string): number[] =>
+    text === ""
+      ? []
+      : text.split(":").flatMap((part) => {
+          if (!part.includes(".")) return [parseInt(part, 16)];
+          const [a, b, c, d] = part.split(".").map(Number);
+          return [a * 256 + b, c * 256 + d];
+        });
+  const [head, tail] = address.split("::");
+  if (tail === undefined) return parts(head);
+  const left = parts(head);
+  const right = parts(tail);
+  return [...left, ...Array<number>(8 - left.length - right.length).fill(0), ...right];
+}
 
 /**
  * How long a window stays after it starts. The longest window in use is one hour; a day leaves room for questions from

@@ -1,7 +1,7 @@
 import { Document, Image, Page, renderToBuffer, Text, View } from "@react-pdf/renderer";
 import { rateToPercent } from "@/modules/catalog/rules";
 import { oneLine } from "@/platform/email";
-import { addressLines, companyLines, logoSource, pdfStyles as styles, type PdfAddress, type PdfCompany } from "@/modules/finance/pdf";
+import { addressLines, companyLines, keepRowTogether, logoSource, pdfStyles as styles, type PdfAddress, type PdfCompany } from "@/modules/finance/pdf";
 import { formatMoney } from "@/ui/format";
 import { t } from "@/ui/messages";
 
@@ -91,7 +91,7 @@ function QuotePdf({ quote }: { quote: QuoteDocument }) {
           ))}
         </View>
         {quote.lines.map((line, index) => (
-          <View key={index} style={styles.row} wrap={false}>
+          <View key={index} style={styles.row} wrap={!keepRowTogether(line.description)}>
             <Cell index={0}>{line.description}</Cell>
             <Cell index={1}>{line.quantity}</Cell>
             <Cell index={2}>{money(line.unitPrice)}</Cell>
