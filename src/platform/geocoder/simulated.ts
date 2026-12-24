@@ -22,23 +22,26 @@ function seeded(text: string): [number, number] {
   return [digest.readUIntBE(0, 6) / SIX_BYTES, digest.readUIntBE(6, 6) / SIX_BYTES];
 }
 
-/** A point within SIMULATED_RADIUS_KM of SIMULATED_CENTRE, the same for the same address. */
-export function simulatedPosition(text: string): Position {
+/** A point within SIMULATED_RADIUS_KM of the centre, the same for the same address. */
+export function simulatedPosition(text: string, centre: Position = SIMULATED_CENTRE): Position {
   const [first, second] = seeded(text);
   // The square root spreads the points evenly over the circle, not crowded at its middle.
   const distance = SIMULATED_RADIUS_KM * Math.sqrt(first);
   const angle = 2 * Math.PI * second;
-  const latitude = SIMULATED_CENTRE.latitude + (distance * Math.cos(angle)) / KM_PER_DEGREE;
-  const longitude = SIMULATED_CENTRE.longitude + (distance * Math.sin(angle)) / (KM_PER_DEGREE * Math.cos((SIMULATED_CENTRE.latitude * Math.PI) / 180));
+  const latitude = centre.latitude + (distance * Math.cos(angle)) / KM_PER_DEGREE;
+  const longitude = centre.longitude + (distance * Math.sin(angle)) / (KM_PER_DEGREE * Math.cos((centre.latitude * Math.PI) / 180));
   return { latitude, longitude };
 }
 
-/** The Geocoder of GEOCODER_ADAPTER=simulated. The settings refuse it online. */
-export function createSimulatedGeocoder(): Geocoder {
+/**
+ * The Geocoder of GEOCODER_ADAPTER=simulated, around SIMULATED_CENTRE. The settings refuse it online; there only the demo
+ * company uses it, around its own centre.
+ */
+export function createSimulatedGeocoder(options: { centre?: Position } = {}): Geocoder {
   return {
     async locate(address) {
       const line = addressLine(address);
-      return NOWHERE.test(line) ? null : simulatedPosition(line);
+      return NOWHERE.test(line) ? null : simulatedPosition(line, options.centre);
     },
   };
 }
