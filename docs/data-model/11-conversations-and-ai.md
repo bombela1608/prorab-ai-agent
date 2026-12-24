@@ -220,6 +220,20 @@ Evidence behind an answer. Tenant-owned, append-only.
 
 Rules: index (`tenant_id`, `ai_run_id`).
 
+## ai_cost_hold
+
+The cost that a running answer of AI may still spend. Before each call of the model, a run adds the cost of one step to
+its hold, in the same transaction as the check of the daily limit, so runs at the same time cannot all pass the check
+and spend together. The run deletes its hold when it saves its `ai_run`. A hold whose last step is older than twice the time of an answer
+counts no more, as after a worker stopped. Tenant-owned. Added in PILOT-B3.5 (review of #686).
+
+| Column | Type | Null | Default | Description |
+|---|---|---|---|---|
+| `id` | uuid | no | — | The run: the id of its event, or of the request of the test chat |
+| `amount_micros` | bigint | no | — | Millionths of a US dollar |
+
+Rules: index (`tenant_id`, `created_at`).
+
 ## ai_feedback
 
 Human rating or correction. Tenant-owned.

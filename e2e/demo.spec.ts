@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { BUILD_MS, buildDemo, prepareDemo, ROLE_BUTTONS, startFromSignIn, TOUR_ORDER_SEARCH, visitor } from "./demo";
-import { reactStarted } from "./helpers";
+import { reactStarted, toasts } from "./helpers";
 import { tourCheck, tourNextMissing, tourStepMissing } from "./tour";
 import { signUpAndConfirm, uniqueEmail } from "./real";
 
@@ -140,7 +140,7 @@ test.describe("refused changes, with the reason on the page", () => {
     await page.mouse.move(box.x + box.width / 2, middle + 40, { steps: 5 });
     await page.mouse.move(box.x + box.width / 2, middle + 120, { steps: 10 });
     await page.mouse.up();
-    await expect(page.getByRole("status").filter({ hasText: DEMO_REASON }).first()).toBeVisible();
+    await expect(toasts(page).filter({ hasText: DEMO_REASON }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: label.slice(0, 20) }).first()).toBeVisible();
     expect(changes()).toBe(0);
     await page.context().close();

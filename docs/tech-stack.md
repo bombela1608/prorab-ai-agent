@@ -59,6 +59,7 @@ The chat of the pilot uses the cheapest DeepSeek model that calls tools, through
 |---|---|
 | `AI_MODEL` | `openrouter:deepseek/deepseek-v4.1-flash-1214` |
 | `AI_FALLBACK_MODEL` | `bedrock:us.anthropic.claude-haiku-5-5` |
+| `AI_DAILY_COST_LIMIT` | `1`, in US dollars per company and day; the default when it is not set |
 | `OPENROUTER_API_KEY` | Key of our OpenRouter account, with a monthly spend limit. In AWS Secrets Manager online, in `.env.local` for local work |
 | Providers | `anyscale`, `deepinfra`, `fireworks`, sorted by price |
 
