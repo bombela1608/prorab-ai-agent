@@ -2566,6 +2566,25 @@
     "notFoundTitle": "Link not found",
     "notFound": "This link does not work."
   },
+  "customerMessages": {
+    "title": "Customer messages",
+    "intro": "Invoices and quotes that you send always go to your customers. These switches decide whether customers also get visit messages, reminders and receipts. Turn them on only when you agree that your real customers get these messages.",
+    "ownerOnly": "Only the owner can turn customer messages on or off.",
+    "turnedOn": "{name}: on. Real customers now get these messages.",
+    "turnedOff": "{name}: off. Customers no longer get these messages.",
+    "messages": {
+      "title": "Emails and texts to customers",
+      "what": "Visit confirmations and changes, visit reminders and invoice reminders, by text or email.",
+      "offNote": "Off: no visit message or reminder goes to any customer. Invoices and quotes you send still go out. The reminder switches below count only when this is on.",
+      "onNote": "On: your real customers get emails and texts from your company, as the reminder switches below allow."
+    },
+    "receipts": {
+      "title": "Receipts of payments",
+      "what": "An email with the receipt and its PDF to the customer for every payment you receive.",
+      "offNote": "Off: receipts are made and kept, but none is emailed to a customer.",
+      "onNote": "On: every customer who pays gets their receipt by email."
+    }
+  },
   "assistant": {
     "title": "AI assistant",
     "description": "How AI answers your customers, and when.",
