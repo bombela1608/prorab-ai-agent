@@ -47,7 +47,7 @@ query InboxWaitingCount {
 
 # One conversation with its newest messages.
 query InboxConversation($id: ID!) {
-  tenant { timeZone }
+  tenant { timeZone aiAnswersNow }
   conversation(id: $id) {
     ...InboxRow
     senderUnverified
