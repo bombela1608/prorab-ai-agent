@@ -214,7 +214,7 @@ Operations: `quotes`, `quote`, `quoteSave`, `quoteSubmit`, `quoteApprove`, `quot
 
 As an owner, I let customers pay by card and correct mistakes.
 
-**Status:** Not started · **Needs:** F4
+**Status:** In progress. Built, as parts with their stories at 1280 and 390 px and the mock (#388): the refund with "Does the customer still owe this amount?" and the balance after each answer, the credit note with the invoice afterwards and the credit of the customer, and "Will not be paid" with its reason. Open: these parts on `/invoices/[id]` once PILOT-B5 builds `paymentRefund`, `creditNoteIssue` and `invoiceWriteOff`, and the rest of the story · **Needs:** F4
 
 **Read first:** [PILOT-B5](backend.md#pilot-b5-card-payments), [payment workflow](../../state-machines.md#payment); wireframes [Stripe](../../wireframes/stripe-connect.svg), [refund](../../wireframes/refund.svg), [credit note](../../wireframes/credit-note.svg), [deposit](../../wireframes/deposit.svg), [invoice for the customer](../../wireframes/invoice-public.svg), [payments](../../wireframes/payments.svg)
 
