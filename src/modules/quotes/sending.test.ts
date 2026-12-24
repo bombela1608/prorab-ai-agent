@@ -8,7 +8,8 @@ import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
 import { fileStore } from "@/platform/files";
 import { newId } from "@/platform/ids";
-import { quotePdf, sendQuote, sendQuoteAccepted } from "./sending";
+import type { EventBus } from "@/platform/events";
+import { makeSkippedQuotePdfs, quotePdf, registerQuoteHandlers, sendQuote, sendQuoteAccepted } from "./sending";
 
 /**
  * Renders as the app does. A test can hold a render back, to let another worker pass it, and make each render differ as
@@ -150,6 +151,8 @@ describe("a sent quote", () => {
     handled.clear();
     await deliver(quote.id, "quote.submitted");
     expect((await stored(quote.id)).fileId).toBe(pdf.fileId);
+    // And no second email (#571).
+    expect(sentTo(address)).toHaveLength(1);
     expect(await owner.fileObject.count({ where: { tenantId: company.id, storageKey: { contains: quote.id } } })).toBe(1);
   });
 
@@ -214,6 +217,18 @@ describe("a sent quote", () => {
     }
   });
 
+  it("gets its PDF but no email when it was revised before the worker came (#571)", async () => {
+    const address = `late-${Date.now()}@customer.example`;
+    const quote = await sent(await customer(address));
+    const revision = await act(REVISE, { id: quote.id });
+    expect(revision.revision).toBe(2);
+    await deliver(quote.id, "quote.submitted");
+    expect(sentTo(address)).toHaveLength(0);
+    const pdf = await stored(quote.id);
+    expect(pdf.downloaded).toBe(pdf.checksum);
+    expect(await textOf(pdf.content)).toContain(`Quote ${quote.number}`);
+  });
+
   it("gets its PDF without an email of the customer, and sends nothing", async () => {
     const quote = await sent(await customer(null));
     const before = mail().sent.length;
@@ -221,6 +236,33 @@ describe("a sent quote", () => {
     expect(mail().sent.length).toBe(before);
     const pdf = await stored(quote.id);
     expect(pdf.downloaded).toBe(pdf.checksum);
+  });
+});
+
+describe("a company whose closing is cancelled (#571)", () => {
+  it("gets the PDFs of the quotes it skipped while closing, and sends no email", async () => {
+    const address = `closing-${Date.now()}@customer.example`;
+    const quote = await sent(await customer(address));
+    await owner.tenant.update({ where: { id: company.id }, data: { status: "closing" } });
+    try {
+      await deliver(quote.id, "quote.submitted");
+    } finally {
+      await owner.tenant.update({ where: { id: company.id }, data: { status: "active" } });
+    }
+    expect((await owner.quote.findUniqueOrThrow({ where: { id: quote.id } })).pdfFileId).toBeNull();
+
+    const before = mail().sent.length;
+    await makeSkippedQuotePdfs({ id: newId(), type: "tenant.closure_cancelled", tenantId: company.id, occurredAt: new Date(), entity: { type: "tenant", id: company.id }, data: {} });
+    const pdf = await stored(quote.id);
+    expect(pdf.downloaded).toBe(pdf.checksum);
+    expect(await textOf(pdf.content)).toContain(`Quote ${quote.number}`);
+    expect(mail().sent.length).toBe(before);
+    expect(sentTo(address)).toHaveLength(0);
+  });
+  it("is what the worker runs when a closing is cancelled", () => {
+    const handlers = new Map<string, unknown>();
+    registerQuoteHandlers({ on: (type: string, handler: unknown) => void handlers.set(type, handler) } as unknown as EventBus);
+    expect(handlers.get("tenant.closure_cancelled")).toBe(makeSkippedQuotePdfs);
   });
 });
 
@@ -236,6 +278,12 @@ describe("an accepted quote", () => {
     expect(accepted.subject).toBe(`You accepted quote ${quote.number}`);
     expect(accepted.text).toContain(`thank you for accepting quote ${quote.number} from Company ${company.slug} for $250.00.`);
     expect(sha256(accepted.attachments![0].content)).toBe((await stored(quote.id)).checksum);
+
+    // Delivered again, it sends nothing more (#571).
+    handled.clear();
+    await deliver(quote.id, "quote.submitted");
+    expect(await deliver(quote.id, "quote.accepted")).toBe(1);
+    expect(sentTo(address)).toHaveLength(2);
   });
 });
 

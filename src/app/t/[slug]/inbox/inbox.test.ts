@@ -39,7 +39,7 @@ describe("who may write", () => {
     expect(replyState({ status: "CLOSED", assignee: null }, me)).toEqual({ kind: "closed" });
   });
 
-  it("closes Return to AI by SMS or email, and while no AI answers", () => {
+  it("closes Return to AI by SMS or email, and while AI does not answer now", () => {
     expect(returnToAiBlock({ channel: { id: "c", kind: "SMS" } }, true)).toBe("channel");
     expect(returnToAiBlock({ channel: { id: "c", kind: "WEB" } }, false)).toBe("off");
     expect(returnToAiBlock({ channel: { id: "c", kind: "WEB" } }, true)).toBeNull();
