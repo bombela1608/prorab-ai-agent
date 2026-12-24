@@ -352,7 +352,7 @@ Operations: `ownerDashboard`, `customerImport`, `importJob`, `customerMerge`, `c
 
 As an owner, I tell the system who can do what and when, so that it offers only times we can keep.
 
-**Status:** Not started · **Needs:** MVP-I5
+**Status:** In progress. Built: the postal codes of a location, pasted as a list with wrong ones marked, as a part with its stories and the mock of `serviceAreas` and `serviceAreaSave` (#454). Open: the postal codes on `/settings/locations` once `serviceAreas` is built (#448), and the rest of the story · **Needs:** MVP-I5
 
 **Read first:** [PILOT-B6](backend.md#pilot-b6-scheduling-in-real-life); wireframes [shifts](../../wireframes/shifts.svg), [hold](../../wireframes/order-hold.svg), [booking rules](../../wireframes/booking-rules.svg), [calendar](../../wireframes/calendar.svg)
 
