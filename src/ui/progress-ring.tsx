@@ -4,7 +4,12 @@ import { cn } from "./cn";
 const RADIUS = 20;
 const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
-const SIZES = { md: { box: "size-14", number: "text-base" }, lg: { box: "size-20", number: "text-2xl" } } as const;
+/** `fluid` is md on a phone and lg from 640 px, where it stands beside a list instead of above it. */
+const SIZES = {
+  md: { box: "size-14", number: "text-base" },
+  lg: { box: "size-20", number: "text-2xl" },
+  fluid: { box: "size-14 sm:size-20", number: "text-base sm:text-2xl" },
+} as const;
 
 /**
  * How much of a list is done, as a ring that fills in the colour of success around the number done. Decoration: the

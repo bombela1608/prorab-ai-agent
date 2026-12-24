@@ -98,7 +98,7 @@ Progress of a longer flow or a workflow.
 
 How much of a list is done, as a ring that fills in the success colour around the number done, such as the setup steps on the start page and Getting started on the dashboard.
 
-- Props: `done`, `total`, `size` (`md`, `lg`)
+- Props: `done`, `total`, `size` (`md`, `lg`, or `fluid`: md on a phone, lg from 640 px)
 - Decoration, hidden from screen readers: the same count always stands next to it in words.
 
 ## Data display
