@@ -9,4 +9,7 @@ export const ORDER_EVENT_PERMISSIONS: Record<string, string> = {
   declined: "order.manage",
   customer_cancelled: "order.manage",
   business_cancelled: "order.cancel",
+  hold_placed: "order.manage",
+  hold_released: "order.manage",
+  rework_opened: "order.manage",
 };

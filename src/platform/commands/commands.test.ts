@@ -14,7 +14,7 @@ const owner = createDatabase(inject("ownerDatabaseUrl"));
 let companyIds: string[] = [];
 
 beforeAll(async () => {
-  companyIds = await Promise.all(Array.from({ length: 14 }, async () => (await createCompany(database)).id));
+  companyIds = await Promise.all(Array.from({ length: 16 }, async () => (await createCompany(database)).id));
 });
 
 afterAll(async () => {
@@ -165,6 +165,32 @@ describe("executeCommand", () => {
     });
     await expect(executeCommand(failing, ctx, { name: "A" }, { idempotencyKey: newId(), database })).rejects.toThrow("defect");
     expect(await rows(ctx.tenantId)).toBe(0);
+  });
+
+  it("runs a command once more when PostgreSQL ends it as a deadlock, so both of two crossing commands succeed", async () => {
+    const ctx = context();
+    let attempts = 0;
+    // Locks two rows in the given order, with a pause between, as a hold of an order and the start of its visit do.
+    const cross = defineCommand({
+      name: "sample.cross",
+      permission: "sample.manage",
+      input: z.object({ first: z.number().int(), second: z.number().int() }),
+      async run(scope, input) {
+        attempts += 1;
+        await scope.tx.$executeRaw`select pg_advisory_xact_lock(${input.first}::bigint)`;
+        await scope.tx.$executeRaw`select pg_sleep(0.3)`;
+        await scope.tx.$executeRaw`select pg_advisory_xact_lock(${input.second}::bigint)`;
+        return ok({ first: input.first });
+      },
+    });
+    const [a, b] = [7_301_001, 7_301_002];
+    const results = await Promise.all([
+      executeCommand(cross, ctx, { first: a, second: b }, { idempotencyKey: newId(), database }),
+      executeCommand(cross, ctx, { first: b, second: a }, { idempotencyKey: newId(), database }),
+    ]);
+    expect(results).toEqual([{ ok: true, value: { first: a } }, { ok: true, value: { first: b } }]);
+    expect(attempts).toBe(3);
+    expect(await rows(ctx.tenantId)).toBe(2);
   });
 
   it("checks the permission before the input", async () => {

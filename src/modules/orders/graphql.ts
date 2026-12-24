@@ -3,15 +3,16 @@ import { asksOnlyCount } from "@/platform/graphql/resolvers";
 import { executeCommand, type Command, type CommandResult } from "@/platform/commands";
 import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
-import { cancelOrder, confirmOrder, createOrder, customerCancelOrder, declineOrder, updateOrder } from "./commands";
+import { cancelOrder, confirmOrder, createOrder, customerCancelOrder, declineOrder, holdOrder, releaseOrder, reworkOrder, updateOrder } from "./commands";
 import { readOrder, readOrders } from "./queries";
 
 type Args = Record<string, unknown>;
 type AnyCommand = Command<unknown, { id: string }>;
 
 /** Runs a command of an order and answers with the order as it is now, or the errors with the current order. */
-function orderMutation(command: AnyCommand) {
-  return async (_parent: unknown, args: Args, context: GraphQLContext) => {
+function orderMutation(command: AnyCommand, argsOf: (args: Args) => Args = (args) => args) {
+  return async (_parent: unknown, given: Args, context: GraphQLContext) => {
+    const args = argsOf(given);
     const session = allowed(context, command.permission);
     const result = (await executeCommand(command, session, args, { idempotencyKey: context.idempotencyKey })) as CommandResult<{ id: string }>;
     // The change is saved already: a person who may change but not read orders gets no order, never an error, which
@@ -23,7 +24,7 @@ function orderMutation(command: AnyCommand) {
   };
 }
 
-/** Resolvers of the order operations in docs/api/graphql/staff/01-mvp.graphql. */
+/** Resolvers of the order operations in docs/api/graphql/staff/01-mvp.graphql; hold and rework are PILOT-B6. */
 export const orderResolvers = {
   orders: (_parent: unknown, args: Args, context: GraphQLContext, info?: GraphQLResolveInfo) => readOrders(allowed(context, "order.read"), args, { countOnly: asksOnlyCount(info) }),
   order: (_parent: unknown, args: Args, context: GraphQLContext) => readOrder(allowed(context, "order.read"), String(args.id)),
@@ -33,4 +34,8 @@ export const orderResolvers = {
   orderDecline: orderMutation(declineOrder as AnyCommand),
   orderCancel: orderMutation(cancelOrder as AnyCommand),
   orderCustomerCancel: orderMutation(customerCancelOrder as AnyCommand),
+  // The enum HoldReason names the values of sales_order.hold_reason in capitals.
+  orderHold: orderMutation(holdOrder as AnyCommand, (args) => ({ ...args, reason: String(args.reason).toLowerCase() })),
+  orderRelease: orderMutation(releaseOrder as AnyCommand),
+  orderRework: orderMutation(reworkOrder as AnyCommand),
 };
