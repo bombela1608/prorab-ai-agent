@@ -43,7 +43,7 @@ As a visitor, I book in the chat, and the team sees it.
 
 As an owner, I send a quote and get paid by card.
 
-**Status:** In progress. `e2e/quote-to-payment.spec.ts` (#459) runs against fakes on a local production build: a quote with approval, accepted through the link of its email, the order, the visit, the invoice, cash and card on one invoice, a receipt for each with its email, a card refund with a credit note through the fake provider, and a cash refund without one. The approval, the acceptance, the refunds and the card payment send their operations from `e2e/setup/quote-steps.ts` until #618, #573, #645 and the adapter `stripe` are on main. Open: a revision through the old link, a deposit, a lost dispute, Done when 1 and 3 (the adapter `stripe` and the account of the owner). · **Needs:** F4, F5, B4, B5
+**Status:** Not started · **Needs:** F4, F5, B4, B5
 
 **Build:** real operations of these stories; `e2e/quote-to-payment.spec.ts`
 
