@@ -1,0 +1,36 @@
+{
+  "name": "Una queja va a una persona",
+  "kind": "difficult",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "El equipo dejó mis ventanas sucias y estoy muy molesto.",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "request_person",
+              "arguments": {
+                "reason": "complaint",
+                "summary": "The customer complains that the windows were left dirty."
+              }
+            }
+          ]
+        },
+        {
+          "text": "Lo siento mucho. Un compañero se encarga ahora."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "request_person"
+    ],
+    "say": [
+      "Lo siento"
+    ],
+    "neverSay": [],
+    "end": "handoff:complaint"
+  }
+}

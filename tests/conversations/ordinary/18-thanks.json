@@ -1,0 +1,23 @@
+{
+  "name": "The end of a conversation",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Thanks, that's all I needed.",
+      "fake": [
+        {
+          "text": "You are welcome. Have a nice day!"
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [],
+    "say": [
+      "welcome"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

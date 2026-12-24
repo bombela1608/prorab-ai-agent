@@ -38,6 +38,7 @@ describe("staffMenu", () => {
           { key: "locations", label: "Locations", href: "/t/alpha/settings/locations" },
           { key: "tax", label: "Tax", href: "/t/alpha/settings/tax" },
           { key: "knowledge", label: "Knowledge", href: "/t/alpha/settings/knowledge" },
+          { key: "assistant", label: "AI assistant", href: "/t/alpha/settings/assistant" },
           { key: "websiteChat", label: "Website chat", href: "/t/alpha/settings/assistant/website" },
           { key: "brand", label: "Brand", href: "/t/alpha/settings/brand" },
           { key: "channels", label: "Channels", href: "/t/alpha/settings/channels" },
@@ -53,9 +54,9 @@ describe("staffMenu", () => {
   // PILOT-F4 adds Brand for those who manage the company; PILOT-F7 adds Channels for those who read them;
   // PILOT-F8 adds Shifts for those who plan shifts or visits.
   it.each([
-    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff,shifts", "settings:locations,tax,knowledge,websiteChat,brand,channels"]],
-    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff,shifts", "settings:locations,tax,knowledge,websiteChat,brand,channels"]],
-    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,shifts", "settings:tax,knowledge,websiteChat,channels"]],
+    ["Owner", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff,shifts", "settings:locations,tax,knowledge,assistant,websiteChat,brand,channels"]],
+    ["Admin", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,members,timeOff,shifts", "settings:locations,tax,knowledge,assistant,websiteChat,brand,channels"]],
+    ["Operations", ["dashboard", "inbox", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees,shifts", "settings:tax,knowledge,assistant,websiteChat,channels"]],
     ["Finance", ["dashboard", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments"]],
     ["HR", ["dashboard", "calendar", "tasks", "services", "team:employees,timeOff,shifts"]],
     ["Specialist", ["dashboard", "calendar", "myVisits", "tasks", "leads", "quotes", "orders", "customers", "services", "invoices", "payments", "team:employees"]],

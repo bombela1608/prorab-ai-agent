@@ -8,6 +8,7 @@ import { countAttempt, secondsLeft } from "@/platform/rate-limit";
 import { asSystem, findCompany } from "@/platform/tenancy";
 import { created, MEMBERSHIP, mustTransition } from "@/platform/transitions";
 import { signUpCode } from "@/platform/config";
+import { addressSaved } from "./address-saved";
 import type { BusinessHours } from "./business-hours";
 import { COUNTRIES, CURRENCIES, INDUSTRIES, slugProblem } from "./lists";
 import { contactProblems, CONTACT_SETTING, type CompanyContact } from "./contact";
@@ -130,9 +131,11 @@ export async function setUpCompany(scope: CommandScope, founder: Founder, timeZo
   await created(scope, { workflow: MEMBERSHIP, id: membershipId });
   await mustTransition(scope, { workflow: MEMBERSHIP, id: membershipId }, "owner_created");
   await tx.employee.create({ data: { id: newId(), tenantId, membershipId, fullName: founder.fullName, createdAt: now, updatedAt: now } });
+  const locationId = newId();
   await tx.location.create({
-    data: { id: newId(), tenantId, name: FIRST_LOCATION_NAME, address: { ...address }, timeZone, businessHours: FIRST_LOCATION_HOURS, createdAt: now, updatedAt: now },
+    data: { id: locationId, tenantId, name: FIRST_LOCATION_NAME, address: { ...address }, timeZone, businessHours: FIRST_LOCATION_HOURS, createdAt: now, updatedAt: now },
   });
+  await addressSaved(scope, { type: "location", id: locationId });
   if (contact.phone || contact.email) await tx.tenantSetting.create({ data: { id: newId(), tenantId, key: CONTACT_SETTING, value: { ...contact }, createdAt: now, updatedAt: now } });
 }
 

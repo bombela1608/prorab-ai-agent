@@ -85,7 +85,7 @@ As a customer, I use portal, email and SMS, and everything fits together.
 
 As a developer, I change the system while companies work on it.
 
-**Status:** Not started · **Needs:** MVP-I5; done before the first company starts
+**Status:** In progress. Built: `npm run release -- staging|production` with the rule that production refuses a version that did not pass on staging, off until staging exists (`RELEASE_REQUIRE_STAGING`); the check that new migrations work with the old code; the test that the log holds no message text, names, phones, emails or tokens; `docs/operations.md` on the alarms of the pilot, changing the model, a stopped Stripe account, a stuck job and changing each key (#461). Open: staging, the hostnames, the embeddings container, dashboards and alarms in `infra/`, and secrets in Secrets Manager wait for the owner · **Needs:** MVP-I5; done before the first company starts
 
 **Read first:** [hosting](../../tech-stack.md#hosting), [MVP-I5](../mvp/integration.md#mvp-i5-going-online)
 

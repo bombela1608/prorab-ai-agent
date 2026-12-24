@@ -64,6 +64,7 @@
       "locations": "Locations",
       "tax": "Tax",
       "knowledge": "Knowledge",
+      "assistant": "AI assistant",
       "websiteChat": "Website chat",
       "brand": "Brand",
       "channels": "Channels"
@@ -89,6 +90,7 @@
     "groups": {
       "CUSTOMER": "Customers",
       "LEAD": "Leads",
+      "QUOTE": "Quotes",
       "SALES_ORDER": "Orders",
       "INVOICE": "Invoices",
       "CONVERSATION": "Conversations"
@@ -96,6 +98,7 @@
     "kinds": {
       "CUSTOMER": "Customer",
       "LEAD": "Lead",
+      "QUOTE": "Quote",
       "SALES_ORDER": "Order",
       "INVOICE": "Invoice",
       "CONVERSATION": "Conversation"
@@ -145,6 +148,8 @@
     "time_too_old": "This time is too long ago. Choose a time in the last {hours} hours.",
     "time_taken": "Someone on the team is not free at this time.",
     "shift_overlap": "The employee has another shift at this time.",
+    "postal_code_taken": "Another location serves these postal codes: {postalCodes}.",
+    "not_supported": "Travel fees are not charged yet. Leave the fee at zero.",
     "customer_known": "This phone or email belongs to another customer.",
     "taken_by_other": "Another team member is already answering this conversation.",
     "conversation_has_lead": "This conversation has a lead already.",
@@ -155,7 +160,7 @@
     "reason_missing": "Give the reason first.",
     "customer_in_use": "The customer has open orders or unpaid invoices. Finish or cancel the orders and settle the invoices first.",
     "same_customer": "Choose two different customers.",
-    "customer_merged": "One of the customers was merged already. Open the customer it was merged into.",
+    "customer_merged": "This customer was merged into {customer}. Choose {customer} instead.",
     "customer_anonymised": "An anonymised customer cannot be merged.",
     "target_archived": "The customer that stays is archived. Restore it first, or swap the two.",
     "visit_missing": "Plan a visit first.",
@@ -255,10 +260,15 @@
     "email_unverified": "Confirm your email first.",
     "order_cancelled": "The order is cancelled. Discard the draft instead.",
     "control_characters": "Remove line breaks and tabs.",
+    "email_sign": "Remove the @. Customers see this name as the sender of your emails, so it cannot look like an email address.",
     "wrong_type": "Use a PNG or JPEG file.",
     "too_large": "The file is larger than 1 MB.",
     "not_matching": "The file content does not match its type. Use a PNG or JPEG picture.",
-    "messages_off": "Messages to customers are off. Switch them on in the settings first."
+    "invoice_required": "The payment is on several invoices. Choose the invoice that the money comes from.",
+    "not_refundable": "This payment cannot be refunded any more. Load the page again to see its state.",
+    "more_than_left": "The amount is more than is left to give back or to credit.",
+    "messages_off": "Messages to customers are off. Switch them on in the settings first.",
+    "postal_code_taken": "Another location lists some of these postal codes. Remove them there or here."
   },
   "mock": {
     "title": "Sign in to the mock",
@@ -611,6 +621,7 @@
       "tax": "Tax",
       "team": "Team"
     },
+    "progress": "{done} of {total} done",
     "later": "You can change everything later.",
     "allDone": "Everything is set up. You can close this list.",
     "close": "Close the list",
@@ -758,6 +769,28 @@
     "zoneNoVisits": "No visits are planned here yet, so no times change.",
     "backToList": "All locations"
   },
+  "serviceArea": {
+    "title": "Postal codes served",
+    "intro": "Online bookings from these postal codes go to this location. If no location lists postal codes, they go to the oldest location.",
+    "field": "Postal codes",
+    "hint": "Paste the list. Put each code on its own line, or separate them with commas.",
+    "listLabel": "Postal codes to save",
+    "none": "No postal codes listed.",
+    "count": "Postal codes: {count}.",
+    "countWrong": "Postal codes: {count}. Marked: {wrong}.",
+    "fixMarked": "Correct or remove the marked postal codes.",
+    "tooMany": "Use at most {max} postal codes.",
+    "save": "Save postal codes",
+    "saved": "The postal codes of {name} are saved.",
+    "problem": {
+      "formatUs": "is not a ZIP code. Use five digits, like 98101.",
+      "formatCa": "is not a postal code. Use the form A1A 1A1.",
+      "format": "is not a postal code. Use letters and digits only.",
+      "zip4": "lists one block only. Use the five digits: {zip}.",
+      "tooLong": "is too long for a postal code.",
+      "taken": "is listed by {location} already."
+    }
+  },
   "companyContact": {
     "title": "Company phone and email",
     "hint": "Optional. Invoices, their PDF and the emails to your customers show them.",
@@ -859,6 +892,10 @@
       "questionsNone": "If you have a question about it, please contact {company}:",
       "subjectJob": "Invoice {number} for {job} from {company}",
       "bodyJob": "Hello {name},\n\nattached is invoice {number} from {company} for {job}. The amount due is {balance}, by {due}.\n\n{questions}\n\n{company}\n{address}"
+    },
+    "receipt": {
+      "subject": "Receipt for {amount} from {company}",
+      "body": "Hello {name},\n\nthank you for your payment of {amount}, received on {receivedOn}. Attached is receipt {number}.\n\n{questions}\n\n{company}\n{address}"
     },
     "quote": {
       "subject": "Quote {number} from {company}",
@@ -995,7 +1032,8 @@
       "disqualified": "Not a request",
       "reopened": "Opened again",
       "sla_breached": "No answer in time"
-    }
+    },
+    "newQuote": "New quote"
   },
   "customers": {
     "title": "Customers",
@@ -1163,7 +1201,9 @@
       "download": "Download report",
       "again": "Import the corrected report",
       "allImported": "Every row was imported."
-    }
+    },
+    "credit": "Credit",
+    "creditHint": "Money received that is on no invoice. A refund gives it back first."
   },
   "quotes": {
     "title": "Quotes",
@@ -1235,9 +1275,44 @@
     "notYet": "Not yet",
     "declineReason": "Reason of the customer",
     "revisions": "Revisions",
-    "revisionItem": "Revision {revision}"
+    "revisionItem": "Revision {revision}",
+    "orderMade": "The customer accepted. Order {number} was made.",
+    "orderWaits": "Plan its visit to confirm it with the customer.",
+    "orderOn": "The order is on its way.",
+    "planVisit": "Plan visit",
+    "openOrder": "Open order {number}",
+    "fromLead": "From the lead",
+    "leadUnnamed": "without a name",
+    "link": "Link for the customer",
+    "linkHint": "Copy it into a message of your own. The customer reads and answers the quote there.",
+    "copyLink": "Copy link",
+    "linkCopied": "Link copied.",
+    "copyFailed": "The link could not be copied. Select it and copy it by hand.",
+    "waitsForApprovers": "Quote {number} waits for approval by {approvers} before it goes to the customer.",
+    "rejectedBy": "{name} sent the quote back",
+    "someone": "Someone",
+    "fillIn": "Fill this in.",
+    "approve": "Approve and send",
+    "approved": "Quote {number} is approved and sent.",
+    "reject": "Send back",
+    "rejectComment": "What should change?",
+    "rejectHint": "The author reads this on the draft.",
+    "rejectConfirm": "Send back to the author",
+    "rejected": "Quote {number} went back to its author.",
+    "acceptByPhone": "Accepted by phone",
+    "acceptNote": "How did the customer agree?",
+    "acceptHint": "For example: \"Called on Monday, agreed to the total.\" The order is made at once.",
+    "acceptConfirm": "Record the acceptance",
+    "acceptedByPhone": "Quote {number} is accepted.",
+    "acceptedBy": "Accepted by",
+    "acceptedOutside": "Recorded by the company",
+    "acceptedNote": "How they agreed",
+    "customerView": "As the customer sees it"
   },
   "orders": {
+    "cancellation": {
+      "feeLine": "Fee for late cancelling of order {number}"
+    },
     "title": "Orders",
     "orderTitle": "Order",
     "heading": "Order {number}",
@@ -1348,7 +1423,8 @@
       "confirm": "Plan visit",
       "chooseFirst": "Choose a time first.",
       "servicesFirst": "Choose the services first; the free times follow their duration."
-    }
+    },
+    "activeStatuses": "Active: confirmed, in progress or on hold"
   },
   "newOrder": {
     "noLocation": "Every location is archived. Restore one in Settings → Locations to create an order.",
@@ -1724,6 +1800,31 @@
     "paid": "Paid",
     "balance": "Balance due"
   },
+  "creditNotePdf": {
+    "title": "Credit note {number}",
+    "issued": "Issued",
+    "invoice": "For invoice",
+    "creditTo": "Credit to",
+    "reason": "Reason",
+    "subtotal": "Amount before tax",
+    "tax": "Tax",
+    "total": "Total credited"
+  },
+  "receiptPdf": {
+    "title": "Receipt {number}",
+    "receivedFrom": "Received from",
+    "receivedOn": "Received on",
+    "method": "Paid by",
+    "methods": {
+      "cash": "Cash",
+      "check": "Check",
+      "bank": "Bank transfer",
+      "card": "Card",
+      "wallet": "Wallet"
+    },
+    "invoices": "For invoices",
+    "amount": "Amount paid"
+  },
   "quotePdf": {
     "title": "Quote {number}",
     "titleRevision": "Quote {number}, revision {revision}",
@@ -1911,6 +2012,7 @@
   },
   "payments": {
     "title": "Payments",
+    "refundedPart": "{amount} refunded",
     "record": "Record payment",
     "recordTitle": "Record payment",
     "customer": "Customer",
@@ -1951,7 +2053,9 @@
     "takenBack": "The payment was taken back.",
     "empty": "No payments yet.",
     "emptyHint": "Payments recorded on invoices, orders and customers are listed here.",
-    "recordedToast": "The payment was recorded."
+    "recordedToast": "The payment was recorded.",
+    "receivedIn": "Received from {from} to {to}",
+    "anyDay": "All payments"
   },
   "inbox": {
     "title": "Inbox",
@@ -2013,7 +2117,7 @@
     "takeFromAiBody": "AI stops at once. An answer it is writing is dropped, also for the visitor. Your text stays in the field.",
     "takeFromAiConfirm": "Take over and send",
     "returnToAi": "Return to AI",
-    "returnToAiOff": "AI does not answer for your company yet.",
+    "returnToAiOff": "AI does not answer for your company now: it is switched off, outside its hours, or above its daily cost.",
     "returnToAiChannel": "AI answers only in the chat, not by SMS or email.",
     "resolve": "Resolve",
     "spam": "Spam",
@@ -2034,7 +2138,7 @@
     "orders": "Orders",
     "lead": "Lead",
     "otherConversations": "Other conversations",
-    "summary": "AI summary",
+    "summary": "Summary written by AI",
     "noSummary": "No summary yet.",
     "newOrder": "New order",
     "newLead": "New lead",
@@ -2047,7 +2151,7 @@
       "online_booking": "{name} changed a booking online",
       "lead_new": "New lead from the chat: {name}",
       "approval_needed": "Quote {number} waits for approval",
-      "quote_answered": "The customer answered quote {number}",
+      "quote_answered": "Quote {number} has an answer, or it ended",
       "payment_problem": "Payment {number} needs attention",
       "message_failed": "{name} was not reached",
       "knowledge_failed": "The document {name} cannot be read",
@@ -2055,6 +2159,7 @@
       "task_assigned": "New task: {title}"
     },
     "visitor": "A visitor",
+    "customer": "A customer",
     "partOf": "{part} of {whole}",
     "email": {
       "body": "Hello {person},\n\n{title}\n\nOpen {appName} to see it:\n{link}\n\nYou can switch off these emails in your notification settings."
@@ -2093,7 +2198,7 @@
       "online_booking": "A customer changes a booking online",
       "lead_new": "A new lead comes from the chat",
       "approval_needed": "A quote waits for approval",
-      "quote_answered": "A customer answers your quote",
+      "quote_answered": "A customer answers your quote, or it ends",
       "payment_problem": "A payment needs attention",
       "message_failed": "A message to a customer fails",
       "knowledge_failed": "A document for the assistant cannot be read",
@@ -2145,8 +2250,12 @@
     "dueOn": "{day}, {time}",
     "system": {
       "quoteClosed": "Follow up {name}: quote {number} has ended",
+      "orderHeld": "Order {number} is on hold: plan how it goes on",
+      "lateCancel": "Order {number}: the customer cancels late. Decide whether to cancel it and charge the fee",
+      "giveMoneyBack": "Order {number} is cancelled: give back the money that was taken",
       "leadReopened": "Follow up {name}: the lead is open again",
       "noShow": "Plan the next step for {number}: the customer was not there",
+      "mergeChatCustomer": "Check {name}: booked in the chat with the phone or email of a known customer. Merge them if they are the same",
       "mergeSignedIn": "Merge {name}: they signed in with an email that several customers have"
     }
   },
@@ -2394,6 +2503,24 @@
       "noPayments": "No payments in the last 90 days",
       "empty": "No customers yet",
       "import": "Import customers"
+    },
+    "assistant": {
+      "title": "Assistant",
+      "last7Days": "Last 7 days",
+      "conversations": "Conversations",
+      "solvedAlone": "Answered by AI",
+      "handedOver": "Handed to a person",
+      "bookings": "Booked by AI",
+      "byDay": "Conversations by day",
+      "dayText": "{conversations} conversations, {solved} answered by AI, {handed} handed to a person",
+      "costToday": "AI cost today",
+      "belowCent": "less than $0.01",
+      "costOfLimit": "{spent} of {limit}",
+      "costShare": "{percent}% of the daily limit",
+      "limitReached": "Limit reached: conversations go to people until midnight",
+      "off": "The assistant is off.",
+      "setUp": "Set up the assistant",
+      "noConversations": "No conversations in the last 7 days."
     }
   },
   "import": {
@@ -2412,6 +2539,61 @@
       "file_refused": "The file cannot be read. Save it as CSV and upload it again.",
       "too_many": "The file has more than {limit} rows. Split it and upload the parts.",
       "failed": "This row could not be saved. Try it again in a new import."
+    }
+  },
+  "portal": {
+    "logoAlt": "{name} logo",
+    "questions": "Questions?",
+    "call": "Call {phone}",
+    "quote": {
+      "pageTitle": "Quote {number} from {company}",
+      "title": "Your quote",
+      "number": "Quote {number}",
+      "validUntil": "Valid until {date}.",
+      "line": "Line",
+      "quantity": "Quantity",
+      "quantityShort": "Qty",
+      "unitPrice": "Price",
+      "each": "{price} each",
+      "lineTotal": "Total",
+      "linesCaption": "Lines of quote {number}",
+      "subtotal": "Subtotal",
+      "tax": "Tax",
+      "total": "Total",
+      "message": "Message from {company}",
+      "acceptTitle": "Accept the quote",
+      "signedName": "Type your name to sign",
+      "signMeaning": "By typing your name and selecting Accept quote, you sign this quote. You agree to the work and the total of {total}.",
+      "accept": "Accept quote",
+      "declineTitle": "Decline the quote",
+      "declineReason": "Reason (optional)",
+      "declineHint": "{company} reads it. It helps them make a better offer.",
+      "decline": "Decline quote",
+      "download": "Download PDF",
+      "accepted": "You accepted this quote on {date}, signed by {name}.",
+      "nextSteps": "What happens next: {company} plans the visit with you and gets in touch about a time.",
+      "declined": "You declined this quote. If you change your mind, call {company}.",
+      "expired": "This quote ended on {date}. For a new quote, call {company}.",
+      "withdrawn": "{company} withdrew this quote. For questions, call them.",
+      "replaced": "{company} sent a newer version of this quote.",
+      "openNewest": "Open the newest version",
+      "replacedPending": "{company} is preparing a newer version of this quote. You get a new link when it is ready.",
+      "notOpen": "This link does not open a quote",
+      "notOpenText": "The quote may have ended, or the link is not complete. Ask {company} for a new link."
+    },
+    "refused": {
+      "required": "Type your name to accept the quote.",
+      "too_long": "The text is too long. Make it shorter and try again.",
+      "control_characters": "Type the name on one line.",
+      "quote_expired": "This quote has ended, so it cannot be answered anymore.",
+      "quote_replaced": "A newer version replaced this quote. Answer the newest version.",
+      "answered": "This quote has an answer already.",
+      "RATE_LIMITED": "Too many tries. Wait a minute and try again.",
+      "other": "The answer was not saved. Try again."
+    },
+    "error": {
+      "title": "The quote did not load",
+      "text": "Wait a minute and load the page again."
     }
   },
   "brand": {
@@ -2566,5 +2748,146 @@
     "done": "You get no more reminders by email from {company}.",
     "notFoundTitle": "Link not found",
     "notFound": "This link does not work."
+  },
+  "lists": {
+    "location": "Location",
+    "allLocations": "All locations"
+  },
+  "moneyBack": {
+    "amount": "Amount",
+    "reason": "Reason",
+    "cancel": "Cancel",
+    "atMost": "At most {amount}.",
+    "methods": {
+      "CARD": "card",
+      "WALLET": "wallet",
+      "CASH": "cash",
+      "CHECK": "check",
+      "BANK": "bank transfer"
+    },
+    "refund": {
+      "title": "Refund to {customer}",
+      "about": "Payment of {amount} by {method} on {date}, for invoice {invoice}. {refundable} can be given back.",
+      "question": "Does the customer still owe this amount?",
+      "no": "No. The invoice gets smaller.",
+      "noDetail": "A credit note of {creditNote} is made. Balance afterwards: {balance}",
+      "yes": "Yes. The invoice is open again.",
+      "yesDetail": "Balance afterwards: {balance}",
+      "unchanged": "The invoice does not change. Balance afterwards: {balance}",
+      "fromCredit": "{amount} of it is the credit of the customer, so it does not change the invoice.",
+      "card": "The money goes back to the card within 5 to 10 days. This cannot be undone.",
+      "byHand": "Give the money back by {method} yourself. The refund counts at once and cannot be undone.",
+      "submit": "Refund {amount}",
+      "submitPlain": "Refund"
+    },
+    "creditNote": {
+      "title": "Credit note for {number}",
+      "amount": "Amount, tax included",
+      "after": "The invoice afterwards",
+      "earlier": "Earlier credit notes",
+      "this": "Credit note",
+      "credit": "Credit of customer",
+      "becomesCredit": "The invoice is already paid. The {amount} stay as credit of {customer}. You can use it on another invoice or refund it.",
+      "submit": "Issue credit note"
+    },
+    "writeOff": {
+      "title": "Will {number} not be paid?",
+      "consequence": "The invoice ends, and its balance of {balance} no longer counts as unpaid. If the customer pays later, the invoice is marked paid.",
+      "submit": "Will not be paid"
+    },
+    "creditNotes": "Credit notes",
+    "creditNoteAction": "Credit note",
+    "writeOffAction": "Will not be paid",
+    "refundAction": "Refund",
+    "refundedCard": "The refund was sent. It counts once the card company confirms it, within 5 to 10 days.",
+    "refundedByHand": "The refund was recorded.",
+    "creditNoteIssued": "The credit note was issued.",
+    "writtenOff": "The invoice will not be paid.",
+    "number": "Number",
+    "date": "Date",
+    "payment": {
+      "title": "Payment of {amount}",
+      "customer": "Customer",
+      "method": "Method",
+      "receivedOn": "Received on",
+      "collectedBy": "Collected by",
+      "given": "Given back",
+      "credit": "Not on an invoice",
+      "failure": "Why it failed",
+      "invoices": "Invoices",
+      "invoice": "Invoice",
+      "onInvoice": "On the invoice",
+      "balance": "Balance now",
+      "noInvoices": "This payment is on no invoice.",
+      "refunds": "Refunds",
+      "noRefunds": "Nothing was given back of this payment.",
+      "from": "From",
+      "fromCredit": "Credit of the customer",
+      "settled": "Done",
+      "failed": "Failed",
+      "waiting": "Waiting for the card company",
+      "creditNote": "credit note {number}"
+    }
+  },
+  "customerMessages": {
+    "title": "Customer messages",
+    "intro": "Invoices and quotes that you send always go to your customers. These switches decide whether customers also get visit messages, reminders and receipts. Turn them on only when you agree that your real customers get these messages.",
+    "ownerOnly": "Only the owner can turn customer messages on or off.",
+    "turnedOn": "{name}: on. Real customers now get these messages.",
+    "turnedOff": "{name}: off. Customers no longer get these messages.",
+    "messages": {
+      "title": "Emails and texts to customers",
+      "what": "Visit confirmations and changes, visit reminders and invoice reminders, by text or email.",
+      "offNote": "Off: no visit message or reminder goes to any customer. Invoices and quotes you send still go out. The reminder switches below count only when this is on.",
+      "onNote": "On: your real customers get emails and texts from your company, as the reminder switches below allow."
+    },
+    "receipts": {
+      "title": "Receipts of payments",
+      "what": "An email with the receipt and its PDF to the customer for every payment you receive.",
+      "offNote": "Off: receipts are made and kept, but none is emailed to a customer.",
+      "onNote": "On: every customer who pays gets their receipt by email."
+    }
+  },
+  "assistant": {
+    "title": "AI assistant",
+    "description": "How AI answers your customers, and when.",
+    "onTitle": "AI is on",
+    "onText": "AI answers your customers in the hours below.",
+    "offTitle": "AI is off",
+    "offText": "People answer all conversations.",
+    "turnOn": "Turn on AI",
+    "turnOff": "Turn off AI",
+    "turnedOff": "AI is off. New conversations go to people.",
+    "turnedOffRunning": "AI is off. {count} running conversations go to people, and so do new ones.",
+    "turnedOffRunningOne": "AI is off. 1 running conversation goes to people, and so do new ones.",
+    "running": "AI answers {count} running conversations now. If you turn it off, they go to people.",
+    "runningOne": "AI answers 1 running conversation now. If you turn it off, it goes to people.",
+    "settingsTitle": "Settings",
+    "name": "Name",
+    "nameHint": "Customers see this name in the chat.",
+    "tone": "Tone",
+    "tones": {
+      "neutral": "Neutral",
+      "friendly": "Friendly",
+      "formal": "Formal"
+    },
+    "hours": "Hours",
+    "hoursHint": "Outside these hours conversations go to people.",
+    "modes": {
+      "always": "Always",
+      "open": "When we are open",
+      "closed": "When we are closed",
+      "own": "Own times"
+    },
+    "ownHours": "Own times",
+    "ownHoursHint": "The times when AI answers, in the time zone of the company.",
+    "instructions": "Instructions",
+    "instructionsHint": "What AI must always do or never do, such as \"Ask for the address before you offer a time.\" At most {max} characters.",
+    "instructionsTooLong": "Use at most {max} characters.",
+    "saved": "The assistant is saved.",
+    "readOnly": "Only an owner, admin or operations manager can change the assistant.",
+    "more": "What AI knows and where it answers:",
+    "knowledgeLink": "Knowledge",
+    "websiteLink": "Website chat"
   }
 }

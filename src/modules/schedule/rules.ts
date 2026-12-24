@@ -48,3 +48,15 @@ export const SHIFT_MAX_HOURS = 24;
 
 /** The longest name of a skill, as other names in the catalog. */
 export const SKILL_NAME_MAX = 200;
+
+/** The longest name of a service area, as other names in the catalog. */
+export const AREA_NAME_MAX = 200;
+
+/** The longest postal code. The longest in use have 10 characters (US ZIP+4, Brazil); a little room for others. */
+export const POSTAL_CODE_MAX = 12;
+
+/**
+ * The most postal codes in one area. A large city has a few hundred; the list is read whole for each online booking,
+ * so it stays small.
+ */
+export const POSTAL_CODES_MAX = 1_000;

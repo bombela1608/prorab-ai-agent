@@ -1,5 +1,5 @@
-import { laterPhase } from "@/modules/conversations/widget";
+import { confirmWidgetProposal } from "@/modules/conversations/widget";
 import { withRequestId } from "@/platform/request";
 
-/** A widget path of a later story (PILOT-B3, PILOT-B8): 501 NOT_IMPLEMENTED until then. */
-export const POST = withRequestId((request: Request) => laterPhase(request));
+/** POST /widget/proposals/{id}/confirm: the button of a booking card. PILOT-B3.6. */
+export const POST = withRequestId(async (request: Request, context: { params: Promise<{ id: string }> }) => confirmWidgetProposal(request, (await context.params).id));

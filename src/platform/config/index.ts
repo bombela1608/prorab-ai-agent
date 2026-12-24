@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { modelSettingProblems } from "@/modules/ai/model/settings";
+import { FAKE_PROVIDER, modelSettingProblems } from "@/modules/ai/model/settings";
 
 /**
  * All settings of the application and the worker, read once at the start.
@@ -49,6 +49,13 @@ const KEY_PAIRS_MESSAGE = "must be id:secret pairs, each secret 32 bytes or more
  */
 export type ProcessRole = "app" | "worker" | "task";
 const ROLE_NAMES: Record<Exclude<ProcessRole, "task">, string> = { app: "application", worker: "worker" };
+
+/**
+ * The daily cost of AI per company until we know the real cost: an answer costs less than $0.001, so 1 US dollar covers more
+ * than 1,000 answers: a pilot company does not meet it in normal use, and a flood of messages stops early (PILOT-B3,
+ * docs/tech-stack.md).
+ */
+export const AI_DAILY_COST_LIMIT_USD = 1;
 
 const boolean = z.enum(["true", "false"]).transform((value) => value === "true");
 
@@ -106,6 +113,16 @@ const schema = z
      */
     AI_MODEL: z.string().min(1).optional(),
     AI_FALLBACK_MODEL: z.string().min(1).optional(),
+    /**
+     * A JSON file of written answers for the fake model, which the end-to-end tests of the chat write while the worker
+     * runs (PILOT-I1): each call takes the first answer of the file. Only with AI_MODEL=fake:written, never in production.
+     */
+    AI_FAKE_ANSWERS_FILE: z.string().min(1).optional(),
+    /**
+     * The cost of AI that one company may use in one day, in US dollars (PILOT-B3, decided). After it, conversations go
+     * to people until midnight in the company's time zone.
+     */
+    AI_DAILY_COST_LIMIT: z.coerce.number().min(0).default(AI_DAILY_COST_LIMIT_USD),
 
     SIGN_UP_CODE: z.string().min(1).optional(),
     /**
@@ -148,6 +165,20 @@ const schema = z
     if (config.GEOCODER_ADAPTER === "amazon-location") require("GEOCODER_REGION", "GEOCODER_ADAPTER is amazon-location");
     for (const { setting, problem } of modelSettingProblems(config, { online: isImage(config), production: config.NODE_ENV === PRODUCTION })) {
       issues.addIssue({ code: "custom", path: [setting], message: problem });
+    }
+    if (config.AI_FAKE_ANSWERS_FILE !== undefined && !config.AI_MODEL?.startsWith(`${FAKE_PROVIDER}:`)) {
+      issues.addIssue({ code: "custom", path: ["AI_FAKE_ANSWERS_FILE"], message: `is needed only with a ${FAKE_PROVIDER} AI_MODEL` });
+    }
+    // The fake model writes canned answers to visitors. The e2e worker runs it without NODE_ENV=production (PILOT-I1),
+    // so this does not rest on NODE_ENV alone: online, the APP_URL and the APP_VERSION of the image refuse it too.
+    for (const setting of ["AI_MODEL", "AI_FALLBACK_MODEL"] as const) {
+      // With NODE_ENV=production modelSettingProblems has refused it already.
+      if (!config[setting]?.startsWith(`${FAKE_PROVIDER}:`) || config.NODE_ENV === PRODUCTION) continue;
+      if (config.APP_VERSION !== LOCAL_VERSION) {
+        issues.addIssue({ code: "custom", path: [setting], message: `must not be ${FAKE_PROVIDER} in a built image` });
+      } else if (!LOOPBACK_HOSTS.includes(new URL(config.APP_URL).hostname)) {
+        issues.addIssue({ code: "custom", path: [setting], message: `must not be ${FAKE_PROVIDER} unless APP_URL is on this computer` });
+      }
     }
     for (const [name, example] of KEY_SETTINGS) {
       const pairs = (config[name] ?? "").split(",").filter(Boolean);
@@ -226,6 +257,19 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const forbidden = roleProblems(result.data, role);
   if (forbidden.length > 0) throw new ConfigError(forbidden);
   return result.data;
+}
+
+/**
+ * Settings that start the process but leave a gap, as lines for the log at start (#567). TRUSTED_PROXIES=0 in the
+ * image makes every request an unknown address: all limits per IP, such as that of the portal, then share one counter.
+ */
+export function settingWarnings(settings: Config): string[] {
+  if (!isImage(settings)) return [];
+  const warnings: string[] = [];
+  if (settings.TRUSTED_PROXIES === 0) {
+    warnings.push("TRUSTED_PROXIES is 0: no request has a known address, so every limit per IP counts all requests together.");
+  }
+  return warnings;
 }
 
 let current: Config | undefined;

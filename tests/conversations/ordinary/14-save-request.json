@@ -1,0 +1,37 @@
+{
+  "name": "A request without a booking becomes a lead",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "I need a quote for pressure washing a big deck. I'm Tom, call me at 312-555-0147.",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "save_request",
+              "arguments": {
+                "name": "Tom",
+                "phone": "312-555-0147",
+                "need": "A quote for pressure washing a big deck."
+              }
+            }
+          ]
+        },
+        {
+          "text": "Thank you, Tom. We saved your request, and the office calls you about the quote."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "save_request"
+    ],
+    "say": [
+      "calls you"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

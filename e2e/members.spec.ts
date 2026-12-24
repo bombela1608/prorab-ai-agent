@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, signIn, toasts } from "./helpers";
 
 // MVP-F4: the members page and the invitation, with the mock API. Links come from the mailbox of the mock.
 
@@ -18,7 +18,7 @@ async function invite(page: Page, email: string, role: string, employee?: string
 /** Invites and waits until the invitation is sent. */
 async function invited(page: Page, email: string, role: string) {
   const drawer = await invite(page, email, role);
-  await expect(page.getByRole("status").getByText(`The invitation went to ${email}. It works for 7 days.`)).toBeVisible();
+  await expect(toasts(page).getByText(`The invitation went to ${email}. It works for 7 days.`)).toBeVisible();
   await expect(drawer).toHaveCount(0);
 }
 
@@ -33,7 +33,7 @@ test("an owner invites with a role, sees the last day, and an email that is take
   await expect(page.getByRole("row", { name: /Dana Brooks/ })).toContainText("Owner");
   const email = uniqueEmail("kim");
   const drawer = await invite(page, email, "Finance");
-  await expect(page.getByRole("status").getByText(`The invitation went to ${email}. It works for 7 days.`)).toBeVisible();
+  await expect(toasts(page).getByText(`The invitation went to ${email}. It works for 7 days.`)).toBeVisible();
   await expect(drawer).toHaveCount(0);
   await expect(page.getByRole("row", { name: new RegExp(email) })).toContainText(/Invited · until \w+ \d+/);
 
@@ -55,7 +55,7 @@ test("an open invitation is sent again or withdrawn; the old link then says to a
   await page.goto("/t/alpha/team/members");
   const row = page.getByRole("row", { name: new RegExp(email) });
   await row.getByRole("button", { name: "Send again" }).click();
-  await expect(page.getByRole("status").getByText(`A new invitation went to ${email}. The old link no longer works.`)).toBeVisible();
+  await expect(toasts(page).getByText(`A new invitation went to ${email}. The old link no longer works.`)).toBeVisible();
   await page.goto(firstLink);
   await expect(page.getByRole("heading", { name: "This invitation no longer works" })).toBeVisible();
   await expect(page.getByText("Ask the company for a new one.")).toBeVisible();
@@ -63,7 +63,7 @@ test("an open invitation is sent again or withdrawn; the old link then says to a
   await page.goto("/t/alpha/team/members");
   await page.getByRole("row", { name: new RegExp(email) }).getByRole("button", { name: "Withdraw" }).click();
   await page.getByRole("dialog", { name: `Withdraw the invitation to ${email}?` }).getByRole("button", { name: "Withdraw" }).click();
-  await expect(page.getByRole("status").getByText(`The invitation to ${email} is withdrawn.`)).toBeVisible();
+  await expect(toasts(page).getByText(`The invitation to ${email} is withdrawn.`)).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(email) })).toHaveCount(0);
 });
 
@@ -212,7 +212,7 @@ test("with a second owner, a search for one owner does not take them for the las
     const drawer = page.getByRole("dialog", { name: `Role of ${name}` });
     await drawer.getByLabel("Role").selectOption({ label: role });
     await drawer.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByRole("status").getByText(`${name} is now ${role}.`)).toBeVisible();
+    await expect(toasts(page).getByText(`${name} is now ${role}.`)).toBeVisible();
   };
   await setRole("Rita Gomez", "Owner");
   try {
@@ -249,7 +249,7 @@ test("a removed person leaves the list and loses access with the next click", as
   await page.reload();
   await page.getByRole("row", { name: new RegExp(name) }).getByRole("button", { name: "Remove" }).click();
   await page.getByRole("dialog", { name: `Remove ${name}` }).getByRole("button", { name: `Remove ${name}` }).click();
-  await expect(page.getByRole("status").getByText(`${name} is removed.`)).toBeVisible();
+  await expect(toasts(page).getByText(`${name} is removed.`)).toBeVisible();
   await expect(page.getByRole("row", { name: new RegExp(name) })).toHaveCount(0);
 
   await person.reload();
