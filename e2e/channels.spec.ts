@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoAxeErrors, signIn } from "./helpers";
+import { expectNoAxeErrors, signIn, toasts } from "./helpers";
 
 // PILOT-F7, Messages, with the mock API: Settings → Channels shows the number and mailbox, says that messages go by
 // email until the number is registered, and switches the reminders of visits and invoices separately.
@@ -30,7 +30,7 @@ test("the owner switches invoice reminders off and on, and sees each message in 
   await expect(invoiceSwitch).toBeChecked();
   // Waits for the answer of the save, so the toast and the reload come after it.
   await Promise.all([saved(page), invoiceSwitch.uncheck({ force: true })]);
-  await expect(page.getByRole("status").getByText("Saved.").first()).toBeVisible({ timeout: SAVED_MS });
+  await expect(toasts(page).getByText("Saved.").first()).toBeVisible({ timeout: SAVED_MS });
   await page.reload();
   await expect(invoiceSwitch).not.toBeChecked();
   await expect(visitSwitch).toBeChecked();

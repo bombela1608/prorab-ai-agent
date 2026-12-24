@@ -1,8 +1,12 @@
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { TestProject } from "vitest/node";
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import type { StartedTestContainer } from "testcontainers";
 import { IMAGES, startMail } from "./containers";
+import { createdRowsMessage, wrongCreatedRows } from "./created-history";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -21,6 +25,7 @@ declare module "vitest" {
 }
 
 let postgres: StartedPostgreSqlContainer | undefined;
+let companyLogDir: string | undefined;
 let mailContainer: StartedTestContainer | undefined;
 
 const APP_LOGIN = "prorab_app";
@@ -49,12 +54,28 @@ export async function setup(project: TestProject) {
   project.provide("databaseUrl", loginUrl(APP_LOGIN));
   project.provide("purgeDatabaseUrl", loginUrl(PURGE_LOGIN));
   project.provide("ownerDatabaseUrl", ownerDatabaseUrl);
+  companyLogDir = mkdtempSync(join(tmpdir(), "prorab-companies-"));
+  project.provide("companyLog", join(companyLogDir, "companies.jsonl"));
   const { container, ...mail } = await startMail();
   mailContainer = container;
   project.provide("mail", mail);
 }
 
+/**
+ * After all files: every record with a status has exactly one `created` row (#622). A thrown error makes `vitest run`
+ * exit with 1 and print the list. The containers stop either way.
+ */
 export async function teardown() {
-  await postgres?.stop();
-  await mailContainer?.stop();
+  try {
+    if (postgres) {
+      const started = performance.now();
+      const wrong = await wrongCreatedRows(postgres.getConnectionUri());
+      console.log(`History check: ${Math.round(performance.now() - started)} ms.`);
+      if (wrong.length > 0) throw new Error(createdRowsMessage(wrong, join(companyLogDir!, "companies.jsonl")));
+    }
+  } finally {
+    await postgres?.stop();
+    await mailContainer?.stop();
+    if (companyLogDir) rmSync(companyLogDir, { recursive: true, force: true });
+  }
 }
