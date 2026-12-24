@@ -615,6 +615,7 @@
       "tax": "Tax",
       "team": "Team"
     },
+    "progress": "{done} of {total} done",
     "later": "You can change everything later.",
     "allDone": "Everything is set up. You can close this list.",
     "close": "Close the list",
