@@ -259,6 +259,7 @@ query InvoicePage($id: ID!) {
   }
   invoice(id: $id) {
     ...InvoiceFields
+    ...InvoiceMoneyBack
   }
 }
 
@@ -398,4 +399,87 @@ mutation InvoiceVoid($id: ID!, $reason: String!, $version: Int) {
 # The photos and files of the order of an invoice (MVP-F8: the invoice page shows the photos of its order).
 query InvoiceOrderFiles($subject: SubjectInput!) {
   attachments(subject: $subject, first: 50) { nodes { id file { id name mimeType downloadUrl } } }
+}
+
+# Money given back on an invoice (PILOT-F5): its credit notes, the refunds of its payments and the credit of its customer.
+fragment InvoiceMoneyBack on Invoice {
+  creditNotes {
+    id
+    number
+    createdAt
+    amount {
+      amount
+      currency
+    }
+    reason
+  }
+  customer {
+    id
+    credit {
+      amount
+      currency
+    }
+  }
+  payments {
+    id
+    version
+    refunds {
+      id
+      amount {
+        amount
+        currency
+      }
+      failedAt
+    }
+  }
+}
+
+mutation PaymentRefund($id: ID!, $amount: MoneyInput!, $reason: String!, $creditNote: Boolean!, $invoiceId: ID, $version: Int) {
+  paymentRefund(id: $id, amount: $amount, reason: $reason, creditNote: $creditNote, invoiceId: $invoiceId, version: $version) {
+    payment {
+      id
+      version
+      status
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation CreditNoteIssue($invoiceId: ID!, $amount: MoneyInput!, $reason: String!) {
+  creditNoteIssue(invoiceId: $invoiceId, amount: $amount, reason: $reason) {
+    creditNote {
+      id
+      number
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation InvoiceWriteOff($id: ID!, $reason: String!, $version: Int) {
+  invoiceWriteOff(id: $id, reason: $reason, version: $version) {
+    invoice {
+      id
+      version
+      status
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
 }

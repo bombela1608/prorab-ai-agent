@@ -24,15 +24,17 @@ import { TakeBack } from "./record-payment";
 
 /**
  * The payments of the company. Money for an order without an invoice is marked; a received one can be taken back. The
- * dashboard's revenue opens the payments received on the days of its period (#433); the location is a filter.
+ * date opens the payment, with its refunds (PILOT-F5). The dashboard's revenue opens the payments received on the days of its period (#433); the location is a filter.
  */
 export function PaymentsView({
+  slug,
   initial,
   variables,
   days = null,
   choices = [],
   canTakeBack,
 }: {
+  slug: string;
   initial: PaymentsQuery;
   /** The filter the page loaded the first rows with; the next pages use it too. */
   variables: Omit<PaymentsQueryVariables, "after">;
@@ -152,6 +154,7 @@ export function PaymentsView({
         }
         columns={columns}
         rows={nodes}
+        onOpen={(payment) => router.push(`/t/${encodeURIComponent(slug)}/payments/${encodeURIComponent(payment.id)}`)}
         hasNextPage={hasNextPage}
         onLoadMore={loadMore}
         loadingMore={loadingMore}

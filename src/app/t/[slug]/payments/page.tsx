@@ -34,6 +34,7 @@ export default async function PaymentsPage({ params, searchParams }: { params: P
       <PageHeader title={t("payments.title")} />
       <PaymentsView
         key={`${days?.from ?? ""}:${days?.to ?? ""}:${locationId ?? ""}`}
+        slug={slug}
         initial={first}
         variables={variables}
         days={period ? days : null}
