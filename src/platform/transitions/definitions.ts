@@ -1,7 +1,17 @@
 import type { CommandScope } from "@/platform/commands";
 import type { UserError } from "@/platform/errors";
 // Effects send events to other records; index.ts loads this file first, and the call happens later.
-import { applyOrderMoney, billCompletedOrder, locationOfInvoice, moneyOnInvoice, orderSettles, reverseAllocations, settleOrder } from "@/modules/finance/billing";
+import {
+  applyOrderMoney,
+  billCompletedOrder,
+  hasOpenDeposit,
+  locationOfInvoice,
+  moneyOnInvoice,
+  orderSettles,
+  releaseOrderOfDeposit,
+  reverseAllocations,
+  settleOrder,
+} from "@/modules/finance/billing";
 import {
   aiOn,
   assignMember,
@@ -46,6 +56,8 @@ import {
   withdrawOpenQuotes,
   withinAuthorLimits,
 } from "@/modules/quotes/workflow";
+import { cancelsAtOnce, chargeLateFee, decisionTask, needsDecision, refundTask } from "@/modules/orders/cancel";
+import { clearHoldReason, fulfilmentStarted, holdTask, noFulfilmentStarted } from "@/modules/orders/workflow";
 import { mustTransition } from "./index";
 
 // The workflows of the MVP, as in docs/state-machines.md#mvp-transitions. `npm run check` compares these rows with
@@ -103,6 +115,11 @@ export interface Workflow {
    * #541). The transition calls it before it locks the record, so two changes never wait for each other.
    */
   lockFirst?: (scope: CommandScope, id: string) => Promise<void>;
+  /**
+   * Columns that a CHECK allows only in one status. They are emptied in the same update that leaves it, because a
+   * check runs on each statement and an effect after the update would come too late (#442).
+   */
+  onlyIn?: { status: string; columns: readonly string[] };
 }
 
 const row = (from: string, event: string, to: string): TransitionRow => ({ from, event, to });
@@ -270,6 +287,11 @@ async function validHolds(scope: CommandScope, orderId: string) {
 const visitHeld: Guard = async ({ scope, record }) =>
   (await validHolds(scope, record.id)).length > 0 ? null : { code: "GUARD_FAILED", reason: "visit_missing", message: "The order has no held visit." };
 
+/** An open deposit invoice holds the order: it is not confirmed and does not expire until the deposit is paid or void (PILOT-B5). */
+const depositSettled: Guard = async ({ scope, record }) =>
+  (await hasOpenDeposit(scope.tx, record.id)) ? { code: "GUARD_FAILED", reason: "deposit_unpaid", message: "The order has an open deposit invoice." } : null;
+const confirmable: Guard = async (input) => (await depositSettled(input)) ?? (await visitHeld(input));
+
 /** Confirming an order also confirms its held visits, in the same transaction. */
 const confirmHeldVisits: Effect = async ({ scope, record }) => {
   for (const visit of await validHolds(scope, record.id)) await mustTransition(scope, { workflow: APPOINTMENT, id: visit.id }, "confirmed");
@@ -370,15 +392,24 @@ export const SALES_ORDER: Workflow = {
   machine: "sales_order",
   initial: "requested",
   rows: [
-    { ...row("requested", "confirmed", "confirmed"), guard: visitHeld, effects: [confirmHeldVisits] },
-    { ...row("requested", "declined", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
-    { ...row("requested", "request_expired", "cancelled"), effects: [cancelOpenVisits] },
-    { ...row("requested", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
-    { ...row("confirmed", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits] },
+    { ...row("requested", "confirmed", "confirmed"), guard: confirmable, effects: [confirmHeldVisits] },
+    { ...row("requested", "declined", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
+    { ...row("requested", "request_expired", "cancelled"), guard: depositSettled, effects: [cancelOpenVisits, refundTask] },
+    { ...row("requested", "customer_cancelled", "cancelled"), effects: [cancelOpenVisits, refundTask] },
+    // The rule for late cancelling (PILOT-B6): the fee is drafted before the visits that make it late are cancelled.
+    { ...row("confirmed", "customer_cancelled", "cancelled"), guard: cancelsAtOnce, effects: [chargeLateFee, cancelOpenVisits, refundTask] },
+    { ...row("confirmed", "customer_cancelled", "confirmed"), guard: needsDecision, effects: [decisionTask] },
     row("confirmed", "work_started", "in_progress"),
-    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits] },
+    { ...row("confirmed", "hold_placed", "on_hold"), effects: [cancelOpenVisits, holdTask] },
+    { ...row("confirmed", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
+    { ...row("in_progress", "hold_placed", "on_hold"), guard: noVisitRunning, effects: [cancelOpenVisits, holdTask] },
     { ...row("in_progress", "work_completed", "completed"), effects: [billOrder] },
-    { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits] },
+    { ...row("in_progress", "business_cancelled", "cancelled"), guard: cancelGuard(reasonGiven), effects: [cancelOpenVisits, refundTask] },
+    { ...row("on_hold", "hold_released", "confirmed"), guard: noFulfilmentStarted, effects: [clearHoldReason] },
+    { ...row("on_hold", "hold_released", "in_progress"), guard: fulfilmentStarted, effects: [clearHoldReason] },
+    { ...row("on_hold", "business_cancelled", "cancelled"), guard: reasonGiven, effects: [cancelOpenVisits, refundTask] },
+    // The order needs a new visit; when it is finished, the order is completed and new lines are billed (PILOT-B6).
+    { ...row("completed", "rework_opened", "in_progress"), guard: reasonGiven },
     { ...row("completed", "settled", "closed"), guard: nothingToBill },
   ],
 };
@@ -386,6 +417,8 @@ export const SALES_ORDER: Workflow = {
 export const APPOINTMENT: Workflow = {
   machine: "appointment",
   initial: "held",
+  // The address of a time held in the chat, before the customer exists, leaves with the hold (PILOT-B3).
+  onlyIn: { status: "held", columns: ["held_address"] },
   rows: [
     { ...row("held", "confirmed", "scheduled"), guard: holdKept, effects: [holdEnds] },
     { ...row("held", HOLD_EXPIRED, "cancelled"), guard: holdOver, effects: [freeTime] },
@@ -449,6 +482,9 @@ const nothingPaid: Guard = async ({ scope, record }) =>
   money(record.balance) > BigInt(0) && (await moneyOnInvoice(scope.tx, record.id)) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice has payments." };
 const balanceLeft: Guard = async ({ record }) => (money(record.balance) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "The invoice is paid." });
 
+/** A void deposit lets its order be confirmed or expire again (PILOT-B5). */
+const releaseOrder: Effect = async ({ scope, record }) => releaseOrderOfDeposit(scope, record.id);
+
 /** A paid or void invoice may let its order close. */
 const settleInvoiceOrder: Effect = async ({ scope, record }) => {
   if (record.order_id) await settleOrder(scope, record.order_id as string);
@@ -468,7 +504,7 @@ export const INVOICE: Workflow = {
     row("draft", "discarded", "void"),
     row("open", "due_date_passed", "open"),
     ...balanceRows("open"),
-    { ...row("open", "voided", "void"), guard: voidable, effects: [settleInvoiceOrder] },
+    { ...row("open", "voided", "void"), guard: voidable, effects: [settleInvoiceOrder, releaseOrder] },
     row("partially_paid", "due_date_passed", "partially_paid"),
     ...balanceRows("partially_paid"),
     ...balanceRows("paid"),
@@ -494,7 +530,11 @@ const partlyRefunded: Guard = async ({ scope, record }) =>
 const fullyRefunded: Guard = async ({ scope, record }) =>
   (await refundedOf(scope, record.id)) >= money(record.captured_amount) ? null : { code: "GUARD_FAILED", message: "The payment is refunded in part." };
 const nothingRefunded: Guard = async ({ scope, record }) => ((await refundedOf(scope, record.id)) === BigInt(0) ? null : { code: "GUARD_FAILED", message: "The payment is partly refunded." });
-const somethingRefunded: Guard = async ({ scope, record }) => ((await refundedOf(scope, record.id)) > BigInt(0) ? null : { code: "GUARD_FAILED", message: "Nothing of the payment is refunded." });
+const somethingRefunded: Guard = async ({ scope, record }) => {
+  const refunded = await refundedOf(scope, record.id);
+  if (refunded === BigInt(0)) return { code: "GUARD_FAILED", message: "Nothing of the payment is refunded." };
+  return refunded < money(record.captured_amount) ? null : { code: "GUARD_FAILED", message: "The payment is refunded in full." };
+};
 const refundRows = (from: string): TransitionRow[] => [
   { ...row(from, "refund_settled", "partially_refunded"), guard: partlyRefunded },
   { ...row(from, "refund_settled", "refunded"), guard: fullyRefunded },
@@ -517,11 +557,18 @@ export const PAYMENT: Workflow = {
     row("partially_refunded", "dispute_opened", "disputed"),
     { ...row("disputed", "dispute_won", "succeeded"), guard: nothingRefunded },
     { ...row("disputed", "dispute_won", "partially_refunded"), guard: somethingRefunded },
-    row("disputed", "dispute_lost", "charged_back"),
+    // A refund sent before the dispute may give back the whole payment while the dispute is open (#387).
+    { ...row("disputed", "dispute_won", "refunded"), guard: fullyRefunded },
+    // The bank took the money back: it leaves every invoice, which owe it again. A refund that settled before or during
+    // the dispute already took its part off, so the invoices owe only what the bank took (review of #646).
+    { ...row("disputed", "dispute_lost", "charged_back"), effects: [takeMoneyBack] },
     // A card refund that was sent before the dispute opened can still settle while it is open. The payment stays
     // disputed, and the settled refund counts when the dispute ends (`somethingRefunded`). Without this row the refund
     // worker would fail on every delivery.
     row("disputed", "refund_settled", "disputed"),
+    // A refund that waited when the dispute was lost can still settle. The customer then has the money twice; the
+    // worker that settles it tells a person (src/modules/finance/refunds.ts).
+    row("charged_back", "refund_settled", "charged_back"),
   ],
 };
 
@@ -630,7 +677,7 @@ export const QUOTE: Workflow = {
  * The workflows that follow the pilot table of docs/state-machines.md: the table of the pilot takes the place of the MVP
  * table for each of them. A story moves a workflow here when it builds the pilot rows of it.
  */
-export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine, INVOICE.machine, PAYMENT.machine]);
+export const PILOT_WORKFLOWS: ReadonlySet<string> = new Set([LEAD.machine, SALES_ORDER.machine, CONVERSATION.machine, KNOWLEDGE_DOCUMENT_VERSION.machine, QUOTE.machine, INVOICE.machine, PAYMENT.machine]);
 
 /** Every workflow by machine. A story adds guards and effects to its rows, not new rows. */
 export const WORKFLOWS: ReadonlyMap<string, Workflow> = new Map(

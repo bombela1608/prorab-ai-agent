@@ -4,7 +4,7 @@ import type { RequestContext } from "@/platform/context";
 import type { Database, Transaction } from "@/platform/db";
 import { AppError, type UserError } from "@/platform/errors";
 import { isUuid, newId } from "@/platform/ids";
-import { withTenant } from "@/platform/tenancy";
+import { insideTransaction, withTenant } from "@/platform/tenancy";
 
 /** How long a stored answer is returned for a repeated key. See docs/api/README.md#graphql-conventions. */
 export const IDEMPOTENCY_KEY_HOURS = 24;
@@ -101,6 +101,35 @@ export async function executeCommand<Input, Value>(
 
   const actorId = `${context.actor.type}:${context.actor.id ?? ""}`;
   const requestHash = hashRequest(command.name, rawInput);
+  // Two commands that lock the same rows in opposite orders, such as holding an order while its visit starts, can
+  // deadlock. PostgreSQL then rolls one of them back, and that one runs once more, so the person gets the real answer
+  // and not an internal error. Inside another transaction the outer one has failed too, so only it can start again.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await runOnce(command, context, parsed.data, { actorId, requestHash, key, database: options.database });
+    } catch (error) {
+      if (attempt >= DEADLOCK_ATTEMPTS || !isDeadlock(error) || insideTransaction()) throw error;
+    }
+  }
+}
+
+/** How often a command runs when PostgreSQL ends it as a deadlock: the first time and once more. */
+export const DEADLOCK_ATTEMPTS = 2;
+const DEADLOCK_DETECTED = "40P01";
+
+/** Did PostgreSQL end the transaction to break a deadlock? */
+export function isDeadlock(error: unknown): boolean {
+  const known = error as { code?: unknown; meta?: { driverAdapterError?: { cause?: { originalCode?: unknown; code?: unknown } } } } | null;
+  const cause = known?.meta?.driverAdapterError?.cause;
+  return known?.code === DEADLOCK_DETECTED || cause?.originalCode === DEADLOCK_DETECTED || cause?.code === DEADLOCK_DETECTED;
+}
+
+async function runOnce<Input, Value>(
+  command: Command<Input, Value>,
+  context: RequestContext,
+  input: Input,
+  { actorId, requestHash, key, database }: { actorId: string; requestHash: string; key: string; database: ExecuteOptions["database"] },
+): Promise<CommandResult<Value>> {
   try {
     return await withTenant(
       context.tenantId,
@@ -125,7 +154,7 @@ export async function executeCommand<Input, Value>(
           await tx.idempotencyRecord.delete({ where: { id: stored.id } });
         }
 
-        const result = await command.run({ ...context, tx }, parsed.data);
+        const result = await command.run({ ...context, tx }, input);
         if (!result.ok) throw new Refusal(result);
 
         // The answer is stored as JSON, so the first answer and every repeat are the same. A bigint, such as money in
@@ -144,7 +173,7 @@ export async function executeCommand<Input, Value>(
         });
         return { ok: true, value };
       },
-      { database: options.database },
+      { database },
     );
   } catch (error) {
     if (error instanceof Refusal) return error.result;

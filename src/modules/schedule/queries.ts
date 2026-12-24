@@ -9,7 +9,10 @@ import { scopeFilter, type ScopeFilter } from "@/platform/permissions";
 import { withTenant } from "@/platform/tenancy";
 import { APPOINTMENT } from "@/platform/transitions";
 import { dateInZone } from "@/platform/time/zones";
+import { missingSkills, requirementsOf, shiftPlan, skillsOf, teamFor } from "./availability";
+import { visitFits } from "./conflicts";
 import { afterLastDay, freeSlots, type Busy } from "./free-time";
+import { travelAt, type TravelFit } from "./travel";
 import { FALLBACK_DURATION_MINUTES, HIDDEN_TIME_OFF_KIND, LIST_PERIOD_MAX_DAYS, SLOT_LIMIT, TIME_OFF_KIND_PERMISSION, visitStepRefusal } from "./rules";
 import { DAY_MS, MINUTE_MS } from "@/platform/time/units";
 import { pageSize } from "@/platform/paging";
@@ -87,7 +90,17 @@ function allowedEvents(row: { status: string; kind: string; assignments: unknown
  * does: reading the order of each visit there again would never end.
  */
 /** A visit in the shape of the schema. */
-export type Visit = Omit<VisitRow, "kind" | "status"> & { kind: string; status: string; allowedEvents: string[]; order: unknown; assignees: unknown[]; followUpOf: Visit | null };
+export type Visit = Omit<VisitRow, "kind" | "status"> & {
+  kind: string;
+  status: string;
+  allowedEvents: string[];
+  order: unknown;
+  assignees: unknown[];
+  followUpOf: Visit | null;
+  conflicts: string[];
+  travelMinutesAfter: number | null;
+  travelChecked: boolean;
+};
 
 export async function visitsOf(tx: Transaction, context: RequestContext, rows: VisitRow[], options: { orders?: Map<string, unknown> } = {}): Promise<Visit[]> {
   if (rows.length === 0) return [];
@@ -103,6 +116,8 @@ export async function visitsOf(tx: Transaction, context: RequestContext, rows: V
   const seen = followUps.length > 0 && context.can("schedule.read") ? visitsInRange(scopeFilter(context, "schedule.read")) : null;
   const earlier = seen ? await tx.appointment.findMany({ where: { AND: [{ id: { in: followUps } }, seen] }, include: VISIT_INCLUDE }) : [];
   const shapedEarlier: Map<string, Visit> = new Map((await visitsOf(tx, context, earlier, { orders })).map((visit) => [visit.id, visit]));
+  // Why each visit no longer fits, and its travel to the next one (PILOT-B6).
+  const fits = await visitFits(tx, context, rows);
   return rows.map((row) => ({
     ...row,
     kind: row.kind.toUpperCase(),
@@ -111,6 +126,9 @@ export async function visitsOf(tx: Transaction, context: RequestContext, rows: V
     order: row.orderId ? (orders.get(row.orderId) ?? null) : null,
     assignees: row.assignments.map((assignment) => employees.get(assignment.employeeId)).filter((employee) => employee !== undefined),
     followUpOf: row.followUpOfId ? (shapedEarlier.get(row.followUpOfId) ?? null) : null,
+    conflicts: fits.get(row.id)?.conflicts ?? [],
+    travelMinutesAfter: fits.get(row.id)?.travelMinutesAfter ?? null,
+    travelChecked: fits.get(row.id)?.travelChecked ?? true,
   }));
 }
 
@@ -135,13 +153,13 @@ function period(value: unknown): { from: Date; to: Date } {
 }
 
 /** A period for a list without pages: at most LIST_PERIOD_MAX_DAYS long. */
-function shortPeriod(value: unknown): { from: Date; to: Date } {
+export function shortPeriod(value: unknown): { from: Date; to: Date } {
   const range = period(value);
   if (range.to.getTime() - range.from.getTime() > LIST_PERIOD_MAX_DAYS * DAY_MS) throw new AppError("VALIDATION", `The period is longer than ${LIST_PERIOD_MAX_DAYS} days.`);
   return range;
 }
 
-function ids(value: unknown, what: string): string[] | null {
+export function ids(value: unknown, what: string): string[] | null {
   if (value == null) return null;
   const list = (value as unknown[]).map(String);
   if (!list.every(isUuid)) throw new AppError("VALIDATION", `An id of ${what} is not valid.`);
@@ -266,7 +284,7 @@ export async function busyTimes(tx: Transaction, input: { employeeIds: readonly 
     select: { employeeId: true, startsAt: true, endsAt: true },
   });
   return [
-    ...visits.map((visit) => ({ employeeId: visit.employee_id, from: visit.from.getTime(), to: visit.to.getTime() })),
+    ...visits.map((visit) => ({ employeeId: visit.employee_id, from: visit.from.getTime(), to: visit.to.getTime(), visit: true })),
     ...away.map((entry) => ({ employeeId: entry.employeeId, from: entry.startsAt.getTime(), to: entry.endsAt.getTime() })),
   ];
 }
@@ -279,9 +297,18 @@ export async function durationOf(tx: Transaction, catalogItemIds: readonly strin
   return total > 0 ? total : FALLBACK_DURATION_MINUTES;
 }
 
+/** The longest travel from the visit before among these employees, as `Slot.travelMinutes` shows it; null without any. */
+function longestTravel(travel: (employeeId: string, startsAt: Date, endsAt: Date) => TravelFit, employeeIds: readonly string[], startsAt: Date, endsAt: Date): number | null {
+  const minutes = Math.max(0, ...employeeIds.map((employeeId) => travel(employeeId, startsAt, endsAt).beforeMinutes ?? 0));
+  return minutes > 0 ? minutes : null;
+}
+
 /**
  * `slots`: at most 50 free starts in steps of 15 minutes, from now on, earliest first, with the employees who are free
- * for the whole duration. All employees can do all services in the MVP. Cost: four queries.
+ * for the whole duration. Working time is the shifts in a week with a shift, else the opening hours. With skills that
+ * the services need, a start lists those who can do it alone, or else in `team` the group that must come together
+ * (PILOT-B6). An employee whose travel from the visit before or to the visit after does not fit is left out of that
+ * start, as the hold would refuse it (#707). Cost: nine queries and geocoderSetUp.
  */
 export async function readSlots(context: RequestContext, args: Record<string, unknown>) {
   // The free times of the employees in the reader's range of schedule.read, as `appointments` and `timeOff` show them:
@@ -290,6 +317,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
   const search = args.search as {
     catalogItemIds: string[];
     locationId?: string | null;
+    addressId?: string | null;
     employeeId?: string | null;
     appointmentId?: string | null;
     period: unknown;
@@ -297,7 +325,7 @@ export async function readSlots(context: RequestContext, args: Record<string, un
   };
   const range = shortPeriod(search.period);
   if (search.durationMinutes != null && search.durationMinutes <= 0) throw new AppError("VALIDATION", "The duration must be more than zero.");
-  for (const id of [...search.catalogItemIds, search.locationId, search.employeeId, search.appointmentId]) {
+  for (const id of [...search.catalogItemIds, search.locationId, search.addressId, search.employeeId, search.appointmentId]) {
     if (id != null && !isUuid(id)) throw new AppError("VALIDATION", "An id is not valid.");
   }
   return withTenant(context.tenantId, async (tx) => {
@@ -330,6 +358,22 @@ export async function readSlots(context: RequestContext, args: Record<string, un
     for (const employee of employees) {
       if (employee.leftOn) busy.push({ employeeId: employee.id, from: afterLastDay(employee.leftOn, location.timeZone).getTime(), to: Number.POSITIVE_INFINITY });
     }
+    const employeeIds = employees.map((employee) => employee.id);
+    const plan = await shiftPlan(tx, { employeeIds, locationId: location.id, zone: location.timeZone, from: range.from, to: range.to });
+    const needed = await requirementsOf(tx, search.catalogItemIds);
+    const skills = await skillsOf(tx, employeeIds, [...needed.keys()]);
+    const names = new Map(employees.map((employee) => [employee.id, employee.fullName]));
+    // Visits of each employee on each day of the location, to choose the team with the fewest.
+    const visitsOn = new Map<string, number>();
+    for (const entry of busy) {
+      if (!entry.visit) continue;
+      const key = `${entry.employeeId} ${dateInZone(new Date(entry.from), location.timeZone)}`;
+      visitsOn.set(key, (visitsOn.get(key) ?? 0) + 1);
+    }
+    // Travel from the visit before on the same day to the place of the search, and on to the visit after (#707).
+    const travel = await travelAt(tx, context, { addressId: search.addressId ?? null, locationId: location.id, employeeIds, from: range.from, to: range.to, exceptId: search.appointmentId ?? null });
+    const durationMs = minutes * MINUTE_MS;
+    const teams = new Map<string, string[] | null>();
     const found = freeSlots({
       hours: location.businessHours as BusinessHours,
       zone: location.timeZone,
@@ -337,15 +381,35 @@ export async function readSlots(context: RequestContext, args: Record<string, un
       to: range.to,
       earliest: context.now,
       durationMinutes: minutes,
-      employeeIds: employees.map((employee) => employee.id),
+      employeeIds,
       busy,
       limit: SLOT_LIMIT,
+      plan,
+      choose: (all, startsAt) => {
+        const endsAt = new Date(startsAt.getTime() + durationMs);
+        const free = all.filter((employeeId) => travel(employeeId, startsAt, endsAt).fits);
+        if (free.length === 0) return null;
+        if (needed.size === 0) return { employeeIds: free, team: [] };
+        const alone = free.filter((employeeId) => missingSkills(needed, [employeeId], skills).length === 0);
+        if (alone.length > 0) return { employeeIds: alone, team: [] };
+        const day = dateInZone(startsAt, location.timeZone);
+        // The same free people on the same day choose the same team: most starts of a day ask the same question.
+        const key = `${day} ${free.join(",")}`;
+        if (!teams.has(key)) {
+          const people = free.map((employeeId) => ({ id: employeeId, name: names.get(employeeId) ?? "", visits: visitsOn.get(`${employeeId} ${day}`) ?? 0 }));
+          teams.set(key, teamFor(needed, people, skills));
+        }
+        const team = teams.get(key)!;
+        return team ? { employeeIds: [], team } : null;
+      },
     });
-    const shaped = await employeesByIds(
-      tx,
-      context,
-      employees.map((employee) => employee.id),
-    );
-    return found.map((slot) => ({ startsAt: slot.startsAt, endsAt: slot.endsAt, employees: slot.employeeIds.map((id) => shaped.get(id)), travelMinutes: null }));
+    const shaped = await employeesByIds(tx, context, employeeIds);
+    return found.map((slot) => ({
+      startsAt: slot.startsAt,
+      endsAt: slot.endsAt,
+      employees: slot.employeeIds.map((id) => shaped.get(id)),
+      team: slot.team.map((id) => shaped.get(id)),
+      travelMinutes: longestTravel(travel, [...slot.employeeIds, ...slot.team], slot.startsAt, slot.endsAt),
+    }));
   });
 }

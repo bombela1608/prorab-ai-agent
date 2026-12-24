@@ -6,6 +6,9 @@ import { cancelOrder, confirmOrder, createOrder, customerCancelOrder, declineOrd
 import { saveQuote, submitQuote, withdrawQuote } from "@/modules/quotes/commands";
 import { acceptQuoteByLink, declineQuoteByLink, viewQuote } from "@/modules/quotes/portal";
 import { customerAbsentAppointment, finishAppointment, holdAppointment, saveTimeOff, startAppointment } from "@/modules/schedule/commands";
+import { TRAVEL_MIN_MINUTES, TRAVEL_SPEED_KMH, TRAVEL_UNKNOWN_MINUTES, travelMinutes, type Place } from "@/modules/schedule/travel";
+import { addressLine, DEMO_CENTRE } from "@/platform/geocoder";
+import { NOWHERE, SIMULATED_RADIUS_KM, simulatedPosition } from "@/platform/geocoder/simulated";
 import { completeTask, saveTask } from "@/modules/tasks/commands";
 import { newId } from "@/platform/ids";
 import { addDays, dateInZone } from "@/platform/time/zones";
@@ -22,19 +25,75 @@ import type { Made, Step } from "./script";
 /** The seed of the generator: the same seed gives the same year in every copy. */
 const SEED = 20_261_222;
 
-/** The starts of visits in a day. Three hours apart, so a visit of the year (at most 2.5 hours) never meets the next. */
-const SLOTS = ["08:00", "11:00", "14:00"] as const;
-/** The longest visit of the year, from ORDER_SERVICES. */
-const VISIT_MAX_MINUTES = 150;
-/** Time kept free around a visit of the script, for the way to the next one. */
-const GAP_MINUTES = 30;
+const MINUTES_PER_HOUR = 60;
 
-/** The slots of the year that a visit of the script from `start`, `minutes` long, takes from its employee. */
-export function slotsMet(start: string, minutes: number): string[] {
-  const minuteOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
-  const from = minuteOf(start) - GAP_MINUTES;
-  const to = minuteOf(start) + minutes + GAP_MINUTES;
-  return SLOTS.filter((slot) => minuteOf(slot) < to && minuteOf(slot) + VISIT_MAX_MINUTES > from);
+/**
+ * The starts of visits that a day tries first, three hours apart, so most visits of the year leave the next one free.
+ * When they are taken, a busy day of the calendar tries each quarter hour from the first to the last.
+ */
+const SLOTS = ["08:00", "11:00", "14:00"] as const;
+/** Visits start on the quarter hour, from DAY_FROM, and end by DAY_TO: inside the opening hours of every location. */
+const SLOT_STEP_MINUTES = 15;
+const DAY_FROM = "08:00";
+const DAY_TO = "17:00";
+
+/**
+ * The longest travel between two visits of the demo: across the circle of its simulated positions, at the speed of
+ * travel of the schedule. The way to an address without a position is shorter (TRAVEL_UNKNOWN_MINUTES). It is kept
+ * between two visits of one employee on one day when the plan does not know where one of them is, as for the visits of
+ * the tour, so booking never refuses them with `travel_time` (PILOT-B6).
+ */
+export const DEMO_TRAVEL_MINUTES = Math.max(TRAVEL_MIN_MINUTES, TRAVEL_UNKNOWN_MINUTES, Math.ceil(((2 * SIMULATED_RADIUS_KM) / TRAVEL_SPEED_KMH) * MINUTES_PER_HOUR));
+const minuteOf = (time: string) => Number(time.slice(0, 2)) * MINUTES_PER_HOUR + Number(time.slice(3, 5));
+
+/**
+ * The times that employees are booked, as `worker|day` with the minutes of the day from and to of each visit, and its
+ * place when the plan knows it.
+ */
+export type Booked = Map<string, { from: number; to: number; place?: Place }[]>;
+
+/**
+ * The travel between two visits as the schedule counts it, from the positions that the simulated geocoder of the demo
+ * gives their addresses; DEMO_TRAVEL_MINUTES when the plan does not know where one of them is.
+ */
+export function demoTravel(from: Place | undefined, to: Place | undefined): number {
+  return from && to ? (travelMinutes(from, to) ?? DEMO_TRAVEL_MINUTES) : DEMO_TRAVEL_MINUTES;
+}
+
+/** True if a visit from `start`, `minutes` long, leaves room to travel from and to every visit of the employee that day. */
+export function hasRoom(booked: Booked, worker: Worker, day: number, start: string, minutes: number, place?: Place): boolean {
+  const from = minuteOf(start);
+  const to = from + minutes;
+  return (booked.get(`${worker}|${day}`) ?? []).every((visit) => visit.to + demoTravel(visit.place, place) <= from || to + demoTravel(place, visit.place) <= visit.from);
+}
+
+/** Books the time of a visit of an employee. */
+export function book(booked: Booked, worker: Worker, day: number, start: string, minutes: number, place?: Place): void {
+  const key = `${worker}|${day}`;
+  booked.set(key, [...(booked.get(key) ?? []), { from: minuteOf(start), to: minuteOf(start) + minutes, place }]);
+}
+
+/** The time of a minute of the day, such as "09:15". */
+const timeOf = (minute: number) => `${String(Math.floor(minute / MINUTES_PER_HOUR)).padStart(2, "0")}:${String(minute % MINUTES_PER_HOUR).padStart(2, "0")}`;
+
+/** The starts that a day tries for a visit of `minutes`: SLOTS first, then every quarter hour that ends by DAY_TO. */
+function startsFor(minutes: number): string[] {
+  const grid: string[] = [];
+  for (let minute = minuteOf(DAY_FROM); minute + minutes <= minuteOf(DAY_TO); minute += SLOT_STEP_MINUTES) grid.push(timeOf(minute));
+  return [...new Set([...SLOTS.filter((start) => minuteOf(start) + minutes <= minuteOf(DAY_TO)), ...grid])];
+}
+
+/** The address of a customer of the demo: the first, or the rental of a customer of the year that has one. */
+function demoAddress(customer: number, which: number) {
+  if (customer < CUSTOMERS.length) return CUSTOMERS[customer].address;
+  const known = customerOfYear(customer);
+  return which > 0 && known.second.address ? known.second.address : known.address;
+}
+
+/** Where a visit to an address of a customer is, with the position that the demo copy gives that address. */
+function placeOfCustomer(customer: number, which: number): Place {
+  const line = addressLine(demoAddress(customer, which));
+  return { key: `customer:${customer}:${which}`, position: NOWHERE.test(line) ? null : simulatedPosition(line, DEMO_CENTRE) };
 }
 
 /** The services of the orders of the year, alone or in pairs, each pair at most 2.5 hours. */
@@ -51,9 +110,12 @@ const TODAY_VISITS_PER_WORKER = 1;
 
 /**
  * Visits that each field worker gets on top, per day of the full calendar: the days from FULL_FROM_DAY to the end of
- * next week, so the week and day views of the calendar are busy. Each slot holds one visit, and a day has three.
+ * next week, so the week and day views of the calendar are busy, with three visits or more a day for each. A day takes
+ * fewer when its times are full.
  */
-const FULL_DAY_VISITS = 2;
+const FULL_DAY_VISITS = 4;
+/** Customers that a visit of the full calendar chooses from: the one nearest to the other visits of that day goes. */
+const NEARBY_CHOICES = 8;
 /**
  * The first day of the full calendar. Its orders are made after SO-512 of the tour (made 3 days ago), so their
  * numbers come after it and the tour keeps its number.
@@ -108,8 +170,8 @@ export interface YearKit {
   invoiceOf(orderId: string): Promise<string>;
   invoiceTotal(invoiceId: string): Promise<bigint>;
   sourceId(name: string): Promise<string>;
-  /** Times of employees that the script takes already, as `worker|day|start`. */
-  busy: Set<string>;
+  /** Times of employees that the script takes already. */
+  busy: Booked;
 }
 
 /** Mulberry32: small, fast and the same on every machine. */
@@ -206,21 +268,26 @@ export function yearSteps(kit: YearKit): Step[] {
     return result;
   };
   const isAway = (worker: Worker, day: number) => TIME_OFF.some((away) => away.worker === worker && day >= away.from && day <= away.to);
-  /** A free time of a field worker on `day`, taken at once; null when the day is full. */
-  const takeTime = (day: number, only?: Worker): { worker: Worker; start: string } | null => {
+  const minutesOf = (services: Service[]) => services.reduce((sum, key) => sum + SERVICES[key].minutes, 0);
+  /**
+   * A free time of a field worker on `day` for these services at this place, with room to travel, taken at once; null
+   * when the day is full.
+   */
+  const takeTime = (day: number, services: Service[], place: Place, only?: Worker): { worker: Worker; start: string } | null => {
     const workers = only ? [only] : shuffled(FIELD_WORKERS);
+    const minutes = minutesOf(services);
     for (const worker of workers) {
       if (isAway(worker, day)) continue;
-      for (const start of SLOTS) {
-        const key = `${worker}|${day}|${start}`;
-        if (kit.busy.has(key)) continue;
-        kit.busy.add(key);
+      for (const start of startsFor(minutes)) {
+        if (!hasRoom(kit.busy, worker, day, start, minutes, place)) continue;
+        book(kit.busy, worker, day, start, minutes, place);
         return { worker, start };
       }
     }
     return null;
   };
-  const minutesOf = (services: Service[]) => services.reduce((sum, key) => sum + SERVICES[key].minutes, 0);
+  /** Which address of a customer a visit goes to: the first, or for a customer with a rental one of the two. */
+  const addressFor = (customer: number) => (customer >= FIRST_OF_YEAR && customerOfYear(customer).second.address ? random.int(0, 1) : 0);
   const actorOf = (worker: Worker): Actor => (worker === "dina" ? DINA : ANNA);
 
   const pay = async (customer: number, invoiceId: string, amount: bigint, day: number) =>
@@ -232,13 +299,13 @@ export function yearSteps(kit: YearKit): Step[] {
    * The visit of an order and what follows it: held and confirmed when the order is made; for a past day, done with
    * its invoice issued, then paid in full, in part or not at all; for today and later, scheduled.
    */
-  const visitAndMoney = (state: { order: string }, customer: number, services: Service[], when: { day: number; worker: Worker; start: string }, path: Path, confirmAt: Date) => {
+  const visitAndMoney = (state: { order: string }, customer: number, which: number, services: Service[], when: { day: number; worker: Worker; start: string }, path: Path, confirmAt: Date) => {
     const minutes = minutesOf(services);
     const begin = at(when.day, when.start);
     const end = at(when.day, when.start, minutes);
     const visit = { id: "", invoice: "" };
     step(confirmAt, async () => {
-      const addressId = random.pick(addressesOf(customer));
+      const addressId = addressesOf(customer)[which] ?? addressesOf(customer)[0];
       visit.id = (
         await run.run(ANNA, holdAppointment, {
           input: { orderId: state.order, kind: "ON_SITE", startsAt: begin, endsAt: end, addressId, locationId: locationOf(customer), employeeIds: [made.employees[when.worker]!] },
@@ -305,7 +372,7 @@ export function yearSteps(kit: YearKit): Step[] {
     if (roll < 0.23) return "customer_cancelled";
     return "paid";
   };
-  const order = (customer: number, madeAt: Date, services: Service[], when: { day: number; worker: Worker; start: string } | null, path: Path) => {
+  const order = (customer: number, which: number, madeAt: Date, services: Service[], when: { day: number; worker: Worker; start: string } | null, path: Path) => {
     const state = { order: "" };
     step(
       madeAt,
@@ -318,7 +385,7 @@ export function yearSteps(kit: YearKit): Step[] {
     const next = new Date(madeAt.getTime() + MINUTE_MS);
     if (path === "declined") return step(new Date(madeAt.getTime() + 60 * MINUTE_MS), async () => void (await run.run(ANNA, declineOrder, { id: state.order, reason: "We do not work on this kind of system." })));
     if (path === "request_cancelled") return step(new Date(madeAt.getTime() + 24 * 60 * MINUTE_MS), async () => void (await run.run(ANNA, customerCancelOrder, { id: state.order, reason: "Fixed it alone." })));
-    if (when) visitAndMoney(state, customer, services, when, path, next);
+    if (when) visitAndMoney(state, customer, which, services, when, path, next);
   };
 
   for (let day = -DEMO_PAST_DAYS + 12; day <= 14; day++) {
@@ -331,9 +398,10 @@ export function yearSteps(kit: YearKit): Step[] {
       const services = random.pick(ORDER_SERVICES);
       const madeDay = Math.min(day - random.int(1, 6), lastPastDay);
       const customer = customerOn(madeDay);
-      const when = takeTime(day);
+      const which = addressFor(customer);
+      const when = takeTime(day, services, placeOfCustomer(customer, which));
       if (!when) continue;
-      order(customer, at(madeDay, "09:00", random.int(0, 300)), services, { day, ...when }, day > lastPastDay ? "paid" : pathOf(day));
+      order(customer, which, at(madeDay, "09:00", random.int(0, 300)), services, { day, ...when }, day > lastPastDay ? "paid" : pathOf(day));
     }
   }
   // Today: a visit for each field worker who is not away, so /work shows them. Two of them go to the customers of the
@@ -342,8 +410,11 @@ export function yearSteps(kit: YearKit): Step[] {
   const TODAY_CITIES: (readonly string[] | undefined)[] = [undefined, THIRD_LOCATION.cities, SECOND_LOCATION.cities];
   for (const [place, worker] of FIELD_WORKERS.entries()) {
     for (let number = 0; number < TODAY_VISITS_PER_WORKER; number++) {
-      const when = takeTime(0, worker);
-      if (when) order(customerOn(-3, number === 0 ? TODAY_CITIES[place] : undefined), at(-3, "13:00", place * 5), random.pick(ORDER_SERVICES), { day: 0, ...when }, "paid");
+      const services = random.pick(ORDER_SERVICES);
+      const customer = customerOn(-3, number === 0 ? TODAY_CITIES[place] : undefined);
+      const which = addressFor(customer);
+      const when = takeTime(0, services, placeOfCustomer(customer, which), worker);
+      if (when) order(customer, which, at(-3, "13:00", place * 5), services, { day: 0, ...when }, "paid");
     }
   }
 
@@ -410,8 +481,8 @@ export function yearSteps(kit: YearKit): Step[] {
         { takes: { sales_order: 1 } },
       );
       const visitDay = day + 2 + random.int(2, 8);
-      const when = visitDay <= 14 ? takeTime(visitDay) : null;
-      if (when) visitAndMoney(state, customer, services, { day: visitDay, ...when }, visitDay > lastPastDay ? "paid" : random.chance(0.85) ? "paid" : "unpaid", at(day + 3, "09:00", customer % 60));
+      const when = visitDay <= 14 ? takeTime(visitDay, services, placeOfCustomer(customer, 0)) : null;
+      if (when) visitAndMoney(state, customer, 0, services, { day: visitDay, ...when }, visitDay > lastPastDay ? "paid" : random.chance(0.85) ? "paid" : "unpaid", at(day + 3, "09:00", customer % 60));
     }
   }
 
@@ -504,20 +575,37 @@ export function yearSteps(kit: YearKit): Step[] {
 
   // -------------------------------------------------------------------------------------------------------------------
   // A full calendar from two days ago to the end of next week: each field worker who is not away gets up to
-  // FULL_DAY_VISITS more visits a day, in the slots that are still free. Visits of the past days are done and billed.
-  // Last, so the visits above keep their times.
+  // FULL_DAY_VISITS more visits a day, in the times that are still free. Each goes to the customer, of a few, nearest
+  // to the other visits of that worker that day, so the day has short ways and room for its visits. Visits of the past
+  // days are done and billed. Last, so the visits above keep their times.
+
+  /** The customer of a few that is nearest to the visits of the worker on the day, and the address there. */
+  const nearby = (worker: Worker, day: number) => {
+    const visits = kit.busy.get(`${worker}|${day}`) ?? [];
+    let best = { customer: 0, which: 0, minutes: Number.POSITIVE_INFINITY };
+    for (let choice = 0; choice < NEARBY_CHOICES; choice++) {
+      const customer = customerOn(-3);
+      const which = addressFor(customer);
+      const place = placeOfCustomer(customer, which);
+      const minutes = visits.length === 0 ? 0 : Math.min(...visits.map((visit) => demoTravel(visit.place, place)));
+      if (minutes < best.minutes) best = { customer, which, minutes };
+    }
+    return best;
+  };
 
   for (let day = FULL_FROM_DAY; day <= FULL_TO_DAY; day++) {
     const weekday = new Date(`${addDays(today, day)}T12:00:00Z`).getUTCDay();
     if (weekday === 0) continue;
     FIELD_WORKERS.forEach((worker, place) => {
       for (let number = 0; number < FULL_DAY_VISITS; number++) {
-        const when = takeTime(day, worker);
+        const services = random.pick(ORDER_SERVICES);
+        const { customer, which } = nearby(worker, day);
+        const when = takeTime(day, services, placeOfCustomer(customer, which), worker);
         if (!when) return;
         // Made on the morning two days ago, or the day before the visit, always after the order of the tour.
         const madeDay = Math.max(FULL_FROM_DAY, Math.min(day - 1, lastPastDay));
         const madeAt = madeDay === FULL_FROM_DAY ? at(madeDay, "06:00", place * 5 + number) : at(madeDay, "09:00", place * 5 + number);
-        order(customerOn(-3), madeAt, random.pick(ORDER_SERVICES), { day, ...when }, day > lastPastDay ? "paid" : "unpaid");
+        order(customer, which, madeAt, services, { day, ...when }, day > lastPastDay ? "paid" : "unpaid");
       }
     });
   }

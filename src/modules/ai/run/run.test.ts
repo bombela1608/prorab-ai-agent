@@ -111,7 +111,7 @@ describe("an answer of AI", () => {
       ],
     });
     const [first, second] = fake.model.requests.slice(before) as ModelRequest[];
-    expect(first.tools.map((tool) => tool.name)).toEqual(["search_knowledge", "find_services", "find_times", "request_person", "save_request"]);
+    expect(first.tools.map((tool) => tool.name)).toEqual(["search_knowledge", "find_services", "find_times", "propose_booking", "request_person", "save_request"]);
     expect(first.instructions).toContain("Clean Windows Co");
     expect(first.instructions).toContain("Instructions of the owner:\nAlways say thank you.");
     // The clock comes after the messages, from the system; the text of the customer stays as they wrote it (#685).

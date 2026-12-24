@@ -7,11 +7,12 @@ const unique = (name: string) => `${name} ${Date.now().toString(36)}${Math.floor
 /** A US phone that no other test uses. */
 const phone = () => `415 55${Math.floor(Math.random() * 10)} ${String(Math.floor(Math.random() * 1e4)).padStart(4, "0")}`;
 
-async function addCustomer(page: Page, name: string, number: string) {
+async function addCustomer(page: Page, name: string, number: string, email?: string) {
   await page.getByRole("button", { name: "New customer" }).click();
   const drawer = page.getByRole("dialog", { name: "New customer" });
   await drawer.getByLabel("Name", { exact: true }).fill(name);
   await drawer.getByLabel("Phone").fill(number);
+  if (email) await drawer.getByLabel("Email").fill(email);
   await drawer.getByRole("button", { name: "Save" }).click();
   return drawer;
 }
@@ -163,43 +164,64 @@ test("a customer without open orders is archived and leaves the list", async ({ 
   await expect(page.getByText("No customers match the search.")).toBeVisible();
 });
 
-test("two customers are merged after seeing what moves, and the one that stays keeps both phones (PILOT-F7)", async ({ page }) => {
-  await signIn(page, "Owner", "/t/alpha/customers");
-  const kept = unique("Maria");
-  const other = unique("Mia");
-  const otherPhone = phone();
-  await addCustomer(page, other, otherPhone);
+for (const width of [1280, 390]) {
+  test(`two customers are merged after seeing what moves, and the one that stays keeps both phones, at ${width} px (PILOT-F7.5)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await signIn(page, "Owner", "/t/alpha/customers");
+    const kept = unique("Maria");
+    const other = unique("Mia");
+    const otherPhone = phone();
+    // A long email has no place to break, so it shows whether the comparison fits a phone.
+    await addCustomer(page, other, otherPhone, `mia.perez.gonzalez.rentals.${Date.now()}@silverlake-apartments.example`);
+    await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+    const otherUrl = page.url();
+    await page.goto("/t/alpha/customers");
+    await addCustomer(page, kept, phone());
+    await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
+    const keptUrl = page.url();
+    await page.getByRole("button", { name: "More actions" }).click();
+    await page.getByRole("menuitem", { name: "Merge with another customer" }).click();
+    const dialog = page.getByRole("dialog", { name: "Merge two customers" });
+    await dialog.getByLabel("Customer to merge with").fill(other);
+    await dialog.getByRole("option", { name: new RegExp(other) }).click();
+    const table = dialog.getByRole("table", { name: "What stays and what moves" });
+    await expect(table.getByRole("row", { name: /Name/ })).toContainText(kept);
+    await expect(table.getByRole("row", { name: /Phone/ })).toContainText("is added");
+    await expect(table.getByRole("row", { name: /Email/ })).toContainText("silverlake-apartments.example · is added");
+    await expect(dialog.getByText(`This cannot be undone. The name ${other} is kept as a note.`)).toBeVisible();
+    // The comparison fits the dialog, also on a phone: nothing scrolls sideways.
+    expect(await table.evaluate((element) => element.scrollWidth <= (element.closest("[role=dialog]") as HTMLElement).clientWidth)).toBe(true);
+    await expectNoAxeErrors(page);
+    // Swapping makes the other one stay; swapping back keeps this one.
+    await dialog.getByRole("button", { name: "Swap" }).click();
+    await expect(table.getByRole("row", { name: /Name/ })).toContainText(`${other}${kept}`);
+    await dialog.getByRole("button", { name: "Swap" }).click();
+    await dialog.getByRole("button", { name: "Merge customers" }).click();
+    await expect(toasts(page).getByText(`${other} is merged into ${kept}.`)).toBeVisible();
+    expect(page.url()).toBe(keptUrl);
+    await expect(page.getByRole("heading", { name: "Contacts" }).locator("..").getByText(/\(415\) 55/)).toHaveCount(2);
+    // The address of the merged customer opens the one that stays, on the same tab (PILOT-B9).
+    await page.goto(`${otherUrl}?tab=notes`);
+    await expect(page).toHaveURL(`${keptUrl}?tab=notes`);
+    await expect(page.getByRole("heading", { level: 1, name: kept })).toBeVisible();
+    await page.goto("/t/alpha/customers");
+    await page.getByLabel("Search customers").fill(other);
+    await expect(page.getByText("No customers match the search.")).toBeVisible();
+  });
+}
+
+test("a specialist, who changes only own customers, is not offered to merge (PILOT-F7.5)", async ({ page }) => {
+  await signIn(page, "Specialist", "/t/alpha/customers");
+  // A specialist sees only own customers: the empty list has its own "New customer" too.
+  await page.getByRole("button", { name: "New customer" }).first().click();
+  const drawer = page.getByRole("dialog", { name: "New customer" });
+  await drawer.getByLabel("Name", { exact: true }).fill(unique("Sol"));
+  await drawer.getByLabel("Phone").fill(phone());
+  await drawer.getByRole("button", { name: "Save" }).click();
   await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
-  const otherUrl = page.url();
-  await page.goto("/t/alpha/customers");
-  await addCustomer(page, kept, phone());
-  await page.waitForURL(/\/customers\/[0-9a-f-]{36}$/);
-  const keptUrl = page.url();
   await page.getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("menuitem", { name: "Merge with another customer" }).click();
-  const dialog = page.getByRole("dialog", { name: "Merge two customers" });
-  await dialog.getByLabel("Customer to merge with").fill(other);
-  await dialog.getByRole("option", { name: new RegExp(other) }).click();
-  const table = dialog.getByRole("table", { name: "What stays and what moves" });
-  await expect(table.getByRole("row", { name: /Name/ })).toContainText(kept);
-  await expect(table.getByRole("row", { name: /Phone/ })).toContainText("is added");
-  await expect(dialog.getByText(`This cannot be undone. The name ${other} is kept as a note.`)).toBeVisible();
-  await expectNoAxeErrors(page);
-  // Swapping makes the other one stay; swapping back keeps this one.
-  await dialog.getByRole("button", { name: "Swap" }).click();
-  await expect(table.getByRole("row", { name: /Name/ })).toContainText(`${other}${kept}`);
-  await dialog.getByRole("button", { name: "Swap" }).click();
-  await dialog.getByRole("button", { name: "Merge customers" }).click();
-  await expect(toasts(page).getByText(`${other} is merged into ${kept}.`)).toBeVisible();
-  expect(page.url()).toBe(keptUrl);
-  await expect(page.getByRole("heading", { name: "Contacts" }).locator("..").getByText(/\(415\) 55/)).toHaveCount(2);
-  // The address of the merged customer opens the one that stays, on the same tab (PILOT-B9).
-  await page.goto(`${otherUrl}?tab=notes`);
-  await expect(page).toHaveURL(`${keptUrl}?tab=notes`);
-  await expect(page.getByRole("heading", { level: 1, name: kept })).toBeVisible();
-  await page.goto("/t/alpha/customers");
-  await page.getByLabel("Search customers").fill(other);
-  await expect(page.getByText("No customers match the search.")).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Edit" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Merge with another customer" })).toHaveCount(0);
 });
 
 for (const [role, sees, manages] of [

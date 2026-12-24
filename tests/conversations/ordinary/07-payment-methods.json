@@ -1,0 +1,35 @@
+{
+  "name": "How to pay",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Can I pay by card?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "payment card cash check"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Yes, we take cash, check and card. Payment is due when the work is done."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge"
+    ],
+    "say": [
+      "card"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

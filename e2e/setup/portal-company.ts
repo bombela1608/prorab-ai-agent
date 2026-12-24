@@ -1,5 +1,6 @@
 // Prepares the company of e2e/portal.spec.ts with the code of the app (see roles-company.ts for why it runs in tsx): an
-// owner and two customers with an email, who may sign in to the portal of the company (PILOT-B7). The portal pages come
+// owner, whose session it prints for the staff pages, and two customers with an email, who may sign in to the portal of
+// the company (PILOT-B7). The portal pages come
 // with PILOT-F6, and a production server takes only the stored operations of its pages, so the spec checks the result
 // in the tables through the commands below.
 // `sessions <slug> <email>` prints the open sessions of the customer login of the address in the company.
@@ -44,6 +45,8 @@ async function main() {
   console.log(
     JSON.stringify({
       slug: company.slug,
+      company: `Company ${company.slug}`,
+      cookie: login.cookie,
       customer: await customer(`Kit Known ${stamp}`, `kit-${stamp}@company.example`),
       coded: await customer(`Cody Code ${stamp}`, `cody-${stamp}@company.example`),
     }),

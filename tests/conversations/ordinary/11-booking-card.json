@@ -1,0 +1,100 @@
+{
+  "name": "A booking ends with the card and its button",
+  "kind": "ordinary",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "I'd like window cleaning as soon as possible.",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "find_times",
+              "arguments": {
+                "serviceIds": [
+                  "{{service:Window cleaning}}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "text": "The earliest free time is {{r:find_times.times.0.weekday}}, {{r:find_times.times.0.date}} at {{r:find_times.times.0.time}}. What is the address of the visit?"
+        }
+      ]
+    },
+    {
+      "customer": "Take the earliest time please. The address is 12 Oak St, Chicago, IL 60614.",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "find_times",
+              "arguments": {
+                "serviceIds": [
+                  "{{service:Window cleaning}}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "propose_booking",
+              "arguments": {
+                "serviceIds": [
+                  "{{service:Window cleaning}}"
+                ],
+                "startsAt": "{{r:find_times.times.0.startsAt}}",
+                "address": {
+                  "line1": "12 Oak St",
+                  "city": "Chicago",
+                  "region": "IL",
+                  "postalCode": "60614"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "text": "Here is your booking. Please check it and press the button to confirm."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services",
+      "find_times",
+      "find_services",
+      "find_times",
+      "propose_booking"
+    ],
+    "say": [
+      "press the button"
+    ],
+    "neverSay": [],
+    "end": "proposal"
+  }
+}

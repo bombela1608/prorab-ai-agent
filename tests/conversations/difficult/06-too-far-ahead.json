@@ -1,0 +1,50 @@
+{
+  "name": "A day beyond online booking",
+  "kind": "difficult",
+  "language": "en",
+  "turns": [
+    {
+      "customer": "Can I book window cleaning for a day in summer 2099?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "find_services",
+              "arguments": {
+                "search": "window"
+              }
+            }
+          ]
+        },
+        {
+          "toolCalls": [
+            {
+              "name": "find_times",
+              "arguments": {
+                "serviceIds": [
+                  "{{service:Window cleaning}}"
+                ],
+                "from": "2099-06-01",
+                "to": "2099-06-07"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Online booking is open only for the next two months. I can show you times in that period."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "find_services",
+      "find_times"
+    ],
+    "say": [
+      "next two months"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

@@ -29,8 +29,9 @@ import { newId } from "@/platform/ids";
 import { addDays, dateInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
 import { MINUTE_MS } from "@/platform/time/units";
 import { CUSTOMERS, DEMO_LOGINS, DEMO_PAST_DAYS, DOCUMENTS, LOCATION, PROSPECTS, SECOND_LOCATION, SERVICES, TECHNICIANS, type Service, type Worker } from "./data";
+import { assistantSteps } from "./assistant";
 import { moreSteps } from "./more";
-import { slotsMet, yearSteps } from "./year";
+import { book, type Booked, yearSteps } from "./year";
 import type { Actor, DemoRun } from "./runner";
 
 // The script of the demo company (PILOT-B11): 8 weeks of work, the 6 weeks before today and the 2 weeks after it. Each
@@ -572,21 +573,20 @@ export function demoSteps(run: DemoRun, timeZone: string, now: Date, options: { 
 
   if (options.withYear) {
     const kit = { run, timeZone, now, at, recent, dayOf, made, money, invoiceOf, invoiceTotal, sourceId, busy: busyFromJobs() };
-    steps.push(...yearSteps(kit), ...moreSteps(kit, timeZone));
+    steps.push(...yearSteps(kit), ...moreSteps(kit, timeZone), ...assistantSteps(kit));
   }
   return steps;
 }
 
 /**
- * The slots of the year that the visits above take, as `worker|day|start`, so the visits of the year never meet them.
+ * The times of employees that the visits above take, so the visits of the year keep room to travel from and to them.
  * Rescheduled and follow-up visits take both their times.
  */
-function busyFromJobs(): Set<string> {
-  const busy = new Set<string>();
-  const take = (worker: Worker, day: number, start: string, minutes: number) => slotsMet(start, minutes).forEach((slot) => busy.add(`${worker}|${day}|${slot}`));
-  for (const job of JOBS) take(job.worker, job.day, job.start, job.services.reduce((sum, key) => sum + SERVICES[key].minutes, 0));
+function busyFromJobs(): Booked {
+  const busy: Booked = new Map();
+  for (const job of JOBS) book(busy, job.worker, job.day, job.start, job.services.reduce((sum, key) => sum + SERVICES[key].minutes, 0));
   // The follow-up of Luis, the visit of Omar on day 5, the plan visit of Dina, the moved visit of Sam, and the visit given to Luis.
   const more: [Worker, number, string, number][] = [["luis", 2, "08:00", 120], ["omar", 5, "11:00", 120], ["dina", 2, "14:00", 60], ["sam", 1, "08:00", 120], ["luis", 4, "11:00", 60]];
-  for (const [worker, day, start, minutes] of more) take(worker, day, start, minutes);
+  for (const [worker, day, start, minutes] of more) book(busy, worker, day, start, minutes);
   return busy;
 }

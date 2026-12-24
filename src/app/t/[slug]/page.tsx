@@ -5,6 +5,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import {
+  AssistantActivityDocument,
   DashboardDocument,
   DashboardLocationsDocument,
   DayVisitsDocument,
@@ -35,6 +36,7 @@ import { t } from "@/ui/messages";
 import { PageHeader } from "@/ui/page-header";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardBlock } from "@/ui/dashboard-block";
+import { ASSISTANT_DAYS, AssistantBlock, type AssistantActivity } from "./dashboard-assistant";
 import { ApprovalsBlock } from "./approvals-block";
 import { APPROVALS_SHOWN, waitingQuotesOf } from "./approvals-model";
 import { AttentionList } from "./attention-list";
@@ -198,6 +200,14 @@ export default async function CompanyStart({ params, searchParams }: { params: P
           .then((answer) => answer.conversations)
           .catch(failed)
       : null;
+  // "Assistant" (PILOT-F7.D20): what AI did in the last 7 days, today included, for those who may read conversations
+  // and AI; the cost only for those with billing.read.
+  const assistant =
+    can("ai.read") && can("conversation.read")
+      ? runOperation(context, AssistantActivityDocument, {
+          period: { from: zonedToUtcOrThrow(addDays(day.date, 1 - ASSISTANT_DAYS), "00:00", zone).toISOString(), to: day.to.toISOString() },
+        }).catch(failed)
+      : null;
   const base = `/t/${encodeURIComponent(slug)}`;
   // PILOT-F7.D26: the time the blocks were loaded, and the live updates of Waiting, Today, My tasks and Needs attention.
   const actions = (
@@ -338,6 +348,11 @@ export default async function CompanyStart({ params, searchParams }: { params: P
               newLead={hasPage(slug, "/leads", can) ? `${base}/leads?lead=new` : null}
               newOrder={hasPage(slug, "/orders", can) ? `${base}/orders/new` : null}
             />
+          </Suspense>
+        )}
+        {assistant && (
+          <Suspense fallback={loading(t("dashboard.assistant.title"), SLOT.aiActivity)}>
+            <AssistantLoaded activity={assistant} today={day.date} slug={slug} canSetUp={hasPage(slug, "/settings/assistant", can) && can("ai.manage")} />
           </Suspense>
         )}
         {quotes && (
@@ -485,6 +500,10 @@ async function RevenueBlock({ numbers, base, invoices }: { numbers: Numbers; bas
 
 async function WeekBlock({ week, today, base, canPlan }: { week: Promise<WeekDay[] | null>; today: string; base: string; canPlan: boolean }) {
   return <VisitsThisWeek days={await week} today={today} base={base} canPlan={canPlan} className={SLOT.week} />;
+}
+
+async function AssistantLoaded({ activity, ...rest }: { activity: Promise<AssistantActivity | null>; today: string; slug: string; canSetUp: boolean }) {
+  return <AssistantBlock activity={await activity} className={SLOT.aiActivity} {...rest} />;
 }
 
 async function PipelineBlock({ numbers, slug }: { numbers: Numbers; slug: string }) {

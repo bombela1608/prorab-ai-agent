@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 // The staff endpoint first: it loads the modules in the order of the app, which their links to each other need.
 import "@/platform/graphql/endpoints";
 import { registerHandlers } from "@/handlers";
 import { readSettings } from "@/modules/company/queries";
+import { receiveVisitorMessage, visitorContext } from "@/modules/conversations/visitor";
 import { readOwnerDashboard } from "@/modules/reports/dashboard";
+import { visitFits } from "@/modules/schedule/conflicts";
 import { staffAccess, staffContext } from "@/modules/team/access";
+import { executeCommand } from "@/platform/commands";
 import { createDatabase } from "@/platform/db";
 import { emailSender } from "@/platform/email";
 import type { FakeEmailSender } from "@/platform/email/fake";
@@ -22,6 +25,14 @@ process.env.FILES_ADAPTER = "fake";
 process.env.EMAIL_ADAPTER = "fake";
 process.env.EVENTS_ADAPTER = "fake";
 process.env.EMBEDDINGS_ADAPTER = "fake";
+
+// A model of AI_MODEL is set, as on production: the copy must never call it, during the build or after (PILOT-B11).
+const provider = vi.hoisted(() => ({ model: null as unknown as ReturnType<typeof import("@/modules/ai/model/fake").createFakeLanguageModel> }));
+vi.mock("@/modules/ai/model/select", async () => {
+  const { createFakeLanguageModel } = await import("@/modules/ai/model/fake");
+  provider.model = createFakeLanguageModel({ id: "fake:provider" });
+  return { languageModels: () => ({ main: provider.model, fallback: null }) };
+});
 
 const owner = createDatabase(inject("ownerDatabaseUrl"));
 let copy: { id: string; slug: string };
@@ -101,7 +112,8 @@ describe("a copy of the demo company", () => {
     expect(sizes.customers).toBeGreaterThanOrEqual(150);
     expect(sizes.customers).toBeLessThanOrEqual(250);
     expect(sizes.orders).toBeGreaterThanOrEqual(400);
-    expect(sizes.orders).toBeLessThanOrEqual(700);
+    // The full calendar of the coming days has about 4 visits a day for each field worker (PILOT-B6).
+    expect(sizes.orders).toBeLessThanOrEqual(950);
     expect(sizes.leads).toBeGreaterThanOrEqual(150);
     expect(sizes.invoices).toBeGreaterThanOrEqual(300);
     expect(sizes.conversations).toBeGreaterThanOrEqual(40);
@@ -151,12 +163,48 @@ describe("a copy of the demo company", () => {
     expect(visits.length).toBeGreaterThan(150);
   });
 
+  it("gives each field worker three visits or more a working day on average in the coming days", async () => {
+    const zone = DEMO_COMPANY.timeZone;
+    const dayOf = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date);
+    const today = dayOf(new Date());
+    const visits = await owner.appointmentAssignment.findMany({
+      where: { tenantId: copy.id, appointment: { status: { in: ["scheduled", "held"] }, startsAt: { gt: new Date() } } },
+      select: { appointment: { select: { startsAt: true } }, employee: { select: { fullName: true } } },
+    });
+    const away = await owner.timeOff.findMany({ where: { tenantId: copy.id }, select: { startsAt: true, endsAt: true, employee: { select: { fullName: true } } } });
+    const workers = ["Dina Roy", "Luis Garcia", "Sam Lee", "Omar Aziz", "Priya Shah", "Marco Ruiz", "Nina Brandt", "Tom Becker"];
+    // From tomorrow for 12 days, as far as the full calendar reaches, without Sundays and days away.
+    let workerDays = 0;
+    let count = 0;
+    for (let offset = 1; offset <= 12; offset++) {
+      const noon = new Date(Date.parse(`${today}T12:00:00Z`) + offset * 86_400_000);
+      const day = noon.toISOString().slice(0, 10);
+      if (noon.getUTCDay() === 0) continue;
+      for (const worker of workers) {
+        if (away.some((row) => row.employee.fullName === worker && dayOf(row.startsAt) <= day && dayOf(new Date(row.endsAt.getTime() - 1)) >= day)) continue;
+        workerDays += 1;
+        count += visits.filter((visit) => visit.employee.fullName === worker && dayOf(visit.appointment.startsAt) === day).length;
+      }
+    }
+    expect(workerDays).toBeGreaterThan(60);
+    expect(count / workerDays).toBeGreaterThanOrEqual(3);
+  });
+
   it("has visits today at each location, so the calendar of any location shows work", async () => {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(new Date());
     const visits = await owner.appointment.findMany({ where: { tenantId: copy.id, status: { in: ["scheduled", "held"] } }, select: { startsAt: true, location: { select: { name: true } } } });
     const places = new Set(visits.filter((visit) => new Intl.DateTimeFormat("en-CA", { timeZone: DEMO_COMPANY.timeZone }).format(visit.startsAt) === today).map((visit) => visit.location.name));
     const locations = await owner.location.findMany({ where: { tenantId: copy.id, archivedAt: null }, select: { name: true } });
     expect([...places].sort()).toEqual(locations.map((location) => location.name).sort());
+  });
+
+  it("leaves room to travel between the visits of each employee, so no visit of the calendar is marked with travel_time", async () => {
+    const marked = await withTenant(copy.id, async (tx) => {
+      const visits = await tx.appointment.findMany({ where: { status: { in: ["held", "scheduled", "en_route", "arrived", "in_progress"] } }, select: { id: true, kind: true, status: true, addressId: true, locationId: true, orderId: true, startsAt: true, endsAt: true, holdExpiresAt: true, location: { select: { timeZone: true, businessHours: true } }, assignments: { select: { employeeId: true } } } });
+      const fits = await visitFits(tx, { tenantId: copy.id, now: new Date() }, visits);
+      return visits.filter((visit) => fits.get(visit.id)!.conflicts.includes("travel_time")).length;
+    });
+    expect(marked).toBe(0);
   });
 
   it("has a member for each role, chats with a person now, and tasks of the specialist", async () => {
@@ -268,6 +316,23 @@ describe("a copy of the demo company", () => {
   it("sends no email and makes no call to the embedding service through the adapters of the process (Done when 6)", () => {
     expect((emailSender() as FakeEmailSender).sent).toEqual([]);
     expect((embedder() as FakeEmbedder).embedded).toEqual([]);
+  });
+
+  it("has the assistant's week, and once built hands a new chat to a person without calling a model", async () => {
+    expect(await owner.aiRun.count({ where: { tenantId: copy.id, model: "fake:demo" } })).toBeGreaterThan(0);
+    const widget = await owner.channelAccount.findFirstOrThrow({ where: { tenantId: copy.id, kind: "web" }, select: { id: true } });
+    const written = await executeCommand(
+      receiveVisitorMessage,
+      visitorContext(copy.id, newId()),
+      { channelId: widget.id, visitorHash: `visitor-${newId()}`, clientId: newId(), body: "Can someone come tomorrow?" },
+      { idempotencyKey: newId() },
+    );
+    if (!written.ok) throw new Error(JSON.stringify(written.errors));
+    const conversationId = (written.value as { conversationId: string }).conversationId;
+    while ((await eventBus().deliver(new Date(), { tenantId: copy.id })) > 0);
+    expect((await owner.conversation.findUniqueOrThrow({ where: { id: conversationId } })).status).toBe("human_queued");
+    expect(await owner.aiRun.count({ where: { conversationId } })).toBe(0);
+    expect(provider.model.requests).toEqual([]);
   });
 
   it("has balances that equal the sum of the payments (Done when 7)", async () => {

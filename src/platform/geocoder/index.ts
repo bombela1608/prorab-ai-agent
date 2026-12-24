@@ -54,3 +54,12 @@ export async function geocoderFor(tenantId: string): Promise<Geocoder> {
   demo ??= createSimulatedGeocoder({ centre: DEMO_CENTRE });
   return demo;
 }
+
+/**
+ * Are positions of this company looked up? Yes with GEOCODER_ADAPTER, and always for a copy of the demo company. Without,
+ * every address lacks a position, and travel is not checked rather than counted as 30 minutes (PILOT-B6, decided
+ * 2026-12-22). Cost: isDemoCompany.
+ */
+export async function geocoderSetUp(tenantId: string): Promise<boolean> {
+  return config().GEOCODER_ADAPTER !== undefined || (await isDemoCompany(tenantId));
+}

@@ -43,6 +43,8 @@ import { fileResolvers } from "./files";
 import { importResolvers } from "./imports";
 import { INVOICE_MONEY_FIELDS, invoiceMoney, invoiceResolvers, pilotInvoiceEvents, settleCustomers } from "./invoices";
 import { brandingResolvers } from "./branding";
+import { portalResolvers } from "./portal";
+import { portalSchema } from "@/platform/graphql/portal/schema";
 import { demoKnowledgeRecords, knowledgeRecords, knowledgeResolvers } from "./knowledge";
 import { aiRecords, aiResolvers } from "./ai";
 import { REAL_OPERATIONS } from "./real-operations";
@@ -55,6 +57,8 @@ import { leadRecords, leadResolvers, linkWonOrder } from "./leads";
 import { notificationRecords, notificationResolvers, notificationSubscription } from "./notifications";
 import { announce, live as mockLive, liveResolvers } from "./live";
 import { alphaTimeOff, scheduleResolvers } from "./schedule";
+import { alphaShifts, shiftResolvers } from "./shifts";
+import { alphaSkills, skillResolvers } from "./skills";
 import { dashboardResolvers } from "./dashboard";
 import { searchResolvers } from "./search";
 import { membersOf, teamResolvers, type TeamDeps } from "./team";
@@ -122,6 +126,9 @@ export function storeOf(tenantId: string): Store {
   return store;
 }
 
+/** The first request without a visit: the order of the accepted example quote, which waits for "Plan visit" (PILOT-F4). */
+const firstRequest = (orders: MockRecord[]) => orders.find((order) => order.status === "REQUESTED" && (order.appointments as unknown[]).length === 0) ?? null;
+
 /**
  * The records of alpha: the setup, leads and customers, and orders with visits today and tomorrow. The demo company
  * gets the same records with its own logins: Anna Lopez in place of the owner of alpha, and the emails of the members
@@ -136,7 +143,11 @@ function alphaRecords(demo = false): Record<string, unknown[]> {
   const services = alphaServices() as unknown as Parameters<typeof alphaOrders>[0]["services"];
   const orders = alphaOrders({ customers: leads.Customer, services, employees, location: { id: location.id, timeZone: String(location.timeZone) }, south });
   const timeOff = alphaTimeOff({ employees, zone: String(location.timeZone) });
-  const records: Record<string, unknown[]> = { Employee: employees.map((employee) => employeeRecord(employee, domain)), Location: alphaLocations(), CatalogItem: alphaServices(), TaxRate: alphaTaxRates(), TimeOff: timeOff, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices()), ...serviceAreaRecords(location, "USD") };
+  const shifts = alphaShifts({ employees, location: { id: location.id, timeZone: String(location.timeZone) } });
+  const employeeRecords = employees.map((employee) => employeeRecord(employee, domain));
+  const serviceRecords = alphaServices() as unknown as MockRecord[];
+  const skillRecords = alphaSkills({ employees: employeeRecords, services: serviceRecords });
+  const records: Record<string, unknown[]> = { Employee: employeeRecords, Location: alphaLocations(), CatalogItem: serviceRecords, Skill: skillRecords, TaxRate: alphaTaxRates(), TimeOff: timeOff, Shift: shifts, ...leads, ...orders, ...conversationRecords(leads.Customer), ...notificationRecords({ ...leads, ...orders }), ...taskRecords({ ...leads, ...orders }, owner, alphaColleague(employees)), ...knowledgeRecords(), ...aiRecords("USD"), ...quoteRecords(leads.Customer, { id: location.id, timeZone: String(location.timeZone) }, owner, alphaServices(), Date.now(), firstRequest(orders.SalesOrder)), ...serviceAreaRecords(location, "USD") };
   if (!demo) return records;
   // The demo company has more of the pages that a visitor opens first: the inbox, the tasks and the knowledge (PILOT-B11).
   const specialist = employees.find((entry) => entry.fullName === DEMO_LOGINS.specialist.fullName);
@@ -501,6 +512,13 @@ const customers = customerResolvers({
   countryOf: (tenantId) => mockTenants().find((tenant) => tenant.id === tenantId)?.country ?? "US",
 });
 
+/** The employee of a person whose range of the permission is "own", or undefined for every employee. */
+function ownEmployeeIdOf(context: GraphQLContext, permission: string): string | null | undefined {
+  const session = context.session as MockSession;
+  if (roleByName(session.role).permissions.find((entry) => entry.permission === permission)?.scope !== "OWN") return undefined;
+  return ownEmployee(session, storeOf(session.tenantId).all("Employee"))?.id ?? null;
+}
+
 const schedule = scheduleResolvers({
   storeOf,
   connection,
@@ -509,13 +527,12 @@ const schedule = scheduleResolvers({
     return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
   },
   transitionTo: (record, event) => transitionTo(catalog, record, event),
-  ownEmployeeId: (context, permission) => {
-    const session = context.session as MockSession;
-    if (roleByName(session.role).permissions.find((entry) => entry.permission === permission)?.scope !== "OWN") return undefined;
-    return ownEmployee(session, storeOf(session.tenantId).all("Employee"))?.id ?? null;
-  },
+  ownEmployeeId: ownEmployeeIdOf,
   locationIdsOf: (context) => (context.session as MockSession).locationIds ?? null,
 });
+
+const shifts = shiftResolvers({ storeOf, ownEmployeeId: ownEmployeeIdOf });
+const skills = skillResolvers({ storeOf });
 
 const conversations = conversationResolvers({
   storeOf,
@@ -534,10 +551,18 @@ const branding = brandingResolvers({ storeOf, legalNameOf: (tenantId) => teamDep
 
 const invoices = invoiceResolvers({ storeOf, connection, actorName: (context) => loginOf(context.session as MockSession).fullName });
 
+/** Who approves a quote in the mock: owners and admins, as their limits have no end (PILOT-B4). */
+const APPROVER_ROLES = ["Owner", "Admin"];
+
 const quotes = quoteResolvers({ storeOf, priceLines: orders.priceLines, actorOf: (context) => {
   const session = context.session as MockSession;
   return { type: "MEMBER", id: session.actor.id ?? "", name: loginOf(session).fullName };
-}, roleOf: (context) => (context.session as MockSession).role });
+}, roleOf: (context) => (context.session as MockSession).role,
+// Every role of the example login has its name, so the author is left out by id and by name.
+approversOf: (tenantId, author) =>
+  membersOf(teamDeps, tenantId)
+    .filter((member) => member.status === "ACTIVE" && APPROVER_ROLES.includes(String((member.role as { name: string }).name)) && member.id !== author.id && member.name !== author.name)
+    .map((member) => ({ id: String(member.id), name: String(member.name) })) });
 
 const tasks = taskResolvers({
   storeOf,
@@ -606,6 +631,8 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...customers.Query,
     ...orders.Query,
     ...schedule.Query,
+    ...shifts.Query,
+    ...skills.Query,
     ...invoices.Query,
     ...conversations.Query,
     ...notifications.Query,
@@ -666,6 +693,8 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
     ...customers.Mutation,
     ...orders.Mutation,
     ...schedule.Mutation,
+    ...shifts.Mutation,
+    ...skills.Mutation,
     ...files.Mutation,
     ...invoices.Mutation,
     ...conversations.Mutation,
@@ -706,6 +735,7 @@ const staffResolvers: Record<string, Record<string, Resolver>> = {
           hiredOn: null,
           leftOn: null,
           membership: null,
+          skills: [],
           ...fields,
         });
         return { employee: created, errors: [] };
@@ -935,6 +965,8 @@ function mockSchema(
 
 export const mockStaffSchema = mockSchema(staffSchema, staffResolvers, true, { ...liveResolvers({ storeOf }).Subscription, ...conversations.Subscription, ...notificationSubscription });
 export const mockAccountSchema = mockSchema(accountSchema, accountResolvers, false);
+/** The portal of a company host (PILOT-F4): its public operations; every other one answers NOT_IMPLEMENTED. */
+export const mockPortalSchema = mockSchema(portalSchema, portalResolvers({ storeOf, tenants: mockTenants, alphaId: TENANTS[0].id }), false);
 
 /** A new example conversation in alpha, for e2e specs of the inbox (POST /mock/conversations). Returns its id. */
 export function newMockConversation(kind: MockConversationKind): string {

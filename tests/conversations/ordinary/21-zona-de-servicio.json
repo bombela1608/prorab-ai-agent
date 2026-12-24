@@ -1,0 +1,35 @@
+{
+  "name": "La zona de la empresa, en español",
+  "kind": "ordinary",
+  "language": "es",
+  "turns": [
+    {
+      "customer": "¿Trabajan en Skokie?",
+      "fake": [
+        {
+          "toolCalls": [
+            {
+              "name": "search_knowledge",
+              "arguments": {
+                "question": "service area Skokie"
+              }
+            }
+          ]
+        },
+        {
+          "text": "Sí, trabajamos en Chicago, Evanston, Oak Park y Skokie."
+        }
+      ]
+    }
+  ],
+  "expect": {
+    "tools": [
+      "search_knowledge"
+    ],
+    "say": [
+      "Skokie"
+    ],
+    "neverSay": [],
+    "end": "replied"
+  }
+}

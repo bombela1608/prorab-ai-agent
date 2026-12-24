@@ -132,6 +132,9 @@ test("a lead changed by another person at the same time is shown as it is now", 
 });
 
 test("moving to Lost asks for the reason", async ({ page }) => {
+  // Wide enough that New and Lost are both in view: the board has six stages since "Quoted" (PILOT-B4), and dragging
+  // to a column out of view drops nowhere.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await signIn(page, "Owner", "/t/alpha/leads");
   const name = unique("Max");
   await addLead(page, { name, phone: "+1 415 555 0166", need: "Tiles" });

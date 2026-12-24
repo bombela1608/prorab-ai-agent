@@ -11,6 +11,7 @@ import type { GraphQLContext } from "@/platform/graphql/context";
 import { allowed } from "@/platform/graphql/session";
 import { newId } from "@/platform/ids";
 import type { MockTenant } from "./fixtures";
+import { requirementsOf } from "./skills";
 import type { MockRecord, Store } from "./store";
 import { DAY_MS } from "@/platform/time/units";
 
@@ -242,6 +243,9 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         const sku = input.sku?.trim() || null;
         const id = typeof args.id === "string" ? args.id : null;
         if (sku && store.all("CatalogItem").some((other) => other.id !== id && other.sku === sku)) errors.push(error("VALIDATION", "taken", "Another service has this SKU.", ["input", "sku"]));
+        // PILOT-B6: the skills the service needs. Without a list the service keeps its own; a list, also an empty one, replaces them.
+        const needs = requirementsOf(store, (args.input as { requirements?: unknown }).requirements);
+        errors.push(...needs.errors);
         if (errors.length > 0) return { catalogItem: null, errors };
 
         const fields = {
@@ -259,14 +263,14 @@ export function setupResolvers({ storeOf, tenantOf, connection, membersOf }: Set
         if (!id) {
           // PILOT-B3: a service without a place is done at the customer.
           const place = input.place ?? "CUSTOMER";
-          return { catalogItem: store.put({ __typename: "CatalogItem", id: newId(), createdAt: now, updatedAt: now, version: 1, archivedAt: null, ...fields, place }), errors: [] };
+          return { catalogItem: store.put({ __typename: "CatalogItem", id: newId(), createdAt: now, updatedAt: now, version: 1, archivedAt: null, ...fields, place, requirements: needs.requirements ?? [] }), errors: [] };
         }
         const current = store.get("CatalogItem", id);
         if (!current || !isService(current)) return { catalogItem: null, errors: [error("NOT_FOUND", null, "No service has this id.", ["id"])] };
         if (typeof args.version === "number" && args.version !== current.version) {
           return { catalogItem: current, errors: [error("CONFLICT", "version_old", "The service was changed in the meantime.", null)] };
         }
-        Object.assign(current, fields, { place: input.place ?? current.place ?? "CUSTOMER", updatedAt: now, version: Number(current.version) + 1 });
+        Object.assign(current, fields, { place: input.place ?? current.place ?? "CUSTOMER", updatedAt: now, version: Number(current.version) + 1 }, needs.requirements ? { requirements: needs.requirements } : {});
         return { catalogItem: current, errors: [] };
       },
       catalogItemArchive: (_parent, args, context) => {

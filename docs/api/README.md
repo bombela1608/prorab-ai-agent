@@ -99,6 +99,9 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `VALIDATION` | `date_taken` | A date of opening hours has two special days |
 | `VALIDATION` | `archived` | The service is archived. A new line, a new order or a price check cannot have it; a line that has it already keeps it |
 | `VALIDATION` | `not_positive`, `too_high` | A quantity or an amount is not above zero, or a discount is more than the price of its line |
+| `VALIDATION` | `shift_overlap` | The employee has another shift at this time |
+| `VALIDATION` | `postal_code_taken` | Another location lists these postal codes; `details.postalCodes` names them |
+| `VALIDATION` | `not_supported` | A travel fee other than zero: travel fees are not charged yet |
 | `VALIDATION` | `more_than_left` | A refund is more than is left of its payment, or of the money of its payment on the invoice; a credit note is more than the total minus earlier credit notes |
 | `VALIDATION` | `other_order` | `paymentAllocate` names an invoice of another order than the one the money was taken for |
 | `VALIDATION` | `invoice_required` | The payment of a refund is on several invoices, and its credit is not enough. Name the invoice |
@@ -143,7 +146,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `total_not_positive` | The invoice has no lines or its total is zero |
 | `GUARD_FAILED` | `order_cancelled` | The order of the draft is cancelled; the draft can only be thrown away |
 | `GUARD_FAILED` | `has_payments` | The invoice has payments and cannot be voided |
-| `GUARD_FAILED` | `amount_too_high` | More than the balance of the invoice or order |
+| `GUARD_FAILED` | `amount_too_high` | More than the balance of the invoice or order, or deposits that would reach the total of the order |
 | `GUARD_FAILED` | `not_refundable` | Only a payment that came in, and is not refunded in full, can be refunded |
 | `GUARD_FAILED` | `travel_time`, `skill_missing` | Too little time to travel, or no employee of the visit has a needed skill |
 | `GUARD_FAILED` | `outside_area` | No location serves this postal code online |
@@ -153,6 +156,7 @@ A quote above the author's limit is not an error. It comes back with `status: PE
 | `GUARD_FAILED` | `own_quote`, `above_limit` | The person wrote the quote, or their own limit does not cover it |
 | `APPROVAL_REQUIRED` | `above_limit` | A price or discount on an order or invoice is above the limit of the person. Someone whose limit covers it makes the change |
 | `GUARD_FAILED` | `deposit_unpaid` | The order has an open deposit invoice |
+| `GUARD_FAILED` | `deposit_billed` | A credit note, or a refund with one, on a deposit whose order has an issued final invoice, which already subtracts it |
 | `GUARD_FAILED` | `card_payment` | A card payment is given back with a refund, not taken back |
 | `GUARD_FAILED` | `not_refundable` | Only a payment that is `SUCCEEDED` or `PARTIALLY_REFUNDED` can be refunded |
 | `GUARD_FAILED` | `not_connected` | Stripe does not accept payments for this company |

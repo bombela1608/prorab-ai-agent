@@ -1463,9 +1463,10 @@ create table skill (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   version integer not null default 1,
-  unique (tenant_id, id),
-  unique (tenant_id, name)
+  unique (tenant_id, id)
 );
+-- Names are unique in a company without regard to case.
+create unique index skill_tenant_id_lower_name_key on skill (tenant_id, lower(name));
 select apply_tenant_policy('skill');
 
 create table employee_skill (
@@ -1522,7 +1523,8 @@ create table service_requirement (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (num_nonnulls(skill_id, resource_kind) = 1)
+  check (num_nonnulls(skill_id, resource_kind) = 1),
+  check (quantity > 0)
 );
 create index on service_requirement (tenant_id, catalog_item_id);
 select apply_tenant_policy('service_requirement');
@@ -1678,7 +1680,8 @@ create table shift (
   updated_at timestamptz not null default now(),
   version integer not null default 1,
   unique (tenant_id, id),
-  check (ends_at > starts_at)
+  check (ends_at > starts_at),
+  exclude using gist (tenant_id with =, employee_id with =, tstzrange(starts_at, ends_at) with &&)
 );
 create index on shift (tenant_id, employee_id, starts_at);
 select apply_tenant_policy('shift');
@@ -1832,11 +1835,11 @@ create table integration_connection (
   version integer not null default 1,
   unique (tenant_id, id)
 );
-create unique index on integration_connection (tenant_id, provider_id, external_account_id) where status <> 'disconnected';
+create unique index on integration_connection (provider_id, external_account_id) where status <> 'disconnected';
 create index on integration_connection (tenant_id, status);
 select apply_tenant_policy('integration_connection');
-create policy system_access on integration_connection to app_system using (true) with check (true);
-grant select, update on integration_connection to app_system;
+create policy system_read on integration_connection for select to app_system using (true);
+grant select on integration_connection to app_system;
 
 create table inbound_event (
   id uuid primary key,

@@ -44,6 +44,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
     slug === DEMO_SLUG ? runOperation(context, DemoRecordsDocument, {}).then((data) => data.demoRecords, () => null) : null,
   ]);
   const permissions = shell.me.role.permissions.map((entry) => entry.permission);
+  const permissionsForAll = shell.me.role.permissions.filter((entry) => entry.scope === "ALL").map((entry) => entry.permission);
   const has = new Set(permissions);
   const waiting = waitingCount?.conversations.totalCount ?? 0;
   const counts = { [INBOX_MENU_KEY]: waiting };
@@ -54,7 +55,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
     .map((membership) => ({ slug: membership.tenantSlug, name: membership.tenantName }));
 
   return (
-    <ShellProvider value={{ slug, memberId: shell.me.id, tenantStatus: shell.tenant.status, isDemo: shell.tenant.isDemo, permissions }}>
+    <ShellProvider value={{ slug, memberId: shell.me.id, tenantStatus: shell.tenant.status, isDemo: shell.tenant.isDemo, permissions, permissionsForAll }}>
       <GraphQLProvider slug={slug}>
         <ToastProvider>
           <MenuCountsProvider loaded={counts}>

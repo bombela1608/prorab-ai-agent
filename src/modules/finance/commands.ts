@@ -16,6 +16,8 @@ import {
   allocate,
   createInvoice,
   creditedOf,
+  DEPOSIT_BILLED,
+  depositBilled,
   holdRefundMoney,
   issueCreditNote,
   settleRefund,
@@ -25,11 +27,13 @@ import {
   ORDER_LINE_BILLING,
   orderBalance,
   refreshBalance,
+  refreshDepositLines,
   unallocated,
   unbilledAmount,
   writeInvoiceLines,
   type InvoiceLineData,
 } from "./billing";
+import { t } from "@/ui/messages";
 import { invoicesInRange, oldestLocationId, ordersInRange, paymentsInRange } from "./queries";
 import { COUNTING_PAYMENT_STATUSES, DESCRIPTION_MAX, ISSUED_STATUSES, PROVIDER_METHODS, REASON_MAX, PAYABLE_STATUSES, REFUNDABLE_PAYMENT_STATUSES } from "./rules";
 import { REFUND_REQUESTED } from "./refunds";
@@ -180,6 +184,38 @@ export async function invoiceFor(scope: CommandScope, invoiceId: string, seen: n
   return { invoice };
 }
 
+/**
+ * The one line of a deposit invoice (PILOT-B5): an amount above zero without tax, discount or order line, so that the
+ * deposits of the order stay below its total. The whole tax is on the final invoice.
+ */
+async function depositLine(scope: CommandScope, orderId: string, invoiceId: string | null, lines: LineInput[], currency: string) {
+  const at = (field: string) => ["input", "lines", "0", field];
+  if (lines.length !== 1) return { errors: [invalid(["input", "lines"], "A deposit invoice has one line.")] };
+  const [line] = lines;
+  const errors: UserError[] = [];
+  if (line.orderLineId || line.catalogItemId) errors.push(invalid(at(line.orderLineId ? "orderLineId" : "catalogItemId"), "A deposit is an amount, not a line of the order."));
+  if (quantityProblem(line.quantity) || normalQuantity(line.quantity) !== "1") errors.push(invalid(at("quantity"), "A deposit has the quantity 1."));
+  if (line.discount && line.discount.amount !== ZERO) errors.push(invalid(at("discount"), "A deposit has no discount."));
+  const price = line.unitPrice;
+  if (!price) errors.push(invalid(at("unitPrice"), "Enter the amount of the deposit.", "required"));
+  else if (price.currency !== currency) errors.push(invalid(at("unitPrice"), "The amount must be in the currency of the company.", "wrong_currency"));
+  else if (price.amount <= ZERO) errors.push(invalid(at("unitPrice"), "The amount must be above zero.", "not_positive"));
+  const description = line.description?.trim() || t("invoices.depositDescription");
+  if (description.length > DESCRIPTION_MAX) errors.push(invalid(at("description"), "The description is too long.", "too_long"));
+  if (errors.length > 0 || !price) return { errors };
+  // The order is locked, so two deposits saved at once see each other (review of #659).
+  await scope.tx.$executeRaw`select 1 from sales_order where id = ${orderId}::uuid for update`;
+  const order = await scope.tx.salesOrder.findUniqueOrThrow({ where: { id: orderId }, select: { total: true } });
+  const others = await scope.tx.invoice.aggregate({ where: { orderId, kind: "deposit", status: { not: "void" }, ...(invoiceId ? { id: { not: invoiceId } } : {}) }, _sum: { total: true } });
+  if ((others._sum.total ?? ZERO) + price.amount >= order.total)
+    return { errors: [{ code: "GUARD_FAILED", reason: "amount_too_high", message: "The deposits must stay below the total of the order.", field: at("unitPrice") } satisfies UserError] };
+  const lineData: InvoiceLineData = { orderLineId: null, catalogItemId: null, description, quantity: "1", unitPrice: price.amount, discount: ZERO, taxRate: "0" };
+  return { lines: [lineData] };
+}
+
+/** Statuses of an order that a deposit can be asked for: from the request until the work is done. */
+const DEPOSIT_ORDER_STATUSES = new Set(["requested", "confirmed", "in_progress", "on_hold"]);
+
 /** Statuses of an order that a draft by hand can bill. A closed order has nothing left to bill. */
 const INVOICEABLE_ORDER_STATUSES = new Set(["confirmed", "in_progress", "on_hold", "completed"]);
 
@@ -211,7 +247,8 @@ export const saveInvoice = defineCommand({
       // Only a new date must lie ahead: one that passed while the draft waited stays, so its lines can still change.
       const dueChanged = (input.dueAt?.getTime() ?? null) !== (invoice.dueAt?.getTime() ?? null);
       if (dueChanged && input.dueAt && input.dueAt <= now) return refusedWith({ id: invoiceId }, pastDueDate());
-      const checked = await invoiceLines(scope, invoice.orderId, invoiceId, input.lines, currency);
+      const checked =
+        invoice.kind === "deposit" ? await depositLine(scope, invoice.orderId!, invoiceId, input.lines, currency) : await invoiceLines(scope, invoice.orderId, invoiceId, input.lines, currency);
       if (checked.errors) return refusedWith({ id: invoiceId }, ...checked.errors);
       await writeInvoiceLines(scope, invoiceId, checked.lines);
       await tx.invoice.update({ where: { id: invoiceId }, data: { dueAt: input.dueAt ?? null, version: { increment: 1 }, updatedAt: now } });
@@ -223,8 +260,7 @@ export const saveInvoice = defineCommand({
     const merged = customer && (await mergedCustomerError(scope, input.customerId, ["input", "customerId"]));
     if (merged) errors.push(merged);
     else if (!customer) errors.push(invalid(["input", "customerId"], "The customer does not exist."));
-    // Deposits come with the pilot.
-    if (kind === "deposit") errors.push(invalid(["input", "kind"], "Deposit invoices come later."));
+    if (kind === "deposit" && !input.orderId) errors.push(invalid(["input", "orderId"], "A deposit is asked for an order.", "required"));
     if (kind === "final" && !input.orderId) errors.push(invalid(["input", "orderId"], "A final invoice needs its order.", "required"));
     if (kind === "standalone" && input.orderId) errors.push(invalid(["input", "orderId"], "An invoice for a customer alone has no order."));
     if (input.orderId) {
@@ -232,12 +268,18 @@ export const saveInvoice = defineCommand({
       const orders = scope.can("order.read") ? ordersInRange(scopeFilter(scope, "order.read")) : { id: { in: [] as string[] } };
       const order = await tx.salesOrder.findFirst({ where: { AND: [{ id: input.orderId }, orders] } });
       if (!order || order.customerId !== input.customerId || order.status === "cancelled") errors.push(invalid(["input", "orderId"], "The order is not one of this customer."));
+      // A deposit is asked for from the request on, until the work is done, and not after the final invoice (PILOT-B5).
+      else if (kind === "deposit") {
+        const finalIssued = await tx.invoice.count({ where: { orderId: order.id, kind: "final", status: { in: ISSUED_STATUSES } } });
+        if (!DEPOSIT_ORDER_STATUSES.has(order.status) || finalIssued > 0)
+          errors.push(invalid(["input", "orderId"], "A deposit can be asked for only before the work is done and the final invoice is issued."));
+      }
       // An order is billed from its confirmation on, also before its visit is finished (#235). A request is not agreed yet.
       else if (!INVOICEABLE_ORDER_STATUSES.has(order.status)) errors.push(invalid(["input", "orderId"], "The order cannot be billed in its status: it is not confirmed yet, or it is closed."));
     }
     if (input.dueAt && input.dueAt <= now) errors.push(pastDueDate());
     if (errors.length > 0) return refused(...errors);
-    const checked = await invoiceLines(scope, input.orderId ?? null, null, input.lines, currency);
+    const checked = kind === "deposit" ? await depositLine(scope, input.orderId!, null, input.lines, currency) : await invoiceLines(scope, input.orderId ?? null, null, input.lines, currency);
     if (checked.errors) return refused(...checked.errors);
     return ok({ id: await createInvoice(scope, { customerId: input.customerId, orderId: input.orderId ?? null, kind, dueAt: input.dueAt ?? null }, checked.lines) });
   },
@@ -255,7 +297,11 @@ function invoiceEventCommand(name: string, permission: string, event: string, ex
       const reason = typeof input.reason === "string" ? input.reason.trim() : null;
       if (reason && reason.length > REASON_MAX) return refusedWith({ id: input.id }, invalid(["reason"], "The reason is too long.", "too_long"));
       // An issued invoice has a number, so the number comes first.
-      if (event === "issued" && found.invoice.status === "draft") await numberInvoice(scope, input.id);
+      if (event === "issued" && found.invoice.status === "draft") {
+        // The deposits as they are now: one may have been issued or credited since the draft was made (PILOT-B5).
+        if (found.invoice.kind === "final") await refreshDepositLines(scope, input.id);
+        await numberInvoice(scope, input.id);
+      }
       const result = await transition(scope, { workflow: INVOICE, id: input.id }, event, { version: input.version, reason });
       if (!result.ok) return refusedWith({ id: input.id }, ...result.errors);
       if (event === "voided") await scope.tx.invoice.update({ where: { id: input.id }, data: { voidReason: reason } });
@@ -303,6 +349,7 @@ export const issueCreditNoteCommand = defineCommand({
     const errors = [amountProblem(amount, invoice.currency), reasonProblem(reason)].filter((error): error is UserError => error !== null);
     if (errors.length > 0) return refused(...errors);
     // Refunds that wait to make a credit note count, so the credit notes never pass the total.
+    if (await depositBilled(scope.tx, invoiceId)) return refused(DEPOSIT_BILLED);
     const credited = await creditedOf(scope.tx, invoiceId);
     if (amount.amount > invoice.total - credited) return refused(invalid(["amount"], "More than is left of the total after earlier credit notes.", "more_than_left"));
     return ok({ id: await issueCreditNote(scope, invoiceId, amount.amount, reason.trim()) });
@@ -356,6 +403,11 @@ export const refundPayment = defineCommand({
       if (!invoiceId)
         return refusedWith(current, invalid(["invoiceId"], "The payment is on several invoices. Choose the invoice that the money comes from.", "invoice_required"));
       if (rest > (onInvoice.get(invoiceId) ?? ZERO)) return refusedWith(current, invalid(["amount"], "More than this payment has on the invoice.", "more_than_left"));
+      if (input.creditNote) {
+        // The payment is locked; the invoice comes second, as below.
+        await tx.$executeRaw`select 1 from invoice where id = ${invoiceId}::uuid for update`;
+        if (await depositBilled(tx, invoiceId)) return refusedWith(current, DEPOSIT_BILLED);
+      }
     }
 
     const reason = input.reason.trim();
@@ -481,7 +533,9 @@ export const recordOfflinePayment = defineCommand({
         const taken = await tx.payment.findMany({ where: { orderId: order.id, status: { in: COUNTING_PAYMENT_STATUSES } }, select: { id: true, amount: true, status: true } });
         const unallocatedOf = await unallocated(tx, taken);
         const forOrder = taken.map((payment) => ({ status: payment.status, unallocated: unallocatedOf.get(payment.id)! }));
-        const invoices = await tx.invoice.findMany({ where: { orderId: order.id }, select: { status: true, balance: true } });
+        const invoices = (
+          await tx.invoice.findMany({ where: { orderId: order.id }, select: { kind: true, status: true, total: true, balance: true, creditNotes: { select: { amount: true } } } })
+        ).map((invoice) => ({ ...invoice, credited: invoice.creditNotes.reduce((sum, note) => sum + note.amount, ZERO) }));
         const lines = await tx.orderLine.findMany({ where: { orderId: order.id, removedAt: null }, select: ORDER_LINE_BILLING });
         if (input.amount.amount > orderBalance(order, invoices, unbilledAmount(lines), forOrder))
           guards.push({ code: "GUARD_FAILED", reason: "amount_too_high", message: "More than the balance of the order.", field: ["input", "amount"] });

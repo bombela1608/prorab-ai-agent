@@ -19,7 +19,7 @@ Start with the [milestones page](../README.md): order, decisions for all stories
 
 As a visitor, I book in the chat, and the team sees it.
 
-**Status:** Not started · **Needs:** F1, F2, F3, F9, B1, B2, B3, B10
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the e2e of a booking in the chat and of a person taking over, against the fake model (#701, #458). Not built: the run against a real model on a website that is not ours (done when 1), which needs the paid AI of #743, on hold · **Needs:** F1, F2, F3, F9, B1, B2, B3, B10
 
 **Build:** real operations of these stories; a website for tests on another domain; `e2e/chat-booking.spec.ts`, `e2e/chat-person.spec.ts`
 
@@ -43,7 +43,7 @@ As a visitor, I book in the chat, and the team sees it.
 
 As an owner, I send a quote and get paid by card.
 
-**Status:** Not started · **Needs:** F4, F5, B4, B5
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: the e2e from a quote to a card payment against the fakes (#693, #459). Not built: the run in Stripe test mode and one payment with real money, which need the Stripe account of the owner · **Needs:** F4, F5, B4, B5
 
 **Build:** real operations of these stories; `e2e/quote-to-payment.spec.ts`
 
@@ -62,7 +62,7 @@ As an owner, I send a quote and get paid by card.
 
 As a customer, I use portal, email and SMS, and everything fits together.
 
-**Status:** Not started · **Needs:** F6, F7, F8, B6, B7, B8, B9
+**Status:** Closed on 2026-12-23 at the end of development, partly built (#460). Built: a customer imported by the office signs in to the portal with the link of the email from Mailpit and becomes that customer (`e2e/portal.spec.ts`, on the production build); a change of the customer in the portal is seen by the office, and a change of the office by the customer (`src/modules/portal/portal.test.ts`, until the portal pages of F6 store their operations). Open: the first booking, late cancelling under each rule and an address outside the area (B6), the SMS answer and `e2e/messages.spec.ts` (B8), and Done when 3 by hand · **Needs:** F6, F7, F8, B6, B7, B8, B9
 
 **Build:** real operations of these stories; `e2e/portal.spec.ts`, `e2e/messages.spec.ts`
 
@@ -85,7 +85,7 @@ As a customer, I use portal, email and SMS, and everything fits together.
 
 As a developer, I change the system while companies work on it.
 
-**Status:** In progress. Built: `npm run release -- staging|production` with the rule that production refuses a version that did not pass on staging, off until staging exists (`RELEASE_REQUIRE_STAGING`); the check that new migrations work with the old code; the test that the log holds no message text, names, phones, emails or tokens; `docs/operations.md` on the alarms of the pilot, changing the model, a stopped Stripe account, a stuck job and changing each key (#461). Open: staging, the hostnames, the embeddings container, dashboards and alarms in `infra/`, and secrets in Secrets Manager wait for the owner · **Needs:** MVP-I5; done before the first company starts
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built: `npm run release -- staging|production` with the rule that production refuses a version that did not pass on staging, off until staging exists (`RELEASE_REQUIRE_STAGING`); the check that new migrations work with the old code; the test that the log holds no message text, names, phones, emails or tokens; `docs/operations.md` on the alarms of the pilot, changing the model, a stopped Stripe account, a stuck job and changing each key (#461). Open: staging, the hostnames, the embeddings container, dashboards and alarms in `infra/`, and secrets in Secrets Manager wait for the owner · **Needs:** MVP-I5; done before the first company starts
 
 **Read first:** [hosting](../../tech-stack.md#hosting), [MVP-I5](../mvp/integration.md#mvp-i5-going-online)
 
@@ -133,7 +133,7 @@ As a developer, I change the system while companies work on it.
 
 As a pilot company, I move my work over and get help quickly.
 
-**Status:** Not started · **Needs:** I1, I2, I3, I4
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Built (#463): [docs/pilot.md](../../pilot.md) with the steps for a new company, the questions for the weekly call, the draft of the agreement for the owner and the website claims that are not true; `npm run pilot:report`, whose problems with the time to an answer are handovers that waited more than 60 minutes for a person; `npm run pilot:sample`, which runs only with the date of the written agreement. Open: three real companies, the agreement written by a lawyer, the accounts, the four weeks (Done when 1, 3, 4), and the fixes of the website by the owner · **Needs:** I1, I2, I3, I4
 
 **Build**
 - `docs/pilot.md`: the steps for a new company, the questions for the weekly call, the agreement about reading conversations.
@@ -165,7 +165,7 @@ As a pilot company, I move my work over and get help quickly.
 
 As a visitor of our website, I take the tour of the demo on the real service.
 
-**Status:** In progress. Slice I6.1 (#588) adds `e2e/demo.spec.ts` on a local production build: both starts from sign-in, a refused change on the dashboard, an order, the calendar, an invoice and `/work`, a start with a real session, the end of a session, the nightly switch with an open page, and every stored mutation through HTTP. Both tours now run through every step on the build. Every other page of the office tour (conversation, leads, quote, payments, customer) has a refused change, so done when 1 is covered; on the quote, the server refuses the withdrawal, but its button is not switched off yet (#691). Open: the run against staging (I4), Done when 2, 3 and 4. · **Needs:** B11, F10, F11, I4
+**Status:** Closed on 2026-12-23 at the end of development, partly built. Slice I6.1 (#588) adds `e2e/demo.spec.ts` on a local production build: both starts from sign-in, a refused change on the dashboard, an order, the calendar, an invoice and `/work`, a start with a real session, the end of a session, the nightly switch with an open page, and every stored mutation through HTTP. Both tours now run through every step on the build. Every other page of the office tour (conversation, leads, quote, payments, customer) has a refused change, so done when 1 is covered; on the quote, the server refuses the withdrawal, but its button is not switched off yet (#691). Open: the run against staging (I4), Done when 2, 3 and 4. · **Needs:** B11, F10, F11, I4
 
 **Read first:** [PILOT-B11](backend.md#pilot-b11-public-demo), [PILOT-F10](frontend.md#pilot-f10-demo), [PILOT-F11](frontend.md#pilot-f11-guided-tour), [PILOT-I4](#pilot-i4-safe-changes)
 

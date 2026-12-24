@@ -8,6 +8,8 @@ export const QUOTE_VALID_DAYS = 30;
 
 /** Longest message to the customer, as a note in "Texts" of docs/milestones/README.md#values. */
 export const QUOTE_MESSAGE_MAX = 2000;
+/** The longest note of an acceptance by phone. */
+export const ACCEPT_NOTE_MAX = 2000;
 
 /** A quote is open while it can still be sent, approved or accepted (docs/state-machines.md#lead). */
 export const OPEN_QUOTE_STATUSES = ["draft", "pending_approval", "sent"] as const;
