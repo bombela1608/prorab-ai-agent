@@ -211,3 +211,38 @@ describe("booking with travel", () => {
     }
   });
 });
+
+const SLOTS = "query($search: SlotSearch!) { slots(search: $search) { startsAt travelMinutes employees { id } } }";
+
+/** Free starts of one employee for an hour at an address, from 07:00 to 12:00 on a day, as local times with travel. */
+async function freeAt(employeeId: string, addressId: string, days: number) {
+  const answer = await run(SLOTS, { search: { catalogItemIds: [], locationId, addressId, employeeId, durationMinutes: 60, period: { from: local(days, "07:00").toISOString(), to: local(days, "12:00").toISOString() } } });
+  expect(answer.errors).toBeUndefined();
+  const time = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hourCycle: "h23", hour: "2-digit", minute: "2-digit" });
+  return (answer.data!.slots as { startsAt: string; travelMinutes: number | null }[]).map((slot) => `${time.format(new Date(slot.startsAt))}${slot.travelMinutes === null ? "" : ` +${slot.travelMinutes}`}`);
+}
+
+describe("free times with travel (#707)", () => {
+  it("leave out the starts that the hold refuses with travel_time, and show the travel from the visit before", async () => {
+    const worker = await employee();
+    const north = await address(NORTH);
+    await booked(worker, await address(LOOP), local(8, "09:00"));
+    // 35 minutes from LOOP: after the visit from 10:45; before it, an hour that ends 35 minutes before 09:00.
+    expect(await freeAt(worker, north, 8)).toEqual(["07:00", "07:15", "10:45 +35", "11:00 +35", "11:15 +35", "11:30 +35", "11:45 +35"]);
+    // The hold agrees with the first start left out on each side, and with the first one offered.
+    expect((await hold(worker, north, local(8, "10:30"))).errors).toMatchObject([{ reason: "travel_time" }]);
+    expect((await hold(worker, north, local(8, "07:30"))).errors).toMatchObject([{ reason: "travel_time" }]);
+    expect((await hold(worker, north, local(8, "10:45"))).errors).toEqual([]);
+  });
+
+  it("need no travel at the address of the visit before, and keep the location as the place without an address", async () => {
+    const worker = await employee();
+    const loop = await address(LOOP);
+    await booked(worker, loop, local(9, "09:00"));
+    expect((await freeAt(worker, loop, 9)).slice(0, 5)).toEqual(["07:00", "07:15", "07:30", "07:45", "08:00"]);
+    expect(await freeAt(worker, loop, 9)).toContain("10:00");
+    // Without an address the search is at the location, which has no position here: 30 minutes, as for the hold.
+    const answer = await run(SLOTS, { search: { catalogItemIds: [], locationId, employeeId: worker, durationMinutes: 60, period: { from: local(9, "10:00").toISOString(), to: local(9, "11:00").toISOString() } } });
+    expect((answer.data!.slots as { startsAt: string; travelMinutes: number }[]).map((slot) => [slot.startsAt, slot.travelMinutes])).toEqual([[local(9, "10:30").toISOString(), TRAVEL_UNKNOWN_MINUTES], [local(9, "10:45").toISOString(), TRAVEL_UNKNOWN_MINUTES]]);
+  });
+});
