@@ -65,7 +65,9 @@ The column of facts beside the main part of a record page, such as an order, a c
 
 ### Tabs
 
-Views of one record, kept in the URL.
+Views of one record, kept in the URL. Sized by the width of their row, not of the screen: small text below 36 rem (a phone, or the list column of the inbox), full size above. Each view is at least 48 px high below 1024 px. If they still do not fit, they wrap; the row never scrolls.
+
+Touch height follows the screen width; text size follows the row width.
 
 - Props: `items`, `value`
 - States: with counter
@@ -139,6 +141,23 @@ One number with its trend, an optional small chart, and a link.
 - A card with a link shows the brand color on its border on hover.
 - States: loading, no data
 - The arrow of the trend is coloured, and its text always says the direction, so colour never carries it alone.
+- `icon`: the icon of what the number counts, in a brand-soft tile; decoration, hidden from screen readers.
+- The arrow sits in a small soft circle of its tone (success, danger or muted). A thin brand band runs along the top of the card.
+
+### Avatar
+
+The initials of a person in a soft circle, as in the account menu, at the start of a row that names a person.
+
+- Props: `name`
+- At most two letters. The same name always gets the same tone (brand, success, warning or muted), each at WCAG AA contrast.
+- Decoration, hidden from screen readers: the name is always next to it.
+
+### RowIcon
+
+The icon of a row in a list, in a soft tile of its tone, such as a quote, a late task or a record that waits.
+
+- Props: `tone` (`brand`, `warning`, `danger`, `success`), the icon as children
+- Decoration, hidden from screen readers: the text of the row says what it is.
 
 ### Sparkline
 
@@ -147,6 +166,7 @@ A small line of a few values in plain SVG, such as the revenue of the last 8 wee
 - Props: `values` (the oldest first), `label`
 - The label is the text alternative, with the first and last value. The page shows the same numbers in a table.
 - Fewer than two values draw nothing.
+- The area under the line has a soft tint of the line (12 %), so the shape reads at a glance; the line keeps its contrast.
 
 ### DashboardBlock
 
@@ -219,7 +239,7 @@ Date and time in the zone of the location, with the zone shown when it differs f
 
 ### EmptyState
 
-What this page is for and the first action. The icon sits in a brand-soft circle with an accent dot, which is decoration.
+What this page is for and the first action. With an icon, the icon sits in a white circle on a small drawing: two blank sheets on a soft circle with the dots of the site. The drawing is inline SVG in the theme tokens, so it follows a white-label brand and passes the strict CSP; it is decoration and hidden from screen readers. Without an icon (no results) there is no drawing.
 
 - Props: `title`, `action`
 - States: first use, no results

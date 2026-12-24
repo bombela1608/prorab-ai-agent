@@ -15,7 +15,8 @@ describe("Bedrock Converse requests", () => {
         { role: "tool", toolCallId: "c1", name: "find_slots", result: "10:00" },
       ],
     });
-    expect(body.system).toEqual([{ text: SAMPLE_REQUEST.instructions }, { cachePoint: { type: "default" } }]);
+    // The time of now comes after the cache point, so the cached part stays the same (#685).
+    expect(body.system).toEqual([{ text: SAMPLE_REQUEST.instructions }, { cachePoint: { type: "default" } }, { text: SAMPLE_REQUEST.time }]);
     expect(body.toolConfig.tools.at(-1)).toEqual({ cachePoint: { type: "default" } });
     expect(body.toolConfig.tools[0]).toEqual({ toolSpec: { name: "find_slots", description: "Free times for a service", inputSchema: { json: SAMPLE_REQUEST.tools[0].parameters } } });
     expect(body.messages).toEqual([
