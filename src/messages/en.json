@@ -63,6 +63,7 @@
       "locations": "Locations",
       "tax": "Tax",
       "knowledge": "Knowledge",
+      "assistant": "AI assistant",
       "websiteChat": "Website chat",
       "brand": "Brand",
       "channels": "Channels"
@@ -2541,5 +2542,47 @@
     "done": "You get no more reminders by email from {company}.",
     "notFoundTitle": "Link not found",
     "notFound": "This link does not work."
+  },
+  "assistant": {
+    "title": "AI assistant",
+    "description": "How AI answers your customers, and when.",
+    "onTitle": "AI is on",
+    "onText": "AI answers your customers in the hours below.",
+    "offTitle": "AI is off",
+    "offText": "People answer all conversations.",
+    "turnOn": "Turn on AI",
+    "turnOff": "Turn off AI",
+    "turnedOff": "AI is off. New conversations go to people.",
+    "turnedOffRunning": "AI is off. {count} running conversations go to people, and so do new ones.",
+    "turnedOffRunningOne": "AI is off. 1 running conversation goes to people, and so do new ones.",
+    "running": "AI answers {count} running conversations now. If you turn it off, they go to people.",
+    "runningOne": "AI answers 1 running conversation now. If you turn it off, it goes to people.",
+    "settingsTitle": "Settings",
+    "name": "Name",
+    "nameHint": "Customers see this name in the chat.",
+    "tone": "Tone",
+    "tones": {
+      "neutral": "Neutral",
+      "friendly": "Friendly",
+      "formal": "Formal"
+    },
+    "hours": "Hours",
+    "hoursHint": "Outside these hours conversations go to people.",
+    "modes": {
+      "always": "Always",
+      "open": "When we are open",
+      "closed": "When we are closed",
+      "own": "Own times"
+    },
+    "ownHours": "Own times",
+    "ownHoursHint": "The times when AI answers, in the time zone of the company.",
+    "instructions": "Instructions",
+    "instructionsHint": "What AI must always do or never do, such as \"Ask for the address before you offer a time.\" At most {max} characters.",
+    "instructionsTooLong": "Use at most {max} characters.",
+    "saved": "The assistant is saved.",
+    "readOnly": "Only an owner, admin or operations manager can change the assistant.",
+    "more": "What AI knows and where it answers:",
+    "knowledgeLink": "Knowledge",
+    "websiteLink": "Website chat"
   }
 }
