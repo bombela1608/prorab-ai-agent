@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { addressSaved } from "@/modules/company/address-saved";
 import type { Transaction } from "@/platform/db";
 import type { DomainEvent, EventBus } from "@/platform/events";
 import { fileStore } from "@/platform/files";
@@ -153,8 +154,8 @@ async function isKnown(tx: Transaction, customer: ImportedCustomer): Promise<boo
 }
 
 /**
- * The customer of a row with its contacts, address and notes. No message goes to them: no event is published, and
- * without a consent no SMS is sent (PILOT-B9, Decided).
+ * The customer of a row with its contacts, address and notes. No message goes to them: the only event asks for the
+ * position of the address, and without a consent no SMS is sent (PILOT-B9, Decided).
  */
 async function createCustomer(tx: Transaction, tenantId: string, customer: ImportedCustomer, author: string | null, now: Date) {
   const customerId = newId();
@@ -165,7 +166,10 @@ async function createCustomer(tx: Transaction, tenantId: string, customer: Impor
     data: contacts.map((contact) => ({ id: newId(), tenantId, customerId, kind: contact.kind, value: contact.value, valueNormalized: contact.value, isPrimary: true, ...stamps })),
   });
   if (customer.address) {
-    await tx.customerAddress.create({ data: { id: newId(), tenantId, customerId, address: customer.address, accessNotes: customer.accessNote, ...stamps } });
+    const addressId = newId();
+    await tx.customerAddress.create({ data: { id: addressId, tenantId, customerId, address: customer.address, accessNotes: customer.accessNote, ...stamps } });
+    // Its position is looked up by the worker, as for an address saved by hand. The event reaches no customer.
+    await addressSaved({ tx, tenantId, now }, { type: "customer_address", id: addressId });
   }
   // The note of the row, and an access note that has no address to stay with, are notes of the customer.
   const notes = [customer.note, customer.address ? null : customer.accessNote].filter((body): body is string => Boolean(body));
