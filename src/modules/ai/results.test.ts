@@ -3,6 +3,7 @@ import { createDatabase } from "@/platform/db";
 import { newId } from "@/platform/ids";
 import { DAY_MS } from "@/platform/time/units";
 import { addDays, dateInZone, dayInZone, zonedToUtcOrThrow } from "@/platform/time/zones";
+import { createdWith } from "../../../test/history";
 import { addMember, createLogin, createStaffCompany, staff, type TestLogin } from "../../../test/staff";
 import { MICROS_PER_USD } from "./rules";
 
@@ -32,9 +33,13 @@ async function conversation(day: number, options: { ai?: boolean; handoff?: bool
   const id = newId();
   const tenantId = options.tenantId ?? company.id;
   const at = noonOf(day);
-  await owner.conversation.create({
-    data: { id, tenantId, audience: options.audience ?? "customer", status: "ai_active", isSpam: options.spam ?? false, lastMessageAt: at, createdAt: at, updatedAt: at },
-  });
+  await createdWith(
+    owner,
+    { tenantId, entityType: "conversation", id, status: "ai_active", occurredAt: at },
+    owner.conversation.create({
+      data: { id, tenantId, audience: options.audience ?? "customer", status: "ai_active", isSpam: options.spam ?? false, lastMessageAt: at, createdAt: at, updatedAt: at },
+    }),
+  );
   await owner.message.create({ data: { id: newId(), tenantId, conversationId: id, authorType: "customer", channel: "web", body: "Hello", createdAt: at } });
   if (options.ai) await owner.message.create({ data: { id: newId(), tenantId, conversationId: id, authorType: "ai", channel: "web", body: "Hi", createdAt: at } });
   if (options.handoff) await owner.handoff.create({ data: { id: newId(), tenantId, conversationId: id, reason: "requested", summary: "A person, please.", requestedAt: at } });
@@ -44,9 +49,14 @@ async function conversation(day: number, options: { ai?: boolean; handoff?: bool
 /** An order made at noon of a day, booked in a conversation or not. */
 async function order(day: number, conversationId: string | null) {
   const at = noonOf(day);
-  await owner.salesOrder.create({
-    data: { id: newId(), tenantId: company.id, number: `SO-${newId().slice(-8)}`, customerId, locationId, subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: conversationId ? "visitor" : "member", conversationId, createdAt: at, updatedAt: at },
-  });
+  const id = newId();
+  await createdWith(
+    owner,
+    { tenantId: company.id, entityType: "sales_order", id, status: "requested", occurredAt: at },
+    owner.salesOrder.create({
+      data: { id, tenantId: company.id, number: `SO-${newId().slice(-8)}`, customerId, locationId, subtotal: BigInt(0), taxTotal: BigInt(0), total: BigInt(0), currency: "USD", createdByType: conversationId ? "visitor" : "member", conversationId, createdAt: at, updatedAt: at },
+    }),
+  );
 }
 
 const week = () => ({ from: zonedToUtcOrThrow(addDays(today, -6), "00:00", ZONE).toISOString(), to: dayInZone(new Date(), ZONE).to.toISOString() });
