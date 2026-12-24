@@ -227,6 +227,20 @@ test("a sent quote shows Change and Withdraw disabled with the reason", async ({
   }
 });
 
+// PILOT-F4.3: a sent quote can be accepted by phone, which the demo switches off with the reason, as Change and Withdraw.
+test("a sent quote shows Accept by phone disabled with the reason", async ({ page }) => {
+  const company = await startDemo(page, "owner");
+  await page.goto(`${company}/quotes?view=open`);
+  await reactStarted(page);
+  const sent = page.getByRole("main").getByRole("row").filter({ has: page.getByRole("cell", { name: "Sent", exact: true }) }).first();
+  await sent.getByRole("rowheader").getByRole("button").click();
+  await expect(page).toHaveURL(new RegExp(`${company}/quotes/[^/?]+$`));
+  await reactStarted(page);
+  const accept = page.getByRole("main").getByRole("button", { name: "Accepted by phone", exact: true });
+  await expect(accept).toBeDisabled();
+  await expect(accept).toHaveAccessibleDescription(/Changes are switched off in the demo\./);
+});
+
 // A draft quote can be looked at in the demo, not changed or sent: it shows its preview, and Send is switched off.
 test("a draft quote shows its preview, and Send disabled with the reason", async ({ page }) => {
   const company = await startDemo(page, "owner");

@@ -13,10 +13,40 @@ fragment QuoteFields on Quote {
   sentAt
   viewedAt
   acceptedAt
+  acceptedName
+  acceptedNote
   declineReason
+  publicUrl
+  createdBy {
+    id
+    name
+  }
+  approval {
+    id
+    decision
+    comment
+    decidedAt
+    decidedBy {
+      id
+      name
+    }
+    approvers {
+      id
+      name
+    }
+  }
   customer {
     id
     displayName
+  }
+  lead {
+    id
+    contactName
+  }
+  order {
+    id
+    number
+    status
   }
   location {
     id
@@ -141,6 +171,7 @@ query QuoteRevisions($customerId: ID!) {
       revision
       status
       sentAt
+      publicUrl
     }
   }
 }
@@ -209,6 +240,62 @@ mutation QuoteRevise($id: ID!, $version: Int) {
 
 mutation QuoteWithdraw($id: ID!, $reason: String, $version: Int) {
   quoteWithdraw(id: $id, reason: $reason, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+# The lead a new quote starts from: it must belong to the customer of the quote, or to none yet.
+query NewQuoteLead($id: ID!) {
+  lead(id: $id) {
+    id
+    contactName
+    customer {
+      id
+    }
+  }
+}
+
+mutation QuoteApprove($id: ID!, $version: Int) {
+  quoteApprove(id: $id, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation QuoteReject($id: ID!, $comment: String!, $version: Int) {
+  quoteReject(id: $id, comment: $comment, version: $version) {
+    quote {
+      ...QuoteFields
+    }
+    errors {
+      code
+      reason
+      message
+      field
+      details
+    }
+  }
+}
+
+mutation QuoteAccept($id: ID!, $note: String!, $version: Int) {
+  quoteAccept(id: $id, note: $note, version: $version) {
     quote {
       ...QuoteFields
     }
